@@ -122,6 +122,37 @@ The preview, live output, renders and PNGs all use the same blending maths, so t
 
 The info box underneath shows how often each layer repeats and the resulting loop length.
 
+### Presets
+
+The **Presets** section (right-hand column) saves named settings and brings them back.
+There are two kinds, kept apart so you can mix them:
+
+- **Look presets** hold both layers (pattern, colour, spacing, spin and so on), **Show layer B**,
+  the blend mode and the background.
+- **Output presets** hold the size, FPS, codec and duration settings.
+
+To save, type a name and click **Save look** or **Save output**. Saving under an existing name
+asks before replacing it. Click a preset in the list to put its name in the box.
+
+**Recalling a look:** pick it in the list, then click where it should go:
+
+| Button | Effect |
+|---|---|
+| **Both** | Both layers, Show layer B, blend mode and background. Double-clicking a look does the same. |
+| **A** / **B** | Only that layer changes. Everything else stays as it is. |
+
+With **A** or **B**, *using the preset's* picks which layer of the preset to copy: the
+**same layer**, or **Layer A** / **Layer B**. So you can put a preset's Layer A into Layer B.
+Recalling into B also switches **Show layer B** on.
+
+**Recalling output settings:** pick a preset and click **Recall output settings**, or double-click it.
+
+**Export presets…** downloads every preset as one `.json` file. **Import presets…** adds the
+presets from such a file; when a name already exists, the imported one is renamed, e.g.
+*Red spiral (2)*. Nothing is overwritten.
+
+Presets are stored in `presets.json`, next to the settings file (see [Troubleshooting](#troubleshooting)).
+
 ---
 
 ## Patterns
@@ -285,6 +316,10 @@ Replace `a` with `b` for Layer B.
 | `/moire/png` | none | Save the current frame as a PNG |
 | `/moire/cancel` | none | Cancel the render |
 | `/moire/reset` | none | Reset both layers and the blend mode |
+| `/moire/preset/recall` | name or index, then optional target and source | Recall a look preset. Target `a`, `b` or `both` (default). Source `a` or `b` picks which layer of the preset to use. Index 0 is the first preset in the list. |
+| `/moire/preset/save` | name | Save the current look as a preset |
+| `/moire/output/recall` | name or index | Recall an output preset (size, FPS, codec, duration) |
+| `/moire/output/save` | name | Save the current output settings as a preset |
 
 For on/off addresses, any number of 0.5 or more counts as *on*, so TouchOSC buttons
 and toggles work as they are.
@@ -303,6 +338,9 @@ and toggles work as they are.
 /moire/b/on 0                 (hide layer B)
 /moire/png                    (save this frame)
 /moire/live 1
+/moire/preset/recall "Red spiral"        (both layers)
+/moire/preset/recall 0 b a               (first preset's Layer A into Layer B)
+/moire/output/recall "4K HAP loop"
 ```
 
 Quick test from Python, using the [python-osc](https://pypi.org/project/python-osc/) package:
@@ -356,7 +394,9 @@ Magic Moire Studio checks this repository's releases when it starts, and when yo
 | Windows SmartScreen warning | **More info → Run anyway** (the app isn't code-signed). |
 
 Settings (OSC port, update source) are stored in `%APPDATA%\MoireStudio\settings.json`
-(Windows) or `~/Library/Application Support/MoireStudio/settings.json` (macOS).
+(Windows) or `~/Library/Application Support/MoireStudio/settings.json` (macOS). Presets are in
+`presets.json` in the same folder. Set the `MOIRE_CONFIG_DIR` environment variable to use a
+different folder (handy for a portable copy).
 
 ---
 
@@ -370,6 +410,14 @@ pip install numpy pillow moderngl glcontext glfw SpoutGL     # Windows
 pip install numpy pillow moderngl glcontext "syphon-python[numpy]"   # macOS
 python moire_studio.py
 ```
+
+**Tests:**
+```bash
+pip install pytest
+python -m pytest tests
+```
+The tests cover the preset store, the HTTP API (they start a real server on a free port with
+its own settings folder) and the OSC handler.
 
 **Windows exes:** run `build_windows.bat`. Results go to `dist\`. If ffmpeg is on your PATH,
 it also builds the bundled version.
@@ -397,6 +445,8 @@ tagged `vX.Y.Z`. Attach `MagicMoireStudio.exe`, `MagicMoireStudio_with_ffmpeg.ex
 | `live_output.py` | GPU live renderer with Spout and Syphon output |
 | `blend.py` | Colour blend modes, shared by the preview, live output and renders |
 | `osc_control.py` | OSC listener and address map |
+| `presets.py` | Look and output presets: save, recall, export, import |
+| `tests/` | pytest tests |
 | `updater.py` | Update checks and Windows self-update |
 | `index.html` | The control page |
 | `make_moire.py` | Stand-alone generator for still PNG pattern sets |
