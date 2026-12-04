@@ -3,7 +3,8 @@
 **Moire Studio** layers two line patterns, spins them against each other and lets you
 watch the moiré that appears. You can then:
 
-- **Render a MOV** that loops seamlessly. The loop length is worked out from the two spin rates.
+- **Render a MOV** that loops seamlessly (the loop length is worked out from the two spin rates),
+  render a **PNG sequence**, or save a single **PNG frame**.
 - **Send it live** to VJ and media-server software: **Spout** on Windows, **Syphon** on macOS.
 - **Control it over OSC** from TouchOSC, Lemur, Max, TouchDesigner, a lighting desk, and so on.
 
@@ -18,7 +19,7 @@ The app runs a small local server and shows its controls in your web browser.
 3. [The screen](#the-screen)
 4. [Patterns](#patterns)
 5. [Seamless loops](#seamless-loops)
-6. [Rendering a MOV](#rendering-a-mov)
+6. [Rendering and PNG export](#rendering-and-png-export)
 7. [Live output: Spout and Syphon](#live-output-spout-and-syphon)
 8. [OSC reference](#osc-reference)
 9. [Updates](#updates)
@@ -75,6 +76,7 @@ The screen has four columns: **Layer A · Preview · Layer B · Combine & output
 | **Spin** | Rotation speed in degrees per second. Positive turns clockwise. |
 | **Start angle** | The layer's rotation at time 0. |
 | **Offset X / Y** | Moves the layer's centre. Two offset centres make the classic two-centre moiré. |
+| **Show layer B** | Layer B only. Untick it to hide Layer B and work with one pattern. Its controls fold away, and the preview, renders, PNGs and live output use Layer A alone. The loop length then comes from Layer A only. Your Layer B settings are kept for when you tick it again. |
 
 Every slider has a **↺** button, and double-clicking the slider does the same thing:
 both reset it to its default. The ↺ turns blue whenever that value differs from its default.
@@ -92,7 +94,7 @@ The preview shows exactly what will be rendered, scaled down.
 |---|---|
 | **Blend** | **Overlay**: both layers drawn on top of each other. **Difference (XOR)**: black where exactly one layer has a line. **Intersect**: black only where both layers do. |
 | **Background** | **Transparent** (alpha channel) or **White**. |
-| **Codec** | **HAP / HAP Alpha**, which plays on the GPU in Resolume, or **ProRes 4444**. |
+| **Codec** | **HAP / HAP Alpha**, which plays on the GPU in Resolume, **ProRes 4444**, or **PNG sequence** (numbered frames in a folder of their own). |
 | **Size / FPS** | Output resolution (square) and frame rate. Used for renders and live output. |
 | **Duration** | **Seamless loop** (worked out for you) or **Fixed length** in seconds. |
 | **Max loop** | Refuses to render loops longer than this, as a guard against accidental hour-long renders. |
@@ -146,17 +148,33 @@ is too long.
 
 ---
 
-## Rendering a MOV
+## Rendering and PNG export
 
-Click **Render MOV**. The progress bar shows frames done and an estimated time left.
-**Cancel** stops the render and deletes the unfinished file.
+### Render a clip
 
-- Files go to `Pictures/DiffPatterns/Renders`, named after the two patterns and the
+Click **Render MOV** (it reads **Render PNG frames** when the codec is PNG sequence).
+The progress bar shows frames done and an estimated time left. **Cancel** stops the
+render and deletes the unfinished file or folder.
+
+- Files go to `Pictures/DiffPatterns/Renders`, named after the pattern(s) and the
   date and time. They never overwrite an earlier file.
+- **PNG sequence** writes `frame_00001.png`, `frame_00002.png`… into a new folder. Frames
+  have transparency, or a white background if you chose White. A seamless loop
+  plays straight through from the last frame back to the first.
 - **HAP Alpha** is the best choice for Resolume. **ProRes 4444** works in editing software.
 - Renders run on the CPU at roughly 0.15 s per frame at 1080 px and about 0.6 s at 2160 px.
   A 15-second loop at 30 fps and 2160 px takes about 4–5 minutes.
 - **Open renders folder** opens the folder in Explorer or Finder.
+
+### Save a single PNG
+
+**Save PNG frame** saves exactly what the preview shows at that moment, at the full output
+size, with transparency or a white background. Pause first and use the scrub bar to pick
+the moment. The file name includes the time, e.g. `moire_spiral_square_grid_…_t3.25s.png`.
+
+For a set of still, non-animated patterns, `make_moire.py` generates 20 patterns as
+PNGs in one go: `python make_moire.py 2160 out_folder 10` (the last number sets how
+coarse the lines are).
 
 ---
 
@@ -217,6 +235,7 @@ Replace `a` with `b` for Layer B.
 | `/moire/a/angle` | float | −180–180 | Start angle in degrees |
 | `/moire/a/x` | float | −540–540 | Horizontal offset in px |
 | `/moire/a/y` | float | −540–540 | Vertical offset in px |
+| `/moire/b/on` | 1 / 0, or no argument | | Show, hide, or toggle Layer B (aliases `show`, `enable`). Layer A is always on. |
 | `/moire/a/<value>/norm` | float | 0–1 | Any value above, scaled to its range |
 | `/moire/a/<value>/reset` | none | | Reset one value to its default |
 | `/moire/a/reset` | none | | Reset the whole layer |
@@ -240,7 +259,8 @@ Replace `a` with `b` for Layer B.
 | `/moire/live/flip` | 1 / 0 | Flip the live output vertically |
 | `/moire/size` | int (64–8192) | Output size in px |
 | `/moire/fps` | float (1–120) | Output frame rate |
-| `/moire/render` | none | Start a MOV render with the current settings |
+| `/moire/render` | none | Start a render (MOV or PNG sequence) with the current settings |
+| `/moire/png` | none | Save the current frame as a PNG |
 | `/moire/cancel` | none | Cancel the render |
 | `/moire/reset` | none | Reset both layers and the blend mode |
 
@@ -256,6 +276,8 @@ and toggles work as they are.
 /moire/b/pattern 8            (square grid)
 /moire/b/spin/norm 0.25       (-45 °/s: 0.25 of the way from -90 to 90)
 /moire/mode xor
+/moire/b/on 0                 (hide layer B)
+/moire/png                    (save this frame)
 /moire/live 1
 ```
 
