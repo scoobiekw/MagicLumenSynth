@@ -77,7 +77,7 @@ The screen has four columns: **Layer A · Preview · Layer B · Combine & output
 | **Count** | Rays, spiral arms or spokes. Only shown for patterns that use it. |
 | **Spin** | Rotation speed in degrees per second. Positive turns clockwise. |
 | **Start angle** | The layer's rotation at time 0. |
-| **Offset X / Y** | Moves the layer's centre. Two offset centres make the classic two-centre moiré. |
+| **Offset X / Y** | Moves the layer's centre, as far as the edge of the canvas (X up to half the width, Y up to half the height). Two offset centres make the classic two-centre moiré. |
 | **Show layer B** | Layer B only. Untick it to hide Layer B and work with one pattern. Its controls fold away, and the preview, renders, PNGs and live output use Layer A alone. The loop length then comes from Layer A only. Your Layer B settings are kept for when you tick it again. |
 
 Every slider has a **↺** button, and double-clicking the slider does the same thing:
@@ -97,7 +97,7 @@ The preview shows exactly what will be rendered, scaled down.
 | **Blend** | How Layer B is drawn over Layer A. See [Blend modes](#blend-modes) below. |
 | **Background** | **Transparent** (alpha channel), **White** or **Black**. |
 | **Codec** | **HAP / HAP Alpha**, which plays on the GPU in Resolume, **ProRes 4444**, or **PNG sequence** (numbered frames in a folder of their own). |
-| **Size / FPS** | Output resolution (square) and frame rate. Used for renders and live output. |
+| **Width / Height / FPS** | Output resolution in px (64–8192 each side) and frame rate. Used for renders, PNG frames and live output. **Quick size** picks 1080×1080, 1920×1080, 3840×2160 or 2160×2160; **⇄ Swap** flips portrait and landscape. The preview shows the true shape, letterboxed. HAP needs both sides to be multiples of 4 and ProRes multiples of 2, so renders round down and the page says so. |
 | **Duration** | **Seamless loop** (worked out for you) or **Fixed length** in seconds. |
 | **Max loop** | Refuses to render loops longer than this, as a guard against accidental hour-long renders. |
 
@@ -129,7 +129,7 @@ There are two kinds, kept apart so you can mix them:
 
 - **Look presets** hold both layers (pattern, colour, spacing, spin and so on), **Show layer B**,
   the blend mode and the background.
-- **Output presets** hold the size, FPS, codec and duration settings.
+- **Output presets** hold the width, height, FPS, codec and duration settings. Presets saved by older versions (with one square size) recall as size × size.
 
 To save, type a name and click **Save look** or **Save output**. Saving under an existing name
 asks before replacing it. Click a preset in the list to put its name in the box.
@@ -235,7 +235,7 @@ coarse the lines are).
 Tick **Send to Spout** (Windows) or **Send to Syphon** (macOS). The output is drawn on the
 GPU and runs at 60 fps at 2160×2160 on a typical graphics card.
 
-- It uses the **colours, size, FPS, blend and background** you've set.
+- It uses the **colours, width and height, FPS, blend and background** you've set (rounded down to multiples of 4).
 - It follows **Play, Pause and the scrub bar**, and every slider and OSC change.
 - **Sender name** is the name receivers see (default "Magic Moire Studio").
 - **Flip vertically**: tick it if the picture arrives upside down.
@@ -285,8 +285,8 @@ Replace `a` with `b` for Layer B.
 | `/moire/a/count` | int | 1–180 | Rays, arms or spokes |
 | `/moire/a/spin` | float | −90–90 | Degrees per second, + = clockwise |
 | `/moire/a/angle` | float | −180–180 | Start angle in degrees |
-| `/moire/a/x` | float | −540–540 | Horizontal offset in px |
-| `/moire/a/y` | float | −540–540 | Vertical offset in px |
+| `/moire/a/x` | float | ± width / 2 | Horizontal offset in px (`/norm` 0–1 = left edge to right edge) |
+| `/moire/a/y` | float | ± height / 2 | Vertical offset in px (`/norm` 0–1 = top edge to bottom edge) |
 | `/moire/a/color` | string, or 3 numbers | `#rrggbb`, or r g b | Layer colour (alias `colour`). Numbers are 0–1, or 0–255 if any is above 1. |
 | `/moire/b/on` | 1 / 0, or no argument | | Show, hide, or toggle Layer B (aliases `show`, `enable`). Layer A is always on. |
 | `/moire/a/<value>/norm` | float | 0–1 | Any value above, scaled to its range |
@@ -310,7 +310,9 @@ Replace `a` with `b` for Layer B.
 | `/moire/live` | 1 / 0, or no argument | Start, stop, or toggle Spout/Syphon output |
 | `/moire/live/name` | string | Spout/Syphon sender name |
 | `/moire/live/flip` | 1 / 0 | Flip the live output vertically |
-| `/moire/size` | int (64–8192) | Output size in px |
+| `/moire/width` | int (64–8192) | Output width in px |
+| `/moire/height` | int (64–8192) | Output height in px |
+| `/moire/size` | int (64–8192) | Square output: sets width and height (layouts from older versions keep working) |
 | `/moire/fps` | float (1–120) | Output frame rate |
 | `/moire/render` | none | Start a render (MOV or PNG sequence) with the current settings |
 | `/moire/png` | none | Save the current frame as a PNG |
@@ -318,7 +320,7 @@ Replace `a` with `b` for Layer B.
 | `/moire/reset` | none | Reset both layers and the blend mode |
 | `/moire/preset/recall` | name or index, then optional target and source | Recall a look preset. Target `a`, `b` or `both` (default). Source `a` or `b` picks which layer of the preset to use. Index 0 is the first preset in the list. |
 | `/moire/preset/save` | name | Save the current look as a preset |
-| `/moire/output/recall` | name or index | Recall an output preset (size, FPS, codec, duration) |
+| `/moire/output/recall` | name or index | Recall an output preset (width, height, FPS, codec, duration) |
 | `/moire/output/save` | name | Save the current output settings as a preset |
 | `/moire/sync` | none | Send every value back to this device (needs [feedback](#feedback-sending-osc-back-to-controllers) on) |
 
@@ -394,7 +396,7 @@ receives it:
 | `/moire/mode`, `/moire/background` | i | Index (see the table above) |
 | `/moire/play`, `/moire/live`, `/moire/live/flip` | i | 1/0 |
 | `/moire/live/name` | s | Spout/Syphon sender name |
-| `/moire/size` | i | Output size in px |
+| `/moire/width`, `/moire/height` | i | Output width and height in px |
 | `/moire/fps` | f | Output frame rate |
 | `/moire/time` | f | Play position in seconds, sent on play, pause and seek (not continuously) |
 | `/moire/preset/names` | s s s… | Look preset names, in list order, for labelling preset buttons |
