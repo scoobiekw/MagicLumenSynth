@@ -22,11 +22,12 @@ The app runs a small local server and shows its controls in your web browser.
 5. [Seamless loops](#seamless-loops)
 6. [Rendering and PNG export](#rendering-and-png-export)
 7. [Live output: Spout and Syphon](#live-output-spout-and-syphon)
-8. [OSC reference](#osc-reference)
-9. [Updates](#updates)
-10. [Troubleshooting](#troubleshooting)
-11. [Building from source](#building-from-source)
-12. [Licences](#licences)
+8. [Resolume plugin](#resolume-plugin)
+9. [OSC reference](#osc-reference)
+10. [Updates](#updates)
+11. [Troubleshooting](#troubleshooting)
+12. [Building from source](#building-from-source)
+13. [Licences](#licences)
 
 ---
 
@@ -255,6 +256,17 @@ GPU and runs at 60 fps at 2160×2160 on a typical graphics card.
 
 Changing a pattern, its spacing or its offset takes a moment while the new pattern is drawn.
 Spin, angle, colour, blend and background changes are instant.
+
+---
+
+## Resolume plugin
+
+**Moire Pattern** is one pattern layer as a Resolume source plugin (FFGL), with no app running:
+put it on two layers and blend them in Resolume (e.g. Difference) to make the moiré. Same 17
+patterns, spacing, line weight, count, spin, angle, offsets and colour, drawn on the GPU at the
+composition's size. Download `MoirePattern.dll` (Windows) or `MoirePattern-FFGL-osx-universal.zip`
+(macOS) from the release. Install steps, parameters and build instructions:
+[resolume/README.md](resolume/README.md).
 
 ---
 
@@ -511,6 +523,8 @@ updater finds them.
 | `build_windows.bat` / `build_mac.sh` | Build scripts |
 | `.github/workflows/mac-release.yml` | Builds the Mac apps for each release on GitHub |
 | `.github/workflows/tests.yml` | Runs `ruff` and `pytest` on every push |
+| `resolume/` | The Resolume (FFGL) plugin: shader, C++ and CMake build ([README](resolume/README.md)) |
+| `.github/workflows/resolume-plugin.yml` | Builds the plugin for Windows and macOS, and attaches it to releases |
 | `dev_server.py` | Runs this checkout on port 8795 with throwaway settings, for development |
 | `icon.ico` / `icon.icns` | App icons |
 
