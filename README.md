@@ -1,7 +1,8 @@
-# Magic Moire Maker
+# Magic Moire Studio
 
-**Moire Studio** layers two line patterns, spins them against each other and lets you
-watch the moiré that appears. You can then:
+**Magic Moire Studio** layers two line patterns, spins them against each other and lets you
+watch the moiré that appears. Each layer has its own colour, and the layers can be combined
+with Alpha, Add, Difference or Difference inverted blending. You can then:
 
 - **Render a MOV** that loops seamlessly (the loop length is worked out from the two spin rates),
   render a **PNG sequence**, or save a single **PNG frame**.
@@ -31,12 +32,12 @@ The app runs a small local server and shows its controls in your web browser.
 
 ## Download and install
 
-Download from the [latest release](https://github.com/scoobiekw/MagicMoireMaker/releases/latest).
+Download from the [latest release](https://github.com/scoobiekw/MagicMoireStudio/releases/latest).
 
 | File | Use it when |
 |---|---|
-| `MoireStudio_with_ffmpeg.exe` | **Windows, recommended.** Self-contained, so nothing else is needed. |
-| `MoireStudio.exe` | Windows, smaller download. MOV rendering needs [ffmpeg](https://ffmpeg.org/download.html) installed (on your PATH, or `ffmpeg.exe` next to the app). |
+| `MagicMoireStudio_with_ffmpeg.exe` | **Windows, recommended.** Self-contained, so nothing else is needed. |
+| `MagicMoireStudio.exe` | Windows, smaller download. MOV rendering needs [ffmpeg](https://ffmpeg.org/download.html) installed (on your PATH, or `ffmpeg.exe` next to the app). |
 | macOS | Build it once with `build_mac.sh` (see [Building from source](#building-from-source)). |
 
 There's no installer. Put the exe wherever you like and double-click it.
@@ -54,9 +55,9 @@ There's no installer. Put the exe wherever you like and double-click it.
 2. Choose a **pattern** for Layer A and Layer B, then set different **spin** speeds.
    The moiré appears in the preview straight away.
 3. To use it live in Resolume or similar, tick **Send to Spout** (Windows) or
-   **Send to Syphon** (Mac). Then pick **Moire Studio** as a source in your software.
+   **Send to Syphon** (Mac). Then pick **Magic Moire Studio** as a source in your software.
 4. To make a clip, click **Render MOV**. Files are saved to `Pictures/DiffPatterns/Renders`.
-5. To quit, click **Quit Moire Studio** at the bottom of the right-hand column, or
+5. To quit, click **Quit Magic Moire Studio** at the bottom of the right-hand column, or
    close the console window.
 
 ---
@@ -70,6 +71,7 @@ The screen has four columns: **Layer A · Preview · Layer B · Combine & output
 | Control | What it does |
 |---|---|
 | **Pattern** | One of 17 patterns (see [Patterns](#patterns)). |
+| **Colour** | The colour of the layer's lines (default black). Click the swatch to pick one. |
 | **Spacing** | Distance between lines, in pixels at the output size. |
 | **Line weight** | How much of each spacing is black (0.05 thin – 0.95 thick). |
 | **Count** | Rays, spiral arms or spokes. Only shown for patterns that use it. |
@@ -79,7 +81,7 @@ The screen has four columns: **Layer A · Preview · Layer B · Combine & output
 | **Show layer B** | Layer B only. Untick it to hide Layer B and work with one pattern. Its controls fold away, and the preview, renders, PNGs and live output use Layer A alone. The loop length then comes from Layer A only. Your Layer B settings are kept for when you tick it again. |
 
 Every slider has a **↺** button, and double-clicking the slider does the same thing:
-both reset it to its default. The ↺ turns blue whenever that value differs from its default.
+both reset it to its default. The colour has a **↺** button too. The ↺ turns blue whenever that value differs from its default.
 
 ### Preview and transport
 
@@ -92,12 +94,31 @@ The preview shows exactly what will be rendered, scaled down.
 
 | Control | What it does |
 |---|---|
-| **Blend** | **Overlay**: both layers drawn on top of each other. **Difference (XOR)**: black where exactly one layer has a line. **Intersect**: black only where both layers do. |
-| **Background** | **Transparent** (alpha channel) or **White**. |
+| **Blend** | How Layer B is drawn over Layer A. See [Blend modes](#blend-modes) below. |
+| **Background** | **Transparent** (alpha channel), **White** or **Black**. |
 | **Codec** | **HAP / HAP Alpha**, which plays on the GPU in Resolume, **ProRes 4444**, or **PNG sequence** (numbered frames in a folder of their own). |
 | **Size / FPS** | Output resolution (square) and frame rate. Used for renders and live output. |
 | **Duration** | **Seamless loop** (worked out for you) or **Fixed length** in seconds. |
 | **Max loop** | Refuses to render loops longer than this, as a guard against accidental hour-long renders. |
+
+### Blend modes
+
+Layer B is drawn on top of Layer A. Where only one layer has a line you see that layer's
+colour; the blend mode decides the colour where **both** layers have a line.
+
+| Mode | Where the lines cross |
+|---|---|
+| **Alpha (normal)** | Layer B's colour covers Layer A. |
+| **Add** | The two colours are added together and get brighter (red + cyan = white). |
+| **Difference** | The difference between the two colours. Identical colours give black. |
+| **Difference inverted** | White minus the difference. Identical colours give white. |
+| **Mask: XOR** | Crossings are cut out, so they become background. Lines elsewhere keep their colour. |
+| **Mask: intersect** | Only the crossings are kept, in Layer B's colour. |
+
+With both layers black (the default), Alpha looks like the classic overlaid moiré. For
+coloured moiré, try two contrasting colours with **Difference** on a **Black** background.
+
+The preview, live output, renders and PNGs all use the same blending maths, so they match.
 
 The info box underneath shows how often each layer repeats and the resulting loop length.
 
@@ -159,7 +180,7 @@ render and deletes the unfinished file or folder.
 - Files go to `Pictures/DiffPatterns/Renders`, named after the pattern(s) and the
   date and time. They never overwrite an earlier file.
 - **PNG sequence** writes `frame_00001.png`, `frame_00002.png`… into a new folder. Frames
-  have transparency, or a white background if you chose White. A seamless loop
+  have transparency, or a solid background if you chose White or Black. A seamless loop
   plays straight through from the last frame back to the first.
 - **HAP Alpha** is the best choice for Resolume. **ProRes 4444** works in editing software.
 - Renders run on the CPU at roughly 0.15 s per frame at 1080 px and about 0.6 s at 2160 px.
@@ -169,7 +190,7 @@ render and deletes the unfinished file or folder.
 ### Save a single PNG
 
 **Save PNG frame** saves exactly what the preview shows at that moment, at the full output
-size, with transparency or a white background. Pause first and use the scrub bar to pick
+size, with transparency or the chosen background. Pause first and use the scrub bar to pick
 the moment. The file name includes the time, e.g. `moire_spiral_square_grid_…_t3.25s.png`.
 
 For a set of still, non-animated patterns, `make_moire.py` generates 20 patterns as
@@ -183,27 +204,27 @@ coarse the lines are).
 Tick **Send to Spout** (Windows) or **Send to Syphon** (macOS). The output is drawn on the
 GPU and runs at 60 fps at 2160×2160 on a typical graphics card.
 
-- It uses the **size, FPS, blend and background** set in the Combine & output column.
+- It uses the **colours, size, FPS, blend and background** you've set.
 - It follows **Play, Pause and the scrub bar**, and every slider and OSC change.
-- **Sender name** is the name receivers see (default "Moire Studio").
+- **Sender name** is the name receivers see (default "Magic Moire Studio").
 - **Flip vertically**: tick it if the picture arrives upside down.
 - The output keeps running if you close the browser tab, until you untick it or quit the app.
 
 | Software | Where to find it |
 |---|---|
-| Resolume Arena / Avenue | Sources → Spout (Windows) or Syphon (Mac) → *Moire Studio* |
+| Resolume Arena / Avenue | Sources → Spout (Windows) or Syphon (Mac) → *Magic Moire Studio* |
 | TouchDesigner | Syphon Spout In TOP |
 | OBS | Spout2 plugin / Syphon Client source |
 | MadMapper, Millumin, VDMX | Syphon (Mac) / Spout (Windows) input |
 
 Changing a pattern, its spacing or its offset takes a moment while the new pattern is drawn.
-Spin, angle, blend and background changes are instant.
+Spin, angle, colour, blend and background changes are instant.
 
 ---
 
 ## OSC reference
 
-Moire Studio listens for OSC on **UDP port 9000** on every network interface. You can
+Magic Moire Studio listens for OSC on **UDP port 9000** on every network interface. You can
 change the port or turn OSC off under **OSC control** on the page. The page also lists
 every address and shows the most recent messages; unrecognised addresses are marked *(ignored)*.
 
@@ -235,6 +256,7 @@ Replace `a` with `b` for Layer B.
 | `/moire/a/angle` | float | −180–180 | Start angle in degrees |
 | `/moire/a/x` | float | −540–540 | Horizontal offset in px |
 | `/moire/a/y` | float | −540–540 | Vertical offset in px |
+| `/moire/a/color` | string, or 3 numbers | `#rrggbb`, or r g b | Layer colour (alias `colour`). Numbers are 0–1, or 0–255 if any is above 1. |
 | `/moire/b/on` | 1 / 0, or no argument | | Show, hide, or toggle Layer B (aliases `show`, `enable`). Layer A is always on. |
 | `/moire/a/<value>/norm` | float | 0–1 | Any value above, scaled to its range |
 | `/moire/a/<value>/reset` | none | | Reset one value to its default |
@@ -250,8 +272,8 @@ Replace `a` with `b` for Layer B.
 
 | Address | Arguments | Effect |
 |---|---|---|
-| `/moire/mode` | `union` `xor` `intersect`, or 0–2 | Blend mode |
-| `/moire/background` | `transparent` `white`, or 0–1 | Background |
+| `/moire/mode` | `alpha` `add` `difference` `difference_inverted` `xor` `intersect`, or 0–5 | Blend mode (`union` still works and means `alpha`) |
+| `/moire/background` | `transparent` `white` `black`, or 0–2 | Background |
 | `/moire/play` | 1 / 0, or no argument | Play, pause, or toggle |
 | `/moire/time` | float (seconds) | Jump to a point in the animation |
 | `/moire/live` | 1 / 0, or no argument | Start, stop, or toggle Spout/Syphon output |
@@ -275,7 +297,9 @@ and toggles work as they are.
 /moire/a/spin 12.0
 /moire/b/pattern 8            (square grid)
 /moire/b/spin/norm 0.25       (-45 °/s: 0.25 of the way from -90 to 90)
-/moire/mode xor
+/moire/mode difference
+/moire/a/color "#ff2200"
+/moire/b/color 0 0.8 1          (r g b, 0-1)
 /moire/b/on 0                 (hide layer B)
 /moire/png                    (save this frame)
 /moire/live 1
@@ -285,7 +309,7 @@ Quick test from Python, using the [python-osc](https://pypi.org/project/python-o
 
 ```python
 from pythonosc.udp_client import SimpleUDPClient
-c = SimpleUDPClient("127.0.0.1", 9000)   # use the Moire Studio computer's IP from another device
+c = SimpleUDPClient("127.0.0.1", 9000)   # use the Magic Moire Studio computer's IP from another device
 c.send_message("/moire/a/spin", 20.0)
 c.send_message("/moire/b/pattern", "square_grid")
 ```
@@ -297,14 +321,14 @@ c.send_message("/moire/b/pattern", "square_grid")
 - Use `/norm` addresses on faders, so the fader's 0–1 range covers the whole slider.
   For example, a fader on `/moire/a/spin/norm` is centred at zero spin.
 - Use a button sending `/moire/a/spin/reset` to snap back to the default.
-- Moire Studio doesn't send OSC back yet, so TouchOSC controls won't move when you
+- Magic Moire Studio doesn't send OSC back yet, so TouchOSC controls won't move when you
   change things on the page.
 
 ---
 
 ## Updates
 
-Moire Studio checks this repository's releases when it starts, and when you click
+Magic Moire Studio checks this repository's releases when it starts, and when you click
 **Check now** under **Updates**.
 
 - When a newer version exists, a **banner** appears at the top of the right-hand column
@@ -323,7 +347,7 @@ Moire Studio checks this repository's releases when it starts, and when you clic
 
 | Problem | Fix |
 |---|---|
-| Render says *ffmpeg not found* | Use `MoireStudio_with_ffmpeg.exe`, or install ffmpeg and put it on your PATH or next to the app. On Mac: `brew install ffmpeg`. |
+| Render says *ffmpeg not found* | Use `MagicMoireStudio_with_ffmpeg.exe`, or install ffmpeg and put it on your PATH or next to the app. On Mac: `brew install ffmpeg`. |
 | Spout/Syphon picture is upside down | Tick **Flip vertically**. |
 | Nothing arrives over OSC | Check the page says *Listening on UDP port 9000*, and allow the app in your firewall for private networks. The sender must use this computer's IP, not 127.0.0.1, when sending from another device. **Recent messages** shows anything that does arrive. |
 | *Can't listen on UDP 9000* | Another program is using that port. Pick a different port under OSC control. |
@@ -353,7 +377,7 @@ it also builds the bundled version.
 **macOS app** (build on the Mac, Apple Silicon or Intel, macOS 12+):
 ```bash
 chmod +x build_mac.sh
-./build_mac.sh                              # dist/Moire Studio.app
+./build_mac.sh                              # dist/Magic Moire Studio.app
 FFMPEG_BIN=/path/to/static/ffmpeg ./build_mac.sh   # also builds a version with ffmpeg inside
 ```
 The script checks OpenGL and Syphon before building. Bundling ffmpeg needs a *static*
@@ -361,7 +385,7 @@ ffmpeg build; Homebrew's won't work, because it depends on Homebrew's libraries.
 The app isn't signed, so on other Macs right-click it and choose **Open** the first time.
 
 **Releasing:** raise `APP_VERSION` in `app_state.py`, rebuild, and create a GitHub release
-tagged `vX.Y.Z`. Attach `MoireStudio.exe`, `MoireStudio_with_ffmpeg.exe` and, for Mac, a
+tagged `vX.Y.Z`. Attach `MagicMoireStudio.exe`, `MagicMoireStudio_with_ffmpeg.exe` and, for Mac, a
 `.zip` with `mac` in its name. Use exactly those names, because that's how the updater finds them.
 
 ### Files
@@ -371,6 +395,7 @@ tagged `vX.Y.Z`. Attach `MoireStudio.exe`, `MoireStudio_with_ffmpeg.exe` and, fo
 | `moire_studio.py` | Server, pattern engine, MOV renderer |
 | `app_state.py` | Shared state, defaults, settings, version number |
 | `live_output.py` | GPU live renderer with Spout and Syphon output |
+| `blend.py` | Colour blend modes, shared by the preview, live output and renders |
 | `osc_control.py` | OSC listener and address map |
 | `updater.py` | Update checks and Windows self-update |
 | `index.html` | The control page |
@@ -382,7 +407,7 @@ tagged `vX.Y.Z`. Attach `MoireStudio.exe`, `MoireStudio_with_ffmpeg.exe` and, fo
 
 ## Licences
 
-`MoireStudio_with_ffmpeg.exe` includes an **FFmpeg** build from
+`MagicMoireStudio_with_ffmpeg.exe` includes an **FFmpeg** build from
 [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), which is licensed under the **GPL v3**.
 FFmpeg's source code is at [ffmpeg.org](https://ffmpeg.org/download.html#get-sources).
 
