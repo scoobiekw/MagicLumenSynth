@@ -1,0 +1,27 @@
+# Tool settings only (the app is built with PyInstaller, not packaged).
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--tb=short"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = [".scratch", "build", "dist"]
+
+[tool.ruff.lint]
+# pyflakes + pycodestyle errors, plus imports at the top of the file
+select = ["F", "E", "PLC0415"]
+ignore = [
+    "E501",   # long data lines (DEFAULT_LAYERS) read better unwrapped; nothing formats the code
+    "E402",   # moire_studio.py imports app modules after setting up paths and the console
+    "E701", "E702",   # one-line `if ...: x; return` dispatch in osc_control is the house style
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Optional or heavy dependencies are imported where they're used, so the app
+# still starts when they're missing (Spout/Syphon/OpenGL, ctypes on Windows).
+"live_output.py" = ["PLC0415"]
+"moire_studio.py" = ["PLC0415"]
+"updater.py" = ["PLC0415"]
+"make_moire.py" = ["PLC0415"]

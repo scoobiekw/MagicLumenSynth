@@ -510,6 +510,8 @@ updater finds them.
 | `make_moire.py` | Stand-alone generator for still PNG pattern sets |
 | `build_windows.bat` / `build_mac.sh` | Build scripts |
 | `.github/workflows/mac-release.yml` | Builds the Mac apps for each release on GitHub |
+| `.github/workflows/tests.yml` | Runs `ruff` and `pytest` on every push |
+| `dev_server.py` | Runs this checkout on port 8795 with throwaway settings, for development |
 | `icon.ico` / `icon.icns` | App icons |
 
 ---
