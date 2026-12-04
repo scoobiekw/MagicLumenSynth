@@ -1,0 +1,368 @@
+# Magic Moire Maker
+
+**Moire Studio** layers two line patterns, spins them against each other and lets you
+watch the moiré that appears. You can then:
+
+- **Render a MOV** that loops seamlessly. The loop length is worked out from the two spin rates.
+- **Send it live** to VJ and media-server software: **Spout** on Windows, **Syphon** on macOS.
+- **Control it over OSC** from TouchOSC, Lemur, Max, TouchDesigner, a lighting desk, and so on.
+
+The app runs a small local server and shows its controls in your web browser.
+
+---
+
+## Contents
+
+1. [Download and install](#download-and-install)
+2. [Quick start](#quick-start)
+3. [The screen](#the-screen)
+4. [Patterns](#patterns)
+5. [Seamless loops](#seamless-loops)
+6. [Rendering a MOV](#rendering-a-mov)
+7. [Live output: Spout and Syphon](#live-output-spout-and-syphon)
+8. [OSC reference](#osc-reference)
+9. [Updates](#updates)
+10. [Troubleshooting](#troubleshooting)
+11. [Building from source](#building-from-source)
+12. [Licences](#licences)
+
+---
+
+## Download and install
+
+Download from the [latest release](https://github.com/scoobiekw/MagicMoireMaker/releases/latest).
+
+| File | Use it when |
+|---|---|
+| `MoireStudio_with_ffmpeg.exe` | **Windows, recommended.** Self-contained, so nothing else is needed. |
+| `MoireStudio.exe` | Windows, smaller download. MOV rendering needs [ffmpeg](https://ffmpeg.org/download.html) installed (on your PATH, or `ffmpeg.exe` next to the app). |
+| macOS | Build it once with `build_mac.sh` (see [Building from source](#building-from-source)). |
+
+There's no installer. Put the exe wherever you like and double-click it.
+
+- **Windows SmartScreen** may warn that the app is unrecognised, because it isn't code-signed.
+  Choose **More info → Run anyway**.
+- **Windows Firewall** may ask about network access the first time. Allow it on
+  **private networks** if you want to control the app over OSC from another device.
+
+---
+
+## Quick start
+
+1. Double-click the exe. A small console window opens and your browser shows the studio.
+2. Choose a **pattern** for Layer A and Layer B, then set different **spin** speeds.
+   The moiré appears in the preview straight away.
+3. To use it live in Resolume or similar, tick **Send to Spout** (Windows) or
+   **Send to Syphon** (Mac). Then pick **Moire Studio** as a source in your software.
+4. To make a clip, click **Render MOV**. Files are saved to `Pictures/DiffPatterns/Renders`.
+5. To quit, click **Quit Moire Studio** at the bottom of the right-hand column, or
+   close the console window.
+
+---
+
+## The screen
+
+The screen has four columns: **Layer A · Preview · Layer B · Combine & output**.
+
+### Layer A and Layer B
+
+| Control | What it does |
+|---|---|
+| **Pattern** | One of 17 patterns (see [Patterns](#patterns)). |
+| **Spacing** | Distance between lines, in pixels at the output size. |
+| **Line weight** | How much of each spacing is black (0.05 thin – 0.95 thick). |
+| **Count** | Rays, spiral arms or spokes. Only shown for patterns that use it. |
+| **Spin** | Rotation speed in degrees per second. Positive turns clockwise. |
+| **Start angle** | The layer's rotation at time 0. |
+| **Offset X / Y** | Moves the layer's centre. Two offset centres make the classic two-centre moiré. |
+
+Every slider has a **↺** button, and double-clicking the slider does the same thing:
+both reset it to its default. The ↺ turns blue whenever that value differs from its default.
+
+### Preview and transport
+
+The preview shows exactly what will be rendered, scaled down.
+
+- **Pause / Play** stops and starts the animation, and the live output with it.
+- The **scrub bar** jumps to any point in the loop.
+
+### Combine & output
+
+| Control | What it does |
+|---|---|
+| **Blend** | **Overlay**: both layers drawn on top of each other. **Difference (XOR)**: black where exactly one layer has a line. **Intersect**: black only where both layers do. |
+| **Background** | **Transparent** (alpha channel) or **White**. |
+| **Codec** | **HAP / HAP Alpha**, which plays on the GPU in Resolume, or **ProRes 4444**. |
+| **Size / FPS** | Output resolution (square) and frame rate. Used for renders and live output. |
+| **Duration** | **Seamless loop** (worked out for you) or **Fixed length** in seconds. |
+| **Max loop** | Refuses to render loops longer than this, as a guard against accidental hour-long renders. |
+
+The info box underneath shows how often each layer repeats and the resulting loop length.
+
+---
+
+## Patterns
+
+Each pattern looks the same again after rotating by a certain angle, its **symmetry**.
+That angle is what makes seamless loops possible.
+
+| Pattern | Repeats every | Notes |
+|---|---|---|
+| Parallel lines | 180° | |
+| Wavy lines | 180° | |
+| Concentric circles | any angle | Spinning has no visible effect |
+| Zone plate | any angle | Rings get closer together towards the edge |
+| Radial lines | 360° ÷ count | Default 36 rays |
+| Spiral | 360° ÷ count | Count = number of arms |
+| Log spiral | 360° ÷ count | Spacing sets how tightly it winds |
+| Polar grid | 360° ÷ count | Rings plus spokes |
+| Square grid | 90° | |
+| Triangle grid | 60° | |
+| Checkerboard | 90° | Line weight is ignored |
+| Dot grid (square) | 90° | Line weight sets the dot size |
+| Dot grid (hex) | 60° | Line weight sets the dot size |
+| Concentric squares | 90° | |
+| Concentric diamonds | 90° | |
+| Concentric hexagons | 60° | |
+| Hyperbolic (x·y) | 90° | |
+
+---
+
+## Seamless loops
+
+A layer looks the same again after `symmetry ÷ |spin|` seconds. The clip loops when
+**both** layers line up at the same moment, which is the smallest time that is a whole
+multiple of both.
+
+> **Example:** radial lines (36 rays, 10° symmetry) at 4°/s repeat every 2.5 s.
+> A square grid (90°) at −6°/s repeats every 15 s. **Loop = 15 s.**
+
+The last frame of a render leads directly into the first, with no jump.
+
+Spin rates that are close but not simple ratios can give very long loops. Parallel lines
+at 3°/s against a grid at −5°/s need 180 s. Round the speeds (4 and −6 rather than 3.9
+and −6.1) to keep loops short. **Max loop** stops a render before it starts if the loop
+is too long.
+
+---
+
+## Rendering a MOV
+
+Click **Render MOV**. The progress bar shows frames done and an estimated time left.
+**Cancel** stops the render and deletes the unfinished file.
+
+- Files go to `Pictures/DiffPatterns/Renders`, named after the two patterns and the
+  date and time. They never overwrite an earlier file.
+- **HAP Alpha** is the best choice for Resolume. **ProRes 4444** works in editing software.
+- Renders run on the CPU at roughly 0.15 s per frame at 1080 px and about 0.6 s at 2160 px.
+  A 15-second loop at 30 fps and 2160 px takes about 4–5 minutes.
+- **Open renders folder** opens the folder in Explorer or Finder.
+
+---
+
+## Live output: Spout and Syphon
+
+Tick **Send to Spout** (Windows) or **Send to Syphon** (macOS). The output is drawn on the
+GPU and runs at 60 fps at 2160×2160 on a typical graphics card.
+
+- It uses the **size, FPS, blend and background** set in the Combine & output column.
+- It follows **Play, Pause and the scrub bar**, and every slider and OSC change.
+- **Sender name** is the name receivers see (default "Moire Studio").
+- **Flip vertically**: tick it if the picture arrives upside down.
+- The output keeps running if you close the browser tab, until you untick it or quit the app.
+
+| Software | Where to find it |
+|---|---|
+| Resolume Arena / Avenue | Sources → Spout (Windows) or Syphon (Mac) → *Moire Studio* |
+| TouchDesigner | Syphon Spout In TOP |
+| OBS | Spout2 plugin / Syphon Client source |
+| MadMapper, Millumin, VDMX | Syphon (Mac) / Spout (Windows) input |
+
+Changing a pattern, its spacing or its offset takes a moment while the new pattern is drawn.
+Spin, angle, blend and background changes are instant.
+
+---
+
+## OSC reference
+
+Moire Studio listens for OSC on **UDP port 9000** on every network interface. You can
+change the port or turn OSC off under **OSC control** on the page. The page also lists
+every address and shows the most recent messages; unrecognised addresses are marked *(ignored)*.
+
+OSC changes appear on the page and in the live output straight away, and edits on the page
+are kept in sync too.
+
+### Conventions
+
+- **Layers:** `a` or `1` is Layer A, and `b` or `2` is Layer B. Addresses are case-insensitive.
+- **Types:** int, float, string, `T`/`F` and bundles are all accepted. Numbers can be int or float.
+- **Out-of-range values** are clamped to the slider range.
+- **`/norm`:** add it to any layer value address to send **0.0–1.0**, scaled to that
+  slider's range. Use this for faders and encoders.
+- **`/reset`:** add it to a layer value to reset that value, or send `/moire/a/reset`
+  to reset the whole layer.
+
+### Layer addresses
+
+Replace `a` with `b` for Layer B.
+
+| Address | Arguments | Range | Effect |
+|---|---|---|---|
+| `/moire/a/pattern` | string or int | key or 0–16 | Pattern. Keys below. |
+| `/moire/a/pattern/norm` | float | 0–1 | Pattern, chosen by fader position |
+| `/moire/a/spacing` | float | 6–600 | Line spacing, px at output size (alias `period`) |
+| `/moire/a/weight` | float | 0.05–0.95 | Line weight (alias `duty`) |
+| `/moire/a/count` | int | 1–180 | Rays, arms or spokes |
+| `/moire/a/spin` | float | −90–90 | Degrees per second, + = clockwise |
+| `/moire/a/angle` | float | −180–180 | Start angle in degrees |
+| `/moire/a/x` | float | −540–540 | Horizontal offset in px |
+| `/moire/a/y` | float | −540–540 | Vertical offset in px |
+| `/moire/a/<value>/norm` | float | 0–1 | Any value above, scaled to its range |
+| `/moire/a/<value>/reset` | none | | Reset one value to its default |
+| `/moire/a/reset` | none | | Reset the whole layer |
+
+**Pattern keys and index numbers:**
+`0 lines` · `1 wavy_lines` · `2 circles` · `3 zone_plate` · `4 radial` · `5 spiral` ·
+`6 log_spiral` · `7 polar_grid` · `8 square_grid` · `9 triangle_grid` · `10 checkerboard` ·
+`11 dots_square` · `12 dots_hex` · `13 concentric_squares` · `14 concentric_diamonds` ·
+`15 concentric_hexagons` · `16 hyperbolic`
+
+### Global addresses
+
+| Address | Arguments | Effect |
+|---|---|---|
+| `/moire/mode` | `union` `xor` `intersect`, or 0–2 | Blend mode |
+| `/moire/background` | `transparent` `white`, or 0–1 | Background |
+| `/moire/play` | 1 / 0, or no argument | Play, pause, or toggle |
+| `/moire/time` | float (seconds) | Jump to a point in the animation |
+| `/moire/live` | 1 / 0, or no argument | Start, stop, or toggle Spout/Syphon output |
+| `/moire/live/name` | string | Spout/Syphon sender name |
+| `/moire/live/flip` | 1 / 0 | Flip the live output vertically |
+| `/moire/size` | int (64–8192) | Output size in px |
+| `/moire/fps` | float (1–120) | Output frame rate |
+| `/moire/render` | none | Start a MOV render with the current settings |
+| `/moire/cancel` | none | Cancel the render |
+| `/moire/reset` | none | Reset both layers and the blend mode |
+
+For on/off addresses, any number of 0.5 or more counts as *on*, so TouchOSC buttons
+and toggles work as they are.
+
+### Examples
+
+```
+/moire/a/pattern spiral
+/moire/a/count 3
+/moire/a/spin 12.0
+/moire/b/pattern 8            (square grid)
+/moire/b/spin/norm 0.25       (-45 °/s: 0.25 of the way from -90 to 90)
+/moire/mode xor
+/moire/live 1
+```
+
+Quick test from Python, using the [python-osc](https://pypi.org/project/python-osc/) package:
+
+```python
+from pythonosc.udp_client import SimpleUDPClient
+c = SimpleUDPClient("127.0.0.1", 9000)   # use the Moire Studio computer's IP from another device
+c.send_message("/moire/a/spin", 20.0)
+c.send_message("/moire/b/pattern", "square_grid")
+```
+
+### TouchOSC tips
+
+- Set the connection to **UDP**, host = the IP address of the computer running Moire
+  Studio, send port = **9000**.
+- Use `/norm` addresses on faders, so the fader's 0–1 range covers the whole slider.
+  For example, a fader on `/moire/a/spin/norm` is centred at zero spin.
+- Use a button sending `/moire/a/spin/reset` to snap back to the default.
+- Moire Studio doesn't send OSC back yet, so TouchOSC controls won't move when you
+  change things on the page.
+
+---
+
+## Updates
+
+Moire Studio checks this repository's releases when it starts, and when you click
+**Check now** under **Updates**.
+
+- When a newer version exists, a **banner** appears at the top of the right-hand column
+  with a link to the release.
+- **Windows:** click **Install & restart**. The app downloads the new exe, checks its
+  **SHA-256**, swaps itself, and opens the new version. A download that fails the check
+  is thrown away, and the old version stays.
+- **macOS:** you get the download link.
+- **Check when the app starts** can be turned off under **Update source**. The source
+  can also point at a fork (`github:owner/repo`) or a JSON manifest URL. Leave it blank
+  for the official releases.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Render says *ffmpeg not found* | Use `MoireStudio_with_ffmpeg.exe`, or install ffmpeg and put it on your PATH or next to the app. On Mac: `brew install ffmpeg`. |
+| Spout/Syphon picture is upside down | Tick **Flip vertically**. |
+| Nothing arrives over OSC | Check the page says *Listening on UDP port 9000*, and allow the app in your firewall for private networks. The sender must use this computer's IP, not 127.0.0.1, when sending from another device. **Recent messages** shows anything that does arrive. |
+| *Can't listen on UDP 9000* | Another program is using that port. Pick a different port under OSC control. |
+| Loop is very long | Use simpler spin ratios (see [Seamless loops](#seamless-loops)), or switch Duration to **Fixed length**. |
+| Browser tab didn't open | Open `http://127.0.0.1:8765` yourself. The console window shows the exact address. If a second copy is running it uses the next port up. |
+| Windows SmartScreen warning | **More info → Run anyway** (the app isn't code-signed). |
+
+Settings (OSC port, update source) are stored in `%APPDATA%\MoireStudio\settings.json`
+(Windows) or `~/Library/Application Support/MoireStudio/settings.json` (macOS).
+
+---
+
+## Building from source
+
+You need Python 3.10 or newer.
+
+**Run from source:**
+```bash
+pip install numpy pillow moderngl glcontext glfw SpoutGL     # Windows
+pip install numpy pillow moderngl glcontext "syphon-python[numpy]"   # macOS
+python moire_studio.py
+```
+
+**Windows exes:** run `build_windows.bat`. Results go to `dist\`. If ffmpeg is on your PATH,
+it also builds the bundled version.
+
+**macOS app** (build on the Mac, Apple Silicon or Intel, macOS 12+):
+```bash
+chmod +x build_mac.sh
+./build_mac.sh                              # dist/Moire Studio.app
+FFMPEG_BIN=/path/to/static/ffmpeg ./build_mac.sh   # also builds a version with ffmpeg inside
+```
+The script checks OpenGL and Syphon before building. Bundling ffmpeg needs a *static*
+ffmpeg build; Homebrew's won't work, because it depends on Homebrew's libraries.
+The app isn't signed, so on other Macs right-click it and choose **Open** the first time.
+
+**Releasing:** raise `APP_VERSION` in `app_state.py`, rebuild, and create a GitHub release
+tagged `vX.Y.Z`. Attach `MoireStudio.exe`, `MoireStudio_with_ffmpeg.exe` and, for Mac, a
+`.zip` with `mac` in its name. Use exactly those names, because that's how the updater finds them.
+
+### Files
+
+| File | What it is |
+|---|---|
+| `moire_studio.py` | Server, pattern engine, MOV renderer |
+| `app_state.py` | Shared state, defaults, settings, version number |
+| `live_output.py` | GPU live renderer with Spout and Syphon output |
+| `osc_control.py` | OSC listener and address map |
+| `updater.py` | Update checks and Windows self-update |
+| `index.html` | The control page |
+| `make_moire.py` | Stand-alone generator for still PNG pattern sets |
+| `build_windows.bat` / `build_mac.sh` | Build scripts |
+| `icon.ico` / `icon.icns` | App icons |
+
+---
+
+## Licences
+
+`MoireStudio_with_ffmpeg.exe` includes an **FFmpeg** build from
+[gyan.dev](https://www.gyan.dev/ffmpeg/builds/), which is licensed under the **GPL v3**.
+FFmpeg's source code is at [ffmpeg.org](https://ffmpeg.org/download.html#get-sources).
+
+Other components: NumPy and Pillow (BSD-style licences), ModernGL (MIT), GLFW (zlib),
+SpoutGL / Spout (BSD), syphon-python / Syphon (MIT / BSD).

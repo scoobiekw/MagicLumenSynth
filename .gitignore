@@ -1,0 +1,16 @@
+# build output
+build/
+dist/
+*.spec
+.venv*/
+__pycache__/
+*.pyc
+
+# binaries are published as release assets, not committed
+*.exe
+*.exe.old
+*.exe.new
+ffmpeg*
+
+# local helpers
+Start Moire Studio.bat
