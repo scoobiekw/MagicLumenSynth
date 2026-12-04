@@ -38,9 +38,14 @@ Download from the [latest release](https://github.com/scoobiekw/MagicMoireStudio
 |---|---|
 | `MagicMoireStudio_with_ffmpeg.exe` | **Windows, recommended.** Self-contained, so nothing else is needed. |
 | `MagicMoireStudio.exe` | Windows, smaller download. MOV rendering needs [ffmpeg](https://ffmpeg.org/download.html) installed (on your PATH, or `ffmpeg.exe` next to the app). |
-| macOS | Build it once with `build_mac.sh` (see [Building from source](#building-from-source)). |
+| `MagicMoireStudio-mac-arm64.zip` | **Mac with Apple Silicon** (M1 and later). Unzip and move the app to Applications. |
+| `MagicMoireStudio-mac-x86_64.zip` | **Intel Mac.** Unzip and move the app to Applications. |
 
-There's no installer. Put the exe wherever you like and double-click it.
+The Mac apps aren't signed: the first time, right-click the app and choose **Open**, then **Open**
+again. MOV rendering on a Mac needs ffmpeg (`brew install ffmpeg`). You can also build the app
+yourself with `build_mac.sh` (see [Building from source](#building-from-source)).
+
+There's no installer. On Windows, put the exe wherever you like and double-click it.
 
 - **Windows SmartScreen** may warn that the app is unrecognised, because it isn't code-signed.
   Choose **More info → Run anyway**.
@@ -480,9 +485,13 @@ The script checks OpenGL and Syphon before building. Bundling ffmpeg needs a *st
 ffmpeg build; Homebrew's won't work, because it depends on Homebrew's libraries.
 The app isn't signed, so on other Macs right-click it and choose **Open** the first time.
 
-**Releasing:** raise `APP_VERSION` in `app_state.py`, rebuild, and create a GitHub release
-tagged `vX.Y.Z`. Attach `MagicMoireStudio.exe`, `MagicMoireStudio_with_ffmpeg.exe` and, for Mac, a
-`.zip` with `mac` in its name. Use exactly those names, because that's how the updater finds them.
+**Releasing:** raise `APP_VERSION` in `app_state.py`, rebuild on Windows, and create a GitHub release
+tagged `vX.Y.Z` with `MagicMoireStudio.exe` and `MagicMoireStudio_with_ffmpeg.exe` attached. Publishing
+the release starts the **Mac release builds** workflow (`.github/workflows/mac-release.yml`), which
+builds the app on GitHub's Apple Silicon and Intel Macs and attaches `MagicMoireStudio-mac-arm64.zip`
+and `MagicMoireStudio-mac-x86_64.zip` after a few minutes. To add Mac builds to an older release, run
+that workflow from the Actions tab and give it the tag. Keep these file names, because that's how the
+updater finds them.
 
 ### Files
 
@@ -500,6 +509,7 @@ tagged `vX.Y.Z`. Attach `MagicMoireStudio.exe`, `MagicMoireStudio_with_ffmpeg.ex
 | `index.html` | The control page |
 | `make_moire.py` | Stand-alone generator for still PNG pattern sets |
 | `build_windows.bat` / `build_mac.sh` | Build scripts |
+| `.github/workflows/mac-release.yml` | Builds the Mac apps for each release on GitHub |
 | `icon.ico` / `icon.icns` | App icons |
 
 ---
