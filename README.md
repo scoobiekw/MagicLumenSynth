@@ -320,6 +320,7 @@ Replace `a` with `b` for Layer B.
 | `/moire/preset/save` | name | Save the current look as a preset |
 | `/moire/output/recall` | name or index | Recall an output preset (size, FPS, codec, duration) |
 | `/moire/output/save` | name | Save the current output settings as a preset |
+| `/moire/sync` | none | Send every value back to this device (needs [feedback](#feedback-sending-osc-back-to-controllers) on) |
 
 For on/off addresses, any number of 0.5 or more counts as *on*, so TouchOSC buttons
 and toggles work as they are.
@@ -359,8 +360,52 @@ c.send_message("/moire/b/pattern", "square_grid")
 - Use `/norm` addresses on faders, so the fader's 0–1 range covers the whole slider.
   For example, a fader on `/moire/a/spin/norm` is centred at zero spin.
 - Use a button sending `/moire/a/spin/reset` to snap back to the default.
-- Magic Moire Studio doesn't send OSC back yet, so TouchOSC controls won't move when you
-  change things on the page.
+- Turn on **Send feedback to controllers** (see below) and set TouchOSC's receive port to
+  **9001**, so its faders and buttons move when you change things on the page.
+
+### Feedback: sending OSC back to controllers
+
+With **Send feedback to controllers** ticked under **OSC control**, Magic Moire Studio sends
+its state back, so faders, buttons and labels on TouchOSC, Lemur, Open Stage Control or
+TouchDesigner follow changes made on the page, by another controller, by a preset recall or by
+`/moire/reset`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Send feedback to controllers | off | Turns feedback on |
+| Host | empty | A fixed device to send to, as an IP address or host name (e.g. a TouchDesigner machine). Optional. |
+| Port | 9001 | UDP port feedback is sent to (TouchOSC's usual receive port) |
+| Reply to whichever device last sent OSC | on | Also sends to the IP that last sent OSC to the app, so a tablet works without typing its address |
+| Echo a change back to the controller that made it | off | Normally a value isn't sent back to the device that just set it, which avoids fader jitter. That device still gets the side effects: e.g. the count after a pattern change, or everything a reset or preset recall changed. |
+
+The page shows where feedback is going and how many messages have been sent.
+
+**What's sent.** The same addresses the app accepts, so a control that sends an address also
+receives it:
+
+| Address | Type | Value |
+|---|---|---|
+| `/moire/a/spacing`, `weight`, `count`, `spin`, `angle`, `x`, `y` | f (count: i) | The value |
+| `/moire/a/<param>/norm` | f | The same value as 0–1 of the slider range, for faders |
+| `/moire/a/pattern` | s | Pattern key, e.g. `spiral` |
+| `/moire/a/pattern/index` | i | Pattern index (0–16) |
+| `/moire/a/color` | s | `#rrggbb` |
+| `/moire/b/on` | i | 1/0 |
+| `/moire/mode`, `/moire/background` | i | Index (see the table above) |
+| `/moire/play`, `/moire/live`, `/moire/live/flip` | i | 1/0 |
+| `/moire/live/name` | s | Spout/Syphon sender name |
+| `/moire/size` | i | Output size in px |
+| `/moire/fps` | f | Output frame rate |
+| `/moire/time` | f | Play position in seconds, sent on play, pause and seek (not continuously) |
+| `/moire/preset/names` | s s s… | Look preset names, in list order, for labelling preset buttons |
+| `/moire/output/names` | s s s… | Output preset names |
+
+Layer B uses `/moire/b/…`. Only values that changed are sent, as one OSC bundle per change,
+and at most about 30 bundles a second per device, so dragging a slider doesn't flood the
+network.
+
+**Catching up.** A device gets every value the first time it sends OSC to the app, when the
+feedback settings change, and whenever it sends `/moire/sync`.
 
 ---
 
@@ -393,7 +438,7 @@ Magic Moire Studio checks this repository's releases when it starts, and when yo
 | Browser tab didn't open | Open `http://127.0.0.1:8765` yourself. The console window shows the exact address. If a second copy is running it uses the next port up. |
 | Windows SmartScreen warning | **More info → Run anyway** (the app isn't code-signed). |
 
-Settings (OSC port, update source) are stored in `%APPDATA%\MoireStudio\settings.json`
+Settings (OSC port, OSC feedback, update source) are stored in `%APPDATA%\MoireStudio\settings.json`
 (Windows) or `~/Library/Application Support/MoireStudio/settings.json` (macOS). Presets are in
 `presets.json` in the same folder. Set the `MOIRE_CONFIG_DIR` environment variable to use a
 different folder (handy for a portable copy).
@@ -417,7 +462,8 @@ pip install pytest
 python -m pytest tests
 ```
 The tests cover the preset store, the HTTP API (they start a real server on a free port with
-its own settings folder) and the OSC handler.
+its own settings folder), the OSC handler and OSC feedback (a local UDP socket stands in for the
+controller).
 
 **Windows exes:** run `build_windows.bat`. Results go to `dist\`. If ffmpeg is on your PATH,
 it also builds the bundled version.
@@ -445,6 +491,7 @@ tagged `vX.Y.Z`. Attach `MagicMoireStudio.exe`, `MagicMoireStudio_with_ffmpeg.ex
 | `live_output.py` | GPU live renderer with Spout and Syphon output |
 | `blend.py` | Colour blend modes, shared by the preview, live output and renders |
 | `osc_control.py` | OSC listener and address map |
+| `osc_feedback.py` | OSC feedback: sends state changes back to controllers |
 | `presets.py` | Look and output presets: save, recall, export, import |
 | `tests/` | pytest tests |
 | `updater.py` | Update checks and Windows self-update |
