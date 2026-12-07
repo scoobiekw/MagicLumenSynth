@@ -60,21 +60,28 @@ There's no installer. On Windows, put the exe wherever you like and double-click
 1. Double-click the exe. A small console window opens and your browser shows the studio.
 2. Choose a **pattern** for Layer A and Layer B, then set different **spin** speeds.
    The moiré appears in the preview straight away.
-3. To use it live in Resolume or similar, tick **Send to Spout** (Windows) or
+3. To use it live in Resolume or similar, open **Outputs** and tick **Send to Spout** (Windows) or
    **Send to Syphon** (Mac). Then pick **Magic Moire Studio** as a source in your software.
-4. To make a clip, click **Render MOV**. Files are saved to `Pictures/DiffPatterns/Renders` unless you choose another **Renders folder**.
-5. To quit, click **Quit Magic Moire Studio** in the **Updates** pane, or
+4. To make a clip, click **Render MOV** under **Outputs**. Files are saved to `Pictures/DiffPatterns/Renders` unless you choose another **Renders folder**.
+5. To quit, click **Quit Magic Moire Studio** under **Settings**, or
    close the console window.
 
 ---
 
 ## The screen
 
-The screen is a set of panes: **Preview**, **Layer A**, **Layer B**, **Blend**, **Output & render**,
-**Presets**, **Spout/Syphon output**, **OSC control** and **Updates**. They sit in as many
-columns as the window has room for (one to four). Click a pane's title to fold it away, and drag
-it by its grip (⋮⋮) to any place in any column, with a mouse or a finger. The page remembers
-which panes are folded and where they are, separately for each number of columns.
+The screen holds what you play live: **Layer A** on the left, the **Preview**, **Blend** and
+**Presets** in the middle, and **Layer B** on the right. In a narrower window they share two
+columns, or stack in one. Click a pane's title to fold it away, and drag it by its grip (⋮⋮) to
+any place in any column, with a mouse or a finger. The page remembers which panes are folded and
+where they are, separately for each number of columns.
+
+Everything else is in the menus at the top:
+
+- **Settings**: OSC control, network control (a phone or iPad as a remote) and **Quit**.
+- **Outputs**: the output size, codec and duration, rendering, and the live Spout/Syphon output.
+  While a render runs, its progress shows next to **Outputs**.
+- **Help**: the version, a link to this guide, and updates.
 
 ### Layer A and Layer B
 
@@ -102,7 +109,7 @@ The preview shows exactly what will be rendered, scaled down.
 - **Pause / Play** stops and starts the animation, and the live output with it.
 - The **scrub bar** jumps to any point in the loop.
 
-### Blend, and Output & render
+### Blend, and Outputs
 
 | Control | What it does |
 |---|---|
@@ -170,8 +177,8 @@ Presets are stored in `presets.json`, next to the settings file (see [Troublesho
 The app keeps running on the computer, and a phone or tablet on the same network can open the
 same page to control it by touch.
 
-1. On the computer, tick **Allow control from other devices on this network** in the
-   **Network control** pane. The pane shows the address to open, such as `http://192.168.1.10:8765/`.
+1. On the computer, open **Settings** and tick **Allow control from other devices on this network**.
+   It shows the address to open, such as `http://192.168.1.10:8765/`.
 2. On the phone or iPad, open that address in the browser.
 
 Changes from either side show on both, and in the live output, at once.
@@ -262,7 +269,7 @@ coarse the lines are).
 
 ## Live output: Spout and Syphon
 
-Tick **Send to Spout** (Windows) or **Send to Syphon** (macOS). The output is drawn on the
+Under **Outputs**, tick **Send to Spout** (Windows) or **Send to Syphon** (macOS). The output is drawn on the
 GPU and runs at 60 fps at 2160×2160 on a typical graphics card.
 
 - It uses the **colours, width and height, FPS, blend and background** you've set (rounded down to multiples of 4).
@@ -306,7 +313,7 @@ Install steps, parameters, OSC addresses and build instructions: [resolume/READM
 ## OSC reference
 
 Magic Moire Studio listens for OSC on **UDP port 9000** on every network interface. You can
-change the port or turn OSC off under **OSC control** on the page. The page also lists
+change the port or turn OSC off under **Settings → OSC control**. It also lists
 every address and shows the most recent messages; unrecognised addresses are marked *(ignored)*.
 
 OSC changes appear on the page and in the live output straight away, and edits on the page
@@ -419,7 +426,7 @@ c.send_message("/moire/b/pattern", "square_grid")
 
 ### Feedback: sending OSC back to controllers
 
-With **Send feedback to controllers** ticked under **OSC control**, Magic Moire Studio sends
+With **Send feedback to controllers** ticked under **Settings → OSC control**, Magic Moire Studio sends
 its state back, so faders, buttons and labels on TouchOSC, Lemur, Open Stage Control or
 TouchDesigner follow changes made on the page, by another controller, by a preset recall or by
 `/moire/reset`.
@@ -467,7 +474,7 @@ feedback settings change, and whenever it sends `/moire/sync`.
 ## Updates
 
 Magic Moire Studio checks this repository's releases when it starts, and when you click
-**Check now** under **Updates**.
+**Check now** under **Help → Updates**.
 
 - When a newer version exists, a **banner** appears at the top of the page
   with a link to the release.
