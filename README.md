@@ -80,8 +80,10 @@ The screen has four columns: **Layer A · Preview · Layer B · Combine & output
 | **Colour** | The colour of the layer's lines (default black). Click the swatch to pick one. |
 | **Spacing** | Distance between lines, in pixels at the output size. |
 | **Line weight** | How much of each spacing is black (0.05 thin – 0.95 thick). |
+| **Zoom** | Scales the whole pattern about its centre (0.1–10, 1 = as drawn). Unlike Spacing it scales everything, so a zone plate, log spiral or hyperbolic pattern zooms as a picture would. |
 | **Count** | Rays, spiral arms or spokes. Only shown for patterns that use it. |
 | **Spin** | Rotation speed in degrees per second. Positive turns clockwise. |
+| **Spiral curl** | Spirals only: which way the arms bend. **Follow spin** (the default) trails them behind the turn, as if dragged through liquid. When the spin reverses they ease through straight to the other side over 5 seconds rather than flipping, and a stopped spiral keeps its last curl. **Clockwise** and **Counterclockwise** fix the curl as if the spiral were turning that way. Renders draw the settled curl. |
 | **Start angle** | The layer's rotation at time 0. |
 | **Offset X / Y** | Moves the layer's centre, as far as the edge of the canvas (X up to half the width, Y up to half the height). Two offset centres make the classic two-centre moiré. |
 | **Show layer B** | Layer B only. Untick it to hide Layer B and work with one pattern. Its controls fold away, and the preview, renders, PNGs and live output use Layer A alone. The loop length then comes from Layer A only. Your Layer B settings are kept for when you tick it again. |
@@ -265,7 +267,7 @@ Spin, angle, colour, blend and background changes are instant.
 
 **Moire Pattern** is one pattern layer as a Resolume source plugin (FFGL), with no app running:
 put it on two layers and blend them in Resolume (e.g. Difference) to make the moiré. Same 17
-patterns, spacing, line weight, count, spin, angle, offsets and colour, drawn on the GPU at the
+patterns, spacing, line weight, count, spin, angle, offsets, zoom, spiral curl and colour, drawn on the GPU at the
 composition's size. Download `MoirePattern.dll` (Windows) or `MoirePattern-FFGL-osx-universal.zip`
 (macOS) from the release.
 
@@ -308,9 +310,11 @@ Replace `a` with `b` for Layer B.
 | `/moire/a/pattern/norm` | float | 0–1 | Pattern, chosen by fader position |
 | `/moire/a/spacing` | float | 6–600 | Line spacing, px at output size (alias `period`) |
 | `/moire/a/weight` | float | 0.05–0.95 | Line weight (alias `duty`) |
+| `/moire/a/zoom` | float | 0.1–10 | Pattern scale, 1 = as drawn (alias `scale`) |
 | `/moire/a/count` | int | 1–180 | Rays, arms or spokes |
 | `/moire/a/spin` | float | −90–90 | Degrees per second, + = clockwise |
 | `/moire/a/angle` | float | −180–180 | Start angle in degrees |
+| `/moire/a/curl` | string or int | `spin`, `cw`, `ccw` (0–2) | Spiral curl: follow spin, clockwise, counterclockwise |
 | `/moire/a/x` | float | ± width / 2 | Horizontal offset in px (`/norm` 0–1 = left edge to right edge) |
 | `/moire/a/y` | float | ± height / 2 | Vertical offset in px (`/norm` 0–1 = top edge to bottom edge) |
 | `/moire/a/color` | string, or 3 numbers | `#rrggbb`, or r g b | Layer colour (alias `colour`). Numbers are 0–1, or 0–255 if any is above 1. |
@@ -413,7 +417,8 @@ receives it:
 
 | Address | Type | Value |
 |---|---|---|
-| `/moire/a/spacing`, `weight`, `count`, `spin`, `angle`, `x`, `y` | f (count: i) | The value |
+| `/moire/a/spacing`, `weight`, `count`, `spin`, `angle`, `x`, `y`, `zoom` | f (count: i) | The value |
+| `/moire/a/curl` | i | Spiral curl index: 0 follow spin, 1 clockwise, 2 counterclockwise |
 | `/moire/a/<param>/norm` | f | The same value as 0–1 of the slider range, for faders |
 | `/moire/a/pattern` | s | Pattern key, e.g. `spiral` |
 | `/moire/a/pattern/index` | i | Pattern index (0–16) |
