@@ -60,10 +60,10 @@ There's no installer. On Windows, put the exe wherever you like and double-click
 1. Double-click the exe (on a Mac, the app). The studio opens in its own window.
 2. Choose a **pattern** for Layer A and Layer B, then set different **spin** speeds.
    The moiré appears in the preview straight away.
-3. To use it live in Resolume or similar, open **Outputs** and tick **Send to Spout** (Windows) or
-   **Send to Syphon** (Mac). Then pick **Magic Moire Studio** as a source in your software.
-4. To make a clip, click **Render MOV** under **Outputs**. Files are saved to `Pictures/DiffPatterns/Renders` unless you choose another **Renders folder**.
-5. To quit, close the window, or click **Quit Magic Moire Studio** under **Settings**.
+3. To use it live in Resolume or similar, choose **Output → Send to Spout** (Windows) or
+   **Output → Send to Syphon** (Mac). Then pick **Magic Moire Studio** as a source in your software.
+4. To make a clip, choose **File → Render MOV…** and click **Render MOV**. Files are saved to `Pictures/DiffPatterns/Renders` unless you choose another folder under **Edit → Preferences…**.
+5. To quit, close the window, or choose **File → Quit** (Ctrl+Q).
 
 ---
 
@@ -76,18 +76,26 @@ any place in any column, with a mouse or a finger. Drag the gap between two colu
 their widths (double-click it to even them out). The page remembers which panes are folded, where
 they are and how wide the columns are, separately for each number of columns.
 
-Everything else is in the menus at the top:
+Everything else is in the menus at the top. They work the same in the app window, a browser and
+on a phone or iPad; on a Mac, Ctrl is ⌘.
 
-- **Settings**: OSC control, the app window, network control (a phone or iPad as a remote) and **Quit**.
-- **Outputs**: the output size, codec and duration, rendering, the live Spout/Syphon output, and
-  the **viewer**. While a render runs, its progress shows next to **Outputs**.
-- **Help**: the version, a link to this guide, and updates.
+| Menu | What's in it |
+|---|---|
+| **File** | **New look** (the default layers), recall, save and delete looks, import and export presets, **Render MOV…** (Ctrl+R), **Save PNG frame** (Ctrl+Shift+S), cancel a render, open the renders folder, **Quit** (Ctrl+Q). While a render runs, its progress shows next to **File**. |
+| **Edit** | Copy layer A to B (or B to A), **Swap layers**, reset either layer, and **Preferences…** (Ctrl+,): OSC control, the renders folder, the app window, network control (a phone or iPad as a remote) and where updates come from. |
+| **View** | Tick or untick each pane to open or fold it, **Reset layout**, **Open viewer**, **Open in browser**, **OSC monitor** (recent messages and every address), **Full screen** (F11). |
+| **Playback** | **Play / Pause** (Space), **Go to start** (Home), seamless loop or fixed length. |
+| **Output** | Size, swap width and height, frame rate and codec, **Send to Spout/Syphon** (Ctrl+L), flip vertically, recall and save output presets, and **Output settings…** for all of them at once. |
+| **Help** | **User guide** (F1), OSC addresses, **Check for updates…**, release notes, **About**. |
+
+Menus open with a click, or from the keyboard with Alt and the menu's first letter (or F10), then
+the arrow keys and Enter. Space and Home are left to a text box or slider that's being edited.
+On another device, the commands that change the computer itself (Quit, folders, updates) are greyed out.
 
 The studio runs in its own window, with one taskbar (or Dock) entry and no terminal. Closing the
 window quits the app. To use your web browser instead, tick **Open in the web browser instead of
-the app's own window** under **Settings → App window** (from the next start), or start the app with
-`--browser`. **Open this page in your browser** there opens a browser tab as well, while the window
-stays open.
+the app's own window** under **Edit → Preferences… → App window** (from the next start), or start the app with
+`--browser`. **View → Open in browser** opens a browser tab as well, while the window stays open.
 
 ### Layer A and Layer B
 
@@ -180,7 +188,7 @@ Presets are stored in `presets.json`, next to the settings file (see [Troublesho
 
 ### Viewer
 
-**Outputs → Open the viewer** opens the picture alone in your browser, filling its window (letterboxed to
+**View → Open viewer** opens the picture alone in your browser, filling its window (letterboxed to
 the output's shape) and drawn at the screen's resolution. Put it on a projector, a second screen or
 a tablet, and double-click (or double-tap) it for fullscreen. It follows every change made on the
 page, over OSC or from another device. Its address is the page's with `/view` added, such as
@@ -192,7 +200,7 @@ so choose **White** or **Black** for a clean picture.
 The app keeps running on the computer, and a phone or tablet on the same network can open the
 same page to control it by touch.
 
-1. On the computer, open **Settings** and tick **Allow control from other devices on this network**.
+1. On the computer, open **Edit → Preferences…** and tick **Allow control from other devices on this network**.
    It shows the address to open, such as `http://192.168.1.10:8765/`.
 2. On the phone or iPad, open that address in the browser.
 
@@ -284,7 +292,7 @@ coarse the lines are).
 
 ## Live output: Spout and Syphon
 
-Under **Outputs**, tick **Send to Spout** (Windows) or **Send to Syphon** (macOS). The output is drawn on the
+Choose **Output → Send to Spout** (Windows) or **Output → Send to Syphon** (macOS), or press Ctrl+L. The output is drawn on the
 GPU and runs at 60 fps at 2160×2160 on a typical graphics card.
 
 - It uses the **colours, width and height, FPS, blend and background** you've set (rounded down to multiples of 4).
@@ -328,8 +336,8 @@ Install steps, parameters, OSC addresses and build instructions: [resolume/READM
 ## OSC reference
 
 Magic Moire Studio listens for OSC on **UDP port 9000** on every network interface. You can
-change the port or turn OSC off under **Settings → OSC control**. It also lists
-every address and shows the most recent messages; unrecognised addresses are marked *(ignored)*.
+change the port or turn OSC off under **Edit → Preferences… → OSC control**. **View → OSC monitor**
+lists every address and shows the most recent messages; unrecognised addresses are marked *(ignored)*.
 
 OSC changes appear on the page and in the live output straight away, and edits on the page
 are kept in sync too.
@@ -444,7 +452,7 @@ c.send_message("/moire/b/pattern", "square_grid")
 
 ### Feedback: sending OSC back to controllers
 
-With **Send feedback to controllers** ticked under **Settings → OSC control**, Magic Moire Studio sends
+With **Send feedback to controllers** ticked under **Edit → Preferences… → OSC control**, Magic Moire Studio sends
 its state back, so faders, buttons and labels on TouchOSC, Lemur, Open Stage Control or
 TouchDesigner follow changes made on the page, by another controller, by a preset recall or by
 `/moire/reset`.
@@ -494,7 +502,7 @@ feedback settings change, and whenever it sends `/moire/sync`.
 ## Updates
 
 Magic Moire Studio checks this repository's releases when it starts, and when you click
-**Check now** under **Help → Updates**.
+**Help → Check for updates…**.
 
 - When a newer version exists, a **banner** appears at the top of the page
   with a link to the release.
