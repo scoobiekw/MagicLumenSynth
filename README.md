@@ -51,7 +51,7 @@ There's no installer. On Windows, put the exe wherever you like and double-click
 - **Windows SmartScreen** may warn that the app is unrecognised, because it isn't code-signed.
   Choose **More info → Run anyway**.
 - **Windows Firewall** may ask about network access the first time. Allow it on
-  **private networks** if you want to control the app over OSC from another device.
+  **private networks** if you want to control the app from another device (over OSC, or from a phone or iPad).
 
 ---
 
@@ -164,6 +164,23 @@ presets from such a file; when a name already exists, the imported one is rename
 *Red spiral (2)*. Nothing is overwritten.
 
 Presets are stored in `presets.json`, next to the settings file (see [Troubleshooting](#troubleshooting)).
+
+### Control from a phone or iPad
+
+The app keeps running on the computer, and a phone or tablet on the same network can open the
+same page to control it by touch.
+
+1. On the computer, tick **Allow control from other devices on this network** in the
+   **Network control** pane. The pane shows the address to open, such as `http://192.168.1.10:8765/`.
+2. On the phone or iPad, open that address in the browser.
+
+Changes from either side show on both, and in the live output, at once.
+
+- It's off until you turn it on. While it's off, other devices are refused.
+- Anyone on the network can then control the app, so use it on a network you trust.
+- Some things stay on the computer, so another device can't do them: settings (OSC, the renders
+  folder, the update source), choosing or opening folders, updates, and **Quit**.
+- If the device can't connect, allow Magic Moire Studio through the firewall on **private networks**.
 
 ---
 
