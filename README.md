@@ -103,9 +103,9 @@ the app's own window** under **Edit → Preferences… → App window** (from th
 |---|---|
 | **Pattern** | One of 17 patterns (see [Patterns](#patterns)). |
 | **Colour** | The colour of the layer's lines (default black): click the swatch to pick one, drag the slider beside it for opacity, or type a hex code (`#rrggbb`, or `#rrggbbaa` with opacity). Half opacity draws the lines half see-through, in every blend mode. |
+| **Zoom** | Scales the whole pattern about its centre (0.1–10, 1 = as drawn). Unlike Spacing it scales everything, so a zone plate, log spiral or hyperbolic pattern zooms as a picture would. |
 | **Spacing** | Distance between lines, in pixels at the output size. |
 | **Line weight** | How much of each spacing is black (0.05 thin – 0.95 thick). |
-| **Zoom** | Scales the whole pattern about its centre (0.1–10, 1 = as drawn). Unlike Spacing it scales everything, so a zone plate, log spiral or hyperbolic pattern zooms as a picture would. |
 | **Count** | Rays, spiral arms or spokes. Only shown for patterns that use it. |
 | **Spin** | Rotation speed in degrees per second. Positive turns clockwise. |
 | **Spiral curl** | Spirals only: which way the arms bend. **Follow spin** (the default) trails them behind the turn, as LiquidTurntable's spiral does: the frame's edge lags half a turn behind the centre (or the spiral's own winding, if that's less). When the spin reverses, the spiral has weight. Over 5 seconds, on a smooth S-curve, it slows, stops as its arms straighten, and comes back the other way as they sweep round to trail on the other side. Nothing turns faster than the spin. A stopped spiral keeps its last curl. **Clockwise** and **Counterclockwise** fix the curl as if the spiral were turning that way, with the pattern's full winding set by its spacing. Renders draw the settled curl and spin. |
@@ -576,13 +576,24 @@ The script checks OpenGL and Syphon before building. Bundling ffmpeg needs a *st
 ffmpeg build; Homebrew's won't work, because it depends on Homebrew's libraries.
 The app isn't signed, so on other Macs right-click it and choose **Open** the first time.
 
-**Releasing:** raise `APP_VERSION` in `app_state.py`, rebuild on Windows, and create a GitHub release
-tagged `vX.Y.Z` with `MagicMoireStudio.exe` and `MagicMoireStudio_with_ffmpeg.exe` attached. Publishing
-the release starts the **Mac release builds** workflow (`.github/workflows/mac-release.yml`), which
-builds the app on GitHub's Apple Silicon and Intel Macs and attaches `MagicMoireStudio-mac-arm64.zip`
-and `MagicMoireStudio-mac-x86_64.zip` after a few minutes. To add Mac builds to an older release, run
-that workflow from the Actions tab and give it the tag. Keep these file names, because that's how the
-updater finds them.
+**Releasing:** write the release notes, then on Windows run
+
+```powershell
+powershell -File release.ps1 -Version 1.6.0-rc.2 -Notes notes.md -DryRun   # checks, builds and self-tests only
+powershell -File release.ps1 -Version 1.6.0-rc.2 -Notes notes.md           # a version with -rc.N is a prerelease
+```
+
+It sets `APP_VERSION` in `app_state.py`, commits and pushes, and waits for the **Tests** run on
+that commit; if it fails, nothing is released. Then it builds both Windows exes (moving aside a
+copy running from `dist\`), runs each with `--self-test` (the app window opens, checks that the
+page started with its menus and WebGL, and closes), and creates the GitHub release tagged
+`vX.Y.Z` with the exes attached. Publishing starts the **Mac release builds** workflow
+(`.github/workflows/mac-release.yml`), which builds the app on GitHub's Apple Silicon and Intel
+Macs, attaches `MagicMoireStudio-mac-arm64.zip` and `MagicMoireStudio-mac-x86_64.zip`, and then
+self-tests the Mac app's window, and the **Resolume plugin** workflow, which attaches the
+plugins. The script waits for both and checks all eight files are there. To add Mac builds to an
+older release, run that workflow from the Actions tab and give it the tag. Keep these file
+names, because that's how the updater finds them.
 
 ### Files
 
@@ -590,7 +601,9 @@ updater finds them.
 |---|---|
 | `moire_studio.py` | Server, pattern engine, MOV renderer |
 | `app_state.py` | Shared state, defaults, settings, version number |
-| `app_window.py` | The app's own window (pywebview), or the browser if there's none |
+| `app_window.py` | The app's own window (pywebview), or the browser if there's none; `--self-test` |
+| `release.ps1` | Releases a version: CI, build, self-test, publish (see Releasing) |
+| `tools/window_shot.ps1` | Screenshots one window (the app's) by its own pixels |
 | `live_output.py` | GPU live renderer with Spout and Syphon output |
 | `blend.py` | Colour blend modes, shared by the preview, live output and renders |
 | `osc_control.py` | OSC listener and address map |

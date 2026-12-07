@@ -1,5 +1,6 @@
-* text=auto
-*.sh text eol=lf
+# Every checkout gets LF, on Windows too (CI's included), so the tests read the files as
+# they're written here. Only the Windows batch file keeps CRLF.
+* text=auto eol=lf
 *.bat text eol=crlf
 *.ico binary
 *.icns binary
