@@ -89,7 +89,7 @@ Everything else is in the menus at the top:
 | Control | What it does |
 |---|---|
 | **Pattern** | One of 17 patterns (see [Patterns](#patterns)). |
-| **Colour** | The colour of the layer's lines (default black). Click the swatch to pick one. |
+| **Colour** | The colour of the layer's lines (default black): click the swatch to pick one, drag the slider beside it for opacity, or type a hex code (`#rrggbb`, or `#rrggbbaa` with opacity). Half opacity draws the lines half see-through, in every blend mode. |
 | **Spacing** | Distance between lines, in pixels at the output size. |
 | **Line weight** | How much of each spacing is black (0.05 thin – 0.95 thick). |
 | **Zoom** | Scales the whole pattern about its centre (0.1–10, 1 = as drawn). Unlike Spacing it scales everything, so a zone plate, log spiral or hyperbolic pattern zooms as a picture would. |
@@ -115,7 +115,7 @@ The preview shows exactly what will be rendered, scaled down.
 | Control | What it does |
 |---|---|
 | **Blend** | How Layer B is drawn over Layer A. See [Blend modes](#blend-modes) below. |
-| **Background** | **Transparent** (alpha channel), **White** or **Black**. |
+| **Background** | Any colour, with opacity, picked like a layer colour. **Transparent**, **White** and **Black** set those in one click. Fully opaque gives a solid background; anything less keeps an alpha channel in renders, PNGs and live output. |
 | **Codec** | **HAP / HAP Alpha**, which plays on the GPU in Resolume, **ProRes 4444**, or **PNG sequence** (numbered frames in a folder of their own). |
 | **Width / Height / FPS** | Output resolution in px (64–8192 each side) and frame rate. Used for renders, PNG frames and live output. **Quick size** picks 1080×1080, 1920×1080, 3840×2160 or 2160×2160; **⇄ Swap** flips portrait and landscape. The preview shows the true shape, letterboxed. HAP needs both sides to be multiples of 4 and ProRes multiples of 2, so renders round down and the page says so. |
 | **Duration** | **Seamless loop** (worked out for you) or **Fixed length** in seconds. |
@@ -258,7 +258,7 @@ render and deletes the unfinished file or folder.
   path or pick one with **Choose…**; clear the box to go back), named after the pattern(s) and the
   date and time. They never overwrite an earlier file.
 - **PNG sequence** writes `frame_00001.png`, `frame_00002.png`… into a new folder. Frames
-  have transparency, or a solid background if you chose White or Black. A seamless loop
+  have transparency, or a solid background if you chose a fully opaque one. A seamless loop
   plays straight through from the last frame back to the first.
 - **HAP Alpha** is the best choice for Resolume. **ProRes 4444** works in editing software.
 - Renders run on the CPU at roughly 0.15 s per frame at 1080 px and about 0.6 s at 2160 px.
@@ -268,7 +268,7 @@ render and deletes the unfinished file or folder.
 ### Save a single PNG
 
 **Save PNG frame** saves exactly what the preview shows at that moment, at the full output
-size, with transparency or the chosen background. Pause first and use the scrub bar to pick
+size, with transparency unless the background is fully opaque. Pause first and use the scrub bar to pick
 the moment. The file name includes the time, e.g. `moire_spiral_square_grid_…_t3.25s.png`.
 
 For a set of still, non-animated patterns, `make_moire.py` generates 20 patterns as
@@ -356,7 +356,7 @@ Replace `a` with `b` for Layer B.
 | `/moire/a/curl` | string or int | `spin`, `cw`, `ccw` (0–2) | Spiral curl: follow spin, clockwise, counterclockwise |
 | `/moire/a/x` | float | ± width / 2 | Horizontal offset in px (`/norm` 0–1 = left edge to right edge) |
 | `/moire/a/y` | float | ± height / 2 | Vertical offset in px (`/norm` 0–1 = top edge to bottom edge) |
-| `/moire/a/color` | string, or 3 numbers | `#rrggbb`, or r g b | Layer colour (alias `colour`). Numbers are 0–1, or 0–255 if any is above 1. |
+| `/moire/a/color` | string, or 3–4 numbers | `#rrggbb` / `#rrggbbaa`, or r g b (a) | Layer colour and opacity (alias `colour`). Numbers are 0–1, or 0–255 if any of r, g, b is above 1. Without an opacity the colour is fully opaque. |
 | `/moire/b/on` | 1 / 0, or no argument | | Show, hide, or toggle Layer B (aliases `show`, `enable`). Layer A is always on. |
 | `/moire/a/<value>/norm` | float | 0–1 | Any value above, scaled to its range |
 | `/moire/a/<value>/reset` | none | | Reset one value to its default |
@@ -373,7 +373,8 @@ Replace `a` with `b` for Layer B.
 | Address | Arguments | Effect |
 |---|---|---|
 | `/moire/mode` | `alpha` `add` `difference` `difference_inverted` `xor` `intersect`, or 0–5 | Blend mode (`union` still works and means `alpha`) |
-| `/moire/background` | `transparent` `white` `black`, or 0–2 | Background |
+| `/moire/background` | `transparent` `white` `black`, 0–2, a colour (`#rrggbb` / `#rrggbbaa`), or r g b (a) | Background |
+| `/moire/background/color` | a colour, or r g b (a) | Background colour, as above |
 | `/moire/play` | 1 / 0, or no argument | Play, pause, or toggle |
 | `/moire/time` | float (seconds) | Jump to a point in the animation |
 | `/moire/live` | 1 / 0, or no argument | Start, stop, or toggle Spout/Syphon output |
@@ -407,6 +408,8 @@ and toggles work as they are.
 /moire/mode difference
 /moire/a/color "#ff2200"
 /moire/b/color 0 0.8 1          (r g b, 0-1)
+/moire/b/color 0 0.8 1 0.5      (the same, half see-through)
+/moire/background "#10101080"   (dark grey, half see-through)
 /moire/b/on 0                 (hide layer B)
 /moire/png                    (save this frame)
 /moire/live 1
@@ -461,9 +464,11 @@ receives it:
 | `/moire/a/<param>/norm` | f | The same value as 0–1 of the slider range, for faders |
 | `/moire/a/pattern` | s | Pattern key, e.g. `spiral` |
 | `/moire/a/pattern/index` | i | Pattern index (0–16) |
-| `/moire/a/color` | s | `#rrggbb` |
+| `/moire/a/color` | s | `#rrggbb`, or `#rrggbbaa` when not fully opaque |
 | `/moire/b/on` | i | 1/0 |
-| `/moire/mode`, `/moire/background` | i | Index (see the table above) |
+| `/moire/mode` | i | Index (see the table above) |
+| `/moire/background` | i | Index, sent only when the background is exactly Transparent, White or Black |
+| `/moire/background/color` | s | The background as `#rrggbb` or `#rrggbbaa`, always sent |
 | `/moire/play`, `/moire/live`, `/moire/live/flip` | i | 1/0 |
 | `/moire/live/name` | s | Spout/Syphon sender name |
 | `/moire/width`, `/moire/height` | i | Output width and height in px |
