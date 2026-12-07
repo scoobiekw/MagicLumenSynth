@@ -20,7 +20,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 # Optional or heavy dependencies are imported where they're used, so the app
-# still starts when they're missing (Spout/Syphon/OpenGL, ctypes on Windows).
+# still starts when they're missing (Spout/Syphon/OpenGL, pywebview, ctypes on Windows).
+"app_window.py" = ["PLC0415"]
 "live_output.py" = ["PLC0415"]
 "moire_studio.py" = ["PLC0415"]
 "updater.py" = ["PLC0415"]

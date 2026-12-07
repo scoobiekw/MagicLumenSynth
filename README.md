@@ -57,14 +57,13 @@ There's no installer. On Windows, put the exe wherever you like and double-click
 
 ## Quick start
 
-1. Double-click the exe. A small console window opens and your browser shows the studio.
+1. Double-click the exe (on a Mac, the app). The studio opens in its own window.
 2. Choose a **pattern** for Layer A and Layer B, then set different **spin** speeds.
    The moiré appears in the preview straight away.
 3. To use it live in Resolume or similar, open **Outputs** and tick **Send to Spout** (Windows) or
    **Send to Syphon** (Mac). Then pick **Magic Moire Studio** as a source in your software.
 4. To make a clip, click **Render MOV** under **Outputs**. Files are saved to `Pictures/DiffPatterns/Renders` unless you choose another **Renders folder**.
-5. To quit, click **Quit Magic Moire Studio** under **Settings**, or
-   close the console window.
+5. To quit, close the window, or click **Quit Magic Moire Studio** under **Settings**.
 
 ---
 
@@ -79,10 +78,16 @@ they are and how wide the columns are, separately for each number of columns.
 
 Everything else is in the menus at the top:
 
-- **Settings**: OSC control, network control (a phone or iPad as a remote) and **Quit**.
+- **Settings**: OSC control, the app window, network control (a phone or iPad as a remote) and **Quit**.
 - **Outputs**: the output size, codec and duration, rendering, the live Spout/Syphon output, and
   the **viewer**. While a render runs, its progress shows next to **Outputs**.
 - **Help**: the version, a link to this guide, and updates.
+
+The studio runs in its own window, with one taskbar (or Dock) entry and no terminal. Closing the
+window quits the app. To use your web browser instead, tick **Open in the web browser instead of
+the app's own window** under **Settings → App window** (from the next start), or start the app with
+`--browser`. **Open this page in your browser** there opens a browser tab as well, while the window
+stays open.
 
 ### Layer A and Layer B
 
@@ -175,7 +180,7 @@ Presets are stored in `presets.json`, next to the settings file (see [Troublesho
 
 ### Viewer
 
-**Outputs → Open the viewer** opens the picture alone, filling the browser window (letterboxed to
+**Outputs → Open the viewer** opens the picture alone in your browser, filling its window (letterboxed to
 the output's shape) and drawn at the screen's resolution. Put it on a projector, a second screen or
 a tablet, and double-click (or double-tap) it for fullscreen. It follows every change made on the
 page, over OSC or from another device. Its address is the page's with `/view` added, such as
@@ -512,16 +517,18 @@ Magic Moire Studio checks this repository's releases when it starts, and when yo
 | Nothing arrives over OSC | Check the page says *Listening on UDP port 9000*, and allow the app in your firewall for private networks. The sender must use this computer's IP, not 127.0.0.1, when sending from another device. **Recent messages** shows anything that does arrive. |
 | *Can't listen on UDP 9000* | Another program is using that port. Pick a different port under OSC control. |
 | Loop is very long | Use simpler spin ratios (see [Seamless loops](#seamless-loops)), or switch Duration to **Fixed length**. |
-| Browser tab didn't open | Open `http://127.0.0.1:8765` yourself. The console window shows the exact address. If a second copy is running it uses the next port up. |
+| The window is blank, or no window opens | The window needs Microsoft Edge WebView2, which comes with Windows 11 and up-to-date Windows 10 (otherwise get the *Evergreen Runtime* from Microsoft). Without it, the app opens the page in your browser instead. You can also open `http://127.0.0.1:8765` yourself: the exact address is in `log.txt` in the settings folder below. If a second copy is running it uses the next port up. |
+| The app is running but has no window | Look in Task Manager's **Details** tab for `MagicMoireStudio.exe` and end it. Then start the app again. |
 | Windows SmartScreen warning | **More info → Run anyway** (the app isn't code-signed). |
 
 The app picks up where you left off: the layers, blend, background, output size and live output
 name come back the next time it starts (the clock starts again from 0 and the live output starts
 off). They're kept in `state.json`, in the settings folder below.
 
-Settings (OSC port, OSC feedback, update source, renders folder) are stored in `%APPDATA%\MoireStudio\settings.json`
+Settings (OSC port, OSC feedback, update source, renders folder, app window or browser) are stored in `%APPDATA%\MoireStudio\settings.json`
 (Windows) or `~/Library/Application Support/MoireStudio/settings.json` (macOS). Presets are in
-`presets.json` in the same folder. Set the `MOIRE_CONFIG_DIR` environment variable to use a
+`presets.json` in the same folder, and what the app reported as it ran (its address, ffmpeg, live
+output, any errors) is in `log.txt`. Set the `MOIRE_CONFIG_DIR` environment variable to use a
 different folder (handy for a portable copy).
 
 ---
@@ -532,10 +539,12 @@ You need Python 3.10 or newer.
 
 **Run from source:**
 ```bash
-pip install numpy pillow moderngl glcontext glfw SpoutGL     # Windows
-pip install numpy pillow moderngl glcontext "syphon-python[numpy]"   # macOS
-python moire_studio.py
+pip install numpy pillow moderngl glcontext glfw SpoutGL pywebview     # Windows
+pip install numpy pillow moderngl glcontext "syphon-python[numpy]" pywebview   # macOS
+python moire_studio.py               # in the app window
+python moire_studio.py --browser     # in your browser instead
 ```
+Without pywebview it opens in the browser.
 
 **Tests:**
 ```bash
@@ -573,6 +582,7 @@ updater finds them.
 |---|---|
 | `moire_studio.py` | Server, pattern engine, MOV renderer |
 | `app_state.py` | Shared state, defaults, settings, version number |
+| `app_window.py` | The app's own window (pywebview), or the browser if there's none |
 | `live_output.py` | GPU live renderer with Spout and Syphon output |
 | `blend.py` | Colour blend modes, shared by the preview, live output and renders |
 | `osc_control.py` | OSC listener and address map |
