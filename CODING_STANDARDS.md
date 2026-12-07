@@ -4,7 +4,7 @@ Ruff and pytest enforce the mechanical rules. These are the judgement calls.
 
 ## Renderers agree
 
-One geometry, five renderers: NumPy in `moire_studio.py` (renders, PNG frames), the GLSL shader in `blend.py`, the live output in `live_output.py`, the WebGL preview in `index.html`, and the Resolume plugins' procedural patterns in `resolume/MoireField.glsl` (patterns and geometry only). The Moire Synth plugin's mixes, render styles, palettes and rates go beyond the app and live only in the plugin. A change to offsets, rotation, canvas size, pattern scale or blending updates every one of them, so the preview, the live output and the renders still match pixel for pixel. The shared contract: +x moves right, +y moves down, a positive angle turns clockwise, and the pattern centre sits at the frame centre plus the offset (`tests/test_api.py` checks it at the PNG seam).
+One geometry, five renderers: NumPy in `moire_studio.py` (renders, PNG frames), the GLSL shader in `blend.py`, the live output in `live_output.py`, the WebGL preview in `index.html`, and the Resolume plugins' procedural patterns in `resolume/MoireField.glsl` (patterns, geometry, and the blending the Moire Pattern effect shares with the app). The Moire Synth plugin's mixes, render styles, palettes and rates go beyond the app and live only in the plugin. A change to offsets, rotation, canvas size, pattern scale or blending updates every one of them, so the preview, the live output and the renders still match pixel for pixel. The shared contract: +x moves right, +y moves down, a positive angle turns clockwise, and the pattern centre sits at the frame centre plus the offset (`tests/test_api.py` checks it at the PNG seam).
 
 ## Python owns shared values
 

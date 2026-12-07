@@ -265,8 +265,9 @@ Spin, angle, colour, blend and background changes are instant.
 
 ## Resolume plugin
 
-**Moire Pattern** is one pattern layer as a Resolume source plugin (FFGL), with no app running:
-put it on two layers and blend them in Resolume (e.g. Difference) to make the moiré. Same 17
+**Moire Pattern** is one pattern layer as a Resolume effect plugin (FFGL), with no app running.
+It draws over the clip it's on with the app's blend modes, and effects stack: put two on a black
+clip, the second on Difference, for the app's two-layer moiré. Same 17
 patterns, spacing, line weight, count, spin, angle, offsets, zoom, spiral curl and colour, drawn on the GPU at the
 composition's size. Download `MoirePattern.dll` (Windows) or `MoirePattern-FFGL-osx-universal.zip`
 (macOS) from the release.
