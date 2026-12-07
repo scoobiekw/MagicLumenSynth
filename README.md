@@ -63,14 +63,18 @@ There's no installer. On Windows, put the exe wherever you like and double-click
 3. To use it live in Resolume or similar, tick **Send to Spout** (Windows) or
    **Send to Syphon** (Mac). Then pick **Magic Moire Studio** as a source in your software.
 4. To make a clip, click **Render MOV**. Files are saved to `Pictures/DiffPatterns/Renders` unless you choose another **Renders folder**.
-5. To quit, click **Quit Magic Moire Studio** at the bottom of the right-hand column, or
+5. To quit, click **Quit Magic Moire Studio** in the **Updates** pane, or
    close the console window.
 
 ---
 
 ## The screen
 
-The screen has four columns: **Layer A · Preview · Layer B · Combine & output**.
+The screen is a set of panes: **Preview**, **Layer A**, **Layer B**, **Blend**, **Output & render**,
+**Presets**, **Spout/Syphon output**, **OSC control** and **Updates**. They sit in as many
+columns as the window has room for (one to four). Click a pane's title to fold it away, and drag
+it by its grip (⋮⋮) to any place in any column, with a mouse or a finger. The page remembers
+which panes are folded and where they are, separately for each number of columns.
 
 ### Layer A and Layer B
 
@@ -98,7 +102,7 @@ The preview shows exactly what will be rendered, scaled down.
 - **Pause / Play** stops and starts the animation, and the live output with it.
 - The **scrub bar** jumps to any point in the loop.
 
-### Combine & output
+### Blend, and Output & render
 
 | Control | What it does |
 |---|---|
@@ -132,7 +136,7 @@ The info box underneath shows how often each layer repeats and the resulting loo
 
 ### Presets
 
-The **Presets** section (right-hand column) saves named settings and brings them back.
+The **Presets** pane saves named settings and brings them back.
 There are two kinds, kept apart so you can mix them:
 
 - **Look presets** hold both layers (pattern, colour, spacing, spin and so on), **Show layer B**,
@@ -448,7 +452,7 @@ feedback settings change, and whenever it sends `/moire/sync`.
 Magic Moire Studio checks this repository's releases when it starts, and when you click
 **Check now** under **Updates**.
 
-- When a newer version exists, a **banner** appears at the top of the right-hand column
+- When a newer version exists, a **banner** appears at the top of the page
   with a link to the release.
 - **Windows:** click **Install & restart**. The app downloads the new exe, checks its
   **SHA-256**, swaps itself, and opens the new version. A download that fails the check
