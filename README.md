@@ -265,8 +265,15 @@ Spin, angle, colour, blend and background changes are instant.
 put it on two layers and blend them in Resolume (e.g. Difference) to make the moiré. Same 17
 patterns, spacing, line weight, count, spin, angle, offsets and colour, drawn on the GPU at the
 composition's size. Download `MoirePattern.dll` (Windows) or `MoirePattern-FFGL-osx-universal.zip`
-(macOS) from the release. Install steps, parameters and build instructions:
-[resolume/README.md](resolume/README.md).
+(macOS) from the release.
+
+**Moire Synth** puts two patterns (carriers A and B) in one clip and interferes them before
+they're drawn, so it can show the moiré on its own, let one pattern shift or bend the other,
+and colour by the interference. Spin, drift and colour drift glide between speeds and can
+follow Resolume's tempo; pattern changes morph and every live change is seamless. Download `MoireSynth.dll` (Windows) or `MoireSynth-FFGL-osx-universal.zip`
+(macOS).
+
+Install steps, parameters, OSC addresses and build instructions: [resolume/README.md](resolume/README.md).
 
 ---
 
@@ -523,8 +530,8 @@ updater finds them.
 | `build_windows.bat` / `build_mac.sh` | Build scripts |
 | `.github/workflows/mac-release.yml` | Builds the Mac apps for each release on GitHub |
 | `.github/workflows/tests.yml` | Runs `ruff` and `pytest` on every push |
-| `resolume/` | The Resolume (FFGL) plugin: shader, C++ and CMake build ([README](resolume/README.md)) |
-| `.github/workflows/resolume-plugin.yml` | Builds the plugin for Windows and macOS, and attaches it to releases |
+| `resolume/` | The Resolume (FFGL) plugins, Moire Pattern and Moire Synth: shaders, C++ and CMake build ([README](resolume/README.md)) |
+| `.github/workflows/resolume-plugin.yml` | Builds the plugins for Windows and macOS, and attaches them to releases |
 | `dev_server.py` | Runs this checkout on port 8795 with throwaway settings, for development |
 | `icon.ico` / `icon.icns` | App icons |
 
