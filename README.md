@@ -73,14 +73,15 @@ There's no installer. On Windows, put the exe wherever you like and double-click
 The screen holds what you play live: **Layer A** on the left, the **Preview**, **Blend** and
 **Presets** in the middle, and **Layer B** on the right. In a narrower window they share two
 columns, or stack in one. Click a pane's title to fold it away, and drag it by its grip (⋮⋮) to
-any place in any column, with a mouse or a finger. The page remembers which panes are folded and
-where they are, separately for each number of columns.
+any place in any column, with a mouse or a finger. Drag the gap between two columns to change
+their widths (double-click it to even them out). The page remembers which panes are folded, where
+they are and how wide the columns are, separately for each number of columns.
 
 Everything else is in the menus at the top:
 
 - **Settings**: OSC control, network control (a phone or iPad as a remote) and **Quit**.
-- **Outputs**: the output size, codec and duration, rendering, and the live Spout/Syphon output.
-  While a render runs, its progress shows next to **Outputs**.
+- **Outputs**: the output size, codec and duration, rendering, the live Spout/Syphon output, and
+  the **viewer**. While a render runs, its progress shows next to **Outputs**.
 - **Help**: the version, a link to this guide, and updates.
 
 ### Layer A and Layer B
@@ -171,6 +172,15 @@ presets from such a file; when a name already exists, the imported one is rename
 *Red spiral (2)*. Nothing is overwritten.
 
 Presets are stored in `presets.json`, next to the settings file (see [Troubleshooting](#troubleshooting)).
+
+### Viewer
+
+**Outputs → Open the viewer** opens the picture alone, filling the browser window (letterboxed to
+the output's shape) and drawn at the screen's resolution. Put it on a projector, a second screen or
+a tablet, and double-click (or double-tap) it for fullscreen. It follows every change made on the
+page, over OSC or from another device. Its address is the page's with `/view` added, such as
+`http://127.0.0.1:8765/view`. With a transparent background it shows the preview's checkerboard,
+so choose **White** or **Black** for a clean picture.
 
 ### Control from a phone or iPad
 
