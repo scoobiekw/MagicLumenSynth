@@ -62,7 +62,7 @@ There's no installer. On Windows, put the exe wherever you like and double-click
    The moiré appears in the preview straight away.
 3. To use it live in Resolume or similar, tick **Send to Spout** (Windows) or
    **Send to Syphon** (Mac). Then pick **Magic Moire Studio** as a source in your software.
-4. To make a clip, click **Render MOV**. Files are saved to `Pictures/DiffPatterns/Renders`.
+4. To make a clip, click **Render MOV**. Files are saved to `Pictures/DiffPatterns/Renders` unless you choose another **Renders folder**.
 5. To quit, click **Quit Magic Moire Studio** at the bottom of the right-hand column, or
    close the console window.
 
@@ -214,7 +214,8 @@ Click **Render MOV** (it reads **Render PNG frames** when the codec is PNG seque
 The progress bar shows frames done and an estimated time left. **Cancel** stops the
 render and deletes the unfinished file or folder.
 
-- Files go to `Pictures/DiffPatterns/Renders`, named after the pattern(s) and the
+- Files go to the **Renders folder** (`Pictures/DiffPatterns/Renders` unless you type another
+  path or pick one with **Choose…**; clear the box to go back), named after the pattern(s) and the
   date and time. They never overwrite an earlier file.
 - **PNG sequence** writes `frame_00001.png`, `frame_00002.png`… into a new folder. Frames
   have transparency, or a solid background if you chose White or Black. A seamless loop
@@ -244,7 +245,8 @@ GPU and runs at 60 fps at 2160×2160 on a typical graphics card.
 - It uses the **colours, width and height, FPS, blend and background** you've set (rounded down to multiples of 4).
 - It follows **Play, Pause and the scrub bar**, and every slider and OSC change.
 - **Sender name** is the name receivers see (default "Magic Moire Studio").
-- **Flip vertically**: tick it if the picture arrives upside down.
+- **Flip vertically**: the picture arrives the right way up in Resolume and other Spout receivers;
+  tick this if one shows it upside down.
 - The output keeps running if you close the browser tab, until you untick it or quit the app.
 
 | Software | Where to find it |
@@ -464,7 +466,11 @@ Magic Moire Studio checks this repository's releases when it starts, and when yo
 | Browser tab didn't open | Open `http://127.0.0.1:8765` yourself. The console window shows the exact address. If a second copy is running it uses the next port up. |
 | Windows SmartScreen warning | **More info → Run anyway** (the app isn't code-signed). |
 
-Settings (OSC port, OSC feedback, update source) are stored in `%APPDATA%\MoireStudio\settings.json`
+The app picks up where you left off: the layers, blend, background, output size and live output
+name come back the next time it starts (the clock starts again from 0 and the live output starts
+off). They're kept in `state.json`, in the settings folder below.
+
+Settings (OSC port, OSC feedback, update source, renders folder) are stored in `%APPDATA%\MoireStudio\settings.json`
 (Windows) or `~/Library/Application Support/MoireStudio/settings.json` (macOS). Presets are in
 `presets.json` in the same folder. Set the `MOIRE_CONFIG_DIR` environment variable to use a
 different folder (handy for a portable copy).
