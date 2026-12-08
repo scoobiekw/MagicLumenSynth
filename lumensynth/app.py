@@ -199,8 +199,7 @@ class App:
         self._png = {}                          # preview key -> (frame, PNG bytes)
         self._full_until = 0.0
         self.thumbs = Thumbnails()              # which thumbnails to read back (they are static)
-        self.viewer_feed = ViewerFeed(None, fps)    # Viewer panes' pictures (viewer_feed.py); its
-                                                    # GPU readback is made on the frame thread
+        self.viewer_feed = ViewerFeed(fps)      # Viewer panes' pictures (viewer_feed.py)
         self._threads = []
         self.server = None
         self.url = None
@@ -264,7 +263,7 @@ class App:
             log.error(self.host_error)
             self._ready.set()
             return
-        previews = None
+        previews = readback = None
         try:
             self.host = host
             print(host.renderer, flush=True)
@@ -282,7 +281,7 @@ class App:
                     print(self.session.error, flush=True)
             self._start_inputs(host)
             previews = Previews(host.ctx)
-            self.viewer_feed.reader = GpuReadback(host.ctx)
+            readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
             self._ready.set()
             every = max(1, round(self.fps / PREVIEW_FPS))
 
@@ -291,7 +290,7 @@ class App:
                 self._run_jobs()
                 if self.feedback is not None:
                     self.feedback.tick()        # modulated values move every frame
-                self._viewers(host, n)
+                self._viewers(host, readback, n)
                 if n % every == 0:
                     self._images.update(previews.collect())
                     previews.request(host.graph, self._preview_sizes(host), n)
@@ -306,8 +305,8 @@ class App:
             if previews is not None:
                 previews.release()
             self.viewer_feed.close()
-            if self.viewer_feed.reader is not None:
-                self.viewer_feed.reader.release()
+            if readback is not None:
+                readback.release()
             if self.session is not None:
                 self.session.close()
             self._fail_jobs()
@@ -387,13 +386,13 @@ class App:
                 return inst.id
         return order[-1].id if order else None
 
-    def _viewers(self, host, n):
+    def _viewers(self, host, readback, n):
         """Every frame: what the window shows runs (Host.watch: the main view and the Viewer panes
         a page shows), and the Viewer feed sends what is due."""
         main = self.main_view(host)
         shown = self.viewer_feed.shown()
         host.watch(([main] if main is not None else []) + list(shown))
-        self.viewer_feed.frame(host.graph, host.viewers(), n)
+        self.viewer_feed.frame(readback, host.graph, host.viewers(), n)
 
     def _preview_sizes(self, host):
         due = self.thumbs.due(host)
