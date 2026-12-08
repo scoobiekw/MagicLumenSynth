@@ -10,10 +10,10 @@ if not defined PYTHON set PYTHON=py -3.12
 
 %PYTHON% -m pip install numpy pillow "moderngl<6" glcontext SpoutGL pywebview python-rtmidi pyinstaller || exit /b 1
 
-rem --windowed: no console. The page, the modules' manifests and GLSL, the shared MoireField.glsl
-rem and the third-party notices travel inside the exe, where lumensynth/ finds them beside its code.
+rem --windowed: no console. The page, the modules' manifests and GLSL, the shared MoireField.glsl,
+rem the TouchOSC layout and the third-party notices travel inside the exe, where lumensynth/ finds them beside its code.
 %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name MagicLumenSynth --icon icon.ico ^
- --add-data "lumensynth/page.html;lumensynth" --add-data "lumensynth/modules;lumensynth/modules" ^
+ --add-data "lumensynth/page.html;lumensynth" --add-data "lumensynth/modules;lumensynth/modules" --add-data "lumensynth/touchosc;lumensynth/touchosc" ^
  --add-data "shaders/MoireField.glsl;shaders" --add-data "THIRD_PARTY_NOTICES.md;." ^
  --collect-submodules lumensynth ^
  --collect-all SpoutGL --collect-all webview --collect-all glcontext --collect-all moderngl --collect-all rtmidi ^

@@ -62,7 +62,7 @@ jobs:
           tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py tests/test_lumensynth_light.py
           tests/test_lumensynth_patches.py tests/test_lumensynth_clock.py tests/test_lumensynth_network_clock.py
           tests/test_lumensynth_midi.py tests/test_lumensynth_outputs.py tests/test_lumensynth_app.py
-          tests/test_lumensynth_window.py tests/test_blend_shader.py
+          tests/test_lumensynth_window.py tests/test_blend_shader.py tests/test_lumensynth_touchosc.py
           tests/test_resolume_shader.py tests/test_resolume_synth_shader.py
 
   host-macos:
@@ -86,4 +86,4 @@ jobs:
           tests/test_lumensynth_params.py tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py
           tests/test_lumensynth_light.py tests/test_lumensynth_patches.py tests/test_lumensynth_clock.py
           tests/test_lumensynth_network_clock.py tests/test_lumensynth_midi.py tests/test_lumensynth_outputs.py
-          tests/test_lumensynth_app.py tests/test_lumensynth_window.py
+          tests/test_lumensynth_app.py tests/test_lumensynth_window.py tests/test_lumensynth_touchosc.py

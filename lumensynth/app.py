@@ -38,6 +38,8 @@ HTTP API (JSON in and out):
                               Host.layout), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be)
                               and each instance's "thumb_frame" (the frame its thumbnail is from)
+  GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
+                              (touchosc/; README's "TouchOSC layout")
   GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
                               shows (404 until there is one)
   POST /api/control           {"address", "args"}: Host.apply_control_message, as OSC does (so
@@ -94,6 +96,8 @@ from .viewer_feed import GpuReadback, ViewerFeed, accept_key
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"                  # the TouchOSC layout (#79)
+TOUCHOSC_LAYOUT = os.path.join(HERE, "touchosc", "MagicLumenSynth.tosc")
 HTTP_PORT = 8775
 PORT_TRIES = 20
 PREVIEW_FPS = 15
@@ -598,6 +602,10 @@ def _handler(app):
             if path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "page.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
+            if path == TOUCHOSC_URL:
+                with open(TOUCHOSC_LAYOUT, "rb") as f:
+                    return self._send(200, f.read(), "application/octet-stream",
+                                      {"Content-Disposition": 'attachment; filename="MagicLumenSynth.tosc"'})
             if path == "/full":
                 return self._send(200, FULL_PAGE.encode(), "text/html; charset=utf-8")
             if path == "/api/config":
