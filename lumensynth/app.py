@@ -85,6 +85,8 @@ def parameter(p, value):
         out.update(range=list(p.range), curve=p.curve, norm=float(to_norm(p, value)))
     if p.type == "choice":
         out["choices"] = list(p.choices)
+    if p.type == "trigger":
+        out["quantize"] = p.quantize        # a mode, or the choice parameter that picks it
     return out
 
 
