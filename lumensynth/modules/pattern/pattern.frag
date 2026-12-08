@@ -4,7 +4,13 @@
 // any canvas size. Geometry as the app's: +x right, +y down, a positive angle turns clockwise.
 //
 // pattern: index into the manifest's choices, which follow MoireField.glsl's (and
-// moire_studio.PATTERNS') order. spin: the accumulated turn in degrees (a rate parameter).
+// moire_studio.PATTERNS') order. spin, flow: the accumulated turn in degrees and the
+// accumulated flow in cycles (rate parameters).
+//
+// Phase: R, G the pattern's line sets in cycles, unwrapped (one cycle per line), moved on by
+// the flow; G is 0 unless the pattern is a grid (the manifest's pair flag). The triangle
+// grid's third set follows from the other two, so it isn't sent. B = amplitude (the
+// opacity), alpha = coverage (everywhere).
 
 uniform int pattern;
 uniform float spacing;
@@ -14,12 +20,14 @@ uniform float curl;         // spirals: how the arms bend, -1..1 (the app's bend
 uniform float zoom;
 uniform float angle;
 uniform float spin;
+uniform float flow;
 uniform float offset_x;
 uniform float offset_y;
 uniform vec3 color;         // linear
 uniform float opacity;
 
 layout(location = 0) out vec4 o_picture;    // linear, premultiplied
+layout(location = 1) out vec4 o_phase;
 
 void main()
 {
@@ -31,6 +39,8 @@ void main()
     vec2 q = vec2(c * d.x + s * d.y, -s * d.x + c * d.y);    // undo the clockwise turn
     float P = spacing * ref;
     Field f = patternField(pattern, q / zoom, P, floor(count + 0.5), ref, curl);
-    float cover = shade(fieldSD(f, weight, P * zoom, 0.0), 0, 0.0) * opacity;   // dots: edges in output px
+    float cover = shade(fieldSD(f, weight, P * zoom, flow), 0, 0.0) * opacity;   // dots: edges in output px
     o_picture = vec4(color * cover, cover);
+    vec3 ph = f.ph - flow;
+    o_phase = vec4(ph.x, f.sets > 1 ? ph.y : 0.0, opacity, 1.0);
 }

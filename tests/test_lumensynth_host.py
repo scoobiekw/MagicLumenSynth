@@ -135,6 +135,38 @@ def test_a_wire_carries_one_instances_output_and_its_kind_to_another(ctx):
     assert (seen[..., 1] == KINDS.index("picture")).all()
 
 
+def probe_pattern(ctx, size, port, t=0.0, **params):
+    """Pattern's output `port`, and what a module wired to it is told about the wire."""
+    patch = pattern_patch(**params)
+    patch["instances"].append({"id": "probe1", "module": "probe"})
+    patch["wires"].append({"from": ["pattern1", port], "to": ["probe1", "source"]})
+    with Host(size, ctx=ctx, module_dirs=[MODULES_DIR, PROBE]) as host:
+        host.load_patch(patch)
+        host.set_time(t)
+        host.run_frame()
+        return host.read_output("pattern1", port), host.read_output("probe1", "seen")
+
+
+def test_lines_phase_counts_fringes_across_the_canvas_without_wrapping(ctx):
+    # spacing 0.1 of a 200 px long side: a fringe every 20 px, 10 across the canvas
+    phase, seen = probe_pattern(ctx, (200, 100), "phase", pattern="lines", spacing=0.1, opacity=0.8)
+    r = phase[..., 0]
+    assert np.allclose(np.diff(r, axis=1), 1 / 20, atol=1e-4)      # 1.0 per fringe, never reset
+    assert r[50, -1] - r[50, 0] == pytest.approx(199 / 20, abs=1e-3)
+    assert np.allclose(np.diff(r, axis=0), 0, atol=1e-5)           # vertical lines
+    assert np.allclose(phase[..., 2], 0.8)                           # amplitude: the opacity
+    assert np.allclose(phase[..., 3], 1.0)                           # covers the canvas
+    assert (seen[..., 1] == KINDS.index("phase")).all()
+    assert (seen[..., 2] == 0).all()                                 # one phase, not a pair
+
+
+def test_flow_moves_the_phase_on_by_its_rate(ctx):
+    # flow 0.5 cycles/s for 2 s: every fringe has moved on by one
+    still, _ = probe_pattern(ctx, (64, 32), "phase", pattern="lines", spacing=0.25)
+    flowed, _ = probe_pattern(ctx, (64, 32), "phase", 2.0, pattern="lines", spacing=0.25, flow=0.5)
+    assert np.allclose(still[..., 0] - flowed[..., 0], 1.0, atol=1e-4)
+
+
 def test_an_unwired_input_reads_nothing(ctx):
     with Host((40, 30), ctx=ctx, module_dirs=[PROBE]) as host:
         host.load_patch({"format": 1, "instances": [{"id": "probe1", "module": "probe"}]})

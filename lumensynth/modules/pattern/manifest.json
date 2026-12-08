@@ -4,7 +4,9 @@
   "name": "Pattern",
   "inputs": [],
   "outputs": [
-    {"id": "picture", "kind": "picture", "name": "Picture"}
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "phase", "kind": "phase", "name": "Phase",
+     "pair": {"parameter": "pattern", "in": ["polar_grid", "square_grid", "triangle_grid", "checkerboard", "dots_square", "dots_hex"]}}
   ],
   "parameters": [
     {"id": "pattern", "type": "choice", "choices": ["lines", "wavy_lines", "circles", "zone_plate", "radial", "spiral", "log_spiral", "polar_grid", "square_grid", "triangle_grid", "checkerboard", "dots_square", "dots_hex", "concentric_squares", "concentric_diamonds", "concentric_hexagons", "hyperbolic"], "default": "lines", "group": "Shape"},
@@ -15,6 +17,7 @@
     {"id": "zoom", "type": "float", "unit": "x", "range": [0.1, 10], "curve": "log", "default": 1, "group": "Shape"},
     {"id": "angle", "type": "float", "unit": "deg", "range": [-180, 180], "curve": "linear", "default": 0, "group": "Motion"},
     {"id": "spin", "type": "float", "unit": "deg/s", "range": [-90, 90], "curve": "linear", "default": 0, "group": "Motion", "rate": true},
+    {"id": "flow", "type": "float", "unit": "cycles/s", "range": [-4, 4], "curve": "linear", "default": 0, "group": "Motion", "rate": true},
     {"id": "offset_x", "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position"},
     {"id": "offset_y", "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position"},
     {"id": "color", "type": "color", "default": "#ffffff", "group": "Colour"},
