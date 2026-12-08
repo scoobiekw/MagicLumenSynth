@@ -109,3 +109,73 @@ def test_a_rerolled_seed_is_saved_with_the_patch(ctx):
     with make_host(ctx) as host:
         host.load_patch(json.loads(json.dumps(saved)))
         np.testing.assert_array_equal(frames(host, "two")[0], want)
+
+
+# --- Unknown fields and newer patches
+
+def test_fields_the_host_doesnt_know_survive_load_and_resave(ctx, tmp_path):
+    patch = json.loads(json.dumps(TWO_PATTERNS))
+    patch["stage_white"] = 4300.0
+    patch["clock_priority"] = ["resolume", "tap"]
+    patch["outputs"] = [{"to": "spout", "name": "Fringes"}]
+    patch["ui"] = {"zoom": 2, "layout": [1, 2]}
+    patch["instances"][1]["colour_tag"] = "red"
+    patch["wires"][0]["bend"] = 0.3
+    (tmp_path / "in.json").write_text(json.dumps(patch), encoding="utf-8")
+    with make_host(ctx) as host:
+        host.open_patch(tmp_path / "in.json")
+        host.apply_control_message("/lumensynth/left/spacing", [0.08])
+        host.save_patch(tmp_path / "out.json")
+    saved = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert saved["stage_white"] == 4300.0
+    assert saved["clock_priority"] == ["resolume", "tap"]
+    assert saved["outputs"] == [{"to": "spout", "name": "Fringes"}]
+    assert saved["ui"] == {"zoom": 2, "layout": [1, 2]}
+    left = next(i for i in saved["instances"] if i["id"] == "left")
+    assert left["colour_tag"] == "red"
+    assert left["params"]["spacing"] == 0.08
+    wire = next(w for w in saved["wires"] if w["from"] == ["left", "phase"])
+    assert wire == {"from": ["left", "phase"], "to": ["fringes", "beam_a"], "bend": 0.3}
+
+
+def test_a_saved_patch_pins_module_versions_and_holds_the_canvas_names_and_seeds(ctx):
+    with make_host(ctx, size=(320, 180)) as host:
+        host.load_patch(TWO_PATTERNS)
+        saved = host.patch()
+    assert saved["format"] == 1
+    assert saved["canvas"] == [320, 180]
+    for inst in saved["instances"]:
+        assert inst["version"] == {"interference": "0.1.0", "pattern": "0.1.0"}[inst["module"]]
+        assert inst["name"] and isinstance(inst["seed"], int)
+    right = next(i for i in saved["instances"] if i["id"] == "right")
+    assert right["glide"] == {"angle": 0.0}
+
+
+def newer_format():
+    return {**TWO_PATTERNS, "format": 2}
+
+
+def newer_module():
+    patch = json.loads(json.dumps(TWO_PATTERNS))
+    patch["instances"][1]["version"] = "0.2.0"
+    return patch
+
+
+@pytest.mark.parametrize("patch, says", [(newer_format, "format 2"), (newer_module, "pattern 0.2.0")])
+def test_a_patch_from_a_newer_version_fails_clearly_and_the_running_patch_plays_on(ctx, patch, says):
+    with make_host(ctx) as host:
+        host.load_patch(SPECKLES)
+        before = frames(host, "one")[0]
+        with pytest.raises(ManifestError) as err:
+            host.load_patch(patch())
+        after = frames(host, "one")[0]
+    message = str(err.value)
+    assert says in message and "newer" in message and "Update MagicLumenSynth" in message
+    np.testing.assert_array_equal(after, before)
+
+
+def test_a_patch_opens_at_its_own_canvas_size(ctx):
+    patch = {**TWO_PATTERNS, "canvas": [64, 48]}
+    with make_host(ctx, size=(W, H)) as host:
+        host.load_patch(patch)
+        assert frames(host, "fringes")[0].shape == (48, 64, 4)
