@@ -134,7 +134,7 @@ def test_self_test_opens_the_window_and_the_preview_gets_frames(tmp_path):
     assert report["version"] == APP_VERSION              # release.ps1 checks the built exe's version
     if expected == 0:                                   # the rig (rig.py): four Viewers, the Composition sent
         assert sorted(v["id"] for v in report["viewers"]) == ["composition", "last_preview", "viewer_a", "viewer_b"]
-        assert all(window.viewer_ok(v) for v in report["viewers"]), report["viewers"]
+        assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
         assert report["outputs"]["output1"]["sender"] == "Magic LumenSynth"
         assert window.graph_ok(report["graph"]) and report["graph"]["boxes"] == report["graph"]["instances"] > 0, report["graph"]
         assert report["graph"]["clicked"] == report["graph"]["last_preview"], report["graph"]   # the graph pane on the rig
@@ -170,7 +170,7 @@ def test_self_test_shows_every_viewer_pane_receiving_frames_at_its_refresh_cap(t
         return
     assert done.returncode == report["result"] == 0, (report, done.stdout, done.stderr)
     assert {v["id"]: v["cap"] for v in report["viewers"]} == {"viewer1": 10, "viewer2": 5}
-    assert all(window.viewer_ok(v) for v in report["viewers"]), report["viewers"]
+    assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
 
 
 def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_there(tmp_path):
@@ -196,7 +196,7 @@ def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_
     assert done.returncode == report["result"] == 0, (report, done.stdout, done.stderr)
     assert report["windows"]["window2"] == ["viewer:viewer2"]
     assert {v["id"]: v["window"] for v in report["viewers"]} == {"viewer1": "main", "viewer2": "window2"}
-    assert all(window.viewer_ok(v) for v in report["viewers"]), report["viewers"]
+    assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
 
 
 LOOP_PATCH = {"format": 3, "canvas": [320, 180],
@@ -226,3 +226,10 @@ def test_self_test_reads_the_node_graph_pane_and_clicks_a_box_to_make_it_the_las
     graph = report["graph"]
     assert (graph["boxes"], graph["wires"], graph["dashed"], graph["coloured"]) == (2, 2, 1, True), graph
     assert graph["clicked"] == graph["last_preview"] == "pattern1", graph
+
+def test_a_viewer_is_held_to_the_hosts_own_frame_rate_where_that_is_below_its_cap():
+    viewer = {"id": "v", "cap": 30, "fps": 3, "seconds": 2}     # a software renderer: 3 frames a second
+    assert not window.viewer_ok(viewer)
+    assert window.viewer_ok(viewer, host_fps=3.2)
+    assert not window.viewer_ok({**viewer, "fps": 0.5}, host_fps=3.2)
+    assert window.viewer_ok({**viewer, "fps": 30}, host_fps=60)  # a fast host: still the cap

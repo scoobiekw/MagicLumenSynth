@@ -241,6 +241,7 @@ def test_every_instance_and_the_main_view_have_previews(app):
 # --- Parameters: the panel's change reaches the next frame and OSC feedback
 
 def test_changing_a_parameter_in_the_panel_changes_the_next_frame_and_sends_feedback(app):
+    needs_real_time(app)
     controller = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     listener.bind(("127.0.0.1", app.feedback_port))
@@ -459,6 +460,7 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
     needs_gl()
     a = App(tmp_path)
     try:
+        needs_real_time(a)
         ids = [i["id"] for i in a.json("/api/state")["instances"]]
         done = a.post("/api/edit", {"edits": [
             {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern9"}},
@@ -483,6 +485,7 @@ def test_thumbnails_are_static_refresh_after_an_edit_and_say_while_their_instanc
     needs_gl()
     a = App(tmp_path)
     try:
+        needs_real_time(a)
         done = a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern",
                                                                                   "id": "pattern9"}}]})
         assert done["ok"], done

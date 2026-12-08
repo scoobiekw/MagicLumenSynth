@@ -111,6 +111,7 @@ PROBE = """(() => {
            instances: document.querySelectorAll(".instance").length,
            frames: window.previewFrames || 0,
            viewers: typeof window.viewerReport === "function" ? window.viewerReport() : [],
+           host_frame: ready && typeof STATE !== "undefined" && STATE ? STATE.frame : null,
            patch_viewers: ready && typeof STATE !== "undefined" && STATE ? (STATE.viewers || []).map(v => v.id) : null,
            window: panes.window || null, panes: panes.panes || [], layout_windows: panes.layout_windows || [],
            graph: typeof window.graphReport === "function" ? window.graphReport() : null,
@@ -122,10 +123,14 @@ FRAMES_WAIT = 15            # seconds the self-test waits for the preview's fram
 VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
 
 
-def viewer_ok(viewer):
-    """Whether a Viewer pane (PROBE's viewers) received frames at its refresh cap: measured over
-    at least a second, within VIEWER_TOLERANCE of it."""
+def viewer_ok(viewer, host_fps=None):
+    """Whether a Viewer pane (PROBE's viewers) received frames at its refresh cap, or at the
+    host's own frame rate (host_fps, the self-test's measure) where that is lower: a Viewer can't
+    get more frames than the host draws (a software renderer draws a few a second). Measured over
+    at least a second, within VIEWER_TOLERANCE."""
     cap, fps = viewer.get("cap") or 0, viewer.get("fps") or 0
+    if host_fps:
+        cap = min(cap, host_fps)
     return viewer.get("seconds", 0) >= 1 and (1 - VIEWER_TOLERANCE) * cap <= fps <= (1 + VIEWER_TOLERANCE) * cap + 1
 
 
@@ -163,7 +168,7 @@ def check(report):
         return 1
     if not graph_ok(report.get("graph")) or not viewers_covered(report):
         return 1
-    return 0 if all(viewer_ok(v) for v in report.get("viewers") or []) else 1
+    return 0 if all(viewer_ok(v, report.get("host_fps")) for v in report.get("viewers") or []) else 1
 
 
 def _evaluate(window, js):
@@ -200,11 +205,16 @@ def self_test(window, report, timeout=60, pane_windows=dict):
     report (merge), closes the window. Once the page is up it clicks a box in the node graph pane
     (GRAPH_EXERCISE), and waits for the host to make it the last Preview."""
     end = time.monotonic() + timeout
-    started, clicked = None, False
+    started, clicked, first = None, False, None
     while time.monotonic() < end:
         r = _probe(window)
         others = {wid: _probe(w) for wid, w in pane_windows().items()} if r.get("ready") else {}
         r = merge(r, others)
+        if isinstance(r.get("host_frame"), int):        # the host's own frame rate (viewer_ok)
+            first = first or (time.monotonic(), r["host_frame"])
+            seconds = time.monotonic() - first[0]
+            if seconds >= 1:
+                r["host_fps"] = (r["host_frame"] - first[1]) / seconds
         report.clear()
         report.update(r)
         if r.get("ready"):

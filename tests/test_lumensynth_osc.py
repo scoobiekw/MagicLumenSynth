@@ -157,14 +157,14 @@ def test_modulated_values_go_out_as_they_move_at_most_about_30_times_a_second(ri
     host.apply_control_message("/lumensynth/pattern1/angle/mod/depth", [0.5])      # a sine on the beat
     assert values(ctl.received())["/lumensynth/pattern1/angle/mod/depth"] == [0.5]
     start, n = time.monotonic(), 0
-    while time.monotonic() - start < 0.5:                       # 0.5 s of frames at about 120 fps
-        n += 1
-        host.set_time(n / 120)
+    while n < 60 or time.monotonic() - start < 0.5:             # at least 60 frames over at least 0.5 s
+        n += 1                                                  # (a coarse sleep, as on macOS runners,
+        host.set_time(n / 120)                                  # stretches the time, not the frame count)
         fb.tick()                                               # each frame (the app calls it)
         time.sleep(1 / 120)
+    seconds = time.monotonic() - start
     angles = [v[0] for a, v in ctl.received() if a == "/lumensynth/pattern1/angle"]
-    assert n > 30
-    assert 5 <= len(angles) <= 0.5 * 30 + 2
+    assert 5 <= len(angles) <= seconds * 30 + 2
     assert all(a != b for a, b in zip(angles, angles[1:])) and max(map(abs, angles)) > 10  # it moves
 
 
