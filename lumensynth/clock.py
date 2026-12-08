@@ -114,7 +114,8 @@ class ClockSource:
 class BeatSource(ClockSource):
     """A sender of beats and tempo: on_beat for each beat, on_bpm for a tempo, on_position for
     a position in the bar. Alive while its beats keep coming (2 beats of silence ends it), or,
-    if it has sent only a tempo, for TEMPO_ONLY_TIMEOUT after the last one. Beats from a source
+    if it has sent only a tempo, for tempo_timeout (TEMPO_ONLY_TIMEOUT unless the source sets
+    its own) after the last one. Beats from a source
     count only while it is alive and the master follows it, which the master decides."""
 
     def __init__(self, id, kind="network"):
@@ -122,6 +123,7 @@ class BeatSource(ClockSource):
         self.clock = BeatClock()
         self.tempo = None           # the sender's own tempo, if it says
         self.last_tempo = None      # when it last did
+        self.tempo_timeout = TEMPO_ONLY_TIMEOUT     # seconds alive after a tempo, without beats
 
     def on_beat(self, now, index=None):
         self.clock.beat_event(now, index)
@@ -147,7 +149,7 @@ class BeatSource(ClockSource):
         bpm = self.bpm(now)
         if self.clock.last_beat is not None:
             return valid_bpm(bpm) and now - self.clock.last_beat <= FRESH_BEATS * 60.0 / bpm
-        return self.last_tempo is not None and now - self.last_tempo <= TEMPO_ONLY_TIMEOUT
+        return self.last_tempo is not None and now - self.last_tempo <= self.tempo_timeout
 
     def beat(self, now):
         if self.clock.last_beat is None:
