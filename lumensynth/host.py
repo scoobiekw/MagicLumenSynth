@@ -14,17 +14,25 @@ A patch is JSON:
     {"format": 1,
      "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "params": {...},
                     "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01}}],
-     "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
+     "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}],
+     "clock": {"priority": ["pulse", "resolume", "tap"], "beats_per_bar": 4}}
 `version` pins the module version the patch was made with (the newest when absent); params are
 in the manifest's real units, and missing ones take their defaults. `glide` overrides the
 manifest's suggested glide times (seconds) for this instance; `depth` sets field-driven
-parameters' depths. A wire may end at a field-driven parameter instead of an input port.
+parameters' depths; `sync` {"flow": "beat"} makes a rate parameter a speed per beat of the
+master clock instead of per second. A wire may end at a field-driven parameter instead of an input port.
+`clock` is the master clock's priority order (source ids; sources it doesn't list follow,
+network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
 
 Control messages (the OSC server passes every message it gets to apply_control_message):
     /lumensynth/<instance>/<param>         value in real units (choices: name or index;
                                            toggles: 1/0, none toggles; triggers: anything)
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/tap                        a tap on tap tempo
+    /lumensynth/beats_per_bar <n>          1-16
+    /lumensynth/clock_priority <id> ...    the clock sources' priority order
+Every other message is offered to the clock sources first (Pulse's /beat and so on).
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
@@ -34,6 +42,7 @@ import threading
 
 import moderngl
 
+from .clock import MasterClock
 from .graph import Graph, Instance
 from .manifest import ManifestError, Registry
 from .params import Values, to_norm
@@ -41,6 +50,9 @@ from .params import Values, to_norm
 PATCH_FORMAT = 1
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 log = logging.getLogger("lumensynth.control")
+TAP = "/lumensynth/tap"                         # host-level clock addresses: two parts, so they
+BEATS_PER_BAR = "/lumensynth/beats_per_bar"     # never clash with /lumensynth/<instance>/<param>
+CLOCK_PRIORITY = "/lumensynth/clock_priority"
 
 
 class Host:
@@ -54,6 +66,8 @@ class Host:
         self.registry = Registry(module_dirs) if module_dirs else Registry()
         self.graph = None
         self.time = 0.0
+        self.clock = MasterClock()          # the master clock (clock.py); sources: clock.add_source
+        self.clock.update(self.time)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self.listeners = []                 # called with no arguments after a control change
 
@@ -74,7 +88,8 @@ class Host:
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
             m = self.registry.get(raw.get("module"), raw.get("version"))
-            instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth")))
+            instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
+                                                raw.get("sync")))
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -88,21 +103,31 @@ class Host:
             if self.graph is not None:
                 self.graph.release()
             self.graph = graph
+            self.clock.load(patch.get("clock"))
         self._changed()
 
     def set_time(self, seconds):
-        """Move the clock to `seconds`; rate parameters advance with it."""
+        """Move the clock to `seconds`; the master clock and rate parameters advance with it."""
         seconds = float(seconds)
         with self.lock:
+            beat = self.clock.beat
+            self.clock.update(seconds)
             if self.graph is not None:
-                self.graph.advance(seconds - self.time)
+                self.graph.advance(seconds - self.time, self.clock.beat - beat)
             self.time = seconds
+
+    def status(self):
+        """What the host reports: {"clock": {"leader", "bpm", "beat", "beats_per_bar",
+        "sources": [{"id", "kind", "alive", "bpm"}] in priority order}}."""
+        with self.lock:
+            return {"clock": self.clock.status(self.time)}
 
     def run_frame(self):
         if self.graph is None:
             raise RuntimeError("no patch loaded")
         with self.lock:
-            self.graph.run(self.time)
+            c = self.clock
+            self.graph.run(self.time, c.beat, c.bpm, c.beats_per_bar)
 
     # ------------------------------------------------------------ control path
     def _instance(self, name):
@@ -127,8 +152,11 @@ class Host:
         """Apply one control message (see the module docstring); True if it changed something
         the host knows. This is the path the OSC server uses."""
         with self.lock:
-            found = self.resolve(address)
-            if found is None:
+            clock = self._clock_message(address, args)
+            found = self.resolve(address) if clock is None else None
+            if clock is not None:
+                ok, why = clock, "not a value it takes"
+            elif found is None:
                 ok, why = False, "unknown address"
             else:
                 inst, p, suffix = found
@@ -142,6 +170,25 @@ class Host:
             return False
         self._changed()
         return True
+
+    def _clock_message(self, address, args):
+        """The master clock's messages: host-level addresses, then whatever a clock source
+        takes (Pulse's /beat, ...). None if it isn't one, else whether it was applied."""
+        name = address.lower().rstrip("/")
+        if name == TAP:
+            self.clock.tap.tap(self.time)
+            return True
+        if name == BEATS_PER_BAR:
+            v = args[0] if args else None
+            return isinstance(v, (int, float)) and not isinstance(v, bool) and v == int(v)                 and self.clock.set_beats_per_bar(v)
+        if name == CLOCK_PRIORITY:
+            if not args or not all(isinstance(a, str) for a in args):
+                return False
+            self.clock.set_priority(args)
+            return True
+        if self.clock.handle(address, args, self.time):
+            return True
+        return None
 
     def rename_instance(self, old, new):
         """Give an instance a new id; its control addresses follow. Ids are lowercase letters,

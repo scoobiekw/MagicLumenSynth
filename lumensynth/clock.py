@@ -1,0 +1,312 @@
+"""The master clock: the host owns time, and modules see the beat.
+
+Ported from LiquidTurntable's beat clock (src/ledcore/beat.h) and failover (unit/tempo.cpp,
+osc.cpp), with the spec's rules (#26, #47) where they differ: a user-set priority order (network
+sources first by default, then local, then tap tempo), continuous beats with the tempo gliding
+in on a handover, and a source that went silent leads again only after 4 steady bars.
+
+Every time is the host's (seconds, as Host.set_time sets it), passed in as `now`, so tests
+never sleep.
+
+Clock sources sit behind one adapter interface (ClockSource). A source:
+    id       its name in the priority order and in Host status ("tap", "pulse", ...)
+    kind     "network", "local" or "tap": the default priority order ranks them in that order
+    handle(address, args, now)   offered every control message first; True if it took it
+                                 (how OSC sources such as Pulse and Resolume listen, #57)
+    alive(now)   whether it is sending; a source that stops being alive is failed over from
+    bpm(now)     its tempo, or None
+    beat(now)    its own continuous beat count (42.5: half way from beat 42 to 43), or None for a
+                 source that gives only a tempo (the master then counts beats at that tempo)
+A source fed from elsewhere (a MIDI port's thread, #58) calls its own methods with the host's
+time (Host.time) under Host.lock. BeatSource is a base for sources that send beats and tempo.
+"""
+import math
+
+KINDS = ("network", "local", "tap")
+FRESH_BEATS = 2.0           # beats of silence before a beat sender counts as gone (beat.h)
+TEMPO_ONLY_TIMEOUT = 60.0   # seconds a tempo-only sender stays alive after its last tempo
+BPM_RANGE = (20.0, 500.0)   # every tempo input's range (tempo.cpp)
+RETURN_BARS = 4             # bars a returning higher source must be steady before it leads
+TEMPO_GLIDE = 2.0           # seconds over which the tempo glides to a new leader's
+TAP_WINDOW = 15.0           # seconds without a tap before tapping starts a new tempo
+TAP_DEBOUNCE = 0.05         # seconds: a second tap closer than this is a bounce
+TAP_HISTORY = 4             # the tempo is averaged over the last 4 taps
+DEFAULT_BPM = 120.0
+DEFAULT_BEATS_PER_BAR = 4
+MAX_BEATS_PER_BAR = 16
+
+
+def valid_bpm(bpm):
+    return bpm is not None and math.isfinite(bpm) and BPM_RANGE[0] <= bpm <= BPM_RANGE[1]
+
+
+class BeatClock:
+    """beat.h's Clock: an anchor (when the beat was last known to fall) and a count, running on
+    at the tempo between beats. Times are float seconds, so there is no millisecond drift to
+    keep (localRun's anchorFracMs) and position() needs no local run."""
+
+    def __init__(self):
+        self.anchor = None          # when the current beat (count) fell; None until anything
+        self.count = 0              # beats counted
+        self.last_beat = None       # when the last beat event arrived
+        self.period = 0.0           # smoothed gap between beat events, seconds; 0 until known
+
+    def beat_event(self, now, index=None):
+        """One beat. `index` is a beat count from a sender that counts them (MIDI clock's beats
+        since Start); without one the count just advances. Gaps of 0.15-3 s feed the smoothed
+        period; others (a restart, a dropped run of beats) don't."""
+        if self.last_beat is not None:
+            gap = now - self.last_beat
+            if 0.15 <= gap <= 3.0:
+                self.period = 0.5 * self.period + 0.5 * gap if self.period > 0 else gap
+        self.last_beat = now
+        self.count = int(index) if index is not None else (self.count + 1 if self.anchor is not None else 0)
+        self.anchor = now
+
+    def position_event(self, now, position, bpm):
+        """A position within the bar in beats (Pulse's /measure): its fraction is the phase, so
+        the beat fell frac beats ago."""
+        if not valid_bpm(bpm) or not math.isfinite(position):
+            return
+        if self.anchor is None:
+            self.count = 0
+        self.anchor = now - (position - math.floor(position)) * 60.0 / bpm
+
+    def tap(self, now, bpm):
+        """A tap on the local tempo: a beat, now. In the second half of a beat it is the next
+        beat; in the first half (a little late for the one just counted) that one, moved."""
+        if self.anchor is None:
+            self.count = 0
+        elif valid_bpm(bpm):
+            self.count += int(math.floor(self.position(now, bpm) - self.count + 0.5))
+        self.anchor = now
+
+    def fresh(self, now, bpm):
+        return self.anchor is not None and valid_bpm(bpm) and now - self.anchor <= FRESH_BEATS * 60.0 / bpm
+
+    def position(self, now, bpm):
+        """The count plus the beats since its anchor; None before the first anchor."""
+        if self.anchor is None or not valid_bpm(bpm):
+            return None
+        return self.count + (now - self.anchor) * bpm / 60.0
+
+
+class ClockSource:
+    """The adapter interface (see the module docstring). The defaults: takes no messages, is
+    never alive, has no tempo and no beats."""
+    id = "source"
+    kind = "network"
+
+    def handle(self, address, args, now):
+        return False
+
+    def alive(self, now):
+        return False
+
+    def bpm(self, now):
+        return None
+
+    def beat(self, now):
+        return None
+
+
+class BeatSource(ClockSource):
+    """A sender of beats and tempo: on_beat for each beat, on_bpm for a tempo, on_position for
+    a position in the bar. Alive while its beats keep coming (2 beats of silence ends it), or,
+    if it has sent only a tempo, for TEMPO_ONLY_TIMEOUT after the last one. Beats from a source
+    count only while it is alive and the master follows it, which the master decides."""
+
+    def __init__(self, id, kind="network"):
+        self.id, self.kind = id, kind
+        self.clock = BeatClock()
+        self.tempo = None           # the sender's own tempo, if it says
+        self.last_tempo = None      # when it last did
+
+    def on_beat(self, now, index=None):
+        self.clock.beat_event(now, index)
+
+    def on_bpm(self, now, bpm):
+        """A tempo from the sender; True if it is one (20-500 BPM). Every valid one is stamped,
+        however fast (tempo.cpp's fixed bug)."""
+        bpm = float(bpm)
+        if not valid_bpm(bpm):
+            return False
+        self.tempo, self.last_tempo = bpm, now
+        return True
+
+    def on_position(self, now, position):
+        self.clock.position_event(now, float(position), self.bpm(now))
+
+    def bpm(self, now):
+        if self.tempo is not None:
+            return self.tempo
+        return 60.0 / self.clock.period if self.clock.period > 0 else None
+
+    def alive(self, now):
+        bpm = self.bpm(now)
+        if self.clock.last_beat is not None:
+            return valid_bpm(bpm) and now - self.clock.last_beat <= FRESH_BEATS * 60.0 / bpm
+        return self.last_tempo is not None and now - self.last_tempo <= TEMPO_ONLY_TIMEOUT
+
+    def beat(self, now):
+        if self.clock.last_beat is None:
+            return None
+        return self.clock.position(now, self.bpm(now))
+
+
+class TapTempo(ClockSource):
+    """Tap tempo, the always-present last source: from the second tap in a 15 s window, the
+    tempo is the average of the last (up to 4) taps' gaps; each tap is a beat."""
+    id = "tap"
+    kind = "tap"
+
+    def __init__(self, bpm=DEFAULT_BPM):
+        self.tempo = float(bpm)
+        self.clock = BeatClock()
+        self.taps = []
+
+    def tap(self, now):
+        if self.taps and now - self.taps[-1] > TAP_WINDOW:
+            self.taps = []
+        if self.taps and now - self.taps[-1] <= TAP_DEBOUNCE:
+            return
+        self.clock.tap(now, self.tempo)
+        self.taps = (self.taps + [now])[-TAP_HISTORY:]
+        if len(self.taps) >= 2:
+            bpm = 60.0 * (len(self.taps) - 1) / (self.taps[-1] - self.taps[0])
+            if valid_bpm(bpm):
+                self.tempo = bpm
+
+    def alive(self, now):
+        return True
+
+    def bpm(self, now):
+        return self.tempo
+
+    def beat(self, now):
+        if self.clock.anchor is None:       # never tapped: it runs from the first time it's asked
+            self.clock.anchor = now
+        return self.clock.position(now, self.tempo)
+
+
+class MasterClock:
+    """Chooses the leading source by the priority order and turns it into what modules see:
+    seconds, a continuous beat count, BPM and beats per bar. Call update(now) as time moves."""
+
+    def __init__(self):
+        self.tap = TapTempo()
+        self.sources = {self.tap.id: self.tap}
+        self.priority = []              # the user's order (ids, kept even for absent sources)
+        self.beats_per_bar = DEFAULT_BEATS_PER_BAR
+        self.leader = None
+        self.now = None
+        self.beat = 0.0
+        self.bpm = DEFAULT_BPM
+        self._offset = 0.0              # master beat - leader's beat, while following it
+        self._following = None          # whose beats the offset is for
+        self._glide = None              # (start time, from bpm) while the tempo glides in
+        self._alive_since = {}          # id -> when it last became alive (None: not alive)
+        self._returning = set()         # sources that went silent: they wait 4 steady bars
+
+    # ------------------------------------------------------------ setup
+    def add_source(self, source):
+        """Add a clock source (the adapter interface). The tap is always there."""
+        if source.kind not in KINDS[:2]:
+            raise ValueError(f"a clock source is network or local, not {source.kind!r}")
+        if source.id in self.sources:
+            raise ValueError(f"there is already a clock source {source.id!r}")
+        self.sources[source.id] = source
+
+    def order(self):
+        """The sources in priority order: the user's order first, then the rest network before
+        local; tap tempo always last."""
+        listed = [i for i in self.priority if i in self.sources and i != self.tap.id]
+        rest = sorted((s for i, s in self.sources.items() if i not in listed and i != self.tap.id),
+                      key=lambda s: KINDS.index(s.kind))
+        return [self.sources[i] for i in listed] + rest + [self.tap]
+
+    def set_priority(self, ids):
+        self.priority = [str(i).lower() for i in ids if str(i).lower() != self.tap.id]
+
+    def set_beats_per_bar(self, n):
+        n = int(n)
+        if not 1 <= n <= MAX_BEATS_PER_BAR:
+            return False
+        self.beats_per_bar = n
+        return True
+
+    def load(self, settings):
+        """A patch's "clock": {"priority": [ids], "beats_per_bar": n}; missing ones default."""
+        settings = settings or {}
+        self.set_priority(settings.get("priority", []))
+        if not self.set_beats_per_bar(settings.get("beats_per_bar", DEFAULT_BEATS_PER_BAR)):
+            self.beats_per_bar = DEFAULT_BEATS_PER_BAR
+
+    # ------------------------------------------------------------ running
+    def handle(self, address, args, now):
+        """Offer a control message to the sources; True if one took it."""
+        return any(s.handle(address, args, now) for s in self.order())
+
+    def _steady(self, source, now):
+        since, bpm = self._alive_since.get(source.id), source.bpm(now)
+        return since is not None and valid_bpm(bpm) and (now - since) * bpm / 60.0 >= RETURN_BARS * self.beats_per_bar
+
+    def _choose(self, now):
+        order = self.order()
+        current = self.sources.get(self.leader)
+        if current is None or self._alive_since.get(current.id) is None:
+            return next(s for s in order if self._alive_since.get(s.id) is not None)
+        for s in order[:order.index(current)]:
+            if self._alive_since.get(s.id) is not None and (s.id not in self._returning or self._steady(s, now)):
+                return s
+        return current
+
+    def update(self, now):
+        """Move the clock on to `now`: check who is alive, hand over if the leader changes, and
+        advance the beat."""
+        dt = 0.0 if self.now is None else max(now - self.now, 0.0)
+        self.now = now
+        for s in self.sources.values():
+            if s.alive(now):
+                if self._alive_since.get(s.id) is None:
+                    self._alive_since[s.id] = now
+            elif self._alive_since.get(s.id) is not None:
+                self._alive_since[s.id] = None
+                self._returning.add(s.id)
+        leader = self._choose(now)
+        if leader.id != self.leader:
+            first = self.leader is None
+            self.leader = leader.id
+            self._returning.discard(leader.id)
+            self._glide = None if first else (now, self.bpm)
+        self._advance(leader, now, dt)
+
+    def _advance(self, leader, now, dt):
+        target = leader.bpm(now)
+        target = target if valid_bpm(target) else self.bpm
+        own = leader.beat(now)
+        if self._glide is not None:
+            start, from_bpm = self._glide
+            g = min((now - start) / TEMPO_GLIDE, 1.0)
+            bpm = from_bpm + (target - from_bpm) * g
+            self.beat += dt * (self.bpm + bpm) / 120.0      # the mean tempo over the step
+            self.bpm = bpm
+            if g >= 1.0:
+                self._glide = None
+                self._following = None                      # follow its beats from here on
+            return
+        self.bpm = target
+        if own is None:                                     # a tempo-only source: count at it
+            self.beat += dt * target / 60.0
+            self._following = None
+            return
+        if self._following != leader.id:                    # its beats, carrying on from ours
+            self._offset = self.beat - own
+            self._following = leader.id
+        self.beat = own + self._offset
+
+    def status(self, now):
+        return {"leader": self.leader, "bpm": self.bpm, "beat": self.beat,
+                "beats_per_bar": self.beats_per_bar,
+                "sources": [{"id": s.id, "kind": s.kind, "alive": bool(s.alive(now)), "bpm": s.bpm(now)}
+                            for s in self.order()]}

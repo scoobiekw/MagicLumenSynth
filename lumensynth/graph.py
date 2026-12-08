@@ -9,6 +9,10 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
   #version 330 core; KIND_PICTURE, KIND_PHASE, KIND_COORDINATES, KIND_POLARIZATION
   uniform vec2 resolution     canvas width, height in px
   uniform float time          seconds on the host's clock
+  uniform float beat          the master clock's beat count, continuous (42.5: half way from
+                              beat 42 to 43); it never jumps, also across a change of source
+  uniform float bpm           the master clock's tempo (gliding to a new source's)
+  uniform int beats_per_bar   the bar's length in beats (the bar is beat / beats_per_bar)
   per input port <p>:         uniform sampler2D in_<p>; uniform int plug_<p> (1 when wired),
                               kind_<p> (the wire's KIND_*), pair_<p> (1 when the wire is a phase
                               pair). Read a wired input with texelFetch at
@@ -44,6 +48,9 @@ void main() {
 PRELUDE = "#version 330 core\n" + "".join(
     f"const int KIND_{k.upper()} = {i};\n" for i, k in enumerate(KINDS)) + """uniform vec2 resolution;
 uniform float time;
+uniform float beat;
+uniform float bpm;
+uniform int beats_per_bar;
 float lumen_scalar(vec4 v, int kind) {
     if (kind == KIND_PICTURE) return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));
     if (kind == KIND_COORDINATES) return length(v.rg);
@@ -145,16 +152,17 @@ class Graph:
         if name in inst.program:
             inst.program[name].value = value
 
-    def advance(self, dt):
-        """Move every glide and rate parameter on by dt seconds."""
+    def advance(self, dt, beats=0.0):
+        """Move every glide and rate parameter on by dt seconds, over which the master clock
+        moved on `beats` beats."""
         for inst in self.instances.values():
-            inst.values.advance(dt)
+            inst.values.advance(dt, beats)
 
-    def run(self, time):
+    def run(self, time, beat=0.0, bpm=120.0, beats_per_bar=4):
         for inst in self.order:
-            self._run(inst, time)
+            self._run(inst, time, beat, bpm, beats_per_bar)
 
-    def _run(self, inst, time):
+    def _run(self, inst, time, beat, bpm, beats_per_bar):
         m = inst.manifest
         for unit, port in enumerate(self._samplers(m).values()):
             link = inst.links.get(port)
@@ -165,6 +173,9 @@ class Graph:
             self._set(inst, "pair_" + port, int(bool(wire and self._pair(link))))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
+        self._set(inst, "beat", float(beat))
+        self._set(inst, "bpm", float(bpm))
+        self._set(inst, "beats_per_bar", int(beats_per_bar))
         for p in m.parameters:
             v = inst.values.current(p)
             if p.field:
