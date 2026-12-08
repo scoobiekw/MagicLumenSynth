@@ -231,12 +231,14 @@ class FakeTime:
 
     def __init__(self):
         self.now = 0.0
+        self.sleeps = []            # when each sleep started
 
     def perf_counter(self):
         self.now += 1e-5
         return self.now
 
     def sleep(self, seconds):
+        self.sleeps.append(self.now)
         self.now += seconds
 
 
@@ -276,6 +278,19 @@ def test_after_a_slow_frame_the_live_run_keeps_its_pace_rather_than_rushing(monk
     assert late == 1
     assert frames == 61 - 5                                             # the 5 frames it overran are skipped
     assert np.diff(host.starts).min() > 1 / 60 - 1e-3                   # never two frames in a rush
+
+
+def test_a_live_run_that_cant_keep_up_still_lets_control_messages_in(monkeypatch):
+    """Host.lock isn't fair: a frame thread that takes it straight back after each frame kept
+    the page and OSC waiting many frames on a slow renderer. Between every two frames it sleeps,
+    with the lock free, however late it is."""
+    clock = FakeTime()
+    monkeypatch.setattr(live, "time", clock)
+    host = FakeHost(clock, lambda n: 0.1)                               # 10 frames a second at most
+    frames, late = live.run_live(host, seconds=1.0)
+    assert frames >= 9 and late == frames - 1
+    for before, after in zip(host.starts, host.starts[1:]):
+        assert any(before < s < after for s in clock.sleeps)
 
 
 def test_python_m_lumensynth_runs_the_patch_live(ctx, tmp_path):
