@@ -1,6 +1,10 @@
 # Lint and tests on every push and pull request.
-# Live output (Spout/Syphon/OpenGL) isn't installed here; the app reports it as
-# unavailable and everything else runs, including the real HTTP server tests.
+#
+# Windows runs the full suite. Live output (Spout/Syphon) isn't installed there; the app reports
+# it as unavailable and everything else runs, including the real HTTP server tests. The runner
+# has no OpenGL 3.3, so the GL tests skip there and run on Linux instead, on Mesa's llvmpipe
+# (software rendering), where REQUIRE_GL makes a missing context a failure rather than a skip.
+# macOS runs MagicLumenSynth's host tests (their GL ones skip if the runner has no GL 3.3).
 name: Tests
 
 on:
@@ -18,10 +22,54 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: python -m pip install numpy pillow pytest ruff
+        run: python -m pip install numpy pillow moderngl pytest ruff
 
       - name: Lint
         run: python -m ruff check .
 
       - name: Test
-        run: python -m pytest
+        run: python -m pytest -rs
+
+  gl-linux:
+    name: GL tests (Linux, Mesa llvmpipe)
+    runs-on: ubuntu-latest
+    env:
+      REQUIRE_GL: "1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      GALLIUM_DRIVER: llvmpipe
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Mesa and a virtual X server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1 libglx-mesa0 libgl1-mesa-dri
+
+      - name: Install
+        run: python -m pip install numpy pillow moderngl pytest
+
+      - name: GL tests
+        run: >-
+          xvfb-run -a python -m pytest -rs
+          tests/test_lumensynth_host.py tests/test_blend_shader.py
+          tests/test_resolume_shader.py tests/test_resolume_synth_shader.py
+
+  host-macos:
+    name: Host tests (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: python -m pip install numpy pillow moderngl pytest
+
+      - name: Host tests
+        run: python -m pytest -rs tests/test_lumensynth_host.py

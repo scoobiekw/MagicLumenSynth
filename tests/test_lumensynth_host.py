@@ -1,0 +1,169 @@
+"""The headless Host seam (MagicLumenSynth): load a patch, run a frame offscreen, read an
+instance's output as a numpy array.
+
+Pattern's picture must match Magic Moire Studio's renderer for the same settings (the
+"renderers agree" rule in the blend.py docstring). The GL tests skip without an OpenGL 3.3
+context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
+import ast
+import os
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+import pytest
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+os.environ.setdefault("MOIRE_CONFIG_DIR", tempfile.mkdtemp())   # importing the app reads settings
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+import moire_studio  # noqa: E402
+from lumensynth import Host, ManifestError  # noqa: E402
+from lumensynth.manifest import KINDS, MODULES_DIR  # noqa: E402
+
+PROBE = os.path.join(ROOT, "tests", "lumensynth_modules")     # a test module: copies its input, reports the wire
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def pattern_patch(**params):
+    return {"format": 1, "instances": [{"id": "pattern1", "module": "pattern", "params": params}], "wires": []}
+
+
+def host_picture(ctx, width, height, t=0.0, **params):
+    """Pattern's Picture: linear, premultiplied RGBA, top row first."""
+    with Host((width, height), ctx=ctx) as host:
+        host.load_patch(pattern_patch(**params))
+        host.set_time(t)
+        host.run_frame()
+        return host.read_output("pattern1")
+
+
+def app_picture(width, height, t=0.0, **layer):
+    """What Magic Moire Studio renders for one white layer on transparent, premultiplied, 0..1."""
+    L = {"kind": "lines", "period": 24, "duty": 0.5, "count": 1, "spin": 0, "angle": 0, "x": 0, "y": 0,
+         "color": "#ffffff", "on": True, **layer}
+    canv = [moire_studio.layer_canvas(L, width, height)]
+    rgba = moire_studio.render_frame([L], canv, width, height, t, "alpha", "transparent").astype(np.float32) / 255
+    rgba[..., :3] *= rgba[..., 3:]
+    return rgba
+
+
+def assert_renderers_agree(got, want):
+    # as tests/test_blend_shader.py: the app turns a pre-drawn image (bicubic), the GPU draws
+    # each line exactly, so only the odd anti-aliased edge pixel may disagree by much
+    diff = np.abs(got - want)
+    assert diff.mean() < 0.03
+    assert (diff.max(axis=2) > 0.5).mean() < 0.01
+
+
+def test_a_patch_with_one_pattern_gives_its_picture_as_an_array(ctx):
+    got = host_picture(ctx, 240, 160, pattern="lines", spacing=24 / 240, weight=0.5)
+    assert got.shape == (160, 240, 4)
+    assert got.dtype == np.float32
+    assert_renderers_agree(got, app_picture(240, 160, period=24, duty=0.5))
+
+
+@pytest.mark.parametrize("t", [0.0, 2.5])
+def test_angle_offset_zoom_and_spin_draw_as_the_app_draws_them(ctx, t):
+    w, h = 320, 200
+    got = host_picture(ctx, w, h, t, spacing=30 / w, weight=0.4, angle=37.0, spin=6.0, offset_x=48 / w,
+                       offset_y=-30 / w, zoom=1.7)
+    want = app_picture(w, h, t, period=30, duty=0.4, angle=37, spin=6, x=48, y=-30, zoom=1.7)
+    assert_renderers_agree(got, want)
+
+
+def test_the_same_patch_at_twice_the_size_is_the_same_image_scaled(ctx):
+    params = dict(spacing=0.1, weight=0.3, angle=20.0, offset_x=0.05)
+    small = host_picture(ctx, 160, 120, **params)
+    big = host_picture(ctx, 320, 240, **params)
+    halved = big.reshape(120, 2, 160, 2, 4).mean(axis=(1, 3))      # each small pixel is 2x2 big ones
+    assert small[..., 3].std() > 0.3                                 # lines, not an empty frame
+    assert np.abs(halved - small).mean() < 0.02
+    assert (np.abs(halved - small).max(axis=2) > 0.5).mean() < 0.005
+
+
+def test_colour_is_srgb_and_the_picture_is_linear_and_premultiplied(ctx):
+    got = host_picture(ctx, 64, 48, spacing=0.5, weight=0.9, color="#ff8000", opacity=0.5)
+    full = got[got[..., 3] == got[..., 3].max()]                     # inside a line
+    # sRGB 0x80 is 0.2159 in linear light (IEC 61966-2-1); premultiplied by the opacity
+    assert full[0] == pytest.approx([0.5, 0.2159 * 0.5, 0.0, 0.5], abs=1e-3)
+
+
+def test_a_wire_carries_one_instances_output_and_its_kind_to_another(ctx):
+    patch = pattern_patch(spacing=0.1)
+    patch["instances"].append({"id": "probe1", "module": "probe"})
+    patch["wires"].append({"from": ["pattern1", "picture"], "to": ["probe1", "source"]})
+    with Host((80, 60), ctx=ctx, module_dirs=[MODULES_DIR, PROBE]) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        picture = host.read_output("pattern1")
+        assert np.array_equal(host.read_output("probe1"), picture)      # the main output
+        seen = host.read_output("probe1", "seen")
+    assert (seen[..., 0] == 1).all()                                     # wired
+    assert (seen[..., 1] == KINDS.index("picture")).all()
+
+
+def test_an_unwired_input_reads_nothing(ctx):
+    with Host((40, 30), ctx=ctx, module_dirs=[PROBE]) as host:
+        host.load_patch({"format": 1, "instances": [{"id": "probe1", "module": "probe"}]})
+        host.run_frame()
+        assert not host.read_output("probe1").any()
+        assert (host.read_output("probe1", "seen")[..., 0] == 0).all()
+
+
+def test_the_host_can_make_its_own_gl_context(ctx):
+    with Host((64, 48)) as host:                     # ctx (the fixture) proved GL 3.3 is here
+        assert host.renderer
+        host.load_patch(pattern_patch(spacing=0.25))
+        host.run_frame()
+        assert host.read_output("pattern1")[..., 3].max() == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("patch, message", [
+    ({"format": 2, "instances": []}, "format 2"),
+    ({"format": 1, "instances": [{"id": "a", "module": "nope"}]}, "unknown module 'nope'"),
+    ({"format": 1, "instances": [{"id": "a", "module": "pattern", "version": "9.0.0"}]}, "no version 9.0.0"),
+    ({"format": 1, "instances": [{"id": "a", "module": "pattern"}],
+      "wires": [{"from": ["a", "picture"], "to": ["a", "beam"]}]}, "unknown input a/beam"),
+])
+def test_a_patch_the_host_cant_run_fails_clearly(ctx, patch, message):
+    with Host((16, 16), ctx=ctx) as host:
+        with pytest.raises(ManifestError, match=message):
+            host.load_patch(patch)
+
+
+def test_python_m_lumensynth_renders_a_frame_and_exits(ctx, tmp_path):
+    out = tmp_path / "frame.png"
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--size", "64x48", "--out", str(out)], cwd=ROOT,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    frame = np.asarray(Image.open(out))
+    assert frame.shape == (48, 64, 4)
+    assert frame[..., 3].max() == 255 and frame[..., 3].min() == 0      # lines on transparent
+
+
+def test_lumensynth_never_imports_magic_moire_studios_python():
+    app_modules = {os.path.splitext(f)[0] for f in os.listdir(ROOT) if f.endswith(".py")}
+    for folder, _, files in os.walk(os.path.join(ROOT, "lumensynth")):
+        for name in (f for f in files if f.endswith(".py")):
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                    names = [node.module]
+                else:
+                    continue
+                for n in names:
+                    assert n.split(".")[0] not in app_modules, f"{name} imports {n}"
