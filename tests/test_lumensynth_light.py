@@ -19,6 +19,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.spectral import cmf, planck  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 128, 8
@@ -113,3 +114,150 @@ def test_two_lines_picture_is_the_sum_of_each_lines_fringes(ctx):
     fade = np.sinc(freq)
     want = 1.0 + fade * (0.5 * np.cos(2 * np.pi * d / 520.0) + 0.5 * np.cos(2 * np.pi * d / 600.0))
     assert luminance(picture)[0] == pytest.approx(want, abs=3e-3)
+
+
+# --- Physics check 3: Band visibility falls to about half at the coherence length lambda^2 / d-lambda
+
+BAND = {"light": "band", "wavelength": 550.0, "bandwidth": 100.0}
+COHERENCE_LENGTH = 550.0 ** 2 / 100.0               # 3025 nm
+
+
+def test_band_visibility_falls_to_about_half_at_the_coherence_length(ctx):
+    freq = 0.002                                     # 1.1 nm a pixel: delta about constant across
+    _, near = render(ctx, {**BAND, "path_offset": 0.0}, freq)
+    _, at = render(ctx, {**BAND, "path_offset": COHERENCE_LENGTH}, freq)
+    _, far = render(ctx, {**BAND, "path_offset": 3000.0, "drift": 2000.0}, freq, t=3.0)     # 9000 nm, 3 Lc
+    assert near[0, 0, 2] == pytest.approx(1.0, abs=0.01)
+    assert at[0, :, 2] == pytest.approx(0.5, abs=0.075)     # about: the eye's weighting narrows the band a little
+    assert far[0, :, 2] == pytest.approx(0.0, abs=0.01)
+
+
+def test_band_fringes_fade_to_the_mean_far_beyond_the_coherence_length(ctx):
+    picture, _ = render(ctx, {**BAND, "path_offset": 3000.0, "drift": 2000.0}, 0.05, t=3.0)
+    assert luminance(picture) == pytest.approx(1.0, abs=0.01)
+
+
+# --- Physics check 5: White's zero-order fringe has the Stage white's chromaticity; white at high order
+
+@pytest.mark.parametrize("stage_white", [5200.0, 2700.0, 9000.0])
+def test_white_zero_order_fringe_has_the_stage_whites_chromaticity(ctx, stage_white):
+    picture, _ = render(ctx, {"light": "white"}, 0.0, stage_white=stage_white)
+    assert luminance(picture) == pytest.approx(2.0, abs=1e-3)        # the bright zero-order fringe
+    assert chromaticity(picture[0, 0, :3]) == pytest.approx(planckian_xy(stage_white), abs=5e-3)
+
+
+def test_white_follows_the_host_stage_white_by_default_at_5200_k(ctx):
+    picture, _ = render(ctx, {"light": "white"}, 0.0)
+    assert chromaticity(picture[0, 0, :3]) == pytest.approx(planckian_xy(5200.0), abs=5e-3)
+
+
+def test_white_fringes_go_white_at_high_order(ctx):
+    # 12 um of path (5000 nm offset + 4 s of 1750 nm/s drift): over 20 orders at 550 nm
+    picture, phase = render(ctx, {"light": "white", "path_offset": 5000.0, "drift": 1750.0}, 0.05, t=4.0)
+    assert phase[..., 2].max() < 0.005                                # no fringes left
+    assert luminance(picture) == pytest.approx(1.0, abs=0.005)
+    assert chromaticity(picture[0, :, :3]) == pytest.approx(np.tile(planckian_xy(5200.0), (W, 1)), abs=4e-3)
+
+
+def test_white_fringes_are_newtons_colours_from_its_spectrum(ctx):
+    # the spec's reference straight from the spectrum (no envelope, no table): Planck x CIE fits
+    lam = np.arange(380.0, 781.0, 0.5)
+    xyz = cmf(lam) * planck(lam, 5200.0)[:, None]
+    rgb = xyz @ XYZ_TO_709.T / xyz[:, 1].sum()
+    freq = 0.03
+    d = delta_nm(freq, offset=-0.5 * freq * 550.0 * W)                # delta = 0 mid-canvas
+    t = np.cos(2 * np.pi * d[:, None] / lam[None, :]) @ rgb           # T(delta), (W, 3)
+    picture, _ = render(ctx, {"light": "white", "path_offset": float(d[0])}, freq)
+    fade = np.sinc(freq)                                              # about a fringe a pixel's fade
+    want = rgb.sum(axis=0) + fade * t
+    got = picture[0, :, :3]
+    assert got @ LUMA == pytest.approx(want @ LUMA, abs=0.01)
+    shown = want.min(axis=1) > 0.0                    # the rest desaturate (check 10)
+    assert shown.sum() > W // 2
+    assert got[shown] == pytest.approx(want[shown], abs=0.01)
+
+
+# --- No seam or bright band at delta ~ 0 (the prototype's table-edge bug)
+
+@pytest.mark.parametrize("light", [BAND, {"light": "white"}, TWO])
+def test_no_seam_or_bright_band_where_the_path_difference_crosses_zero(ctx, light):
+    freq = 0.01
+    picture, _ = render(ctx, {**light, "path_offset": -0.5 * freq * 550.0 * (W - 1)}, freq)
+    lum = luminance(picture)[0]
+    assert lum == pytest.approx(lum[::-1], abs=2e-3)                  # even about delta = 0
+    assert lum.max() <= 2.0 + 2e-3                                    # no brighter than the zero order
+    assert np.abs(np.diff(lum, 2)).max() < 0.02                       # smooth: no step anywhere
+
+
+# --- Physics check 10: out-of-range colours keep hue and luminance
+
+def test_out_of_range_colours_desaturate_towards_white_keeping_hue_and_luminance(ctx):
+    # CIE 1931 2-degree x-bar, y-bar, z-bar at 520 nm: a green far outside Rec.709
+    raw = XYZ_TO_709 @ (np.array([0.06327, 0.71000, 0.07825]) / 0.71000)       # luminance 1, as two beams average
+    assert raw.min() < -0.1
+    picture, _ = render(ctx, {"light": "laser", "wavelength": 520.0, "coherence": 0.0}, 0.0)
+    out = picture[0, 0, :3].astype(float)
+    y = out @ LUMA
+    assert y == pytest.approx(raw @ LUMA, abs=1e-3)                                    # luminance kept
+    assert out.min() == pytest.approx(0.0, abs=1e-4)                                   # in range, only just
+    hue_out, hue_raw = out - y, raw - raw @ LUMA
+    cos = hue_out @ hue_raw / np.linalg.norm(hue_out) / np.linalg.norm(hue_raw)
+    assert cos == pytest.approx(1.0, abs=5e-3)                                         # hue kept
+
+
+# --- Stage white on the Host, and an instance's override
+
+def test_changing_stage_white_changes_a_following_white_and_an_override_ignores_it(ctx):
+    p = patch({"light": "white"})
+    p["instances"].append({"id": "fixed", "module": "interference",
+                           "params": {"light": "white", "temperature": 6500.0}})
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(p)
+        host.run_frame()
+        follows, fixed = host.read_output("fringes")[0, 0, :3], host.read_output("fixed")[0, 0, :3]
+        host.stage_white = 3200.0
+        host.run_frame()
+        follows2, fixed2 = host.read_output("fringes")[0, 0, :3], host.read_output("fixed")[0, 0, :3]
+    assert chromaticity(follows) == pytest.approx(planckian_xy(5200.0), abs=5e-3)
+    assert chromaticity(follows2) == pytest.approx(planckian_xy(3200.0), abs=5e-3)
+    assert chromaticity(fixed) == pytest.approx(planckian_xy(6500.0), abs=5e-3)
+    assert fixed2 == pytest.approx(fixed, abs=1e-6)
+
+
+def test_a_patch_sets_the_stage_white(ctx):
+    p = {**patch({"light": "white"}), "stage_white": 2400.0}
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(p)
+        host.run_frame()
+        assert host.stage_white == 2400.0
+        assert chromaticity(host.read_output("fringes")[0, 0, :3]) == pytest.approx(planckian_xy(2400.0), abs=5e-3)
+
+
+# --- The table is rebuilt only when a Light parameter changes
+
+def test_the_table_is_rebuilt_only_when_a_light_parameter_changes(ctx):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch({"light": "band", "drift": 100.0}))
+        light = host.service("fringes", "light")
+        for t in (0.0, 0.1, 0.2):
+            host.set_time(t)                         # drift moves the path; no Light change
+            host.run_frame()
+        assert light.builds == 1
+        values = host.graph.instances["fringes"].params
+        values["coherence"] = 0.5                    # not one the table uses
+        values["temperature"] = 3000.0               # a Light parameter, but not Band's
+        host.run_frame()
+        assert light.builds == 1
+        values["bandwidth"] = 20.0
+        host.run_frame()
+        host.run_frame()
+        assert light.builds == 2
+        host.stage_white = 3000.0                    # only a White follows it
+        host.run_frame()
+        assert light.builds == 2
+        values["light"] = "white"
+        host.run_frame()
+        host.stage_white = 4000.0
+        host.run_frame()
+        host.run_frame()
+        assert light.builds == 4
