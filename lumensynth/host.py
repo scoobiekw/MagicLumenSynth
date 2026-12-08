@@ -45,6 +45,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/tap                        a tap on tap tempo
     /lumensynth/beats_per_bar <n>          1-16
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
+    /lumensynth/resolume_address <host>    Resolume's OSC input, where the status check asks
+    /lumensynth/resolume_port <n>          for its tempo (osc_clock.py; 127.0.0.1:7000)
+    /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
+                                           (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
 Every other message is offered to the clock sources first (Pulse's /beat and so on).
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
@@ -61,7 +65,7 @@ import moderngl
 import numpy as np
 
 from .clock import MasterClock
-from .osc_clock import PulseSource, ResolumeSource
+from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import ManifestError, Registry
 from . import patch as patch_file
@@ -79,6 +83,9 @@ log = logging.getLogger("lumensynth.control")
 TAP = "/lumensynth/tap"                         # host-level clock addresses: two parts, so they
 BEATS_PER_BAR = "/lumensynth/beats_per_bar"     # never clash with /lumensynth/<instance>/<param>
 CLOCK_PRIORITY = "/lumensynth/clock_priority"
+RESOLUME_ADDRESS = "/lumensynth/resolume_address"
+RESOLUME_PORT = "/lumensynth/resolume_port"
+RESOLUME_LISTEN_PORT = "/lumensynth/resolume_listen_port"
 STAGE_WHITE_ADDRESS = "/lumensynth/stage_white"
 
 gpu_log = logging.getLogger("lumensynth.gpu")
@@ -118,12 +125,15 @@ def _seed(seed, iid):
 
 
 class Host:
-    def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender):
+    def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
         module_dirs: folders of modules to use instead of the host's own (tests).
         senders(system, name): opens the sender an Output sends through, Spout or Syphon by
-        default (sends.py); tests give one that records what is sent."""
+        default (sends.py); tests give one that records what is sent.
+        resolume_sender: what Resolume's status check sends through (osc_clock.ResolumePoll),
+        UDP by default; tests give a fake. The check runs only once the shell calls
+        resolume_poll.start() (and release() stops it)."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
@@ -133,11 +143,13 @@ class Host:
         self.fields = {}                    # the running patch's fields the host doesn't read
         self.time = 0.0
         self.clock = MasterClock()          # the master clock (clock.py); sources: clock.add_source
-        for source in (PulseSource(), ResolumeSource()):    # network sources on the OSC port (osc_clock.py)
+        self.resolume = ResolumeSource()
+        for source in (PulseSource(), self.resolume):       # network sources on the OSC port (osc_clock.py)
             self.clock.add_source(source)
         self.clock.update(self.time)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self.listeners = []                 # called with no arguments after a control change
+        self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
         self.gpu_warning = gpu_warning(self.renderer)
         gpu_log.info("GL renderer: %s (%s)", self.renderer, self.ctx.info.get("GL_VENDOR", "unknown vendor"))
         if self.gpu_warning:
@@ -174,13 +186,17 @@ class Host:
                      "sources": [{"id", "kind", "alive", "bpm"}] in priority order}
         outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
                      last frame: "spout" or "syphon", the sender name, whether it sent, and why
-                     not (no Spout here, a name another Output has) or None"""
+                     not (no Spout here, a name another Output has) or None
+        resolume     the status check that asks Resolume for its tempo: {"address", "port"
+                     (its OSC input), "listen_port", "listening" (the port bound, or None),
+                     "running", "sent", "error", "listen_error"}"""
         with self.lock:
             g = self.graph
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "clock": self.clock.status(self.time),
-                    "outputs": {k: dict(v) for k, v in self.sends.status.items()}}
+                    "outputs": {k: dict(v) for k, v in self.sends.status.items()},
+                    "resolume": self.resolume_poll.status()}
 
     def load_patch(self, patch):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
@@ -338,6 +354,12 @@ class Host:
                 return False
             self.clock.set_priority(args)
             return True
+        if name == RESOLUME_ADDRESS:
+            return len(args) == 1 and self.resolume.set_address(args[0])
+        if name == RESOLUME_PORT:
+            return len(args) == 1 and self.resolume.set_port(args[0])
+        if name == RESOLUME_LISTEN_PORT:
+            return len(args) == 1 and self.resolume.set_listen_port(args[0])
         if self.clock.handle(address, args, self.time):
             return True
         return None
@@ -421,6 +443,7 @@ class Host:
         return np.frombuffer(send.texture.read(), np.uint8).reshape(h, w, 4)[::-1].copy()
 
     def release(self):
+        self.resolume_poll.stop()
         if self.graph is not None:
             self.graph.release()
             self.graph = None
