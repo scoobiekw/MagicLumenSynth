@@ -127,3 +127,33 @@ _Avoid_: camera feed, source (ambiguous with Resolume's sources)
 **Output**:
 One of the host's modules that sends a picture from a patch to other visual software over Spout, Syphon or NDI; a patch can have several.
 _Avoid_: sender, sink, destination
+
+**Composition**:
+The picture a patch sends to its Outputs.
+_Avoid_: master, final output
+
+## Performing
+
+**Effect**:
+Any module with a Picture input and a Picture output; it can sit anywhere in a chain, including after a Mixer.
+_Avoid_: filter, FX
+
+**Router**:
+A module that picks which of its inputs go to its Program and Preview buses.
+_Avoid_: switcher, bank, layer (a Resolume layer is the nearest thing)
+
+**Bus**:
+One of a Router's two outputs: Program, the input on air, or Preview, the input lined up next.
+_Avoid_: deck, side, channel
+
+**Take**:
+Swapping a Router's Program and Preview, as a hard cut.
+_Avoid_: cut (a direct cut to Program skips Preview), transition
+
+**Mixer**:
+A module that combines two pictures, A and B, by a blend mode and a crossfade.
+_Avoid_: crossfader (the Mixer's control), A/B sides
+
+**Viewer**:
+A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire or the last chosen Preview.
+_Avoid_: monitor, preview (a Router's bus)
