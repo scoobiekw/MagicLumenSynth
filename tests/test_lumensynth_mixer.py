@@ -3,7 +3,8 @@ of blend.py's six modes and a crossfade, with an Auto that fades the crossfade o
 
 The reference is blend.py's own blend_np, the NumPy renderer Magic Moire Studio and the plugins
 agree with: A is its layer A (the backdrop), B its layer B, each Picture's colour its layer colour
-and its alpha the coverage, scaled by that side's crossfade level, min(1, 2 x its share). blend_np
+and its alpha the coverage, scaled by that side's crossfade level, min(1, 2 x its share), except
+in intersect, which runs from A alone through the intersection to B alone (see reference). blend_np
 returns 8-bit colour, so the comparison allows its rounding. The inputs are flat greys whose
 levels are exact in 8 bits (0.8 = 204/255, 0.4 = 102/255).
 
@@ -66,8 +67,29 @@ def mixed(host, beat=None):
     return np.array([r / a, g / a, b / a, a] if a > 0 else [0.0, 0.0, 0.0, 0.0])
 
 
+def premultiplied(straight):
+    return np.array([*(straight[:3] * straight[3]), straight[3]])
+
+
+def straight(prem):
+    return np.array([*(prem[:3] / prem[3]), prem[3]]) if prem[3] > 0 else np.zeros(4)
+
+
 def reference(mode, crossfade, wired=("a", "b")):
-    """blend_np's blend of the two greys at the crossfade's levels: straight colour and alpha."""
+    """blend_np's blend of the two greys at the crossfade's levels: straight colour and alpha.
+    Intersect is the exception: A alone at 0, B alone at 1, blend_np's intersect of both at full
+    in the middle, and between them a straight (premultiplied) mix of the two either side."""
+    if mode == "intersect":
+        a_only, b_only = premultiplied(blended("alpha", 0.0, wired)), premultiplied(blended("alpha", 1.0, wired))
+        both = premultiplied(blended("intersect", 0.5, wired))
+        if crossfade <= 0.5:
+            return straight(a_only + (both - a_only) * 2 * crossfade)
+        return straight(both + (b_only - both) * (2 * crossfade - 1))
+    return blended(mode, crossfade, wired)
+
+
+def blended(mode, crossfade, wired):
+    """blend_np at the crossfade's levels, min(1, 2 x each side's share)."""
     level_a, level_b = min(1.0, 2 * (1 - crossfade)), min(1.0, 2 * crossfade)
     aa = np.array([A["coverage"] * level_a if "a" in wired else 0.0])
     ab = np.array([B["coverage"] * level_b if "b" in wired else 0.0])
@@ -98,6 +120,25 @@ def test_the_middle_of_the_crossfade_shows_both_inputs_at_full(host):
     assert got[3] == pytest.approx(0.875, abs=1e-4)
     prem = 0.5 * (0.25 * 0.4 + 0.75 * 1.0) + 0.5 * 0.75 * 0.8      # B x Cr + (1 - aB) aA cA
     assert got[0] == pytest.approx(prem / 0.875, abs=1e-4)
+
+
+@pytest.mark.parametrize("fade, side", [(0.0, A), (1.0, B)])
+def test_intersect_shows_a_alone_at_0_and_b_alone_at_1(host, fade, side):
+    host.load_patch(mixer_patch("intersect", fade))
+    np.testing.assert_allclose(mixed(host), [side["level"]] * 3 + [side["coverage"]], atol=1e-4)
+
+
+@pytest.mark.parametrize("fade", [0.1, 0.25, 0.4, 0.6, 0.75, 0.9])
+@pytest.mark.parametrize("wired", [("a", "b"), ("a",), ("b",)])
+def test_intersect_fades_from_each_end_into_the_intersection_in_the_middle(host, fade, wired):
+    host.load_patch(mixer_patch("intersect", fade, wired))
+    np.testing.assert_allclose(mixed(host), reference("intersect", fade, wired), atol=ROUNDING)
+
+
+def test_intersect_a_quarter_in_is_half_a_and_half_the_intersection(host):
+    host.load_patch(mixer_patch("intersect", 0.25))
+    # premultiplied: A (0.6, 0.75), the intersection B's colour at 0.75 x 0.5 (0.15, 0.375); half each
+    np.testing.assert_allclose(mixed(host), [0.375 / 0.5625] * 3 + [0.5625], atol=1e-4)
 
 
 def test_the_mode_and_crossfade_are_set_over_osc(host):
