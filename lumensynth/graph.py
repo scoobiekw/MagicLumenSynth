@@ -35,6 +35,7 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
   vec4 lumen_picture(vec4 v, int kind), float lumen_scalar(vec4 v, int kind):
                               a wire's standard readings, as a picture and as one number,
                               weighted by a field's coverage (see PRELUDE)
+  float lumen_cos_cycles(float t): cos(2 pi t), accurate where a driver's cos isn't
   per host service:           what the service sets (services.py)
 The module declares its own uniforms and its outputs, each as
 `layout(location = i) out vec4 <name>;` with i its index in the manifest's outputs.
@@ -63,16 +64,27 @@ PRELUDE = "#version 330 core\n" + "".join(
 uniform float time;
 uniform int seed;
 
+// cos(2 pi t), t in cycles, by Taylor series after reducing to [-pi, pi] (under 1e-8): some
+// drivers' cos/sin are only good to ~1e-3 (Apple's software renderer).
+float lumen_cos_cycles(float t)
+{
+    float x = 6.28318530718 * (t - floor(t + 0.5));
+    float x2 = x * x;
+    float c = 1.0;
+    for (int k = 10; k >= 1; k--) c = 1.0 - c * x2 / float((2 * k - 1) * (2 * k));
+    return c;
+}
+
 // The kinds' standard readings, for ports that don't special-case a kind. v is the wire's
 // texel; a field's alpha is its coverage, and both readings are weighted by it.
 vec4 lumen_picture(vec4 v, int kind)
 {
     if (kind == KIND_PHASE)              // the fringes: amplitude x (1 + cos 2 pi phase) / 2
-        return vec4(vec3(v.b * (0.5 + 0.5 * cos(6.28318530718 * v.r)) * v.a), v.a);
+        return vec4(vec3(v.b * (0.5 + 0.5 * lumen_cos_cycles(v.r)) * v.a), v.a);
     if (kind == KIND_COORDINATES)        // x, y (-0.5..0.5) as red, green (0..1)
         return vec4((v.rg + 0.5) * v.a, 0.0, v.a);
     if (kind == KIND_POLARIZATION)       // between crossed polarizers: sin^2(pi retardance)
-        return vec4(vec3(pow(sin(3.14159265359 * v.r), 2.0) * v.a), v.a);
+        return vec4(vec3((0.5 - 0.5 * lumen_cos_cycles(v.r)) * v.a), v.a);
     return v;                            // a picture is itself
 }
 
