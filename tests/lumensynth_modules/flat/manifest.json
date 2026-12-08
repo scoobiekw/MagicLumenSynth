@@ -1,0 +1,16 @@
+{
+  "id": "flat",
+  "version": "1.0.0",
+  "name": "Flat picture (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "level", "type": "float", "range": [0, 16], "default": 1},
+    {"id": "coverage", "type": "float", "range": [0, 1], "default": 1}
+  ],
+  "passes": [
+    {"fragment": "flat.frag"}
+  ]
+}

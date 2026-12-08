@@ -15,6 +15,7 @@ the host reads the manifest and runs the passes. A manifest says:
                     "rate": true marks a rate parameter (a speed, in unit per second); the host
                     accumulates it, and the shader's uniform of that name is the position.
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
+  services          host services the module needs, by name (services.py), e.g. ["light"].
 
 How the shader sees all this is the graph runner's business (graph.py).
 """
@@ -22,6 +23,8 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+from .services import SERVICES
 
 KINDS = ("picture", "phase", "coordinates", "polarization")
 PARAM_TYPES = ("float", "choice", "toggle", "color")
@@ -78,6 +81,7 @@ class Manifest:
     outputs: tuple
     parameters: tuple
     fragment: str               # the pass's GLSL, includes resolved (no #version: the host adds it)
+    services: tuple = ()
 
     def parameter(self, pid):
         return next((p for p in self.parameters if p.id == pid), None)
@@ -174,8 +178,12 @@ def load_manifest(folder):
         src.append((folder / passes[0]["fragment"]).read_text(encoding="utf-8"))
     except (KeyError, OSError) as e:
         raise ManifestError(f"{where}: pass fragment: {e}") from e
+    services = tuple(raw.get("services", []))
+    unknown = [s for s in services if s not in SERVICES]
+    if unknown:
+        raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), _ports(raw.get("inputs", []), where),
-                    outputs, params, "\n".join(src))
+                    outputs, params, "\n".join(src), services)
 
 
 class Registry:
