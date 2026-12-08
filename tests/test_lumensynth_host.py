@@ -25,7 +25,8 @@ import moire_studio  # noqa: E402
 from lumensynth import Host, ManifestError  # noqa: E402
 from lumensynth.manifest import KINDS, MODULES_DIR  # noqa: E402
 
-PROBE = os.path.join(ROOT, "tests", "lumensynth_modules")     # a test module: copies its input, reports the wire
+# test modules: probe copies its input and reports the wire; warp gives scaled, shifted coordinates
+TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
 
 @pytest.fixture(scope="module")
@@ -125,7 +126,7 @@ def test_a_wire_carries_one_instances_output_and_its_kind_to_another(ctx):
     patch = pattern_patch(spacing=0.1)
     patch["instances"].append({"id": "probe1", "module": "probe"})
     patch["wires"].append({"from": ["pattern1", "picture"], "to": ["probe1", "source"]})
-    with Host((80, 60), ctx=ctx, module_dirs=[MODULES_DIR, PROBE]) as host:
+    with Host((80, 60), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
         host.load_patch(patch)
         host.run_frame()
         picture = host.read_output("pattern1")
@@ -140,7 +141,7 @@ def probe_pattern(ctx, size, port, t=0.0, **params):
     patch = pattern_patch(**params)
     patch["instances"].append({"id": "probe1", "module": "probe"})
     patch["wires"].append({"from": ["pattern1", port], "to": ["probe1", "source"]})
-    with Host(size, ctx=ctx, module_dirs=[MODULES_DIR, PROBE]) as host:
+    with Host(size, ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
         host.load_patch(patch)
         host.set_time(t)
         host.run_frame()
@@ -191,6 +192,46 @@ def test_coordinates_run_minus_half_to_half_across_the_long_side_from_the_centre
     assert (seen[..., 1] == KINDS.index("coordinates")).all()
 
 
+def pattern_in_coordinates(ctx, size, source, **params):
+    """pattern2's Picture, drawn in the Coordinates of `source` ({"module", "params"})."""
+    patch = {"format": 1, "instances": [
+        {"id": "source1", **source},
+        {"id": "pattern2", "module": "pattern", "params": params}],
+        "wires": [{"from": ["source1", "coordinates"], "to": ["pattern2", "coordinates"]}]}
+    with Host(size, ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        return host.read_output("pattern2")
+
+
+LOOK = dict(pattern="circles", spacing=0.06, weight=0.4, angle=25.0, offset_x=0.1, offset_y=-0.05)
+
+
+def test_a_pattern_in_another_patterns_coordinates_looks_as_it_does_unplugged(ctx):
+    # another Pattern's Coordinates are the canvas's own, whatever that Pattern draws
+    other = {"module": "pattern", "params": {"pattern": "radial", "angle": 60.0, "zoom": 3.0}}
+    got = pattern_in_coordinates(ctx, (160, 120), other, **LOOK)
+    want = host_picture(ctx, 160, 120, **LOOK)
+    assert got[..., 3].std() > 0.3
+    assert np.abs(got - want).max() < 1e-4
+
+
+def test_a_pattern_draws_in_the_coordinates_it_is_given(ctx):
+    # coordinates scaled by 0.5 and moved 0.05 right: the pattern at zoom 2, its centre 0.1 left
+    look = dict(LOOK, offset_x=0.0, offset_y=0.0, angle=0.0)
+    got = pattern_in_coordinates(ctx, (160, 120), {"module": "warp", "params": {"scale": 0.5, "shift_x": 0.05}},
+                                 **look)
+    want = host_picture(ctx, 160, 120, **dict(look, zoom=2.0, offset_x=-0.1))
+    assert np.abs(got - want).mean() < 0.005
+    assert (np.abs(got - want).max(axis=2) > 0.5).mean() < 0.002
+
+
+def test_where_the_coordinates_have_no_coverage_the_pattern_uses_the_canvas(ctx):
+    warp = {"module": "warp", "params": {"scale": 0.5, "shift_x": 0.05, "coverage": 0.0}}
+    got = pattern_in_coordinates(ctx, (160, 120), warp, **LOOK)
+    assert np.abs(got - host_picture(ctx, 160, 120, **LOOK)).max() < 1e-4
+
+
 def test_flow_moves_the_phase_on_by_its_rate(ctx):
     # flow 0.5 cycles/s for 2 s: every fringe has moved on by one
     still, _ = probe_pattern(ctx, (64, 32), "phase", pattern="lines", spacing=0.25)
@@ -199,7 +240,7 @@ def test_flow_moves_the_phase_on_by_its_rate(ctx):
 
 
 def test_an_unwired_input_reads_nothing(ctx):
-    with Host((40, 30), ctx=ctx, module_dirs=[PROBE]) as host:
+    with Host((40, 30), ctx=ctx, module_dirs=[TEST_MODULES]) as host:
         host.load_patch({"format": 1, "instances": [{"id": "probe1", "module": "probe"}]})
         host.run_frame()
         assert not host.read_output("probe1").any()

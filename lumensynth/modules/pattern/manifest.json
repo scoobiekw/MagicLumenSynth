@@ -2,7 +2,9 @@
   "id": "pattern",
   "version": "0.1.0",
   "name": "Pattern",
-  "inputs": [],
+  "inputs": [
+    {"id": "coordinates", "kind": "coordinates", "name": "Coordinates"}
+  ],
   "outputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"},
     {"id": "phase", "kind": "phase", "name": "Phase",

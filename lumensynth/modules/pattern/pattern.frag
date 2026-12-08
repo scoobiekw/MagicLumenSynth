@@ -11,6 +11,15 @@
 // the flow; G is 0 unless the pattern is a grid (the manifest's pair flag). The triangle
 // grid's third set follows from the other two, so it isn't sent. B = amplitude (the
 // opacity), alpha = coverage (everywhere).
+//
+// Coordinates in: where a Coordinates wire has coverage, the pattern is drawn at those
+// coordinates instead of the canvas's (so another module can warp it); elsewhere, and from
+// wires of other kinds, it uses the canvas's. Coordinates out: the coordinates it was drawn
+// in, before its own offset, turn and zoom (the canvas's when nothing is plugged in).
+
+uniform sampler2D in_coordinates;
+uniform int plug_coordinates;
+uniform int kind_coordinates;
 
 uniform int pattern;
 uniform float spacing;
@@ -34,6 +43,10 @@ void main()
 {
     float ref = max(resolution.x, resolution.y);
     vec2 cn = (vec2(gl_FragCoord.x, resolution.y - gl_FragCoord.y) - resolution * 0.5) / ref;
+    if (plug_coordinates == 1 && kind_coordinates == KIND_COORDINATES) {
+        vec4 given = texelFetch(in_coordinates, ivec2(gl_FragCoord.xy), 0);
+        if (given.a > 0.0) cn = given.xy;
+    }
     vec2 p = cn * ref;                                        // px from the centre, y down
     vec2 d = p - vec2(offset_x, offset_y) * ref;
     float a = radians(angle + spin);

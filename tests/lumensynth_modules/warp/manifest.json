@@ -1,0 +1,17 @@
+{
+  "id": "warp",
+  "version": "1.0.0",
+  "name": "Warp (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "coordinates", "kind": "coordinates"}
+  ],
+  "parameters": [
+    {"id": "scale", "type": "float", "range": [0.1, 10], "default": 1},
+    {"id": "shift_x", "type": "float", "range": [-1, 1], "default": 0},
+    {"id": "coverage", "type": "float", "range": [0, 1], "default": 1}
+  ],
+  "passes": [
+    {"fragment": "warp.frag"}
+  ]
+}
