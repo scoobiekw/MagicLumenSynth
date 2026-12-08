@@ -6,8 +6,9 @@ the host reads the manifest and runs the passes. A manifest says:
   id, version       "pattern", "0.1.0" (a patch pins the version it was made with)
   name              shown to the performer
   inputs, outputs   ports: [{"id", "kind", "name"}]; the first output is the main output.
-                    A Phase output with "pair": true carries a phase pair (R and G), else one
-                    phase (R); the wire carries that pair flag.
+                    A phase output may carry a pair (phases in R and G, as crossed gratings):
+                    "pair": true, or {"parameter": "<choice id>", "in": [choices]} when that
+                    depends on a choice. Modules reading the wire see it as pair_<input>.
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
                     type: float, choice (with "choices"), toggle or color ("#rrggbb", sRGB).
                     curve: linear or log, how a 0..1 control maps onto the range.
@@ -49,7 +50,13 @@ class Port:
     id: str
     kind: str
     name: str
-    pair: bool = False
+    pair: object = False        # False, True or (choice parameter id, frozenset of choices)
+
+    def carries_pair(self, params):
+        """Whether this output's wire carries a phase pair, for an instance's parameters."""
+        if isinstance(self.pair, tuple):
+            return params[self.pair[0]] in self.pair[1]
+        return self.pair
 
 
 @dataclass(frozen=True)
@@ -88,10 +95,22 @@ def _ports(raw, where):
         if p.get("kind") not in KINDS:
             raise ManifestError(f"{where}: port {p['id']} has unknown kind {p.get('kind')!r}")
         pair = p.get("pair", False)
-        if not isinstance(pair, bool) or (pair and p["kind"] != "phase"):
-            raise ManifestError(f"{where}: port {p['id']}'s pair flag must be true/false, on a Phase port")
+        if isinstance(pair, dict):
+            pair = (pair.get("parameter"), frozenset(pair.get("in", ())))
+        elif not isinstance(pair, bool):
+            raise ManifestError(f"{where}: port {p['id']}'s pair must be true/false or {{parameter, in}}")
+        if pair and p["kind"] != "phase":
+            raise ManifestError(f"{where}: port {p['id']} carries a pair but isn't a phase")
         ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair))
     return tuple(ports)
+
+
+def _check_pairs(outputs, params, where):
+    for port in outputs:
+        if isinstance(port.pair, tuple):
+            choice = next((p for p in params if p.id == port.pair[0] and p.type == "choice"), None)
+            if choice is None or not port.pair[1] <= set(choice.choices):
+                raise ManifestError(f"{where}: port {port.id}'s pair names an unknown choice parameter or choice")
 
 
 def _parameter(raw, where):
@@ -147,6 +166,7 @@ def load_manifest(folder):
     if not outputs:
         raise ManifestError(f"{where}: a module needs at least one output")
     params = tuple(_parameter(p, where) for p in raw.get("parameters", []))
+    _check_pairs(outputs, params, where)
     ids = [p.get("id") for p in raw.get("inputs", []) + raw.get("parameters", [])]
     if len(set(ids)) != len(ids):
         raise ManifestError(f"{where}: input and parameter ids must be unique")
