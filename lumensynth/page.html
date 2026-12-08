@@ -145,6 +145,7 @@ function control(inst, p) {
     b.title = p.quantize === "immediate" ? "Fires on the next frame"
       : "Fires at the " + (p.quantize === "next_bar" ? "next bar" : p.quantize === "next_beat" ? "next beat"
                            : "point its " + p.quantize.replace(/_/g, " ") + " picks");
+    if (p.fade) autoButton(b, p.fade);
     b.onclick = () => send(addr, 1);
     row.append(b, document.createElement("span"));
     update = () => {};
@@ -292,6 +293,12 @@ async function boot() {
   poll();
 }
 boot();
+// An Auto (a Trigger with a fade, such as the Mixer's): the button says what it moves.
+function autoButton(b, fade) {
+  b.textContent = "Auto";
+  b.title = "Fades " + fade.parameter.replace(/_/g, " ") + " to the other end over the beats its "
+    + fade.beats.replace(/_/g, " ") + " says; moving it by hand stops the fade";
+}
 </script>
 </body>
 </html>

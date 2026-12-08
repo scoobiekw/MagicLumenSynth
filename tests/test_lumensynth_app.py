@@ -185,6 +185,29 @@ def test_it_reopens_the_last_patch_at_start(tmp_path):
     assert next(p for p in state["instances"][0]["params"] if p["id"] == "spacing")["value"] == pytest.approx(0.3)
 
 
+def test_the_page_shows_the_mixers_parameters_and_its_auto_fades_the_crossfade(tmp_path):
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(
+        {"format": 1, "instances": [{"id": "mixer", "module": "mixer", "params": {"auto_length": "1"}}],
+         "wires": []}), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        params = {p["id"]: p for p in instance(a.json("/api/state"), "mixer")["params"]}
+        assert params["mode"]["choices"] == ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"]
+        assert params["crossfade"]["range"] == [0, 1] and params["crossfade"]["value"] == 0
+        assert params["auto"]["type"] == "trigger"
+        assert params["auto"]["fade"] == {"parameter": "crossfade", "beats": "auto_length"}
+        assert params["auto_length"]["choices"] == ["1", "2", "4", "8", "16"]
+        assert a.control("/lumensynth/mixer/auto")["ok"]           # the page's Auto button
+        end, value = time.monotonic() + 10, 0
+        while value < 1 and time.monotonic() < end:     # one beat of 120 BPM: half a second
+            time.sleep(0.1)
+            value = next(p for p in instance(a.json("/api/state"), "mixer")["params"] if p["id"] == "crossfade")["value"]
+    finally:
+        a.close()
+    assert value == pytest.approx(1.0)
+
+
 def test_every_instance_and_the_main_view_have_previews(app):
     for iid in ("main", "interference1", "pattern1", "pattern2", "output1"):
         body, _ = preview(app, iid)
