@@ -8,14 +8,16 @@ Does the decided host architecture (Python + moderngl frame loop (#36), every wi
 
 ## Verdict
 
-**Yes, with a wide margin on the machine measured, and very likely on the laptop, but the laptop itself has not been measured yet.**
+**Yes, measured on the laptop (plugged in), with a wide margin.**
 
-- **The machine was not the Zephyrus.** The session ran on a desktop: RTX 2080 Ti (260 W limit), Ryzen 7 5800X3D, mains power. The numbers below are from that desktop. The laptop figures are estimates. Rerun `python -m host.bench` on the Zephyrus (plugged in) before treating the target as met (see "Rerun on the laptop").
+- **On the Zephyrus** (RTX 2070 Super Max-Q, mains power): the four-module chain at 1080p takes **1.18 ms per frame** (847 fps), the full chain plus Spout at 4K **4.83 ms** (207 fps), Pattern alone at 4K 1.35 ms and Interference alone at 4K 1.14 ms. Paced at 60 fps for 20 s, only the first frame (76 ms, setup) was late at both sizes. See "Results (RTX 2070 Super Max-Q laptop)".
+- **Battery is not a use case.** The laptop throttles hard on battery, so it was not measured; shows run plugged in.
+- The first session ran on a desktop: RTX 2080 Ti (260 W limit), Ryzen 7 5800X3D, mains power. The bullets below and sections 1–5 are from that desktop.
 - **Four modules at 1080p** (Pattern, Pattern, Interference, Spout Out; RGBA32F): **0.91 ms per frame** unthrottled (1096 fps). That uses 5% of the 16.7 ms budget.
 - **4K:** the whole four-module chain takes **3.35 ms per frame** (298 fps). One module alone: Pattern 1.06 ms, Interference 0.63 ms.
 - **Python is not the bottleneck.** The frame loop's CPU cost is **0.07 ms for four modules**, about **18 µs per module**, and stays linear up to 32 modules (0.57 ms). Spout's `sendTexture` adds 0.21 ms of CPU time. Revisiting #36 to make the frame loop native is not needed.
 - **RGBA32F costs 2–2.3× RGBA16F, because the work is memory-bandwidth bound.** It still fits the budget. Revisiting #26 to drop to 16F is not needed. The cheap saving is not writing outputs nobody reads (see Findings).
-- **Laptop estimate:** the 2070 Super Max-Q has 352 GB/s of memory bandwidth against the 2080 Ti's 616 GB/s, and the 4K passes here run at 530–590 GB/s, close to the 2080 Ti's peak. Scaled by bandwidth (×1.75) and allowing up to 3× for the slower clocks, the 4K chain lands at **about 6–10 ms** and the 1080p chain at **about 1.6–2.7 ms**. Both are inside 16.7 ms. On battery a Max-Q GPU throttles hard; the 4K case is the one at risk there.
+- **The laptop beat the estimate.** Before it was measured, scaling the desktop by memory bandwidth (352 vs 616 GB/s, ×1.75) and allowing up to 3× for clocks predicted 6–10 ms for the 4K chain and 1.6–2.7 ms at 1080p. The laptop is only 1.3–1.45× slower than the desktop on the chain (1.8× on Interference alone at 4K).
 
 ## What was built
 
@@ -91,6 +93,30 @@ Paced at 60 fps for 20 s (RGBA32F, with Spout): **all but one of 1197 frame inte
 
 `sendTexture` of the RGBA8 frame: **0.21 ms CPU, 0.11 ms GPU, 0.24 ms wall** (median; p99 1.6 ms), the same at 1080p and 4K. Most of it is fixed per call (interop lock and flush), not per pixel. The Spout Out pass itself (32F → sRGB RGBA8) takes 0.08 ms of GPU time at 1080p and 0.25 ms at 4K.
 
+## Results (RTX 2070 Super Max-Q laptop)
+
+Raw data: `prototypes/host-chain/results-zephyrus-ac.json`. ROG Zephyrus, Intel Core (family 6 model 165), NVIDIA driver 621.24, on mains power (78% charge). Same bench, same method. GPU under load: 1335–1845 MHz graphics, 5500 MHz memory, 47–93 W, 84–86 °C; it was already at 80 °C idle, so some cases may have been slightly heat-limited.
+
+| Case | Wires | Laptop, pipelined | Desktop, pipelined | Laptop ÷ desktop |
+|---|---|---|---|---|
+| Chain at 1080p (4 modules + Spout) | RGBA32F | **1.18 ms (847 fps)** | 0.91 ms | 1.30× |
+| Chain at 1080p | RGBA16F | 0.61 ms | 0.46 ms | 1.33× |
+| Chain at 1080p, no Spout send | RGBA32F | 1.09 ms | 0.81 ms | 1.35× |
+| Pattern alone at 4K | RGBA32F | **1.35 ms (740 fps)** | 1.06 ms | 1.28× |
+| Interference alone at 4K | RGBA32F | **1.14 ms (875 fps)** | 0.63 ms | 1.81× |
+| Interference alone at 4K | RGBA16F | 0.62 ms | 0.31 ms | 2.0× |
+| Chain at 4K (4 modules + Spout) | RGBA32F | **4.83 ms (207 fps)** | 3.35 ms | 1.44× |
+| Chain at 4K | RGBA16F | 2.41 ms | 1.48 ms | 1.63× |
+| 8 modules at 1080p | RGBA32F | 3.42 ms | 2.41 ms | 1.42× |
+| 16 modules at 1080p | RGBA32F | 7.06 ms | 4.95 ms | 1.43× |
+| 32 modules at 1080p | RGBA32F | 13.55 ms (74 fps) | 9.65 ms | 1.40× |
+| 8 modules at 4K | RGBA32F | 14.52 ms (69 fps) | 9.36 ms | 1.55× |
+
+- **GPU per module at 1080p (32F chain):** Pattern 0.29, Pattern 0.28, Interference 0.40, Spout Out 0.12 = 1.09 ms. At 4K: 1.35, 1.35, 1.56, 0.44 = 4.71 ms. Each extra Interference costs about 0.44 ms at 1080p, so the laptop could run roughly 35 modules at 1080p60 and about 8 at 4K60.
+- **32F vs 16F:** 1.9× for the 1080p chain, 2.0× for the 4K chain, 1.8× for Interference at 4K. Still bandwidth bound.
+- **Python overhead:** submit is 0.135 ms for four modules without Spout (about twice the desktop's 0.07 ms) and 0.24 / 0.37 / 0.92 ms for 8 / 16 / 32 modules. Spout's `sendTexture`: 0.31 ms CPU, 0.17 ms GPU at 1080p.
+- **Paced at 60 fps for 20 s** (RGBA32F, with Spout): 1 late interval of 1198 at both 1080p and 4K, the first frame (76 ms). Busy time per frame was 2.1 ms median at 1080p and 6.3 ms at 4K (p99 2.4 / 7.3 ms).
+
 ## Findings for the contract and spec
 
 1. **Wire bandwidth matters more than the shaders.** Pattern writes three RGBA32F outputs every frame although the chain reads only Phase; about two thirds of its cost is outputs nobody reads. The host should not render unconnected outputs, for example by compiling a variant per connected-output set, since MRT can't skip an attachment. That alone takes about 0.9 ms off the 4K chain here and more on the laptop.
@@ -101,12 +127,14 @@ Paced at 60 fps for 20 s (RGBA32F, with Spout): **all but one of 1197 frame inte
 6. **First-frame hitch of 60–270 ms** (shader link, Spout sender creation). A real host should warm modules up off-air before they are patched in.
 7. **Optimus:** on a laptop, a standalone GL context may land on the integrated GPU. The bench prints `gl_renderer`. If it isn't NVIDIA, set `python.exe` to "High performance" in Windows Graphics settings, and Spout receivers should be on the same GPU.
 
-## Rerun on the laptop
+## Rerunning the bench
 
 ```powershell
 git fetch origin; git checkout prototype/25-host-chain
 py -3.12 -m venv .venv; .venv\Scripts\python.exe -m pip install numpy pillow moderngl glcontext glfw SpoutGL
-.venv\Scripts\python.exe -m host.bench --out prototypes/host-chain/results-zephyrus-ac.json
+.venv\Scripts\python.exe -m host.bench --out prototypes/host-chain/results-<machine>.json
 ```
 
-Run it plugged in, then once on battery (`results-zephyrus-battery.json`). It takes about 3 minutes and prints a line per case. The targets are met if the pipelined time for `g_chain 1920x1080 RGBA32F` and for `g_pattern` / `g_interference 3840x2160 RGBA32F` stays under 16.7 ms, and the paced 60 fps runs report no late frames after the first.
+Run it plugged in. It takes about 3 minutes and prints a line per case. The targets are met if the pipelined time for `g_chain 1920x1080 RGBA32F` and for `g_pattern` / `g_interference 3840x2160 RGBA32F` stays under 16.7 ms, and the paced 60 fps runs report no late frames after the first.
+
+If the checkout's path is long, importing SpoutGL fails with "The filename or extension is too long". Map the checkout to a drive letter (`subst M: <checkout>`) and run it from there.
