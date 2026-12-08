@@ -18,6 +18,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host, ManifestError, settings  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.patch import PATCH_FORMAT  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -180,6 +181,7 @@ def test_a_patch_with_spout_out_or_syphon_out_resaves_them_as_video_out_and_noth
     saved = json.loads((tmp_path / "new.json").read_text(encoding="utf-8"))
     want = json.loads(json.dumps(BEFORE_VIDEO_OUT))
     want["instances"][1]["module"] = want["instances"][2]["module"] = "video_out"
+    want["format"] = PATCH_FORMAT                   # saved as the current format
     assert saved == want
 
 
@@ -187,7 +189,7 @@ def test_a_saved_patch_pins_module_versions_and_holds_the_canvas_names_and_seeds
     with make_host(ctx, size=(320, 180)) as host:
         host.load_patch(TWO_PATTERNS)
         saved = host.patch()
-    assert saved["format"] == 1
+    assert saved["format"] == PATCH_FORMAT
     assert saved["canvas"] == [320, 180]
     for inst in saved["instances"]:
         assert inst["version"] == {"interference": "0.2.0", "pattern": "0.1.0"}[inst["module"]]
@@ -218,7 +220,7 @@ def test_a_patch_pinned_to_an_older_module_version_renders_as_it_did(ctx):
 
 
 def newer_format():
-    return {**TWO_PATTERNS, "format": 2}
+    return {**TWO_PATTERNS, "format": PATCH_FORMAT + 1}
 
 
 def newer_module():
@@ -227,7 +229,7 @@ def newer_module():
     return patch
 
 
-@pytest.mark.parametrize("patch, says", [(newer_format, "format 2"), (newer_module, "pattern 0.2.0")])
+@pytest.mark.parametrize("patch, says", [(newer_format, f"format {PATCH_FORMAT + 1}"), (newer_module, "pattern 0.2.0")])
 def test_a_patch_from_a_newer_version_fails_clearly_and_the_running_patch_plays_on(ctx, patch, says):
     with make_host(ctx) as host:
         host.load_patch(SPECKLES)
@@ -373,10 +375,10 @@ def test_a_last_patch_that_wont_open_starts_the_starter_patch_and_is_kept(ctx, t
         session = settings.Session(host, str(tmp_path))
         session.start()
         assert [i["module"] for i in host.patch()["instances"]][:3] == ["interference", "pattern", "pattern"]
-        assert "format 2" in session.error
+        assert f"format {PATCH_FORMAT + 1}" in session.error
         session.close()
     kept = json.loads((tmp_path / "last_patch.unopened.json").read_text(encoding="utf-8"))
-    assert kept["format"] == 2
+    assert kept["format"] == PATCH_FORMAT + 1
 
 
 def test_a_patch_opens_at_its_own_canvas_size(ctx):

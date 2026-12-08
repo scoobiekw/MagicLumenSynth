@@ -4,8 +4,9 @@
 After every control change (Host.listeners) the host's values are diffed against what was last
 sent, and only what changed goes out, as one bundle: /lumensynth/<instance>/<param> in real
 units, plus /norm for floats. Values are what was set, not where a glide has got to, so a glide
-doesn't stream 30 messages a second. Each target gets at most one bundle per `min_interval`;
-changes in between are merged and the latest wins.
+doesn't stream 30 messages a second. A modulated parameter's value does move on its own: the app
+calls tick() every frame, which sends what moved. Each target gets at most one bundle per
+`min_interval` (about 30 a second); changes in between are merged and the latest wins.
 
 Targets are a fixed host (if set) and whichever IP last sent OSC (reply_to_sender). A controller
 isn't sent back the value it just set (that makes faders jitter) unless `echo` is on; a new
@@ -95,6 +96,8 @@ class OscFeedback:
             return None
         inst, p, suffix = found
         own = f"/lumensynth/{inst.id}/{p.id}"
+        if suffix.startswith("mod/"):
+            return own + "/mod/" + suffix.split("/")[1]
         return own + "/depth" if suffix == "depth" else own
 
     @contextmanager
@@ -108,10 +111,11 @@ class OscFeedback:
 
     def on_change(self):
         """A control value changed: send what changed since the last send."""
-        with self.lock:
+        controls = self.host.controls()     # before our lock: the frame thread holds the host's
+        with self.lock:                     # lock when it ticks, and then takes ours
             if not self.enabled:
                 return
-            changed = self._changed(self.host.controls())
+            changed = self._changed(controls)
             origin, own = getattr(self._incoming, "value", None) or (None, None)
             for ip in self.targets():
                 msgs = changed
@@ -119,21 +123,30 @@ class OscFeedback:
                     msgs = [(a, v) for a, v in changed if a != own and not a.startswith(own + "/")]
                 self._queue(msgs, ip)
 
+    def tick(self):
+        """A frame ran: send the modulated values that moved (at most one bundle per target per
+        min_interval)."""
+        with self.lock:
+            idle = not self.enabled or not self.targets()
+        if not idle:                        # no one to send to: don't list every value each frame
+            self.on_change()
+
     def seen(self, ip, sync=False):
         """A packet arrived from `ip`. A new controller gets every value; so does /lumensynth/sync."""
         with self.lock:
             self.last_sender = ip
             first = ip not in self.synced_senders
             self.synced_senders.add(ip)
-            if sync or (first and ip in self.targets()):
-                self.sync(ip)
+            due = sync or (first and ip in self.targets())
+        if due:
+            self.sync(ip)
 
     def sync(self, ip=None):
         """Send every value to `ip`, or to all targets."""
+        msgs = self.host.controls()         # before our lock, as on_change
         with self.lock:
             if not self.enabled:
                 return
-            msgs = self.host.controls()
             self.last.update(msgs)
             for target in [ip] if ip else self.targets():
                 self.synced_senders.add(target)

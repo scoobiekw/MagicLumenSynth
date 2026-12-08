@@ -24,6 +24,7 @@ pytest.importorskip("moderngl")
 import moire_studio  # noqa: E402
 from lumensynth import Host, ManifestError  # noqa: E402
 from lumensynth.manifest import KINDS, MODULES_DIR  # noqa: E402
+from lumensynth.patch import PATCH_FORMAT  # noqa: E402
 
 # test modules: probe copies its input and reports the wire; warp gives scaled, shifted coordinates
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -256,7 +257,7 @@ def test_the_host_can_make_its_own_gl_context(ctx):
 
 
 @pytest.mark.parametrize("patch, message", [
-    ({"format": 2, "instances": []}, "format 2"),
+    ({"format": PATCH_FORMAT + 1, "instances": []}, f"format {PATCH_FORMAT + 1}"),
     ({"format": 1, "instances": [{"id": "a", "module": "nope"}]}, "unknown module 'nope'"),
     ({"format": 1, "instances": [{"id": "a", "module": "pattern", "version": "9.0.0"}]}, "needs pattern 9.0.0, newer"),
     ({"format": 1, "instances": [{"id": "a", "module": "pattern"}],

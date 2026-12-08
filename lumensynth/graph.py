@@ -301,11 +301,11 @@ class Graph:
         if name in inst.program:
             inst.program[name].value = value
 
-    def advance(self, dt, beats=0.0):
-        """Move every glide and rate parameter on by dt seconds, over which the master clock
-        moved on `beats` beats."""
+    def advance(self, dt, beats=0.0, clock=None):
+        """Move every glide, rate parameter and modulator on by dt seconds, over which the master
+        clock moved on `beats` beats to `clock` (a ClockReading)."""
         for inst in self.instances.values():
-            inst.values.advance(dt, beats)
+            inst.values.advance(dt, beats, clock)
 
     def warm_up(self, time):
         """Run every pass once off air, so the first live frame pays no compile or first-draw
