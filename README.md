@@ -614,10 +614,11 @@ names, because that's how the updater finds them.
 | `index.html` | The control page |
 | `make_moire.py` | Stand-alone generator for still PNG pattern sets |
 | `build_windows.bat` / `build_mac.sh` | Build scripts |
-| `.github/workflows/mac-release.yml` | Builds the Mac apps for each release on GitHub |
+| `.github/workflows/mac-release.yml` | Builds the Mac apps for each release (`v*` tags) on GitHub |
 | `.github/workflows/tests.yml` | Runs `ruff` and `pytest` on every push |
+| `shaders/MoireField.glsl` | The patterns and blending on the GPU, shared by the preview, live output and Resolume plugins |
 | `resolume/` | The Resolume (FFGL) plugins, Moire Pattern and Moire Synth: shaders, C++ and CMake build ([README](resolume/README.md)) |
-| `.github/workflows/resolume-plugin.yml` | Builds the plugins for Windows and macOS, and attaches them to releases |
+| `.github/workflows/resolume-plugin.yml` | Builds the plugins for Windows and macOS, and attaches them to releases (`v*` tags) |
 | `dev_server.py` | Runs this checkout on port 8795 with throwaway settings, for development |
 | `icon.ico` / `icon.icns` | App icons |
 
