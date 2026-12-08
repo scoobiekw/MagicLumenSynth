@@ -16,7 +16,7 @@ PATCH_FORMAT = 1
 STARTER_PATCH = {
     "format": PATCH_FORMAT,
     "stage_white": 5200.0,
-    "clock_priority": ["pulse", "resolume", "rtpmidi", "usb_midi", "tap"],
+    "clock": {"priority": ["pulse", "resolume", "rtpmidi", "usb_midi", "tap"], "beats_per_bar": 4},
     "instances": [
         {"id": "interference1", "module": "interference", "name": "Interference", "seed": 3,
          "params": {"fringe_spacing": 2.0}},

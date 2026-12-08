@@ -5,7 +5,8 @@ Values are held in the manifest's real units. A float glides: a new value is rea
 straight line over its glide time (the manifest's suggestion, or the patch's override for the
 instance), starting from wherever it is when the change arrives, so nothing jumps. Choices,
 toggles and triggers step. A rate parameter is a speed: the host integrates it, gliding speed
-and all, into an accumulated position, which is what the shader sees.
+and all, into an accumulated position, which is what the shader sees. A rate synced to the beat
+(the patch's "sync": {"<id>": "beat"}) is a speed per beat of the master clock.
 
 A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
 either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
@@ -77,7 +78,7 @@ class Glide:
         d = min(e, self.duration)
         return self.start * d + (self.target - self.start) * d * d / (2 * self.duration) + self.target * (e - d)
 
-    def advance(self, dt):
+    def advance(self, dt, beats=0.0):
         """Move on dt seconds; returns the integral of the value over them (for rates)."""
         e0 = self.elapsed
         area = self._area(e0 + dt) - self._area(e0)
@@ -90,8 +91,10 @@ class Values:
     `overrides` are the parameters the patch or a control message has set: one that follows a
     host-wide value (manifest "follows") takes the host's until it is set."""
 
-    def __init__(self, manifest, params=None, glide=None, depth=None):
+    def __init__(self, manifest, params=None, glide=None, depth=None, sync=None):
         self.manifest = manifest
+        rates = {p.id for p in manifest.parameters if p.rate}
+        self.by_beat = {k for k, v in (sync or {}).items() if v == "beat" and k in rates}
         self.glide_override = {k: float(v) for k, v in (glide or {}).items() if self._float(k)}
         self.targets = {}
         self.glides = {}
@@ -186,10 +189,15 @@ class Values:
         self.depths[pid] = v
         return True
 
-    def advance(self, dt):
-        """Move glides and rate positions on by dt seconds."""
+    def advance(self, dt, beats=0.0):
+        """Move glides and rate positions on by dt seconds, over which the master clock moved
+        on `beats` beats. A rate synced to the beat is a speed per beat: its position moves on
+        by its mean value over the step times the beats."""
         for pid, g in self.glides.items():
+            value = g.value
             area = g.advance(dt)
+            if pid in self.by_beat:
+                area = area / dt * beats if dt > 0 else value * beats
             if pid in self.positions:
                 self.positions[pid] += area
 
