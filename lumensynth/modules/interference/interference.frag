@@ -22,6 +22,9 @@
 //               coverage is under 1, the tilt fills in (a field's missing coverage falls back
 //               to the module's parameters).
 //   path_offset + drift (drift is the host-accumulated position, nm) add everywhere.
+//   Coherence, Balance and Path offset are field-driven (#28): a wire into one varies it per
+//   pixel (drive_<id>, graph.py), Coherence and Balance clamped to their ranges, and a Path
+//   offset that varies across the canvas counts in the fringe frequency as Path does.
 //
 // Outputs:
 //   picture     linear, premultiplied; alpha = max of the beams' coverages (unplugged = full).
@@ -135,12 +138,13 @@ void main()
             nm = mix(tilt, reading * path_scale, cover);
         }
     }
-    vec2 deltaNm = cycles * nm_per_cycle + vec2(nm + path_offset + drift);
+    nm += drive_path_offset(path_offset);
+    vec2 deltaNm = cycles * nm_per_cycle + vec2(nm + drift);
 
     vec2 gx = wrapped(dFdx(cycles)) * nm_per_cycle + vec2(dFdx(nm));
     vec2 gy = wrapped(dFdy(cycles)) * nm_per_cycle + vec2(dFdy(nm));
     Fringe fx = lightAt(deltaNm.x);
-    float fades = coherence * fade(length(vec2(gx.x, gy.x)) / light_lambda);
+    float fades = clamp(drive_coherence(coherence), 0.0, 1.0) * fade(length(vec2(gx.x, gy.x)) / light_lambda);
     float gamma = fx.gamma;
     vec3 fringe = fx.colour.rgb;
     if (pair) {
@@ -152,7 +156,8 @@ void main()
 
     // Balance weighs the beams (A only at -1, B only at +1) as it does their coverage in the
     // mean, so a beam turned all the way down counts as absent: "A only" is beam A alone.
-    float wa = clamp(1.0 - balance, 0.0, 1.0), wb = clamp(1.0 + balance, 0.0, 1.0);
+    float bal = clamp(drive_balance(balance), -1.0, 1.0);
+    float wa = clamp(1.0 - bal, 0.0, 1.0), wb = clamp(1.0 + bal, 0.0, 1.0);
     vec3 i1 = a.intensity * a.cover * wa;
     vec3 i2 = b.intensity * b.cover * wb;
     vec3 cross = 2.0 * sqrt(a.intensity * b.intensity * wa * wb) * min(a.cover, b.cover);

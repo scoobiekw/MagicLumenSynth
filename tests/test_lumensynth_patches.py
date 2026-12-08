@@ -151,10 +151,31 @@ def test_a_saved_patch_pins_module_versions_and_holds_the_canvas_names_and_seeds
     assert saved["format"] == 1
     assert saved["canvas"] == [320, 180]
     for inst in saved["instances"]:
-        assert inst["version"] == {"interference": "0.1.0", "pattern": "0.1.0"}[inst["module"]]
+        assert inst["version"] == {"interference": "0.2.0", "pattern": "0.1.0"}[inst["module"]]
         assert inst["name"] and isinstance(inst["seed"], int)
     right = next(i for i in saved["instances"] if i["id"] == "right")
     assert right["glide"] == {"angle": 0.0}
+
+
+def test_a_patch_pinned_to_an_older_module_version_renders_as_it_did(ctx):
+    # Interference 0.1.0, before Balance's ends showed a beam as it shows alone (0.2.0): "A only"
+    # of two unit beams was half as bright, and Coherence took no wire
+    def fringes(version, *fields):
+        patch = {"format": 1, "instances": [
+            {"id": "fringes", "module": "interference", "version": version,
+             "params": {"light": "laser", "balance": -1.0}},
+            {"id": "flat", "module": "flat"}],
+            "wires": [{"from": ["flat", "picture"], "to": ["fringes", port]} for port in fields]}
+        with make_host(ctx) as host:
+            host.load_patch(patch)
+            assert host.patch()["instances"][0]["version"] == version
+            return frames(host, "fringes")[0][..., :3] @ [0.2126, 0.7152, 0.0722]
+
+    assert fringes("0.1.0") == pytest.approx(0.5, abs=1e-4)
+    assert fringes("0.2.0") == pytest.approx(1.0, abs=1e-4)
+    with pytest.raises(ManifestError, match="coherence"):
+        fringes("0.1.0", "coherence")
+    fringes("0.2.0", "coherence")
 
 
 def newer_format():
