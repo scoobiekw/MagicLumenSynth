@@ -252,11 +252,10 @@ class App:
             ports = self.usb_midi.ports()
             if ports:
                 self.usb_midi.open(ports[0])
-        # The Resolume status poller (keeps Resolume's tempo source fresh) starts here too,
-        # beside the OSC server, once it lands.
+        host.resolume_poll.start()      # asks Resolume for its tempo, so a steady one stays fresh
 
     def _stop_inputs(self):
-        for part in (self.osc, self.rtpmidi):
+        for part in (self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
             if part is not None:
                 part.stop()
         if self.usb_midi is not None:
@@ -337,7 +336,7 @@ class App:
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
                 "instances": instances, "main": self.main_view(host) if host.graph else None,
                 "frame": self.frame, "preview_frame": main[1] if main else -1,
-                "osc": self.osc.status() if self.osc else None,
+                "osc": self.osc.status() if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None}}

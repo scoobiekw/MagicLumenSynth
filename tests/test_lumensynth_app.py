@@ -236,6 +236,41 @@ def test_the_midi_clock_sources_are_on_the_clock(app):
     assert state["osc"]["running"] and state["osc"]["port"] == app.osc_port
 
 
+def test_the_app_asks_resolume_for_its_tempo_and_follows_the_answers(tmp_path):
+    """The status check runs from start, beside the OSC server: a socket plays Resolume's OSC
+    input, set over OSC, and answers each `?` on Resolume's output port (not to the asker), as
+    Resolume Arena 7.29 does. Resolume leads at its tempo; quitting the app stops the asking."""
+    needs_gl()
+    resolume = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    resolume.bind(("127.0.0.1", 0))
+    resolume.settimeout(5.0)
+    answers = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)     # Resolume's output: another socket
+    output = free_udp_port()
+    a = App(tmp_path)
+    try:
+        assert a.json("/api/state")["resolume"]["running"]
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as controller:
+            for address, value in (("resolume_listen_port", output), ("resolume_port", resolume.getsockname()[1])):
+                controller.sendto(build_message(f"/lumensynth/{address}", value), ("127.0.0.1", a.osc_port))
+        end = time.monotonic() + 10
+        while a.json("/api/state")["clock"]["leader"] != "resolume":
+            assert time.monotonic() < end, a.json("/api/state")["resolume"]
+            data, _ = resolume.recvfrom(65536)
+            assert list(parse_packet(data)) == [("/composition/tempocontroller/tempo", ["?"])]
+            answers.sendto(build_message("/composition/tempocontroller/tempo", 0.16227), ("127.0.0.1", output))
+            time.sleep(0.05)
+        source = next(s for s in a.json("/api/state")["clock"]["sources"] if s["id"] == "resolume")
+        assert source["bpm"] == pytest.approx(97.89, abs=0.01)
+    finally:
+        a.close()
+        answers.close()
+    resolume.settimeout(1.5)
+    with pytest.raises(socket.timeout):
+        while True:                                     # a query already on its way, then none
+            resolume.recvfrom(65536)
+    resolume.close()
+
+
 # --- Canvas size
 
 def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
