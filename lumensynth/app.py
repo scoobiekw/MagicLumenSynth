@@ -33,6 +33,9 @@ HTTP API (JSON in and out):
                               feedback follows); answers {"ok", "frame"}: the change is in every
                               frame after `frame`
   POST /api/canvas            {"width", "height"}: run the patch at that canvas; {"ok", "frame"}
+  POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
+                              together between frames (Host.apply_edits); {"ok", "frame"} (in
+                              every frame after it) or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
   POST /api/quit              stop the app (the window closes)
 """
@@ -380,6 +383,16 @@ class App:
         ok, result = self.on_frame_thread(resize)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
 
+    def edit(self, edits):
+        if not isinstance(edits, list):
+            return {"ok": False, "error": "edits are a list"}
+
+        def apply():
+            self.host.apply_edits(edits)
+            return self.frame
+        ok, result = self.on_frame_thread(apply)
+        return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
+
     def set_midi_port(self, name):
         if self.usb_midi is None:
             return {"ok": False, "error": "USB MIDI needs python-rtmidi (pip install python-rtmidi)"}
@@ -462,6 +475,8 @@ def _handler(app):
                 return self._json(app.control(body.get("address", ""), args if isinstance(args, list) else [args]))
             if path == "/api/canvas":
                 return self._json(app.set_canvas(body.get("width"), body.get("height")))
+            if path == "/api/edit":
+                return self._json(app.edit(body.get("edits")))
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/quit":

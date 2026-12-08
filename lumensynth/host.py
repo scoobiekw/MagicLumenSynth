@@ -56,6 +56,11 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
     /lumensynth/patch/load <path>          open a patch file (as open_patch); from a thread other
                                            than the one that made the host, at the next frame
+    /lumensynth/instance/add <module> [<id>]   live edits (edits.py, apply_edits): compiled off
+    /lumensynth/instance/remove <id>           air and swapped in on a frame boundary; from
+    /lumensynth/instance/rename <id> <new id>  another thread, checked at once and applied at
+    /lumensynth/wire/add <from> <output> <to> <input>   the next frame (rename is in place)
+    /lumensynth/wire/remove <to> <input>
 Every other message is offered to the clock sources first (Pulse's /beat and so on).
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
@@ -75,6 +80,7 @@ from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import ManifestError, Registry
 from .messages import address_key, first_number, whole
+from . import edits as edits_module
 from . import patch as patch_file
 from .params import Values, to_norm
 from .patch import PATCH_FORMAT
@@ -174,6 +180,7 @@ class Host:
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
+        self._pending_edits = []            # edits (apply_edits) from other threads, for the next frame
         self.listeners = []                 # called with no arguments after a control change
         self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
         self.gpu_warning = gpu_warning(self.renderer)
@@ -207,7 +214,9 @@ class Host:
         errors       {instance id: message} for modules whose pass failed (each passes its main
                      input through, transparent black if none)
         compiles     shader programs compiled for the loaded patch (loading compiles them all)
+                     and the live edits since (each compiles the edited patch, off air)
         runs         {instance id: passes run}, counting the warm-up run when the patch loaded
+                     and when each live edit since did
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
         outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
@@ -225,15 +234,9 @@ class Host:
                     "outputs": {k: dict(v) for k, v in self.sends.status.items()},
                     "resolume": self.resolume_poll.status()}
 
-    def load_patch(self, patch):
-        """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
-        can't run: a newer format or module version, an unknown module, a bad wire. The patch
-        that was running keeps running."""
-        fmt = patch.get("format", PATCH_FORMAT)
-        if not isinstance(fmt, int) or fmt > PATCH_FORMAT:
-            raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
-                                f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
-        size = _canvas(patch.get("canvas", self.size))
+    def _instances(self, patch):
+        """The patch's instances, wired, as {id: Instance}, with no GL work yet. Raises
+        ManifestError for an unknown module or a bad wire."""
         instances = {}
         for raw in patch.get("instances", []):
             iid = raw.get("id")
@@ -253,6 +256,18 @@ class Host:
                 raise ManifestError(f"wire to unknown input {dst}/{inp}")
             instances[dst].wires[inp] = (src, out)
             instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
+        return instances
+
+    def load_patch(self, patch):
+        """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
+        can't run: a newer format or module version, an unknown module, a bad wire. The patch
+        that was running keeps running."""
+        fmt = patch.get("format", PATCH_FORMAT)
+        if not isinstance(fmt, int) or fmt > PATCH_FORMAT:
+            raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
+                                f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
+        size = _canvas(patch.get("canvas", self.size))
+        instances = self._instances(patch)
         graph = Graph(self.ctx, size, instances.values(), self.sends)
         graph.advance(self.time)            # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
@@ -324,6 +339,7 @@ class Host:
                                 PATCH_LOAD, pending[0], e)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
+            self._apply_pending_edits()
             self.graph.run(self.time, self.clock.reading())
 
     # ------------------------------------------------------------ control path
@@ -375,6 +391,8 @@ class Host:
         name = address_key(address)
         if name == PATCH_LOAD:
             return self._load_message(args)
+        if name in edits_module.ADDRESSES:
+            return self._edit_message(name, args)
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -444,6 +462,92 @@ class Host:
                 inst.seed = secrets.randbelow(SEEDS)
         self._changed()
         return inst.seed
+
+    # ------------------------------------------------------------ live edits (edits.py)
+    def apply_edits(self, edits):
+        """Apply live edits (edits.py) to the running patch as one change: the edited patch is
+        checked as load_patch checks one, compiled and run once off air, then swapped in on a
+        frame boundary; instances it keeps keep their values, glides and rate positions, and
+        feedback loops their memory. Raises ManifestError (a ValueError) for an edit that can't
+        apply; the running patch is unchanged. From a thread other than the one that made the
+        host, the edits are checked now and applied at the next frame (run_frame)."""
+        with self.lock:
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            before = self.patch()
+            edited = edits_module.apply(before, edits)
+            had = {i["id"] for i in before["instances"]}
+            for raw in edited["instances"]:
+                if raw["id"] not in had and not INSTANCE_ID.match(str(raw["id"])):
+                    raise ManifestError(f"an instance id is lowercase letters, digits and _, not {raw['id']!r}")
+            instances = self._instances(edited)
+            if threading.get_ident() != self._gl_thread:
+                self._pending_edits.append(list(edits))
+                return
+            old = self.graph
+            for iid, inst in instances.items():
+                if iid in old.instances:
+                    inst.values = old.instances[iid].values     # where it is: glides, rate positions
+                else:
+                    inst.values.advance(self.time)              # as load_patch: as if run from 0 s
+            graph = Graph(self.ctx, self.size, instances.values(), self.sends)
+            graph.stage_white = self.stage_white
+            try:
+                graph.warm_up(self.time)                        # off air: compiles and runs once
+                graph.take_over(old)
+            except Exception:
+                graph.release()
+                raise
+            self.graph = graph                                  # the swap: the next frame runs it
+            old.release()
+        self._changed()
+
+    def add_instance(self, instance):
+        """Add an instance (a patch's instance dict; without an id it gets one) to the running
+        patch; returns its id. See apply_edits."""
+        with self.lock:
+            instance = dict(instance)
+            if "id" not in instance and self.graph is not None:
+                instance["id"] = edits_module.free_id(self.patch(), instance.get("module"))
+            self.apply_edits([{"op": "add_instance", "instance": instance}])
+            return instance.get("id")
+
+    def remove_instance(self, instance_id):
+        """Remove an instance and every wire into and out of it. See apply_edits."""
+        self.apply_edits([{"op": "remove_instance", "id": instance_id}])
+
+    def add_wire(self, source, target):
+        """Wire `source` (instance, output port) into `target` (instance, input port or field-driven
+        parameter), replacing the wire into it if there is one. See apply_edits."""
+        self.apply_edits([{"op": "add_wire", "from": list(source), "to": list(target)}])
+
+    def remove_wire(self, target):
+        """Remove the wire into `target` (instance, input port or parameter). See apply_edits."""
+        self.apply_edits([{"op": "remove_wire", "to": list(target)}])
+
+    def _apply_pending_edits(self):
+        pending, self._pending_edits = self._pending_edits, []
+        for edits in pending:
+            try:
+                self.apply_edits(edits)
+            except ValueError as e:                         # the patch changed since they were checked
+                log.warning("ignored live edit %s: %s", edits, e)
+
+    def _edit_message(self, name, args):
+        """/lumensynth/instance/add|remove|rename, /lumensynth/wire/add|remove (edits.py)."""
+        try:
+            if name == edits_module.RENAME_INSTANCE:
+                if len(args) != 2 or not all(isinstance(a, str) for a in args):
+                    return False, "not an instance and its new id"
+                self.rename_instance(args[0], args[1])
+                return True, ""
+            found = edits_module.message(name, args)
+            if found is None:
+                return False, "not the edit's arguments"
+            self.apply_edits(found)
+        except ValueError as e:                             # ManifestError is a ValueError
+            return False, f"can't apply the edit: {e}"
+        return True, ""
 
     def controls(self):
         """Every parameter's set value as [(address, [args])], in patch and manifest order and

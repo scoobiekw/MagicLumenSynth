@@ -422,6 +422,26 @@ class Graph:
         self.feedback = {moved(k) for k in self.feedback}
         self.previous = {moved(k): v for k, v in self.previous.items()}
 
+    def take_over(self, old):
+        """Carry on from `old`, the graph this one (an edit of it, warmed up) replaces: the
+        compile and run counts go on from its, and a feedback loop both have keeps its memory
+        (the wire that closes it reads old's last frame, not black)."""
+        self.compiles += old.compiles
+        for iid, n in old.runs.items():
+            if iid in self.instances:
+                self.runs[iid] = self.runs.get(iid, 0) + n
+        for iid, port in {source for source in self.previous}:
+            was = old.instances.get(iid)
+            wire = was.outputs.get(port) if was is not None else None
+            if wire is None or old.time is None:
+                continue
+            src = self.ctx.framebuffer(color_attachments=[wire.texture])
+            dst = self.ctx.framebuffer(color_attachments=[self.instances[iid].outputs[port].texture])
+            self.ctx.copy_framebuffer(dst, src)
+            src.release()
+            dst.release()
+        self.time = old.time
+
     @property
     def errors(self):
         """{instance id: why its pass failed} for the instances passing their main input through."""
