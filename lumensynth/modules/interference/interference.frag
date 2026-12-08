@@ -21,8 +21,9 @@
 // Outputs:
 //   picture     linear, premultiplied; alpha = max of the beams' coverages (unplugged = full).
 //               Fringes form only where both beams are present, so where one beam has no
-//               coverage the other shows through without fringes. Exposure 0: two equal unit
-//               beams average 1.0. Colours outside the display range desaturate towards white
+//               coverage the other shows through without fringes, at its own intensity. The
+//               straight colour is the coverage-weighted mean of the beams, x 2^Exposure: at
+//               Exposure 0 two equal unit beams average 1.0, and so does one alone. Colours outside the display range desaturate towards white
 //               at the same luminance.
 //   phase       R (and G, with pairs) = delta in fringes; B = fringe visibility; A = alpha.
 //
@@ -112,14 +113,15 @@ void main()
     vec3 i2 = b.intensity * b.cover * clamp(1.0 + balance, 0.0, 1.0);
     vec3 cross = 2.0 * sqrt(a.intensity * b.intensity * clamp(1.0 - balance, 0.0, 1.0)
                             * clamp(1.0 + balance, 0.0, 1.0)) * min(a.cover, b.cover) * vis;
-    vec3 rgb = light_color * (i1 + i2 + cross * fringe) * (0.5 * exp2(exposure));
+    float alpha = max(a.cover, b.cover);
+    float covers = a.cover + b.cover;               // the coverage-weighted mean of the beams
+    vec3 rgb = light_color * (i1 + i2 + cross * fringe) * (covers > 0.0 ? alpha / covers : 0.0) * exp2(exposure);
 
     float y = max(dot(rgb, LUMA), 0.0);             // outside the display: towards white, same luminance
     float m = min(rgb.r, min(rgb.g, rgb.b));
     if (m < 0.0) rgb = y > 0.0 ? mix(vec3(y), rgb, y / (y - m)) : vec3(0.0);
 
-    float alpha = max(a.cover, b.cover);
-    float mean = dot(i1 + i2, LUMA);
+    float mean =dot(i1 + i2, LUMA);
     o_picture = vec4(rgb, alpha);
     o_phase = vec4(delta.x, pair ? delta.y : 0.0, mean > 0.0 ? dot(cross, LUMA) / mean : 0.0, alpha);
 }

@@ -201,9 +201,24 @@ def test_drift_moves_the_path_offset_with_the_clock(ctx):
 def test_coverage_0_on_one_beam_lets_the_other_show_through_without_fringes(ctx, uncovered):
     picture, phase = render(ctx, {"fringe_spacing": 4.0}, beam_a=("flat", "picture", {"level": 2.0}),
                             beam_b=uncovered)
-    assert luminance(picture) == pytest.approx(0.5 * 2.0, abs=1e-4)     # beam A alone, flat
+    assert luminance(picture) == pytest.approx(2.0, abs=1e-4)           # beam A alone, flat, at its own level
     assert picture[..., 3] == pytest.approx(1.0)
     assert phase[..., 2] == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("exposure", [0.0, 1.5])
+def test_a_lone_beam_shows_at_its_own_intensity_times_two_to_the_exposure(ctx, exposure):
+    # the maintainer's decision on #51: a beam with no partner shows at full brightness, not half
+    picture, _ = render(ctx, {"fringe_spacing": 4.0, "exposure": exposure},
+                        beam_a=("flat", "picture", {"coverage": 0.0}), beam_b=("flat", "picture", {"level": 0.75}))
+    assert luminance(picture) == pytest.approx(0.75 * 2.0 ** exposure, abs=1e-4)
+
+
+def test_where_both_beams_are_half_covered_the_straight_colour_is_their_mean(ctx):
+    picture, _ = render(ctx, {"coherence": 0.0}, beam_a=("flat", "picture", {"level": 1.0, "coverage": 0.5}),
+                        beam_b=("flat", "picture", {"level": 3.0, "coverage": 0.5}))
+    assert picture[..., 3] == pytest.approx(0.5)
+    assert luminance(picture) / picture[..., 3] == pytest.approx(2.0, abs=1e-4)    # premultiplied
 
 
 def test_alpha_is_the_larger_of_the_beams_coverages(ctx):
