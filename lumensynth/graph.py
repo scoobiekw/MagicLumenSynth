@@ -22,6 +22,10 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
   uniform vec2 resolution     canvas width, height in px
   uniform float time          seconds on the host's clock
   uniform int seed            the instance's seed, 0 .. 2^31 - 1 (re-rolled for a variation)
+  uniform float beat          the master clock's beat count, continuous (42.5: half way from
+                              beat 42 to 43); it never jumps, also across a change of source
+  uniform float bpm           the master clock's tempo (gliding to a new source's)
+  uniform int beats_per_bar   the bar's length in beats (the bar is beat / beats_per_bar)
   per input port <p>:         uniform sampler2D in_<p>; uniform int plug_<p> (1 when wired),
                               kind_<p> (the wire's KIND_*), pair_<p> (1 when the wire is a phase
                               pair). Read a wired input with texelFetch at
@@ -62,6 +66,9 @@ PRELUDE = "#version 330 core\n" + "".join(
     f"const int KIND_{k.upper()} = {i};\n" for i, k in enumerate(KINDS)) + """uniform vec2 resolution;
 uniform float time;
 uniform int seed;
+uniform float beat;
+uniform float bpm;
+uniform int beats_per_bar;
 
 // The kinds' standard readings, for ports that don't special-case a kind. v is the wire's
 // texel; a field's alpha is its coverage, and both readings are weighted by it.
@@ -206,6 +213,7 @@ class Graph:
         self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()}     # the previews
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         self.time = None        # the time of the last frame run
+        self.beat = (0.0, 120.0, 4)     # and the master clock's beat, BPM and beats per bar
         self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
         self.runs = {}          # instance id -> passes run, warm-up included
         try:
@@ -272,10 +280,11 @@ class Graph:
         if name in inst.program:
             inst.program[name].value = value
 
-    def advance(self, dt):
-        """Move every glide and rate parameter on by dt seconds."""
+    def advance(self, dt, beats=0.0):
+        """Move every glide and rate parameter on by dt seconds, over which the master clock
+        moved on `beats` beats."""
         for inst in self.instances.values():
-            inst.values.advance(dt)
+            inst.values.advance(dt, beats)
 
     def warm_up(self, time):
         """Run every pass once off air, so the first live frame pays no compile or first-draw
@@ -288,7 +297,10 @@ class Graph:
         self.ctx.finish()
         self.time = None
 
-    def run(self, time):
+    def run(self, time, beat=0.0, bpm=120.0, beats_per_bar=4):
+        """Run a frame at `time` seconds, the master clock at `beat` (continuous), `bpm` and
+        `beats_per_bar`."""
+        self.beat = (float(beat), float(bpm), int(beats_per_bar))
         for _, fbo, src in self.previous.values():      # keep last frame for the loops
             self.ctx.copy_framebuffer(fbo, src)
         for inst in self.order:
@@ -322,6 +334,8 @@ class Graph:
         self._set(inst, "time", float(time))
         values = self.values(inst)
         self._set(inst, "seed", int(inst.seed))
+        for name, v in zip(("beat", "bpm", "beats_per_bar"), self.beat):
+            self._set(inst, name, v)
         for p in m.parameters:
             v = values[p.id]
             if p.field:

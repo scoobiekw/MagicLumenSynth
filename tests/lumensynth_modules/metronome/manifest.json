@@ -1,0 +1,13 @@
+{
+  "id": "metronome",
+  "version": "1.0.0",
+  "name": "Metronome (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [],
+  "passes": [
+    {"fragment": "metronome.frag"}
+  ]
+}
