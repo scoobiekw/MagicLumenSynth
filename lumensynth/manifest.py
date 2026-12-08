@@ -5,13 +5,16 @@ the host reads the manifest and runs the passes. A manifest says:
 
   id, version       "pattern", "0.1.0" (a patch pins the version it was made with)
   name              shown to the performer
-  inputs, outputs   ports: [{"id", "kind", "name"}]; the first output is the main output
+  inputs, outputs   ports: [{"id", "kind", "name"}]; the first output is the main output.
+                    A Phase output with "pair": true carries a phase pair (R and G), else one
+                    phase (R); the wire carries that pair flag.
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
                     type: float, choice (with "choices"), toggle or color ("#rrggbb", sRGB).
                     curve: linear or log, how a 0..1 control maps onto the range.
                     "rate": true marks a rate parameter (a speed, in unit per second); the host
                     accumulates it, and the shader's uniform of that name is the position.
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
+  services          host services the module needs, by name (services.py), e.g. ["light"].
 
 How the shader sees all this is the graph runner's business (graph.py).
 """
@@ -19,6 +22,8 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+from .services import SERVICES
 
 KINDS = ("picture", "phase", "coordinates", "polarization")
 PARAM_TYPES = ("float", "choice", "toggle", "color")
@@ -44,6 +49,7 @@ class Port:
     id: str
     kind: str
     name: str
+    pair: bool = False
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,7 @@ class Manifest:
     outputs: tuple
     parameters: tuple
     fragment: str               # the pass's GLSL, includes resolved (no #version: the host adds it)
+    services: tuple = ()
 
     def parameter(self, pid):
         return next((p for p in self.parameters if p.id == pid), None)
@@ -80,7 +87,10 @@ def _ports(raw, where):
             raise ManifestError(f"{where}: bad port id {p.get('id')!r}")
         if p.get("kind") not in KINDS:
             raise ManifestError(f"{where}: port {p['id']} has unknown kind {p.get('kind')!r}")
-        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"])))
+        pair = p.get("pair", False)
+        if not isinstance(pair, bool) or (pair and p["kind"] != "phase"):
+            raise ManifestError(f"{where}: port {p['id']}'s pair flag must be true/false, on a Phase port")
+        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair))
     return tuple(ports)
 
 
@@ -148,8 +158,12 @@ def load_manifest(folder):
         src.append((folder / passes[0]["fragment"]).read_text(encoding="utf-8"))
     except (KeyError, OSError) as e:
         raise ManifestError(f"{where}: pass fragment: {e}") from e
+    services = tuple(raw.get("services", []))
+    unknown = [s for s in services if s not in SERVICES]
+    if unknown:
+        raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), _ports(raw.get("inputs", []), where),
-                    outputs, params, "\n".join(src))
+                    outputs, params, "\n".join(src), services)
 
 
 class Registry:

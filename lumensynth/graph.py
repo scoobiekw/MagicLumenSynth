@@ -10,10 +10,12 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
   uniform vec2 resolution     canvas width, height in px
   uniform float time          seconds on the host's clock
   per input port <p>:         uniform sampler2D in_<p>; uniform int plug_<p> (1 when wired),
-                              kind_<p> (the wire's KIND_*). Read a wired input with texelFetch at
-                              gl_FragCoord; check plug_<p> first (unplugged, in_<p> is 1x1 black).
+                              kind_<p> (the wire's KIND_*), pair_<p> (1 when a Phase wire carries
+                              a pair). Read a wired input with texelFetch at gl_FragCoord; check
+                              plug_<p> first (unplugged, in_<p> is 1x1 black).
   per parameter <id>:         float (rate parameters: the accumulated position), int (choice
                               index, toggle 0/1) or vec3 (colour, linear Rec.709)
+  per host service:           what the service sets (services.py)
 The module declares its own uniforms and its outputs (layout(location = i) out vec4).
 """
 from dataclasses import dataclass, field
@@ -22,6 +24,7 @@ import moderngl
 import numpy as np
 
 from .manifest import KINDS, ManifestError
+from .services import SERVICES
 
 VERTEX = """#version 330 core
 void main() {
@@ -46,6 +49,7 @@ def srgb_to_linear(hex_color):
 class Wire:
     texture: moderngl.Texture
     kind: str
+    pair: bool = False
 
 
 @dataclass
@@ -56,6 +60,7 @@ class Instance:
     links: dict = field(default_factory=dict)       # input port -> (instance id, output port)
     positions: dict = field(default_factory=dict)   # rate parameter -> accumulated position
     outputs: dict = field(default_factory=dict)     # output port -> Wire
+    services: list = field(default_factory=list)    # host services (services.py)
     program: moderngl.Program = None
     vao: moderngl.VertexArray = None
     fbo: moderngl.Framebuffer = None
@@ -101,13 +106,14 @@ class Graph:
         for port in m.outputs:
             tex = self.ctx.texture(self.size, 4, dtype="f4")
             tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
-            inst.outputs[port.id] = Wire(tex, port.kind)
+            inst.outputs[port.id] = Wire(tex, port.kind, port.pair)
         inst.fbo = self.ctx.framebuffer(color_attachments=[w.texture for w in inst.outputs.values()])
         for unit, port in enumerate(m.inputs):
             self._set(inst, "in_" + port.id, unit)
         for p in m.parameters:
             if p.rate:
                 inst.positions[p.id] = 0.0
+        inst.services = [SERVICES[name](self.ctx) for name in m.services]
 
     @staticmethod
     def _set(inst, name, value):
@@ -132,6 +138,7 @@ class Graph:
             (wire.texture if wire else self.empty).use(unit)
             self._set(inst, "plug_" + port.id, int(wire is not None))
             self._set(inst, "kind_" + port.id, KINDS.index(wire.kind) if wire else 0)
+            self._set(inst, "pair_" + port.id, int(bool(wire and wire.pair)))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
         for p in m.parameters:
@@ -145,6 +152,9 @@ class Graph:
             elif p.type == "color":
                 v = srgb_to_linear(v)
             self._set(inst, p.id, v)
+        for service in inst.services:
+            for name, v in service.uniforms(inst.params, len(m.inputs)).items():
+                self._set(inst, name, v)
         inst.fbo.use()
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
@@ -166,4 +176,6 @@ class Graph:
             for obj in (inst.fbo, *(w.texture for w in inst.outputs.values()), inst.vao, inst.program):
                 if obj is not None:
                     obj.release()
+            for service in inst.services:
+                service.release()
         self.empty.release()
