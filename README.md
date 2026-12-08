@@ -543,7 +543,7 @@ different folder (handy for a portable copy).
 
 ## Building from source
 
-You need Python 3.10 or newer.
+You need Python 3.12 or newer.
 
 **Run from source:**
 ```bash
