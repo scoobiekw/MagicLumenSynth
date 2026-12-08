@@ -74,6 +74,26 @@ def test_the_self_test_passes_only_a_window_whose_preview_gets_frames(change, re
     assert window.check({**WORKS, **change}) == result
 
 
+# What the self-test reads from the node graph pane (#77): its boxes and wires against the patch,
+# and the box it clicked against the last Preview the host then reports.
+GRAPH = {"boxes": 4, "instances": 4, "wires": 3, "expected_wires": 3, "dashed": 1, "expected_dashed": 1,
+         "coloured": True, "clicked": "pattern1", "last_preview": "pattern1"}
+
+
+@pytest.mark.parametrize("change, result", [
+    ({}, 0),
+    ({"boxes": 3}, 1),                      # an instance without its box
+    ({"wires": 2}, 1),                      # a wire not drawn
+    ({"dashed": 0}, 1),                     # the wire closing a feedback loop isn't dashed
+    ({"coloured": False}, 1),               # a wire not in its kind's colour
+    ({"last_preview": "pattern2"}, 1),      # clicking a box didn't make it the last Preview
+    ({"clicked": None, "last_preview": "router1"}, 0),     # nothing to click (no box with an output)
+])
+def test_the_self_test_passes_only_a_graph_pane_that_shows_the_patch_and_whose_clicks_choose_the_preview(
+        change, result):
+    assert window.check({**WORKS, "graph": {**GRAPH, **change}}) == result
+
+
 def test_a_self_test_that_never_got_a_window_fails(tmp_path):
     report = {"error": "no app window"}
     assert window.write_report(report, str(tmp_path / "self-test.json")) == 1
@@ -159,3 +179,32 @@ def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_
     assert report["windows"]["window2"] == ["viewer:viewer2"]
     assert {v["id"]: v["window"] for v in report["viewers"]} == {"viewer1": "main", "viewer2": "window2"}
     assert all(window.viewer_ok(v) for v in report["viewers"]), report["viewers"]
+
+
+LOOP_PATCH = {"format": 3, "canvas": [320, 180],
+              "instances": [{"id": "pattern1", "module": "pattern"}, {"id": "interference1", "module": "interference"}],
+              "wires": [{"from": ["pattern1", "phase"], "to": ["interference1", "beam_a"]},
+                        {"from": ["interference1", "picture"], "to": ["pattern1", "coordinates"]}]}   # a loop
+
+
+def test_self_test_reads_the_node_graph_pane_and_clicks_a_box_to_make_it_the_last_preview(tmp_path):
+    """--self-test on a patch with a feedback loop: the graph pane has a box per instance and every
+    wire in its kind's colour, the one closing the loop dashed, and the box it clicks becomes the
+    last Preview."""
+    pytest.importorskip("webview")
+    patch = tmp_path / "loop.json"
+    patch.write_text(json.dumps(LOOP_PATCH), encoding="utf-8")
+    env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
+    env.pop("LUMENSYNTH_NO_WINDOW", None)
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--patch", str(patch),
+                           "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
+                           "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
+    if not _gl_available():                             # the Windows CI runner has no GL 3.3
+        assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
+        return
+    assert done.returncode == report["result"] == 0, (report, done.stdout, done.stderr)
+    graph = report["graph"]
+    assert (graph["boxes"], graph["wires"], graph["dashed"], graph["coloured"]) == (2, 2, 1, True), graph
+    assert graph["clicked"] == graph["last_preview"] == "pattern1", graph

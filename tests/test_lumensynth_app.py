@@ -641,3 +641,58 @@ def test_a_clicked_instance_becomes_the_last_preview(tmp_path):
         assert a.post("/api/last_preview", {"instance": "nobody"})["ok"] is False
     finally:
         a.close()
+
+
+# --- The node graph (#77)
+
+def graph_wires(wires):
+    return sorted((tuple(w["from"]), tuple(w["to"])) for w in wires)
+
+
+def test_the_graph_panes_edits_are_saved_as_the_graph_shows_them(tmp_path):
+    """The page's graph pane: drop a Pattern clear of the wires, wire it, drop a Mixer on the
+    wire, unwire, remove, move a box. The patch saved in the settings folder is what it shows."""
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(
+        {"format": 3, "instances": [{"id": "pattern1", "module": "pattern"}, {"id": "router1", "module": "router"}],
+         "wires": [{"from": ["pattern1", "picture"], "to": ["router1", "input1"]}]}), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        shown = a.json("/api/state")["graph"]
+        router = next(i for i in shown["instances"] if i["id"] == "router1")
+        assert [p["id"] for p in router["inputs"]] == ["input1", "input2"]
+        assert shown["wires"] == [{"from": ["pattern1", "picture"], "to": ["router1", "input1"],
+                                   "kind": "picture", "feedback": False}]
+        assert {m["id"] for m in shown["modules"]} >= {"pattern", "interference", "router", "mixer", "viewer",
+                                                         "video_out"}
+        for edits in ([{"op": "add_instance", "instance": {"module": "pattern", "position": [20, 260]}}],
+                      [{"op": "add_wire", "from": ["pattern2", "picture"], "to": ["router1", "input2"]}],
+                      [{"op": "insert_instance", "instance": {"module": "mixer"}, "on": ["router1", "input2"]}],
+                      [{"op": "remove_wire", "to": ["router1", "input1"]}],
+                      [{"op": "remove_instance", "id": "pattern1"}],
+                      [{"op": "place", "id": "router1", "position": [400, 40]}]):
+            done = a.post("/api/edit", {"edits": edits})
+            assert done["ok"], (edits, done)
+        shown = a.json("/api/state")["graph"]
+        time.sleep(1.5)                                 # the session saves the patch a second after a change
+    finally:
+        a.close()
+    saved = json.loads((tmp_path / "last_patch.json").read_text(encoding="utf-8"))
+    assert graph_wires(shown["wires"]) == graph_wires(saved["wires"]) == [
+        (("mixer1", "picture"), ("router1", "input2")), (("pattern2", "picture"), ("mixer1", "a"))]
+    assert {i["id"]: i["module"] for i in shown["instances"]} == {i["id"]: i["module"] for i in saved["instances"]}
+    assert {i["id"]: i["position"] for i in shown["instances"]} == {
+        i["id"]: i.get("position") for i in saved["instances"]} == {
+        "router1": [400, 40], "pattern2": [20, 260], "mixer1": None}
+
+
+def test_each_instance_says_which_frame_its_static_thumbnail_is_from(tmp_path):
+    """The graph pane fetches a box's thumbnail only when it changes (thumbs.py)."""
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        iid = a.json("/api/state")["instances"][0]["id"]
+        _, frame = preview(a, iid)
+        assert instance(a.json("/api/state"), iid)["thumb_frame"] >= frame
+    finally:
+        a.close()

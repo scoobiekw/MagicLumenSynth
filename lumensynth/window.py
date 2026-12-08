@@ -11,7 +11,7 @@ WindowApi.sync_windows to open and close them as the layout has them; each shows
 
 --self-test opens the window (and the pane windows its patch's layout has), waits for the page
 to start, its preview to receive frames and its Viewer panes, in any window, to receive them for
-two seconds, writes what it read to self-test.json in the settings folder and exits with
+two seconds and a box it clicks in the node graph pane to become the last Preview, writes what it read to self-test.json in the settings folder and exits with
 check()'s verdict.
 
 Adapted from Magic Moire Studio's app_window.py (copied, not imported).
@@ -112,8 +112,11 @@ PROBE = """(() => {
            frames: window.previewFrames || 0,
            viewers: typeof window.viewerReport === "function" ? window.viewerReport() : [],
            window: panes.window || null, panes: panes.panes || [], layout_windows: panes.layout_windows || [],
+           graph: typeof window.graphReport === "function" ? window.graphReport() : null,
            host_error: ready ? CFG.host_error : null };
 })()"""
+# --self-test clicks a box in the node graph pane once (#77): it becomes the last Preview
+GRAPH_EXERCISE = "typeof window.graphExercise === 'function' ? window.graphExercise() : null"
 FRAMES_WAIT = 15            # seconds the self-test waits for the preview's frames once the page is up
 VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
 
@@ -125,24 +128,41 @@ def viewer_ok(viewer):
     return viewer.get("seconds", 0) >= 1 and (1 - VIEWER_TOLERANCE) * cap <= fps <= (1 + VIEWER_TOLERANCE) * cap + 1
 
 
+def graph_ok(graph):
+    """Whether the node graph pane (PROBE's graph; None where the page has none to report) shows
+    a box per instance and every wire, in its kind's colour, the feedback ones dashed, and the box
+    the self-test clicked became the last Preview."""
+    if graph is None:
+        return True
+    return (graph.get("boxes") == graph.get("instances") and graph.get("wires") == graph.get("expected_wires")
+            and graph.get("dashed") == graph.get("expected_dashed") and bool(graph.get("coloured"))
+            and (graph.get("clicked") is None or graph.get("last_preview") == graph.get("clicked")))
+
+
 def check(report):
     """The self-test's verdict: 0 the window works, its preview gets frames, every pane window
-    the layout has opened and every Viewer pane, in any window, receives frames at its refresh
-    cap; 2 the page works but no frames come (the host can't draw: no GPU); 1 it doesn't work."""
+    the layout has opened, every Viewer pane, in any window, receives frames at its refresh
+    cap and the node graph pane shows the patch (graph_ok); 2 the page works but no frames come (the host can't draw: no GPU); 1 it doesn't work."""
     if not report.get("ready") or report.get("title") != TITLE:
         return 1
     if not (report.get("instances") and report.get("frames")):
         return 2
     if report.get("missing_windows"):
         return 1
+    if not graph_ok(report.get("graph")):
+        return 1
     return 0 if all(viewer_ok(v) for v in report.get("viewers") or []) else 1
 
 
-def _probe(window):
+def _evaluate(window, js):
     try:
-        r = window.evaluate_js(PROBE)
+        return window.evaluate_js(js)
     except Exception as e:                       # not loaded yet
-        r = {"error": str(e)}
+        return {"error": str(e)}
+
+
+def _probe(window):
+    r = _evaluate(window, PROBE)
     return r if isinstance(r, dict) else {"error": repr(r)}
 
 
@@ -165,9 +185,10 @@ def merge(main, others):
 def self_test(window, report, timeout=60, pane_windows=dict):
     """Waits for the page to start in the window (and in the pane windows its layout opens:
     pane_windows() gives them) and its preview and Viewer panes to get frames, reads PROBE into
-    report (merge), closes the window."""
+    report (merge), closes the window. Once the page is up it clicks a box in the node graph pane
+    (GRAPH_EXERCISE), and waits for the host to make it the last Preview."""
     end = time.monotonic() + timeout
-    started = None
+    started, clicked = None, False
     while time.monotonic() < end:
         r = _probe(window)
         others = {wid: _probe(w) for wid, w in pane_windows().items()} if r.get("ready") else {}
@@ -176,7 +197,11 @@ def self_test(window, report, timeout=60, pane_windows=dict):
         report.update(r)
         if r.get("ready"):
             started = started or time.monotonic()
+            if not clicked and r.get("graph") is not None:
+                clicked = True
+                _evaluate(window, GRAPH_EXERCISE)
             measured = all(v.get("seconds", 0) >= 2 for v in r["viewers"]) and not r["missing_windows"]
+            measured = measured and (clicked or r.get("graph") is None) and graph_ok(r.get("graph"))
             if (r.get("frames", 0) >= 3 and measured) or time.monotonic() - started > FRAMES_WAIT:
                 break
         time.sleep(0.5)
