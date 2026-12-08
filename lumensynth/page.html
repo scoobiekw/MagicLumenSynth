@@ -52,6 +52,8 @@
   .param .unit { color: var(--dim); font-size: 11px; }
   .presets { display: flex; gap: 4px; align-items: center; margin: 4px 0; }
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
+  .param.learnable { grid-template-columns: 92px 1fr 88px auto; }
+  .midi { display: inline-flex; gap: 2px; } .midi .learning { color: var(--accent); }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
 </style>
 </head>
@@ -202,6 +204,36 @@ function presetRow(inst) {
   return {row, update};
 }
 
+// ---------------------------------------------------------------- MIDI learn
+// Buttons beside a parameter or Trigger: learn a MIDI control for it (the next CC that moves, or
+// note or button pressed), see the control it has, clear it. Mappings are the host's (midimap.py).
+let midiButtons = [];
+function midiLearn(addr) {
+  const key = addr.toLowerCase();
+  const wrap = Object.assign(document.createElement("span"), {className: "midi"});
+  const learn = Object.assign(document.createElement("button"), {className: "small", textContent: "MIDI"});
+  const clear = Object.assign(document.createElement("button"), {className: "small", textContent: "×", title: "Clear its MIDI mapping"});
+  let learning = false;
+  learn.onclick = () => api("/api/midi/learn", {address: learning ? null : addr});
+  clear.onclick = () => api("/api/midi/clear", {address: addr});
+  wrap.append(learn, clear);
+  midiButtons.push({wrap, update: midi => {
+    const m = (midi.mappings || []).find(m => m.target === key);
+    learning = midi.learning === key;
+    learn.classList.toggle("learning", learning);
+    learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
+    learn.title = learning ? "Move a control on your MIDI controller (click to stop)"
+      : (m ? `${m.message === "cc" ? "CC" : "Note"} ${m.number}, channel ${m.channel}, ${m.port}: click to learn another`
+           : "MIDI learn: click, then move a control");
+    clear.hidden = !m;
+  }});
+  return wrap;
+}
+function updateMidiLearn(midi) {
+  midiButtons = midiButtons.filter(b => b.wrap.isConnected);
+  for (const b of midiButtons) b.update(midi);
+}
+
 let updaters = {};
 function buildInstances(state) {
   const root = $("instances");
@@ -235,6 +267,10 @@ function buildInstances(state) {
         box.append(groups[g]);
       }
       const [row, update] = control(inst, p);
+      if (["float", "choice", "trigger"].includes(p.type)) {
+        row.classList.add("learnable");
+        row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
+      }
       groups[g].append(row);
       rows[p.id] = update;
     }
@@ -308,6 +344,7 @@ function render(s) {
   const usb = s.midi.usb_midi ? (s.midi.usb_midi.port ? `USB MIDI: ${s.midi.usb_midi.port}` : (s.midi.usb_midi.error || "USB MIDI: no port"))
                               : "USB MIDI needs python-rtmidi";
   $("status").textContent = [s.renderer, osc + fb, rtp, usb, `frame ${s.frame}`].filter(Boolean).join("  ·  ");
+  updateMidiLearn(s.midi);
 }
 
 async function poll() {
@@ -326,6 +363,7 @@ async function boot() {
   for (let n = 1; n <= CFG.max_beats_per_bar; n++) $("beatsPerBar").append(new Option(n, n));
   $("beatsPerBar").onchange = e => send(CFG.control.beats_per_bar, Number(e.target.value));
   $("tap").onclick = () => send(CFG.control.tap);
+  $("tap").after(midiLearn(CFG.control.tap));
   document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "t" && !/INPUT|SELECT/.test(e.target.tagName)) send(CFG.control.tap); });
   $("fullPreview").onclick = () => {
     if (window.pywebview && window.pywebview.api) window.pywebview.api.full_preview();

@@ -72,6 +72,8 @@ for the next beat or bar of the master clock as their module's manifest says (qu
 waiting for the same point land in the order they were fired, and trigger_listeners hear each.
 A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
 control message setting that float stops the fade (fades.py).
+MIDI controllers reach the same paths through midi_map (midimap.py): a learned CC sets a
+parameter's /norm, a learned note or button fires a Trigger.
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
@@ -94,6 +96,7 @@ from .manifest import QUANTIZE, ManifestError, Registry
 from .messages import address_key, first_number, whole
 from . import edits as edits_module
 from . import patch as patch_file
+from .midimap import MidiMap
 from .params import Values, to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
@@ -180,8 +183,8 @@ class Host:
         resolume_sender: what Resolume's status check sends through (osc_clock.ResolumePoll),
         UDP by default; tests give a fake. The check runs only once the shell calls
         resolume_poll.start() (and release() stops it).
-        folder: the settings folder (settings.config_dir), where Presets are kept; None keeps
-        none (tests that don't need them)."""
+        folder: the settings folder (settings.config_dir), where Presets and MIDI mappings are
+        kept; None keeps none (tests that don't need them)."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
@@ -212,6 +215,7 @@ class Host:
         self._stage_white = STAGE_WHITE
         self.folder = folder
         self.presets = Presets(folder)      # Presets by module, in the settings folder
+        self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
 
     @property
     def stage_white(self):
