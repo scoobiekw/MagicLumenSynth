@@ -1,0 +1,21 @@
+{
+  "id": "dial",
+  "version": "1.0.0",
+  "name": "Dial (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "values", "kind": "picture"},
+    {"id": "more", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "level", "type": "float", "range": [0, 10], "curve": "linear", "default": 2, "glide": 0.5, "field": true},
+    {"id": "gain", "type": "float", "range": [0.01, 100], "curve": "log", "default": 1},
+    {"id": "mode", "type": "choice", "choices": ["soft", "hard", "wild"], "default": "soft"},
+    {"id": "on", "type": "toggle", "default": false},
+    {"id": "speed", "type": "float", "unit": "/s", "range": [-50, 50], "curve": "linear", "default": 10, "rate": true},
+    {"id": "fire", "type": "trigger"}
+  ],
+  "passes": [
+    {"fragment": "dial.frag"}
+  ]
+}

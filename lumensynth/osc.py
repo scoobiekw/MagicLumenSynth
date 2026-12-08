@@ -1,0 +1,178 @@
+"""OSC for MagicLumenSynth: UDP in on 9010, no extra dependencies.
+
+Every message goes to Host.apply_control_message, the same path the rest of the host uses:
+
+    /lumensynth/<instance>/<param>         value in real units (choices: name or index;
+                                           toggles: 1/0, no argument toggles; triggers: anything)
+    /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log)
+    /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/sync                       send every value back (feedback, on 9011)
+
+Out-of-range values clamp; unknown addresses change nothing and show as not ok in the log.
+
+Adapted from Magic Moire Studio's osc_control.py (copied, not imported: the host never imports
+the app's Python).
+"""
+import socket
+import struct
+import threading
+import time
+from collections import deque
+
+OSC_PORT = 9010
+ADDRESS_HELP = [line.strip() for line in __doc__.splitlines() if line.strip().startswith("/lumensynth")]
+SYNC = "/lumensynth/sync"
+
+
+# ------------------------------------------------------------------- encoding ---
+def _read_str(b, i):
+    end = b.index(b"\0", i)
+    return b[i:end].decode("utf-8", "replace"), (end + 4) & ~3
+
+
+def parse_packet(b):
+    """Yield (address, [args]) for a message or a (nested) bundle."""
+    if b.startswith(b"#bundle\0"):
+        i = 16
+        while i + 4 <= len(b):
+            (n,) = struct.unpack(">i", b[i:i + 4])
+            yield from parse_packet(b[i + 4:i + 4 + n])
+            i += 4 + n
+        return
+    addr, i = _read_str(b, 0)
+    args = []
+    if i < len(b) and b[i:i + 1] == b",":
+        tags, i = _read_str(b, i)
+        for tag in tags[1:]:
+            if tag == "i":
+                args.append(struct.unpack(">i", b[i:i + 4])[0])
+                i += 4
+            elif tag == "f":
+                args.append(struct.unpack(">f", b[i:i + 4])[0])
+                i += 4
+            elif tag == "d":
+                args.append(struct.unpack(">d", b[i:i + 8])[0])
+                i += 8
+            elif tag == "h":
+                args.append(struct.unpack(">q", b[i:i + 8])[0])
+                i += 8
+            elif tag == "s":
+                s, i = _read_str(b, i)
+                args.append(s)
+            elif tag == "b":
+                (n,) = struct.unpack(">i", b[i:i + 4])
+                args.append(b[i + 4:i + 4 + n])
+                i += 4 + ((n + 3) & ~3)
+            elif tag == "T":
+                args.append(True)
+            elif tag == "F":
+                args.append(False)
+            elif tag in "NI":
+                args.append(None)
+    yield addr, args
+
+
+def build_message(addr, *args):
+    """Encode an OSC message: bool -> T/F, int -> i, float -> f, anything else -> s."""
+    def pad(s):
+        s = s.encode() + b"\0"
+        return s + b"\0" * (-len(s) % 4)
+    tags, data = ",", b""
+    for a in args:
+        if isinstance(a, bool):
+            tags += "T" if a else "F"
+        elif isinstance(a, int):
+            tags += "i"
+            data += struct.pack(">i", a)
+        elif isinstance(a, float):
+            tags += "f"
+            data += struct.pack(">f", a)
+        else:
+            tags += "s"
+            data += pad(str(a))
+    return pad(addr) + pad(tags) + data
+
+
+def build_bundle(messages):
+    """Encode [(address, [args])] as one OSC bundle, time tag 'immediately'."""
+    out = b"#bundle\0" + struct.pack(">Q", 1)
+    for addr, args in messages:
+        m = build_message(addr, *args)
+        out += struct.pack(">i", len(m)) + m
+    return out
+
+
+# ------------------------------------------------------------------- server ---
+class OscServer:
+    """Listens on UDP and applies each message to the host; tells `feedback` (an OscFeedback)
+    who is talking, so a controller isn't sent back the value it just set."""
+
+    def __init__(self, host, feedback=None):
+        self.host = host
+        self.feedback = feedback
+        self.log = deque(maxlen=12)
+        self.sock = None
+        self.thread = None
+        self.port = None
+        self.error = ""
+
+    def start(self, port=OSC_PORT):
+        self.stop()
+        self.error = ""
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(("0.0.0.0", int(port)))   # all interfaces, so tablets on the LAN can reach it
+            s.settimeout(0.5)
+        except OSError as e:
+            self.error = f"Can't listen on UDP {port}: {e}"
+            return False
+        self.sock, self.port = s, int(port)
+        self.thread = threading.Thread(target=self._loop, args=(s,), daemon=True)
+        self.thread.start()
+        return True
+
+    def stop(self):
+        if self.sock:
+            s, self.sock = self.sock, None
+            s.close()
+            if self.thread:
+                self.thread.join(timeout=2)
+        self.port = None
+
+    def status(self):
+        return {"running": self.sock is not None, "port": self.port, "error": self.error,
+                "log": list(self.log), "addresses": ADDRESS_HELP,
+                "feedback": self.feedback.status() if self.feedback else None}
+
+    def _loop(self, s):
+        while self.sock is s:
+            try:
+                data, sender = s.recvfrom(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                for addr, args in parse_packet(data):
+                    ok = self.handle(addr, args, sender=sender[0])
+                    shown = " ".join(f"{a:.3f}" if isinstance(a, float) else str(a) for a in args)
+                    self.log.appendleft({"t": time.strftime("%H:%M:%S"), "from": sender[0],
+                                         "msg": f"{addr} {shown}".strip(), "ok": ok})
+            except Exception as e:  # malformed packet
+                self.log.appendleft({"t": time.strftime("%H:%M:%S"), "from": sender[0],
+                                     "msg": f"bad packet: {e}", "ok": False})
+
+    def handle(self, addr, args, sender=None):
+        """Apply one message. `sender` is the controller's IP, so feedback isn't echoed to it."""
+        wants_sync = addr.lower().rstrip("/") == SYNC
+        if not self.feedback:
+            return wants_sync or self.host.apply_control_message(addr, args)
+        ok = wants_sync
+        if not wants_sync:
+            with self.feedback.incoming(sender, addr):
+                ok = self.host.apply_control_message(addr, args)
+        if sender:
+            self.feedback.seen(sender, sync=wants_sync)
+        elif wants_sync:
+            self.feedback.sync()
+        return ok

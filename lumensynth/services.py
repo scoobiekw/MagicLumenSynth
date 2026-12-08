@@ -1,7 +1,8 @@
 """Host services: CPU work a module's manifest asks for ("services": ["light"]), since modules
 have no Python of their own. The graph runner makes one of each per instance and, before the
 instance's pass, calls `uniforms(params, unit)` and sets what it returns. `unit` is the first
-texture unit after the instance's inputs, for a service that binds a texture.
+texture unit after the instance's samplers (inputs and field-driven parameters), for a service
+that binds a texture. params are the instance's current values, gliding ones included.
 
 light   The instance's Light, from its `light` and `wavelength` parameters, rebuilt only when
         they change (so at most once a frame, also while one glides). Sets:

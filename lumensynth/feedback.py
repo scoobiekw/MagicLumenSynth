@@ -1,0 +1,179 @@
+"""OSC feedback for MagicLumenSynth: send changed parameter values back to controllers
+(TouchOSC, Open Stage Control...) on UDP 9011, so their controls follow the host.
+
+After every control change (Host.listeners) the host's values are diffed against what was last
+sent, and only what changed goes out, as one bundle: /lumensynth/<instance>/<param> in real
+units, plus /norm for floats. Values are what was set, not where a glide has got to, so a glide
+doesn't stream 30 messages a second. Each target gets at most one bundle per `min_interval`;
+changes in between are merged and the latest wins.
+
+Targets are a fixed host (if set) and whichever IP last sent OSC (reply_to_sender). A controller
+isn't sent back the value it just set (that makes faders jitter) unless `echo` is on; a new
+controller gets every value on first contact, as on /lumensynth/sync.
+
+Adapted from Magic Moire Studio's osc_feedback.py (copied, not imported).
+"""
+import socket
+import threading
+import time
+from contextlib import contextmanager
+
+from .osc import build_bundle
+
+FEEDBACK_PORT = 9011
+
+
+class OscFeedback:
+    def __init__(self, host, port=FEEDBACK_PORT):
+        self.host = host                # the Host: controls() lists values, resolve() addresses
+        self.enabled = True
+        self.target_host, self.port = "", int(port)
+        self.ip = None                  # target_host resolved
+        self.reply_to_sender = True     # also send to whichever IP last sent us OSC
+        self.echo = False               # also send a value back to the controller that set it
+        self.last_sender = None
+        self.synced_senders = set()     # IPs already given a full sync
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.lock = threading.RLock()
+        self.last = {}                  # address -> args last sent
+        self.min_interval = 1 / 30      # seconds between bundles to one target
+        self.pending = {}               # ip -> {address: args} waiting for its slot
+        self.next_ok = {}               # ip -> time.monotonic() when it may be sent to again
+        self.timer = None
+        self.closed = False
+        self.sent = 0
+        self.error = ""
+        self._incoming = threading.local()   # the controller message being handled
+        host.listeners.append(self.on_change)
+
+    def configure(self, enabled=None, host=None, port=None, reply_to_sender=None, echo=None):
+        if host is not None:
+            host = str(host).strip()
+            try:                        # outside the lock: a slow lookup mustn't stall OSC
+                ip = socket.gethostbyname(host) if host else None
+            except OSError:
+                ip = None
+        with self.lock:
+            if enabled is not None:
+                self.enabled = bool(enabled)
+            if host is not None:
+                self.target_host, self.ip = host, ip
+            if port is not None:
+                self.port = int(port)
+            if reply_to_sender is not None:
+                self.reply_to_sender = bool(reply_to_sender)
+            if echo is not None:
+                self.echo = bool(echo)
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            if self.timer:
+                self.timer.cancel()
+                self.timer = None
+            self.sock.close()
+        if self.on_change in self.host.listeners:
+            self.host.listeners.remove(self.on_change)
+
+    def status(self):
+        with self.lock:
+            return {"enabled": self.enabled, "targets": [f"{ip}:{self.port}" for ip in self.targets()],
+                    "host": self.target_host, "resolved": bool(self.ip) or not self.target_host,
+                    "sent": self.sent, "error": self.error}
+
+    def targets(self):
+        out = [self.ip] if self.ip else []
+        if self.reply_to_sender and self.last_sender and self.last_sender not in out:
+            out.append(self.last_sender)
+        return out
+
+    # ---------------------------------------------------------------- events
+    def _own_address(self, addr):
+        """The value address a control message sets (its /norm and /depth forms included)."""
+        found = self.host.resolve(addr)
+        if found is None:
+            return None
+        inst, p, suffix = found
+        own = f"/lumensynth/{inst.id}/{p.id}"
+        return own + "/depth" if suffix == "depth" else own
+
+    @contextmanager
+    def incoming(self, ip, addr):
+        """Wrap the handling of one controller message, so the value it sets isn't echoed."""
+        self._incoming.value = (ip, self._own_address(addr)) if ip else None
+        try:
+            yield
+        finally:
+            self._incoming.value = None
+
+    def on_change(self):
+        """A control value changed: send what changed since the last send."""
+        with self.lock:
+            if not self.enabled:
+                return
+            changed = self._changed(self.host.controls())
+            origin, own = getattr(self._incoming, "value", None) or (None, None)
+            for ip in self.targets():
+                msgs = changed
+                if ip == origin and own and not self.echo:
+                    msgs = [(a, v) for a, v in changed if a != own and not a.startswith(own + "/")]
+                self._queue(msgs, ip)
+
+    def seen(self, ip, sync=False):
+        """A packet arrived from `ip`. A new controller gets every value; so does /lumensynth/sync."""
+        with self.lock:
+            self.last_sender = ip
+            first = ip not in self.synced_senders
+            self.synced_senders.add(ip)
+            if sync or (first and ip in self.targets()):
+                self.sync(ip)
+
+    def sync(self, ip=None):
+        """Send every value to `ip`, or to all targets."""
+        with self.lock:
+            if not self.enabled:
+                return
+            msgs = self.host.controls()
+            self.last.update(msgs)
+            for target in [ip] if ip else self.targets():
+                self.synced_senders.add(target)
+                self.pending.pop(target, None)      # superseded by the full set
+                self._send(msgs, target)
+
+    def _changed(self, msgs):
+        """The (address, args) that differ from what was last sent; remembered as sent."""
+        changed = [(a, v) for a, v in msgs if self.last.get(a) != v]
+        self.last.update(changed)
+        return changed
+
+    # --------------------------------------------------------------- sending
+    def _queue(self, msgs, ip):
+        if not msgs:
+            return
+        self.pending.setdefault(ip, {}).update(msgs)
+        wait = self.next_ok.get(ip, 0) - time.monotonic()
+        if wait <= 0:
+            self._send(list(self.pending.pop(ip).items()), ip)
+        elif not self.timer:
+            self.timer = threading.Timer(wait, self._flush)
+            self.timer.daemon = True
+            self.timer.start()
+
+    def _flush(self):
+        with self.lock:
+            self.timer = None
+            if self.closed:
+                return
+            for ip in list(self.pending):
+                self._queue(list(self.pending.pop(ip).items()), ip)
+
+    def _send(self, msgs, ip):
+        if not msgs or self.closed:
+            return
+        try:
+            self.sock.sendto(build_bundle(msgs), (ip, self.port))
+            self.sent += len(msgs)
+            self.error = ""
+        except OSError as e:
+            self.error = f"Can't send to {ip}:{self.port}: {e}"
+        self.next_ok[ip] = time.monotonic() + self.min_interval
