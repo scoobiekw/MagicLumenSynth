@@ -146,6 +146,10 @@ _Avoid_: switcher, bank, layer (a Resolume layer is the nearest thing)
 One of a Router's two outputs: Program, the input on air, or Preview, the input lined up next.
 _Avoid_: deck, side, channel
 
+**Look**:
+A saved chain of instances ending in one picture, loaded onto a Router input to replace the chain there.
+_Avoid_: preset (one module's settings), patch (the whole graph), scene, clip
+
 **Take**:
 Swapping a Router's Program and Preview, as a hard cut.
 _Avoid_: cut (a direct cut to Program skips Preview), transition
