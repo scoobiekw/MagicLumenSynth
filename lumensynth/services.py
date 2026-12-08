@@ -18,10 +18,12 @@ light   The instance's Light: its spectral table (spectral.py), from the `light`
           float light_extent     the path difference (nm) the table spans
           int light_repeats      1: the table repeats every light_extent; 0: past it, E = 0
 
-spout,  An Output's send (sends.py): after the pass, the instance's main output (a Picture:
-syphon  linear, premultiplied) encoded as the receiver gets it, sRGB RGBA8 with straight alpha
+video   An Output's send (sends.py): after the pass, the instance's main output (a Picture:
+        linear, premultiplied) encoded as the receiver gets it, sRGB RGBA8 with straight alpha
         (until Video in and out measurement, #37, confirms Resolume's convention), is sent under
-        the instance's `sender` parameter. Sets nothing.
+        the instance's `sender` parameter over the host's video system: Spout on Windows,
+        Syphon on macOS (Sends.system, from the platform the host runs on; a patch never says
+        which). Sets nothing.
 """
 import moderngl
 
@@ -95,8 +97,8 @@ void main() {
 
 
 class SendService(Service):
-    """Encodes an Output's picture into an RGBA8 texture (the frame it sends) and sends it."""
-    system = None
+    """Encodes an Output's picture into an RGBA8 texture (the frame it sends) and sends it over
+    the host's video system."""
 
     def __init__(self, graph):
         self.graph = graph
@@ -113,21 +115,13 @@ class SendService(Service):
         self.vao.render(moderngl.TRIANGLES, vertices=3)
         sends = self.graph.sends
         if on_air:
-            sends.send(self.system, params["sender"], self.texture, inst.id)
+            sends.send(sends.system, params["sender"], self.texture, inst.id)
         else:
-            sends.open(self.system, params["sender"], inst.id)
+            sends.open(sends.system, params["sender"], inst.id)
 
     def release(self):
         for obj in (self.vao, self.program, self.fbo, self.texture):
             obj.release()
 
 
-class SpoutService(SendService):
-    system = "spout"
-
-
-class SyphonService(SendService):
-    system = "syphon"
-
-
-SERVICES = {"light": LightService, "spout": SpoutService, "syphon": SyphonService}
+SERVICES = {"light": LightService, "video": SendService}

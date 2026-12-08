@@ -11,8 +11,9 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
         frame = host.sent_frame("output1")         # what an Output sends: uint8 sRGB RGBA8
 
-Outputs (Spout Out, Syphon Out) send every frame run_frame() runs, through the host's senders
-(sends.py), which stay open across patches that keep their names.
+Outputs (Video Out) send every frame run_frame() runs, through the host's senders (sends.py),
+which stay open across patches that keep their names: over Spout on Windows and Syphon on
+macOS, whichever platform the patch was saved on.
 
 A patch is JSON (patch.py reads and writes the files and holds the starter patch):
     {"format": 1, "canvas": [1920, 1080], "stage_white": 5200,
@@ -21,7 +22,9 @@ A patch is JSON (patch.py reads and writes the files and holds the starter patch
                     "seed": 1, "params": {...}, "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01},
                     "per_beat": ["flow"]}],
      "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
-`version` pins the module version the patch was made with (the newest when absent); params are
+`version` pins the module version the patch was made with (the newest when absent); a module
+that has been replaced still loads, as its replacement (manifest.RENAMED: Spout Out and Syphon
+Out are Video Out), and saves as it; params are
 in the manifest's real units, and missing ones take their defaults, except that a parameter
 that follows the Stage white (White's temperature) follows it until the patch or a control
 message sets it. `stage_white` (K) sets the host's Stage white; without it the host keeps its
@@ -143,12 +146,15 @@ def _seed(seed, iid):
 
 
 class Host:
-    def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None):
+    def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None,
+                 platform=None):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
         module_dirs: folders of modules to use instead of the host's own (tests).
         senders(system, name): opens the sender an Output sends through, Spout or Syphon by
         default (sends.py); tests give one that records what is sent.
+        platform: what Outputs send over, Syphon on "darwin" and Spout elsewhere (default
+        sys.platform; tests fake the other one).
         resolume_sender: what Resolume's status check sends through (osc_clock.ResolumePoll),
         UDP by default; tests give a fake. The check runs only once the shell calls
         resolume_poll.start() (and release() stops it)."""
@@ -157,7 +163,7 @@ class Host:
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
         self.registry = Registry(module_dirs) if module_dirs else Registry()
         self.graph = None
-        self.sends = Sends(senders)         # the Outputs' senders (sends.py), kept across patches
+        self.sends = Sends(senders, platform)   # the Outputs' senders (sends.py), kept across patches
         self.fields = {}                    # the running patch's fields the host doesn't read
         self.time = 0.0
         self.clock = MasterClock()          # the master clock (clock.py); sources: clock.add_source
@@ -205,7 +211,8 @@ class Host:
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
         outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
-                     last frame: "spout" or "syphon", the sender name, whether it sent, and why
+                     last frame: the system it sends over ("spout" on Windows, "syphon" on
+                     macOS), the sender name, whether it sent, and why
                      not (no Spout here, a name another Output has) or None
         resolume     the status check that asks Resolume for its tempo: {"address", "port"
                      (its OSC input), "listen_port", "listening" (the port bound, or None),

@@ -23,7 +23,9 @@ HTTP API (JSON in and out):
                               ("param" has {instance} and {param} to fill in), the OSC
                               addresses' help, host_error (why there is no Host: no GL here)
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
-                              error), the clock (Host.status), Stage white, canvas, GPU warning,
+                              error), and for an Output its send status and what it sends over
+                              (sends_over: "Spout" or "Syphon"), the clock (Host.status), Stage
+                              white, canvas, GPU warning,
                               OSC and MIDI status, the frame count and the previews' frame
   GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
                               shows (404 until there is one)
@@ -57,6 +59,7 @@ from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
+from .sends import SYSTEMS
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -335,9 +338,12 @@ class App:
         instances = []
         for raw in patch["instances"]:
             m = host.registry.get(raw["module"], raw["version"])
+            inst = host.graph.instances.get(raw["id"])      # None if a patch loaded since patch()
+            is_output = inst is not None and inst.send is not None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
                               "error": status["errors"].get(raw["id"]),
                               "output": status["outputs"].get(raw["id"]),
+                              "sends_over": SYSTEMS[host.sends.system] if is_output else None,
                               "params": [parameter(p, raw["params"].get(p.id)) for p in m.parameters]})
         main = self._images.get("main")
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],

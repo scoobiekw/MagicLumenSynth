@@ -6,6 +6,10 @@ way up for the receiver here. Neither library is needed to import this module or
 host: each is imported when a sender of its system is first opened, and where it is missing the
 Output reports why and sends nothing.
 
+Video Out sends over the host's video system (Sends.system): Spout on Windows, Syphon on macOS,
+chosen by platform at run time and never stored in a patch, so a patch made on one sends on
+the other.
+
 Senders belong to the Host, not to a patch, so loading a patch that sends under the same name
 keeps the same sender (receivers stay connected) instead of opening a second one beside it.
 
@@ -18,6 +22,12 @@ import numpy as np
 
 GL_TEXTURE_2D = 0x0DE1
 SYSTEMS = {"spout": "Spout", "syphon": "Syphon"}
+
+
+def video_system(platform=None):
+    """The system Video Out sends over on `platform` (sys.platform by default): Syphon on
+    macOS, Spout elsewhere (off Windows, opening a Spout sender says why it can't)."""
+    return "syphon" if (platform or sys.platform) == "darwin" else "spout"
 
 
 class Unavailable(RuntimeError):
@@ -84,22 +94,24 @@ def open_sender(system, name):
     """A sender of `system` named `name`. Raises Unavailable."""
     if system == "spout":
         if sys.platform != "win32":
-            raise Unavailable("Spout is Windows only: use Syphon Out on a Mac")
+            raise Unavailable("Spout is Windows only")
         return SpoutSender(name)
     if system == "syphon":
         if sys.platform != "darwin":
-            raise Unavailable("Syphon is macOS only: use Spout Out on Windows")
+            raise Unavailable("Syphon is macOS only")
         return SyphonSender(name)
     raise Unavailable(f"unknown send system {system!r}")
 
 
 class Sends:
     """The host's senders, by (system, name), opened with `open_sender(system, name)` when an
-    Output first asks for one. Within a frame a name is one Output's: another Output asking for
+    Output first asks for one. `system` is the video system the Outputs send over, for
+    `platform` (video_system). Within a frame a name is one Output's: another Output asking for
     it sends nothing and says why. end_frame() releases the senders no Output used that frame."""
 
-    def __init__(self, open_sender=open_sender):
+    def __init__(self, open_sender=open_sender, platform=None):
         self.open_sender = open_sender
+        self.system = video_system(platform)
         self.senders = {}           # (system, name) -> sender
         self.unavailable = {}       # system -> why (asked once)
         self.status = {}            # Output's instance id -> {system, sender, sending, error}
