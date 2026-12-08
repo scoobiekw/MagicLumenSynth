@@ -1,0 +1,159 @@
+"""MagicLumenSynth's OSC (#52): a real headless Host behind the OSC server and its feedback, with
+local UDP sockets playing the controller. In on 9010, feedback out on 9011."""
+import os
+import socket
+import sys
+import time
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
+from lumensynth.feedback import FEEDBACK_PORT, OscFeedback  # noqa: E402
+from lumensynth.osc import OSC_PORT, OscServer, build_message, parse_packet  # noqa: E402
+
+
+class Listener:
+    """A UDP socket on 127.0.0.1 standing in for a controller's feedback port."""
+
+    def __init__(self, port=0):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", port))
+        self.port = self.sock.getsockname()[1]
+
+    def received(self, timeout=0.3):
+        """Every (address, args) that arrived, in order, until the socket goes quiet."""
+        out = []
+        self.sock.settimeout(timeout)
+        while True:
+            try:
+                data, _ = self.sock.recvfrom(65536)
+            except socket.timeout:
+                return out
+            out.extend(parse_packet(data))
+
+    def close(self):
+        self.sock.close()
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+@pytest.fixture
+def host(ctx):
+    with Host((8, 6), ctx=ctx) as h:
+        h.load_patch({"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}]})
+        yield h
+
+
+@pytest.fixture
+def ctl():
+    c = Listener()
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def rig(host, ctl):
+    """The OSC server and feedback, feeding back to the controller's port (not 9011) so tests
+    run beside anything else."""
+    fb = OscFeedback(host, port=ctl.port)
+    yield OscServer(host, fb), fb
+    fb.close()
+
+
+def values(msgs):
+    return dict((a, v) for a, v in msgs)
+
+
+def test_a_change_over_udp_on_9010_comes_back_as_feedback_on_9011(host):
+    listener = Listener(FEEDBACK_PORT)
+    fb = OscFeedback(host)
+    server = OscServer(host, fb)
+    try:
+        assert server.start(), server.error
+        assert server.port == OSC_PORT == 9010
+        controller = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        controller.sendto(build_message("/lumensynth/pattern1/spacing", 0.05), ("127.0.0.1", 9010))
+        got = values(listener.received(timeout=1.0))
+        controller.close()
+    finally:
+        server.stop()
+        fb.close()
+        listener.close()
+    assert got["/lumensynth/pattern1/spacing"] == [pytest.approx(0.05)]
+    assert server.log[0]["ok"] and server.log[0]["msg"] == "/lumensynth/pattern1/spacing 0.050"
+
+
+def test_feedback_sends_only_what_changed_with_its_norm(rig, host, ctl):
+    _, fb = rig
+    fb.configure(host="127.0.0.1")
+    fb.sync()
+    ctl.received()
+    host.apply_control_message("/lumensynth/pattern1/zoom/norm", [0.25])    # log 0.1..10
+    assert ctl.received() == [("/lumensynth/pattern1/zoom", [pytest.approx(0.1 * 100 ** 0.25)]),
+                              ("/lumensynth/pattern1/zoom/norm", [pytest.approx(0.25)])]
+
+
+def test_a_controller_isnt_sent_back_what_it_just_set_but_gets_other_changes(rig, host, ctl):
+    server, _ = rig
+    server.handle("/lumensynth/pattern1/opacity", [0.5], sender="127.0.0.1")     # first contact: a full sync
+    assert values(ctl.received())["/lumensynth/pattern1/opacity"] == [0.5]
+    server.handle("/lumensynth/pattern1/angle/norm", [0.75], sender="127.0.0.1")
+    assert ctl.received() == []                                                  # its own value, not echoed
+    host.apply_control_message("/lumensynth/pattern1/angle", [10.0])             # set elsewhere
+    assert values(ctl.received()) == {"/lumensynth/pattern1/angle": [10.0],
+                                      "/lumensynth/pattern1/angle/norm": [pytest.approx(190 / 360)]}
+
+
+def test_sync_resends_every_value(rig, ctl):
+    server, _ = rig
+    server.handle("/lumensynth/sync", [], sender="127.0.0.1")
+    got = values(ctl.received())
+    assert got["/lumensynth/pattern1/pattern"] == ["lines"]
+    assert got["/lumensynth/pattern1/color"] == ["#ffffff"]
+    assert got["/lumensynth/pattern1/spin/norm"] == [pytest.approx(0.5)]
+
+
+def test_renaming_an_instance_moves_its_feedback_address(rig, host, ctl):
+    _, fb = rig
+    fb.configure(host="127.0.0.1")
+    fb.sync()
+    ctl.received()
+    host.rename_instance("pattern1", "left")
+    host.apply_control_message("/lumensynth/left/weight", [0.25])
+    got = values(ctl.received())
+    assert got["/lumensynth/left/weight"] == [0.25]
+    assert not any(a.startswith("/lumensynth/pattern1/") for a in got)
+
+
+def test_rapid_changes_coalesce_and_the_latest_wins(rig, host, ctl):
+    _, fb = rig
+    fb.configure(host="127.0.0.1")
+    fb.sync()
+    ctl.received()
+    for v in (0.1, 0.2, 0.3, 0.4):
+        host.apply_control_message("/lumensynth/pattern1/weight", [v])
+    time.sleep(0.1)
+    got = ctl.received()
+    weights = [v[0] for a, v in got if a == "/lumensynth/pattern1/weight"]
+    assert len(weights) <= 2 and weights[-1] == pytest.approx(0.4)
+
+
+def test_unknown_addresses_are_logged_and_send_nothing(rig, host, ctl, caplog):
+    server, fb = rig
+    fb.configure(host="127.0.0.1")
+    fb.sync()
+    ctl.received()
+    assert not server.handle("/lumensynth/nobody/spacing", [0.1])
+    assert "/lumensynth/nobody/spacing" in caplog.text
+    assert ctl.received() == []

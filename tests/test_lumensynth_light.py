@@ -96,7 +96,7 @@ TWO = {"light": "two_lines", "wavelength": 520.0, "wavelength_2": 600.0}
 SYNTHETIC = 520.0 * 600.0 / 80.0                    # 3900 nm
 
 
-@pytest.mark.parametrize("offset", [0.0, 1000.0, 0.5 * SYNTHETIC])
+@pytest.mark.parametrize("offset", [0.0, 1000.0, -0.5 * SYNTHETIC])
 def test_two_lines_envelope_repeats_every_synthetic_wavelength(ctx, offset):
     freq = 0.02                                      # 11 nm a pixel: 1400 nm across
     _, here = render(ctx, {**TWO, "path_offset": offset}, freq)
@@ -239,25 +239,42 @@ def test_the_table_is_rebuilt_only_when_a_light_parameter_changes(ctx):
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
         host.load_patch(patch({"light": "band", "drift": 100.0}))
         light = host.service("fringes", "light")
-        for t in (0.0, 0.1, 0.2):
-            host.set_time(t)                         # drift moves the path; no Light change
-            host.run_frame()
+        t = 0.0
+
+        def frames(n):
+            nonlocal t
+            for _ in range(n):
+                t += 0.05
+                host.set_time(t)
+                host.run_frame()
+
+        frames(3)                                    # drift moves the path; no Light change
         assert light.builds == 1
-        values = host.graph.instances["fringes"].params
-        values["coherence"] = 0.5                    # not one the table uses
-        values["temperature"] = 3000.0               # a Light parameter, but not Band's
-        host.run_frame()
+        host.apply_control_message("/lumensynth/fringes/coherence", [0.5])          # not the table's
+        host.apply_control_message("/lumensynth/fringes/temperature", [3000.0])     # not Band's
+        frames(4)
         assert light.builds == 1
-        values["bandwidth"] = 20.0
+        host.apply_control_message("/lumensynth/fringes/bandwidth", [20.0])         # glides over 0.1 s
+        frames(1)
+        assert light.builds == 2                     # mid-glide: rebuilt that frame
+        frames(3)
+        gliding = light.builds
+        assert gliding <= 2 + 3                      # at most once a frame
+        frames(3)
+        assert light.builds == gliding               # arrived: no more
+        host.stage_white = 3000.0                    # only a White that follows it cares
+        frames(2)
+        assert light.builds == gliding
+        host.apply_control_message("/lumensynth/fringes/light", ["white"])
+        frames(2)
+        assert light.builds == gliding + 1
+
+
+def test_a_white_set_over_control_messages_stops_following_the_stage_white(ctx):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch({"light": "white"}))
+        host.apply_control_message("/lumensynth/fringes/temperature", [6500.0])
+        host.set_time(1.0)                           # past its glide
+        host.stage_white = 2400.0
         host.run_frame()
-        host.run_frame()
-        assert light.builds == 2
-        host.stage_white = 3000.0                    # only a White follows it
-        host.run_frame()
-        assert light.builds == 2
-        values["light"] = "white"
-        host.run_frame()
-        host.stage_white = 4000.0
-        host.run_frame()
-        host.run_frame()
-        assert light.builds == 4
+        assert chromaticity(host.read_output("fringes")[0, 0, :3]) == pytest.approx(planckian_xy(6500.0), abs=5e-3)

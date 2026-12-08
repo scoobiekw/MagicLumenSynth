@@ -10,10 +10,16 @@ the host reads the manifest and runs the passes. A manifest says:
                     "pair": true, or {"parameter": "<choice id>", "in": [choices]} when that
                     depends on a choice. Modules reading the wire see it as pair_<input>.
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
-                    type: float, choice (with "choices"), toggle or color ("#rrggbb", sRGB).
+                    type: float, choice (with "choices"), toggle, trigger (no default: the
+                    shader sees how many times it has fired) or color ("#rrggbb", sRGB).
                     curve: linear or log, how a 0..1 control maps onto the range.
+                    "glide": seconds a float takes to reach a new value (the suggested time; a
+                    patch can override it per instance); DEFAULT_GLIDE when absent.
                     "rate": true marks a rate parameter (a speed, in unit per second); the host
                     accumulates it, and the shader's uniform of that name is the position.
+                    "field": true marks a field-driven float: it also takes a wire (to the
+                    parameter's id) and a depth, and the shader reads it per pixel through
+                    drive_<id>(<id>) (graph.py).
                     "follows": "stage_white" marks a float that takes the host's Stage white
                     (Kelvin) until the instance sets its own value; `default` is then only the
                     value shown where there is no host.
@@ -30,7 +36,8 @@ from pathlib import Path
 from .services import SERVICES
 
 KINDS = ("picture", "phase", "coordinates", "polarization")
-PARAM_TYPES = ("float", "choice", "toggle", "color")
+PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color")
+DEFAULT_GLIDE = 0.1          # seconds
 CURVES = ("linear", "log")
 FOLLOWS = ("stage_white",)      # host-wide values a parameter can follow
 _ID = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -74,6 +81,8 @@ class Parameter:
     group: str = ""
     choices: tuple = ()
     rate: bool = False
+    glide: float = 0.0          # suggested seconds (floats only)
+    field: bool = False         # field-driven (floats only)
     follows: str = None         # a host-wide value (FOLLOWS) it takes unless the instance sets it
 
 
@@ -125,6 +134,11 @@ def _parameter(raw, where):
     if ptype not in PARAM_TYPES:
         raise ManifestError(f"{where}: parameter {pid} has unknown type {ptype!r}")
     default = raw.get("default")
+    glide, field = raw.get("glide", DEFAULT_GLIDE), bool(raw.get("field", False))
+    if (field or "glide" in raw) and ptype != "float":
+        raise ManifestError(f"{where}: only float parameters glide or are field-driven ({pid} is a {ptype})")
+    if not isinstance(glide, (int, float)) or glide < 0:
+        raise ManifestError(f"{where}: parameter {pid}'s glide must be seconds, 0 or more")
     follows = raw.get("follows")
     if follows is not None and (follows not in FOLLOWS or ptype != "float"):
         raise ManifestError(f"{where}: parameter {pid} can't follow {follows!r} (floats follow one of {FOLLOWS})")
@@ -145,10 +159,13 @@ def _parameter(raw, where):
     elif ptype == "toggle":
         if not isinstance(default, bool):
             raise ManifestError(f"{where}: toggle parameter {pid} needs a true/false default")
+    elif ptype == "trigger":
+        default = 0
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
-                     raw.get("group", ""), choices, bool(raw.get("rate", False)), follows)
+                     raw.get("group", ""), choices, bool(raw.get("rate", False)),
+                     float(glide) if ptype == "float" else 0.0, field, follows)
 
 
 def _include(name, folder):
