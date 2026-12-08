@@ -48,11 +48,15 @@ def main(argv=None):
         patch = DEFAULT_PATCH
     with Host(size) as host:
         print(host.renderer)
+        if host.gpu_warning:
+            print(host.gpu_warning, file=sys.stderr)
         try:
             host.load_patch(patch)
         except ManifestError as e:
             print(f"can't load the patch: {e}", file=sys.stderr)
             return 1
+        for iid, error in host.status()["errors"].items():
+            print(f"{iid}: {error}", file=sys.stderr)
         host.set_time(args.time)
         host.run_frame()
         if args.out and patch.get("instances"):

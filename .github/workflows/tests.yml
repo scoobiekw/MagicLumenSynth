@@ -55,8 +55,9 @@ jobs:
       - name: GL tests
         run: >-
           xvfb-run -a python -m pytest -rs
-          tests/test_lumensynth_host.py tests/test_lumensynth_params.py tests/test_lumensynth_osc.py
-          tests/test_lumensynth_interference.py tests/test_lumensynth_patches.py tests/test_blend_shader.py
+          tests/test_lumensynth_host.py tests/test_lumensynth_graph.py tests/test_lumensynth_params.py
+          tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py tests/test_lumensynth_patches.py
+          tests/test_blend_shader.py
           tests/test_resolume_shader.py tests/test_resolume_synth_shader.py
 
   host-macos:
@@ -74,5 +75,6 @@ jobs:
 
       - name: Host tests
         run: >-
-          python -m pytest -rs tests/test_lumensynth_host.py tests/test_lumensynth_params.py
-          tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py tests/test_lumensynth_patches.py
+          python -m pytest -rs tests/test_lumensynth_host.py tests/test_lumensynth_graph.py
+          tests/test_lumensynth_params.py tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py
+          tests/test_lumensynth_patches.py

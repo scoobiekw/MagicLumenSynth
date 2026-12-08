@@ -7,7 +7,9 @@
   ],
   "outputs": [
     {"id": "copy", "kind": "picture"},
-    {"id": "seen", "kind": "picture"}
+    {"id": "seen", "kind": "picture"},
+    {"id": "picture", "kind": "picture"},
+    {"id": "scalar", "kind": "picture"}
   ],
   "parameters": [],
   "passes": [
