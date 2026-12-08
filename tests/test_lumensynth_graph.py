@@ -77,3 +77,38 @@ def test_a_picture_reads_as_itself_and_as_its_luminance(ctx):
     assert raw[..., 3].std() > 0.3
     assert np.array_equal(picture, raw)
     assert np.allclose(scalar[..., 0], raw[..., :3] @ LUMA, atol=1e-6)
+
+
+def frames(h, n, *reads):
+    """Run n frames; each frame's values of the given (instance, port) outputs, at one pixel."""
+    out = []
+    for _ in range(n):
+        h.run_frame()
+        out.append(tuple(float(h.read_output(i, p)[5, 7, 0]) for i, p in reads))
+    return out
+
+
+def test_a_module_wired_into_itself_reads_its_previous_frame(ctx):
+    with host(ctx) as h:
+        h.load_patch(patch({"count1": {"module": "accumulate"}}, [(("count1", "sum"), ("count1", "source"))]))
+        assert frames(h, 4, ("count1", "sum")) == [(1,), (2,), (3,), (4,)]     # frame 0 read nothing
+
+
+def test_a_loop_through_two_modules_carries_the_previous_frame_on_the_wire_that_closes_it(ctx):
+    # a -> b -> a: the wire into a (first in the patch) closes the loop, so a reads b's last frame
+    # and b reads a's frame now: a = b' + 1, b = a + 10
+    loop = patch({"a": {"module": "accumulate"}, "b": {"module": "accumulate", "params": {"add": 10}}},
+                 [(("a", "sum"), ("b", "source")), (("b", "sum"), ("a", "source"))])
+    with host(ctx) as h:
+        h.load_patch(loop)
+        assert frames(h, 3, ("a", "sum"), ("b", "sum")) == [(1, 11), (12, 22), (23, 33)]
+
+
+def test_a_module_after_a_loop_reads_the_loop_this_frame(ctx):
+    # tail is first in the patch but outside the loop, so its wire is an ordinary one
+    p = patch({"tail": {"module": "accumulate", "params": {"add": 0}}, "a": {"module": "accumulate"},
+               "b": {"module": "accumulate", "params": {"add": 10}}},
+              [(("b", "sum"), ("tail", "source")), (("a", "sum"), ("b", "source")), (("b", "sum"), ("a", "source"))])
+    with host(ctx) as h:
+        h.load_patch(p)
+        assert frames(h, 2, ("b", "sum"), ("tail", "sum")) == [(11, 11), (22, 22)]

@@ -1,0 +1,17 @@
+{
+  "id": "accumulate",
+  "version": "1.0.0",
+  "name": "Accumulate (tests only)",
+  "inputs": [
+    {"id": "source", "kind": "picture"}
+  ],
+  "outputs": [
+    {"id": "sum", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "add", "type": "float", "range": [0, 10], "default": 1}
+  ],
+  "passes": [
+    {"fragment": "accumulate.frag"}
+  ]
+}

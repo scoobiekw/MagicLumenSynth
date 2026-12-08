@@ -84,18 +84,37 @@ class Instance:
 
 
 def _ordered(instances):
-    """Instances so that each comes after everything wired into it."""
-    done, order = set(), []
+    """The order to run `instances` (a dict, in patch order) in, and the wires that close
+    feedback loops, as {(instance id, input port)}: each instance comes after everything wired
+    into it, except over those wires, which carry the previous frame. Where wires form a loop,
+    the wires into the first instance in the patch that is on the loop close it."""
+    done, order, feedback = set(), [], set()
+
+    def waits_on(inst):
+        return {src for port, (src, _) in inst.links.items() if src not in done and (inst.id, port) not in feedback}
+
     pending = list(instances.values())
     while pending:
-        ready = [i for i in pending if all(src in done for src, _ in i.links.values())]
+        ready = [i for i in pending if not waits_on(i)]
         if not ready:
-            raise ManifestError("the patch's wires form a loop (feedback loops aren't supported yet)")
+            for inst in pending:
+                downstream, todo = set(), [inst.id]     # what inst's outputs reach this frame
+                while todo:
+                    here = todo.pop()
+                    for other in pending:
+                        if other.id not in downstream and here in waits_on(other):
+                            downstream.add(other.id)
+                            todo.append(other.id)
+                closing = {port for port, (src, _) in inst.links.items() if src in downstream}
+                if closing:
+                    feedback |= {(inst.id, port) for port in closing}
+                    break
+            continue
         for inst in ready:
             order.append(inst)
             done.add(inst.id)
         pending = [i for i in pending if i.id not in done]
-    return order
+    return order, feedback
 
 
 class Graph:
@@ -105,10 +124,16 @@ class Graph:
         self.ctx, self.size = ctx, tuple(size)
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
         self.instances = {i.id: i for i in instances}
-        self.order = _ordered(self.instances)
+        self.order, self.feedback = _ordered(self.instances)
+        self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         try:
             for inst in self.order:
                 self._build(inst)
+            for iid, port in self.feedback:
+                link = self.instances[iid].links[port]
+                if link not in self.previous:
+                    tex = self._texture()
+                    self.previous[link] = (tex, self.ctx.framebuffer(color_attachments=[tex]))
         except Exception:
             self.release()
             raise
@@ -121,15 +146,18 @@ class Graph:
             raise ManifestError(f"module {m.id} {m.version} didn't compile: {e}") from e
         inst.vao = self.ctx.vertex_array(inst.program, [])
         for port in m.outputs:
-            tex = self.ctx.texture(self.size, 4, dtype="f4")
-            tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
-            inst.outputs[port.id] = Wire(tex, port.kind)
+            inst.outputs[port.id] = Wire(self._texture(), port.kind)
         inst.fbo = self.ctx.framebuffer(color_attachments=[w.texture for w in inst.outputs.values()])
         for unit, port in enumerate(m.inputs):
             self._set(inst, "in_" + port.id, unit)
         for p in m.parameters:
             if p.rate:
                 inst.positions[p.id] = 0.0
+
+    def _texture(self):
+        tex = self.ctx.texture(self.size, 4, dtype="f4")
+        tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        return tex
 
     @staticmethod
     def _set(inst, name, value):
@@ -143,6 +171,10 @@ class Graph:
                 inst.positions[pid] += inst.params[pid] * dt
 
     def run(self, time):
+        for (iid, port), (_, fbo) in self.previous.items():     # keep last frame for the loops
+            src = self.ctx.framebuffer(color_attachments=[self.instances[iid].outputs[port].texture])
+            self.ctx.copy_framebuffer(fbo, src)
+            src.release()
         for inst in self.order:
             self._run(inst, time)
 
@@ -151,7 +183,10 @@ class Graph:
         for unit, port in enumerate(m.inputs):
             link = inst.links.get(port.id)
             wire = self.instances[link[0]].outputs[link[1]] if link else None
-            (wire.texture if wire else self.empty).use(unit)
+            if wire and (inst.id, port.id) in self.feedback:
+                self.previous[link][0].use(unit)
+            else:
+                (wire.texture if wire else self.empty).use(unit)
             self._set(inst, "plug_" + port.id, int(wire is not None))
             self._set(inst, "kind_" + port.id, KINDS.index(wire.kind) if wire else 0)
             self._set(inst, "pair_" + port.id, int(bool(wire and self._pair(link))))
@@ -193,4 +228,7 @@ class Graph:
             for obj in (inst.fbo, *(w.texture for w in inst.outputs.values()), inst.vao, inst.program):
                 if obj is not None:
                     obj.release()
+        for tex, fbo in self.previous.values():
+            fbo.release()
+            tex.release()
         self.empty.release()
