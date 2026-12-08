@@ -9,6 +9,7 @@ waits for the Router's quantize point; `take` (a Trigger) swaps the two there (m
 shows transparent black. The Router never fades, and switches pictures only (any other kind
 reads as its picture).
 """
+ROUTER = "router"       # the Router module's id
 BUSES = ("program", "preview")
 INPUT = "input"         # the growing input's id: ports input1, input2, ...
 

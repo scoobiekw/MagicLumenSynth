@@ -483,3 +483,28 @@ def test_its_ports_settings_folder_and_title_are_its_own():
     mms = app_state.DEFAULT_SETTINGS
     assert {osc.OSC_PORT, feedback.FEEDBACK_PORT}.isdisjoint({mms["osc_port"], mms["osc_feedback_port"]})
     assert settings.FOLDER == "MagicLumenSynth"
+
+
+def test_the_page_lists_saves_and_loads_looks_onto_a_routers_inputs(tmp_path):
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(
+        {"format": 2, "instances": [{"id": "router1", "module": "router"},
+                                    {"id": "pattern1", "module": "pattern", "params": {"spacing": 0.05}}],
+         "wires": [{"from": ["pattern1", "picture"], "to": ["router1", "input1"]}]}), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        control = a.json("/api/config")["control"]
+        look, save = (control[k].replace("{instance}", "router1") for k in ("look", "look_save"))
+        state = a.json("/api/state")
+        assert state["looks"] == []
+        assert instance(state, "router1")["inputs"] == ["input1", "input2"]   # where a Look can go
+        assert a.control(save, 1, "Wide")["ok"]
+        assert a.json("/api/state")["looks"] == ["Wide"]
+        done = a.control(look, 2, "Wide")
+        assert done["ok"]
+        preview(a, "pattern2", after=done["frame"])                          # the copy runs
+        assert instance(a.json("/api/state"), "router1")["inputs"] == ["input1", "input2", "input3"]
+        assert a.post("/api/midi/learn", {"address": look, "args": [1, "Wide"]})["ok"]
+        assert a.json("/api/state")["midi"]["learning_args"] == [1, "Wide"]
+    finally:
+        a.close()

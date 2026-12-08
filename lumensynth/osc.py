@@ -17,6 +17,8 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/<router>/preview <n>       line input n up on its Preview (at once)
     /lumensynth/<router>/take              swap Program and Preview (a Trigger, at its quantize)
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
+    /lumensynth/<router>/look <n> <name>   load a Look onto input n, replacing its chain (live)
+    /lumensynth/<router>/look/save <n> <name>   save the chain on input n as a Look
     /lumensynth/sync                       send every value back (feedback, on 9011)
     /lumensynth/tap                        a tap on tap tempo (the master clock; a Trigger)
     /lumensynth/beats_per_bar <n>          the master clock's bar, 1-16 beats
