@@ -228,7 +228,7 @@ def test_python_m_lumensynth_runs_the_patch_live_at_60_fps(ctx, tmp_path):
     patch = {"format": 1, "wires": [], "instances": [{"id": "pattern1", "module": "pattern"}]}
     (tmp_path / "patch.json").write_text(json.dumps(patch), encoding="utf-8")
     env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path / "settings")}
-    done = subprocess.run([sys.executable, "-m", "lumensynth", "--size", "64x48", "--patch", str(tmp_path / "patch.json"),
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--size", "64x48", "--patch", str(tmp_path / "patch.json"), "--headless",
                            "--seconds", "1"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     frames = int(re.search(r"ran (\d+) frames", done.stdout).group(1))

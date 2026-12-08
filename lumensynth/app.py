@@ -1,0 +1,458 @@
+"""MagicLumenSynth's app shell: the Host running live, with everything around it wired up.
+
+    app = App(folder, (1920, 1080))
+    app.start()                 # the frames, OSC, MIDI and the HTTP server; returns when serving
+    window.run(app.url, app.stopped, app.stop, folder)
+    app.join()
+
+One thread runs the frames (run_live at 60 fps) and owns the GL context: the Host is made
+there, and the patch is reopened there (settings.Session). Around it:
+  OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py)
+  the MIDI clock sources (midi.py): rtpMIDI on 5004/5005, and USB MIDI (its first port) when
+  python-rtmidi is installed, both on the Host's master clock
+  the previews (preview.py), read back at PREVIEW_FPS: a main view (the patch's first Output, else
+  its last instance), a thumbnail per instance and, while a full preview window is open, the
+  main view at full resolution
+  the HTTP server the window's page (page.html) talks to, on 127.0.0.1, port 8775 or the next
+  free one of 20 (so it never shares Magic Moire Studio's)
+
+HTTP API (JSON in and out):
+  GET  /                      the page;  /full  the full-resolution preview page
+  GET  /api/config            what the page needs once: title, canvas sizes, Stage white range,
+                              OSC addresses, host_error (why there is no Host: no GL here)
+  GET  /api/state             instances with their parameters (manifest fields, value, norm,
+                              error), the clock (Host.status), Stage white, canvas, GPU warning,
+                              OSC and MIDI status, the frame count and the previews' frame
+  GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
+                              shows (404 until there is one)
+  POST /api/control           {"address", "args"}: Host.apply_control_message, as OSC does (so
+                              feedback follows); answers {"ok", "frame"}: the change is in every
+                              frame after `frame`
+  POST /api/canvas            {"width", "height"}: run the patch at that canvas; {"ok", "frame"}
+  POST /api/midi              {"port"}: read that USB MIDI port
+  POST /api/quit              stop the app (the window closes)
+"""
+import importlib.util
+import io
+import json
+import logging
+import os
+import queue
+import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from PIL import Image
+
+from . import settings
+from .feedback import FEEDBACK_PORT, OscFeedback
+from .host import STAGE_WHITE_RANGE, Host
+from .live import FPS, run_live
+from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
+from .osc import ADDRESS_HELP, OSC_PORT, OscServer
+from .params import to_norm
+from .preview import Previews
+from .services import SendService
+from .window import TITLE
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HTTP_PORT = 8775
+PORT_TRIES = 20
+PREVIEW_FPS = 15
+MAIN_BOX = (960, 540)           # the main view fits this
+THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
+FULL_PREVIEW_HOLD = 2.0         # seconds the full-size preview is read after its page last asked
+CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]
+MAX_CANVAS = 8192
+log = logging.getLogger("lumensynth.app")
+
+
+def parameter(p, value):
+    """A parameter as the page shows it: its manifest fields, its value, and its 0..1 position."""
+    out = {"id": p.id, "type": p.type, "unit": p.unit, "group": p.group, "value": value,
+           "rate": p.rate, "follows": p.follows}
+    if p.type == "float":
+        out.update(range=list(p.range), curve=p.curve, norm=float(to_norm(p, value)))
+    if p.type == "choice":
+        out["choices"] = list(p.choices)
+    return out
+
+
+def _exclusive(sock):
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):          # Windows
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+
+
+def port_free(port):
+    """Whether no one has the TCP port on any interface. Windows lets 127.0.0.1:port bind while
+    another app (Magic Moire Studio) holds it on 0.0.0.0, so the wildcard is what is tried."""
+    with socket.socket() as s:
+        _exclusive(s)
+        try:
+            s.bind(("0.0.0.0", port))
+        except OSError:
+            return False
+    return True
+
+
+class _Server(ThreadingHTTPServer):
+    """Takes its port alone: Windows' SO_REUSEADDR (Python's default for HTTP servers) would let
+    two apps bind the same port."""
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        _exclusive(self.socket)
+        super().server_bind()
+
+
+class App:
+    def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
+                 rtpmidi_port=RTPMIDI_PORT, fps=FPS, patch=None):
+        """folder: the settings folder; size: the canvas of a patch that doesn't set one;
+        patch: a patch file to open instead of the last one."""
+        self.folder, self.size, self.fps, self.patch_path = folder, size, fps, patch
+        self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port}
+        self.stopped = threading.Event()        # set: the app is stopping (the window closes)
+        self._ready = threading.Event()
+        self.host = None
+        self.host_error = None                  # why there is no Host (no GL 3.3 here)
+        self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = None
+        self.frame = 0                          # frames run
+        self._epoch = time.perf_counter()
+        self._jobs = queue.Queue()              # work for the frame thread: [(fn, answer queue)]
+        self._images = {}                       # preview key -> (uint8 array, frame)
+        self._png = {}                          # preview key -> (frame, PNG bytes)
+        self._full_until = 0.0
+        self._threads = []
+        self.server = None
+        self.url = None
+
+    # ------------------------------------------------------------ lifecycle
+    def now(self):
+        """The host's clock: seconds since the app started (what Host.set_time is given)."""
+        return time.perf_counter() - self._epoch
+
+    def start(self):
+        """Start the frames (and wait for the patch to open), then serve. Raises SystemExit if
+        no port is free."""
+        t = threading.Thread(target=self._frames, name="frames", daemon=True)
+        t.start()
+        self._threads.append(t)
+        self._ready.wait()
+        for p in range(self.ports["http"], self.ports["http"] + PORT_TRIES):
+            if not port_free(p):
+                continue
+            try:
+                self.server = _Server(("127.0.0.1", p), _handler(self))
+                break
+            except OSError:
+                continue
+        else:
+            self.stop()
+            raise SystemExit(f"No free port found ({self.ports['http']}-{self.ports['http'] + PORT_TRIES - 1}).")
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        t = threading.Thread(target=self.server.serve_forever, name="http", daemon=True)
+        t.start()
+        self._threads.append(t)
+        print(f"serving {self.url}", flush=True)
+
+    def stop(self):
+        """Stop the app (from any thread, the window's included)."""
+        if self.stopped.is_set():
+            return
+        self.stopped.set()
+        if self.server is not None:
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    def wait(self):
+        """Wait until stopped (Ctrl+C stops)."""
+        try:
+            while not self.stopped.wait(0.5):
+                pass
+        except KeyboardInterrupt:
+            self.stop()
+
+    def join(self, timeout=10):
+        for t in self._threads:
+            t.join(timeout)
+        if self.server is not None:
+            self.server.server_close()
+
+    def _frames(self):
+        try:
+            host = Host(self.size)
+        except Exception as e:                  # no GL 3.3: the page still says why
+            self.host_error = f"MagicLumenSynth can't draw on this computer: {e}"
+            log.error(self.host_error)
+            self._ready.set()
+            return
+        previews = None
+        try:
+            self.host = host
+            print(host.renderer, flush=True)
+            if host.gpu_warning:
+                print(host.gpu_warning, flush=True)
+            self.session = settings.Session(host, self.folder)
+            self.session.start()
+            if self.session.error:
+                print(self.session.error, flush=True)
+            if self.patch_path:
+                try:
+                    host.open_patch(self.patch_path)
+                except (OSError, ValueError) as e:      # ManifestError is a ValueError
+                    self.session.error = f"can't open the patch: {e}"
+                    print(self.session.error, flush=True)
+            self._start_inputs(host)
+            previews = Previews(host.ctx)
+            self._ready.set()
+            every = max(1, round(self.fps / PREVIEW_FPS))
+
+            def each_frame(n):
+                self.frame = n
+                self._run_jobs()
+                if n % every == 0:
+                    self._images.update(previews.collect())
+                    previews.request(host.graph, self._preview_sizes(host), n)
+
+            run_live(host, fps=self.fps, stop=self.stopped, clock=self.now, each_frame=each_frame)
+        except Exception:
+            log.exception("the frames stopped")
+            raise
+        finally:
+            self._ready.set()
+            self._stop_inputs()
+            if previews is not None:
+                previews.release()
+            if self.session is not None:
+                self.session.close()
+            self._fail_jobs()
+            self.host = None
+            host.release()
+            self.stop()
+
+    def _start_inputs(self, host):
+        """OSC, its feedback and the MIDI clock sources, on the Host's master clock."""
+        self.feedback = OscFeedback(host, port=self.ports["feedback"])
+        self.osc = OscServer(host, self.feedback)
+        if not self.osc.start(self.ports["osc"]):
+            print(self.osc.error, flush=True)
+        source = rtpmidi_source()
+        with host.lock:
+            host.clock.add_source(source)
+        self.rtpmidi = RtpMidiServer(host, source, self.now)
+        if not self.rtpmidi.start(self.ports["rtpmidi"]):
+            print(self.rtpmidi.error, flush=True)
+        if importlib.util.find_spec("rtmidi") is not None:     # USB MIDI needs python-rtmidi
+            source = usb_midi_source()
+            with host.lock:
+                host.clock.add_source(source)
+            self.usb_midi = UsbMidiInput(host, source, self.now)
+            ports = self.usb_midi.ports()
+            if ports:
+                self.usb_midi.open(ports[0])
+        # The Resolume status poller (keeps Resolume's tempo source fresh) starts here too,
+        # beside the OSC server, once it lands.
+
+    def _stop_inputs(self):
+        for part in (self.osc, self.rtpmidi):
+            if part is not None:
+                part.stop()
+        if self.usb_midi is not None:
+            self.usb_midi.close()
+        if self.feedback is not None:
+            self.feedback.close()
+
+    # ------------------------------------------------------------ frame-thread work
+    def _run_jobs(self):
+        while True:
+            try:
+                fn, answer = self._jobs.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                answer.put((True, fn()))
+            except Exception as e:
+                answer.put((False, str(e)))
+
+    def _fail_jobs(self):
+        while True:
+            try:
+                _, answer = self._jobs.get_nowait()
+            except queue.Empty:
+                return
+            answer.put((False, "the app is stopping"))
+
+    def on_frame_thread(self, fn, timeout=30):
+        """Run fn() on the frame thread (GL work: loading a patch) between frames; (ok, result
+        or error message)."""
+        if self.host is None or self.stopped.is_set():
+            return False, self.host_error or "the app is stopping"
+        answer = queue.Queue()
+        self._jobs.put((fn, answer))
+        try:
+            return answer.get(timeout=timeout)
+        except queue.Empty:
+            return False, "timed out"
+
+    def main_view(self, host):
+        """The instance the main view shows: the patch's first Output, else its last instance."""
+        order = host.graph.order
+        for inst in order:
+            if any(isinstance(s, SendService) for s in inst.services):
+                return inst.id
+        return order[-1].id if order else None
+
+    def _preview_sizes(self, host):
+        sizes = {iid: (iid, THUMB_BOX) for iid in host.graph.instances}
+        main = self.main_view(host)
+        if main is not None:
+            sizes["main"] = (main, MAIN_BOX)
+            if time.monotonic() < self._full_until:
+                sizes["full"] = (main, None)
+        return sizes
+
+    # ------------------------------------------------------------ what the page asks
+    def config(self):
+        return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
+                "stage_white_range": list(STAGE_WHITE_RANGE), "addresses": ADDRESS_HELP,
+                "preview_fps": PREVIEW_FPS}
+
+    def state(self):
+        host = self.host
+        if host is None:
+            return {"host_error": self.host_error, "instances": [], "frame": self.frame}
+        status, patch = host.status(), host.patch()
+        instances = []
+        for raw in patch["instances"]:
+            m = host.registry.get(raw["module"], raw["version"])
+            instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
+                              "error": status["errors"].get(raw["id"]),
+                              "output": status["outputs"].get(raw["id"]),
+                              "params": [parameter(p, raw["params"].get(p.id)) for p in m.parameters]})
+        main = self._images.get("main")
+        return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
+                "session_error": self.session.error if self.session else None,
+                "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
+                "instances": instances, "main": self.main_view(host) if host.graph else None,
+                "frame": self.frame, "preview_frame": main[1] if main else -1,
+                "osc": self.osc.status() if self.osc else None,
+                "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
+                         "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
+                         if self.usb_midi else None}}
+
+    def control(self, address, args):
+        host = self.host
+        if host is None:
+            return {"ok": False, "frame": self.frame}
+        with host.lock:                         # the change is in every frame after this one
+            ok = host.apply_control_message(str(address), list(args))
+            return {"ok": ok, "frame": self.frame}
+
+    def set_canvas(self, width, height):
+        try:
+            w, h = int(width), int(height)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "a canvas is whole pixels"}
+        if not (1 <= w <= MAX_CANVAS and 1 <= h <= MAX_CANVAS):
+            return {"ok": False, "error": f"a canvas is 1 to {MAX_CANVAS} px a side"}
+
+        def resize():
+            patch = self.host.patch()
+            patch["canvas"] = [w, h]
+            self.host.load_patch(patch)
+            return self.frame
+        ok, result = self.on_frame_thread(resize)
+        return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
+
+    def set_midi_port(self, name):
+        if self.usb_midi is None:
+            return {"ok": False, "error": "USB MIDI needs python-rtmidi (pip install python-rtmidi)"}
+        ok = self.usb_midi.open(str(name))
+        return {"ok": ok, "error": self.usb_midi.error}
+
+    def preview_png(self, key):
+        """(PNG bytes, frame) of a preview, or None."""
+        if key == "full":
+            self._full_until = time.monotonic() + FULL_PREVIEW_HOLD
+        image = self._images.get(key)
+        if image is None:
+            return None
+        pixels, frame = image
+        cached = self._png.get(key)
+        if cached is None or cached[0] != frame:
+            buf = io.BytesIO()
+            Image.fromarray(pixels, "RGB").save(buf, "PNG", compress_level=1)
+            cached = self._png[key] = (frame, buf.getvalue())
+        return cached[1], frame
+
+
+FULL_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Magic LumenSynth - full preview</title>
+<style>html,body{margin:0;height:100%;background:#000}img{width:100%;height:100%;object-fit:contain;display:block}</style>
+</head><body><img id="v" alt=""><script>
+const v = document.getElementById("v");
+function next() { const i = new Image(); i.onload = () => { v.src = i.src; setTimeout(next, 30); };
+  i.onerror = () => setTimeout(next, 500); i.src = "/api/preview/full.png?t=" + Date.now(); }
+next();
+</script></body></html>"""
+
+
+def _handler(app):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _send(self, code, body, ctype, headers=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code=200):
+            self._send(code, json.dumps(obj).encode(), "application/json")
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path in ("/", "/index.html"):
+                with open(os.path.join(HERE, "page.html"), "rb") as f:
+                    return self._send(200, f.read(), "text/html; charset=utf-8")
+            if path == "/full":
+                return self._send(200, FULL_PAGE.encode(), "text/html; charset=utf-8")
+            if path == "/api/config":
+                return self._json(app.config())
+            if path == "/api/state":
+                return self._json(app.state())
+            if path.startswith("/api/preview/") and path.endswith(".png"):
+                found = app.preview_png(path[len("/api/preview/"):-4])
+                if found is None:
+                    return self._json({"error": "no preview yet"}, 404)
+                return self._send(200, found[0], "image/png", {"X-Frame": str(found[1])})
+            self._json({"error": "not found"}, 404)
+
+        def do_POST(self):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self._json({"ok": False, "error": "send a JSON object"}, 400)
+            path = self.path.split("?")[0]
+            if path == "/api/control":
+                args = body.get("args", [])
+                return self._json(app.control(body.get("address", ""), args if isinstance(args, list) else [args]))
+            if path == "/api/canvas":
+                return self._json(app.set_canvas(body.get("width"), body.get("height")))
+            if path == "/api/midi":
+                return self._json(app.set_midi_port(body.get("port", "")))
+            if path == "/api/quit":
+                self._json({"ok": True})
+                return app.stop()
+            self._json({"error": "not found"}, 404)
+
+    return Handler

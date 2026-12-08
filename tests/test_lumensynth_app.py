@@ -1,0 +1,289 @@
+"""MagicLumenSynth's app shell (#59) through its HTTP API, the one the window's page uses: the
+real `python -m lumensynth --no-window` on throwaway settings and ports, with UDP sockets
+playing an OSC controller."""
+import importlib.util
+import io
+import json
+import os
+import queue
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+import pytest
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+import app_state  # noqa: E402
+import app_window  # noqa: E402
+from gl_context import standalone_context  # noqa: E402
+from lumensynth import app as lumen_app, feedback, osc, settings, window  # noqa: E402
+from lumensynth.osc import build_message, parse_packet  # noqa: E402
+
+
+def free_tcp_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def free_udp_port(count=1):
+    """A free UDP port with the `count - 1` after it free too (rtpMIDI takes two)."""
+    for _ in range(50):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.bind(("0.0.0.0", 0))
+            port = s.getsockname()[1]
+        socks = []
+        try:
+            for p in range(port, port + count):
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                socks.append(s)
+                s.bind(("0.0.0.0", p))
+            return port
+        except OSError:
+            continue
+        finally:
+            for s in socks:
+                s.close()
+    raise RuntimeError("no free UDP ports")
+
+
+def needs_gl():
+    standalone_context(330).release()
+
+
+class App:
+    """python -m lumensynth --no-window, and its URL once it serves."""
+
+    def __init__(self, folder, port=None, *extra):
+        self.osc_port, self.feedback_port = free_udp_port(), free_udp_port()
+        self.rtpmidi_port = free_udp_port(2)
+        env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(folder)}
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "lumensynth", "--no-window", "--size", "320x180",
+             "--port", str(port or free_tcp_port()), "--osc-port", str(self.osc_port),
+             "--feedback-port", str(self.feedback_port), "--rtpmidi-port", str(self.rtpmidi_port), *extra],
+            cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.lines = queue.Queue()
+        threading.Thread(target=lambda: [self.lines.put(line) for line in self.proc.stdout], daemon=True).start()
+        self.output, self.url = [], None
+        end = time.monotonic() + 30
+        while self.url is None and time.monotonic() < end:
+            try:
+                line = self.lines.get(timeout=0.5)
+            except queue.Empty:
+                if self.proc.poll() is not None:
+                    break
+                continue
+            self.output.append(line)
+            m = re.search(r"serving (http://\S+)", line)
+            if m:
+                self.url = m.group(1)
+        assert self.url, "".join(self.output)
+
+    def get(self, path):
+        with urllib.request.urlopen(self.url + path, timeout=10) as r:
+            return r.read(), dict(r.headers)
+
+    def json(self, path):
+        return json.loads(self.get(path)[0])
+
+    def post(self, path, body):
+        req = urllib.request.Request(self.url + path, json.dumps(body).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+
+    def control(self, address, *args):
+        return self.post("/api/control", {"address": address, "args": list(args)})
+
+    def close(self):
+        try:
+            self.post("/api/quit", {})
+            self.proc.wait(timeout=15)
+        except Exception:
+            self.proc.kill()
+            self.proc.wait()
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    needs_gl()
+    folder = tmp_path_factory.mktemp("settings")
+    a = App(folder)
+    yield a
+    a.close()
+
+
+def instance(state, iid):
+    return next(i for i in state["instances"] if i["id"] == iid)
+
+
+def preview(app, iid, after=-1, timeout=5.0):
+    """An instance's preview (PNG bytes) from a frame run after frame `after`, and that frame."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            body, headers = app.get(f"/api/preview/{iid}.png")
+        except urllib.error.HTTPError:          # no preview yet
+            body, headers = None, {"X-Frame": "-1"}
+        if int(headers["X-Frame"]) > after:
+            return body, int(headers["X-Frame"])
+        time.sleep(0.05)
+    raise AssertionError(f"no preview of {iid} after frame {after}")
+
+
+# --- The page, its state and the patch it reopens
+
+def test_the_app_serves_its_page_and_the_starter_patch(app):
+    page, headers = app.get("/")
+    assert b"<title>Magic LumenSynth</title>" in page
+    state = app.json("/api/state")
+    assert [i["id"] for i in state["instances"]] == ["interference1", "pattern1", "pattern2", "output1"]
+    pattern = instance(state, "pattern1")
+    assert pattern["name"] == "Pattern A" and pattern["error"] is None
+    spacing = next(p for p in pattern["params"] if p["id"] == "spacing")
+    assert spacing["value"] == pytest.approx(0.02) and spacing["unit"] == "canvas" and spacing["group"] == "Shape"
+    assert spacing["range"] == [0.001, 0.5] and spacing["curve"] == "log"
+    assert state["canvas"] == [320, 180]
+    assert "gpu_warning" in state and state["renderer"]
+
+
+def test_it_reopens_the_last_patch_at_start(tmp_path):
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(
+        {"format": 1, "instances": [{"id": "mine", "module": "pattern", "params": {"spacing": 0.3}}], "wires": []}),
+        encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        state = a.json("/api/state")
+    finally:
+        a.close()
+    assert [i["id"] for i in state["instances"]] == ["mine"]
+    assert next(p for p in state["instances"][0]["params"] if p["id"] == "spacing")["value"] == pytest.approx(0.3)
+
+
+def test_every_instance_and_the_main_view_have_previews(app):
+    for iid in ("main", "interference1", "pattern1", "pattern2", "output1"):
+        body, _ = preview(app, iid)
+        image = Image.open(io.BytesIO(body))
+        assert image.size == ((320, 180) if iid == "main" else (240, 135))
+
+
+# --- Parameters: the panel's change reaches the next frame and OSC feedback
+
+def test_changing_a_parameter_in_the_panel_changes_the_next_frame_and_sends_feedback(app):
+    controller = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    listener.bind(("127.0.0.1", app.feedback_port))
+    listener.settimeout(1.0)
+    try:
+        controller.sendto(build_message("/lumensynth/sync"), ("127.0.0.1", app.osc_port))
+        listener.recvfrom(65536)                        # the controller's first sync
+        before, frame = preview(app, "pattern1")
+        assert preview(app, "pattern1", after=frame)[0] == before      # nothing moves in it
+        done = app.control("/lumensynth/pattern1/spacing/norm", 0.8)
+        assert done["ok"]
+        after, _ = preview(app, "pattern1", after=done["frame"])
+        got = {}
+        while "/lumensynth/pattern1/spacing" not in got:
+            for addr, args in parse_packet(listener.recvfrom(65536)[0]):
+                got[addr] = args
+    finally:
+        controller.close()
+        listener.close()
+    assert after != before
+    assert got["/lumensynth/pattern1/spacing/norm"] == [pytest.approx(0.8)]
+    assert instance(app.json("/api/state"), "pattern1")["params"][1]["norm"] == pytest.approx(0.8)
+
+
+def test_a_control_the_host_doesnt_know_is_refused(app):
+    assert app.control("/lumensynth/nobody/spacing", 1.0)["ok"] is False
+
+
+def test_stage_white_is_set_from_the_page(app):
+    assert app.control("/lumensynth/stage_white", 3200.0)["ok"]
+    assert app.json("/api/state")["stage_white"] == 3200.0
+
+
+# --- The clock panel
+
+def test_the_clock_shows_its_leader_bpm_and_beat_and_tap_sets_the_tempo(app):
+    first = app.json("/api/state")["clock"]
+    time.sleep(0.3)
+    clock = app.json("/api/state")["clock"]
+    assert clock["leader"] == "tap" and clock["bpm"] == pytest.approx(120.0)
+    assert clock["beat"] > first["beat"]                            # it runs
+    ids = [s["id"] for s in clock["sources"]]
+    assert ids[:3] == ["pulse", "resolume", "rtpmidi"] and ids[-1] == "tap"
+    for _ in range(4):                                               # 0.3 s apart: 200 BPM
+        app.control("/lumensynth/tap")
+        time.sleep(0.3)
+    assert app.json("/api/state")["clock"]["bpm"] == pytest.approx(200.0, rel=0.1)
+
+
+def test_the_midi_clock_sources_are_on_the_clock(app):
+    state = app.json("/api/state")
+    assert state["midi"]["rtpmidi"]["running"] and state["midi"]["rtpmidi"]["port"] == app.rtpmidi_port
+    has_usb = importlib.util.find_spec("rtmidi") is not None
+    assert ("usb_midi" in [s["id"] for s in state["clock"]["sources"]]) == has_usb
+    assert state["osc"]["running"] and state["osc"]["port"] == app.osc_port
+
+
+# --- Canvas size
+
+def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
+    done = app.post("/api/canvas", {"width": 1280, "height": 960})
+    assert done["ok"], done
+    body, _ = preview(app, "main", after=done["frame"])
+    assert Image.open(io.BytesIO(body)).size == (720, 540)          # the main view fits 960 x 540
+    body, _ = preview(app, "pattern1", after=done["frame"])
+    assert Image.open(io.BytesIO(body)).size == (180, 135)          # thumbnails fit 240 x 135
+    assert app.json("/api/state")["canvas"] == [1280, 960]
+    assert app.post("/api/canvas", {"width": 0, "height": 480})["ok"] is False
+
+
+# --- Beside Magic Moire Studio
+
+def test_it_runs_beside_magic_moire_studio_even_on_the_same_http_port(tmp_path):
+    port = free_tcp_port()
+    env = {**os.environ, "PORT": str(port), "MOIRE_CONFIG_DIR": str(tmp_path / "mms"), "MOIRE_NO_BROWSER": "1"}
+    os.makedirs(tmp_path / "mms")
+    (tmp_path / "mms" / "settings.json").write_text('{"osc_enabled": false, "check_updates": false}')
+    mms = subprocess.Popen([sys.executable, os.path.join(ROOT, "moire_studio.py"), "--no-browser"], cwd=ROOT,
+                           env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    lumen = None
+    try:
+        end = time.monotonic() + 15
+        while True:
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/api/config", timeout=1)
+                break
+            except OSError:
+                assert time.monotonic() < end, "Magic Moire Studio didn't start"
+                time.sleep(0.2)
+        lumen = App(tmp_path / "lumen", port)
+        assert lumen.url != f"http://127.0.0.1:{port}"                  # took the next port
+        assert b"Magic LumenSynth" in lumen.get("/")[0]
+        mms_page = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read()
+        assert b"Magic Moire Studio" in mms_page
+    finally:
+        if lumen:
+            lumen.close()
+        mms.kill()
+        mms.wait()
+
+
+def test_its_ports_settings_folder_and_title_are_its_own():
+    """The spec's names and ports (#47), none of them Magic Moire Studio's."""
+    assert (window.TITLE, app_window.TITLE) == ("Magic LumenSynth", "Magic Moire Studio")
+    assert (lumen_app.HTTP_PORT, osc.OSC_PORT, feedback.FEEDBACK_PORT) == (8775, 9010, 9011)
+    mms = app_state.DEFAULT_SETTINGS
+    assert {osc.OSC_PORT, feedback.FEEDBACK_PORT}.isdisjoint({mms["osc_port"], mms["osc_feedback_port"]})
+    assert settings.FOLDER == "MagicLumenSynth"
