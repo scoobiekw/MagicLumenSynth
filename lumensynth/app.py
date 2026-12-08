@@ -27,7 +27,8 @@ HTTP API (JSON in and out):
                               error) and the names of their module's Presets, and for an Output its send status and what it sends over
                               (sends_over: "Spout" or "Syphon"), the clock (Host.status), Stage
                               white, canvas, GPU warning,
-                              OSC and MIDI status, the frame count and the previews' frame
+                              OSC and MIDI status (with the MIDI mappings, what MIDI learn is
+                              waiting to bind, and why the mappings can't be kept), the frame count and the previews' frame
   GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
                               shows (404 until there is one)
   POST /api/control           {"address", "args"}: Host.apply_control_message, as OSC does (so
@@ -38,6 +39,9 @@ HTTP API (JSON in and out):
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
                               every frame after it) or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
+  POST /api/midi/learn        {"address"}: MIDI learn (midimap.py) for that parameter or Trigger;
+                              {"address": null} stops learning; {"ok"} or {"ok": false, "error"}
+  POST /api/midi/clear        {"address"}: remove the mapping to it; {"ok"}
   POST /api/quit              stop the app (the window closes)
 """
 import importlib.util
@@ -364,7 +368,9 @@ class App:
                 "osc": self.osc.status() if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
-                         if self.usb_midi else None}}
+                         if self.usb_midi else None,
+                         "mappings": host.midi_map.mappings(), "learning": host.midi_map.learning,
+                         "error": host.midi_map.error}}
 
     def control(self, address, args):
         host = self.host
@@ -405,6 +411,25 @@ class App:
             return {"ok": False, "error": "USB MIDI needs python-rtmidi (pip install python-rtmidi)"}
         ok = self.usb_midi.open(str(name))
         return {"ok": ok, "error": self.usb_midi.error}
+
+    def midi_learn(self, address):
+        host = self.host
+        if host is None:
+            return {"ok": False, "error": self.host_error}
+        if address is None:
+            host.midi_map.cancel()
+            return {"ok": True}
+        try:
+            host.midi_map.learn(str(address))
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+    def midi_clear(self, address):
+        host = self.host
+        if host is None:
+            return {"ok": False, "error": self.host_error}
+        return {"ok": host.midi_map.clear(str(address))}
 
     def preview_png(self, key):
         """(PNG bytes, frame) of a preview, or None."""
@@ -486,6 +511,10 @@ def _handler(app):
                 return self._json(app.edit(body.get("edits")))
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
+            if path == "/api/midi/learn":
+                return self._json(app.midi_learn(body.get("address")))
+            if path == "/api/midi/clear":
+                return self._json(app.midi_clear(body.get("address", "")))
             if path == "/api/quit":
                 self._json({"ok": True})
                 return app.stop()

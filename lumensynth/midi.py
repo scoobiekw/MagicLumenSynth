@@ -25,6 +25,10 @@ rtpmidi_source(), usb_midi_source()   the two sources: rtpMIDI ranks as network,
 UsbMidiInput   USB MIDI (any port the OS lists) through python-rtmidi, an optional dependency:
             without it there are no ports and the host runs on.
 
+Both inputs carry a controller too: channel messages (CCs, notes) go from the source to its
+listeners, (port, status, d1, d2) with the source's id as the port; UsbMidiInput and
+RtpMidiServer add their Host's MIDI map (midimap.py) to them.
+
 A reader on its own thread (the MIDI library's, rtpMIDI's sockets) feeds its source under
 Host.lock, stamping each message with `now()`, the host's clock in seconds (the one the shell
 passes to Host.set_time), so the tempo is measured from when the pulses arrived, not frames.
@@ -69,7 +73,9 @@ def data_bytes(status):
 class MidiClock:
     """The clock tracker: feed() it MIDI bytes; read bpm and position(now)."""
 
-    def __init__(self):
+    def __init__(self, forward=None):
+        """forward(status, d1, d2, now): where channel messages (CCs, notes) go; None drops them."""
+        self.forward = forward
         self.bpm = None             # the tempo, once a beat's worth of pulses has come; else None
         self.last_pulse = None      # when the last pulse came
         self.playing = False        # between Start or Continue and Stop
@@ -104,9 +110,12 @@ class MidiClock:
                     self._status = 0
 
     def message(self, status, d1=0, d2=0, now=0.0):
-        """One MIDI message (rtpMIDI's packets arrive as messages); others than the clock's
-        are ignored."""
-        if status == CLOCK:
+        """One MIDI message (rtpMIDI's packets arrive as messages): channel messages are
+        forwarded, others than the clock's are ignored."""
+        if status < 0xF0:
+            if self.forward is not None:
+                self.forward(status, d1, d2, now)
+        elif status == CLOCK:
             self._pulse(now)
         elif status == START:
             self.pulse, self.playing, self._heard = 0, True, False
@@ -263,7 +272,8 @@ class RtpMidiSession:
 class MidiClockSource(ClockSource):
     def __init__(self, id, reach):
         self.id, self.reach = id, reach
-        self.tracker = MidiClock()
+        self.tracker = MidiClock(forward=self._channel)
+        self.listeners = []         # called with (port: this source's id, status, d1, d2) per channel message
 
     def receive(self, data, now):
         """MIDI bytes that arrived at `now`."""
@@ -271,6 +281,10 @@ class MidiClockSource(ClockSource):
 
     def message(self, status, d1=0, d2=0, now=0.0):
         self.tracker.message(status, d1, d2, now)
+
+    def _channel(self, status, d1, d2, now):
+        for fn in list(self.listeners):
+            fn(self.id, status, d1, d2)
 
     def alive(self, now):
         t = self.tracker
@@ -303,6 +317,7 @@ class UsbMidiInput:
 
     def __init__(self, host, source, now, midi_in=_rtmidi_in):
         self.host, self.source, self.now = host, source, now
+        source.listeners.append(host.midi_map.message)
         self._make = midi_in
         self._in = None
         self.port = None
@@ -370,6 +385,7 @@ class RtpMidiServer:
 
     def __init__(self, host, source, now, name="Magic LumenSynth"):
         self.host, self.now = host, now
+        source.listeners.append(host.midi_map.message)
         self.session = RtpMidiSession(source, name=name)
         self.socks = None
         self.thread = None

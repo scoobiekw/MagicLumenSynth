@@ -25,6 +25,7 @@ import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import app as lumen_app, feedback, osc, settings, window  # noqa: E402
 from lumensynth.osc import build_message, parse_packet  # noqa: E402
+from test_lumensynth_midi import rtp  # noqa: E402
 
 
 def free_tcp_port():
@@ -282,6 +283,40 @@ def test_the_midi_clock_sources_are_on_the_clock(app):
     has_usb = importlib.util.find_spec("rtmidi") is not None
     assert ("usb_midi" in [s["id"] for s in state["clock"]["sources"]]) == has_usb
     assert state["osc"]["running"] and state["osc"]["port"] == app.osc_port
+
+
+def until(check, timeout=5.0):
+    end = time.monotonic() + timeout
+    while not check() and time.monotonic() < end:
+        time.sleep(0.05)
+    return check()
+
+
+def test_the_page_learns_a_midi_cc_for_a_parameter_shows_the_mapping_and_clears_it(app):
+    """A controller on rtpMIDI (packets to its data port, the one after rtpmidi_port)."""
+    def cc(number, value):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(rtp([0xB0, number, value]), ("127.0.0.1", app.rtpmidi_port + 1))
+
+    def curl():
+        return next(p for p in instance(app.json("/api/state"), "pattern1")["params"] if p["id"] == "curl")["value"]
+
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/nothing"})["ok"] is False
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl"})["ok"]
+    assert app.json("/api/state")["midi"]["learning"] == "/lumensynth/pattern1/curl"
+    cc(74, 64)
+    assert until(lambda: app.json("/api/state")["midi"]["mappings"])
+    state = app.json("/api/state")["midi"]
+    assert state["learning"] is None
+    assert state["mappings"] == [{"target": "/lumensynth/pattern1/curl", "port": "rtpmidi", "message": "cc",
+                                  "channel": 1, "number": 74}]
+    cc(74, 127)                                                     # curl runs -1 .. 1
+    assert until(lambda: curl() == pytest.approx(1.0))
+    assert app.post("/api/midi/clear", {"address": "/lumensynth/pattern1/curl"})["ok"]
+    assert app.json("/api/state")["midi"]["mappings"] == []
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl"})["ok"]
+    assert app.post("/api/midi/learn", {"address": None})["ok"]     # cancels
+    assert app.json("/api/state")["midi"]["learning"] is None
 
 
 def test_the_app_asks_resolume_for_its_tempo_and_follows_the_answers(tmp_path):
