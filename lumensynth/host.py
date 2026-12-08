@@ -56,6 +56,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
     /lumensynth/patch/load <path>          open a patch file (as open_patch); from a thread other
                                            than the one that made the host, at the next frame
+    /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its
+                                                 module (presets.py), replacing one of that name
+    /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it
 Every other message is offered to the clock sources first (Pulse's /beat and so on).
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
@@ -78,6 +81,7 @@ from .messages import address_key, first_number, whole
 from . import patch as patch_file
 from .params import Values, to_norm
 from .patch import PATCH_FORMAT
+from .presets import Presets
 from .sends import Sends, open_sender
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
@@ -98,6 +102,8 @@ RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
 PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
+PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or recall; matched before
+PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
 
 gpu_log = logging.getLogger("lumensynth.gpu")
 
@@ -147,7 +153,7 @@ def _seed(seed, iid):
 
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None,
-                 platform=None):
+                 platform=None, folder=None):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
         module_dirs: folders of modules to use instead of the host's own (tests).
@@ -157,7 +163,9 @@ class Host:
         sys.platform; tests fake the other one).
         resolume_sender: what Resolume's status check sends through (osc_clock.ResolumePoll),
         UDP by default; tests give a fake. The check runs only once the shell calls
-        resolume_poll.start() (and release() stops it)."""
+        resolume_poll.start() (and release() stops it).
+        folder: the settings folder (settings.config_dir), where Presets are kept; None keeps
+        none (tests that don't need them)."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
@@ -181,6 +189,8 @@ class Host:
         if self.gpu_warning:
             gpu_log.warning(self.gpu_warning)
         self._stage_white = STAGE_WHITE
+        self.folder = folder
+        self.presets = Presets(folder)      # Presets by module, in the settings folder
 
     @property
     def stage_white(self):
@@ -375,6 +385,9 @@ class Host:
         name = address_key(address)
         if name == PATCH_LOAD:
             return self._load_message(args)
+        preset = self._preset_message(name, args)
+        if preset is not None:
+            return preset
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -417,6 +430,53 @@ class Host:
         except ValueError as e:                             # ManifestError is a ValueError
             return False, f"can't load the patch: {e}"
         return True, ""
+
+    def _preset_message(self, name, args):
+        """/lumensynth/<instance>/preset/save|recall <name>, else None."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] != "preset" or parts[3] not in PRESET_ACTIONS:
+            return None
+        if len(args) != 1 or not isinstance(args[0], str):
+            return False, "not a Preset's name"
+        try:
+            if parts[3] == "save":
+                self.save_preset(parts[1], args[0])
+            else:
+                self.recall_preset(parts[1], args[0], notify=False)     # apply_control_message notifies
+        except (OSError, ValueError) as e:
+            return False, str(e)
+        return True, ""
+
+    def preset_names(self, instance_id):
+        """The names of the Presets that recall onto an instance (its module's), sorted ignoring
+        case. Raises ValueError for an unknown instance."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None:
+                raise ValueError(f"no instance {instance_id!r} in the patch")
+            return self.presets.names(inst.manifest.id)
+
+    def save_preset(self, instance_id, name):
+        """Save an instance's parameter values as a Preset of its module (presets.py); returns
+        the name as kept. Raises ValueError (no such instance, a name that can't be a file name,
+        no settings folder) or OSError."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None:
+                raise ValueError(f"no instance {instance_id!r} in the patch")
+            return self.presets.save(inst, name)
+
+    def recall_preset(self, instance_id, name, notify=True):
+        """Recall a Preset of an instance's module onto it; the values glide as any change does.
+        Raises ValueError: no such instance, or its module has no Preset of that name (a Preset
+        of another module is refused)."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None:
+                raise ValueError(f"no instance {instance_id!r} in the patch")
+            self.presets.recall(inst, name)
+        if notify:
+            self._changed()
 
     def rename_instance(self, old, new):
         """Give an instance a new id; its control addresses follow. Ids are lowercase letters,

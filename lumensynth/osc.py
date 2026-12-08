@@ -15,6 +15,8 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, its answers (3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
     /lumensynth/patch/load <path>          open a patch file (on this computer), at the next frame
+    /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its module
+    /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it (values glide)
     /beat, /measure, /bpm, /confidence     Hybrid Labs Pulse's beat and tempo (osc_clock.py)
     /composition/tempocontroller/tempo     Resolume's tempo, 0..1 over 20-500 BPM (osc_clock.py)
 
