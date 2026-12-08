@@ -27,7 +27,9 @@ UsbMidiInput   USB MIDI (any port the OS lists) through python-rtmidi, an option
 
 Both inputs carry a controller too: channel messages (CCs, notes) go from the source to its
 listeners, (port, status, d1, d2) with the source's id as the port; UsbMidiInput and
-RtpMidiServer add their Host's MIDI map (midimap.py) to them.
+RtpMidiServer add their Host's MIDI map (midimap.py) to them. Its feedback (#73) goes back the
+same way: UsbMidiInput opens the same device's output port, and RtpMidiServer sends RTP-MIDI
+packets to the session's data port.
 
 A reader on its own thread (the MIDI library's, rtpMIDI's sockets) feeds its source under
 Host.lock, stamping each message with `now()`, the host's clock in seconds (the one the shell
@@ -234,6 +236,18 @@ class RtpMidiSession:
         self.source, self.name = source, name
         self.ssrc = random.getrandbits(32) if ssrc is None else ssrc
         self.peer = None            # the session's name, while one is open
+        self.seq = random.getrandbits(16)       # the next packet's RTP sequence number
+
+    def packet(self, messages, now):
+        """An RTP-MIDI packet carrying channel messages [(status, d1, d2)] to the session (sent
+        from the data port), at `now` (the host's seconds): the first command without a delta
+        time, the rest each after a zero one."""
+        body = b"\0".join(bytes(m) for m in messages)
+        n = len(body)
+        section = bytes([0x80 | n >> 8, n & 0xFF]) if n > 15 else bytes([n])
+        header = struct.pack(">BBHII", 0x80, 0x61, self.seq, int(now * 10000) & 0xFFFFFFFF, self.ssrc)
+        self.seq = (self.seq + 1) & 0xFFFF
+        return header + section + body
 
     def receive(self, port, packet, now):
         """A packet on the control (0) or data (1) port at `now` (the host's seconds): the
@@ -310,17 +324,31 @@ def _rtmidi_in():
     return rtmidi.MidiIn()
 
 
-class UsbMidiInput:
-    """Reads one MIDI input port into `source` (a MidiClockSource on `host`'s master clock).
-    `now`: the host's clock in seconds. `midi_in`: makes the port reader (python-rtmidi's MidiIn
-    by default; tests pass a fake)."""
+def _rtmidi_out():
+    import rtmidi
+    return rtmidi.MidiOut()
 
-    def __init__(self, host, source, now, midi_in=_rtmidi_in):
+
+def device_name(port):
+    """A MIDI port's device: its name without the number the OS adds (Windows numbers each
+    port, so a device's input and output differ only by it)."""
+    return port.rstrip("0123456789").rstrip()
+
+
+class UsbMidiInput:
+    """Reads one MIDI input port into `source` (a MidiClockSource on `host`'s master clock),
+    and sends MIDI feedback (midimap.py) to the same device's output port, if it has one.
+    `now`: the host's clock in seconds. `midi_in`, `midi_out`: make the port reader and writer
+    (python-rtmidi's MidiIn and MidiOut by default; tests pass fakes)."""
+
+    def __init__(self, host, source, now, midi_in=_rtmidi_in, midi_out=_rtmidi_out):
         self.host, self.source, self.now = host, source, now
         source.listeners.append(host.midi_map.message)
         self._make = midi_in
-        self._in = None
+        self._make_out = midi_out
+        self._in = self._out = None
         self.port = None
+        self.out_port = None        # the output port feedback goes to, while open
         self.error = ""
 
     def _reader(self):
@@ -359,16 +387,42 @@ class UsbMidiInput:
         reader.set_callback(self._message)
         self.port, self.error = name, ""
         log.info("USB MIDI: reading %s", name)
+        self._open_out(name)
         return True
+
+    def _open_out(self, name):
+        """Open the output port of the device `name` reads from, and give it to the MIDI map's
+        feedback; without one, feedback has nowhere to go and the input works on."""
+        try:
+            if self._out is None:
+                self._out = self._make_out()
+            names = self._out.get_ports()
+            found = [i for i, n in enumerate(names) if device_name(n) == device_name(name)]
+            if not found:
+                return
+            self._out.open_port(found[0])
+        except Exception as e:          # no python-rtmidi output, the port is taken, ...
+            log.warning("USB MIDI: no feedback to %s: %s", name, e)
+            return
+        self.out_port = names[found[0]]
+        log.info("USB MIDI: feedback to %s", self.out_port)
+        self.host.midi_map.connect(self.source.id, self._send)
+
+    def _send(self, status, d1, d2):
+        self._out.send_message([status, d1, d2])
 
     def close(self):
         if self.port is not None:
             self._in.cancel_callback()
             self._in.close_port()
             self.port = None
+        if self.out_port is not None:
+            self.host.midi_map.disconnect(self.source.id)
+            self._out.close_port()
+            self.out_port = None
 
     def status(self):
-        return {"port": self.port, "error": self.error}
+        return {"port": self.port, "feedback": self.out_port, "error": self.error}
 
     def _message(self, event, data=None):
         message, _delta = event
@@ -387,6 +441,7 @@ class RtpMidiServer:
         self.host, self.now = host, now
         source.listeners.append(host.midi_map.message)
         self.session = RtpMidiSession(source, name=name)
+        self.peer_data = None       # the session's data port (address, port): where feedback goes
         self.socks = None
         self.thread = None
         self.port = None
@@ -422,6 +477,9 @@ class RtpMidiServer:
                 self.thread.join(timeout=2)     # it sees socks change within its select's timeout
             for s in socks:
                 s.close()
+        if self.peer_data is not None:
+            self.peer_data = None
+            self.host.midi_map.disconnect(self.session.source.id)
         self.port = None
 
     def status(self):
@@ -441,8 +499,25 @@ class RtpMidiServer:
                     continue
                 with self.host.lock:
                     reply = self.session.receive(socks.index(s), data, self.now())
-                if reply:
-                    try:
-                        s.sendto(reply, sender)
-                    except OSError:
-                        pass
+                    if reply:
+                        try:
+                            s.sendto(reply, sender)
+                        except OSError:
+                            pass
+                    self._feedback(socks, s, data, sender)
+
+    def _feedback(self, socks, s, data, sender):
+        """MIDI feedback (midimap.py) goes to the session's data port, from ours, once its
+        invitation there is accepted (after the OK, so the peer has the session first), and
+        stops when the session ends."""
+        if self.session.peer is not None and s is socks[1] and data[:4] == b"\xff\xffIN":
+            self.peer_data = sender
+            self.host.midi_map.connect(self.session.source.id, self._send)
+        elif self.session.peer is None and self.peer_data is not None:
+            self.peer_data = None
+            self.host.midi_map.disconnect(self.session.source.id)
+
+    def _send(self, status, d1, d2):
+        socks, peer = self.socks, self.peer_data
+        if socks and peer:
+            socks[1].sendto(self.session.packet([(status, d1, d2)], self.now()), peer)
