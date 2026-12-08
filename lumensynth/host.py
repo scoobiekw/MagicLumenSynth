@@ -70,6 +70,8 @@ Every other message is offered to the clock sources first (Pulse's /beat and so 
 Triggers (one-shot actions, not values: triggers() lists them) land on the next frame, or wait
 for the next beat or bar of the master clock as their module's manifest says (quantize); those
 waiting for the same point land in the order they were fired, and trigger_listeners hear each.
+A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
+control message setting that float stops the fade (fades.py).
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
@@ -85,6 +87,7 @@ import moderngl
 import numpy as np
 
 from .clock import MasterClock
+from .fades import Fades
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import QUANTIZE, ManifestError, Registry
@@ -197,6 +200,7 @@ class Host:
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
         self._queued = []                   # Triggers waiting to land: [(beat, instance, trigger)], as fired
         self._pending_edits = []            # edits (apply_edits) from other threads, for the next frame
+        self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
                                             # on the frame thread before the frame runs
@@ -361,7 +365,10 @@ class Host:
                 raise RuntimeError("no patch loaded")
             self._land_triggers()
             self._apply_pending_edits()
+            faded = self.fades.step(self.clock.beat, self.graph.instances.values())
             self.graph.run(self.time, self.clock.reading())
+        if faded:
+            self._changed()                 # where an Auto ended is kept
 
     # ------------------------------------------------------------ control path
     def _instance(self, name):
@@ -400,6 +407,8 @@ class Host:
                     ok = inst.values.set_depth(p.id, args)
                 else:
                     ok = inst.values.set(p.id, args, norm=suffix == "norm")
+                    if ok:
+                        self.fades.stop(inst, p.id)         # a hand on it stops an Auto
                 why = NOT_A_VALUE
         if not ok:
             log.warning("ignored control message %s %s: %s", address, list(args), why)
@@ -511,6 +520,9 @@ class Host:
         for _, inst, tid in due:
             if id(inst) in live:            # gone with a patch that loaded since: dropped
                 inst.values.set(tid, [])
+                trigger = inst.manifest.parameter(tid)
+                if trigger.fade is not None:
+                    self.fades.start(inst, trigger, beat)
                 for fn in list(self.trigger_listeners):
                     fn(inst.id, tid)
 
@@ -558,6 +570,7 @@ class Host:
             if inst is None:
                 raise ValueError(f"no instance {instance_id!r} in the patch")
             self.presets.recall(inst, name)
+            self.fades.stop(inst)                       # as a hand on its values would
         if notify:
             self._changed()
 

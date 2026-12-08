@@ -17,6 +17,10 @@ the host reads the manifest and runs the passes. A manifest says:
                     keep it). "quantize" says when it lands on the master clock: "immediate"
                     (the next frame; the default), "next_beat", "next_bar", or the id of a
                     choice parameter whose choices are those, which picks one per instance.
+                    "fade": {"parameter": "<float id>", "beats": "<choice id>"} makes a trigger
+                    an Auto: as it lands, the host fades that float to the other end of its range
+                    (the end it is further from) over as many beats of the master clock as the
+                    choice says (its choices are numbers of beats). Setting the float stops it.
                     curve: linear or log, how a 0..1 control maps onto the range.
                     "glide": seconds a float takes to reach a new value (the suggested time; a
                     patch can override it per instance); DEFAULT_GLIDE when absent.
@@ -97,6 +101,7 @@ class Parameter:
     field: bool = False         # field-driven (floats only)
     follows: str = None         # a host-wide value (FOLLOWS) it takes unless the instance sets it
     quantize: str = None        # triggers: a QUANTIZE mode, or the choice parameter that picks one
+    fade: tuple = None          # triggers: (float id, choice id of its length in beats) for an Auto
 
 
 @dataclass(frozen=True)
@@ -189,9 +194,35 @@ def _parameter(raw, where):
         raise ManifestError(f"{where}: only triggers are quantized ({pid} is a {ptype})")
     if ptype == "trigger" and quantize is None:
         quantize = QUANTIZE[0]
+    fade = raw.get("fade")
+    if fade is not None:
+        if ptype != "trigger" or not isinstance(fade, dict):
+            raise ManifestError(f"{where}: only a trigger fades, with {{parameter, beats}} ({pid})")
+        fade = (fade.get("parameter"), fade.get("beats"))
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(raw.get("rate", False)),
-                     float(glide) if ptype == "float" else 0.0, field, follows, quantize)
+                     float(glide) if ptype == "float" else 0.0, field, follows, quantize, fade)
+
+
+def _beats(choice):
+    """A choice's choices as numbers of beats (all above 0), or None if they aren't."""
+    try:
+        beats = [float(c) for c in choice.choices]
+    except ValueError:
+        return None
+    return beats if all(b > 0 for b in beats) else None
+
+
+def _check_fades(params, where):
+    """A trigger's fade names a float parameter and a choice of numbers of beats."""
+    for p in params:
+        if p.fade is None:
+            continue
+        target = next((c for c in params if c.id == p.fade[0] and c.type == "float"), None)
+        length = next((c for c in params if c.id == p.fade[1] and c.type == "choice"), None)
+        if target is None or length is None or _beats(length) is None:
+            raise ManifestError(f"{where}: trigger {p.id}'s fade needs a float parameter and a choice "
+                                f"parameter of numbers of beats, not {p.fade!r}")
 
 
 def _check_quantize(params, where):
@@ -230,6 +261,7 @@ def load_manifest(folder):
     params = tuple(_parameter(p, where) for p in raw.get("parameters", []))
     _check_pairs(outputs, params, where)
     _check_quantize(params, where)
+    _check_fades(params, where)
     ids = [p.get("id") for p in raw.get("inputs", []) + raw.get("parameters", [])]
     if len(set(ids)) != len(ids):
         raise ManifestError(f"{where}: input and parameter ids must be unique")
