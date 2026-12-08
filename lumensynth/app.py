@@ -34,7 +34,8 @@ HTTP API (JSON in and out):
                               waiting to bind, and why the mappings can't be kept), the frame count and the previews' frame,
                               the Looks in the library ("looks") and a Router's inputs ("inputs"),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
-                              Preview is ("last_preview")
+                              Preview is ("last_preview"), and the pane layout ("layout": layout.py,
+                              Host.layout)
   GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
                               shows (404 until there is one)
   POST /api/control           {"address", "args"}: Host.apply_control_message, as OSC does (so
@@ -44,6 +45,8 @@ HTTP API (JSON in and out):
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
                               every frame after it) or {"ok": false, "error"}: nothing changed
+  POST /api/layout            a change to the pane layout ({"op": ...}: layout.apply), saved in the
+                              patch; {"ok", "layout"} or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
   POST /api/midi/learn        {"address", "args"?, "value"?}: MIDI learn (midimap.py) for that parameter
                               or Trigger (args: what a Trigger such as a Router's look is fired
@@ -421,6 +424,7 @@ class App:
                 "instances": instances, "main": self.main_view(host) if host.graph else None,
                 "frame": self.frame, "preview_frame": main[1] if main else -1, "looks": host.look_names(),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
+                "layout": host.layout(),
                 "osc": self.osc.status() if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
@@ -488,6 +492,16 @@ class App:
             return self.frame
         ok, result = self.on_frame_thread(apply)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
+
+    def edit_layout(self, op):
+        """A change to the pane layout (Host.edit_layout); {"ok", "layout"} or {"ok": false, "error"}."""
+        host = self.host
+        if host is None:
+            return {"ok": False, "error": self.host_error}
+        try:
+            return {"ok": True, "layout": host.edit_layout(op)}
+        except ValueError as e:                     # LayoutError
+            return {"ok": False, "error": str(e)}
 
     def set_midi_port(self, name):
         if self.usb_midi is None:
@@ -612,6 +626,8 @@ def _handler(app):
                 return self._json(app.choose_preview(body.get("instance", "")))
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
+            if path == "/api/layout":
+                return self._json(app.edit_layout(body))
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/midi/learn":

@@ -209,6 +209,25 @@ def test_the_page_shows_the_mixers_parameters_and_its_auto_fades_the_crossfade(t
     assert value == pytest.approx(1.0)
 
 
+def test_the_pane_layout_the_page_changes_is_saved_and_reopens_with_the_app(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        assert [w["id"] for w in a.json("/api/state")["layout"]["windows"]] == ["main"]    # the default
+        moved = a.post("/api/layout", {"op": "window", "pane": "clock", "window": None})
+        refused = a.post("/api/layout", {"op": "close_window", "window": "main"})
+        time.sleep(1.5)                                 # the session saves the patch a second after a change
+    finally:
+        a.close()
+    assert moved["ok"] and moved["layout"]["windows"][1] == {"id": "window2", "root": {"pane": "clock"}}
+    assert refused["ok"] is False and refused["error"]
+    b = App(tmp_path)
+    try:
+        assert b.json("/api/state")["layout"] == moved["layout"]
+    finally:
+        b.close()
+
+
 def test_every_instance_and_the_main_view_have_previews(app):
     for iid in ("main", "interference1", "pattern1", "pattern2", "output1"):
         body, _ = preview(app, iid)

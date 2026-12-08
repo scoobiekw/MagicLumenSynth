@@ -8,17 +8,18 @@
   :root { --bg: #0b0c0e; --panel: #15171b; --line: #262a31; --text: #d9dde4; --dim: #8a919c;
           --accent: #7fb4ff; --warn: #ffb454; --bad: #ff6b6b; --good: #6bd68f; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 system-ui, "Segoe UI", sans-serif; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 system-ui, "Segoe UI", sans-serif;
+         display: flex; flex-direction: column; }
+  body.pane-window header, body.pane-window footer { display: none; }
   header { display: flex; gap: 14px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .02em; }
   header label { color: var(--dim); display: flex; gap: 6px; align-items: center; }
   .banner { padding: 6px 14px; border-bottom: 1px solid var(--line); }
   .banner.warn { color: var(--warn); } .banner.bad { color: var(--bad); }
   .banner:empty { display: none; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; padding: 12px; }
-  #view { background: #000; border: 1px solid var(--line); display: flex; justify-content: center; align-items: center; min-height: 200px; }
-  #view img { max-width: 100%; max-height: 62vh; display: block; }
-  .side { display: flex; flex-direction: column; gap: 12px; }
+  #view { background: #000; display: flex; justify-content: center; align-items: center; height: 100%; }
+  #view img { max-width: 100%; max-height: 100%; display: block; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
   #clock .big { display: flex; gap: 14px; align-items: baseline; }
@@ -66,14 +67,33 @@
   .modtrack span { position: absolute; top: -1px; width: 3px; height: 8px; margin-left: -1px; }
   .modtrack .base { background: var(--dim); } .modtrack .live { background: var(--accent); }
   .modnow { color: var(--accent); font-variant-numeric: tabular-nums; }
-  #viewers { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; padding: 0 12px 12px; }
-  #viewers:empty { display: none; }
-  .viewer { position: relative; background: #000; border: 1px solid var(--line); aspect-ratio: 16 / 9; overflow: hidden; }
+  .viewer { position: relative; background: #000; height: 100%; overflow: hidden; }
   .viewer canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
   .viewer .label { position: absolute; left: 6px; top: 4px; background: #000a; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
   .viewer .label .unit { margin-left: 6px; }
   .instance .head { cursor: pointer; }
   .instance.last-preview { border-color: var(--accent); }
+  /* the tiled panes (#76): splits of panes with shared gutters */
+  #tiles { flex: 1; min-height: 0; display: flex; padding: 6px; }
+  #tiles .empty { margin: auto; color: var(--dim); }
+  .split { display: flex; flex: 1; min-width: 0; min-height: 0; }
+  .split.row { flex-direction: row; } .split.column { flex-direction: column; }
+  .slot { display: flex; min-width: 0; min-height: 0; overflow: hidden; }
+  .gutter { flex: 0 0 6px; cursor: col-resize; }
+  .split.column > .gutter { cursor: row-resize; }
+  .gutter:hover, .gutter.dragging { background: var(--accent); opacity: .5; }
+  .tile { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0;
+          background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .tile-bar { display: flex; gap: 6px; align-items: center; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line);
+              font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); cursor: grab; }
+  .tile-bar .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile-bar select { font-size: 11px; padding: 0 2px; }
+  .tile-body { flex: 1; min-height: 0; overflow: auto; }
+  .tile-body > .box { border: 0; border-radius: 0; background: none; }
+  .tile-body > .box > h2 { display: none; }
+  .tile-body > #instances { padding-top: 12px; }
+  .drop { position: absolute; pointer-events: none; background: var(--accent); opacity: .25; }
+  #parked { display: none; }
 </style>
 </head>
 <body>
@@ -86,9 +106,10 @@
 <div class="banner bad" id="hostError"></div>
 <div class="banner warn" id="gpuWarning"></div>
 <div class="banner warn" id="sessionError"></div>
-<main>
+<div id="tiles"></div>
+<footer id="status"></footer>
+<div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
   <div id="view"><img id="mainView" alt="Main view"></div>
-  <div class="side">
     <div class="box" id="clock">
       <h2>Master clock</h2>
       <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span id="beat">-</span><span id="pulse"></span></div>
@@ -97,13 +118,12 @@
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <button id="tap" title="Tap tempo (T)">Tap</button>
     </div>
-  </div>
-</main>
-<section id="instances"></section>
-<footer id="status"></footer>
+  <section id="instances"></section>
+</div>
 <script>
 "use strict";
 let CFG = null, STATE = null, structure = "";
+const WINDOW = new URLSearchParams(location.search).get("window") || "main";    // which window's panes this page shows
 window.previewFrames = 0;                 // main-view frames shown (the self-test reads this)
 const $ = id => document.getElementById(id);
 
@@ -414,7 +434,7 @@ function dimIdle(inst) {
 function render(s) {
   STATE = s;
   $("hostError").textContent = s.host_error || "";
-  if (s.host_error) return;
+  if (s.host_error) return tiles.update(s);
   $("gpuWarning").textContent = s.gpu_warning ? "GPU: " + s.gpu_warning : "";
   $("sessionError").textContent = s.session_error || "";
   const sig = s.instances.map(i => i.id + ":" + i.module).join(",");
@@ -446,6 +466,7 @@ function render(s) {
   updateMidiLearn(s.midi);
   looksPanel.update(s);
   viewerPanes.update(s);
+  tiles.update(s);
 }
 
 async function poll() {
@@ -456,7 +477,8 @@ setInterval(() => previewers.forEach(f => f()), 1000 / 30);
 
 async function boot() {
   CFG = await api("/api/config");
-  document.title = CFG.title;
+  document.title = WINDOW === "main" ? CFG.title : `${CFG.title} - ${WINDOW.replace("window", "window ")}`;
+  document.body.classList.toggle("pane-window", WINDOW !== "main");
   for (const [w, h] of CFG.canvas_sizes) $("canvas").append(new Option(`${w} × ${h}`, `${w}x${h}`));
   $("canvas").onchange = e => { const [width, height] = e.target.value.split("x").map(Number); api("/api/canvas", {width, height}); };
   Object.assign($("stageWhite"), {min: CFG.stage_white_range[0], max: CFG.stage_white_range[1]});
@@ -511,7 +533,7 @@ const looksPanel = (() => {
     r2.append(el("span", {className: "unit", textContent: "onto"}), input);
     r3.append(name, save);
     box.append(r1, r2, r3);
-    document.querySelector(".side").append(box);
+    $("parked").append(box);                // a pane: tiles places it
   }
   function fill(select, options) {
     const keep = select.dataset.want || select.value;
@@ -611,8 +633,7 @@ const viewerPanes = (() => {
   }
   const resized = new ResizeObserver(() => tell(false));
   function build(viewers) {
-    root.textContent = "";
-    for (const k of Object.keys(panes)) delete panes[k];
+    for (const k of Object.keys(panes)) { panes[k].box.remove(); delete panes[k]; }
     for (const v of viewers) {
       const box = Object.assign(document.createElement("div"), {className: "viewer"});
       box.dataset.id = v.id;
@@ -627,8 +648,7 @@ const viewerPanes = (() => {
   }
   function update(s) {
     if (!root) {
-      root = Object.assign(document.createElement("section"), {id: "viewers"});
-      $("instances").before(root);
+      root = $("parked");                   // each Viewer's pane: tiles places it
       document.addEventListener("visibilitychange", () => tell(false));
       document.addEventListener("click", e => {
         const head = e.target.closest(".instance .head");
@@ -649,13 +669,160 @@ const viewerPanes = (() => {
     document.querySelectorAll(".instance").forEach(el => el.classList.toggle("last-preview", el.dataset.id === s.last_preview));
     tell(false);
   }
-  // per Viewer pane: its refresh cap, frames drawn, and frames a second over the last 2 s it drew
-  window.viewerReport = () => Object.entries(panes).map(([id, p]) => {
+  // per Viewer pane this window shows: its refresh cap, frames drawn, and frames a second over the
+  // last 2 s it drew
+  window.viewerReport = () => Object.entries(panes).filter(([, p]) => p.box.closest("#tiles")).map(([id, p]) => {
     const t = performance.now(), recent = p.draws.filter(d => t - d <= 2000);
     const span = p.draws.length ? Math.min(2000, t - p.draws[0]) : 0;
     return {id, cap: p.cap, frames: p.count, seconds: span / 1000,
             fps: span >= 1000 ? recent.length / (span / 1000) : 0};
   });
+  return {update, box: id => panes[id] ? panes[id].box : null};
+})();
+// ---------------------------------------------------------------- tiles (#76)
+// Every pane tiled by the patch's layout (layout.py, in /api/state): splits of panes with shared
+// gutters. This page shows one window's panes (?window=<id>; the host's own is "main"); the rest
+// wait in #parked, where a Viewer counts as not shown. Drag a pane's bar onto another pane's edge
+// to put it there (its middle: they swap), drag a gutter to resize, or send a pane to another
+// window from its menu. The host keeps the layout (POST /api/layout), so every window follows it;
+// the main window opens and closes the pane windows (window.py) to match.
+const tiles = (() => {
+  const NAMES = {view: "Main view", clock: "Master clock", looks: "Looks", parameters: "Parameters"};
+  const el = (tag, cls) => Object.assign(document.createElement(tag), cls ? {className: cls} : {});
+  let sig = "", shownWith = {}, dragging = false, synced = "", sentBounds = "", windowIds = [];
+  const change = op => api("/api/layout", op);
+  function element(id) {
+    if (id.startsWith("viewer:")) return viewerPanes.box(id.slice(7));
+    return {view: $("view"), clock: $("clock"), looks: $("looks"), parameters: $("instances")}[id] || null;
+  }
+  function name(id, s) {
+    if (!id.startsWith("viewer:")) return NAMES[id] || id;
+    const v = (s.viewers || []).find(v => v.id === id.slice(7));
+    return v ? v.name : id.slice(7);
+  }
+  const windowName = w => w === "main" ? "Main window" : w.replace("window", "Window ");
+  function side(e, rect) {                  // where a dropped pane goes: the nearest edge, or the middle
+    const x = (e.clientX - rect.left) / rect.width, y = (e.clientY - rect.top) / rect.height;
+    const edges = [["left", x], ["right", 1 - x], ["top", y], ["bottom", 1 - y]].sort((a, b) => a[1] - b[1]);
+    return edges[0][1] < 0.3 ? edges[0][0] : "center";
+  }
+  function tile(id, s) {
+    const box = el("div", "tile"), bar = el("div", "tile-bar"), body = el("div", "tile-body");
+    box.dataset.pane = id;
+    bar.draggable = true;
+    bar.title = "Drag onto another pane to move it there";
+    bar.append(Object.assign(el("span", "name"), {textContent: name(id, s)}));
+    const to = el("select");
+    to.title = "Move this pane to another window";
+    to.append(new Option("Move to…", ""));
+    for (const w of windowIds) if (w !== WINDOW) to.append(new Option(windowName(w), w));
+    to.append(new Option("New window", "new"));
+    to.onchange = () => { if (to.value) change({op: "window", pane: id, window: to.value === "new" ? null : to.value}); };
+    to.onmousedown = e => e.stopPropagation();
+    bar.append(to);
+    bar.ondragstart = e => { e.dataTransfer.setData("text/x-pane", id); e.dataTransfer.effectAllowed = "move"; };
+    const mark = el("div", "drop"); mark.hidden = true;
+    box.ondragover = e => {
+      if (!e.dataTransfer.types.includes("text/x-pane")) return;
+      e.preventDefault();
+      const r = box.getBoundingClientRect(), where = side(e, r);
+      const half = {left: [0, 0, 50, 100], right: [50, 0, 50, 100], top: [0, 0, 100, 50],
+                    bottom: [0, 50, 100, 50], center: [25, 25, 50, 50]}[where];
+      Object.assign(mark.style, {left: half[0] + "%", top: half[1] + "%", width: half[2] + "%", height: half[3] + "%"});
+      mark.hidden = false;
+    };
+    box.ondragleave = e => { if (!box.contains(e.relatedTarget)) mark.hidden = true; };
+    box.ondrop = e => {
+      e.preventDefault();
+      mark.hidden = true;
+      const pane = e.dataTransfer.getData("text/x-pane");
+      if (pane && pane !== id) change({op: "move", pane, to: id, side: side(e, box.getBoundingClientRect())});
+    };
+    const content = element(id);
+    if (content) { body.append(content); shownWith[id] = content; }
+    box.append(bar, body, mark);
+    return box;
+  }
+  function gutter(split, path, i, node) {
+    const g = el("div", "gutter");
+    g.onmousedown = e => {
+      e.preventDefault();
+      const row = node.split === "row", slots = [...split.children].filter(c => c.classList.contains("slot"));
+      const a = slots[i], b = slots[i + 1], sizes = node.sizes.slice();
+      const span = (row ? split.clientWidth : split.clientHeight) - (slots.length - 1) * 6;
+      const start = row ? e.clientX : e.clientY, pair = sizes[i] + sizes[i + 1];
+      dragging = true; g.classList.add("dragging");
+      const move = m => {
+        const d = ((row ? m.clientX : m.clientY) - start) / span;
+        sizes[i] = Math.min(Math.max(node.sizes[i] + d, 0.03), pair - 0.03);
+        sizes[i + 1] = pair - sizes[i];
+        a.style.flexGrow = sizes[i]; b.style.flexGrow = sizes[i + 1];
+      };
+      const up = () => {
+        removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+        dragging = false; g.classList.remove("dragging");
+        change({op: "resize", window: WINDOW, path, sizes});
+      };
+      addEventListener("mousemove", move); addEventListener("mouseup", up);
+    };
+    return g;
+  }
+  function node(n, path, s) {
+    if (n.pane !== undefined) return tile(n.pane, s);
+    const split = el("div", "split " + n.split);
+    n.children.forEach((c, i) => {
+      if (i) split.append(gutter(split, path, i - 1, n));
+      const slot = el("div", "slot");
+      slot.style.flex = `${n.sizes[i]} 1 0px`;
+      slot.append(node(c, path.concat(i), s));
+      split.append(slot);
+    });
+    return split;
+  }
+  function syncWindows(layout) {            // the main window opens the pane windows the layout has
+    if (WINDOW !== "main") return;
+    const others = layout.windows.filter(w => w.id !== "main");
+    const want = JSON.stringify(others.map(w => w.id));
+    if (want === synced) return;
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.sync_windows) {
+      window.pywebview.api.sync_windows(others);
+      synced = want;
+    } else if (!window.pywebview) {         // in a browser: a tab or window per pane window
+      for (const w of others) if (!JSON.parse(synced || "[]").includes(w.id)) window.open(`/?window=${w.id}`, w.id);
+      synced = want;
+    }
+  }
+  function reportBounds(layout) {           // a pane window says where it is, so it reopens there
+    if (WINDOW === "main") return;
+    const b = [screenX, screenY, outerWidth, outerHeight].map(Math.round), now = JSON.stringify(b);
+    const saved = (layout.windows.find(w => w.id === WINDOW) || {}).bounds;
+    if (now !== sentBounds && now !== JSON.stringify(saved || null)) change({op: "bounds", window: WINDOW, bounds: b});
+    sentBounds = now;
+  }
+  function update(s) {
+    const layout = s.layout || {windows: [{id: "main", root: {split: "column", sizes: [0.5, 0.5],
+                                                               children: [{pane: "clock"}, {pane: "parameters"}]}}]};
+    windowIds = layout.windows.map(w => w.id);
+    const mine = layout.windows.find(w => w.id === WINDOW);
+    syncWindows(layout);
+    if (s.layout) reportBounds(layout);
+    const names = JSON.stringify((s.viewers || []).map(v => [v.id, v.name]));
+    const now = JSON.stringify([mine ? mine.root : null, windowIds, names]);
+    const stale = Object.entries(shownWith).some(([id, e]) => element(id) !== e);
+    window.layoutShown = true;
+    if (dragging || (now === sig && !stale)) return;
+    sig = now;
+    const parked = $("parked"), root = $("tiles");
+    for (const [id, e] of Object.entries(shownWith)) if (element(id) === e) parked.append(e);   // not a removed Viewer's
+    shownWith = {};
+    root.textContent = "";
+    if (mine && mine.root) root.append(node(mine.root, [], s));
+    else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is in another window: move one back from its menu"
+                                                                     : "This window's panes have gone back to the main window"}));
+  }
+  // what the self-test reads: this window, the panes it shows, and the layout's other windows
+  window.paneReport = () => ({window: WINDOW, panes: Object.keys(shownWith),
+                              layout_windows: windowIds.filter(w => w !== "main")});
   return {update};
 })();
 </script>

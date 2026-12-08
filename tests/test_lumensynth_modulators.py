@@ -111,7 +111,7 @@ def test_modulators_survive_saving_and_reopening_a_patch(ctx, host, tmp_path):
     want = [seen(host, t) for t in (0.3, 1.7, 4.1)]
     with dial(ctx) as reopened:
         reopened.open_patch(path)
-        assert reopened.patch()["format"] == 2
+        assert reopened.patch()["format"] >= 2                  # one with modulators
         assert reopened.patch()["instances"][0]["mods"] == {
             "level": {"shape": "triangle", "sync": True, "rate": "1 bar dotted", "phase": 0.25, "depth": -0.3},
             "gain": {"shape": "smooth_random", "sync": False, "rate": 2.5, "phase": 0.0, "depth": 0.5}}

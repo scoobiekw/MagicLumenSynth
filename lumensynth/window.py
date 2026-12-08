@@ -5,12 +5,18 @@ pywebview shows the page in the system's web view (Edge WebView2 on Windows, WKW
 macOS). Closing the window quits the app. Without a web view the page opens in the browser.
 webview.start must run on the main thread (macOS); the app's frames run on their own.
 
---self-test opens the window, waits for the page to start, its preview to receive frames and
-its Viewer panes (if the patch has Viewers) to receive them for two seconds,
-writes what it read to self-test.json in the settings folder and exits with check()'s verdict.
+Panes can move into other windows (the pane layout, layout.py): the page in the main window asks
+WindowApi.sync_windows to open and close them as the layout has them; each shows the page with
+?window=<id>. Closing one sends its panes back to the main window.
+
+--self-test opens the window (and the pane windows its patch's layout has), waits for the page
+to start, its preview to receive frames and its Viewer panes, in any window, to receive them for
+two seconds, writes what it read to self-test.json in the settings folder and exits with
+check()'s verdict.
 
 Adapted from Magic Moire Studio's app_window.py (copied, not imported).
 """
+import functools
 import json
 import os
 import threading
@@ -33,10 +39,51 @@ class WindowApi:
     """What the page can ask of its window, as window.pywebview.api.*. pywebview shows the page
     every public attribute, so the windows themselves stay private."""
 
-    def __init__(self, url):
+    def __init__(self, url, closed=None, stopped=None):
+        """closed(window id): a pane window the performer closed (not one the layout closed, nor
+        one closing because the app stops: stopped is set)."""
         self._url = url
         self._window = None
         self._full = None
+        self._panes = {}                # pane window id -> its pywebview window
+        self._closing = set()           # pane windows sync_windows is closing
+        self._closed, self._stopped = closed, stopped
+        self._lock = threading.Lock()
+
+    def sync_windows(self, windows):
+        """The pane layout's windows other than the main one ([{"id", "bounds"?}]): open those
+        not open yet (where they were on screen), close those the layout no longer has. Each
+        shows the page with ?window=<id>: that window's panes."""
+        import webview
+        want = {str(w["id"]): w for w in windows or [] if isinstance(w, dict) and w.get("id")}
+        with self._lock:
+            gone = [(wid, w) for wid, w in self._panes.items() if wid not in want]
+            for wid, _ in gone:
+                del self._panes[wid]
+                self._closing.add(wid)
+            new = [w for wid, w in want.items() if wid not in self._panes]
+            for w in new:
+                wid = str(w["id"])
+                x, y, width, height = w.get("bounds") or (None, None, 960, 640)
+                self._panes[wid] = webview.create_window(
+                    f"{TITLE} - {wid.replace('window', 'window ')}", f"{self._url}/?window={wid}",
+                    x=x, y=y, width=width, height=height, min_size=(240, 160), background_color="#0b0c0e")
+                self._panes[wid].events.closed += functools.partial(self._pane_closed, wid)
+        for _, w in gone:
+            w.destroy()
+
+    def _pane_closed(self, wid):
+        with self._lock:
+            by_layout = wid in self._closing
+            self._closing.discard(wid)
+            self._panes.pop(wid, None)
+        if not by_layout and self._closed is not None and not (self._stopped and self._stopped.is_set()):
+            self._closed(wid)
+
+    def _pane_windows(self):
+        """{window id: pywebview window} of the pane windows open now."""
+        with self._lock:
+            return dict(self._panes)
 
     def fullscreen(self):
         self._window.toggle_fullscreen()
@@ -56,13 +103,15 @@ class WindowApi:
         self._full.events.closed += closed
 
 
-# --self-test: the page as it is once it has started, read from inside the window.
+# --self-test: the page as it is once it has started, read from inside each window.
 PROBE = """(() => {
-  const ready = typeof CFG !== "undefined" && !!CFG && !!document.getElementById("clock");
+  const ready = typeof CFG !== "undefined" && !!CFG && !!window.layoutShown;
+  const panes = typeof window.paneReport === "function" ? window.paneReport() : {};
   return { ready, title: document.title,
            instances: document.querySelectorAll(".instance").length,
            frames: window.previewFrames || 0,
            viewers: typeof window.viewerReport === "function" ? window.viewerReport() : [],
+           window: panes.window || null, panes: panes.panes || [], layout_windows: panes.layout_windows || [],
            host_error: ready ? CFG.host_error : null };
 })()"""
 FRAMES_WAIT = 15            # seconds the self-test waits for the preview's frames once the page is up
@@ -77,32 +126,57 @@ def viewer_ok(viewer):
 
 
 def check(report):
-    """The self-test's verdict: 0 the window works, its preview gets frames and every Viewer pane
-    receives frames at its refresh cap, 2 the page works but no frames come (the host can't draw:
-    no GPU), 1 it doesn't work."""
+    """The self-test's verdict: 0 the window works, its preview gets frames, every pane window
+    the layout has opened and every Viewer pane, in any window, receives frames at its refresh
+    cap; 2 the page works but no frames come (the host can't draw: no GPU); 1 it doesn't work."""
     if not report.get("ready") or report.get("title") != TITLE:
         return 1
     if not (report.get("instances") and report.get("frames")):
         return 2
+    if report.get("missing_windows"):
+        return 1
     return 0 if all(viewer_ok(v) for v in report.get("viewers") or []) else 1
 
 
-def self_test(window, report, timeout=60):
-    """Waits for the page to start in the window and its preview to get frames, reads PROBE
-    into report, closes the window."""
+def _probe(window):
+    try:
+        r = window.evaluate_js(PROBE)
+    except Exception as e:                       # not loaded yet
+        r = {"error": str(e)}
+    return r if isinstance(r, dict) else {"error": repr(r)}
+
+
+def merge(main, others):
+    """One report from the main window's PROBE and the pane windows' ({window id: PROBE}): the
+    main window's, with every window's Viewer panes (each with its "window"), the pane windows'
+    panes ("windows": {id: [panes]}) and the layout's pane windows that haven't started
+    ("missing_windows")."""
+    out = dict(main)
+    out["viewers"] = [dict(v, window="main") for v in main.get("viewers") or []]
+    out["windows"] = {"main": main.get("panes") or []}
+    for wid, r in others.items():
+        if r.get("ready"):
+            out["viewers"] += [dict(v, window=wid) for v in r.get("viewers") or []]
+            out["windows"][wid] = r.get("panes") or []
+    out["missing_windows"] = [w for w in main.get("layout_windows") or [] if w not in out["windows"]]
+    return out
+
+
+def self_test(window, report, timeout=60, pane_windows=dict):
+    """Waits for the page to start in the window (and in the pane windows its layout opens:
+    pane_windows() gives them) and its preview and Viewer panes to get frames, reads PROBE into
+    report (merge), closes the window."""
     end = time.monotonic() + timeout
     started = None
     while time.monotonic() < end:
-        try:
-            r = window.evaluate_js(PROBE)
-        except Exception as e:                   # not loaded yet
-            r = {"error": str(e)}
-        r = r if isinstance(r, dict) else {"error": repr(r)}
+        r = _probe(window)
+        others = {wid: _probe(w) for wid, w in pane_windows().items()} if r.get("ready") else {}
+        r = merge(r, others)
         report.clear()
         report.update(r)
         if r.get("ready"):
             started = started or time.monotonic()
-            measured = all(v.get("seconds", 0) >= 2 for v in r.get("viewers") or [])
+            measured = all(v.get("seconds", 0) >= 2 for v in r["viewers"]) and not r["missing_windows"]
             if (r.get("frames", 0) >= 3 and measured) or time.monotonic() - started > FRAMES_WAIT:
                 break
         time.sleep(0.5)
@@ -110,17 +184,18 @@ def self_test(window, report, timeout=60):
         report["error"] = report.get("error") or "the page didn't start in time"
     window.destroy()
 
-
-def run(url, stopped, stop, storage, report=None):
-    """Shows url in a window until it's closed (then calls stop()) or stopped is set. With a
-    report dict (--self-test) it reads the started page into report and closes (self_test).
-    Returns False if no window could be made; the caller then opens the browser."""
+def run(url, stopped, stop, storage, report=None, closed=None):
+    """Shows url in a window until it's closed (then calls stop()) or stopped is set, with the
+    pane windows its layout has (WindowApi.sync_windows; closed(window id) when the performer
+    closes one). With a report dict (--self-test) it reads the started page into report and
+    closes (self_test). Returns False if no window could be made; the caller then opens the
+    browser."""
     try:
         import webview
     except Exception as e:                       # not installed / no web view backend
         print(f"App window unavailable ({e}); opening the browser instead.", flush=True)
         return False
-    api = WindowApi(url)
+    api = WindowApi(url, closed, stopped)
     window = webview.create_window(TITLE, url, width=1400, height=900, min_size=(720, 480),
                                    background_color="#0b0c0e", js_api=api)
     api._window = window
@@ -135,7 +210,7 @@ def run(url, stopped, stop, storage, report=None):
 
     threading.Thread(target=close_when_stopped, daemon=True).start()
     if report is not None:
-        threading.Thread(target=self_test, args=(window, report), daemon=True).start()
+        threading.Thread(target=self_test, args=(window, report, 60, api._pane_windows), daemon=True).start()
     window.events.closed += stop
     try:
         # private_mode off + a storage folder: the page's localStorage survives restarts.

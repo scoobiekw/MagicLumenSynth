@@ -68,6 +68,7 @@ WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "frames": 1
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 0, "seconds": 0}]}, 1),       # a pane got nothing
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 30, "seconds": 2}]}, 1),      # above its cap
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 3, "seconds": 2}]}, 1),       # far below it
+    ({"missing_windows": ["window2"]}, 1),     # a pane window the layout has never started
 ])
 def test_the_self_test_passes_only_a_window_whose_preview_gets_frames(change, result):
     assert window.check({**WORKS, **change}) == result
@@ -131,4 +132,30 @@ def test_self_test_shows_every_viewer_pane_receiving_frames_at_its_refresh_cap(t
         return
     assert done.returncode == report["result"] == 0, (report, done.stdout, done.stderr)
     assert {v["id"]: v["cap"] for v in report["viewers"]} == {"viewer1": 10, "viewer2": 5}
+    assert all(window.viewer_ok(v) for v in report["viewers"]), report["viewers"]
+
+
+def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_there(tmp_path):
+    """--self-test on the same patch with viewer2's pane moved to a second window (its layout,
+    as the page's "Move to: New window" leaves it): that window opens, shows the pane, and the
+    pane receives frames at its refresh cap there, as viewer1's does in the main window."""
+    pytest.importorskip("webview")
+    patch = tmp_path / "viewers.json"
+    layout = {"windows": [{"id": "main", "root": {"split": "column", "sizes": [0.5, 0.5],
+                                                  "children": [{"pane": "viewer:viewer1"}, {"pane": "view"}]}},
+                          {"id": "window2", "root": {"pane": "viewer:viewer2"}}]}
+    patch.write_text(json.dumps({**VIEWER_PATCH, "format": 3, "layout": layout}), encoding="utf-8")
+    env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
+    env.pop("LUMENSYNTH_NO_WINDOW", None)
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--patch", str(patch),
+                           "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
+                           "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
+    if not _gl_available():                             # the Windows CI runner has no GL 3.3
+        assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
+        return
+    assert done.returncode == report["result"] == 0, (report, done.stdout, done.stderr)
+    assert report["windows"]["window2"] == ["viewer:viewer2"]
+    assert {v["id"]: v["window"] for v in report["viewers"]} == {"viewer1": "main", "viewer2": "window2"}
     assert all(window.viewer_ok(v) for v in report["viewers"]), report["viewers"]

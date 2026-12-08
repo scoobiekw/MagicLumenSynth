@@ -39,7 +39,9 @@ may end at a field-driven parameter instead of an input port.
 `clock` is the master clock's priority order (source ids; sources it doesn't list follow,
 network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
 `seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
-id. `canvas` (absent: the host's size) sets the canvas the patch runs at. Any other
+id. `canvas` (absent: the host's size) sets the canvas the patch runs at. `layout` is where
+the window's panes are, in which windows (layout.py; format 3: older patches open with the
+default layout; layout() and edit_layout()). Any other
 field the host keeps as it was and writes back on save (patch()), as it does
 fields it doesn't know on instances and wires. A patch loaded with the clock at t runs as if it
 had been running since 0 s, so the same patch and clock give the same frames.
@@ -123,6 +125,7 @@ from .manifest import QUANTIZE, ManifestError, Registry
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import address_key, first_number, whole
 from . import edits as edits_module
+from . import layout as layout_module
 from . import looks as looks_module
 from .looks import Looks
 from .router import INPUT as ROUTER_INPUT, ROUTER
@@ -751,6 +754,8 @@ class Host:
                 raise ValueError(f"an instance id is lowercase letters, digits and _, not {new!r}")
             if new != inst.id and self._instance(new) is not None:
                 raise ValueError(f"there is already an instance {new!r}")
+            if "layout" in self.fields:                     # a Viewer's pane follows it
+                self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
             self.graph.rename(inst.id, new)
         self._changed()
 
@@ -920,6 +925,26 @@ class Host:
         with self.lock:
             source = self.last_preview.source(self.graph)
             return source[0] if source else None
+
+    def layout(self):
+        """The patch's pane layout (layout.py): as saved in it, fitted to its Viewers, or the
+        default one for a patch without one."""
+        with self.lock:
+            return layout_module.normalize(self.fields.get("layout"), self._panes())
+
+    def edit_layout(self, op):
+        """Rearrange the panes (layout.apply: move one, send one to a window, resize a split...);
+        the layout is saved in the patch. Returns the new layout; raises LayoutError (a
+        ValueError) for a change that can't apply, changing nothing."""
+        with self.lock:
+            self.fields["layout"] = layout_module.apply(self.fields.get("layout"), op, self._panes())
+            out = copy.deepcopy(self.fields["layout"])
+        self._changed()
+        return out
+
+    def _panes(self):
+        viewers = [i.id for i in self.graph.instances.values() if is_viewer(i)] if self.graph else []
+        return layout_module.panes_for(viewers)
 
     def viewers(self):
         """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":
