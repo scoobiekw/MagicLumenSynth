@@ -19,6 +19,11 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/patch/load <path>          open a patch file (on this computer), at the next frame
     /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its module
     /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it (values glide)
+    /lumensynth/instance/add <module> [<id>]   add an instance (live, at the next frame)
+    /lumensynth/instance/remove <id>       remove an instance and its wires
+    /lumensynth/instance/rename <id> <new> give an instance a new id (its addresses follow)
+    /lumensynth/wire/add <from> <output> <to> <input>   wire an output into an input
+    /lumensynth/wire/remove <to> <input>   remove the wire into an input
     /beat, /measure, /bpm, /confidence     Hybrid Labs Pulse's beat and tempo (osc_clock.py)
     /composition/tempocontroller/tempo     Resolume's tempo, 0..1 over 20-500 BPM (osc_clock.py)
 
