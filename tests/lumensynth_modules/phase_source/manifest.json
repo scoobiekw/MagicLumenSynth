@@ -1,0 +1,20 @@
+{
+  "id": "phase_source",
+  "version": "1.0.0",
+  "name": "Phase ramps (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "phase", "kind": "phase", "name": "One phase"},
+    {"id": "pair", "kind": "phase", "name": "Phase pair", "pair": true}
+  ],
+  "parameters": [
+    {"id": "freq_x", "type": "float", "range": [-4, 4], "default": 0},
+    {"id": "freq_y", "type": "float", "range": [-4, 4], "default": 0},
+    {"id": "seam", "type": "float", "range": [-8, 8], "default": 0},
+    {"id": "amplitude", "type": "float", "range": [0, 1], "default": 1},
+    {"id": "coverage", "type": "float", "range": [0, 1], "default": 1}
+  ],
+  "passes": [
+    {"fragment": "phase_source.frag"}
+  ]
+}

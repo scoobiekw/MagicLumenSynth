@@ -187,6 +187,19 @@ def test_a_module_wired_into_itself_reads_its_previous_frame(ctx):
         assert frames(h, 4, ("count1", "sum")) == [(1,), (2,), (3,), (4,)]     # frame 0 read nothing
 
 
+def test_a_renamed_instance_keeps_its_loop_and_its_wired_outputs(ctx):
+    p = patch({"count1": {"module": "accumulate"}, "pattern1": {"module": "pattern"}, "probe1": {"module": "probe"}},
+              [(("count1", "sum"), ("count1", "source")), (("pattern1", "phase"), ("probe1", "source"))])
+    with host(ctx) as h:
+        h.load_patch(p)
+        assert frames(h, 2, ("count1", "sum")) == [(1,), (2,)]
+        h.rename_instance("count1", "counter")
+        h.rename_instance("pattern1", "lines")
+        h.read_output("lines", "coordinates")                  # compiles lines for one more output
+        assert frames(h, 2, ("counter", "sum")) == [(3,), (4,)]
+        assert np.array_equal(h.read_output("probe1", "copy"), h.read_output("lines", "phase"))
+
+
 def test_a_loop_through_two_modules_carries_the_previous_frame_on_the_wire_that_closes_it(ctx):
     # a -> b -> a: the wire into a (first in the patch) closes the loop, so a reads b's last frame
     # and b reads a's frame now: a = b' + 1, b = a + 10

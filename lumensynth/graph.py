@@ -25,10 +25,16 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
                               kind_<p> (the wire's KIND_*), pair_<p> (1 when the wire is a phase
                               pair). Read a wired input with texelFetch at
                               gl_FragCoord; check plug_<p> first (unplugged, in_<p> is 1x1 black).
-  per parameter <id>:         float (rate parameters: the accumulated position), int (choice
-                              index, toggle 0/1) or vec3 (colour, linear Rec.709)
-  vec4 as_picture(vec4 texel, int kind), float as_scalar(vec4 texel, int kind):
-                              the kind's standard readings (see PRELUDE)
+  per parameter <id>:         float (rate parameters: the accumulated position; floats glide),
+                              int (choice index, toggle 0/1, trigger: times fired) or vec3
+                              (colour, linear Rec.709)
+  per field-driven <id>:      float drive_<id>(float v) = v + depth x the scalar reading of the
+                              wire into <id> at this pixel (v when unwired). The host declares
+                              its field_<id> sampler and plug_/kind_/depth_<id> uniforms.
+  vec4 lumen_picture(vec4 v, int kind), float lumen_scalar(vec4 v, int kind):
+                              a wire's standard readings, as a picture and as one number,
+                              weighted by a field's coverage (see PRELUDE)
+  per host service:           what the service sets (services.py)
 The module declares its own uniforms and its outputs, each as
 `layout(location = i) out vec4 <name>;` with i its index in the manifest's outputs.
 """
@@ -39,6 +45,8 @@ import moderngl
 import numpy as np
 
 from .manifest import KINDS
+from .params import Values
+from .services import SERVICES
 
 VERTEX = """#version 330 core
 void main() {
@@ -53,7 +61,7 @@ uniform float time;
 
 // The kinds' standard readings, for ports that don't special-case a kind. v is the wire's
 // texel; a field's alpha is its coverage, and both readings are weighted by it.
-vec4 as_picture(vec4 v, int kind)
+vec4 lumen_picture(vec4 v, int kind)
 {
     if (kind == KIND_PHASE)              // the fringes: amplitude x (1 + cos 2 pi phase) / 2
         return vec4(vec3(v.b * (0.5 + 0.5 * cos(6.28318530718 * v.r)) * v.a), v.a);
@@ -64,13 +72,23 @@ vec4 as_picture(vec4 v, int kind)
     return v;                            // a picture is itself
 }
 
-float as_scalar(vec4 v, int kind)
+float lumen_scalar(vec4 v, int kind)
 {
-    if (kind == KIND_PHASE) return v.r * v.a;                    // the phase in cycles
+    if (kind == KIND_PHASE) return v.r * v.a;                    // its first phase in cycles
     if (kind == KIND_COORDINATES) return length(v.rg) * v.a;     // distance from the centre
     if (kind == KIND_POLARIZATION) return v.r * v.a;             // retardance in waves
     return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));             // luminance (Rec.709)
 }
+"""
+
+DRIVE = """uniform sampler2D field_{p};
+uniform int plug_{p};
+uniform int kind_{p};
+uniform float depth_{p};
+float drive_{p}(float v) {{
+    if (plug_{p} == 0) return v;
+    return v + depth_{p} * lumen_scalar(texelFetch(field_{p}, ivec2(gl_FragCoord.xy), 0), kind_{p});
+}}
 """
 
 
@@ -110,10 +128,11 @@ class Wire:
 class Instance:
     id: str
     manifest: object
-    params: dict                                    # real units
-    links: dict = field(default_factory=dict)       # input port -> (instance id, output port)
-    positions: dict = field(default_factory=dict)   # rate parameter -> accumulated position
+    values: Values                                  # its parameters (params.py)
+    links: dict = field(default_factory=dict)       # input port or field-driven parameter ->
+                                                    # (instance id, output port)
     outputs: dict = field(default_factory=dict)     # output port -> Wire
+    services: list = field(default_factory=list)    # host services (services.py)
     program: moderngl.Program = None
     vao: moderngl.VertexArray = None
     fbo: moderngl.Framebuffer = None
@@ -173,16 +192,14 @@ class Graph:
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
         self.instances = {i.id: i for i in instances}
         self.order, self.feedback = _ordered(self.instances)
-        # outputs that are read although no wire is: (instance id, output port)
+        # the outputs something reads, (instance id, output port): wires, the previews, read()
         self.watched = {(i, link_port) for inst in self.instances.values() for i, link_port in inst.links.values()}
         self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()}     # the previews
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         self.time = None        # the time of the last frame run
         try:
             for inst in self.order:
-                for p in inst.manifest.parameters:
-                    if p.rate:
-                        inst.positions[p.id] = 0.0
+                inst.services = [SERVICES[name](self.ctx) for name in inst.manifest.services]
                 self._build(inst)
             for iid, port in self.feedback:
                 link = self.instances[iid].links[port]
@@ -202,8 +219,9 @@ class Graph:
         self._release_pass(inst)
         if inst.error is None:
             try:
+                drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
                 fragment = _variant(m.fragment, len(m.outputs), rendered)
-                inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + fragment)
+                inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + fragment)
             except moderngl.Error as e:
                 inst.error = f"{m.name} ({m.id} {m.version}) didn't compile: {e}"
         if inst.error is not None:
@@ -216,8 +234,13 @@ class Graph:
             if port.id not in inst.outputs:
                 inst.outputs[port.id] = Wire(self._texture(), port.kind)
         inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
-        for unit, port in enumerate(m.inputs):
-            self._set(inst, "in_" + port.id, unit)
+        for unit, name in enumerate(self._samplers(m)):
+            self._set(inst, name, unit)
+
+    @staticmethod
+    def _samplers(m):
+        """The sampler uniforms of a module in texture-unit order, with the port they read."""
+        return {**{"in_" + p.id: p.id for p in m.inputs}, **{"field_" + p.id: p.id for p in m.parameters if p.field}}
 
     @staticmethod
     def _release_pass(inst):
@@ -237,10 +260,9 @@ class Graph:
             inst.program[name].value = value
 
     def advance(self, dt):
-        """Move every rate parameter on by dt seconds at its current speed."""
+        """Move every glide and rate parameter on by dt seconds."""
         for inst in self.instances.values():
-            for pid in inst.positions:
-                inst.positions[pid] += inst.params[pid] * dt
+            inst.values.advance(dt)
 
     def warm_up(self, time):
         """Run every pass once off air, so the first live frame pays no compile or first-draw
@@ -272,30 +294,33 @@ class Graph:
 
     def _pass(self, inst, time):
         m = inst.manifest
-        for unit, port in enumerate(m.inputs):
-            link = inst.links.get(port.id)
+        for unit, port in enumerate(self._samplers(m).values()):
+            link = inst.links.get(port)
             wire = self.instances[link[0]].outputs[link[1]] if link else None
-            if wire and (inst.id, port.id) in self.feedback:
+            if wire and (inst.id, port) in self.feedback:
                 self.previous[link][0].use(unit)
             else:
                 (wire.texture if wire else self.empty).use(unit)
             kind, pair = self._describe(link) if link else ("picture", False)
-            self._set(inst, "plug_" + port.id, int(wire is not None))
-            self._set(inst, "kind_" + port.id, KINDS.index(kind))
-            self._set(inst, "pair_" + port.id, int(pair))
+            self._set(inst, "plug_" + port, int(wire is not None))
+            self._set(inst, "kind_" + port, KINDS.index(kind))
+            self._set(inst, "pair_" + port, int(pair))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
         for p in m.parameters:
-            v = inst.params[p.id]
-            if p.rate:
-                v = inst.positions[p.id]
-            elif p.type == "choice":
+            v = inst.values.current(p)
+            if p.field:
+                self._set(inst, "depth_" + p.id, inst.values.depths[p.id])
+            if p.type == "choice":
                 v = p.choices.index(v)
             elif p.type == "toggle":
                 v = int(bool(v))
             elif p.type == "color":
                 v = srgb_to_linear(v)
             self._set(inst, p.id, v)
+        for service in inst.services:
+            for name, v in service.uniforms(inst.values.now(), len(self._samplers(m))).items():
+                self._set(inst, name, v)
         inst.fbo.use()
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
@@ -309,7 +334,20 @@ class Graph:
         if through and link not in seen:
             return self._describe(src.links[m.inputs[0].id], (*seen, link))
         port = next(p for p in m.outputs if p.id == link[1])
-        return port.kind, bool(port.carries_pair(src.params))
+        return port.kind, bool(port.carries_pair(src.values.now()))
+
+    def rename(self, old, new):
+        """Give instance `old` the id `new`; its wires, feedback and outputs follow."""
+        def moved(key):
+            return (new if key[0] == old else key[0], key[1])
+
+        self.instances = {(new if k == old else k): v for k, v in self.instances.items()}
+        for inst in self.instances.values():
+            inst.links = {port: moved(link) for port, link in inst.links.items()}
+        self.instances[new].id = new
+        self.watched = {moved(k) for k in self.watched}
+        self.feedback = {moved(k) for k in self.feedback}
+        self.previous = {moved(k): v for k, v in self.previous.items()}
 
     @property
     def errors(self):
@@ -341,4 +379,6 @@ class Graph:
             self._release_pass(inst)
             for w in inst.outputs.values():
                 w.texture.release()
+            for service in inst.services:
+                service.release()
         self.empty.release()

@@ -17,6 +17,6 @@ void main()
     vec4 v = plug_source == 1 ? texelFetch(in_source, ivec2(gl_FragCoord.xy), 0) : vec4(0.0);
     copy = v;
     seen = vec4(float(plug_source), float(kind_source), float(pair_source), 1.0);
-    picture = plug_source == 1 ? as_picture(v, kind_source) : vec4(0.0);
-    scalar = vec4(vec3(plug_source == 1 ? as_scalar(v, kind_source) : 0.0), 1.0);
+    picture = plug_source == 1 ? lumen_picture(v, kind_source) : vec4(0.0);
+    scalar = vec4(vec3(plug_source == 1 ? lumen_scalar(v, kind_source) : 0.0), 1.0);
 }
