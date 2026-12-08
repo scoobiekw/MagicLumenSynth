@@ -45,6 +45,7 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/tap                        a tap on tap tempo
     /lumensynth/beats_per_bar <n>          1-16
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
+    /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
 Every other message is offered to the clock sources first (Pulse's /beat and so on).
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
@@ -78,6 +79,7 @@ log = logging.getLogger("lumensynth.control")
 TAP = "/lumensynth/tap"                         # host-level clock addresses: two parts, so they
 BEATS_PER_BAR = "/lumensynth/beats_per_bar"     # never clash with /lumensynth/<instance>/<param>
 CLOCK_PRIORITY = "/lumensynth/clock_priority"
+STAGE_WHITE_ADDRESS = "/lumensynth/stage_white"
 
 gpu_log = logging.getLogger("lumensynth.gpu")
 
@@ -316,9 +318,15 @@ class Host:
         return True
 
     def _clock_message(self, address, args):
-        """The master clock's messages: host-level addresses, then whatever a clock source
-        takes (Pulse's /beat, ...). None if it isn't one, else whether it was applied."""
+        """The host-level messages (the Stage white, the master clock's), then whatever a clock
+        source takes (Pulse's /beat, ...). None if it isn't one, else whether it was applied."""
         name = address.lower().rstrip("/")
+        if name == STAGE_WHITE_ADDRESS:
+            v = args[0] if args else None
+            if not isinstance(v, (int, float)) or isinstance(v, bool) or v != v:
+                return False
+            self.stage_white = v
+            return True
         if name == TAP:
             self.clock.tap.tap(self.time)
             return True

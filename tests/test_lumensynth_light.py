@@ -224,6 +224,19 @@ def test_changing_stage_white_changes_a_following_white_and_an_override_ignores_
     assert fixed2 == pytest.approx(fixed, abs=1e-6)
 
 
+def test_the_stage_white_is_set_over_control_messages_and_clamps(ctx):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch({"light": "white"}))
+        changes = []
+        host.listeners.append(lambda: changes.append(host.stage_white))
+        assert host.apply_control_message("/lumensynth/stage_white", [3200])
+        host.run_frame()
+        assert chromaticity(host.read_output("fringes")[0, 0, :3]) == pytest.approx(planckian_xy(3200.0), abs=5e-3)
+        assert host.apply_control_message("/LumenSynth/Stage_White", [99999.0])
+        assert not host.apply_control_message("/lumensynth/stage_white", ["warm"])
+        assert changes == [3200.0, 10000.0]          # the window and the saved patch hear of it
+
+
 def test_a_patch_sets_the_stage_white(ctx):
     p = {**patch({"light": "white"}), "stage_white": 2400.0}
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
