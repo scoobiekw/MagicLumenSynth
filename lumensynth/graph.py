@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 import moderngl
 import numpy as np
 
-from .manifest import KINDS, ManifestError
+from .manifest import KINDS
 
 VERTEX = """#version 330 core
 void main() {
@@ -102,6 +102,18 @@ class Instance:
     program: moderngl.Program = None
     vao: moderngl.VertexArray = None
     fbo: moderngl.Framebuffer = None
+    error: str = None                               # why its pass failed (it passes its main input through)
+
+
+def _passthrough(main_input, n_outputs):
+    """A pass for a failed module: its main input to the main output, transparent black elsewhere."""
+    src = "#version 330 core\n" + "".join(f"layout(location = {i}) out vec4 o_{i};\n" for i in range(n_outputs))
+    if main_input:
+        src += f"uniform sampler2D in_{main_input};\nuniform int plug_{main_input};\n"
+    body = "".join(f"    o_{i} = vec4(0.0);\n" for i in range(1, n_outputs))
+    first = (f"plug_{main_input} == 1 ? texelFetch(in_{main_input}, ivec2(gl_FragCoord.xy), 0) : vec4(0.0)"
+             if main_input else "vec4(0.0)")
+    return src + f"void main()\n{{\n    o_0 = {first};\n{body}}}\n"
 
 
 def _ordered(instances):
@@ -173,11 +185,16 @@ class Graph:
         m = inst.manifest
         rendered = [i for i, port in enumerate(m.outputs) if (inst.id, port.id) in self.watched]
         self._release_pass(inst)
-        try:
-            fragment = _variant(m.fragment, len(m.outputs), rendered)
-            inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + fragment)
-        except moderngl.Error as e:
-            raise ManifestError(f"module {m.id} {m.version} didn't compile: {e}") from e
+        if inst.error is None:
+            try:
+                fragment = _variant(m.fragment, len(m.outputs), rendered)
+                inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + fragment)
+            except moderngl.Error as e:
+                inst.error = f"{m.name} ({m.id} {m.version}) didn't compile: {e}"
+        if inst.error is not None:
+            inst.program = self.ctx.program(vertex_shader=VERTEX,
+                                            fragment_shader=_passthrough(m.inputs[0].id if m.inputs else None,
+                                                                         len(rendered)))
         inst.vao = self.ctx.vertex_array(inst.program, [])
         for i in rendered:
             port = m.outputs[i]
@@ -218,6 +235,16 @@ class Graph:
         self.time = time
 
     def _run(self, inst, time):
+        try:
+            self._pass(inst, time)
+        except Exception as e:          # a pass that won't run: from now on, pass the main input through
+            if inst.error is not None:
+                raise
+            inst.error = f"{inst.manifest.name} ({inst.manifest.id} {inst.manifest.version}) didn't run: {e}"
+            self._build(inst)
+            self._pass(inst, time)
+
+    def _pass(self, inst, time):
         m = inst.manifest
         for unit, port in enumerate(m.inputs):
             link = inst.links.get(port.id)
@@ -226,9 +253,10 @@ class Graph:
                 self.previous[link][0].use(unit)
             else:
                 (wire.texture if wire else self.empty).use(unit)
+            kind, pair = self._describe(link) if link else ("picture", False)
             self._set(inst, "plug_" + port.id, int(wire is not None))
-            self._set(inst, "kind_" + port.id, KINDS.index(wire.kind) if wire else 0)
-            self._set(inst, "pair_" + port.id, int(bool(wire and self._pair(link))))
+            self._set(inst, "kind_" + port.id, KINDS.index(kind))
+            self._set(inst, "pair_" + port.id, int(pair))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
         for p in m.parameters:
@@ -246,9 +274,21 @@ class Graph:
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
 
-    def _pair(self, link):
+    def _describe(self, link, seen=()):
+        """The kind of what the output `link` carries, and whether it is a phase pair. A failed
+        instance's main output carries what its main input does."""
         src = self.instances[link[0]]
-        return next(p for p in src.manifest.outputs if p.id == link[1]).carries_pair(src.params)
+        m = src.manifest
+        through = src.error is not None and link[1] == m.outputs[0].id and m.inputs and m.inputs[0].id in src.links
+        if through and link not in seen:
+            return self._describe(src.links[m.inputs[0].id], (*seen, link))
+        port = next(p for p in m.outputs if p.id == link[1])
+        return port.kind, bool(port.carries_pair(src.params))
+
+    @property
+    def errors(self):
+        """{instance id: why its pass failed} for the instances passing their main input through."""
+        return {i.id: i.error for i in self.order if i.error is not None}
 
     def read(self, instance_id, port=None):
         """An instance's output (its main output by default): float32 RGBA, top row first."""

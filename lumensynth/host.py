@@ -41,6 +41,12 @@ class Host:
         """The GL renderer the host draws with (worth logging: Optimus laptops)."""
         return self.ctx.info["GL_RENDERER"]
 
+    def status(self):
+        """What the performer should know about the host:
+        errors     {instance id: message} for modules whose pass failed (each passes its main
+                   input through, transparent black if none)"""
+        return {"errors": self.graph.errors if self.graph is not None else {}}
+
     def load_patch(self, patch):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
         can't run: a newer format, an unknown module or version, a bad wire."""

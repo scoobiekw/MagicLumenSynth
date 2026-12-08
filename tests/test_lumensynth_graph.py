@@ -121,6 +121,38 @@ def test_an_output_nothing_is_wired_to_can_still_be_read(ctx):
     assert coords[-1, -1, 1] == pytest.approx(0.25 - 0.5 / 40)
 
 
+def test_a_module_whose_shader_fails_passes_its_main_input_through_and_host_status_names_the_error(ctx):
+    look = {"module": "pattern", "params": {"pattern": "square_grid", "spacing": 0.1}}
+    p = patch({"pattern1": look, "broken1": {"module": "broken"}, "probe1": {"module": "probe"}},
+              [(("pattern1", "phase"), ("broken1", "source")), (("broken1", "picture"), ("probe1", "source"))])
+    with host(ctx) as h:
+        h.load_patch(p)                                  # loads: one broken module doesn't stop the show
+        h.run_frame()
+        phase = h.read_output("pattern1", "phase")
+        assert np.array_equal(h.read_output("broken1"), phase)
+        assert not h.read_output("broken1", "extra").any()             # its other outputs: transparent black
+        seen = h.read_output("probe1", "seen")
+        assert (seen[..., 1] == 1).all() and (seen[..., 2] == 1).all()   # still a phase pair downstream
+        errors = h.status()["errors"]
+    assert list(errors) == ["broken1"]
+    assert "no_such_variable" in errors["broken1"]
+
+
+def test_a_broken_module_with_nothing_wired_in_gives_transparent_black(ctx):
+    with host(ctx) as h:
+        h.load_patch(patch({"broken1": {"module": "broken"}}))
+        h.run_frame()
+        assert not h.read_output("broken1").any()
+        assert "broken1" in h.status()["errors"]
+
+
+def test_host_status_has_no_errors_when_every_module_runs(ctx):
+    with host(ctx) as h:
+        h.load_patch(patch({"pattern1": {"module": "pattern"}}))
+        h.run_frame()
+        assert h.status()["errors"] == {}
+
+
 def test_a_module_wired_into_itself_reads_its_previous_frame(ctx):
     with host(ctx) as h:
         h.load_patch(patch({"count1": {"module": "accumulate"}}, [(("count1", "sum"), ("count1", "source"))]))
