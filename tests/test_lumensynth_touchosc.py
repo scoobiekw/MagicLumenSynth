@@ -1,0 +1,173 @@
+"""The TouchOSC layout that ships with MagicLumenSynth (#79), read as TouchOSC reads it, against the
+starter rig (#78) through the headless Host seam.
+
+A .tosc file is zlib-compressed XML: nodes (controls) with properties and OSC messages. Faders and
+buttons send their own OSC message; a row of choices (a RADIO) is driven by its Lua script, which
+reads the control's tag: "<names|numbers> <address> <choice> ...", one choice per step, sent as a
+name or a number, and selects the step whose choice the host's feedback names.
+
+Every message a control can send must be one the rig answers (apply_control_message is True), and
+every control that follows the host must find its address in what feedback sends (controls()).
+The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
+import os
+import sys
+import xml.etree.ElementTree as ET
+import zlib
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
+from test_lumensynth_app import App, needs_gl  # noqa: E402
+from test_lumensynth_outputs import Senders  # noqa: E402
+
+LAYOUT = os.path.join(ROOT, "lumensynth", "touchosc", "MagicLumenSynth.tosc")
+W, H = 32, 24
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+@pytest.fixture
+def host(ctx, tmp_path):
+    with Host((W, H), ctx=ctx, senders=Senders(), platform="win32", folder=str(tmp_path)) as h:
+        h.new_patch()
+        yield h
+
+
+def prop(node, key):
+    for p in node.findall("properties/property"):
+        if p.findtext("key") == key:
+            return p.findtext("value")
+    return None
+
+
+def controls():
+    """Every control in the layout: (node type, name, OSC messages, tag, script), where a
+    message is {"path", "args": [values it can send], "send", "receive"}."""
+    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
+    out = []
+    for node in root.iter("node"):
+        msgs = []
+        for osc in node.findall("messages/osc"):
+            path = "".join(p.findtext("value") for p in osc.findall("path/partial"))
+            args = []
+            for a in osc.findall("arguments/partial"):
+                if a.findtext("type") == "CONSTANT":
+                    args.append([a.findtext("value")])
+                else:                                   # a value: its scale's ends and middle
+                    lo, hi = float(a.findtext("scaleMin")), float(a.findtext("scaleMax"))
+                    args.append([lo, (lo + hi) / 2, hi])
+            msgs.append({"path": path, "args": args, "send": osc.findtext("send") == "1",
+                         "receive": osc.findtext("receive") == "1",
+                         "triggers": [t.findtext("condition") for t in osc.findall("triggers/trigger")]})
+        out.append((node.get("type"), prop(node, "name"), msgs, prop(node, "tag"), prop(node, "script")))
+    return out
+
+
+def rows():
+    """The rows of choices: (address, kind, choices)."""
+    out = []
+    for type_, name, _, tag, script in controls():
+        if type_ == "RADIO":
+            kind, address, *choices = tag.split()
+            assert kind in ("names", "numbers") and "onReceiveOSC" in script, name
+            assert len(choices) == int(prop_of(name, "steps")), name
+            out.append((address, kind, choices))
+    return out
+
+
+def prop_of(name, key):
+    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
+    return next(prop(n, key) for n in root.iter("node") if prop(n, "name") == name)
+
+
+def sent(kind, choice):
+    return float(choice) if kind == "numbers" else choice
+
+
+# --- What the layout has
+
+def test_the_layout_has_each_routers_inputs_take_and_quantize_the_mixer_and_the_clock():
+    addresses = {m["path"] for _, _, msgs, _, _ in controls() for m in msgs} | {a for a, _, _ in rows()}
+    for router in ("routera", "routerb"):
+        assert {f"/lumensynth/{router}/{p}" for p in ("program", "preview", "take", "quantize")} <= addresses
+    assert {"/lumensynth/mixer/crossfade", "/lumensynth/mixer/mode", "/lumensynth/mixer/auto",
+            "/lumensynth/tap", "/lumensynth/clock_priority"} <= addresses
+
+
+def test_buttons_for_triggers_send_once_per_press_not_on_release():
+    for type_, name, msgs, _, _ in controls():
+        if type_ == "BUTTON":
+            assert [m["triggers"] for m in msgs] == [["RISE"]], name
+
+
+# --- Every control addresses something the rig answers
+
+def test_every_message_a_fader_or_button_sends_is_one_the_rig_answers(host):
+    for _, name, msgs, _, _ in controls():
+        for m in (m for m in msgs if m["send"]):
+            for value in (m["args"][0] if m["args"] else [None]):
+                args = [] if value is None else [value]
+                assert host.apply_control_message(m["path"], args), (name, m["path"], args)
+
+
+def test_every_choice_in_a_row_is_one_the_rig_answers(host):
+    for address, kind, choices in rows():
+        for choice in choices:
+            assert host.apply_control_message(address, [sent(kind, choice)]), (address, choice)
+
+
+def test_router_input_rows_choose_the_rigs_wired_inputs(host):
+    for router in ("routera", "routerb"):
+        for param in ("program", "preview"):
+            row = next(c for a, k, c in rows() if a == f"/lumensynth/{router}/{param}")
+            assert row == ["1", "2"]
+
+
+# --- Controls follow the host through feedback
+
+def test_every_control_that_follows_the_host_finds_its_address_in_feedback(host):
+    fed = dict(host.controls())
+    for _, name, msgs, _, _ in controls():
+        for m in (m for m in msgs if m["receive"]):
+            assert m["path"] in fed, (name, m["path"])
+    for address, kind, choices in rows():
+        assert address in fed, address
+        assert fed[address][0] in [sent(kind, c) for c in choices], (address, fed[address])
+
+
+def test_a_row_follows_a_change_made_elsewhere(host):
+    host.apply_control_message("/lumensynth/mixer/mode", ["difference"])
+    host.apply_control_message("/lumensynth/clock_priority", ["resolume"])
+    fed = dict(host.controls())
+    assert fed["/lumensynth/mixer/mode"] == ["difference"]
+    assert fed["/lumensynth/clock_priority"][0] == "resolume"
+
+
+# --- It ships
+
+def test_both_builds_carry_the_layout():
+    for script, sep in (("build_lumensynth.bat", ";"), ("build_lumensynth_mac.sh", ":")):
+        with open(os.path.join(ROOT, script)) as f:
+            assert f'--add-data "lumensynth/touchosc{sep}lumensynth/touchosc"' in f.read(), script
+
+
+def test_the_app_serves_the_layout_to_download(tmp_path):
+    needs_gl()
+    app = App(tmp_path)
+    try:
+        body, headers = app.get("/touchosc/MagicLumenSynth.tosc")
+    finally:
+        app.close()
+    assert body == open(LAYOUT, "rb").read()
+    assert "attachment" in headers["Content-Disposition"]

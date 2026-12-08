@@ -3,7 +3,7 @@
 
 After every control change (Host.listeners) the host's values are diffed against what was last
 sent, and only what changed goes out, as one bundle: /lumensynth/<instance>/<param> in real
-units, plus /norm for floats. Values are what was set, not where a glide has got to, so a glide
+units, plus /norm for floats, and the clock's priority order (/lumensynth/clock_priority). Values are what was set, not where a glide has got to, so a glide
 doesn't stream 30 messages a second. A modulated parameter's value does move on its own: the app
 calls tick() every frame, which sends what moved. Each target gets at most one bundle per
 `min_interval` (about 30 a second); changes in between are merged and the latest wins.

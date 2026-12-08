@@ -497,6 +497,39 @@ network.
 **Catching up.** A device gets every value the first time it sends OSC to the app, when the
 feedback settings change, and whenever it sends `/moire/sync`.
 
+### MagicLumenSynth's TouchOSC layout
+
+MagicLumenSynth ships a TouchOSC layout, `MagicLumenSynth.tosc`, for its starter rig (what a
+new patch is). One landscape page has:
+
+- **Router A** and **Router B**: Program and Preview buttons for inputs 1 and 2 (the rig's
+  Looks), **Take**, and Quantize (Now, Beat, Bar).
+- **Mixer**: the A–B crossfade, **Auto** with its length in beats, and the blend Mode.
+- **Clock**: **Tap** (tap tempo) and the clock source (Pulse, Resolume, rtpMIDI, USB MIDI): the
+  one picked leads the master clock when it is there. Tap tempo always comes last, so it isn't one
+  to pick.
+
+Buttons and faders follow MagicLumenSynth through OSC feedback, so a Take made on the page, a
+quantized cut landing or an Auto fading shows on the tablet too.
+
+**Getting the layout.** While MagicLumenSynth runs, open
+`http://127.0.0.1:8775/touchosc/MagicLumenSynth.tosc` in a browser on the same computer to
+download it (if 8775 was taken, the app uses the next free port: see the address it prints). In
+a checkout it is `lumensynth/touchosc/MagicLumenSynth.tosc`. Open it in TouchOSC on the computer
+and send it to the tablet with TouchOSC's editor sync, or copy the file to the tablet.
+
+**Ports.** In TouchOSC, under **Connections → OSC**, set connection 1 to **UDP**, Host = the IP
+address of the computer running MagicLumenSynth, Send Port = **9010**, Receive Port = **9011**.
+MagicLumenSynth sends feedback to whichever device last sent it OSC, and a device gets every value
+the first time it does, so press anything once (or send `/lumensynth/sync`) and the layout
+catches up.
+
+The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
+radios driven by a short Lua script: their tag holds the address and the choice for each step.
+`python tools/touchosc_layout.py` rebuilds the file from the rig's modules;
+`tests/test_lumensynth_touchosc.py` checks that every control addresses something the rig
+answers and follows its feedback.
+
 ---
 
 ## Updates
@@ -638,6 +671,7 @@ included. Both builds carry `THIRD_PARTY_NOTICES.md`.
 | `.github/workflows/mac-release.yml` | Builds the Mac apps for each release (`v*` tags) on GitHub |
 | `build_lumensynth.bat` / `build_lumensynth_mac.sh` / `lumensynth_app.py` | MagicLumenSynth's build scripts and their entry point |
 | `.github/workflows/host-release.yml` | Builds MagicLumenSynth for each of its releases (`magiclumensynth-v*` tags) on GitHub |
+| `lumensynth/touchosc/MagicLumenSynth.tosc` / `tools/touchosc_layout.py` | MagicLumenSynth's TouchOSC layout for the starter rig, and the script that writes it |
 | `THIRD_PARTY_NOTICES.md` | The licences of the libraries MagicLumenSynth's builds bundle |
 | `.github/workflows/tests.yml` | Runs `ruff` and `pytest` on every push |
 | `shaders/MoireField.glsl` | The patterns and blending on the GPU, shared by the preview, live output and Resolume plugins |

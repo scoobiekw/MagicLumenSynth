@@ -868,7 +868,9 @@ class Host:
         real units, with /norm for floats and /depth for field-driven ones: what feedback sends.
         A gliding float reports where it is going. A modulated parameter reports its value as
         modulated now (a rate: its speed), and its modulator's settings (/mod/<setting>): these
-        change every frame, so feedback sends them at its capped rate (OscFeedback.tick)."""
+        change every frame, so feedback sends them at its capped rate (OscFeedback.tick). Last,
+        the master clock's priority order (/lumensynth/clock_priority), whose first source is the
+        one a controller's clock source shows."""
         out = []
         with self.lock:
             for inst in (self.graph.instances.values() if self.graph else ()):
@@ -890,6 +892,8 @@ class Host:
                     if lfo is not None:
                         out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
                                 for k, v in lfo.settings().items()]
+            if self.clock.priority:             # the clock source a controller picked (#79)
+                out.append((CLOCK_PRIORITY, list(self.clock.priority)))
         return out
 
     def _changed(self):
