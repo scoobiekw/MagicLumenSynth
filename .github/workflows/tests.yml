@@ -6,6 +6,8 @@
 # (software rendering), where REQUIRE_GL makes a missing context a failure rather than a skip.
 # macOS runs MagicLumenSynth's host tests (their GL ones skip if the runner has no GL 3.3), with
 # syphon-python installed, where REQUIRE_SYPHON makes Syphon Out's test fail rather than skip.
+# Windows and macOS install pywebview, so MagicLumenSynth's --self-test opens its real window
+# (exit 2 where there is no GL 3.3 to draw with, as on the Windows runner; 0 where there is).
 name: Tests
 
 on:
@@ -23,7 +25,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: python -m pip install numpy pillow moderngl pytest ruff
+        run: python -m pip install numpy pillow moderngl pywebview pytest ruff
 
       - name: Lint
         run: python -m ruff check .
@@ -59,7 +61,8 @@ jobs:
           tests/test_lumensynth_host.py tests/test_lumensynth_graph.py tests/test_lumensynth_params.py
           tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py tests/test_lumensynth_light.py
           tests/test_lumensynth_patches.py tests/test_lumensynth_clock.py tests/test_lumensynth_network_clock.py
-          tests/test_lumensynth_midi.py tests/test_lumensynth_outputs.py tests/test_blend_shader.py
+          tests/test_lumensynth_midi.py tests/test_lumensynth_outputs.py tests/test_lumensynth_app.py
+          tests/test_lumensynth_window.py tests/test_blend_shader.py
           tests/test_resolume_shader.py tests/test_resolume_synth_shader.py
 
   host-macos:
@@ -75,7 +78,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: python -m pip install numpy pillow moderngl pytest "syphon-python[numpy]==0.2.0"
+        run: python -m pip install numpy pillow moderngl pywebview pytest "syphon-python[numpy]==0.2.0"
 
       - name: Host tests
         run: >-
@@ -83,3 +86,4 @@ jobs:
           tests/test_lumensynth_params.py tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py
           tests/test_lumensynth_light.py tests/test_lumensynth_patches.py tests/test_lumensynth_clock.py
           tests/test_lumensynth_network_clock.py tests/test_lumensynth_midi.py tests/test_lumensynth_outputs.py
+          tests/test_lumensynth_app.py tests/test_lumensynth_window.py

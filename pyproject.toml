@@ -28,3 +28,4 @@ ignore = [
 "updater.py" = ["PLC0415"]
 "make_moire.py" = ["PLC0415"]
 "lumensynth/midi.py" = ["PLC0415"]   # python-rtmidi (USB MIDI) is optional
+"lumensynth/window.py" = ["PLC0415"]
