@@ -2,6 +2,7 @@
 loops, unread outputs, a broken module, warm-up and the GPU check (#54).
 
 The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
+import logging
 import os
 import sys
 import time
@@ -204,3 +205,40 @@ def test_a_module_after_a_loop_reads_the_loop_this_frame(ctx):
     with host(ctx) as h:
         h.load_patch(p)
         assert frames(h, 2, ("b", "sum"), ("tail", "sum")) == [(11, 11), (22, 22)]
+
+
+def test_host_status_reports_the_gl_renderer_and_the_host_logs_it_at_start(ctx, caplog):
+    with caplog.at_level(logging.INFO, logger="lumensynth"):
+        with Host((16, 16), ctx=ctx) as h:
+            assert h.status()["renderer"] == ctx.info["GL_RENDERER"]
+    assert ctx.info["GL_RENDERER"] in caplog.text
+
+
+class StandInContext:
+    """A GL context as far as the GPU check sees one: the driver's names for itself."""
+
+    def __init__(self, renderer, vendor):
+        self.info = {"GL_RENDERER": renderer, "GL_VENDOR": vendor}
+
+
+@pytest.mark.parametrize("renderer, vendor, discrete", [
+    ("NVIDIA GeForce RTX 2070 Super with Max-Q Design/PCIe/SSE2", "NVIDIA Corporation", True),
+    ("AMD Radeon RX 6800M", "ATI Technologies Inc.", True),
+    ("Apple M2 Pro", "Apple", True),                          # one GPU: nothing to switch to
+    ("Intel(R) UHD Graphics 630", "Intel", False),
+    ("Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2)", "Intel", False),
+    ("AMD Radeon(TM) Graphics", "ATI Technologies Inc.", False),
+    ("AMD Radeon 780M Graphics", "ATI Technologies Inc.", False),
+    ("llvmpipe (LLVM 15.0.7, 256 bits)", "Mesa", False),
+    ("GDI Generic", "Microsoft Corporation", False),
+])
+def test_host_status_warns_when_the_gl_context_isnt_on_the_discrete_gpu(renderer, vendor, discrete, caplog):
+    with caplog.at_level(logging.WARNING, logger="lumensynth"):
+        status = Host((16, 16), ctx=StandInContext(renderer, vendor)).status()
+    assert status["renderer"] == renderer
+    if discrete:
+        assert status["gpu_warning"] is None
+        assert not caplog.records
+    else:
+        assert renderer in status["gpu_warning"] and "discrete GPU" in status["gpu_warning"]
+        assert "discrete GPU" in caplog.text

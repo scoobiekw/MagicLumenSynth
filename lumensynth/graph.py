@@ -2,8 +2,20 @@
 
 Every wire is one RGBA32F texture at the canvas size, tagged with the kind its output port
 declares; an output feeding several inputs is one texture. Each instance is one full-screen
-pass that writes all its outputs at once (MRT, in the manifest's output order). Instances run
-in wire order (a patch is acyclic for now).
+pass that writes its outputs at once (MRT). Instances run in wire order; where wires form a
+feedback loop, the wire that closes it carries the previous frame (transparent black on the
+first), so each frame is acyclic.
+
+Any output plugs into any input: the input sees the wire's kind and reads it by kind, through
+the standard readings below where it doesn't special-case one.
+
+Outputs nothing reads aren't rendered: an output is read when a wire takes it, when it is an
+instance's main output (the previews show those) or once it has been read with read(). Each
+instance is compiled for the outputs that are read; the others become plain variables, so the
+compiler drops the work that only feeds them.
+
+A module whose pass fails to compile or run passes its main input (its first) through to its
+main output, its other outputs transparent black, and its error is in `errors`.
 
 What a module's fragment shader sees (the host puts this in front of its GLSL):
   #version 330 core; KIND_PICTURE, KIND_PHASE, KIND_COORDINATES, KIND_POLARIZATION
@@ -15,7 +27,10 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
                               gl_FragCoord; check plug_<p> first (unplugged, in_<p> is 1x1 black).
   per parameter <id>:         float (rate parameters: the accumulated position), int (choice
                               index, toggle 0/1) or vec3 (colour, linear Rec.709)
-The module declares its own uniforms and its outputs (layout(location = i) out vec4).
+  vec4 as_picture(vec4 texel, int kind), float as_scalar(vec4 texel, int kind):
+                              the kind's standard readings (see PRELUDE)
+The module declares its own uniforms and its outputs, each as
+`layout(location = i) out vec4 <name>;` with i its index in the manifest's outputs.
 """
 import re
 from dataclasses import dataclass, field

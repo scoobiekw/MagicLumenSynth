@@ -16,12 +16,29 @@ A patch is JSON:
 `version` pins the module version the patch was made with (the newest when absent); params are
 in the manifest's real units, and missing ones take their defaults.
 """
+import logging
+import re
+
 import moderngl
 
 from .graph import Graph, Instance
 from .manifest import ManifestError, Registry
 
 PATCH_FORMAT = 1
+log = logging.getLogger(__name__)
+
+# GL renderers that aren't a discrete GPU: integrated ones (Intel; AMD APUs, named "... Graphics"
+# without "RX"), and software ones. Apple Silicon has one GPU, so it is never warned about.
+_NOT_DISCRETE = re.compile(r"intel|llvmpipe|softpipe|swiftshader|software|gdi generic|basic render"
+                           r"|^(?!.*\brx\b).*radeon.*graphics", re.IGNORECASE)
+
+
+def gpu_warning(renderer):
+    """Why the host shouldn't draw on `renderer` (a GL_RENDERER string), or None."""
+    if not _NOT_DISCRETE.search(renderer):
+        return None
+    return (f"drawing on {renderer}, not the discrete GPU: frames may drop. Switch MagicLumenSynth to the "
+            "discrete GPU (Windows: Settings > Display > Graphics, High performance)")
 
 
 class Host:
@@ -35,6 +52,10 @@ class Host:
         self.registry = Registry(module_dirs) if module_dirs else Registry()
         self.graph = None
         self.time = 0.0
+        self.gpu_warning = gpu_warning(self.renderer)
+        log.info("GL renderer: %s (%s)", self.renderer, self.ctx.info.get("GL_VENDOR", "unknown vendor"))
+        if self.gpu_warning:
+            log.warning(self.gpu_warning)
 
     @property
     def renderer(self):
@@ -43,9 +64,12 @@ class Host:
 
     def status(self):
         """What the performer should know about the host:
-        errors     {instance id: message} for modules whose pass failed (each passes its main
-                   input through, transparent black if none)"""
-        return {"errors": self.graph.errors if self.graph is not None else {}}
+        renderer     the GL renderer it draws with
+        gpu_warning  why that isn't the discrete GPU, or None
+        errors       {instance id: message} for modules whose pass failed (each passes its main
+                     input through, transparent black if none)"""
+        return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
+                "errors": self.graph.errors if self.graph is not None else {}}
 
     def load_patch(self, patch):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
