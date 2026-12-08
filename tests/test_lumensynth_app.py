@@ -59,6 +59,9 @@ def needs_gl():
     standalone_context(330).release()
 
 
+STARTUP = 90            # seconds the app may take to start: macOS CI draws the rig on a software renderer
+REQUEST_TIMEOUT = 30    # seconds a request may wait (an edit recompiles the patch there at a few frames a second)
+
 class App:
     """python -m lumensynth --no-window, and its URL once it serves."""
 
@@ -74,7 +77,7 @@ class App:
         self.lines = queue.Queue()
         threading.Thread(target=lambda: [self.lines.put(line) for line in self.proc.stdout], daemon=True).start()
         self.output, self.url = [], None
-        end = time.monotonic() + 30
+        end = time.monotonic() + STARTUP            # a software renderer starts the rig slowly
         while self.url is None and time.monotonic() < end:
             try:
                 line = self.lines.get(timeout=0.5)
@@ -89,7 +92,7 @@ class App:
         assert self.url, "".join(self.output)
 
     def get(self, path):
-        with urllib.request.urlopen(self.url + path, timeout=10) as r:
+        with urllib.request.urlopen(self.url + path, timeout=REQUEST_TIMEOUT) as r:
             return r.read(), dict(r.headers)
 
     def json(self, path):
@@ -98,7 +101,7 @@ class App:
     def post(self, path, body):
         req = urllib.request.Request(self.url + path, json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as r:
             return json.loads(r.read())
 
     def control(self, address, *args):
@@ -253,8 +256,8 @@ def test_changing_a_parameter_in_the_panel_changes_the_next_frame_and_sends_feed
         done = app.control("/lumensynth/pattern1/spacing/norm", 0.8)
         assert done["ok"]
         after, _ = preview(app, "pattern1", after=done["frame"])
-        got = {}
-        while "/lumensynth/pattern1/spacing" not in got:
+        got = {}                                        # the sync may still be arriving: wait for 0.8
+        while got.get("/lumensynth/pattern1/spacing/norm") != [pytest.approx(0.8)]:
             for addr, args in parse_packet(listener.recvfrom(65536)[0]):
                 got[addr] = args
     finally:
