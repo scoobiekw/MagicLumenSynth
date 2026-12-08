@@ -19,7 +19,7 @@ A patch is JSON (patch.py reads and writes the files and holds the starter patch
      "clock": {"priority": ["pulse", "resolume", "tap"], "beats_per_bar": 4},
      "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "name": "Pattern A",
                     "seed": 1, "params": {...}, "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01},
-                    "sync": {"flow": "beat"}}],
+                    "per_beat": ["flow"]}],
      "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
 `version` pins the module version the patch was made with (the newest when absent); params are
 in the manifest's real units, and missing ones take their defaults, except that a parameter
@@ -27,8 +27,9 @@ that follows the Stage white (White's temperature) follows it until the patch or
 message sets it. `stage_white` (K) sets the host's Stage white; without it the host keeps its
 own. `glide` overrides the
 manifest's suggested glide times (seconds) for this instance; `depth` sets field-driven
-parameters' depths; `sync` {"flow": "beat"} makes a rate parameter a speed per beat of the
-master clock instead of per second. A wire may end at a field-driven parameter instead of an input port.
+parameters' depths; `per_beat` lists the rate parameters that are a speed per beat of the
+master clock instead of per second (patches before it said "sync": {"flow": "beat"}, which
+still loads; the host writes per_beat). A wire may end at a field-driven parameter instead of an input port.
 `clock` is the master clock's priority order (source ids; sources it doesn't list follow,
 network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
 `seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
@@ -50,6 +51,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/patch/load <path>          open a patch file (as open_patch); from a thread other
+                                           than the one that made the host, at the next frame
 Every other message is offered to the clock sources first (Pulse's /beat and so on).
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
@@ -68,32 +71,39 @@ from .clock import MasterClock
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import ManifestError, Registry
+from .messages import address_key, first_number, whole
 from . import patch as patch_file
 from .params import Values, to_norm
 from .patch import PATCH_FORMAT
 from .sends import Sends, open_sender
-from .services import SendService
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires")    # what load_patch reads
-INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "sync")
+INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "per_beat",
+                   "sync")              # sync: per_beat's old form, read and not written back
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 log = logging.getLogger("lumensynth.control")
-TAP = "/lumensynth/tap"                         # host-level clock addresses: two parts, so they
-BEATS_PER_BAR = "/lumensynth/beats_per_bar"     # never clash with /lumensynth/<instance>/<param>
-CLOCK_PRIORITY = "/lumensynth/clock_priority"
-RESOLUME_ADDRESS = "/lumensynth/resolume_address"
-RESOLUME_PORT = "/lumensynth/resolume_port"
-RESOLUME_LISTEN_PORT = "/lumensynth/resolume_listen_port"
-STAGE_WHITE_ADDRESS = "/lumensynth/stage_white"
+NOT_A_VALUE = "not a value it takes"
+PREFIX = "/lumensynth"
+PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
+TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
+BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
+CLOCK_PRIORITY = PREFIX + "/clock_priority"
+RESOLUME_ADDRESS = PREFIX + "/resolume_address"
+RESOLUME_PORT = PREFIX + "/resolume_port"
+RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
+STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
+PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
 
 gpu_log = logging.getLogger("lumensynth.gpu")
 
-# GL renderers that aren't a discrete GPU: integrated ones (Intel; AMD APUs, named "... Graphics"
-# without "RX"), and software ones. Apple Silicon has one GPU, so it is never warned about.
-_NOT_DISCRETE = re.compile(r"intel|llvmpipe|softpipe|swiftshader|software|gdi generic|basic render"
-                           r"|^(?!.*\brx\b).*radeon.*graphics", re.IGNORECASE)
+# GL renderers that aren't a discrete GPU: integrated ones (Intel's, except the Arc cards, named
+# by a model such as A770 or B580M, where the integrated Arc is "Arc Graphics" or "Arc 140V";
+# AMD APUs, named "... Graphics" without "RX"), and software ones. Apple Silicon has one GPU,
+# so it is never warned about.
+_NOT_DISCRETE = re.compile(r"^(?!.*\barc\S*\s+[ab]\d{3}).*intel|llvmpipe|softpipe|swiftshader|software"
+                           r"|gdi generic|basic render|^(?!.*\brx\b).*radeon.*graphics", re.IGNORECASE)
 
 
 def gpu_warning(renderer):
@@ -112,6 +122,14 @@ def _canvas(size):
     if w < 1 or h < 1:
         raise ManifestError(f"a patch's canvas is [width, height] in px, not {size!r}")
     return w, h
+
+
+def _per_beat(raw):
+    """An instance's rate parameters that run per beat: "per_beat": [ids], or the older
+    "sync": {id: "beat"}."""
+    if "per_beat" in raw:
+        return raw["per_beat"]
+    return [k for k, v in (raw.get("sync") or {}).items() if v == "beat"]
 
 
 def _seed(seed, iid):
@@ -148,6 +166,8 @@ class Host:
             self.clock.add_source(source)
         self.clock.update(self.time)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
+        self._gl_thread = threading.get_ident()     # the thread that owns the GL context
+        self._pending_patch = None          # (path, patch) a control message from another thread loaded
         self.listeners = []                 # called with no arguments after a control change
         self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
         self.gpu_warning = gpu_warning(self.renderer)
@@ -183,7 +203,7 @@ class Host:
         compiles     shader programs compiled for the loaded patch (loading compiles them all)
         runs         {instance id: passes run}, counting the warm-up run when the patch loaded
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
-                     "sources": [{"id", "kind", "alive", "bpm"}] in priority order}
+                     "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
         outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
                      last frame: "spout" or "syphon", the sender name, whether it sent, and why
                      not (no Spout here, a name another Output has) or None
@@ -214,7 +234,7 @@ class Host:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
             m = self.registry.get(raw.get("module"), raw.get("version"))
             instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
-                                                     raw.get("sync")),
+                                                     _per_beat(raw)),
                                       name=str(raw.get("name", iid)), seed=_seed(raw.get("seed"), iid),
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS})
         for wire in patch.get("wires", []):
@@ -224,7 +244,7 @@ class Host:
             m = instances[dst].manifest if dst in instances else None
             if m is None or inp not in {p.id for p in m.inputs} | {p.id for p in m.parameters if p.field}:
                 raise ManifestError(f"wire to unknown input {dst}/{inp}")
-            instances[dst].links[inp] = (src, out)
+            instances[dst].wires[inp] = (src, out)
             instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
         graph = Graph(self.ctx, size, instances.values(), self.sends)
         graph.advance(self.time)            # rates where they'd be had it run from 0 s: the same
@@ -253,8 +273,8 @@ class Host:
                     "version": inst.manifest.version, "name": inst.name, "seed": inst.seed,
                     "params": {p.id: v.targets[p.id] for p in inst.manifest.parameters if p.type != "trigger"},
                     "glide": dict(v.glide_override), "depth": dict(v.depths),
-                    "sync": {pid: "beat" for pid in sorted(v.by_beat)}})
-                for port, (src, out) in inst.links.items():
+                    "per_beat": sorted(v.per_beat)})
+                for port, (src, out) in inst.wires.items():
                     wires.append({**copy.deepcopy(inst.wire_extra.get(port, {})),
                                   "from": [src, out], "to": [inst.id, port]})
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
@@ -285,11 +305,19 @@ class Host:
             self.time = seconds
 
     def run_frame(self):
-        if self.graph is None:
-            raise RuntimeError("no patch loaded")
+        """Run a frame at the clock's time; a patch a control message loaded from another thread
+        loads first."""
         with self.lock:
-            c = self.clock
-            self.graph.run(self.time, c.beat, c.bpm, c.beats_per_bar)
+            pending, self._pending_patch = self._pending_patch, None
+            if pending is not None:
+                try:
+                    self.load_patch(pending[1])
+                except ValueError as e:                     # ManifestError is a ValueError
+                    log.warning("ignored control message %s [%r]: can't load the patch: %s",
+                                PATCH_LOAD, pending[0], e)
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            self.graph.run(self.time, self.clock.reading())
 
     # ------------------------------------------------------------ control path
     def _instance(self, name):
@@ -301,7 +329,7 @@ class Host:
         """(instance, parameter, suffix) for a control address, or None if the host has no such
         parameter. suffix is "", "norm" or "depth"."""
         parts = [p for p in address.lower().split("/") if p]
-        if len(parts) not in (3, 4) or parts[0] != "lumensynth":
+        if len(parts) not in (3, 4) or parts[0] != PREFIX.strip("/"):
             return None
         suffix = parts[3] if len(parts) == 4 else ""
         inst = self._instance(parts[1])
@@ -314,10 +342,10 @@ class Host:
         """Apply one control message (see the module docstring); True if it changed something
         the host knows. This is the path the OSC server uses."""
         with self.lock:
-            clock = self._clock_message(address, args)
-            found = self.resolve(address) if clock is None else None
-            if clock is not None:
-                ok, why = clock, "not a value it takes"
+            done = self._host_message(address, args)
+            found = self.resolve(address) if done is None else None
+            if done is not None:
+                ok, why = done
             elif found is None:
                 ok, why = False, "unknown address"
             else:
@@ -326,43 +354,62 @@ class Host:
                     ok = inst.values.set_depth(p.id, args)
                 else:
                     ok = inst.values.set(p.id, args, norm=suffix == "norm")
-                why = "not a value it takes"
+                why = NOT_A_VALUE
         if not ok:
             log.warning("ignored control message %s %s: %s", address, list(args), why)
             return False
         self._changed()
         return True
 
-    def _clock_message(self, address, args):
-        """The host-level messages (the Stage white, the master clock's), then whatever a clock
-        source takes (Pulse's /beat, ...). None if it isn't one, else whether it was applied."""
-        name = address.lower().rstrip("/")
+    def _host_message(self, address, args):
+        """The host-level messages (patch load, the Stage white, the master clock's and the
+        Resolume check's settings), then whatever a clock source takes (Pulse's /beat, ...).
+        None if it isn't one, else (whether it was applied, why not)."""
+        name = address_key(address)
+        if name == PATCH_LOAD:
+            return self._load_message(args)
         if name == STAGE_WHITE_ADDRESS:
-            v = args[0] if args else None
-            if not isinstance(v, (int, float)) or isinstance(v, bool) or v != v:
-                return False
-            self.stage_white = v
-            return True
+            v = first_number(args)
+            if v is not None:
+                self.stage_white = v
+            return v is not None, NOT_A_VALUE
         if name == TAP:
             self.clock.tap.tap(self.time)
-            return True
+            return True, ""
         if name == BEATS_PER_BAR:
-            v = args[0] if args else None
-            return isinstance(v, (int, float)) and not isinstance(v, bool) and v == int(v)                 and self.clock.set_beats_per_bar(v)
+            n = whole(args[0]) if args else None
+            return n is not None and self.clock.set_beats_per_bar(n), NOT_A_VALUE
         if name == CLOCK_PRIORITY:
-            if not args or not all(isinstance(a, str) for a in args):
-                return False
-            self.clock.set_priority(args)
-            return True
-        if name == RESOLUME_ADDRESS:
-            return len(args) == 1 and self.resolume.set_address(args[0])
-        if name == RESOLUME_PORT:
-            return len(args) == 1 and self.resolume.set_port(args[0])
-        if name == RESOLUME_LISTEN_PORT:
-            return len(args) == 1 and self.resolume.set_listen_port(args[0])
+            ok = bool(args) and all(isinstance(a, str) for a in args)
+            if ok:
+                self.clock.set_priority(args)
+            return ok, NOT_A_VALUE
+        setters = {RESOLUME_ADDRESS: self.resolume.set_address, RESOLUME_PORT: self.resolume.set_port,
+                   RESOLUME_LISTEN_PORT: self.resolume.set_listen_port}
+        if name in setters:
+            return len(args) == 1 and setters[name](args[0]), NOT_A_VALUE
         if self.clock.handle(address, args, self.time):
-            return True
+            return True, ""
         return None
+
+    def _load_message(self, args):
+        """/lumensynth/patch/load <path>: open a patch file. The file is read now; the patch
+        loads now on the thread that made the host (it owns the GL context), else at the next
+        frame (run_frame), which is on that thread."""
+        if len(args) != 1 or not isinstance(args[0], str) or not args[0].strip():
+            return False, "not a patch file's path"
+        try:
+            patch = patch_file.read(args[0])
+        except (OSError, ValueError) as e:
+            return False, f"can't read the patch: {e}"
+        if threading.get_ident() != self._gl_thread:
+            self._pending_patch = (args[0], patch)
+            return True, ""
+        try:
+            self.load_patch(patch)
+        except ValueError as e:                             # ManifestError is a ValueError
+            return False, f"can't load the patch: {e}"
+        return True, ""
 
     def rename_instance(self, old, new):
         """Give an instance a new id; its control addresses follow. Ids are lowercase letters,
@@ -401,7 +448,7 @@ class Host:
                 for p in inst.manifest.parameters:
                     if p.type == "trigger":
                         continue
-                    addr, v = f"/lumensynth/{inst.id}/{p.id}", inst.values.targets[p.id]
+                    addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
                     if p.type == "float":
                         out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v))])]
                     elif p.type == "toggle":
@@ -436,7 +483,7 @@ class Host:
         if self.graph is None:
             raise RuntimeError("no patch loaded")
         inst = self.graph.instances.get(instance_id)
-        send = next((s for s in inst.services if isinstance(s, SendService)), None) if inst else None
+        send = inst.send if inst else None
         if send is None:
             raise KeyError(f"{instance_id!r} isn't an Output in the patch")
         w, h = self.size

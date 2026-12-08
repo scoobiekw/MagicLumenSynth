@@ -34,13 +34,14 @@ def ctx():
     ctx.release()
 
 
-def render(ctx, params=None, beam_a=None, beam_b=None, path=None, size=(W, H), t=0.0):
+def render(ctx, params=None, beam_a=None, beam_b=None, path=None, size=(W, H), t=0.0, fields=None, depth=None):
     """Interference's outputs (picture, phase) with the given sources wired in. Each source is
-    (module, output port, params), e.g. ("flat", "picture", {"level": 0.25})."""
-    patch = {"format": 1, "instances": [{"id": "fringes", "module": "interference",
+    (module, output port, params), e.g. ("flat", "picture", {"level": 0.25}). `fields` wires
+    sources into field-driven parameters ({parameter: source}), at the `depth` given for each."""
+    patch = {"format": 1, "instances": [{"id": "fringes", "module": "interference", "depth": depth or {},
                                         "params": {"light": "laser", **(params or {})}}],
              "wires": []}
-    for port, source in (("beam_a", beam_a), ("beam_b", beam_b), ("path", path)):
+    for port, source in (("beam_a", beam_a), ("beam_b", beam_b), ("path", path), *(fields or {}).items()):
         if source:
             module, out, sp = source
             patch["instances"].append({"id": port + "_src", "module": module, "params": sp})
@@ -125,10 +126,53 @@ def test_unequal_beams_give_visibility_2_sqrt_i1_i2_over_their_sum(ctx, i1, i2, 
     assert phase[..., 2] == pytest.approx(expected * fade, abs=1e-4)      # the Phase output's amplitude
 
 
-def test_balance_turns_one_beam_down(ctx):
+@pytest.mark.parametrize("balance, alone", [(-1.0, 0.75), (1.0, 3.0)])
+def test_balance_at_either_end_shows_that_beam_as_it_shows_alone(ctx, balance, alone):
+    # the maintainer's decision on #51: a lone beam shows at its own full brightness, so "A only"
+    # (-1) is beam A as it shows with no partner, and "B only" (+1) is beam B, without fringes
+    picture, _ = render(ctx, {"fringe_spacing": 2.0, "balance": balance},
+                        beam_a=("flat", "picture", {"level": 0.75}), beam_b=("flat", "picture", {"level": 3.0}))
+    assert luminance(picture) == pytest.approx(alone, rel=1e-4)
+    assert picture[..., 3] == pytest.approx(1.0)
+
+
+def test_balance_at_either_end_of_two_unplugged_beams_is_one_unit_beam(ctx):
     picture, _ = render(ctx, {"fringe_spacing": 2.0, "balance": -1.0})   # A only
+    assert luminance(picture) == pytest.approx(1.0, abs=1e-4)             # one unit beam, no fringes
+
+
+# --- Field-driven Coherence, Balance and Path offset (#28's table): a wire varies them per pixel
+
+def test_a_wire_into_coherence_varies_the_fringe_visibility_per_pixel(ctx):
+    # a phase ramp of 1/W cycles a column, at depth 1 on Coherence 0: coherence x / W in column x
+    spacing = 4.0                                     # fringes down the canvas (tilt 90): 2 per column
+    picture, phase = render(ctx, {"fringe_spacing": spacing, "tilt_angle": 90.0, "coherence": 0.0},
+                            fields={"coherence": ("phase_source", "phase", {"freq_x": 1.0 / W})},
+                            depth={"coherence": 1.0})
+    coherence = np.arange(W) / W
+    fade = sinc_fade(spacing / W)
+    assert phase[0, :, 2] == pytest.approx(coherence * fade, abs=1e-4)
     lum = luminance(picture)
-    assert lum == pytest.approx(0.5, abs=1e-4)                            # one unit beam, no fringes
+    seen = (lum.max(axis=0) - lum.min(axis=0)) / (lum.max(axis=0) + lum.min(axis=0))
+    assert seen == pytest.approx(coherence * fade, abs=5e-3)          # each column's own visibility
+
+
+def test_a_wire_into_balance_turns_a_beam_down(ctx):
+    # a level-1 picture at depth -1 on Balance 0: Balance -1, A only
+    picture, _ = render(ctx, {"fringe_spacing": 2.0}, beam_a=("flat", "picture", {"level": 0.75}),
+                        beam_b=("flat", "picture", {"level": 3.0}),
+                        fields={"balance": ("flat", "picture", {"level": 1.0})}, depth={"balance": -1.0})
+    assert luminance(picture) == pytest.approx(0.75, rel=1e-4)
+
+
+def test_a_wire_into_path_offset_shifts_the_fringes_as_path_offset_does(ctx):
+    # a level-0.5 picture at depth 400 nm: the same fringes as Path offset 200 nm
+    driven, _ = render(ctx, {"fringe_spacing": 3.0}, fields={"path_offset": ("flat", "picture", {"level": 0.5})},
+                       depth={"path_offset": 400.0})
+    offset, _ = render(ctx, {"fringe_spacing": 3.0, "path_offset": 200.0})
+    plain, _ = render(ctx, {"fringe_spacing": 3.0})
+    assert luminance(driven) == pytest.approx(luminance(offset), abs=1e-4)
+    assert np.abs(luminance(driven) - luminance(plain)).max() > 0.1
 
 
 # --- Physics check 6: fringes finer than a pixel fade to the mean instead of aliasing

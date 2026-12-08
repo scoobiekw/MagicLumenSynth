@@ -38,7 +38,7 @@ import struct
 import threading
 from collections import deque
 
-from .clock import FRESH_BEATS, ClockSource, valid_bpm
+from .clock import ClockSource, fresh, valid_bpm
 
 log = logging.getLogger("lumensynth.midi")
 RTPMIDI, USB_MIDI = "rtpmidi", "usb_midi"
@@ -261,8 +261,8 @@ class RtpMidiSession:
 
 
 class MidiClockSource(ClockSource):
-    def __init__(self, id, kind):
-        self.id, self.kind = id, kind
+    def __init__(self, id, reach):
+        self.id, self.reach = id, reach
         self.tracker = MidiClock()
 
     def receive(self, data, now):
@@ -274,7 +274,7 @@ class MidiClockSource(ClockSource):
 
     def alive(self, now):
         t = self.tracker
-        return t.bpm is not None and now - t.last_pulse <= FRESH_BEATS * 60.0 / t.bpm
+        return t.last_pulse is not None and fresh(now - t.last_pulse, t.bpm)
 
     def bpm(self, now):
         return self.tracker.bpm

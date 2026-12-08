@@ -220,6 +220,23 @@ def test_a_control_the_host_doesnt_know_is_refused(app):
     assert app.control("/lumensynth/nobody/spacing", 1.0)["ok"] is False
 
 
+def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
+    # "Python owns shared values": the page sends to the addresses /api/config gives, with
+    # beats per bar's limit from the clock, and keeps no copy of them
+    config = app.json("/api/config")
+    control = config["control"]
+    assert config["max_beats_per_bar"] == 16 and config["stage_white_range"] == [1800.0, 10000.0]
+    param = control["param"].replace("{instance}", "pattern1").replace("{param}", "spacing")
+    assert app.control(param, 0.03)["ok"]
+    assert app.control(control["beats_per_bar"], 16)["ok"] and not app.control(control["beats_per_bar"], 17)["ok"]
+    assert app.control(control["beats_per_bar"], 4)["ok"]
+    assert app.control(control["stage_white"], 5200.0)["ok"]
+    assert app.control(control["clock_priority"], "pulse", "resolume")["ok"]
+    assert app.control(control["tap"])["ok"]
+    page, _ = app.get("/")
+    assert b"/lumensynth/" not in page
+
+
 def test_stage_white_is_set_from_the_page(app):
     assert app.control("/lumensynth/stage_white", 3200.0)["ok"]
     assert app.json("/api/state")["stage_white"] == 3200.0

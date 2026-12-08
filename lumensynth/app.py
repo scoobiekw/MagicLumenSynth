@@ -19,7 +19,9 @@ there, and the patch is reopened there (settings.Session). Around it:
 HTTP API (JSON in and out):
   GET  /                      the page;  /full  the full-resolution preview page
   GET  /api/config            what the page needs once: title, canvas sizes, Stage white range,
-                              OSC addresses, host_error (why there is no Host: no GL here)
+                              beats per bar's limit, the control addresses it sends to
+                              ("param" has {instance} and {param} to fill in), the OSC
+                              addresses' help, host_error (why there is no Host: no GL here)
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), the clock (Host.status), Stage white, canvas, GPU warning,
                               OSC and MIDI status, the frame count and the previews' frame
@@ -48,13 +50,13 @@ from PIL import Image
 
 from . import settings
 from .feedback import FEEDBACK_PORT, OscFeedback
-from .host import STAGE_WHITE_RANGE, Host
+from .clock import MAX_BEATS_PER_BAR
+from .host import BEATS_PER_BAR, CLOCK_PRIORITY, PARAM_ADDRESS, STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host
 from .live import FPS, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
-from .services import SendService
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -66,6 +68,9 @@ THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
 FULL_PREVIEW_HOLD = 2.0         # seconds the full-size preview is read after its page last asked
 CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]
 MAX_CANVAS = 8192
+CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
+    "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
+    "stage_white": STAGE_WHITE_ADDRESS}
 log = logging.getLogger("lumensynth.app")
 
 
@@ -303,7 +308,7 @@ class App:
         """The instance the main view shows: the patch's first Output, else its last instance."""
         order = host.graph.order
         for inst in order:
-            if any(isinstance(s, SendService) for s in inst.services):
+            if inst.send is not None:
                 return inst.id
         return order[-1].id if order else None
 
@@ -319,8 +324,8 @@ class App:
     # ------------------------------------------------------------ what the page asks
     def config(self):
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
-                "stage_white_range": list(STAGE_WHITE_RANGE), "addresses": ADDRESS_HELP,
-                "preview_fps": PREVIEW_FPS}
+                "stage_white_range": list(STAGE_WHITE_RANGE), "max_beats_per_bar": MAX_BEATS_PER_BAR,
+                "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS}
 
     def state(self):
         host = self.host

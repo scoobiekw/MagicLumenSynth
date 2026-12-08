@@ -50,10 +50,11 @@ from dataclasses import dataclass, field
 import moderngl
 import numpy as np
 
+from .clock import ClockReading
 from .manifest import KINDS
 from .params import Values
 from .sends import Sends
-from .services import SERVICES, VERTEX
+from .services import SERVICES, VERTEX, SendService
 
 STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
 
@@ -146,18 +147,29 @@ class Instance:
     id: str
     manifest: object
     values: Values                                  # its parameters (params.py)
-    links: dict = field(default_factory=dict)       # input port or field-driven parameter ->
-                                                    # (instance id, output port)
+    wires: dict = field(default_factory=dict)       # the wires in: input port or field-driven
+                                                    # parameter -> (instance id, output port)
     name: str = ""                                  # the display name
     seed: int = 0                                   # 0 .. 2**31 - 1
     extra: dict = field(default_factory=dict)       # the patch's fields the host doesn't read
-    wire_extra: dict = field(default_factory=dict)  # port in links -> its wire's unread fields
+    wire_extra: dict = field(default_factory=dict)  # port in wires -> its wire's unread fields
     outputs: dict = field(default_factory=dict)     # output port -> Wire
     services: list = field(default_factory=list)    # host services (services.py)
     program: moderngl.Program = None
     vao: moderngl.VertexArray = None
     fbo: moderngl.Framebuffer = None
     error: str = None                               # why its pass failed (it passes its main input through)
+
+    @property
+    def send(self):
+        """Its send (an Output's SendService), or None if it isn't an Output."""
+        return next((s for s in self.services if isinstance(s, SendService)), None)
+
+    @property
+    def label(self):
+        """The module as an error names it: "Interference (interference 0.2.0)"."""
+        m = self.manifest
+        return f"{m.name} ({m.id} {m.version})"
 
 
 def _passthrough(main_input, n_outputs):
@@ -179,7 +191,7 @@ def _ordered(instances):
     done, order, feedback = set(), [], set()
 
     def waits_on(inst):
-        return {src for port, (src, _) in inst.links.items() if src not in done and (inst.id, port) not in feedback}
+        return {src for port, (src, _) in inst.wires.items() if src not in done and (inst.id, port) not in feedback}
 
     pending = list(instances.values())
     while pending:
@@ -193,7 +205,7 @@ def _ordered(instances):
                         if other.id not in downstream and here in waits_on(other):
                             downstream.add(other.id)
                             todo.append(other.id)
-                closing = {port for port, (src, _) in inst.links.items() if src in downstream}
+                closing = {port for port, (src, _) in inst.wires.items() if src in downstream}
                 if closing:
                     feedback |= {(inst.id, port) for port in closing}
                     break
@@ -218,11 +230,11 @@ class Graph:
         self.instances = {i.id: i for i in instances}
         self.order, self.feedback = _ordered(self.instances)
         # the outputs something reads, (instance id, output port): wires, the previews, read()
-        self.watched = {(i, link_port) for inst in self.instances.values() for i, link_port in inst.links.values()}
+        self.watched = {source for inst in self.instances.values() for source in inst.wires.values()}
         self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()}     # the previews
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         self.time = None        # the time of the last frame run
-        self.beat = (0.0, 120.0, 4)     # and the master clock's beat, BPM and beats per bar
+        self.clock = ClockReading()     # and the master clock's then
         self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
         self.runs = {}          # instance id -> passes run, warm-up included
         try:
@@ -230,12 +242,12 @@ class Graph:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
                 self._build(inst)
             for iid, port in self.feedback:
-                link = self.instances[iid].links[port]
-                if link not in self.previous:
+                source = self.instances[iid].wires[port]
+                if source not in self.previous:
                     tex = self._texture()
-                    src = self.instances[link[0]].outputs[link[1]].texture
-                    self.previous[link] = (tex, self.ctx.framebuffer(color_attachments=[tex]),
-                                           self.ctx.framebuffer(color_attachments=[src]))
+                    src = self.instances[source[0]].outputs[source[1]].texture
+                    self.previous[source] = (tex, self.ctx.framebuffer(color_attachments=[tex]),
+                                             self.ctx.framebuffer(color_attachments=[src]))
         except Exception:
             self.release()
             raise
@@ -252,7 +264,7 @@ class Graph:
                 self.compiles += 1
                 inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + fragment)
             except moderngl.Error as e:
-                inst.error = f"{m.name} ({m.id} {m.version}) didn't compile: {e}"
+                inst.error = f"{inst.label} didn't compile: {e}"
         if inst.error is not None:
             self.compiles += 1
             inst.program = self.ctx.program(vertex_shader=VERTEX,
@@ -311,10 +323,9 @@ class Graph:
         self.ctx.finish()
         self.time = None
 
-    def run(self, time, beat=0.0, bpm=120.0, beats_per_bar=4):
-        """Run a frame at `time` seconds, the master clock at `beat` (continuous), `bpm` and
-        `beats_per_bar`."""
-        self.beat = (float(beat), float(bpm), int(beats_per_bar))
+    def run(self, time, clock=ClockReading()):
+        """Run a frame at `time` seconds, the master clock reading `clock` (a ClockReading)."""
+        self.clock = clock
         for _, fbo, src in self.previous.values():      # keep last frame for the loops
             self.ctx.copy_framebuffer(fbo, src)
         for inst in self.order:
@@ -329,20 +340,20 @@ class Graph:
         except Exception as e:          # a pass that won't run: from now on, pass the main input through
             if inst.error is not None:
                 raise
-            inst.error = f"{inst.manifest.name} ({inst.manifest.id} {inst.manifest.version}) didn't run: {e}"
+            inst.error = f"{inst.label} didn't run: {e}"
             self._build(inst)
             self._pass(inst, time)
 
     def _pass(self, inst, time):
         m = inst.manifest
         for unit, port in enumerate(self._samplers(m).values()):
-            link = inst.links.get(port)
-            wire = self.instances[link[0]].outputs[link[1]] if link else None
+            source = inst.wires.get(port)
+            wire = self.instances[source[0]].outputs[source[1]] if source else None
             if wire and (inst.id, port) in self.feedback:
-                self.previous[link][0].use(unit)
+                self.previous[source][0].use(unit)
             else:
                 (wire.texture if wire else self.empty).use(unit)
-            kind, pair = self._describe(link) if link else ("picture", False)
+            kind, pair = self._describe(source) if source else ("picture", False)
             self._set(inst, "plug_" + port, int(wire is not None))
             self._set(inst, "kind_" + port, KINDS.index(kind))
             self._set(inst, "pair_" + port, int(pair))
@@ -350,8 +361,9 @@ class Graph:
         self._set(inst, "time", float(time))
         values = self.values(inst)
         self._set(inst, "seed", int(inst.seed))
-        for name, v in zip(("beat", "bpm", "beats_per_bar"), self.beat):
-            self._set(inst, name, v)
+        self._set(inst, "beat", float(self.clock.beat))
+        self._set(inst, "bpm", float(self.clock.bpm))
+        self._set(inst, "beats_per_bar", int(self.clock.beats_per_bar))
         for p in m.parameters:
             v = values[p.id]
             if p.field:
@@ -385,15 +397,15 @@ class Graph:
                 values[p.id] = follow[p.follows]
         return values
 
-    def _describe(self, link, seen=()):
-        """The kind of what the output `link` carries, and whether it is a phase pair. A failed
-        instance's main output carries what its main input does."""
-        src = self.instances[link[0]]
+    def _describe(self, source, seen=()):
+        """The kind of what the output `source` (instance id, output port) carries, and whether
+        it is a phase pair. A failed instance's main output carries what its main input does."""
+        src = self.instances[source[0]]
         m = src.manifest
-        through = src.error is not None and link[1] == m.outputs[0].id and m.inputs and m.inputs[0].id in src.links
-        if through and link not in seen:
-            return self._describe(src.links[m.inputs[0].id], (*seen, link))
-        port = next(p for p in m.outputs if p.id == link[1])
+        through = src.error is not None and source[1] == m.outputs[0].id and m.inputs and m.inputs[0].id in src.wires
+        if through and source not in seen:
+            return self._describe(src.wires[m.inputs[0].id], (*seen, source))
+        port = next(p for p in m.outputs if p.id == source[1])
         return port.kind, bool(port.carries_pair(src.values.now()))
 
     def rename(self, old, new):
@@ -403,7 +415,7 @@ class Graph:
 
         self.instances = {(new if k == old else k): v for k, v in self.instances.items()}
         for inst in self.instances.values():
-            inst.links = {port: moved(link) for port, link in inst.links.items()}
+            inst.wires = {port: moved(source) for port, source in inst.wires.items()}
         self.instances[new].id = new
         self.runs = {(new if k == old else k): v for k, v in self.runs.items()}
         self.watched = {moved(k) for k in self.watched}

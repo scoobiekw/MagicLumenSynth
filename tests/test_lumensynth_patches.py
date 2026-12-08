@@ -5,6 +5,7 @@ file it writes. The GL tests skip without an OpenGL 3.3 context; CI runs them on
 import json
 import os
 import sys
+import threading
 
 import numpy as np
 import pytest
@@ -45,6 +46,16 @@ def frames(host, *instance_ids, t=0.0):
     return [host.read_output(i) for i in instance_ids]
 
 
+def assert_same_render(got, want):
+    """Two renders of the same patch at the same time on the host's clock, from shaders compiled
+    separately (another load, another instance). macOS's Apple Software Renderer can differ in
+    the last bit between two compiles of the same shader with the same uniforms (measured on CI:
+    Pattern's phase output changes between loads, never between frames, by float rounding, which
+    Interference's fringes turn into up to 6e-5); every other renderer gives identical frames.
+    1e-4 is far below what a wrong parameter, seed or time changes."""
+    np.testing.assert_allclose(got, want, rtol=0, atol=1e-4)
+
+
 TWO_PATTERNS = {
     "format": 1,
     "instances": [
@@ -69,7 +80,7 @@ def test_a_saved_patch_loads_to_identical_frames(ctx, tmp_path):
         host.open_patch(tmp_path / "look.json")
         got = frames(host, "fringes", "left", "right", t=2.0)
     for g, w in zip(got, want):
-        np.testing.assert_array_equal(g, w)
+        assert_same_render(g, w)
 
 
 # --- Same patch, same clock, same frames; seeds
@@ -83,7 +94,7 @@ def test_the_same_patch_and_clock_give_the_same_frames_whenever_the_patch_is_loa
         host.set_time(5.0)
         host.load_patch(TWO_PATTERNS)               # loaded mid-show, the clock already at 5 s
         got = frames(host, "fringes", t=3.0)[0]
-    np.testing.assert_array_equal(got, want)
+    assert_same_render(got, want)
 
 
 SPECKLES = {"format": 1, "instances": [{"id": "one", "module": "speckle", "seed": 7},
@@ -95,7 +106,7 @@ def test_instances_with_the_same_seed_draw_the_same_and_a_reroll_changes_only_th
     with make_host(ctx) as host:
         host.load_patch(SPECKLES)
         one, two, lines = frames(host, "one", "two", "lines")
-        np.testing.assert_array_equal(one, two)
+        assert_same_render(one, two)
         old = host.patch()["instances"][0]["seed"]
         host.reroll_seed("one")
         new = host.patch()["instances"][0]["seed"]
@@ -114,7 +125,7 @@ def test_a_rerolled_seed_is_saved_with_the_patch(ctx):
         want = frames(host, "two")[0]
     with make_host(ctx) as host:
         host.load_patch(json.loads(json.dumps(saved)))
-        np.testing.assert_array_equal(frames(host, "two")[0], want)
+        assert_same_render(frames(host, "two")[0], want)
 
 
 # --- Unknown fields and newer patches
@@ -151,10 +162,31 @@ def test_a_saved_patch_pins_module_versions_and_holds_the_canvas_names_and_seeds
     assert saved["format"] == 1
     assert saved["canvas"] == [320, 180]
     for inst in saved["instances"]:
-        assert inst["version"] == {"interference": "0.1.0", "pattern": "0.1.0"}[inst["module"]]
+        assert inst["version"] == {"interference": "0.2.0", "pattern": "0.1.0"}[inst["module"]]
         assert inst["name"] and isinstance(inst["seed"], int)
     right = next(i for i in saved["instances"] if i["id"] == "right")
     assert right["glide"] == {"angle": 0.0}
+
+
+def test_a_patch_pinned_to_an_older_module_version_renders_as_it_did(ctx):
+    # Interference 0.1.0, before Balance's ends showed a beam as it shows alone (0.2.0): "A only"
+    # of two unit beams was half as bright, and Coherence took no wire
+    def fringes(version, *fields):
+        patch = {"format": 1, "instances": [
+            {"id": "fringes", "module": "interference", "version": version,
+             "params": {"light": "laser", "balance": -1.0}},
+            {"id": "flat", "module": "flat"}],
+            "wires": [{"from": ["flat", "picture"], "to": ["fringes", port]} for port in fields]}
+        with make_host(ctx) as host:
+            host.load_patch(patch)
+            assert host.patch()["instances"][0]["version"] == version
+            return frames(host, "fringes")[0][..., :3] @ [0.2126, 0.7152, 0.0722]
+
+    assert fringes("0.1.0") == pytest.approx(0.5, abs=1e-4)
+    assert fringes("0.2.0") == pytest.approx(1.0, abs=1e-4)
+    with pytest.raises(ManifestError, match="coherence"):
+        fringes("0.1.0", "coherence")
+    fringes("0.2.0", "coherence")
 
 
 def newer_format():
@@ -178,6 +210,47 @@ def test_a_patch_from_a_newer_version_fails_clearly_and_the_running_patch_plays_
     message = str(err.value)
     assert says in message and "newer" in message and "Update MagicLumenSynth" in message
     np.testing.assert_array_equal(after, before)
+
+
+# --- Loading a patch over the control path (/lumensynth/patch/load <path>, as OSC sends it)
+
+def test_a_control_message_loads_a_patch_file(ctx, tmp_path):
+    (tmp_path / "look.json").write_text(json.dumps(TWO_PATTERNS), encoding="utf-8")
+    with make_host(ctx) as host:
+        host.load_patch(SPECKLES)
+        assert host.apply_control_message("/lumensynth/patch/load", [str(tmp_path / "look.json")])
+        assert [i["id"] for i in host.patch()["instances"]] == ["fringes", "left", "right"]
+        frames(host, "fringes")
+
+
+@pytest.mark.parametrize("args", [["missing.json"], ["not_a_patch.json"], ["newer.json"], [], [3.0]])
+def test_a_patch_load_that_cant_load_changes_nothing_and_the_running_patch_plays_on(ctx, tmp_path, args, caplog):
+    (tmp_path / "not_a_patch.json").write_text("[1, 2]", encoding="utf-8")
+    (tmp_path / "newer.json").write_text(json.dumps(newer_module()), encoding="utf-8")
+    args = [str(tmp_path / a) if isinstance(a, str) else a for a in args]
+    with make_host(ctx) as host:
+        host.load_patch(SPECKLES)
+        before = frames(host, "one")[0]
+        assert host.apply_control_message("/lumensynth/patch/load", args) is False
+        assert [i["id"] for i in host.patch()["instances"]] == ["one", "two", "lines"]
+        np.testing.assert_array_equal(frames(host, "one")[0], before)
+    assert "/lumensynth/patch/load" in caplog.text
+
+
+def test_a_patch_load_from_another_thread_lands_at_the_next_frame_on_the_hosts_own(ctx, tmp_path):
+    # OSC and the page's HTTP arrive on their own threads; the GL context is the frame thread's
+    (tmp_path / "look.json").write_text(json.dumps(TWO_PATTERNS), encoding="utf-8")
+    answers = []
+    with make_host(ctx) as host:
+        host.load_patch(SPECKLES)
+        osc = threading.Thread(target=lambda: answers.append(
+            host.apply_control_message("/lumensynth/patch/load", [str(tmp_path / "look.json")])))
+        osc.start()
+        osc.join()
+        assert answers == [True]
+        assert [i["id"] for i in host.patch()["instances"]] == ["one", "two", "lines"]
+        frames(host, "fringes")
+        assert [i["id"] for i in host.patch()["instances"]] == ["fringes", "left", "right"]
 
 
 # --- The starter patch
@@ -250,7 +323,7 @@ def test_the_last_patch_reopens_at_start_and_moire_studios_folder_is_never_touch
         session = settings.Session(host, settings.config_dir())
         session.start()
         assert host.patch() == want_patch
-        np.testing.assert_array_equal(frames(host, "interference1", t=1.0)[0], want)
+        assert_same_render(frames(host, "interference1", t=1.0)[0], want)      # both at 1 s
         session.close()
     assert want_patch != starter
     assert list(moire.iterdir()) == []

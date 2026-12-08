@@ -44,7 +44,8 @@ import socket
 import threading
 import time
 
-from .clock import BeatSource, valid_bpm
+from .clock import BPM_RANGE, BeatSource, valid_bpm
+from .messages import address_key, first_number, whole
 from .osc import build_message, parse_packet
 
 PULSE_BEAT = "/beat"
@@ -52,20 +53,11 @@ PULSE_MEASURE = "/measure"
 PULSE_BPM = "/bpm"
 PULSE_CONFIDENCE = "/confidence"
 RESOLUME_TEMPO = "/composition/tempocontroller/tempo"
-RESOLUME_BPM_RANGE = (20.0, 500.0)      # what the tempo controller's 0-1 maps onto
 RESOLUME_INPUT = ("127.0.0.1", 7000)    # Resolume's OSC input, as it comes (Preferences > OSC)
 RESOLUME_OUTPUT_PORT = 3335             # where its answers are listened for (its output target)
 QUERY_INTERVAL = 0.5                    # seconds between status checks
 TIMEOUT_QUERIES = 3                     # unanswered status checks before Resolume counts as gone
 QUERY = build_message(RESOLUME_TEMPO, "?")
-
-
-def _number(args):
-    """The first argument as a finite float (OSC int or float), else None."""
-    v = args[0] if args else None
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-        return None
-    return float(v)
 
 
 class PulseSource(BeatSource):
@@ -77,18 +69,18 @@ class PulseSource(BeatSource):
         super().__init__("pulse", "network")
 
     def handle(self, address, args, now):
-        name = address.lower().rstrip("/")
+        name = address_key(address)
         if name == PULSE_BEAT:
             self.on_beat(now, self._nearest(now))
             return True
         if name == PULSE_MEASURE:
-            v = _number(args)
+            v = first_number(args)
             if v is None:
                 return False
             self.on_position(now, v)
             return True
         if name == PULSE_BPM:
-            v = _number(args)
+            v = first_number(args)
             return v is not None and self.on_bpm(now, v)
         return name == PULSE_CONFIDENCE
 
@@ -118,8 +110,8 @@ class PulseSource(BeatSource):
 
 
 def _is_port(port):
-    return not isinstance(port, bool) and isinstance(port, (int, float)) and port == int(port) \
-        and 1 <= port <= 65535
+    port = whole(port)
+    return port is not None and 1 <= port <= 65535
 
 
 class ResolumeSource(BeatSource):
@@ -158,12 +150,12 @@ class ResolumeSource(BeatSource):
         return True
 
     def handle(self, address, args, now):
-        if address.lower().rstrip("/") != RESOLUME_TEMPO:
+        if address_key(address) != RESOLUME_TEMPO:
             return False
-        v = _number(args)
+        v = first_number(args)
         if v is None or not 0.0 <= v <= 1.0:
             return False
-        low, high = RESOLUME_BPM_RANGE
+        low, high = BPM_RANGE                   # what the tempo controller's 0-1 maps onto
         return self.on_bpm(now, low + v * (high - low))
 
 
@@ -284,7 +276,7 @@ class ResolumePoll:
                 except Exception:      # a malformed packet
                     continue
                 for address, args in messages:
-                    if address.lower().rstrip("/") == RESOLUME_TEMPO and _number(args) is not None:
+                    if address_key(address) == RESOLUME_TEMPO and first_number(args) is not None:
                         self.host.apply_control_message(address, args)
         finally:
             if sock is not None:

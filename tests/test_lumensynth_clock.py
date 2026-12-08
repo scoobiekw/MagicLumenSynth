@@ -157,7 +157,7 @@ def both(host):
 
 
 def test_host_status_reports_the_leader_bpm_beat_and_the_sources_in_priority_order(host):
-    host.clock.add_source(FakeSender("local", kind="local"))
+    host.clock.add_source(FakeSender("local", reach="local"))
     host.clock.add_source(FakeSender("net"))
     watch(host, 4.0, *both(host))
     clock = host.status()["clock"]
@@ -171,7 +171,7 @@ def test_host_status_reports_the_leader_bpm_beat_and_the_sources_in_priority_ord
 
 
 def test_the_priority_order_comes_from_the_patch_and_over_osc_and_tap_stays_last(host):
-    host.clock.add_source(FakeSender("local", kind="local"))
+    host.clock.add_source(FakeSender("local", reach="local"))
     host.clock.add_source(FakeSender("net"))
     host.load_patch({"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}],
                      "clock": {"priority": ["tap", "local", "net"], "beats_per_bar": 7}})
@@ -202,11 +202,14 @@ def test_modules_see_seconds_the_beat_count_bpm_and_beats_per_bar(ctx):
     assert beat - first[1] == pytest.approx(2.0, abs=1e-4)      # 1.5 s at 80 BPM
 
 
-def pattern_frames(ctx, taps, times):
+PER_BEAT = {"per_beat": ["flow"]}
+OLD_PER_BEAT = {"sync": {"flow": "beat"}}          # how patches said it before per_beat
+
+
+def pattern_frames(ctx, taps, times, per_beat=PER_BEAT):
     """Pattern's lines (8 px apart, half on), flowing 1 cycle a beat, at `times`, the tempo
     tapped at `taps`."""
-    instance = {"id": "pattern1", "module": "pattern", "params": {"spacing": 0.25, "flow": 1.0},
-                "sync": {"flow": "beat"}}
+    instance = {"id": "pattern1", "module": "pattern", "params": {"spacing": 0.25, "flow": 1.0}, **per_beat}
     frames = []
     with Host((32, 8), ctx=ctx) as host:
         host.load_patch({"format": 1, "instances": [instance]})
@@ -218,14 +221,24 @@ def pattern_frames(ctx, taps, times):
     return frames
 
 
-@pytest.mark.parametrize("bpm", [90, 150])
-def test_a_pattern_flowing_by_the_beat_moves_in_step_with_the_clock(ctx, bpm):
+@pytest.mark.parametrize("bpm, per_beat", [(90, PER_BEAT), (150, PER_BEAT), (120, OLD_PER_BEAT)])
+def test_a_pattern_flowing_by_the_beat_moves_in_step_with_the_clock(ctx, bpm, per_beat):
     beat = 60 / bpm
     taps = [0.5 + i * beat for i in range(4)]
     t0 = taps[-1] + 0.1
-    now, half, whole = pattern_frames(ctx, taps, [t0, t0 + beat / 2, t0 + beat])
+    now, half, whole = pattern_frames(ctx, taps, [t0, t0 + beat / 2, t0 + beat], per_beat)
     assert np.abs(whole - now).mean() < 0.02                    # a beat later: one cycle on
     assert np.abs(half - (1 - now)).mean() < 0.05               # half a beat: half a cycle on
+
+
+@pytest.mark.parametrize("per_beat", [PER_BEAT, OLD_PER_BEAT])
+def test_a_rate_running_per_beat_is_saved_as_per_beat(ctx, per_beat):
+    instance = {"id": "pattern1", "module": "pattern", **per_beat}
+    with Host((8, 6), ctx=ctx) as host:
+        host.load_patch({"format": 1, "instances": [instance]})
+        saved = host.patch()["instances"][0]
+    assert saved["per_beat"] == ["flow"]
+    assert "sync" not in saved
 
 
 def test_the_clock_settings_survive_a_save_and_load(ctx, tmp_path):

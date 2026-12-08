@@ -64,17 +64,19 @@ def newest_release(releases):
     return max(ours, key=lambda r: _ver(r["tag_name"][len(TAG_PREFIX):]), default=None)
 
 
-def check(source=SOURCE, current=APP_VERSION, var=None, user_agent=USER_AGENT):
-    """A dict describing the newest release and whether it's newer than current (never raises)."""
+def check(source=SOURCE, current=APP_VERSION, var=None, user_agent=USER_AGENT, fetch=None):
+    """A dict describing the newest release and whether it's newer than current (never raises).
+    fetch(url, user_agent) -> bytes asks GitHub (urllib by default; tests answer for it)."""
     var = var or variant()
+    fetch = fetch or _get
     out = {"current": current, "available": False, "version": None, "notes": "", "page": None,
            "url": None, "sha256": None, "error": ""}
     try:
         if not source.startswith("github:"):
             raise RuntimeError(f"update source must be github:owner/repo, not {source!r}")
         repo = source.split(":", 1)[1].strip().strip("/")
-        rel = newest_release(json.loads(_get(f"https://api.github.com/repos/{repo}/releases?per_page=100",
-                                             user_agent)))
+        rel = newest_release(json.loads(fetch(f"https://api.github.com/repos/{repo}/releases?per_page=100",
+                                              user_agent)))
         if rel is None:
             raise RuntimeError(f"no MagicLumenSynth release in {repo}")
         out.update(version=rel["tag_name"][len(TAG_PREFIX):], notes=rel.get("body") or "",

@@ -19,7 +19,6 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
-from lumensynth.spectral import cmf, planck  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 128, 8
@@ -27,6 +26,38 @@ LUMA = np.array([0.2126, 0.7152, 0.0722])       # Rec.709
 XYZ_TO_709 = np.array([[3.2406, -1.5372, -0.4986],
                        [-0.9689, 1.8758, 0.0415],
                        [0.0557, -0.2040, 1.0570]])
+
+
+# CIE 1931 2-degree standard observer, x-bar, y-bar, z-bar, 380-780 nm every 10 nm (CIE 015:2018's
+# table): the published values, not the Wyman-Sloan-Shirley fits the host computes with
+CIE_1931 = np.array([
+    [0.001368, 0.000039, 0.006450], [0.004243, 0.000120, 0.020050], [0.014310, 0.000396, 0.067850],
+    [0.043510, 0.001210, 0.207400], [0.134380, 0.004000, 0.645600], [0.283900, 0.011600, 1.385600],
+    [0.348280, 0.023000, 1.747060], [0.336200, 0.038000, 1.772110], [0.290800, 0.060000, 1.669200],
+    [0.195360, 0.090980, 1.287640], [0.095640, 0.139020, 0.812950], [0.032010, 0.208020, 0.465180],
+    [0.004900, 0.323000, 0.272000], [0.009300, 0.503000, 0.158200], [0.063270, 0.710000, 0.078250],
+    [0.165500, 0.862000, 0.042160], [0.290400, 0.954000, 0.020300], [0.433450, 0.994950, 0.008750],
+    [0.594500, 0.995000, 0.003900], [0.762100, 0.952000, 0.002100], [0.916300, 0.870000, 0.001650],
+    [1.026300, 0.757000, 0.001100], [1.062200, 0.631000, 0.000800], [1.002600, 0.503000, 0.000340],
+    [0.854450, 0.381000, 0.000190], [0.642400, 0.265000, 0.000050], [0.447900, 0.175000, 0.000020],
+    [0.283500, 0.107000, 0.000000], [0.164900, 0.061000, 0.000000], [0.087400, 0.032000, 0.000000],
+    [0.046770, 0.017000, 0.000000], [0.022700, 0.008210, 0.000000], [0.011359, 0.004102, 0.000000],
+    [0.005790, 0.002091, 0.000000], [0.002899, 0.001047, 0.000000], [0.001440, 0.000520, 0.000000],
+    [0.000690, 0.000249, 0.000000], [0.000332, 0.000120, 0.000000], [0.000166, 0.000060, 0.000000],
+    [0.000083, 0.000030, 0.000000], [0.000042, 0.000015, 0.000000]])
+CIE_NM = np.arange(380.0, 781.0, 10.0)
+
+
+def cie_1931(lam):
+    """The CIE table at `lam` nm, linearly between its 10 nm rows: (n, 3)."""
+    return np.stack([np.interp(lam, CIE_NM, CIE_1931[:, i]) for i in range(3)], axis=-1)
+
+
+def blackbody(lam_nm, kelvin):
+    """Planck's law, spectral radiance per metre of wavelength (W sr^-1 m^-3)."""
+    h, c, k = 6.62607015e-34, 2.99792458e8, 1.380649e-23        # SI, exact since 2019
+    lam = lam_nm * 1e-9
+    return 2 * h * c ** 2 / lam ** 5 / np.expm1(h * c / (lam * k * kelvin))
 
 
 @pytest.fixture(scope="module")
@@ -160,9 +191,10 @@ def test_white_fringes_go_white_at_high_order(ctx):
 
 
 def test_white_fringes_are_newtons_colours_from_its_spectrum(ctx):
-    # the spec's reference straight from the spectrum (no envelope, no table): Planck x CIE fits
+    # the spec's reference straight from the spectrum (no envelope, no table), from the published
+    # CIE 1931 observer and Planck's law in SI units, not the host's own fits
     lam = np.arange(380.0, 781.0, 0.5)
-    xyz = cmf(lam) * planck(lam, 5200.0)[:, None]
+    xyz = cie_1931(lam) * blackbody(lam, 5200.0)[:, None]
     rgb = xyz @ XYZ_TO_709.T / xyz[:, 1].sum()
     freq = 0.03
     d = delta_nm(freq, offset=-0.5 * freq * 550.0 * W)                # delta = 0 mid-canvas
@@ -174,7 +206,9 @@ def test_white_fringes_are_newtons_colours_from_its_spectrum(ctx):
     assert got @ LUMA == pytest.approx(want @ LUMA, abs=0.01)
     shown = want.min(axis=1) > 0.0                    # the rest desaturate (check 10)
     assert shown.sum() > W // 2
-    assert got[shown] == pytest.approx(want[shown], abs=0.01)
+    # the host's multi-lobe fits stay within about 1% of the published observer: a white's
+    # red of 1.18 comes out 0.003 lower, and a fringe's colours up to about 0.012 off
+    assert got[shown] == pytest.approx(want[shown], abs=0.02)
 
 
 # --- No seam or bright band at delta ~ 0 (the prototype's table-edge bug)
