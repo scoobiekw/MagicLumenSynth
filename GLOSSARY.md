@@ -6,7 +6,7 @@ Optical-pattern visuals for live performance: the Magic Moire Studio app, its Re
 
 **Magic Moire Studio**:
 The standalone app: a preview, live Spout/Syphon output and MOV/PNG renders of layered patterns.
-_Avoid_: MagicMoire, the tool, the generator
+_Avoid_: MagicMoire, the tool, the generator, the app (the host is an app too)
 
 **Plugin**:
 A Resolume (FFGL) build that runs inside Resolume, such as Moire Pattern or Moire Synth.
