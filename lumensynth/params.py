@@ -182,6 +182,10 @@ class Values:
             if pid in self.positions:
                 self.positions[pid] += area
 
+    def now(self):
+        """Every parameter's current value, by id (see current)."""
+        return {p.id: self.current(p) for p in self.manifest.parameters}
+
     def current(self, p):
         """p's value now, as the shader sees it (rates: the position), in real units."""
         if p.rate:
