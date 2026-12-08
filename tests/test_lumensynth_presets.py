@@ -63,6 +63,19 @@ def test_a_preset_saved_on_one_instance_recalls_onto_another_of_the_same_module(
         assert params(host, "dial2") == {"level": 7.5, "gain": 20.0, "mode": "wild", "on": True, "speed": 10.0}
 
 
+def test_a_preset_carries_the_instances_modulators(ctx, tmp_path):
+    with make_host(ctx, tmp_path) as host:
+        assert host.apply_control_message("/lumensynth/dial1/level/mod/depth", [0.5])
+        assert host.apply_control_message("/lumensynth/dial1/gain/mod/shape", ["square"])
+        assert host.apply_control_message("/lumensynth/dial2/mode/mod/depth", [0.2])
+        host.save_preset("dial1", "Wobble")
+        host.recall_preset("dial2", "Wobble")
+        dial2 = next(i for i in host.patch()["instances"] if i["id"] == "dial2")
+        assert dial2["mods"] == {
+            "level": {"shape": "sine", "sync": True, "rate": "1", "phase": 0.0, "depth": 0.5},
+            "gain": {"shape": "square", "sync": True, "rate": "1", "phase": 0.0, "depth": 0.0}}
+
+
 def test_recalled_values_glide_as_any_change_does(ctx, tmp_path):
     with make_host(ctx, tmp_path) as host:
         host.apply_control_message("/lumensynth/dial1/level", [7.5])        # dial1 doesn't glide

@@ -120,9 +120,13 @@ class Values:
         self.seed = seed
         self.clock = ClockReading()     # the master clock as of the last advance
         self.mods = {}                  # parameter id -> its modulator (an Lfo)
-        for pid, settings in (mods or {}).items():
-            if self.modulatable(manifest.parameter(pid)) and isinstance(settings, dict):
-                self.mods[pid] = Lfo(settings, lfo_seed(seed, pid))
+        self.set_mods(mods or {})
+
+    def set_mods(self, mods):
+        """Replace every modulator with `mods`, {parameter id: settings} as a patch keeps them
+        (parameters that can't take one are skipped)."""
+        self.mods = {pid: Lfo(settings, lfo_seed(self.seed, pid)) for pid, settings in mods.items()
+                     if self.modulatable(self.manifest.parameter(pid)) and isinstance(settings, dict)}
 
     def _float(self, pid):
         p = self.manifest.parameter(pid)

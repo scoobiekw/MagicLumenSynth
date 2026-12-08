@@ -3,9 +3,11 @@ the same module.
 
 They are kept per module in the settings folder, presets/<module>/<name>.json (store.Library):
     {"format": 1, "module": "pattern", "version": "0.1.0",
-     "params": {"spacing": 0.02, ...}, "depth": {"spacing": 0.01}, "per_beat": ["flow"]}
+     "params": {"spacing": 0.02, ...}, "depth": {"spacing": 0.01}, "per_beat": ["flow"],
+     "mods": {"angle": {"shape": "sine", "sync": true, "rate": "1 bar", "phase": 0.0, "depth": 0.25}}}
 params are in the manifest's real units, as in a patch (host.py's docstring); triggers aren't
-saved. A recalled value glides as any change does. A Preset made with another version of the
+saved. Recalling a Preset that has "mods" gives the instance exactly its modulators (a Preset
+saved before modulators leaves them as they are). A recalled value glides as any change does. A Preset made with another version of the
 module recalls what still applies: a parameter the module no longer has, or a value it no
 longer takes, is skipped, and parameters the Preset doesn't have keep their values.
 """
@@ -37,7 +39,7 @@ class Presets:
         v, m = inst.values, inst.manifest
         preset = {"format": PRESET_FORMAT, "module": m.id, "version": m.version,
                   "params": {p.id: v.targets[p.id] for p in m.parameters if p.type != "trigger"},
-                  "depth": dict(v.depths), "per_beat": sorted(v.per_beat)}
+                  "depth": dict(v.depths), "per_beat": sorted(v.per_beat), "mods": v.mod_settings()}
         return self.library(m.id).write(name, preset)
 
     def recall(self, inst, name):
@@ -70,3 +72,6 @@ def apply(values, preset):
     if isinstance(per_beat, list):
         rates = {p.id for p in m.parameters if p.rate}
         values.per_beat = {k for k in per_beat if isinstance(k, str) and k in rates}
+    mods = preset.get("mods")
+    if isinstance(mods, dict):
+        values.set_mods(mods)
