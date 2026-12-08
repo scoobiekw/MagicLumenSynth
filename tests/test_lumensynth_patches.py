@@ -46,6 +46,16 @@ def frames(host, *instance_ids, t=0.0):
     return [host.read_output(i) for i in instance_ids]
 
 
+def assert_same_render(got, want):
+    """Two renders of the same patch at the same time on the host's clock, from shaders compiled
+    separately (another load, another instance). macOS's Apple Software Renderer can differ in
+    the last bit between two compiles of the same shader with the same uniforms (measured on CI:
+    Pattern's phase output changes between loads, never between frames, by float rounding, which
+    Interference's fringes turn into up to 6e-5); every other renderer gives identical frames.
+    1e-4 is far below what a wrong parameter, seed or time changes."""
+    np.testing.assert_allclose(got, want, rtol=0, atol=1e-4)
+
+
 TWO_PATTERNS = {
     "format": 1,
     "instances": [
@@ -70,7 +80,7 @@ def test_a_saved_patch_loads_to_identical_frames(ctx, tmp_path):
         host.open_patch(tmp_path / "look.json")
         got = frames(host, "fringes", "left", "right", t=2.0)
     for g, w in zip(got, want):
-        np.testing.assert_array_equal(g, w)
+        assert_same_render(g, w)
 
 
 # --- Same patch, same clock, same frames; seeds
@@ -84,7 +94,7 @@ def test_the_same_patch_and_clock_give_the_same_frames_whenever_the_patch_is_loa
         host.set_time(5.0)
         host.load_patch(TWO_PATTERNS)               # loaded mid-show, the clock already at 5 s
         got = frames(host, "fringes", t=3.0)[0]
-    np.testing.assert_array_equal(got, want)
+    assert_same_render(got, want)
 
 
 SPECKLES = {"format": 1, "instances": [{"id": "one", "module": "speckle", "seed": 7},
@@ -96,7 +106,7 @@ def test_instances_with_the_same_seed_draw_the_same_and_a_reroll_changes_only_th
     with make_host(ctx) as host:
         host.load_patch(SPECKLES)
         one, two, lines = frames(host, "one", "two", "lines")
-        np.testing.assert_array_equal(one, two)
+        assert_same_render(one, two)
         old = host.patch()["instances"][0]["seed"]
         host.reroll_seed("one")
         new = host.patch()["instances"][0]["seed"]
@@ -115,7 +125,7 @@ def test_a_rerolled_seed_is_saved_with_the_patch(ctx):
         want = frames(host, "two")[0]
     with make_host(ctx) as host:
         host.load_patch(json.loads(json.dumps(saved)))
-        np.testing.assert_array_equal(frames(host, "two")[0], want)
+        assert_same_render(frames(host, "two")[0], want)
 
 
 # --- Unknown fields and newer patches
@@ -313,13 +323,7 @@ def test_the_last_patch_reopens_at_start_and_moire_studios_folder_is_never_touch
         session = settings.Session(host, settings.config_dir())
         session.start()
         assert host.patch() == want_patch
-        # Both frames are at 1 s on the host's own clock, from the same patch. macOS's Apple
-        # Software Renderer can still differ in the last bit between two loads of the same shader
-        # with the same uniforms (measured on CI: Pattern's phase output changes between loads and
-        # not between frames, by float rounding, which Interference's fringes turn into up to
-        # 6e-5); every other renderer gives identical frames. 1e-4 of a picture's ~2.3 is far
-        # below what a wrong parameter or time changes.
-        np.testing.assert_allclose(frames(host, "interference1", t=1.0)[0], want, rtol=0, atol=1e-4)
+        assert_same_render(frames(host, "interference1", t=1.0)[0], want)      # both at 1 s
         session.close()
     assert want_patch != starter
     assert list(moire.iterdir()) == []
