@@ -70,9 +70,21 @@ Beam readBeam(sampler2D tex, int plugged, int kind, int pair)
 
 vec2 wrapped(vec2 d) { return d - floor(d + 0.5); }
 
-// sin(pi f) / (pi f) by its Taylor series (to x^18: under 1e-8 at f = 1), not by dividing sin():
-// some drivers' sin() is only good to ~1e-4 absolute (Apple's software renderer), which near
-// f = 0 is a percent of fringe visibility lost.
+// Trig by Taylor series, not the driver's sin/cos: some drivers' (Apple's software renderer) are
+// only good to ~1e-3, which tilts fringes off their spacing and, in sin(x)/x near x = 0, loses
+// a percent of fringe visibility.
+
+// cos(2 pi t), t in cycles: reduced to [-pi, pi], series to x^20 (under 1e-8)
+float cosCycles(float t)
+{
+    float x = 2.0 * PI * (t - floor(t + 0.5));
+    float x2 = x * x;
+    float c = 1.0;
+    for (int k = 10; k >= 1; k--) c = 1.0 - c * x2 / float((2 * k - 1) * (2 * k));
+    return c;
+}
+
+// sin(pi f) / (pi f), series to x^18 (under 1e-8 at f = 1); 0 past f = 1
 float fade(float f)
 {
     if (f >= 1.0) return 0.0;
@@ -92,8 +104,8 @@ void main()
 
     // delta in nm = cycles * nm_per_cycle (phases: may have seams) + nm (smooth)
     vec2 cycles = a.phase - b.phase;
-    float ang = radians(tilt_angle);
-    float tilt = dot(cn, vec2(cos(ang), sin(ang))) * fringe_spacing * light_lambda;
+    float turn = tilt_angle / 360.0;
+    float tilt = dot(cn, vec2(cosCycles(turn), cosCycles(turn - 0.25))) * fringe_spacing * light_lambda;
     float nm = tilt;
     if (plug_path == 1) {
         vec4 v = texelFetch(in_path, ivec2(gl_FragCoord.xy), 0);
@@ -112,10 +124,10 @@ void main()
     vec2 gx = wrapped(dFdx(cycles)) * nm_per_cycle + vec2(dFdx(nm));
     vec2 gy = wrapped(dFdy(cycles)) * nm_per_cycle + vec2(dFdy(nm));
     float vis = coherence * fade(length(vec2(gx.x, gy.x)) / light_lambda);
-    float fringe = cos(2.0 * PI * delta.x);
+    float fringe = cosCycles(delta.x);
     if (pair) {
         vis *= fade(length(vec2(gx.y, gy.y)) / light_lambda);
-        fringe *= cos(2.0 * PI * delta.y);
+        fringe *= cosCycles(delta.y);
     }
 
     vec3 i1 = a.intensity * a.cover * clamp(1.0 - balance, 0.0, 1.0);
