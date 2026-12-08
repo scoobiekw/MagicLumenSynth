@@ -8,20 +8,39 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         host.set_time(1.5)
         host.run_frame()
         picture = host.read_output("pattern1")     # float32 (height, width, 4), top row first
+        host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
 
 A patch is JSON:
     {"format": 1,
-     "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "params": {...}}],
+     "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "params": {...},
+                    "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01}}],
      "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
 `version` pins the module version the patch was made with (the newest when absent); params are
-in the manifest's real units, and missing ones take their defaults.
+in the manifest's real units, and missing ones take their defaults. `glide` overrides the
+manifest's suggested glide times (seconds) for this instance; `depth` sets field-driven
+parameters' depths. A wire may end at a field-driven parameter instead of an input port.
+
+Control messages (the OSC server passes every message it gets to apply_control_message):
+    /lumensynth/<instance>/<param>         value in real units (choices: name or index;
+                                           toggles: 1/0, none toggles; triggers: anything)
+    /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
+    /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
+of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
+import logging
+import re
+import threading
+
 import moderngl
 
 from .graph import Graph, Instance
 from .manifest import ManifestError, Registry
+from .params import Values, to_norm
 
 PATCH_FORMAT = 1
+INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
+log = logging.getLogger("lumensynth.control")
 
 
 class Host:
@@ -35,6 +54,8 @@ class Host:
         self.registry = Registry(module_dirs) if module_dirs else Registry()
         self.graph = None
         self.time = 0.0
+        self.lock = threading.RLock()       # control messages arrive on the OSC thread
+        self.listeners = []                 # called with no arguments after a control change
 
     @property
     def renderer(self):
@@ -50,37 +71,121 @@ class Host:
         instances = {}
         for raw in patch.get("instances", []):
             iid = raw.get("id")
-            if not iid or iid in instances:
-                raise ManifestError(f"every instance needs its own id (got {iid!r})")
+            if not iid or str(iid).lower() in {i.lower() for i in instances}:
+                raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
             m = self.registry.get(raw.get("module"), raw.get("version"))
-            params = {p.id: p.default for p in m.parameters}
-            for k, v in raw.get("params", {}).items():
-                if m.parameter(k) is not None:              # unknown ones are ignored for now
-                    params[k] = v
-            instances[iid] = Instance(iid, m, params)
+            instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth")))
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
                 raise ManifestError(f"wire from unknown output {src}/{out}")
-            if dst not in instances or inp not in {p.id for p in instances[dst].manifest.inputs}:
+            m = instances[dst].manifest if dst in instances else None
+            if m is None or inp not in {p.id for p in m.inputs} | {p.id for p in m.parameters if p.field}:
                 raise ManifestError(f"wire to unknown input {dst}/{inp}")
             instances[dst].links[inp] = (src, out)
         graph = Graph(self.ctx, self.size, instances.values())
-        if self.graph is not None:
-            self.graph.release()
-        self.graph = graph
+        with self.lock:
+            if self.graph is not None:
+                self.graph.release()
+            self.graph = graph
+        self._changed()
 
     def set_time(self, seconds):
         """Move the clock to `seconds`; rate parameters advance with it."""
         seconds = float(seconds)
-        if self.graph is not None:
-            self.graph.advance(seconds - self.time)
-        self.time = seconds
+        with self.lock:
+            if self.graph is not None:
+                self.graph.advance(seconds - self.time)
+            self.time = seconds
 
     def run_frame(self):
         if self.graph is None:
             raise RuntimeError("no patch loaded")
-        self.graph.run(self.time)
+        with self.lock:
+            self.graph.run(self.time)
+
+    # ------------------------------------------------------------ control path
+    def _instance(self, name):
+        if self.graph is None:
+            return None
+        return next((i for i in self.graph.instances.values() if i.id.lower() == name.lower()), None)
+
+    def resolve(self, address):
+        """(instance, parameter, suffix) for a control address, or None if the host has no such
+        parameter. suffix is "", "norm" or "depth"."""
+        parts = [p for p in address.lower().split("/") if p]
+        if len(parts) not in (3, 4) or parts[0] != "lumensynth":
+            return None
+        suffix = parts[3] if len(parts) == 4 else ""
+        inst = self._instance(parts[1])
+        p = inst.manifest.parameter(parts[2]) if inst else None
+        if p is None or suffix not in ("", "norm", "depth"):
+            return None
+        return inst, p, suffix
+
+    def apply_control_message(self, address, args):
+        """Apply one control message (see the module docstring); True if it changed something
+        the host knows. This is the path the OSC server uses."""
+        with self.lock:
+            found = self.resolve(address)
+            if found is None:
+                ok, why = False, "unknown address"
+            else:
+                inst, p, suffix = found
+                if suffix == "depth":
+                    ok = inst.values.set_depth(p.id, args)
+                else:
+                    ok = inst.values.set(p.id, args, norm=suffix == "norm")
+                why = "not a value it takes"
+        if not ok:
+            log.warning("ignored control message %s %s: %s", address, list(args), why)
+            return False
+        self._changed()
+        return True
+
+    def rename_instance(self, old, new):
+        """Give an instance a new id; its control addresses follow. Ids are lowercase letters,
+        digits and _, starting with a letter. Raises ValueError."""
+        with self.lock:
+            inst = self._instance(old)
+            if inst is None:
+                raise ValueError(f"no instance {old!r} in the patch")
+            if not INSTANCE_ID.match(new):
+                raise ValueError(f"an instance id is lowercase letters, digits and _, not {new!r}")
+            if new != inst.id and self._instance(new) is not None:
+                raise ValueError(f"there is already an instance {new!r}")
+            g = self.graph
+            g.instances = {(new if k == inst.id else k): v for k, v in g.instances.items()}
+            for other in g.instances.values():
+                other.links = {port: ((new if src == inst.id else src), out)
+                               for port, (src, out) in other.links.items()}
+            inst.id = new
+        self._changed()
+
+    def controls(self):
+        """Every parameter's set value as [(address, [args])], in patch and manifest order and
+        real units, with /norm for floats and /depth for field-driven ones: what feedback sends.
+        A gliding float reports where it is going."""
+        out = []
+        with self.lock:
+            for inst in (self.graph.instances.values() if self.graph else ()):
+                for p in inst.manifest.parameters:
+                    if p.type == "trigger":
+                        continue
+                    addr, v = f"/lumensynth/{inst.id}/{p.id}", inst.values.targets[p.id]
+                    if p.type == "float":
+                        out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v))])]
+                    elif p.type == "toggle":
+                        out.append((addr, [int(v)]))
+                    else:
+                        out.append((addr, [v]))
+                    if p.field:
+                        out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
+        return out
+
+    def _changed(self):
+        for fn in list(self.listeners):
+            fn()
 
     def read_output(self, instance_id, port=None):
         """An instance's output from the last frame (its main output unless `port` is given), as

@@ -1,0 +1,191 @@
+"""The parameter engine: one instance's parameter values, as the performer sets them and as the
+shader sees them.
+
+Values are held in the manifest's real units. A float glides: a new value is reached in a
+straight line over its glide time (the manifest's suggestion, or the patch's override for the
+instance), starting from wherever it is when the change arrives, so nothing jumps. Choices,
+toggles and triggers step. A rate parameter is a speed: the host integrates it, gliding speed
+and all, into an accumulated position, which is what the shader sees.
+
+A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
+either way it is clamped to the range. Field-driven depths are in the parameter's units per
+unit of the wire's scalar reading, clamped to +/- the range's width.
+"""
+import math
+import re
+
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def from_norm(p, v):
+    """0..1 -> real units through the parameter's curve (clamped)."""
+    v = min(max(float(v), 0.0), 1.0)
+    lo, hi = p.range
+    if p.curve == "log":
+        return lo * (hi / lo) ** v
+    return lo + v * (hi - lo)
+
+
+def to_norm(p, value):
+    """Real units -> 0..1 through the parameter's curve."""
+    lo, hi = p.range
+    if p.curve == "log":
+        return math.log(value / lo) / math.log(hi / lo)
+    return (value - lo) / (hi - lo)
+
+
+def _number(arg):
+    if isinstance(arg, bool) or not isinstance(arg, (int, float)) or not math.isfinite(arg):
+        return None
+    return float(arg)
+
+
+def _truthy(arg, current):
+    """As Magic Moire Studio's OSC: no argument toggles; "1/true/on/yes"; numbers >= 0.5."""
+    if arg is None:
+        return not current
+    if isinstance(arg, str):
+        return arg.lower() in ("1", "true", "on", "yes")
+    return float(arg) >= 0.5
+
+
+class Glide:
+    """A float on its way from `start` to `target`, `elapsed` seconds into `duration`."""
+
+    def __init__(self, value):
+        self.start = self.target = float(value)
+        self.elapsed = self.duration = 0.0
+
+    @property
+    def value(self):
+        if self.elapsed >= self.duration:
+            return self.target
+        return self.start + (self.target - self.start) * self.elapsed / self.duration
+
+    def set(self, target, duration):
+        self.start, self.target = self.value, float(target)
+        self.elapsed, self.duration = 0.0, float(duration)
+
+    def _area(self, e):
+        """The integral of the value over elapsed time 0..e (e may be negative: before the
+        change, the value was `start`)."""
+        if e <= 0 or self.duration <= 0:
+            return (self.start if e <= 0 else self.target) * e
+        d = min(e, self.duration)
+        return self.start * d + (self.target - self.start) * d * d / (2 * self.duration) + self.target * (e - d)
+
+    def advance(self, dt):
+        """Move on dt seconds; returns the integral of the value over them (for rates)."""
+        e0 = self.elapsed
+        area = self._area(e0 + dt) - self._area(e0)
+        self.elapsed = max(e0 + dt, 0.0)
+        return area
+
+
+class Values:
+    """One instance's parameters: targets (what was set), glides and rate positions."""
+
+    def __init__(self, manifest, params=None, glide=None, depth=None):
+        self.manifest = manifest
+        self.glide_override = {k: float(v) for k, v in (glide or {}).items() if self._float(k)}
+        self.targets = {}
+        self.glides = {}
+        self.positions = {}
+        self.depths = {}
+        for p in manifest.parameters:
+            v = (params or {}).get(p.id, p.default)
+            v = self.coerce(p, [v]) if p.type != "trigger" else 0
+            self.targets[p.id] = p.default if v is None else v
+            if p.type == "float":
+                self.glides[p.id] = Glide(self.targets[p.id])
+            if p.rate:
+                self.positions[p.id] = 0.0
+            if p.field:
+                d = self._depth(p, (depth or {}).get(p.id, 0.0))
+                self.depths[p.id] = 0.0 if d is None else d
+
+    def _float(self, pid):
+        p = self.manifest.parameter(pid)
+        return p is not None and p.type == "float"
+
+    def glide_time(self, p):
+        return self.glide_override.get(p.id, p.glide)
+
+    @staticmethod
+    def _depth(p, arg):
+        v = _number(arg)
+        if v is None:
+            return None
+        width = p.range[1] - p.range[0]
+        return min(max(v, -width), width)
+
+    def coerce(self, p, args, norm=False):
+        """A control message's arguments as a value for p in real units, or None if they
+        aren't one. Floats clamp to the range."""
+        arg = args[0] if args else None
+        if p.type == "float":
+            v = _number(arg)
+            if v is None:
+                return None
+            return from_norm(p, v) if norm else min(max(v, p.range[0]), p.range[1])
+        if p.type == "choice":
+            if isinstance(arg, str):
+                return next((c for c in p.choices if c.lower() == arg.lower()), None)
+            v = _number(arg)
+            if v is None:
+                return None
+            i = round(v * (len(p.choices) - 1)) if norm else int(v)
+            return p.choices[i] if 0 <= i < len(p.choices) else None
+        if p.type == "toggle":
+            return _truthy(arg, self.targets.get(p.id, p.default))
+        if p.type == "color":
+            if isinstance(arg, str) and _HEX.match(arg):
+                return arg.lower()
+            rgb = [_number(a) for a in args[:3]]
+            if len(rgb) == 3 and None not in rgb:
+                return "#" + "".join(f"{round(min(max(c, 0.0), 1.0) * 255):02x}" for c in rgb)
+            return None
+        return None
+
+    def set(self, pid, args, norm=False):
+        """Apply a control value; True if it was one. Triggers fire on any message."""
+        p = self.manifest.parameter(pid)
+        if p is None:
+            return False
+        if p.type == "trigger":
+            self.targets[pid] += 1
+            return True
+        if norm and p.type not in ("float", "choice"):
+            return False
+        v = self.coerce(p, args, norm)
+        if v is None:
+            return False
+        self.targets[pid] = v
+        if pid in self.glides:
+            self.glides[pid].set(v, self.glide_time(p))
+        return True
+
+    def set_depth(self, pid, args):
+        p = self.manifest.parameter(pid)
+        if p is None or not p.field:
+            return False
+        v = self._depth(p, args[0] if args else None)
+        if v is None:
+            return False
+        self.depths[pid] = v
+        return True
+
+    def advance(self, dt):
+        """Move glides and rate positions on by dt seconds."""
+        for pid, g in self.glides.items():
+            area = g.advance(dt)
+            if pid in self.positions:
+                self.positions[pid] += area
+
+    def current(self, p):
+        """p's value now, as the shader sees it (rates: the position), in real units."""
+        if p.rate:
+            return self.positions[p.id]
+        if p.id in self.glides:
+            return self.glides[p.id].value
+        return self.targets[p.id]
