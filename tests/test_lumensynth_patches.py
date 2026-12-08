@@ -174,6 +174,33 @@ def test_a_patch_from_a_newer_version_fails_clearly_and_the_running_patch_plays_
     np.testing.assert_array_equal(after, before)
 
 
+# --- The starter patch
+
+def test_a_new_patch_is_two_patterns_into_interferences_beams(ctx):
+    with make_host(ctx) as host:
+        host.new_patch()
+        patch = host.patch()
+    modules = {i["id"]: i["module"] for i in patch["instances"]}
+    beams = {w["to"][1]: modules[w["from"][0]] for w in patch["wires"] if modules[w["to"][0]] == "interference"}
+    assert sorted(modules.values()) == ["interference", "pattern", "pattern"]
+    assert beams == {"beam_a": "pattern", "beam_b": "pattern"}
+    assert patch["canvas"] == [W, H]                  # the host's canvas, not the starter's own
+
+
+def test_a_new_patch_renders_fringes(ctx):
+    with make_host(ctx, size=(192, 108)) as host:
+        host.new_patch()
+        fringes = next(i["id"] for i in host.patch()["instances"] if i["module"] == "interference")
+        picture = frames(host, fringes)[0]
+    lum = picture[..., :3] @ np.array([0.2126, 0.7152, 0.0722])
+    row = lum[54]
+    bright, dark = row > 0.8 * row.max(), row < 0.2 * row.max()
+    assert bright.any() and dark.any()
+    crossings = np.count_nonzero(np.diff(bright.astype(int)) == 1)
+    assert 2 <= crossings <= 20                        # light and dark bands, each many pixels wide
+    assert bright.sum() > 10 and dark.sum() > 10
+
+
 def test_a_patch_opens_at_its_own_canvas_size(ctx):
     patch = {**TWO_PATTERNS, "canvas": [64, 48]}
     with make_host(ctx, size=(W, H)) as host:

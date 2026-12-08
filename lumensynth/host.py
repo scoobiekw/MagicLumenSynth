@@ -146,6 +146,10 @@ class Host:
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
                     "instances": instances, "wires": wires}
 
+    def new_patch(self):
+        """Start a new patch: the starter patch, at the host's canvas size."""
+        self.load_patch(patch_file.starter())
+
     def open_patch(self, path):
         """Load a patch file (see load_patch). Raises ManifestError, ValueError or OSError."""
         self.load_patch(patch_file.read(path))
