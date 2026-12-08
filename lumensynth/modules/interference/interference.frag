@@ -70,7 +70,17 @@ Beam readBeam(sampler2D tex, int plugged, int kind, int pair)
 
 vec2 wrapped(vec2 d) { return d - floor(d + 0.5); }
 
-float fade(float f) { return f < 1e-4 ? 1.0 : (f < 1.0 ? sin(PI * f) / (PI * f) : 0.0); }
+// sin(pi f) / (pi f) by its Taylor series (to x^18: under 1e-8 at f = 1), not by dividing sin():
+// some drivers' sin() is only good to ~1e-4 absolute (Apple's software renderer), which near
+// f = 0 is a percent of fringe visibility lost.
+float fade(float f)
+{
+    if (f >= 1.0) return 0.0;
+    float x2 = PI * PI * f * f;
+    float s = 1.0;
+    for (int k = 9; k >= 1; k--) s = 1.0 - s * x2 / float((2 * k) * (2 * k + 1));
+    return s;
+}
 
 void main()
 {
