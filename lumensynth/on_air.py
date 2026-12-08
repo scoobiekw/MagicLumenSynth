@@ -1,0 +1,50 @@
+"""What runs (#69): only what is on air or watched does GPU work.
+
+An instance runs on a frame only if its picture reaches
+  an Output (Video Out: an instance with a send),
+  an instance the window shows (Host.watch: the main view; later, the Viewers that are shown
+  and the instance a "last preview" Viewer shows), or
+  a Router's selected Program or Preview input (router.selected),
+following wires upstream, feedback wires included (a loop's memory is part of the picture). A
+Router passes on only its selected inputs, so the chains on its other inputs stay idle even
+when the Router itself runs.
+
+Everything else is idle: its pass doesn't run, its outputs keep the last frame it ran, and a
+feedback loop's memory freezes. Host-side time doesn't stop: Graph.advance moves every
+instance's glides, rate parameters and modulators on, idle or not, so a chain that comes back
+on air is where it would have been had it kept running.
+"""
+from . import router
+
+
+def _reads(graph, inst):
+    """The instance ids inst reads this frame: every wire in, except a Router's unselected inputs."""
+    if "router" not in inst.manifest.services:
+        return {src for src, _ in inst.wires.values()}
+    selected = set(router.selected(inst, graph.values(inst)).values())
+    inputs = {p.id for p in inst.manifest.inputs}
+    return {src for port, (src, _) in inst.wires.items() if port in selected or port not in inputs}
+
+
+def upstream(graph, ids):
+    """`ids` and every instance whose picture reaches them this frame."""
+    found, todo = set(), [i for i in ids if i in graph.instances]
+    while todo:
+        iid = todo.pop()
+        if iid in found:
+            continue
+        found.add(iid)
+        todo += [src for src in _reads(graph, graph.instances[iid]) if src not in found]
+    return found
+
+
+def running(graph, watching=()):
+    """The ids of the instances that run this frame (see the module docstring)."""
+    roots = set(watching)
+    for inst in graph.instances.values():
+        if inst.send is not None:
+            roots.add(inst.id)
+        if "router" in inst.manifest.services:
+            selected = {p for p in router.selected(inst, graph.values(inst)).values() if p}
+            roots |= {src for port, (src, _) in inst.wires.items() if port in selected}
+    return upstream(graph, roots)

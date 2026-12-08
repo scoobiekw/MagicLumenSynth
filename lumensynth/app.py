@@ -11,7 +11,8 @@ there, and the patch is reopened there (settings.Session). Around it:
   the MIDI clock sources (midi.py): rtpMIDI on 5004/5005, and USB MIDI (its first port) when
   python-rtmidi is installed, both on the Host's master clock
   the previews (preview.py), read back at PREVIEW_FPS: a main view (the patch's first Output, else
-  its last instance), a thumbnail per instance and, while a full preview window is open, the
+  its last instance, which then runs: Host.watch), a static thumbnail per instance (thumbs.py:
+  read back for a moment after an edit) and, while a full preview window is open, the
   main view at full resolution
   the HTTP server the window's page (page.html) talks to, on 127.0.0.1, port 8775 or the next
   free one of 20 (so it never shares Magic Moire Studio's)
@@ -24,7 +25,8 @@ HTTP API (JSON in and out):
                               "preset_recall", "look" and "look_save" {instance}), the OSC
                               addresses' help, host_error (why there is no Host: no GL here)
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
-                              error) and the names of their module's Presets, and for an Output its send status and what it sends over
+                              error), whether it is idle (on_air.py: it didn't run on the last
+                              frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
                               (sends_over: "Spout" or "Syphon"), the clock (Host.status), Stage
                               white, canvas, GPU warning, (a parameter with a modulator: its
                               settings "mod" and its value as modulated now, "live"),
@@ -76,6 +78,7 @@ from .params import to_norm
 from .preview import Previews
 from .router import ROUTER
 from .sends import SYSTEMS
+from .thumbs import Thumbnails
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -170,6 +173,7 @@ class App:
         self._images = {}                       # preview key -> (uint8 array, frame)
         self._png = {}                          # preview key -> (frame, PNG bytes)
         self._full_until = 0.0
+        self.thumbs = Thumbnails()              # which thumbnails to read back (they are static)
         self._threads = []
         self.server = None
         self.url = None
@@ -351,8 +355,11 @@ class App:
         return order[-1].id if order else None
 
     def _preview_sizes(self, host):
-        sizes = {iid: (iid, THUMB_BOX) for iid in host.graph.instances}
+        due = self.thumbs.due(host)
+        host.refresh(due)                       # an idle instance runs once for its thumbnail
+        sizes = {iid: (iid, THUMB_BOX) for iid in due}
         main = self.main_view(host)
+        host.watch([main] if main is not None else [])     # the main view runs what it shows
         if main is not None:
             sizes["main"] = (main, MAIN_BOX)
             if time.monotonic() < self._full_until:
@@ -378,6 +385,7 @@ class App:
             is_output = inst is not None and inst.send is not None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
                               "error": status["errors"].get(raw["id"]),
+                              "idle": raw["id"] not in status["ran"],
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[host.sends.system] if is_output else None,
                               "params": [parameter(p, raw["params"].get(p.id), inst.values if inst else None)

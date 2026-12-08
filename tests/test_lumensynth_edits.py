@@ -186,6 +186,7 @@ def test_an_edit_leaves_the_instances_it_keeps_where_they_were(ctx):
         h.load_patch({"format": 1, "instances": [{"id": "count1", "module": "accumulate"},
                                                  {"id": "flat1", "module": "flat", "glide": {"level": 1.0}}],
                       "wires": [{"from": ["count1", "sum"], "to": ["count1", "source"]}]})
+        h.watch(["count1"])                                             # it runs every frame
         for t in (0.0, 0.1):
             render(h, t, "count1")
         h.apply_control_message("/lumensynth/flat1/level", [5.0])      # glides from 1 to 5 over 1 s

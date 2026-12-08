@@ -40,6 +40,7 @@
   #instances { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; padding: 0 12px 12px; }
   .instance .head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 6px; }
   .instance .thumb { width: 120px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border: 1px solid var(--line); }
+  .instance .thumb.idle { opacity: 0.35; }
   .instance .title { font-weight: 600; } .instance .module { color: var(--dim); font-size: 12px; }
   .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; }
   .instance .error:empty { display: none; }
@@ -396,6 +397,12 @@ function renderClock(c) {
 }
 
 // ---------------------------------------------------------------- state
+// An idle instance (nothing on air or watched reads it, so it doesn't run) shows its thumbnail dimmed.
+function dimIdle(inst) {
+  const thumb = document.querySelector(`.instance[data-id="${CSS.escape(inst.id)}"] .thumb`);
+  if (thumb) { thumb.classList.toggle("idle", !!inst.idle); thumb.title = inst.idle ? "Idle: not on air, not running" : ""; }
+}
+
 function render(s) {
   STATE = s;
   $("hostError").textContent = s.host_error || "";
@@ -413,6 +420,7 @@ function render(s) {
     }
     for (const p of inst.params) u.rows[p.id](p);
     u.presets.update(inst.presets || []);
+    dimIdle(inst);
   }
   renderClock(s.clock);
   const cs = $("canvas"), want = s.canvas.join("x");
