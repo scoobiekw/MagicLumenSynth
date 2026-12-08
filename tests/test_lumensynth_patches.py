@@ -285,16 +285,12 @@ def test_a_patch_load_from_another_thread_lands_at_the_next_frame_on_the_hosts_o
 
 # --- The starter patch
 
-def test_a_new_patch_is_two_patterns_into_interferences_beams_into_an_output(ctx):
+def test_a_new_patch_is_the_rig_at_the_hosts_canvas(ctx):
+    # what the rig is: tests/test_lumensynth_rig.py
     with make_host(ctx) as host:
         host.new_patch()
         patch = host.patch()
-    modules = {i["id"]: i["module"] for i in patch["instances"]}
-    beams = {w["to"][1]: modules[w["from"][0]] for w in patch["wires"] if modules[w["to"][0]] == "interference"}
-    sent = [(modules[w["from"][0]], w["from"][1]) for w in patch["wires"] if modules[w["to"][0]] == "video_out"]
-    assert sorted(modules.values()) == sorted(["interference", "pattern", "pattern", "video_out"])
-    assert beams == {"beam_a": "pattern", "beam_b": "pattern"}
-    assert sent == [("interference", "picture")]
+    assert {"routera", "routerb", "mixer"} <= {i["id"] for i in patch["instances"]}
     assert patch["canvas"] == [W, H]                  # the host's canvas, not the starter's own
 
 
@@ -374,7 +370,7 @@ def test_a_last_patch_that_wont_open_starts_the_starter_patch_and_is_kept(ctx, t
     with make_host(ctx) as host:
         session = settings.Session(host, str(tmp_path))
         session.start()
-        assert [i["module"] for i in host.patch()["instances"]][:3] == ["interference", "pattern", "pattern"]
+        assert [i["id"] for i in host.patch()["instances"]][:3] == ["routera", "routerb", "mixer"]   # the rig
         assert f"format {PATCH_FORMAT + 1}" in session.error
         session.close()
     kept = json.loads((tmp_path / "last_patch.unopened.json").read_text(encoding="utf-8"))

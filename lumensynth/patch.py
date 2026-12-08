@@ -1,39 +1,13 @@
-"""Patch files and the starter patch.
+"""Patch files (the starter patch, the rig, is rig.py's).
 
 A patch is JSON (format PATCH_FORMAT); the Host reads and writes it (host.py's docstring has
 the fields). Files are written atomically, so a crash mid-save never leaves half a patch.
 """
-import copy
 import json
 import os
 from pathlib import Path
 
 PATCH_FORMAT = 3                # 2: modulators ("mods"); 3: the pane layout ("layout"); older still open
-
-# a new patch: two Patterns' phases into Interference's beams, so it plays fringes at once, and
-# Interference's picture into an Output (Video Out: Spout on Windows, Syphon on a Mac).
-STARTER_PATCH = {
-    "format": PATCH_FORMAT,
-    "stage_white": 5200.0,
-    "clock": {"priority": ["pulse", "resolume", "rtpmidi", "usb_midi", "tap"], "beats_per_bar": 4},
-    "instances": [
-        {"id": "interference1", "module": "interference", "name": "Interference", "seed": 3,
-         "params": {"fringe_spacing": 2.0}},
-        {"id": "pattern1", "module": "pattern", "name": "Pattern A", "seed": 1,
-         "params": {"pattern": "lines", "spacing": 0.02}},
-        {"id": "pattern2", "module": "pattern", "name": "Pattern B", "seed": 2,
-         "params": {"pattern": "lines", "spacing": 0.02, "angle": 4.0}},
-        {"id": "output1", "module": "video_out", "name": "Output", "seed": 4,
-         "params": {"sender": "Magic LumenSynth"}}],
-    "wires": [{"from": ["pattern1", "phase"], "to": ["interference1", "beam_a"]},
-              {"from": ["pattern2", "phase"], "to": ["interference1", "beam_b"]},
-              {"from": ["interference1", "picture"], "to": ["output1", "picture"]}],
-}
-
-
-def starter():
-    """A fresh copy of the starter patch."""
-    return copy.deepcopy(STARTER_PATCH)
 
 
 def read(path):

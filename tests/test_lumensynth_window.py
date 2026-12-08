@@ -2,6 +2,7 @@
 real window and reads the started page from inside it."""
 import builtins
 import importlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -102,6 +103,12 @@ def test_self_test_opens_the_window_and_the_preview_gets_frames(tmp_path):
     assert done.returncode == report["result"] == expected, (report, done.stdout, done.stderr)
     assert report["title"] == "Magic LumenSynth"
     assert report["version"] == APP_VERSION              # release.ps1 checks the built exe's version
+    if expected == 0:                                   # the rig (rig.py): four Viewers, the Composition sent
+        assert sorted(v["id"] for v in report["viewers"]) == ["composition", "last_preview", "viewer_a", "viewer_b"]
+        assert all(window.viewer_ok(v) for v in report["viewers"]), report["viewers"]
+        assert report["outputs"]["output1"]["sender"] == "Magic LumenSynth"
+        if importlib.util.find_spec("SpoutGL") and sys.platform == "win32":
+            assert report["outputs"]["output1"]["sending"], report["outputs"]
 
 
 VIEWER_PATCH = {"format": 2, "canvas": [320, 180],

@@ -88,6 +88,8 @@ def run_app(args, argv, size):
             webbrowser.open(app.url)
         if mode != "window":
             app.wait()
+        if report is not None:                  # what the Outputs sent, while the app still runs
+            report["outputs"] = {i["id"]: i["output"] for i in app.state()["instances"] if i.get("output")}
     finally:
         app.stop()
         app.join()
