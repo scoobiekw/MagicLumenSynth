@@ -15,7 +15,7 @@ Outputs (Video Out) send every frame run_frame() runs, through the host's sender
 which stay open across patches that keep their names: over Spout on Windows and Syphon on
 macOS, whichever platform the patch was saved on.
 
-A patch is JSON (patch.py reads and writes the files and holds the starter patch):
+A patch is JSON (patch.py reads and writes the files; rig.py holds the starter patch):
     {"format": 1, "canvas": [1920, 1080], "stage_white": 5200,
      "clock": {"priority": ["pulse", "resolume", "tap"], "beats_per_bar": 4},
      "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "name": "Pattern A",
@@ -130,6 +130,7 @@ from . import looks as looks_module
 from .looks import Looks
 from .router import INPUT as ROUTER_INPUT, ROUTER
 from . import patch as patch_file
+from . import rig
 from .midimap import MidiMap
 from .params import Values, to_norm
 from .patch import PATCH_FORMAT
@@ -391,8 +392,9 @@ class Host:
                     "instances": instances, "wires": wires}
 
     def new_patch(self):
-        """Start a new patch: the starter patch, at the host's canvas size."""
-        self.load_patch(patch_file.starter())
+        """Start a new patch: the starter patch (rig.py: the performer's rig), at the host's
+        canvas size."""
+        self.load_patch(rig.starter())
 
     def open_patch(self, path):
         """Load a patch file (see load_patch). Raises ManifestError, ValueError or OSError."""

@@ -23,7 +23,7 @@ sys.path.insert(0, ROOT)
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import app as lumen_app, feedback, osc, settings, thumbs, window  # noqa: E402
+from lumensynth import app as lumen_app, feedback, osc, rig, settings, thumbs, window  # noqa: E402
 from lumensynth.osc import build_message, parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
 
@@ -159,7 +159,10 @@ def test_the_app_serves_its_page_and_the_starter_patch(app):
     page, headers = app.get("/")
     assert b"<title>Magic LumenSynth</title>" in page
     state = app.json("/api/state")
-    assert [i["id"] for i in state["instances"]] == ["interference1", "pattern1", "pattern2", "output1"]
+    ids = [i["id"] for i in state["instances"]]                     # the rig (rig.py)
+    assert ids[:8] == ["routera", "routerb", "mixer", "output1", "viewer_a", "viewer_b", "composition",
+                       "last_preview"]
+    assert {"interference1", "pattern1", "pattern2"} <= set(ids)    # the old starter chain, on Router A
     pattern = instance(state, "pattern1")
     assert pattern["name"] == "Pattern A" and pattern["error"] is None
     spacing = next(p for p in pattern["params"] if p["id"] == "spacing")
@@ -433,20 +436,20 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
     needs_gl()
     a = App(tmp_path)
     try:
+        ids = [i["id"] for i in a.json("/api/state")["instances"]]
         done = a.post("/api/edit", {"edits": [
-            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern3"}},
-            {"op": "add_wire", "from": ["pattern3", "phase"], "to": ["interference1", "beam_b"]}]})
+            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern9"}},
+            {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["interference1", "beam_b"]}]})
         assert done["ok"], done
         state = a.json("/api/state")
-        assert [i["id"] for i in state["instances"]] == ["interference1", "pattern1", "pattern2", "output1", "pattern3"]
-        preview(a, "pattern3", after=done["frame"])
-        refused = a.post("/api/edit", {"edits": [{"op": "add_wire", "from": ["pattern3", "phase"],
+        assert [i["id"] for i in state["instances"]] == ids + ["pattern9"]
+        preview(a, "pattern9", after=done["frame"])
+        refused = a.post("/api/edit", {"edits": [{"op": "add_wire", "from": ["pattern9", "phase"],
                                                   "to": ["interference1", "beam_z"]}]})
         assert refused["ok"] is False and "beam_z" in refused["error"]
-        assert a.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "pattern3"}]})["ok"]
+        assert a.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "pattern9"}]})["ok"]
         assert a.post("/api/edit", {"edits": "not a list"})["ok"] is False
-        assert [i["id"] for i in a.json("/api/state")["instances"]] == ["interference1", "pattern1", "pattern2",
-                                                                         "output1"]
+        assert [i["id"] for i in a.json("/api/state")["instances"]] == ids
     finally:
         a.close()
 
@@ -458,19 +461,19 @@ def test_thumbnails_are_static_refresh_after_an_edit_and_say_while_their_instanc
     a = App(tmp_path)
     try:
         done = a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern",
-                                                                                  "id": "pattern3"}}]})
+                                                                                  "id": "pattern9"}}]})
         assert done["ok"], done
-        preview(a, "pattern3", after=done["frame"])     # an idle instance's thumbnail, for the edit
+        preview(a, "pattern9", after=done["frame"])     # an idle instance's thumbnail, for the edit
         idle = {i["id"]: i["idle"] for i in a.json("/api/state")["instances"]}
-        assert idle == {"interference1": False, "pattern1": False, "pattern2": False, "output1": False,
-                        "pattern3": True}               # nothing on air reads pattern3
+        assert idle["pattern9"] and not any(idle[i] for i in ("interference1", "pattern1", "pattern2", "output1"))
+                                                        # nothing on air reads pattern9; Router A's Program does
         time.sleep(thumbs.THUMB_HOLD + 0.5)
-        _, settled = preview(a, "pattern3")
+        _, settled = preview(a, "pattern9")
         time.sleep(0.5)
-        assert preview(a, "pattern3")[1] == settled     # static: no new frame without an edit
-        done = a.control("/lumensynth/pattern3/spacing", 0.3)
+        assert preview(a, "pattern9")[1] == settled     # static: no new frame without an edit
+        done = a.control("/lumensynth/pattern9/spacing", 0.3)
         assert done["ok"]
-        preview(a, "pattern3", after=done["frame"])
+        preview(a, "pattern9", after=done["frame"])
     finally:
         a.close()
 
@@ -540,10 +543,10 @@ def test_the_page_lists_saves_and_loads_looks_onto_a_routers_inputs(tmp_path):
         control = a.json("/api/config")["control"]
         look, save = (control[k].replace("{instance}", "router1") for k in ("look", "look_save"))
         state = a.json("/api/state")
-        assert state["looks"] == []
+        assert state["looks"] == sorted(rig.LOOKS, key=str.lower)      # the built-in ones
         assert instance(state, "router1")["inputs"] == ["input1", "input2"]   # where a Look can go
         assert a.control(save, 1, "Wide")["ok"]
-        assert a.json("/api/state")["looks"] == ["Wide"]
+        assert a.json("/api/state")["looks"] == sorted([*rig.LOOKS, "Wide"], key=str.lower)
         done = a.control(look, 2, "Wide")
         assert done["ok"]
         preview(a, "pattern2", after=done["frame"])                          # the copy runs
@@ -608,14 +611,14 @@ def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it
     try:
         needs_real_time(a)
         done = a.post("/api/edit", {"edits": [
-            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern3"}},
+            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern9"}},
             {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer1", "params": {"refresh_cap": 10}}},
-            {"op": "add_wire", "from": ["pattern3", "phase"], "to": ["viewer1", "picture"]}]})
+            {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["viewer1", "picture"]}]})
         assert done["ok"], done
         state = a.json("/api/state")
-        assert state["viewers"] == [{"id": "viewer1", "name": "viewer1", "follows": "its_wire", "refresh_cap": 10.0,
-                                     "shows": "pattern3", "offered": 0, "sent": 0, "dropped": 0}]
-        assert instance(state, "pattern3")["idle"]                  # no page shows viewer1 yet
+        assert [v for v in state["viewers"] if v["id"] == "viewer1"] == [{"id": "viewer1", "name": "viewer1", "follows": "its_wire", "refresh_cap": 10.0,
+                                     "shows": "pattern9", "offered": 0, "sent": 0, "dropped": 0}]
+        assert instance(state, "pattern9")["idle"]                  # no page shows viewer1 yet
         sock = viewer_socket(a)
         ws_text(sock, {"show": {"viewer1": [64, 64]}})
         ws_frames(sock, 0.5)                                        # settling in
@@ -623,10 +626,10 @@ def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it
         assert 14 <= len(got) <= 22                                 # 10 a second
         assert {(v, w, h) for v, w, h, _, _ in got} == {("viewer1", 64, 36)}   # the pane, at the canvas's shape
         assert all(len(rgb) == 64 * 36 * 3 for *_, rgb in got)
-        assert not instance(a.json("/api/state"), "pattern3")["idle"]          # shown: it runs
+        assert not instance(a.json("/api/state"), "pattern9")["idle"]          # shown: it runs
         ws_text(sock, {"show": {}})
         time.sleep(0.3)
-        assert instance(a.json("/api/state"), "pattern3")["idle"]
+        assert instance(a.json("/api/state"), "pattern9")["idle"]
         sock.close()
     finally:
         a.close()

@@ -9,7 +9,8 @@ copy with new instance names (<module><n>, never a name the patch had), wired in
 Host applies it as one live edit (Host.apply_edits), compiled and run once off air.
 
 Looks are kept in the settings folder's library, looks/<name>.json (store.Library), shared by
-every patch:
+every patch, beside the Looks that ship with the host (rig.LOOKS: the starter rig's, Fringes
+the old starter patch's chain); one the performer saves under a built-in's name is loaded instead:
     {"format": 1, "output": ["fringes", "picture"],
      "instances": [{"id": "fringes", "module": "interference", "version": "0.2.0", ...}, ...],
      "wires": [{"from": ["left", "phase"], "to": ["fringes", "beam_a"]}, ...]}
@@ -22,6 +23,7 @@ import os
 
 from .edits import free_id
 from .manifest import ManifestError
+from .rig import looks as built_in_looks
 from .store import Library
 
 LOOKS = "looks"                 # the folder in the settings folder
@@ -108,8 +110,10 @@ class Looks:
         self.library = None if folder is None else Library(os.path.join(folder, LOOKS))
 
     def names(self):
-        """The Looks' names, sorted ignoring case."""
-        return [] if self.library is None else self.library.names()
+        """The Looks' names, the built-in ones included, sorted ignoring case."""
+        own = [] if self.library is None else self.library.names()
+        taken = {n.lower() for n in own}
+        return sorted(own + [n for n in built_in_looks() if n.lower() not in taken], key=str.lower)
 
     def save(self, name, look):
         """Keep a Look as `name`, replacing one of that name; returns the name as kept. Raises
@@ -126,6 +130,10 @@ class Looks:
                 raise KeyError(name)
             return self.library.read(name)
         except KeyError:
-            raise ValueError(f'there is no Look called "{name}"') from None
+            key = name.strip().lower() if isinstance(name, str) else None
+            look = next((v for n, v in built_in_looks().items() if n.lower() == key), None)
+            if look is None:
+                raise ValueError(f'there is no Look called "{name}"') from None
+            return look
         except OSError as e:
             raise ValueError(f'can\'t read the Look "{name}": {e}') from None
