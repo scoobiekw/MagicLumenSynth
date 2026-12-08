@@ -98,6 +98,16 @@ _Avoid_: lag, slew, smoothing
 A module's choice between cheaper and more faithful rendering, set for every module at once by the host's Draft or Show level.
 _Avoid_: LOD, resolution
 
+## Light
+
+**Light**:
+The light a light-based module models: a laser, two spectral lines, a band, or white light at a colour temperature.
+_Avoid_: source (ambiguous with Resolume's sources), illuminant
+
+**Stage white**:
+The host's colour temperature for white light, set to match the venue's lighting rig; every module's white follows it unless an instance overrides it.
+_Avoid_: white point, white balance
+
 ## Time
 
 **Master clock**:
