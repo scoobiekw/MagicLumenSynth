@@ -349,6 +349,30 @@ def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
     assert app.post("/api/canvas", {"width": 0, "height": 480})["ok"] is False
 
 
+# --- Live edits (#66)
+
+def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        done = a.post("/api/edit", {"edits": [
+            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern3"}},
+            {"op": "add_wire", "from": ["pattern3", "phase"], "to": ["interference1", "beam_b"]}]})
+        assert done["ok"], done
+        state = a.json("/api/state")
+        assert [i["id"] for i in state["instances"]] == ["interference1", "pattern1", "pattern2", "output1", "pattern3"]
+        preview(a, "pattern3", after=done["frame"])
+        refused = a.post("/api/edit", {"edits": [{"op": "add_wire", "from": ["pattern3", "phase"],
+                                                  "to": ["interference1", "beam_z"]}]})
+        assert refused["ok"] is False and "beam_z" in refused["error"]
+        assert a.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "pattern3"}]})["ok"]
+        assert a.post("/api/edit", {"edits": "not a list"})["ok"] is False
+        assert [i["id"] for i in a.json("/api/state")["instances"]] == ["interference1", "pattern1", "pattern2",
+                                                                         "output1"]
+    finally:
+        a.close()
+
+
 # --- Beside Magic Moire Studio
 
 def test_it_runs_beside_magic_moire_studio_even_on_the_same_http_port(tmp_path):
