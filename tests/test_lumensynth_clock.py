@@ -153,15 +153,15 @@ def test_a_returning_higher_source_leads_again_only_after_4_steady_bars(host, be
 
 
 def both(host):
-    return sender(host, "usb", 90, start=1.0, stop=60.0), sender(host, "pulse", 100, start=1.0, stop=60.0)
+    return sender(host, "usb_midi", 90, start=1.0, stop=60.0), sender(host, "pulse", 100, start=1.0, stop=60.0)
 
 
 def test_host_status_reports_the_leader_bpm_beat_and_the_sources_in_priority_order(host):
-    host.clock.add_source(FakeSender("usb", kind="local"))
+    host.clock.add_source(FakeSender("usb_midi", kind="local"))
     host.clock.add_source(FakeSender("pulse"))
     watch(host, 4.0, *both(host))
     clock = host.status()["clock"]
-    assert [s["id"] for s in clock["sources"]] == ["pulse", "usb", "tap"]     # network, local, tap
+    assert [s["id"] for s in clock["sources"]] == ["pulse", "usb_midi", "tap"]     # network, local, tap
     assert [s["alive"] for s in clock["sources"]] == [True, True, True]
     assert clock["leader"] == "pulse"
     assert clock["bpm"] == pytest.approx(100)
@@ -169,16 +169,16 @@ def test_host_status_reports_the_leader_bpm_beat_and_the_sources_in_priority_ord
 
 
 def test_the_priority_order_comes_from_the_patch_and_over_osc_and_tap_stays_last(host):
-    host.clock.add_source(FakeSender("usb", kind="local"))
+    host.clock.add_source(FakeSender("usb_midi", kind="local"))
     host.clock.add_source(FakeSender("pulse"))
     host.load_patch({"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}],
-                     "clock": {"priority": ["tap", "usb", "pulse"], "beats_per_bar": 7}})
+                     "clock": {"priority": ["tap", "usb_midi", "pulse"], "beats_per_bar": 7}})
     senders = both(host)
     watch(host, 4.0, *senders)
     clock = host.status()["clock"]
-    assert [s["id"] for s in clock["sources"]] == ["usb", "pulse", "tap"]
-    assert (clock["leader"], clock["beats_per_bar"]) == ("usb", 7)
-    assert host.apply_control_message("/lumensynth/clock_priority", ["pulse", "usb"])
+    assert [s["id"] for s in clock["sources"]] == ["usb_midi", "pulse", "tap"]
+    assert (clock["leader"], clock["beats_per_bar"]) == ("usb_midi", 7)
+    assert host.apply_control_message("/lumensynth/clock_priority", ["pulse", "usb_midi"])
     watch(host, 5.0, *senders)
     assert host.status()["clock"]["leader"] == "pulse"      # pulse never went silent: no wait
 

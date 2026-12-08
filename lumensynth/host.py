@@ -54,6 +54,21 @@ TAP = "/lumensynth/tap"                         # host-level clock addresses: tw
 BEATS_PER_BAR = "/lumensynth/beats_per_bar"     # never clash with /lumensynth/<instance>/<param>
 CLOCK_PRIORITY = "/lumensynth/clock_priority"
 
+gpu_log = logging.getLogger("lumensynth.gpu")
+
+# GL renderers that aren't a discrete GPU: integrated ones (Intel; AMD APUs, named "... Graphics"
+# without "RX"), and software ones. Apple Silicon has one GPU, so it is never warned about.
+_NOT_DISCRETE = re.compile(r"intel|llvmpipe|softpipe|swiftshader|software|gdi generic|basic render"
+                           r"|^(?!.*\brx\b).*radeon.*graphics", re.IGNORECASE)
+
+
+def gpu_warning(renderer):
+    """Why the host shouldn't draw on `renderer` (a GL_RENDERER string), or None."""
+    if not _NOT_DISCRETE.search(renderer):
+        return None
+    return (f"drawing on {renderer}, not the discrete GPU: frames may drop. Switch MagicLumenSynth to the "
+            "discrete GPU (Windows: Settings > Display > Graphics, High performance)")
+
 
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None):
@@ -70,11 +85,31 @@ class Host:
         self.clock.update(self.time)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self.listeners = []                 # called with no arguments after a control change
+        self.gpu_warning = gpu_warning(self.renderer)
+        gpu_log.info("GL renderer: %s (%s)", self.renderer, self.ctx.info.get("GL_VENDOR", "unknown vendor"))
+        if self.gpu_warning:
+            gpu_log.warning(self.gpu_warning)
 
     @property
     def renderer(self):
         """The GL renderer the host draws with (worth logging: Optimus laptops)."""
         return self.ctx.info["GL_RENDERER"]
+
+    def status(self):
+        """What the performer should know about the host:
+        renderer     the GL renderer it draws with
+        gpu_warning  why that isn't the discrete GPU, or None
+        errors       {instance id: message} for modules whose pass failed (each passes its main
+                     input through, transparent black if none)
+        compiles     shader programs compiled for the loaded patch (loading compiles them all)
+        runs         {instance id: passes run}, counting the warm-up run when the patch loaded
+        clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
+                     "sources": [{"id", "kind", "alive", "bpm"}] in priority order}"""
+        with self.lock:
+            g = self.graph
+            return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
+                    "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
+                    "runs": dict(g.runs) if g is not None else {}, "clock": self.clock.status(self.time)}
 
     def load_patch(self, patch):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
@@ -99,6 +134,7 @@ class Host:
                 raise ManifestError(f"wire to unknown input {dst}/{inp}")
             instances[dst].links[inp] = (src, out)
         graph = Graph(self.ctx, self.size, instances.values())
+        graph.warm_up(self.time)            # off air: the running patch stays live until now
         with self.lock:
             if self.graph is not None:
                 self.graph.release()
@@ -115,12 +151,6 @@ class Host:
             if self.graph is not None:
                 self.graph.advance(seconds - self.time, self.clock.beat - beat)
             self.time = seconds
-
-    def status(self):
-        """What the host reports: {"clock": {"leader", "bpm", "beat", "beats_per_bar",
-        "sources": [{"id", "kind", "alive", "bpm"}] in priority order}}."""
-        with self.lock:
-            return {"clock": self.clock.status(self.time)}
 
     def run_frame(self):
         if self.graph is None:
@@ -201,12 +231,7 @@ class Host:
                 raise ValueError(f"an instance id is lowercase letters, digits and _, not {new!r}")
             if new != inst.id and self._instance(new) is not None:
                 raise ValueError(f"there is already an instance {new!r}")
-            g = self.graph
-            g.instances = {(new if k == inst.id else k): v for k, v in g.instances.items()}
-            for other in g.instances.values():
-                other.links = {port: ((new if src == inst.id else src), out)
-                               for port, (src, out) in other.links.items()}
-            inst.id = new
+            self.graph.rename(inst.id, new)
         self._changed()
 
     def controls(self):

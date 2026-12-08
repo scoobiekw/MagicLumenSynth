@@ -9,7 +9,8 @@ Every time is the host's (seconds, as Host.set_time sets it), passed in as `now`
 never sleep.
 
 Clock sources sit behind one adapter interface (ClockSource). A source:
-    id       its name in the priority order and in Host status ("tap", "pulse", ...)
+    id       its name in the priority order, the patch and Host status: "pulse", "resolume",
+             "rtpmidi", "usb_midi" (#57, #58) or "tap"
     kind     "network", "local" or "tap": the default priority order ranks them in that order
     handle(address, args, now)   offered every control message first; True if it took it
                                  (how OSC sources such as Pulse and Resolume listen, #57)
