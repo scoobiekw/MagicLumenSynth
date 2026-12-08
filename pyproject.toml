@@ -23,6 +23,7 @@ ignore = [
 # still starts when they're missing (Spout/Syphon/OpenGL, pywebview, ctypes on Windows).
 "app_window.py" = ["PLC0415"]
 "live_output.py" = ["PLC0415"]
+"lumensynth/sends.py" = ["PLC0415"]
 "moire_studio.py" = ["PLC0415"]
 "updater.py" = ["PLC0415"]
 "make_moire.py" = ["PLC0415"]

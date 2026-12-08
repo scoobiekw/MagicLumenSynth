@@ -4,7 +4,11 @@ receiving app would see, sRGB RGBA8 with straight alpha, under the sender names 
 Sends go to a recording stand-in for Spout and Syphon (the Host's `senders`), so these run where
 neither library exists. The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux
 (Mesa llvmpipe) and macOS. The Syphon test needs syphon-python: the macOS CI job installs it."""
+import importlib
+import json
 import os
+import re
+import subprocess
 import sys
 
 import numpy as np
@@ -18,6 +22,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.sends import open_sender  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 32, 24
@@ -192,3 +197,41 @@ def test_outputs_render_where_neither_spout_nor_syphon_exists(ctx, monkeypatch):
     assert (grey == [124, 124, 124, 255]).all()
     assert not outputs["lines"]["sending"] and "Spout" in outputs["lines"]["error"]
     assert not outputs["grey"]["sending"] and "Syphon" in outputs["grey"]["error"]
+
+
+def test_syphon_out_publishes_a_frame_on_macos():
+    """Syphon itself: the macOS CI job installs syphon-python and sets REQUIRE_SYPHON, so there a
+    missing library fails rather than skips. A Mac tester checks it in Resolume (#61)."""
+    if os.environ.get("REQUIRE_SYPHON"):
+        importlib.import_module("syphon")
+    else:
+        pytest.importorskip("syphon")
+    if sys.platform != "darwin":
+        pytest.skip("Syphon is macOS only")
+    metal = importlib.import_module("Metal")        # pyobjc-framework-metal, which syphon-python needs
+    if metal.MTLCreateSystemDefaultDevice() is None:
+        pytest.skip("syphon-python imports, but this Mac (a CI VM?) has no Metal device to publish on")
+    sender = open_sender("syphon", "LumenSynth test")
+    try:
+        assert sender.name == "LumenSynth test"
+        image = np.zeros((H, W, 4), np.uint8)
+        image[: H // 2] = [255, 128, 0, 255]
+        sender.send_image(image)
+        sender.send_image(image[::-1])
+    finally:
+        sender.release()
+
+
+# --- Running live
+
+def test_python_m_lumensynth_runs_the_patch_live_at_60_fps(ctx, tmp_path):
+    patch = {"format": 1, "wires": [], "instances": [{"id": "pattern1", "module": "pattern"}]}
+    (tmp_path / "patch.json").write_text(json.dumps(patch), encoding="utf-8")
+    env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path / "settings")}
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--size", "64x48", "--patch", str(tmp_path / "patch.json"),
+                           "--seconds", "1"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    frames = int(re.search(r"ran (\d+) frames", done.stdout).group(1))
+    assert 45 <= frames <= 61                       # 60 a second, a few dropped on a busy CI runner
+    kept = json.loads((tmp_path / "settings" / "last_patch.json").read_text(encoding="utf-8"))
+    assert [i["module"] for i in kept["instances"]] == ["pattern"]      # what reopens next time

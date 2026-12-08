@@ -4,7 +4,8 @@
 # it as unavailable and everything else runs, including the real HTTP server tests. The runner
 # has no OpenGL 3.3, so the GL tests skip there and run on Linux instead, on Mesa's llvmpipe
 # (software rendering), where REQUIRE_GL makes a missing context a failure rather than a skip.
-# macOS runs MagicLumenSynth's host tests (their GL ones skip if the runner has no GL 3.3).
+# macOS runs MagicLumenSynth's host tests (their GL ones skip if the runner has no GL 3.3), with
+# syphon-python installed, where REQUIRE_SYPHON makes Syphon Out's test fail rather than skip.
 name: Tests
 
 on:
@@ -57,12 +58,14 @@ jobs:
           xvfb-run -a python -m pytest -rs
           tests/test_lumensynth_host.py tests/test_lumensynth_graph.py tests/test_lumensynth_params.py
           tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py tests/test_lumensynth_light.py
-          tests/test_lumensynth_patches.py tests/test_blend_shader.py
+          tests/test_lumensynth_patches.py tests/test_lumensynth_outputs.py tests/test_blend_shader.py
           tests/test_resolume_shader.py tests/test_resolume_synth_shader.py
 
   host-macos:
     name: Host tests (macOS)
     runs-on: macos-latest
+    env:
+      REQUIRE_SYPHON: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -71,10 +74,10 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: python -m pip install numpy pillow moderngl pytest
+        run: python -m pip install numpy pillow moderngl pytest "syphon-python[numpy]==0.2.0"
 
       - name: Host tests
         run: >-
           python -m pytest -rs tests/test_lumensynth_host.py tests/test_lumensynth_graph.py
           tests/test_lumensynth_params.py tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py
-          tests/test_lumensynth_light.py tests/test_lumensynth_patches.py
+          tests/test_lumensynth_light.py tests/test_lumensynth_patches.py tests/test_lumensynth_outputs.py
