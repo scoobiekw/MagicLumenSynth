@@ -3,7 +3,9 @@
 Every message goes to Host.apply_control_message, the same path the rest of the host uses:
 
     /lumensynth/<instance>/<param>         value in real units (choices: name or index;
-                                           toggles: 1/0, no argument toggles; triggers: anything)
+                                           toggles: 1/0, no argument toggles)
+    /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none): at once, or at
+                                           the next beat or bar of the master clock
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/mod/<setting>   its LFO: shape (sine, triangle, saw_up, saw_down,
@@ -12,7 +14,7 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
                                            or Hz when free), phase 0..1, depth -1..1
     /lumensynth/<instance>/<param>/mod/<setting>/norm   rate, phase or depth as 0..1
     /lumensynth/sync                       send every value back (feedback, on 9011)
-    /lumensynth/tap                        a tap on tap tempo (the master clock)
+    /lumensynth/tap                        a tap on tap tempo (the master clock; a Trigger)
     /lumensynth/beats_per_bar <n>          the master clock's bar, 1-16 beats
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/resolume_address <host>    Resolume's OSC input (127.0.0.1), asked for its tempo
@@ -20,6 +22,8 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, its answers (3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
     /lumensynth/patch/load <path>          open a patch file (on this computer), at the next frame
+    /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its module
+    /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it (values glide)
     /beat, /measure, /bpm, /confidence     Hybrid Labs Pulse's beat and tempo (osc_clock.py)
     /composition/tempocontroller/tempo     Resolume's tempo, 0..1 over 20-500 BPM (osc_clock.py)
 

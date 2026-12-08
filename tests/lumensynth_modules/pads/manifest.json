@@ -1,0 +1,18 @@
+{
+  "id": "pads",
+  "version": "1.0.0",
+  "name": "Pads (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "fired", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "quantize", "type": "choice", "choices": ["immediate", "next_beat", "next_bar"], "default": "next_beat"},
+    {"id": "go", "type": "trigger", "quantize": "quantize"},
+    {"id": "now", "type": "trigger"},
+    {"id": "bar", "type": "trigger", "quantize": "next_bar"}
+  ],
+  "passes": [
+    {"fragment": "pads.frag"}
+  ]
+}

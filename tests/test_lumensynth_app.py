@@ -256,6 +256,20 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     assert b"/lumensynth/" not in page
 
 
+def test_the_page_lists_saves_and_recalls_presets(app):
+    control = app.json("/api/config")["control"]
+    save, recall = (control[k].replace("{instance}", "pattern1") for k in ("preset_save", "preset_recall"))
+    assert app.control("/lumensynth/pattern1/spacing", 0.05)["ok"]
+    assert app.control(save, "Wide")["ok"]
+    state = app.json("/api/state")
+    assert instance(state, "pattern1")["presets"] == ["Wide"]
+    assert instance(state, "pattern2")["presets"] == ["Wide"]             # the same module's
+    assert instance(state, "interference1")["presets"] == []
+    assert app.control(recall.replace("pattern1", "pattern2"), "Wide")["ok"]
+    spacing = next(p for p in instance(app.json("/api/state"), "pattern2")["params"] if p["id"] == "spacing")
+    assert spacing["value"] == 0.05
+
+
 def test_stage_white_is_set_from_the_page(app):
     assert app.control("/lumensynth/stage_white", 3200.0)["ok"]
     assert app.json("/api/state")["stage_white"] == 3200.0

@@ -20,10 +20,11 @@ HTTP API (JSON in and out):
   GET  /                      the page;  /full  the full-resolution preview page
   GET  /api/config            what the page needs once: title, canvas sizes, Stage white range,
                               beats per bar's limit, the control addresses it sends to
-                              ("param" has {instance} and {param} to fill in), the OSC
+                              ("param" has {instance} and {param} to fill in, "preset_save"
+                              and "preset_recall" {instance}), the OSC
                               addresses' help, host_error (why there is no Host: no GL here)
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
-                              error), and for an Output its send status and what it sends over
+                              error) and the names of their module's Presets, and for an Output its send status and what it sends over
                               (sends_over: "Spout" or "Syphon"), the clock (Host.status), Stage
                               white, canvas, GPU warning, (a parameter with a modulator: its
                               settings "mod" and its value as modulated now, "live"),
@@ -54,7 +55,8 @@ from PIL import Image
 from . import settings
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
-from .host import BEATS_PER_BAR, CLOCK_PRIORITY, PARAM_ADDRESS, STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host
+from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, PARAM_ADDRESS, PRESET_ADDRESS, STAGE_WHITE_ADDRESS,
+                   STAGE_WHITE_RANGE, TAP, Host)
 from .live import FPS, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .modulators import DIVISIONS, FREE_HZ, SHAPES
@@ -75,7 +77,9 @@ CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 19
 MAX_CANVAS = 8192
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
-    "stage_white": STAGE_WHITE_ADDRESS}
+    "stage_white": STAGE_WHITE_ADDRESS,
+    "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
+    "preset_recall": PRESET_ADDRESS.replace("{action}", "recall")}
 log = logging.getLogger("lumensynth.app")
 
 
@@ -97,6 +101,8 @@ def parameter(p, value, values=None):
         out.update(range=list(p.range), curve=p.curve, norm=float(to_norm(p, value)))
     if p.type == "choice":
         out["choices"] = list(p.choices)
+    if p.type == "trigger":
+        out["quantize"] = p.quantize        # a mode, or the choice parameter that picks it
     return out
 
 
@@ -206,7 +212,7 @@ class App:
 
     def _frames(self):
         try:
-            host = Host(self.size)
+            host = Host(self.size, folder=self.folder)
         except Exception as e:                  # no GL 3.3: the page still says why
             self.host_error = f"MagicLumenSynth can't draw on this computer: {e}"
             log.error(self.host_error)
@@ -360,7 +366,8 @@ class App:
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[host.sends.system] if is_output else None,
                               "params": [parameter(p, raw["params"].get(p.id), inst.values if inst else None)
-                                         for p in m.parameters]})
+                                         for p in m.parameters],
+                              "presets": host.presets.names(m.id)})
         main = self._images.get("main")
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
