@@ -30,6 +30,8 @@ router  A Router's buses (router.py): binds the wires into the inputs its `progr
           sampler2D bus_<b>      the selected input's wire (1x1 black when it is empty)
           int bus_<b>_plug       1 when the selected input is wired
           int bus_<b>_kind       the wire's KIND_*
+
+viewer  A Viewer (viewers.py): a module with no pass. Sets nothing.
 """
 import moderngl
 
@@ -153,4 +155,12 @@ class RouterService(Service):
         return out
 
 
-SERVICES = {"light": LightService, "video": SendService, "router": RouterService}
+class ViewerService(Service):
+    """Marks a Viewer (viewers.py): it has no pass; what it shows is read by what runs
+    (on_air.py) and by the Viewer feed (viewer_feed.py), not by a shader."""
+
+    def __init__(self, graph):
+        pass
+
+
+SERVICES = {"light": LightService, "video": SendService, "router": RouterService, "viewer": ViewerService}

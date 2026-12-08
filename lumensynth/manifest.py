@@ -43,6 +43,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     "swaps": [a, b] on a trigger swaps the values of parameters a and b (of
                     one type) as it lands (the Router's Take).
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
+                    A module with no outputs has no pass ("passes": []): it sends nothing on,
+                    and the host reads its input itself (the Viewer: viewers.py).
   services          host services the module needs, by name (services.py), e.g. ["light"].
 
 How the shader sees all this is the graph runner's business (graph.py).
@@ -304,8 +306,6 @@ def load_manifest(folder):
     if not _VERSION.match(str(raw.get("version", ""))):
         raise ManifestError(f"{where}: version must be MAJOR.MINOR.PATCH, not {raw.get('version')!r}")
     outputs = _ports(raw.get("outputs", []), where)
-    if not outputs:
-        raise ManifestError(f"{where}: a module needs at least one output")
     params = tuple(_parameter(p, where) for p in raw.get("parameters", []))
     _check_pairs(outputs, params, where)
     _check_quantize(params, where)
@@ -314,11 +314,15 @@ def load_manifest(folder):
     if len(set(ids)) != len(ids):
         raise ManifestError(f"{where}: input and parameter ids must be unique")
     passes = raw.get("passes", [])
-    if len(passes) != 1:
+    if not outputs:
+        if passes:
+            raise ManifestError(f"{where}: a module with no outputs has no pass")
+    elif len(passes) != 1:
         raise ManifestError(f"{where}: a module has exactly one pass (multi-pass modules aren't supported yet)")
-    src = [_include(name, folder) for name in passes[0].get("include", [])]
+    src = [_include(name, folder) for name in passes[0].get("include", [])] if passes else []
     try:
-        src.append((folder / passes[0]["fragment"]).read_text(encoding="utf-8"))
+        if passes:
+            src.append((folder / passes[0]["fragment"]).read_text(encoding="utf-8"))
     except (KeyError, OSError) as e:
         raise ManifestError(f"{where}: pass fragment: {e}") from e
     services = tuple(raw.get("services", []))

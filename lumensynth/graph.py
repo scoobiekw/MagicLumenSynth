@@ -233,7 +233,8 @@ class Graph:
         self.order, self.feedback = _ordered(self.instances)
         # the outputs something reads, (instance id, output port): wires, the previews, read()
         self.watched = {source for inst in self.instances.values() for source in inst.wires.values()}
-        self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()}     # the previews
+        self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()
+                         if i.manifest.outputs}                                                 # the previews
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         self.time = None        # the time of the last frame run
         self.clock = ClockReading()     # and the master clock's then
@@ -242,6 +243,7 @@ class Graph:
         self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
         self.ran = set()        # the instance ids the last frame ran (the others were idle)
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
+        self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
@@ -262,6 +264,8 @@ class Graph:
         m = inst.manifest
         rendered = [i for i, port in enumerate(m.outputs) if (inst.id, port.id) in self.watched]
         self._release_pass(inst)
+        if not m.outputs:                   # no pass (a Viewer): nothing to compile
+            return
         if inst.error is None:
             try:
                 drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
@@ -323,7 +327,8 @@ class Graph:
             self.on_air = True
         self.ran, self._fresh = set(), set()
         for inst in self.order:
-            inst.fbo.clear()
+            if inst.fbo is not None:
+                inst.fbo.clear()
         for _, fbo, _ in self.previous.values():
             fbo.clear()
         self.ctx.finish()
@@ -355,6 +360,8 @@ class Graph:
                 self._run(inst, time)
 
     def _run(self, inst, time):
+        if not inst.manifest.outputs:       # no pass (a Viewer)
+            return
         try:
             self._pass(inst, time)
         except Exception as e:          # a pass that won't run: from now on, pass the main input through
@@ -499,6 +506,8 @@ class Graph:
         inst = self.instances.get(instance_id)
         if inst is None:
             raise KeyError(f"no instance {instance_id!r} in the patch")
+        if not inst.manifest.outputs:
+            raise KeyError(f"{instance_id} has no outputs")
         port = port or inst.manifest.outputs[0].id
         if port not in {p.id for p in inst.manifest.outputs}:
             raise KeyError(f"{instance_id} has no output {port!r}")

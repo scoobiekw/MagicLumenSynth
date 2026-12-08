@@ -64,6 +64,10 @@ WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "frames": 1
     ({"instances": 0, "frames": 0}, 2),
     ({"ready": False}, 1),              # the page never started
     ({"title": "Magic Moire Studio"}, 1),
+    ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}]}, 0),     # at its refresh cap
+    ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 0, "seconds": 0}]}, 1),       # a pane got nothing
+    ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 30, "seconds": 2}]}, 1),      # above its cap
+    ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 3, "seconds": 2}]}, 1),       # far below it
 ])
 def test_the_self_test_passes_only_a_window_whose_preview_gets_frames(change, result):
     assert window.check({**WORKS, **change}) == result
@@ -97,3 +101,34 @@ def test_self_test_opens_the_window_and_the_preview_gets_frames(tmp_path):
     assert done.returncode == report["result"] == expected, (report, done.stdout, done.stderr)
     assert report["title"] == "Magic LumenSynth"
     assert report["version"] == APP_VERSION              # release.ps1 checks the built exe's version
+
+
+VIEWER_PATCH = {"format": 2, "canvas": [320, 180],
+                "instances": [{"id": "pattern1", "module": "pattern", "params": {"spacing": 0.05}},
+                              {"id": "pattern2", "module": "pattern", "params": {"spacing": 0.08}},
+                              {"id": "router1", "module": "router"},
+                              {"id": "viewer1", "module": "viewer", "params": {"refresh_cap": 10}},
+                              {"id": "viewer2", "module": "viewer",
+                               "params": {"follows": "last_preview", "refresh_cap": 5}}],
+                "wires": [{"from": ["pattern1", "phase"], "to": ["viewer1", "picture"]},
+                          {"from": ["pattern2", "phase"], "to": ["router1", "input2"]}]}   # on its Preview
+
+
+def test_self_test_shows_every_viewer_pane_receiving_frames_at_its_refresh_cap(tmp_path):
+    """--self-test on a patch with two Viewers (10 and 5 fps): each pane draws at its cap."""
+    pytest.importorskip("webview")
+    patch = tmp_path / "viewers.json"
+    patch.write_text(json.dumps(VIEWER_PATCH), encoding="utf-8")
+    env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
+    env.pop("LUMENSYNTH_NO_WINDOW", None)
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--patch", str(patch),
+                           "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
+                           "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
+    if not _gl_available():                             # the Windows CI runner has no GL 3.3
+        assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
+        return
+    assert done.returncode == report["result"] == 0, (report, done.stdout, done.stderr)
+    assert {v["id"]: v["cap"] for v in report["viewers"]} == {"viewer1": 10, "viewer2": 5}
+    assert all(window.viewer_ok(v) for v in report["viewers"]), report["viewers"]
