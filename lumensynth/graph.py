@@ -227,6 +227,17 @@ class Graph:
             for pid in inst.positions:
                 inst.positions[pid] += inst.params[pid] * dt
 
+    def warm_up(self, time):
+        """Run every pass once off air, so the first live frame pays no compile or first-draw
+        cost, then clear every wire: the first live frame reads what a fresh patch would."""
+        self.run(time)
+        for inst in self.order:
+            inst.fbo.clear()
+        for _, fbo, _ in self.previous.values():
+            fbo.clear()
+        self.ctx.finish()
+        self.time = None
+
     def run(self, time):
         for _, fbo, src in self.previous.values():      # keep last frame for the loops
             self.ctx.copy_framebuffer(fbo, src)

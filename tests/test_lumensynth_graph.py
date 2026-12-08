@@ -4,6 +4,7 @@ loops, unread outputs, a broken module, warm-up and the GPU check (#54).
 The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
 import os
 import sys
+import time
 
 import numpy as np
 import pytest
@@ -151,6 +152,32 @@ def test_host_status_has_no_errors_when_every_module_runs(ctx):
         h.load_patch(patch({"pattern1": {"module": "pattern"}}))
         h.run_frame()
         assert h.status()["errors"] == {}
+
+
+def test_the_first_frame_after_loading_a_patch_takes_no_compile_time(ctx):
+    # compiling and first running a pass costs tens of ms; a warmed-up frame here, well under one
+    looks = [{"pattern": k, "spacing": 0.05, "angle": 10.0 * i} for i, k in
+             enumerate(["spiral", "dots_hex", "checkerboard", "hyperbolic", "log_spiral", "polar_grid",
+                                  "zone_plate", "concentric_hexagons"])]
+    p = patch({f"pattern{i}": {"module": "pattern", "params": look} for i, look in enumerate(looks)})
+    p["instances"].append({"id": "probe1", "module": "probe"})
+    p["wires"].append({"from": ["pattern0", "phase"], "to": ["probe1", "source"]})
+    with host(ctx, (128, 96)) as h:
+        h.load_patch(p)
+        times = []
+        for _ in range(6):
+            t0 = time.perf_counter()
+            h.run_frame()
+            ctx.finish()
+            times.append(time.perf_counter() - t0)
+    assert times[0] < 2 * np.median(times[1:]) + 0.002, [f"{t * 1000:.1f} ms" for t in times]
+
+
+def test_warm_up_leaves_nothing_behind_for_the_first_frame_to_read(ctx):
+    with host(ctx) as h:
+        h.load_patch(patch({"count1": {"module": "accumulate"}}, [(("count1", "sum"), ("count1", "source"))]))
+        assert not h.read_output("count1").any()             # nothing run on air yet
+        assert frames(h, 2, ("count1", "sum")) == [(1,), (2,)]
 
 
 def test_a_module_wired_into_itself_reads_its_previous_frame(ctx):

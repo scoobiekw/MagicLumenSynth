@@ -72,6 +72,7 @@ class Host:
                 raise ManifestError(f"wire to unknown input {dst}/{inp}")
             instances[dst].links[inp] = (src, out)
         graph = Graph(self.ctx, self.size, instances.values())
+        graph.warm_up(self.time)            # off air: the running patch stays live until now
         if self.graph is not None:
             self.graph.release()
         self.graph = graph
