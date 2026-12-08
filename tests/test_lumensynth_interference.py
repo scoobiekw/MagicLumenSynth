@@ -125,10 +125,19 @@ def test_unequal_beams_give_visibility_2_sqrt_i1_i2_over_their_sum(ctx, i1, i2, 
     assert phase[..., 2] == pytest.approx(expected * fade, abs=1e-4)      # the Phase output's amplitude
 
 
-def test_balance_turns_one_beam_down(ctx):
+@pytest.mark.parametrize("balance, alone", [(-1.0, 0.75), (1.0, 3.0)])
+def test_balance_at_either_end_shows_that_beam_as_it_shows_alone(ctx, balance, alone):
+    # the maintainer's decision on #51: a lone beam shows at its own full brightness, so "A only"
+    # (-1) is beam A as it shows with no partner, and "B only" (+1) is beam B, without fringes
+    picture, _ = render(ctx, {"fringe_spacing": 2.0, "balance": balance},
+                        beam_a=("flat", "picture", {"level": 0.75}), beam_b=("flat", "picture", {"level": 3.0}))
+    assert luminance(picture) == pytest.approx(alone, rel=1e-4)
+    assert picture[..., 3] == pytest.approx(1.0)
+
+
+def test_balance_at_either_end_of_two_unplugged_beams_is_one_unit_beam(ctx):
     picture, _ = render(ctx, {"fringe_spacing": 2.0, "balance": -1.0})   # A only
-    lum = luminance(picture)
-    assert lum == pytest.approx(0.5, abs=1e-4)                            # one unit beam, no fringes
+    assert luminance(picture) == pytest.approx(1.0, abs=1e-4)             # one unit beam, no fringes
 
 
 # --- Physics check 6: fringes finer than a pixel fade to the mean instead of aliasing

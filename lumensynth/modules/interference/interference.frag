@@ -150,12 +150,14 @@ void main()
         fringe *= fy.colour.a;
     }
 
-    vec3 i1 = a.intensity * a.cover * clamp(1.0 - balance, 0.0, 1.0);
-    vec3 i2 = b.intensity * b.cover * clamp(1.0 + balance, 0.0, 1.0);
-    vec3 cross = 2.0 * sqrt(a.intensity * b.intensity * clamp(1.0 - balance, 0.0, 1.0)
-                            * clamp(1.0 + balance, 0.0, 1.0)) * min(a.cover, b.cover);
+    // Balance weighs the beams (A only at -1, B only at +1) as it does their coverage in the
+    // mean, so a beam turned all the way down counts as absent: "A only" is beam A alone.
+    float wa = clamp(1.0 - balance, 0.0, 1.0), wb = clamp(1.0 + balance, 0.0, 1.0);
+    vec3 i1 = a.intensity * a.cover * wa;
+    vec3 i2 = b.intensity * b.cover * wb;
+    vec3 cross = 2.0 * sqrt(a.intensity * b.intensity * wa * wb) * min(a.cover, b.cover);
     float alpha = max(a.cover, b.cover);
-    float covers = a.cover + b.cover;               // the coverage-weighted mean of the beams
+    float covers = a.cover * wa + b.cover * wb;     // the coverage-weighted mean of the beams
     vec3 rgb = (light_color * (i1 + i2) + cross * fades * fringe)
              * (covers > 0.0 ? alpha / covers : 0.0) * exp2(exposure);
 
