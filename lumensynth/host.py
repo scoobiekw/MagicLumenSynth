@@ -47,6 +47,11 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none; see fire)
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/<router>/program <n>       a Router's (router.py) direct cut of input n to Program,
+                                           at its quantize point
+    /lumensynth/<router>/preview <n>       the input on its Preview (at once)
+    /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
+    /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
     /lumensynth/tap                        a tap on tap tempo (the host's own Trigger; it
                                            counts when it arrives, not at the next frame)
     /lumensynth/beats_per_bar <n>          1-16
@@ -70,6 +75,10 @@ Every other message is offered to the clock sources first (Pulse's /beat and so 
 Triggers (one-shot actions, not values: triggers() lists them) land on the next frame, or wait
 for the next beat or bar of the master clock as their module's manifest says (quantize); those
 waiting for the same point land in the order they were fired, and trigger_listeners hear each.
+A parameter whose manifest gives it a quantize (a Router's program) changes the same way, in
+order with them, and a Trigger that swaps two parameters (a Router's Take) swaps them as it lands.
+A Router's inputs grow with its wires (inputs(): up to the highest wired, plus one spare), so a
+patch needs no more than its wires to reopen with the same inputs.
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
@@ -162,6 +171,18 @@ def _seed(seed, iid):
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < SEEDS:
         raise ManifestError(f"instance {iid}'s seed must be a whole number 0 .. {SEEDS - 1}, not {seed!r}")
     return seed
+
+
+def _grow(instances, wires):
+    """Give each instance with growing inputs (a Router's) the inputs its wires call for:
+    up to the highest one wired, plus a spare (Manifest.grown)."""
+    wired = {}
+    for wire in wires:
+        to = wire.get("to") if isinstance(wire, dict) else None
+        if isinstance(to, (list, tuple)) and len(to) == 2 and isinstance(to[1], str):
+            wired.setdefault(to[0], set()).add(to[1])
+    for iid, inst in instances.items():
+        inst.manifest = inst.manifest.grown(wired.get(iid, ()))
 
 
 class Host:
@@ -267,6 +288,7 @@ class Host:
                                                      _per_beat(raw)),
                                       name=str(raw.get("name", iid)), seed=_seed(raw.get("seed"), iid),
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS})
+        _grow(instances, patch.get("wires", []))
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -396,6 +418,8 @@ class Host:
                 inst, p, suffix = found
                 if p.type == "trigger":
                     ok = suffix == "" and self._fire(inst, p)
+                elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
+                    ok = self._queue_value(inst, p, args, norm=suffix == "norm")
                 elif suffix == "depth":
                     ok = inst.values.set_depth(p.id, args)
                 else:
@@ -494,25 +518,48 @@ class Host:
     def _quantize(self, inst, p):
         return p.quantize if p.quantize in QUANTIZE else inst.values.targets[p.quantize]
 
-    def _fire(self, inst, p, quantize=None):
+    def _fire(self, inst, p, quantize=None, value=None):
+        """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point."""
         quantize = quantize or self._quantize(inst, p)
         beat, bar = self.clock.beat, self.clock.beats_per_bar
         point = {"immediate": -math.inf, "next_beat": math.floor(beat) + 1,
                  "next_bar": (math.floor(beat / bar) + 1) * bar}[quantize]
-        self._queued.append((point, inst, p.id))
+        self._queued.append((point, inst, p.id, value))
         return True
+
+    def _queue_value(self, inst, p, args, norm=False):
+        """A change to a quantized parameter (manifest "quantize"): checked now, and set when
+        the master clock reaches its point, in order with the Triggers waiting there."""
+        if norm and p.type not in ("float", "choice"):
+            return False
+        v = inst.values.coerce(p, args, norm)
+        return v is not None and self._fire(inst, p, value=v)
 
     def _land_triggers(self):
         """Land the Triggers whose point the master clock has reached, in the order they were
-        fired: each one's count, as the shader sees it, goes up."""
+        fired: each one's count, as the shader sees it, goes up, and the parameters it swaps
+        (manifest "swaps": a Router's Take) swap. Quantized parameter changes land with them."""
         beat, live = self.clock.beat, set(map(id, self.graph.instances.values()))
         due = [q for q in self._queued if q[0] <= beat + BEAT_EPSILON]
         self._queued = [q for q in self._queued if q[0] > beat + BEAT_EPSILON and id(q[1]) in live]
-        for _, inst, tid in due:
-            if id(inst) in live:            # gone with a patch that loaded since: dropped
-                inst.values.set(tid, [])
-                for fn in list(self.trigger_listeners):
-                    fn(inst.id, tid)
+        changed = False
+        for _, inst, tid, value in due:
+            if id(inst) not in live:        # gone with a patch that loaded since: dropped
+                continue
+            p = inst.manifest.parameter(tid)
+            if p.type != "trigger":
+                changed = inst.values.set(tid, [value]) or changed
+                continue
+            inst.values.set(tid, [])
+            if p.swaps:
+                a, b = (inst.values.targets[s] for s in p.swaps)
+                inst.values.set(p.swaps[0], [b])
+                inst.values.set(p.swaps[1], [a])
+                changed = True
+            for fn in list(self.trigger_listeners):
+                fn(inst.id, tid)
+        if changed:
+            self._changed()
 
     def _preset_message(self, name, args):
         """/lumensynth/<instance>/preset/save|recall <name>, else None."""
@@ -624,6 +671,9 @@ class Host:
                 graph.release()
                 raise
             self.graph = graph                                  # the swap: the next frame runs it
+            self._queued = [(point, graph.instances[q.id], pid, value)    # waiting Triggers and cuts
+                            for point, q, pid, value in self._queued      # stay with the instances
+                            if graph.instances.get(q.id) is not None]     # the edit keeps
             old.release()
         self._changed()
 
@@ -698,6 +748,15 @@ class Host:
     def _changed(self):
         for fn in list(self.listeners):
             fn()
+
+    def inputs(self, instance_id):
+        """An instance's input ports, in order: its module's, with a growing row (a Router's)
+        as the instance has it now, up to one spare. Raises KeyError for an unknown instance."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None:
+                raise KeyError(f"no instance {instance_id!r} in the patch")
+            return [p.id for p in inst.manifest.inputs]
 
     def service(self, instance_id, name):
         """An instance's host service (services.py) by name, e.g. its "light" (for counters)."""

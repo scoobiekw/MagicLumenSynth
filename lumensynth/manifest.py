@@ -9,6 +9,10 @@ the host reads the manifest and runs the passes. A manifest says:
                     A phase output may carry a pair (phases in R and G, as crossed gratings):
                     "pair": true, or {"parameter": "<choice id>", "in": [choices]} when that
                     depends on a choice. Modules reading the wire see it as pair_<input>.
+                    An input with "grows": true is a row of picture inputs, <id>1, <id>2, ...,
+                    that always keeps one spare: an instance has them up to the highest one
+                    wired, plus one (just <id>1 when none is). Wiring the spare adds another;
+                    unwiring the last removes the spares above the new last (grown()).
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
                     type: float, choice (with "choices"), toggle, trigger, color ("#rrggbb",
                     sRGB) or text (a name for the host, such as an Output's sender; not in the
@@ -28,6 +32,12 @@ the host reads the manifest and runs the passes. A manifest says:
                     "follows": "stage_white" marks a float that takes the host's Stage white
                     (Kelvin) until the instance sets its own value; `default` is then only the
                     value shown where there is no host.
+                    "whole": true marks a float that only takes whole numbers (an index, such
+                    as the Router's program input): values round, and it doesn't glide.
+                    "quantize" on a parameter other than a trigger makes its changes wait for
+                    that point on the master clock, as a trigger does (the Router's cuts).
+                    "swaps": [a, b] on a trigger swaps the values of parameters a and b (of
+                    one type) as it lands (the Router's Take).
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
   services          host services the module needs, by name (services.py), e.g. ["light"].
 
@@ -35,7 +45,7 @@ How the shader sees all this is the graph runner's business (graph.py).
 """
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .services import SERVICES
@@ -74,6 +84,7 @@ class Port:
     kind: str
     name: str
     pair: object = False        # False, True or (choice parameter id, frozenset of choices)
+    grows: bool = False         # a row of inputs <id>1, <id>2, ... keeping one spare (manifests only)
 
     def carries_pair(self, params):
         """Whether this output's wire carries a phase pair, for an instance's parameters."""
@@ -97,6 +108,8 @@ class Parameter:
     field: bool = False         # field-driven (floats only)
     follows: str = None         # a host-wide value (FOLLOWS) it takes unless the instance sets it
     quantize: str = None        # triggers: a QUANTIZE mode, or the choice parameter that picks one
+    whole: bool = False         # floats: whole numbers only (no glide)
+    swaps: tuple = ()           # triggers: the two parameters whose values it swaps as it lands
 
 
 @dataclass(frozen=True)
@@ -112,6 +125,22 @@ class Manifest:
 
     def parameter(self, pid):
         return next((p for p in self.parameters if p.id == pid), None)
+
+    def grown(self, wired):
+        """This module as an instance with the input ports in `wired` (ids) wired has it: each
+        growing input becomes <id>1 .. <id>n, n the highest wired plus one (a spare). Ports
+        are renamed only, so a module without growing inputs is itself."""
+        if not any(p.grows for p in self.inputs):
+            return self
+        inputs = []
+        for p in self.inputs:
+            if not p.grows:
+                inputs.append(p)
+                continue
+            row = re.compile(rf"^{re.escape(p.id)}([1-9][0-9]*)$")
+            n = max((int(m.group(1)) for m in map(row.match, wired) if m), default=0) + 1
+            inputs += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}") for i in range(1, n + 1)]
+        return replace(self, inputs=tuple(inputs))
 
     @property
     def triggers(self):
@@ -133,7 +162,10 @@ def _ports(raw, where):
             raise ManifestError(f"{where}: port {p['id']}'s pair must be true/false or {{parameter, in}}")
         if pair and p["kind"] != "phase":
             raise ManifestError(f"{where}: port {p['id']} carries a pair but isn't a phase")
-        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair))
+        grows = p.get("grows", False)
+        if grows not in (True, False) or (grows and p["kind"] != "picture"):
+            raise ManifestError(f"{where}: only a picture input grows ({p['id']})")
+        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows))
     return tuple(ports)
 
 
@@ -185,23 +217,38 @@ def _parameter(raw, where):
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
     quantize = raw.get("quantize")
-    if quantize is not None and ptype != "trigger":
-        raise ManifestError(f"{where}: only triggers are quantized ({pid} is a {ptype})")
+    if quantize is not None and ptype == "text":
+        raise ManifestError(f"{where}: a text parameter isn't quantized ({pid})")
     if ptype == "trigger" and quantize is None:
         quantize = QUANTIZE[0]
+    whole = raw.get("whole", False)
+    if whole not in (True, False) or (whole and ptype != "float"):
+        raise ManifestError(f"{where}: only a float is whole ({pid})")
+    if whole:
+        glide = 0.0
+        if default != round(default):
+            raise ManifestError(f"{where}: whole parameter {pid}'s default must be a whole number")
+    swaps = tuple(raw.get("swaps", ()))
+    if swaps and (ptype != "trigger" or len(swaps) != 2):
+        raise ManifestError(f"{where}: only a trigger swaps, and it swaps two parameters ({pid})")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(raw.get("rate", False)),
-                     float(glide) if ptype == "float" else 0.0, field, follows, quantize)
+                     float(glide) if ptype == "float" else 0.0, field, follows, quantize, whole, swaps)
 
 
 def _check_quantize(params, where):
-    """A trigger's quantize is a mode, or a choice parameter whose choices are modes."""
+    """A parameter's quantize is a mode, or a choice parameter whose choices are modes; what a
+    trigger swaps is two parameters of one type."""
     for p in params:
-        if p.type != "trigger" or p.quantize in QUANTIZE:
+        if p.swaps:
+            a, b = (next((q for q in params if q.id == s), None) for s in p.swaps)
+            if a is None or b is None or a.type != b.type or a.type == "trigger" or a is b:
+                raise ManifestError(f"{where}: trigger {p.id} swaps two parameters of one type, not {p.swaps!r}")
+        if p.quantize is None or p.quantize in QUANTIZE:
             continue
         choice = next((c for c in params if c.id == p.quantize and c.type == "choice"), None)
         if choice is None or not set(choice.choices) <= set(QUANTIZE):
-            raise ManifestError(f"{where}: trigger {p.id}'s quantize must be one of {QUANTIZE} or a choice "
+            raise ManifestError(f"{where}: parameter {p.id}'s quantize must be one of {QUANTIZE} or a choice "
                                 f"parameter of them, not {p.quantize!r}")
 
 

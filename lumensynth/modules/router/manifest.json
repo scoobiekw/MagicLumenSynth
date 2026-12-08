@@ -1,0 +1,22 @@
+{
+  "id": "router",
+  "version": "0.1.0",
+  "name": "Router",
+  "inputs": [
+    {"id": "input", "kind": "picture", "name": "Input", "grows": true}
+  ],
+  "outputs": [
+    {"id": "program", "kind": "picture", "name": "Program"},
+    {"id": "preview", "kind": "picture", "name": "Preview"}
+  ],
+  "parameters": [
+    {"id": "program", "type": "float", "whole": true, "range": [1, 64], "default": 1, "quantize": "quantize"},
+    {"id": "preview", "type": "float", "whole": true, "range": [1, 64], "default": 2},
+    {"id": "quantize", "type": "choice", "choices": ["immediate", "next_beat", "next_bar"], "default": "next_beat"},
+    {"id": "take", "type": "trigger", "quantize": "quantize", "swaps": ["program", "preview"]}
+  ],
+  "passes": [
+    {"fragment": "router.frag"}
+  ],
+  "services": ["router"]
+}

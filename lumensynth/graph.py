@@ -387,6 +387,19 @@ class Graph:
             service.after(inst, values, self.on_air)
         self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
 
+    def wire_texture(self, inst, port):
+        """(texture, kind) of the wire into inst's input `port` as inst's pass reads it this
+        frame (over a feedback wire, last frame's copy), kind as the shader's KIND_* number, or
+        None if it is unwired."""
+        source = inst.wires.get(port)
+        if source is None:
+            return None
+        if (inst.id, port) in self.feedback:
+            texture = self.previous[source][0]
+        else:
+            texture = self.instances[source[0]].outputs[source[1]].texture
+        return texture, KINDS.index(self._describe(source)[0])
+
     def values(self, inst):
         """The instance's parameters now (Values.now), with those that follow the host and
         that the instance hasn't set filled in from the host."""

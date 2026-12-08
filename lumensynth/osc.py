@@ -8,6 +8,10 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
                                            the next beat or bar of the master clock
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/<router>/program <n>       cut input n straight to a Router's Program (at its quantize)
+    /lumensynth/<router>/preview <n>       line input n up on its Preview (at once)
+    /lumensynth/<router>/take              swap Program and Preview (a Trigger, at its quantize)
+    /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
     /lumensynth/sync                       send every value back (feedback, on 9011)
     /lumensynth/tap                        a tap on tap tempo (the master clock; a Trigger)
     /lumensynth/beats_per_bar <n>          the master clock's bar, 1-16 beats
