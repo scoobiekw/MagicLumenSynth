@@ -5,8 +5,8 @@ prereleases until Magic Moire Studio retires (spec #47, stories 91 and 93), so t
 the newest of its own tags, prereleases included, and never a Magic Moire Studio v* release.
 """
 import json
+import platform
 
-from lumensynth import updater
 from lumensynth.updater import check
 
 
@@ -20,19 +20,20 @@ def _release(tag, prerelease=False, draft=False):
                         "browser_download_url": f"https://example.test/{tag}/MagicLumenSynth-mac-arm64.zip"}]}
 
 
-def _github(monkeypatch, releases):
-    """Answer the release list request with these releases (newest first, as GitHub sorts them)."""
-    asked = []
+class GitHub:
+    """Stands in for GitHub (check's fetch): answers the release list request with these
+    releases (newest first, as GitHub sorts them), and keeps the URLs asked for."""
 
-    def get(url, user_agent):
-        asked.append(url)
-        return json.dumps(releases).encode()
-    monkeypatch.setattr(updater, "_get", get)
-    return asked
+    def __init__(self, releases):
+        self.releases, self.asked = releases, []
+
+    def __call__(self, url, user_agent):
+        self.asked.append(url)
+        return json.dumps(self.releases).encode()
 
 
-def test_picks_newest_host_release_including_prereleases(monkeypatch):
-    asked = _github(monkeypatch, [
+def test_picks_newest_host_release_including_prereleases():
+    github = GitHub([
         _release("v1.7.0"),                                     # Magic Moire Studio's, newer by number
         _release("magiclumensynth-v0.3.0", prerelease=True, draft=True),
         _release("magiclumensynth-v0.2.0", prerelease=True),
@@ -40,9 +41,9 @@ def test_picks_newest_host_release_including_prereleases(monkeypatch):
         _release("magiclumensynth-v0.1.0", prerelease=True),
     ])
 
-    got = check("github:o/r", "0.1.0", "windows", "test")
+    got = check("github:o/r", "0.1.0", "windows", "test", fetch=github)
 
-    assert asked[0].startswith("https://api.github.com/repos/o/r/releases?")
+    assert github.asked[0].startswith("https://api.github.com/repos/o/r/releases?")
     assert (got["error"], got["available"], got["version"]) == ("", True, "0.2.0")
     assert got["notes"] == "notes magiclumensynth-v0.2.0"
     assert got["url"] == "https://example.test/magiclumensynth-v0.2.0/MagicLumenSynth.exe"
@@ -50,26 +51,23 @@ def test_picks_newest_host_release_including_prereleases(monkeypatch):
 
 
 def test_mac_gets_the_zip_for_its_architecture(monkeypatch):
-    _github(monkeypatch, [_release("magiclumensynth-v0.2.0", prerelease=True)])
-    monkeypatch.setattr(updater.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")          # an Apple Silicon Mac
 
-    got = check("github:o/r", "0.1.0", "mac", "test")
+    got = check("github:o/r", "0.1.0", "mac", "test", fetch=GitHub([_release("magiclumensynth-v0.2.0", prerelease=True)]))
 
     assert got["url"] == "https://example.test/magiclumensynth-v0.2.0/MagicLumenSynth-mac-arm64.zip"
 
 
-def test_up_to_date_when_only_magic_moire_studio_is_newer(monkeypatch):
-    _github(monkeypatch, [_release("v2.0.0"), _release("magiclumensynth-v0.2.0", prerelease=True)])
+def test_up_to_date_when_only_magic_moire_studio_is_newer():
+    github = GitHub([_release("v2.0.0"), _release("magiclumensynth-v0.2.0", prerelease=True)])
 
-    got = check("github:o/r", "0.2.0", "windows", "test")
+    got = check("github:o/r", "0.2.0", "windows", "test", fetch=github)
 
     assert (got["error"], got["available"], got["version"]) == ("", False, "0.2.0")
 
 
-def test_without_a_host_release_reports_it(monkeypatch):
-    _github(monkeypatch, [_release("v1.6.0")])
-
-    got = check("github:o/r", "0.1.0", "windows", "test")
+def test_without_a_host_release_reports_it():
+    got = check("github:o/r", "0.1.0", "windows", "test", fetch=GitHub([_release("v1.6.0")]))
 
     assert got["available"] is False
     assert "no MagicLumenSynth release" in got["error"]
