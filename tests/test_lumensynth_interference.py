@@ -37,7 +37,8 @@ def ctx():
 def render(ctx, params=None, beam_a=None, beam_b=None, path=None, size=(W, H), t=0.0):
     """Interference's outputs (picture, phase) with the given sources wired in. Each source is
     (module, output port, params), e.g. ("flat", "picture", {"level": 0.25})."""
-    patch = {"format": 1, "instances": [{"id": "fringes", "module": "interference", "params": params or {}}],
+    patch = {"format": 1, "instances": [{"id": "fringes", "module": "interference",
+                                        "params": {"light": "laser", **(params or {})}}],
              "wires": []}
     for port, source in (("beam_a", beam_a), ("beam_b", beam_b), ("path", path)):
         if source:
@@ -268,7 +269,7 @@ def test_a_laser_is_the_colour_of_its_wavelength_at_every_fringe(ctx):
 
 def test_two_grid_patterns_into_the_beams_give_crossed_fringes_from_their_phases(ctx):
     patch = {"format": 1, "instances": [
-        {"id": "fringes", "module": "interference"},
+        {"id": "fringes", "module": "interference", "params": {"light": "laser"}},
         {"id": "grid_a", "module": "pattern", "params": {"pattern": "square_grid", "spacing": 0.25, "angle": 10.0}},
         {"id": "grid_b", "module": "pattern", "params": {"pattern": "square_grid", "spacing": 0.5}},
         {"id": "dark", "module": "flat", "params": {"level": 0.0}}],

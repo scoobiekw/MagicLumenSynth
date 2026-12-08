@@ -26,6 +26,8 @@ import numpy as np
 from .manifest import KINDS, ManifestError
 from .services import SERVICES
 
+STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
+
 VERTEX = """#version 330 core
 void main() {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -56,6 +58,8 @@ class Instance:
     id: str
     manifest: object
     params: dict                                    # real units
+    overrides: set = field(default_factory=set)     # parameters the instance sets itself (for
+                                                    # ones that otherwise follow the host)
     links: dict = field(default_factory=dict)       # input port -> (instance id, output port)
     positions: dict = field(default_factory=dict)   # rate parameter -> accumulated position
     outputs: dict = field(default_factory=dict)     # output port -> Wire
@@ -85,6 +89,7 @@ class Graph:
 
     def __init__(self, ctx, size, instances):
         self.ctx, self.size = ctx, tuple(size)
+        self.stage_white = STAGE_WHITE                        # K, the host's (Host.stage_white)
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
         self.instances = {i.id: i for i in instances}
         self.order = _ordered(self.instances)
@@ -140,8 +145,9 @@ class Graph:
             self._set(inst, "pair_" + port.id, int(bool(wire and self._pair(link))))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
+        values = self.values(inst)
         for p in m.parameters:
-            v = inst.params[p.id]
+            v = values[p.id]
             if p.rate:
                 v = inst.positions[p.id]
             elif p.type == "choice":
@@ -152,11 +158,17 @@ class Graph:
                 v = srgb_to_linear(v)
             self._set(inst, p.id, v)
         for service in inst.services:
-            for name, v in service.uniforms(inst.params, len(m.inputs)).items():
+            for name, v in service.uniforms(values, len(m.inputs)).items():
                 self._set(inst, name, v)
         inst.fbo.use()
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
+
+    def values(self, inst):
+        """The instance's parameters now, with those that follow the host filled in."""
+        follow = {"stage_white": self.stage_white}
+        return {p.id: follow[p.follows] if p.follows and p.id not in inst.overrides else inst.params[p.id]
+                for p in inst.manifest.parameters}
 
     def _pair(self, link):
         src = self.instances[link[0]]

@@ -14,6 +14,9 @@ the host reads the manifest and runs the passes. A manifest says:
                     curve: linear or log, how a 0..1 control maps onto the range.
                     "rate": true marks a rate parameter (a speed, in unit per second); the host
                     accumulates it, and the shader's uniform of that name is the position.
+                    "follows": "stage_white" marks a float that takes the host's Stage white
+                    (Kelvin) until the instance sets its own value; `default` is then only the
+                    value shown where there is no host.
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
   services          host services the module needs, by name (services.py), e.g. ["light"].
 
@@ -29,6 +32,7 @@ from .services import SERVICES
 KINDS = ("picture", "phase", "coordinates", "polarization")
 PARAM_TYPES = ("float", "choice", "toggle", "color")
 CURVES = ("linear", "log")
+FOLLOWS = ("stage_white",)      # host-wide values a parameter can follow
 _ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -70,6 +74,7 @@ class Parameter:
     group: str = ""
     choices: tuple = ()
     rate: bool = False
+    follows: str = None         # a host-wide value (FOLLOWS) it takes unless the instance sets it
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,9 @@ def _parameter(raw, where):
     if ptype not in PARAM_TYPES:
         raise ManifestError(f"{where}: parameter {pid} has unknown type {ptype!r}")
     default = raw.get("default")
+    follows = raw.get("follows")
+    if follows is not None and (follows not in FOLLOWS or ptype != "float"):
+        raise ManifestError(f"{where}: parameter {pid} can't follow {follows!r} (floats follow one of {FOLLOWS})")
     rng, curve, choices = raw.get("range"), raw.get("curve", "linear"), tuple(raw.get("choices", ()))
     if ptype == "float":
         if not (isinstance(rng, list) and len(rng) == 2 and rng[0] < rng[1]):
@@ -140,7 +148,7 @@ def _parameter(raw, where):
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
-                     raw.get("group", ""), choices, bool(raw.get("rate", False)))
+                     raw.get("group", ""), choices, bool(raw.get("rate", False)), follows)
 
 
 def _include(name, folder):

@@ -12,16 +12,20 @@ clock. The window, the OSC server and the clock sources are thin shells around i
 A patch is JSON:
     {"format": 1,
      "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "params": {...}}],
-     "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
+     "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}],
+     "stage_white": 5200}
 `version` pins the module version the patch was made with (the newest when absent); params are
-in the manifest's real units, and missing ones take their defaults.
+in the manifest's real units, and missing ones take their defaults, except that a parameter
+that follows the Stage white (White's temperature) keeps following it unless the patch sets it.
+`stage_white` (K) sets the host's Stage white; without it the host keeps its own.
 """
 import moderngl
 
-from .graph import Graph, Instance
+from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import ManifestError, Registry
 
 PATCH_FORMAT = 1
+STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 
 
 class Host:
@@ -35,6 +39,19 @@ class Host:
         self.registry = Registry(module_dirs) if module_dirs else Registry()
         self.graph = None
         self.time = 0.0
+        self._stage_white = STAGE_WHITE
+
+    @property
+    def stage_white(self):
+        """The host's colour temperature for white light (K), set to match the venue's
+        lighting rig: every White follows it unless its instance overrides it."""
+        return self._stage_white
+
+    @stage_white.setter
+    def stage_white(self, kelvin):
+        self._stage_white = min(max(float(kelvin), STAGE_WHITE_RANGE[0]), STAGE_WHITE_RANGE[1])
+        if self.graph is not None:
+            self.graph.stage_white = self._stage_white
 
     @property
     def renderer(self):
@@ -57,7 +74,7 @@ class Host:
             for k, v in raw.get("params", {}).items():
                 if m.parameter(k) is not None:              # unknown ones are ignored for now
                     params[k] = v
-            instances[iid] = Instance(iid, m, params)
+            instances[iid] = Instance(iid, m, params, set(params) & set(raw.get("params", {})))
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -69,6 +86,7 @@ class Host:
         if self.graph is not None:
             self.graph.release()
         self.graph = graph
+        self.stage_white = patch.get("stage_white", self.stage_white)
 
     def set_time(self, seconds):
         """Move the clock to `seconds`; rate parameters advance with it."""
@@ -81,6 +99,13 @@ class Host:
         if self.graph is None:
             raise RuntimeError("no patch loaded")
         self.graph.run(self.time)
+
+    def service(self, instance_id, name):
+        """An instance's host service (services.py) by name, e.g. its "light" (for counters)."""
+        if self.graph is None or instance_id not in self.graph.instances:
+            raise KeyError(f"no instance {instance_id!r} in the patch")
+        inst = self.graph.instances[instance_id]
+        return inst.services[inst.manifest.services.index(name)]
 
     def read_output(self, instance_id, port=None):
         """An instance's output from the last frame (its main output unless `port` is given), as
