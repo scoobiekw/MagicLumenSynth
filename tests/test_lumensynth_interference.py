@@ -247,3 +247,29 @@ def test_a_laser_is_the_colour_of_its_wavelength_at_every_fringe(ctx):
         assert (lit > -1e-6).all()                                      # spectral colours desaturate, not clip
         chroma = lit / lit.sum(axis=1, keepdims=True)
         assert np.abs(chroma - chroma[0]).max() < 1e-3
+
+
+# --- Two Patterns into the beams, as the starter patch has them
+
+def test_two_grid_patterns_into_the_beams_give_crossed_fringes_from_their_phases(ctx):
+    patch = {"format": 1, "instances": [
+        {"id": "fringes", "module": "interference"},
+        {"id": "grid_a", "module": "pattern", "params": {"pattern": "square_grid", "spacing": 0.25, "angle": 10.0}},
+        {"id": "grid_b", "module": "pattern", "params": {"pattern": "square_grid", "spacing": 0.5}},
+        {"id": "dark", "module": "flat", "params": {"level": 0.0}}],
+        "wires": [{"from": ["grid_a", "phase"], "to": ["fringes", "beam_a"]},
+                  {"from": ["grid_b", "phase"], "to": ["fringes", "beam_b"]},
+                  {"from": ["dark", "picture"], "to": ["fringes", "path"]}]}
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        picture = host.read_output("fringes")
+        a, b = host.read_output("grid_a", "phase"), host.read_output("grid_b", "phase")
+    delta = a[..., :2] - b[..., :2]                     # 550 nm a cycle and a 550 nm laser: cycles are fringes
+    fade = np.ones((H, W))
+    for c in (0, 1):
+        gy, gx = np.gradient(delta[..., c])
+        fade *= sinc_fade(np.hypot(gx, gy))
+    want = 0.5 * (2 + 2 * fade * np.cos(2 * np.pi * delta[..., 0]) * np.cos(2 * np.pi * delta[..., 1]))
+    assert np.ptp(delta[..., 1]) > 1                                      # both sets are there
+    assert luminance(picture) == pytest.approx(want, abs=5e-3)
