@@ -90,10 +90,12 @@ STAGE_WHITE_ADDRESS = "/lumensynth/stage_white"
 
 gpu_log = logging.getLogger("lumensynth.gpu")
 
-# GL renderers that aren't a discrete GPU: integrated ones (Intel; AMD APUs, named "... Graphics"
-# without "RX"), and software ones. Apple Silicon has one GPU, so it is never warned about.
-_NOT_DISCRETE = re.compile(r"intel|llvmpipe|softpipe|swiftshader|software|gdi generic|basic render"
-                           r"|^(?!.*\brx\b).*radeon.*graphics", re.IGNORECASE)
+# GL renderers that aren't a discrete GPU: integrated ones (Intel's, except the Arc cards, named
+# by a model such as A770 or B580M, where the integrated Arc is "Arc Graphics" or "Arc 140V";
+# AMD APUs, named "... Graphics" without "RX"), and software ones. Apple Silicon has one GPU,
+# so it is never warned about.
+_NOT_DISCRETE = re.compile(r"^(?!.*\barc\S*\s+[ab]\d{3}).*intel|llvmpipe|softpipe|swiftshader|software"
+                           r"|gdi generic|basic render|^(?!.*\brx\b).*radeon.*graphics", re.IGNORECASE)
 
 
 def gpu_warning(renderer):

@@ -250,6 +250,11 @@ class StandInContext:
     ("NVIDIA GeForce RTX 2070 Super with Max-Q Design/PCIe/SSE2", "NVIDIA Corporation", True),
     ("AMD Radeon RX 6800M", "ATI Technologies Inc.", True),
     ("Apple M2 Pro", "Apple", True),                          # one GPU: nothing to switch to
+    ("Intel(R) Arc(TM) A770 Graphics", "Intel", True),        # Arc desktop and laptop cards: discrete
+    ("Mesa Intel(R) Arc(tm) A370M Graphics (DG2)", "Intel", True),
+    ("Intel(R) Arc(TM) B580 Graphics", "Intel", True),
+    ("Intel(R) Arc(TM) Graphics", "Intel", False),            # Meteor Lake's Arc: integrated
+    ("Intel(R) Arc(TM) 140V GPU (16GB)", "Intel", False),      # Lunar Lake's Arc: integrated
     ("Intel(R) UHD Graphics 630", "Intel", False),
     ("Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2)", "Intel", False),
     ("AMD Radeon(TM) Graphics", "ATI Technologies Inc.", False),
