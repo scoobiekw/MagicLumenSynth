@@ -1,6 +1,6 @@
 # Magic Moire Studio
 
-Optical-pattern visuals for live performance: the Magic Moire Studio app, its Resolume plugins, and LumenSynth, the family of modules growing out of them.
+Optical-pattern visuals for live performance: the Magic Moire Studio app, its Resolume plugins, and MagicLumenSynth, the host for LumenSynth modules that grows out of them.
 
 ## Products
 
@@ -13,11 +13,15 @@ A Resolume (FFGL) build that runs inside Resolume, such as Moire Pattern or Moir
 _Avoid_: effect (unless it is one), extension
 
 **LumenSynth**:
-Working title for the family of modules that model optical phenomena; the final name is still open.
+The family of modules that model optical phenomena, patched together in the host.
 _Avoid_: the ecosystem, the synth
 
+**MagicLumenSynth**:
+The host app (shown as "Magic LumenSynth"), which replaces Magic Moire Studio over time.
+_Avoid_: LumenSynth (the module family), the new app
+
 **Host**:
-The app that runs LumenSynth patches, taking live inputs and sending pictures to other visual software.
+The role MagicLumenSynth plays: running LumenSynth patches, taking live inputs and sending pictures to other visual software.
 _Avoid_: engine, runtime, player
 
 **Module**:
