@@ -142,6 +142,9 @@ function control(inst, p) {
     update = q => { cb.checked = !!q.value; };
   } else if (p.type === "trigger") {
     const b = Object.assign(document.createElement("button"), {textContent: "Fire"});
+    b.title = p.quantize === "immediate" ? "Fires on the next frame"
+      : "Fires at the " + (p.quantize === "next_bar" ? "next bar" : p.quantize === "next_beat" ? "next beat"
+                           : "point its " + p.quantize.replace(/_/g, " ") + " picks");
     b.onclick = () => send(addr, 1);
     row.append(b, document.createElement("span"));
     update = () => {};

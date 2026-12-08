@@ -43,10 +43,12 @@ had been running since 0 s, so the same patch and clock give the same frames.
 
 Control messages (the OSC server passes every message it gets to apply_control_message):
     /lumensynth/<instance>/<param>         value in real units (choices: name or index;
-                                           toggles: 1/0, none toggles; triggers: anything)
+                                           toggles: 1/0, none toggles)
+    /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none; see fire)
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
-    /lumensynth/tap                        a tap on tap tempo
+    /lumensynth/tap                        a tap on tap tempo (the host's own Trigger; it
+                                           counts when it arrives, not at the next frame)
     /lumensynth/beats_per_bar <n>          1-16
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/resolume_address <host>    Resolume's OSC input, where the status check asks
@@ -57,11 +59,15 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/patch/load <path>          open a patch file (as open_patch); from a thread other
                                            than the one that made the host, at the next frame
 Every other message is offered to the clock sources first (Pulse's /beat and so on).
+Triggers (one-shot actions, not values: triggers() lists them) land on the next frame, or wait
+for the next beat or bar of the master clock as their module's manifest says (quantize); those
+waiting for the same point land in the order they were fired, and trigger_listeners hear each.
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
 import copy
 import logging
+import math
 import re
 import secrets
 import threading
@@ -73,7 +79,7 @@ import numpy as np
 from .clock import MasterClock
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
-from .manifest import ManifestError, Registry
+from .manifest import QUANTIZE, ManifestError, Registry
 from .messages import address_key, first_number, whole
 from . import patch as patch_file
 from .params import Values, to_norm
@@ -84,6 +90,7 @@ STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires")    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "per_beat",
                    "sync")              # sync: per_beat's old form, read and not written back
+BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 log = logging.getLogger("lumensynth.control")
@@ -174,7 +181,10 @@ class Host:
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
+        self._queued = []                   # Triggers waiting to land: [(beat, instance, trigger)], as fired
         self.listeners = []                 # called with no arguments after a control change
+        self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
+                                            # on the frame thread before the frame runs
         self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
         self.gpu_warning = gpu_warning(self.renderer)
         gpu_log.info("GL renderer: %s (%s)", self.renderer, self.ctx.info.get("GL_VENDOR", "unknown vendor"))
@@ -324,6 +334,7 @@ class Host:
                                 PATCH_LOAD, pending[0], e)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
+            self._land_triggers()
             self.graph.run(self.time, self.clock.reading())
 
     # ------------------------------------------------------------ control path
@@ -357,7 +368,9 @@ class Host:
                 ok, why = False, "unknown address"
             else:
                 inst, p, suffix = found
-                if suffix == "depth":
+                if p.type == "trigger":
+                    ok = suffix == "" and self._fire(inst, p)
+                elif suffix == "depth":
                     ok = inst.values.set_depth(p.id, args)
                 else:
                     ok = inst.values.set(p.id, args, norm=suffix == "norm")
@@ -417,6 +430,58 @@ class Host:
         except ValueError as e:                             # ManifestError is a ValueError
             return False, f"can't load the patch: {e}"
         return True, ""
+
+    # ------------------------------------------------------------ Triggers
+    def triggers(self):
+        """Every Trigger the host and the running patch have, as the page lists them:
+        [{"address", "instance" (None for the host's own), "trigger", "quantize"}]. quantize is
+        "immediate", "next_beat" or "next_bar" (an instance's choice, where its module lets it
+        choose). Tap tempo is the host's."""
+        with self.lock:
+            out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"}]
+            for inst in (self.graph.instances.values() if self.graph else ()):
+                for p in inst.manifest.triggers:
+                    out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
+                                "instance": inst.id, "trigger": p.id, "quantize": self._quantize(inst, p)})
+            return out
+
+    def fire(self, instance_id, trigger_id, quantize=None):
+        """Fire an instance's Trigger, as /lumensynth/<instance>/<trigger> does: it lands on the
+        next frame, or the first frame at or past the next beat or bar of the master clock
+        (`quantize`, else the Trigger's own). Triggers waiting for the same point land in the
+        order they were fired. Raises ValueError for an unknown instance, Trigger or quantize."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            p = inst.manifest.parameter(trigger_id) if inst else None
+            if p is None or p.type != "trigger":
+                raise ValueError(f"no Trigger {instance_id}/{trigger_id} in the patch")
+            if quantize is not None and quantize not in QUANTIZE:
+                raise ValueError(f"quantize is one of {QUANTIZE}, not {quantize!r}")
+            self._fire(inst, p, quantize)
+        self._changed()
+
+    def _quantize(self, inst, p):
+        return p.quantize if p.quantize in QUANTIZE else inst.values.targets[p.quantize]
+
+    def _fire(self, inst, p, quantize=None):
+        quantize = quantize or self._quantize(inst, p)
+        beat, bar = self.clock.beat, self.clock.beats_per_bar
+        point = {"immediate": -math.inf, "next_beat": math.floor(beat) + 1,
+                 "next_bar": (math.floor(beat / bar) + 1) * bar}[quantize]
+        self._queued.append((point, inst, p.id))
+        return True
+
+    def _land_triggers(self):
+        """Land the Triggers whose point the master clock has reached, in the order they were
+        fired: each one's count, as the shader sees it, goes up."""
+        beat, live = self.clock.beat, set(map(id, self.graph.instances.values()))
+        due = [q for q in self._queued if q[0] <= beat + BEAT_EPSILON]
+        self._queued = [q for q in self._queued if q[0] > beat + BEAT_EPSILON and id(q[1]) in live]
+        for _, inst, tid in due:
+            if id(inst) in live:            # gone with a patch that loaded since: dropped
+                inst.values.set(tid, [])
+                for fn in list(self.trigger_listeners):
+                    fn(inst.id, tid)
 
     def rename_instance(self, old, new):
         """Give an instance a new id; its control addresses follow. Ids are lowercase letters,

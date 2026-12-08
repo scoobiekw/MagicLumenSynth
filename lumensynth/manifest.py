@@ -10,9 +10,13 @@ the host reads the manifest and runs the passes. A manifest says:
                     "pair": true, or {"parameter": "<choice id>", "in": [choices]} when that
                     depends on a choice. Modules reading the wire see it as pair_<input>.
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
-                    type: float, choice (with "choices"), toggle, trigger (no default: the
-                    shader sees how many times it has fired), color ("#rrggbb", sRGB) or text
-                    (a name for the host, such as an Output's sender; not in the shader).
+                    type: float, choice (with "choices"), toggle, trigger, color ("#rrggbb",
+                    sRGB) or text (a name for the host, such as an Output's sender; not in the
+                    shader). A trigger is a Trigger: a one-shot action rather than a value (no
+                    default; the shader sees how many times it has fired, and a patch doesn't
+                    keep it). "quantize" says when it lands on the master clock: "immediate"
+                    (the next frame; the default), "next_beat", "next_bar", or the id of a
+                    choice parameter whose choices are those, which picks one per instance.
                     curve: linear or log, how a 0..1 control maps onto the range.
                     "glide": seconds a float takes to reach a new value (the suggested time; a
                     patch can override it per instance); DEFAULT_GLIDE when absent.
@@ -38,6 +42,7 @@ from .services import SERVICES
 
 KINDS = ("picture", "phase", "coordinates", "polarization")
 PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color", "text")
+QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
 DEFAULT_GLIDE = 0.1          # seconds
 CURVES = ("linear", "log")
@@ -91,6 +96,7 @@ class Parameter:
     glide: float = 0.0          # suggested seconds (floats only)
     field: bool = False         # field-driven (floats only)
     follows: str = None         # a host-wide value (FOLLOWS) it takes unless the instance sets it
+    quantize: str = None        # triggers: a QUANTIZE mode, or the choice parameter that picks one
 
 
 @dataclass(frozen=True)
@@ -106,6 +112,11 @@ class Manifest:
 
     def parameter(self, pid):
         return next((p for p in self.parameters if p.id == pid), None)
+
+    @property
+    def triggers(self):
+        """The module's Triggers (its "trigger" parameters), in manifest order."""
+        return tuple(p for p in self.parameters if p.type == "trigger")
 
 
 def _ports(raw, where):
@@ -173,9 +184,25 @@ def _parameter(raw, where):
             raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {MAX_TEXT} characters")
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
+    quantize = raw.get("quantize")
+    if quantize is not None and ptype != "trigger":
+        raise ManifestError(f"{where}: only triggers are quantized ({pid} is a {ptype})")
+    if ptype == "trigger" and quantize is None:
+        quantize = QUANTIZE[0]
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(raw.get("rate", False)),
-                     float(glide) if ptype == "float" else 0.0, field, follows)
+                     float(glide) if ptype == "float" else 0.0, field, follows, quantize)
+
+
+def _check_quantize(params, where):
+    """A trigger's quantize is a mode, or a choice parameter whose choices are modes."""
+    for p in params:
+        if p.type != "trigger" or p.quantize in QUANTIZE:
+            continue
+        choice = next((c for c in params if c.id == p.quantize and c.type == "choice"), None)
+        if choice is None or not set(choice.choices) <= set(QUANTIZE):
+            raise ManifestError(f"{where}: trigger {p.id}'s quantize must be one of {QUANTIZE} or a choice "
+                                f"parameter of them, not {p.quantize!r}")
 
 
 def _include(name, folder):
@@ -202,6 +229,7 @@ def load_manifest(folder):
         raise ManifestError(f"{where}: a module needs at least one output")
     params = tuple(_parameter(p, where) for p in raw.get("parameters", []))
     _check_pairs(outputs, params, where)
+    _check_quantize(params, where)
     ids = [p.get("id") for p in raw.get("inputs", []) + raw.get("parameters", [])]
     if len(set(ids)) != len(ids):
         raise ManifestError(f"{where}: input and parameter ids must be unique")
