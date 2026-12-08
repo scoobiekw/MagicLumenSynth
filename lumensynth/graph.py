@@ -2,13 +2,26 @@
 
 Every wire is one RGBA32F texture at the canvas size, tagged with the kind its output port
 declares; an output feeding several inputs is one texture. Each instance is one full-screen
-pass that writes all its outputs at once (MRT, in the manifest's output order). Instances run
-in wire order (a patch is acyclic for now).
+pass that writes its outputs at once (MRT). Instances run in wire order; where wires form a
+feedback loop, the wire that closes it carries the previous frame (transparent black on the
+first), so each frame is acyclic.
+
+Any output plugs into any input: the input sees the wire's kind and reads it by kind, through
+the standard readings below where it doesn't special-case one.
+
+Outputs nothing reads aren't rendered: an output is read when a wire takes it, when it is an
+instance's main output (the previews show those) or once it has been read with read(). Each
+instance is compiled for the outputs that are read; the others become plain variables, so the
+compiler drops the work that only feeds them.
+
+A module whose pass fails to compile or run passes its main input (its first) through to its
+main output, its other outputs transparent black, and its error is in `errors`.
 
 What a module's fragment shader sees (the host puts this in front of its GLSL):
   #version 330 core; KIND_PICTURE, KIND_PHASE, KIND_COORDINATES, KIND_POLARIZATION
   uniform vec2 resolution     canvas width, height in px
   uniform float time          seconds on the host's clock
+  uniform int seed            the instance's seed, 0 .. 2^31 - 1 (re-rolled for a variation)
   per input port <p>:         uniform sampler2D in_<p>; uniform int plug_<p> (1 when wired),
                               kind_<p> (the wire's KIND_*), pair_<p> (1 when the wire is a phase
                               pair). Read a wired input with texelFetch at
@@ -19,20 +32,24 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
   per field-driven <id>:      float drive_<id>(float v) = v + depth x the scalar reading of the
                               wire into <id> at this pixel (v when unwired). The host declares
                               its field_<id> sampler and plug_/kind_/depth_<id> uniforms.
-  float lumen_scalar(vec4 v, int kind)   a wire's value read as one number: Picture its
-                              luminance (Rec.709), Phase its first phase in cycles, Coordinates
-                              the distance from the canvas centre, Polarization its retardance.
+  vec4 lumen_picture(vec4 v, int kind), float lumen_scalar(vec4 v, int kind):
+                              a wire's standard readings, as a picture and as one number,
+                              weighted by a field's coverage (see PRELUDE)
   per host service:           what the service sets (services.py)
-The module declares its own uniforms and its outputs (layout(location = i) out vec4).
+The module declares its own uniforms and its outputs, each as
+`layout(location = i) out vec4 <name>;` with i its index in the manifest's outputs.
 """
+import re
 from dataclasses import dataclass, field
 
 import moderngl
 import numpy as np
 
-from .manifest import KINDS, ManifestError
+from .manifest import KINDS
 from .params import Values
 from .services import SERVICES
+
+STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
 
 VERTEX = """#version 330 core
 void main() {
@@ -44,10 +61,27 @@ void main() {
 PRELUDE = "#version 330 core\n" + "".join(
     f"const int KIND_{k.upper()} = {i};\n" for i, k in enumerate(KINDS)) + """uniform vec2 resolution;
 uniform float time;
-float lumen_scalar(vec4 v, int kind) {
-    if (kind == KIND_PICTURE) return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));
-    if (kind == KIND_COORDINATES) return length(v.rg);
-    return v.r;
+uniform int seed;
+
+// The kinds' standard readings, for ports that don't special-case a kind. v is the wire's
+// texel; a field's alpha is its coverage, and both readings are weighted by it.
+vec4 lumen_picture(vec4 v, int kind)
+{
+    if (kind == KIND_PHASE)              // the fringes: amplitude x (1 + cos 2 pi phase) / 2
+        return vec4(vec3(v.b * (0.5 + 0.5 * cos(6.28318530718 * v.r)) * v.a), v.a);
+    if (kind == KIND_COORDINATES)        // x, y (-0.5..0.5) as red, green (0..1)
+        return vec4((v.rg + 0.5) * v.a, 0.0, v.a);
+    if (kind == KIND_POLARIZATION)       // between crossed polarizers: sin^2(pi retardance)
+        return vec4(vec3(pow(sin(3.14159265359 * v.r), 2.0) * v.a), v.a);
+    return v;                            // a picture is itself
+}
+
+float lumen_scalar(vec4 v, int kind)
+{
+    if (kind == KIND_PHASE) return v.r * v.a;                    // its first phase in cycles
+    if (kind == KIND_COORDINATES) return length(v.rg) * v.a;     // distance from the centre
+    if (kind == KIND_POLARIZATION) return v.r * v.a;             // retardance in waves
+    return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));             // luminance (Rec.709)
 }
 """
 
@@ -60,6 +94,26 @@ float drive_{p}(float v) {{
     return v + depth_{p} * lumen_scalar(texelFetch(field_{p}, ivec2(gl_FragCoord.xy), 0), kind_{p});
 }}
 """
+
+
+_OUTPUT = re.compile(r"layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\s+vec4\s+(\w+)\s*;")
+
+
+def _variant(fragment, n_outputs, rendered):
+    """`fragment` writing only the outputs at the indices `rendered` (renumbered in order); the
+    others become plain variables, so the compiler drops the work that only feeds them."""
+    found = []
+
+    def declare(match):
+        loc, name = int(match.group(1)), match.group(2)
+        found.append(loc)
+        return f"layout(location = {rendered.index(loc)}) out vec4 {name};" if loc in rendered else f"vec4 {name};"
+
+    fragment = _OUTPUT.sub(declare, fragment)
+    if sorted(found) != list(range(n_outputs)):
+        raise moderngl.Error(f"the shader must declare its {n_outputs} outputs, in the manifest's order, "
+                             "as layout(location = i) out vec4 <name>;")
+    return fragment
 
 
 def srgb_to_linear(hex_color):
@@ -81,26 +135,61 @@ class Instance:
     values: Values                                  # its parameters (params.py)
     links: dict = field(default_factory=dict)       # input port or field-driven parameter ->
                                                     # (instance id, output port)
+    name: str = ""                                  # the display name
+    seed: int = 0                                   # 0 .. 2**31 - 1
+    extra: dict = field(default_factory=dict)       # the patch's fields the host doesn't read
+    wire_extra: dict = field(default_factory=dict)  # port in links -> its wire's unread fields
     outputs: dict = field(default_factory=dict)     # output port -> Wire
     services: list = field(default_factory=list)    # host services (services.py)
     program: moderngl.Program = None
     vao: moderngl.VertexArray = None
     fbo: moderngl.Framebuffer = None
+    error: str = None                               # why its pass failed (it passes its main input through)
+
+
+def _passthrough(main_input, n_outputs):
+    """A pass for a failed module: its main input to the main output, transparent black elsewhere."""
+    src = "#version 330 core\n" + "".join(f"layout(location = {i}) out vec4 o_{i};\n" for i in range(n_outputs))
+    if main_input:
+        src += f"uniform sampler2D in_{main_input};\nuniform int plug_{main_input};\n"
+    body = "".join(f"    o_{i} = vec4(0.0);\n" for i in range(1, n_outputs))
+    first = (f"plug_{main_input} == 1 ? texelFetch(in_{main_input}, ivec2(gl_FragCoord.xy), 0) : vec4(0.0)"
+             if main_input else "vec4(0.0)")
+    return src + f"void main()\n{{\n    o_0 = {first};\n{body}}}\n"
 
 
 def _ordered(instances):
-    """Instances so that each comes after everything wired into it."""
-    done, order = set(), []
+    """The order to run `instances` (a dict, in patch order) in, and the wires that close
+    feedback loops, as {(instance id, input port)}: each instance comes after everything wired
+    into it, except over those wires, which carry the previous frame. Where wires form a loop,
+    the wires into the first instance in the patch that is on the loop close it."""
+    done, order, feedback = set(), [], set()
+
+    def waits_on(inst):
+        return {src for port, (src, _) in inst.links.items() if src not in done and (inst.id, port) not in feedback}
+
     pending = list(instances.values())
     while pending:
-        ready = [i for i in pending if all(src in done for src, _ in i.links.values())]
+        ready = [i for i in pending if not waits_on(i)]
         if not ready:
-            raise ManifestError("the patch's wires form a loop (feedback loops aren't supported yet)")
+            for inst in pending:
+                downstream, todo = set(), [inst.id]     # what inst's outputs reach this frame
+                while todo:
+                    here = todo.pop()
+                    for other in pending:
+                        if other.id not in downstream and here in waits_on(other):
+                            downstream.add(other.id)
+                            todo.append(other.id)
+                closing = {port for port, (src, _) in inst.links.items() if src in downstream}
+                if closing:
+                    feedback |= {(inst.id, port) for port in closing}
+                    break
+            continue
         for inst in ready:
             order.append(inst)
             done.add(inst.id)
         pending = [i for i in pending if i.id not in done]
-    return order
+    return order, feedback
 
 
 class Graph:
@@ -108,37 +197,75 @@ class Graph:
 
     def __init__(self, ctx, size, instances):
         self.ctx, self.size = ctx, tuple(size)
+        self.stage_white = STAGE_WHITE                        # K, the host's (Host.stage_white)
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
         self.instances = {i.id: i for i in instances}
-        self.order = _ordered(self.instances)
+        self.order, self.feedback = _ordered(self.instances)
+        # the outputs something reads, (instance id, output port): wires, the previews, read()
+        self.watched = {(i, link_port) for inst in self.instances.values() for i, link_port in inst.links.values()}
+        self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()}     # the previews
+        self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
+        self.time = None        # the time of the last frame run
+        self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
+        self.runs = {}          # instance id -> passes run, warm-up included
         try:
             for inst in self.order:
+                inst.services = [SERVICES[name](self.ctx) for name in inst.manifest.services]
                 self._build(inst)
+            for iid, port in self.feedback:
+                link = self.instances[iid].links[port]
+                if link not in self.previous:
+                    tex = self._texture()
+                    src = self.instances[link[0]].outputs[link[1]].texture
+                    self.previous[link] = (tex, self.ctx.framebuffer(color_attachments=[tex]),
+                                           self.ctx.framebuffer(color_attachments=[src]))
         except Exception:
             self.release()
             raise
 
     def _build(self, inst):
+        """(Re)compile inst's pass for the outputs something reads, and give them textures."""
         m = inst.manifest
-        try:
-            drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
-            inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + m.fragment)
-        except moderngl.Error as e:
-            raise ManifestError(f"module {m.id} {m.version} didn't compile: {e}") from e
+        rendered = [i for i, port in enumerate(m.outputs) if (inst.id, port.id) in self.watched]
+        self._release_pass(inst)
+        if inst.error is None:
+            try:
+                drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
+                fragment = _variant(m.fragment, len(m.outputs), rendered)
+                self.compiles += 1
+                inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + fragment)
+            except moderngl.Error as e:
+                inst.error = f"{m.name} ({m.id} {m.version}) didn't compile: {e}"
+        if inst.error is not None:
+            self.compiles += 1
+            inst.program = self.ctx.program(vertex_shader=VERTEX,
+                                            fragment_shader=_passthrough(m.inputs[0].id if m.inputs else None,
+                                                                         len(rendered)))
         inst.vao = self.ctx.vertex_array(inst.program, [])
-        for port in m.outputs:
-            tex = self.ctx.texture(self.size, 4, dtype="f4")
-            tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
-            inst.outputs[port.id] = Wire(tex, port.kind)
-        inst.fbo = self.ctx.framebuffer(color_attachments=[w.texture for w in inst.outputs.values()])
+        for i in rendered:
+            port = m.outputs[i]
+            if port.id not in inst.outputs:
+                inst.outputs[port.id] = Wire(self._texture(), port.kind)
+        inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
         for unit, name in enumerate(self._samplers(m)):
             self._set(inst, name, unit)
-        inst.services = [SERVICES[name](self.ctx) for name in m.services]
 
     @staticmethod
     def _samplers(m):
         """The sampler uniforms of a module in texture-unit order, with the port they read."""
         return {**{"in_" + p.id: p.id for p in m.inputs}, **{"field_" + p.id: p.id for p in m.parameters if p.field}}
+
+    @staticmethod
+    def _release_pass(inst):
+        for obj in (inst.fbo, inst.vao, inst.program):
+            if obj is not None:
+                obj.release()
+        inst.fbo = inst.vao = inst.program = None
+
+    def _texture(self):
+        tex = self.ctx.texture(self.size, 4, dtype="f4")
+        tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        return tex
 
     @staticmethod
     def _set(inst, name, value):
@@ -150,23 +277,53 @@ class Graph:
         for inst in self.instances.values():
             inst.values.advance(dt)
 
+    def warm_up(self, time):
+        """Run every pass once off air, so the first live frame pays no compile or first-draw
+        cost, then clear every wire: the first live frame reads what a fresh patch would."""
+        self.run(time)
+        for inst in self.order:
+            inst.fbo.clear()
+        for _, fbo, _ in self.previous.values():
+            fbo.clear()
+        self.ctx.finish()
+        self.time = None
+
     def run(self, time):
+        for _, fbo, src in self.previous.values():      # keep last frame for the loops
+            self.ctx.copy_framebuffer(fbo, src)
         for inst in self.order:
             self._run(inst, time)
+        self.time = time
 
     def _run(self, inst, time):
+        try:
+            self._pass(inst, time)
+        except Exception as e:          # a pass that won't run: from now on, pass the main input through
+            if inst.error is not None:
+                raise
+            inst.error = f"{inst.manifest.name} ({inst.manifest.id} {inst.manifest.version}) didn't run: {e}"
+            self._build(inst)
+            self._pass(inst, time)
+
+    def _pass(self, inst, time):
         m = inst.manifest
         for unit, port in enumerate(self._samplers(m).values()):
             link = inst.links.get(port)
             wire = self.instances[link[0]].outputs[link[1]] if link else None
-            (wire.texture if wire else self.empty).use(unit)
+            if wire and (inst.id, port) in self.feedback:
+                self.previous[link][0].use(unit)
+            else:
+                (wire.texture if wire else self.empty).use(unit)
+            kind, pair = self._describe(link) if link else ("picture", False)
             self._set(inst, "plug_" + port, int(wire is not None))
-            self._set(inst, "kind_" + port, KINDS.index(wire.kind) if wire else 0)
-            self._set(inst, "pair_" + port, int(bool(wire and self._pair(link))))
+            self._set(inst, "kind_" + port, KINDS.index(kind))
+            self._set(inst, "pair_" + port, int(pair))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
+        values = self.values(inst)
+        self._set(inst, "seed", int(inst.seed))
         for p in m.parameters:
-            v = inst.values.current(p)
+            v = values[p.id]
             if p.field:
                 self._set(inst, "depth_" + p.id, inst.values.depths[p.id])
             if p.type == "choice":
@@ -177,15 +334,52 @@ class Graph:
                 v = srgb_to_linear(v)
             self._set(inst, p.id, v)
         for service in inst.services:
-            for name, v in service.uniforms(inst.values.now(), len(self._samplers(m))).items():
+            for name, v in service.uniforms(values, len(self._samplers(m))).items():
                 self._set(inst, name, v)
         inst.fbo.use()
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
+        self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
 
-    def _pair(self, link):
+    def values(self, inst):
+        """The instance's parameters now (Values.now), with those that follow the host and
+        that the instance hasn't set filled in from the host."""
+        follow = {"stage_white": self.stage_white}
+        values = inst.values.now()
+        for p in inst.manifest.parameters:
+            if p.follows and p.id not in inst.values.overrides:
+                values[p.id] = follow[p.follows]
+        return values
+
+    def _describe(self, link, seen=()):
+        """The kind of what the output `link` carries, and whether it is a phase pair. A failed
+        instance's main output carries what its main input does."""
         src = self.instances[link[0]]
-        return next(p for p in src.manifest.outputs if p.id == link[1]).carries_pair(src.values.now())
+        m = src.manifest
+        through = src.error is not None and link[1] == m.outputs[0].id and m.inputs and m.inputs[0].id in src.links
+        if through and link not in seen:
+            return self._describe(src.links[m.inputs[0].id], (*seen, link))
+        port = next(p for p in m.outputs if p.id == link[1])
+        return port.kind, bool(port.carries_pair(src.values.now()))
+
+    def rename(self, old, new):
+        """Give instance `old` the id `new`; its wires, feedback and outputs follow."""
+        def moved(key):
+            return (new if key[0] == old else key[0], key[1])
+
+        self.instances = {(new if k == old else k): v for k, v in self.instances.items()}
+        for inst in self.instances.values():
+            inst.links = {port: moved(link) for port, link in inst.links.items()}
+        self.instances[new].id = new
+        self.runs = {(new if k == old else k): v for k, v in self.runs.items()}
+        self.watched = {moved(k) for k in self.watched}
+        self.feedback = {moved(k) for k in self.feedback}
+        self.previous = {moved(k): v for k, v in self.previous.items()}
+
+    @property
+    def errors(self):
+        """{instance id: why its pass failed} for the instances passing their main input through."""
+        return {i.id: i.error for i in self.order if i.error is not None}
 
     def read(self, instance_id, port=None):
         """An instance's output (its main output by default): float32 RGBA, top row first."""
@@ -193,17 +387,25 @@ class Graph:
         if inst is None:
             raise KeyError(f"no instance {instance_id!r} in the patch")
         port = port or inst.manifest.outputs[0].id
-        if port not in inst.outputs:
+        if port not in {p.id for p in inst.manifest.outputs}:
             raise KeyError(f"{instance_id} has no output {port!r}")
+        if port not in inst.outputs:        # nothing read it: render it from now on, and this frame
+            self.watched.add((instance_id, port))
+            self._build(inst)
+            if self.time is not None:
+                self._run(inst, self.time)
         w, h = self.size
         data = np.frombuffer(inst.outputs[port].texture.read(), np.float32).reshape(h, w, 4)
         return data[::-1].copy()
 
     def release(self):
+        for objs in self.previous.values():
+            for obj in objs:
+                obj.release()
         for inst in self.instances.values():
-            for obj in (inst.fbo, *(w.texture for w in inst.outputs.values()), inst.vao, inst.program):
-                if obj is not None:
-                    obj.release()
+            self._release_pass(inst)
+            for w in inst.outputs.values():
+                w.texture.release()
             for service in inst.services:
                 service.release()
         self.empty.release()

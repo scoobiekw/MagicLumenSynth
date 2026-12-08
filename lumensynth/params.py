@@ -83,7 +83,9 @@ class Glide:
 
 
 class Values:
-    """One instance's parameters: targets (what was set), glides and rate positions."""
+    """One instance's parameters: targets (what was set), glides and rate positions.
+    `overrides` are the parameters the patch or a control message has set: one that follows a
+    host-wide value (manifest "follows") takes the host's until it is set."""
 
     def __init__(self, manifest, params=None, glide=None, depth=None):
         self.manifest = manifest
@@ -92,6 +94,7 @@ class Values:
         self.glides = {}
         self.positions = {}
         self.depths = {}
+        self.overrides = {k for k in (params or {}) if manifest.parameter(k) is not None}
         for p in manifest.parameters:
             v = (params or {}).get(p.id, p.default)
             v = self.coerce(p, [v]) if p.type != "trigger" else 0
@@ -161,6 +164,7 @@ class Values:
         if v is None:
             return False
         self.targets[pid] = v
+        self.overrides.add(pid)
         if pid in self.glides:
             self.glides[pid].set(v, self.glide_time(p))
         return True

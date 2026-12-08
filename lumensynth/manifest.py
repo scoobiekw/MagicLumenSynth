@@ -20,6 +20,9 @@ the host reads the manifest and runs the passes. A manifest says:
                     "field": true marks a field-driven float: it also takes a wire (to the
                     parameter's id) and a depth, and the shader reads it per pixel through
                     drive_<id>(<id>) (graph.py).
+                    "follows": "stage_white" marks a float that takes the host's Stage white
+                    (Kelvin) until the instance sets its own value; `default` is then only the
+                    value shown where there is no host.
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
   services          host services the module needs, by name (services.py), e.g. ["light"].
 
@@ -36,6 +39,7 @@ KINDS = ("picture", "phase", "coordinates", "polarization")
 PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color")
 DEFAULT_GLIDE = 0.1          # seconds
 CURVES = ("linear", "log")
+FOLLOWS = ("stage_white",)      # host-wide values a parameter can follow
 _ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -79,6 +83,7 @@ class Parameter:
     rate: bool = False
     glide: float = 0.0          # suggested seconds (floats only)
     field: bool = False         # field-driven (floats only)
+    follows: str = None         # a host-wide value (FOLLOWS) it takes unless the instance sets it
 
 
 @dataclass(frozen=True)
@@ -134,6 +139,9 @@ def _parameter(raw, where):
         raise ManifestError(f"{where}: only float parameters glide or are field-driven ({pid} is a {ptype})")
     if not isinstance(glide, (int, float)) or glide < 0:
         raise ManifestError(f"{where}: parameter {pid}'s glide must be seconds, 0 or more")
+    follows = raw.get("follows")
+    if follows is not None and (follows not in FOLLOWS or ptype != "float"):
+        raise ManifestError(f"{where}: parameter {pid} can't follow {follows!r} (floats follow one of {FOLLOWS})")
     rng, curve, choices = raw.get("range"), raw.get("curve", "linear"), tuple(raw.get("choices", ()))
     if ptype == "float":
         if not (isinstance(rng, list) and len(rng) == 2 and rng[0] < rng[1]):
@@ -157,7 +165,7 @@ def _parameter(raw, where):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(raw.get("rate", False)),
-                     float(glide) if ptype == "float" else 0.0, field)
+                     float(glide) if ptype == "float" else 0.0, field, follows)
 
 
 def _include(name, folder):
@@ -223,5 +231,8 @@ class Registry:
             return versions[max(versions, key=version_key)]
         if version not in versions:
             have = ", ".join(sorted(versions, key=version_key))
+            if _VERSION.match(str(version)) and version_key(version) > version_key(max(versions, key=version_key)):
+                raise ManifestError(f"this patch needs {module_id} {version}, newer than this MagicLumenSynth's "
+                                    f"({have}). Update MagicLumenSynth to open it")
             raise ManifestError(f"module {module_id!r} has no version {version} (this host has {have})")
         return versions[version]

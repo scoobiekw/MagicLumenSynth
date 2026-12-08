@@ -1,0 +1,16 @@
+{
+  "id": "broken",
+  "version": "1.0.0",
+  "name": "Broken (tests only)",
+  "inputs": [
+    {"id": "source", "kind": "picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture"},
+    {"id": "extra", "kind": "picture"}
+  ],
+  "parameters": [],
+  "passes": [
+    {"fragment": "broken.frag"}
+  ]
+}
