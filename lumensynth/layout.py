@@ -10,8 +10,9 @@ A row lays its children out left to right, a column top to bottom; sizes are the
 add up to 1), so dragging the gutter between two children moves share from one to the other.
 "main" is the host's own window; the others are windows the page opened, with where they were on
 screen (bounds, in screen pixels) when there is one. The panes are the main view ("view"), the
-master clock ("clock"), the Looks ("looks"), the instances' parameters ("parameters") and one per
-Viewer ("viewer:<instance id>").
+master clock ("clock"), the Looks ("looks"), the instances' parameters ("parameters"), the node graph
+("graph", #77: node_graph.py) and one per Viewer ("viewer:<instance id>"). A layout saved before
+the node graph gets its pane at the bottom of the main window.
 
 normalize() makes any saved layout fit the patch: a pane that is gone (a removed Viewer) leaves,
 one that is new (an added Viewer, or every pane of a patch from before layouts: default()) joins
@@ -22,7 +23,7 @@ import copy
 import math
 
 MAIN = "main"
-FIXED = ("view", "clock", "looks", "parameters")
+FIXED = ("view", "clock", "looks", "parameters", "graph")
 VIEWER = "viewer:"                  # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
@@ -50,14 +51,15 @@ def _split(direction, children, sizes=None):
 
 def default(panes):
     """The layout a patch without one opens with: the main view beside the clock and the Looks,
-    a row of Viewers under them, and the parameters at the bottom, all in the main window."""
+    a row of Viewers under them, and the node graph beside the parameters at the bottom, all in
+    the main window."""
     viewers = [p for p in panes if p.startswith(VIEWER)]
     top = _split("row", [_pane("view"), _split("column", [_pane("clock"), _pane("looks")])], [0.72, 0.28])
+    bottom = _split("row", [_pane("graph"), _pane("parameters")], [0.55, 0.45])
     if viewers:
-        root = _split("column", [top, _split("row", [_pane(v) for v in viewers]), _pane("parameters")],
-                      [0.45, 0.25, 0.30])
+        root = _split("column", [top, _split("row", [_pane(v) for v in viewers]), bottom], [0.4, 0.2, 0.4])
     else:
-        root = _split("column", [top, _pane("parameters")], [0.55, 0.45])
+        root = _split("column", [top, bottom], [0.5, 0.5])
     return normalize({"windows": [{"id": MAIN, "root": root}]}, panes)
 
 

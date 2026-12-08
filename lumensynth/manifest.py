@@ -344,6 +344,10 @@ class Registry:
                 m = load_manifest(path.parent)
                 self._modules.setdefault(m.id, {})[m.version] = m
 
+    def ids(self):
+        """The ids of the modules it has, sorted (replaced ones, RENAMED, aren't modules)."""
+        return sorted(self._modules)
+
     def get(self, module_id, version=None):
         """The module, at `version` if given (a patch's pin), else the newest. A replaced
         module's id (RENAMED), at any version, gives the module that replaced it."""

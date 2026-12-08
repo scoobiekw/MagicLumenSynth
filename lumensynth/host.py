@@ -83,6 +83,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/instance/rename <id> <new id>  another thread, checked at once and applied at
     /lumensynth/wire/add <from> <output> <to> <input>   the next frame (rename is in place)
     /lumensynth/wire/remove <to> <input>
+The node graph pane (node_graph.py) edits through apply_edits too: an instance dropped on a wire
+(insert_instance: main input to main output) and a box moved (place: the instance's "position",
+kept in the patch; nothing compiles for it).
 Every other message is offered to the clock sources first (Pulse's /beat and so on).
 Triggers (one-shot actions, not values: triggers() lists them) land on the next frame, or wait
 for the next beat or bar of the master clock as their module's manifest says (quantize); those
@@ -127,6 +130,7 @@ from .messages import address_key, first_number, whole
 from . import edits as edits_module
 from . import layout as layout_module
 from . import looks as looks_module
+from . import node_graph
 from .looks import Looks
 from .router import INPUT as ROUTER_INPUT, ROUTER
 from . import patch as patch_file
@@ -781,40 +785,55 @@ class Host:
         frame boundary; instances it keeps keep their values, glides and rate positions, and
         feedback loops their memory. Raises ManifestError (a ValueError) for an edit that can't
         apply; the running patch is unchanged. From a thread other than the one that made the
-        host, the edits are checked now and applied at the next frame (run_frame)."""
+        host, the edits are checked now and applied at the next frame (run_frame). Edits that only
+        place boxes (the node graph's) apply at once, in place, compiling nothing."""
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
-            edited = edits_module.apply(before, edits)
-            had = {i["id"] for i in before["instances"]}
-            for raw in edited["instances"]:
-                if raw["id"] not in had and not INSTANCE_ID.match(str(raw["id"])):
-                    raise ManifestError(f"an instance id is lowercase letters, digits and _, not {raw['id']!r}")
-            instances = self._instances(edited)
-            if threading.get_ident() != self._gl_thread:
-                self._pending_edits.append(list(edits))
+            edited = edits_module.apply(before, edits, self._main_ports)
+            if edits and all(isinstance(e, dict) and e.get("op") == edits_module.PLACE for e in edits):
+                for raw in edited["instances"]:         # boxes moved in the node graph: in place,
+                    if "position" in raw:               # nothing compiles (any thread)
+                        self.graph.instances[raw["id"]].extra["position"] = raw["position"]
+            elif not self._swap_in(before, edited, edits):
                 return
-            old = self.graph
-            for iid, inst in instances.items():
-                if iid in old.instances:
-                    inst.values = old.instances[iid].values     # where it is: glides, rate positions
-                else:
-                    inst.values.advance(self.time, clock=self.clock.reading())     # as load_patch
-            graph = Graph(self.ctx, self.size, instances.values(), self.sends)
-            graph.stage_white = self.stage_white
-            try:
-                graph.warm_up(self.time)                        # off air: compiles and runs once
-                graph.take_over(old)
-            except Exception:
-                graph.release()
-                raise
-            self.graph = graph                                  # the swap: the next frame runs it
-            self._queued = [(point, graph.instances[q.id], pid, value)    # waiting Triggers and cuts
-                            for point, q, pid, value in self._queued      # stay with the instances
-                            if graph.instances.get(q.id) is not None]     # the edit keeps
-            old.release()
         self._changed()
+
+    def _swap_in(self, before, edited, edits):
+        """apply_edits' compile and swap (host locked); False if the edits wait for the next frame."""
+        had = {i["id"] for i in before["instances"]}
+        for raw in edited["instances"]:
+            if raw["id"] not in had and not INSTANCE_ID.match(str(raw["id"])):
+                raise ManifestError(f"an instance id is lowercase letters, digits and _, not {raw['id']!r}")
+        instances = self._instances(edited)
+        if threading.get_ident() != self._gl_thread:
+            self._pending_edits.append(list(edits))
+            return False
+        old = self.graph
+        for iid, inst in instances.items():
+            if iid in old.instances:
+                inst.values = old.instances[iid].values     # where it is: glides, rate positions
+            else:
+                inst.values.advance(self.time, clock=self.clock.reading())     # as load_patch
+        graph = Graph(self.ctx, self.size, instances.values(), self.sends)
+        graph.stage_white = self.stage_white
+        try:
+            graph.warm_up(self.time)                        # off air: compiles and runs once
+            graph.take_over(old)
+        except Exception:
+            graph.release()
+            raise
+        self.graph = graph                                  # the swap: the next frame runs it
+        self._queued = [(point, graph.instances[q.id], pid, value)    # waiting Triggers and cuts
+                        for point, q, pid, value in self._queued      # stay with the instances
+                        if graph.instances.get(q.id) is not None]     # the edit keeps
+        old.release()
+        return True
+
+    def _main_ports(self, raw):
+        """(main input, main output) port ids of a patch instance's module (node_graph.main_ports)."""
+        return node_graph.main_ports(self.registry.get(raw.get("module"), raw.get("version")))
 
     def add_instance(self, instance):
         """Add an instance (a patch's instance dict; without an id it gets one) to the running

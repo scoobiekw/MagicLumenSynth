@@ -11,6 +11,13 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
     {"op": "add_wire", "from": [instance, output], "to": [instance, input]}
         replaces the wire into that input, if there is one (an input takes one wire)
     {"op": "remove_wire", "to": [instance, input]}
+    {"op": "insert_instance", "instance": {...}, "on": [instance, input]}
+        an instance dropped on the wire into that input (the node graph, #77): added as
+        add_instance adds one, with the wire's source into its main input (its module's first)
+        and its main output (first) into that input in place of the wire
+    {"op": "place", "id": "pattern3", "position": [x, y]}
+        where the node graph draws the instance's box (its "position" in the patch); edits that
+        only place compile nothing (Host.apply_edits)
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
 an edit that applies, applies, also to what is on air.
 """
@@ -51,9 +58,32 @@ def free_id(patch, module):
     return f"{module}{n}"
 
 
-def apply(patch, edits):
+PLACE = "place"
+
+
+def _position(value):
+    if not (isinstance(value, (list, tuple)) and len(value) == 2
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e6 for v in value)):
+        raise ManifestError(f"a position is [x, y], not {value!r}")
+    return [float(v) for v in value]
+
+
+def _add(patch, inst):
+    inst = copy.deepcopy(inst)
+    if not isinstance(inst, dict) or not isinstance(inst.get("module"), str):
+        raise ManifestError("add_instance needs an instance with a module")
+    inst.setdefault("id", free_id(patch, inst["module"]))
+    if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
+        raise ManifestError(f"there is already an instance {inst['id']!r}")
+    patch["instances"].append(inst)
+    return inst
+
+
+def apply(patch, edits, main_ports=None):
     """`patch` (a dict, as Host.patch() gives) with `edits` applied in order, as a new dict.
-    Raises ManifestError for an edit that can't apply to it; the Host checks modules and ports."""
+    Raises ManifestError for an edit that can't apply to it; the Host checks modules and ports.
+    main_ports(instance dict) gives its module's (main input, main output) port ids, None where
+    it has none: insert_instance needs it."""
     patch = copy.deepcopy(patch)
     patch.setdefault("instances", [])
     patch.setdefault("wires", [])
@@ -62,13 +92,26 @@ def apply(patch, edits):
     for edit in edits:
         op = edit.get("op") if isinstance(edit, dict) else None
         if op == "add_instance":
-            inst = copy.deepcopy(edit.get("instance"))
-            if not isinstance(inst, dict) or not isinstance(inst.get("module"), str):
-                raise ManifestError("add_instance needs an instance with a module")
-            inst.setdefault("id", free_id(patch, inst["module"]))
-            if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
-                raise ManifestError(f"there is already an instance {inst['id']!r}")
-            patch["instances"].append(inst)
+            _add(patch, edit.get("instance"))
+        elif op == "insert_instance":
+            dst, inp = _port(edit.get("on"), "on")
+            dst = _find(patch, dst)
+            wire = next((w for w in patch["wires"] if list(w["to"]) == [dst, inp]), None)
+            if wire is None:
+                raise ManifestError(f"no wire into {dst}/{inp}")
+            inst = _add(patch, edit.get("instance"))
+            main_in, main_out = main_ports(inst) if main_ports else (None, None)
+            if main_in is None:
+                raise ManifestError(f"{inst['module']} has no input to take the wire in")
+            if main_out is None:
+                raise ManifestError(f"{inst['module']} has no output to send the wire on")
+            patch["wires"].remove(wire)
+            patch["wires"] += [{"from": list(wire["from"]), "to": [inst["id"], main_in]},
+                               {"from": [inst["id"], main_out], "to": [dst, inp]}]
+        elif op == PLACE:
+            iid = _find(patch, edit.get("id"))
+            position = _position(edit.get("position"))
+            next(i for i in patch["instances"] if i["id"] == iid)["position"] = position
         elif op == "remove_instance":
             iid = _find(patch, edit.get("id"))
             patch["instances"] = [i for i in patch["instances"] if i["id"] != iid]
