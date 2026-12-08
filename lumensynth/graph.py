@@ -10,7 +10,8 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
   uniform vec2 resolution     canvas width, height in px
   uniform float time          seconds on the host's clock
   per input port <p>:         uniform sampler2D in_<p>; uniform int plug_<p> (1 when wired),
-                              kind_<p> (the wire's KIND_*). Read a wired input with texelFetch at
+                              kind_<p> (the wire's KIND_*), pair_<p> (1 when the wire is a phase
+                              pair). Read a wired input with texelFetch at
                               gl_FragCoord; check plug_<p> first (unplugged, in_<p> is 1x1 black).
   per parameter <id>:         float (rate parameters: the accumulated position), int (choice
                               index, toggle 0/1) or vec3 (colour, linear Rec.709)
@@ -132,6 +133,7 @@ class Graph:
             (wire.texture if wire else self.empty).use(unit)
             self._set(inst, "plug_" + port.id, int(wire is not None))
             self._set(inst, "kind_" + port.id, KINDS.index(wire.kind) if wire else 0)
+            self._set(inst, "pair_" + port.id, int(bool(wire and self._pair(link))))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
         for p in m.parameters:
@@ -148,6 +150,10 @@ class Graph:
         inst.fbo.use()
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
+
+    def _pair(self, link):
+        src = self.instances[link[0]]
+        return next(p for p in src.manifest.outputs if p.id == link[1]).carries_pair(src.params)
 
     def read(self, instance_id, port=None):
         """An instance's output (its main output by default): float32 RGBA, top row first."""
