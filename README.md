@@ -595,6 +595,27 @@ plugins. The script waits for both and checks all eight files are there. To add 
 older release, run that workflow from the Actions tab and give it the tag. Keep these file
 names, because that's how the updater finds them.
 
+**Releasing MagicLumenSynth**, the second product in this repo, works the same way with
+`-Product MagicLumenSynth`:
+
+```powershell
+powershell -File release.ps1 -Product MagicLumenSynth -Version 0.1.0 -Notes notes.md -MacOS unchecked -DryRun
+powershell -File release.ps1 -Product MagicLumenSynth -Version 0.1.0 -Notes notes.md -MacOS checked
+```
+
+It sets `APP_VERSION` in `lumensynth/version.py`, builds `MagicLumenSynth.exe` with
+`build_lumensynth.bat`, self-tests it (the window opens and its preview gets frames) and publishes
+it tagged `magiclumensynth-vX.Y.Z`, always as a **prerelease** (until Magic Moire Studio retires),
+so Magic Moire Studio copies never see it as an update. The notes get a macOS line: `-MacOS
+checked` ("checked by a Mac tester") or `-MacOS unchecked` ("not yet checked on a Mac"); without
+one the script asks, and refuses to go on without an answer. Publishing starts the
+**MagicLumenSynth release builds** workflow (`.github/workflows/host-release.yml`), which attaches
+`MagicLumenSynth-mac-arm64.zip` and `MagicLumenSynth-mac-x86_64.zip`; the script waits for it and
+checks all three files are there. Magic Moire Studio's workflows skip `magiclumensynth-v*`
+releases and the host's skips `v*` ones (`tests/test_release_workflows.py`). MagicLumenSynth's
+updater (`lumensynth/updater.py`) looks only at `magiclumensynth-v*` releases, prereleases
+included. Both builds carry `THIRD_PARTY_NOTICES.md`.
+
 ### Files
 
 | File | What it is |
@@ -602,7 +623,7 @@ names, because that's how the updater finds them.
 | `moire_studio.py` | Server, pattern engine, MOV renderer |
 | `app_state.py` | Shared state, defaults, settings, version number |
 | `app_window.py` | The app's own window (pywebview), or the browser if there's none; `--self-test` |
-| `release.ps1` | Releases a version: CI, build, self-test, publish (see Releasing) |
+| `release.ps1` | Releases a version of Magic Moire Studio or MagicLumenSynth: CI, build, self-test, publish (see Releasing) |
 | `tools/window_shot.ps1` | Screenshots one window (the app's) by its own pixels |
 | `live_output.py` | GPU live renderer with Spout and Syphon output |
 | `blend.py` | Colour blend modes, shared by the preview, live output and renders |
@@ -615,6 +636,9 @@ names, because that's how the updater finds them.
 | `make_moire.py` | Stand-alone generator for still PNG pattern sets |
 | `build_windows.bat` / `build_mac.sh` | Build scripts |
 | `.github/workflows/mac-release.yml` | Builds the Mac apps for each release (`v*` tags) on GitHub |
+| `build_lumensynth.bat` / `build_lumensynth_mac.sh` / `lumensynth_app.py` | MagicLumenSynth's build scripts and their entry point |
+| `.github/workflows/host-release.yml` | Builds MagicLumenSynth for each of its releases (`magiclumensynth-v*` tags) on GitHub |
+| `THIRD_PARTY_NOTICES.md` | The licences of the libraries MagicLumenSynth's builds bundle |
 | `.github/workflows/tests.yml` | Runs `ruff` and `pytest` on every push |
 | `shaders/MoireField.glsl` | The patterns and blending on the GPU, shared by the preview, live output and Resolume plugins |
 | `resolume/` | The Resolume (FFGL) plugins, Moire Pattern and Moire Synth: shaders, C++ and CMake build ([README](resolume/README.md)) |
