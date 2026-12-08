@@ -4,7 +4,7 @@ Ruff and pytest enforce the mechanical rules. These are the judgement calls.
 
 ## Renderers agree
 
-One geometry, five renderers: NumPy in `moire_studio.py` (renders, PNG frames), the GLSL shader in `blend.py`, the live output in `live_output.py`, the WebGL preview in `index.html`, and the Resolume plugins' procedural patterns in `shaders/MoireField.glsl` (patterns, geometry, and the blending the Moire Pattern effect shares with the app). The Moire Synth plugin's mixes, render styles, palettes and rates go beyond the app and live only in the plugin. A change to offsets, rotation, canvas size, pattern scale or blending updates every one of them, so the preview, the live output and the renders still match pixel for pixel. The shared contract: +x moves right, +y moves down, a positive angle turns clockwise, and the pattern centre sits at the frame centre plus the offset (`tests/test_api.py` checks it at the PNG seam).
+One geometry, six renderers: NumPy in `moire_studio.py` (renders, PNG frames), the GLSL shader in `blend.py`, the live output in `live_output.py`, the WebGL preview in `index.html`, the Resolume plugins' procedural patterns in `shaders/MoireField.glsl` (patterns, geometry, and the blending the Moire Pattern effect shares with the app), and MagicLumenSynth's Pattern module (`lumensynth/modules/pattern/`, which includes that file unchanged and sizes everything by the canvas's long side). The Moire Synth plugin's mixes, render styles, palettes and rates go beyond the app and live only in the plugin. A change to offsets, rotation, canvas size, pattern scale or blending updates every one of them, so the preview, the live output and the renders still match pixel for pixel. The shared contract: +x moves right, +y moves down, a positive angle turns clockwise, and the pattern centre sits at the frame centre plus the offset (`tests/test_api.py` checks it at the PNG seam).
 
 ## Python owns shared values
 
@@ -12,7 +12,7 @@ Ranges, choices, codec rounding and labels that the page also uses are defined o
 
 ## Tests at the seams
 
-Tests drive the public seams: the real HTTP server (`tests/test_api.py`), `OscControl.handle` (`tests/test_osc.py`), OSC feedback over UDP (`tests/test_osc_feedback.py`) and the preset store (`tests/test_presets.py`). Expected values come from the spec or a worked example, not from re-running the code's own maths.
+Tests drive the public seams: the real HTTP server (`tests/test_api.py`), `OscControl.handle` (`tests/test_osc.py`), OSC feedback over UDP (`tests/test_osc_feedback.py`), the preset store (`tests/test_presets.py`) and MagicLumenSynth's headless `Host` (`tests/test_lumensynth_host.py`). Expected values come from the spec or a worked example, not from re-running the code's own maths.
 
 ## Old saved data keeps loading
 

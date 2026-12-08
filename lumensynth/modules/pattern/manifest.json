@@ -1,0 +1,24 @@
+{
+  "id": "pattern",
+  "version": "0.1.0",
+  "name": "Pattern",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "pattern", "type": "choice", "choices": ["lines"], "default": "lines", "group": "Shape"},
+    {"id": "spacing", "type": "float", "unit": "canvas", "range": [0.001, 0.5], "curve": "log", "default": 0.02, "group": "Shape"},
+    {"id": "weight", "type": "float", "unit": "", "range": [0.05, 0.95], "curve": "linear", "default": 0.5, "group": "Shape"},
+    {"id": "zoom", "type": "float", "unit": "x", "range": [0.1, 10], "curve": "log", "default": 1, "group": "Shape"},
+    {"id": "angle", "type": "float", "unit": "deg", "range": [-180, 180], "curve": "linear", "default": 0, "group": "Motion"},
+    {"id": "spin", "type": "float", "unit": "deg/s", "range": [-90, 90], "curve": "linear", "default": 0, "group": "Motion", "rate": true},
+    {"id": "offset_x", "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position"},
+    {"id": "offset_y", "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position"},
+    {"id": "color", "type": "color", "default": "#ffffff", "group": "Colour"},
+    {"id": "opacity", "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Colour"}
+  ],
+  "passes": [
+    {"fragment": "pattern.frag", "include": ["MoireField.glsl"]}
+  ]
+}

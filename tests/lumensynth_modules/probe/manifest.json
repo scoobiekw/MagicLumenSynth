@@ -1,0 +1,16 @@
+{
+  "id": "probe",
+  "version": "1.0.0",
+  "name": "Probe (tests only)",
+  "inputs": [
+    {"id": "source", "kind": "picture"}
+  ],
+  "outputs": [
+    {"id": "copy", "kind": "picture"},
+    {"id": "seen", "kind": "picture"}
+  ],
+  "parameters": [],
+  "passes": [
+    {"fragment": "probe.frag"}
+  ]
+}

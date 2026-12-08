@@ -1,0 +1,176 @@
+"""Module manifests and the registry that finds them.
+
+A module is a folder holding `manifest.json` and its GLSL. There is no per-module Python:
+the host reads the manifest and runs the passes. A manifest says:
+
+  id, version       "pattern", "0.1.0" (a patch pins the version it was made with)
+  name              shown to the performer
+  inputs, outputs   ports: [{"id", "kind", "name"}]; the first output is the main output
+  parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
+                    type: float, choice (with "choices"), toggle or color ("#rrggbb", sRGB).
+                    curve: linear or log, how a 0..1 control maps onto the range.
+                    "rate": true marks a rate parameter (a speed, in unit per second); the host
+                    accumulates it, and the shader's uniform of that name is the position.
+  passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
+
+How the shader sees all this is the graph runner's business (graph.py).
+"""
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+KINDS = ("picture", "phase", "coordinates", "polarization")
+PARAM_TYPES = ("float", "choice", "toggle", "color")
+CURVES = ("linear", "log")
+_ID = re.compile(r"^[a-z][a-z0-9_]*$")
+_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
+_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+MODULES_DIR = Path(__file__).resolve().parent / "modules"
+SHADERS_DIR = Path(__file__).resolve().parent.parent / "shaders"    # shared with Magic Moire Studio
+
+
+class ManifestError(ValueError):
+    """A manifest, or a patch's reference to a module, that the host can't use."""
+
+
+def version_key(version):
+    return tuple(int(p) for p in version.split("."))
+
+
+@dataclass(frozen=True)
+class Port:
+    id: str
+    kind: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Parameter:
+    id: str
+    type: str
+    default: object
+    unit: str = ""
+    range: tuple = None
+    curve: str = "linear"
+    group: str = ""
+    choices: tuple = ()
+    rate: bool = False
+
+
+@dataclass(frozen=True)
+class Manifest:
+    id: str
+    version: str
+    name: str
+    inputs: tuple
+    outputs: tuple
+    parameters: tuple
+    fragment: str               # the pass's GLSL, includes resolved (no #version: the host adds it)
+
+    def parameter(self, pid):
+        return next((p for p in self.parameters if p.id == pid), None)
+
+
+def _ports(raw, where):
+    ports = []
+    for p in raw:
+        if not _ID.match(str(p.get("id", ""))):
+            raise ManifestError(f"{where}: bad port id {p.get('id')!r}")
+        if p.get("kind") not in KINDS:
+            raise ManifestError(f"{where}: port {p['id']} has unknown kind {p.get('kind')!r}")
+        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"])))
+    return tuple(ports)
+
+
+def _parameter(raw, where):
+    pid, ptype = raw.get("id", ""), raw.get("type")
+    if not _ID.match(str(pid)):
+        raise ManifestError(f"{where}: bad parameter id {pid!r}")
+    if ptype not in PARAM_TYPES:
+        raise ManifestError(f"{where}: parameter {pid} has unknown type {ptype!r}")
+    default = raw.get("default")
+    rng, curve, choices = raw.get("range"), raw.get("curve", "linear"), tuple(raw.get("choices", ()))
+    if ptype == "float":
+        if not (isinstance(rng, list) and len(rng) == 2 and rng[0] < rng[1]):
+            raise ManifestError(f"{where}: float parameter {pid} needs a range [low, high]")
+        if curve not in CURVES:
+            raise ManifestError(f"{where}: parameter {pid} has unknown curve {curve!r}")
+        if curve == "log" and rng[0] <= 0:
+            raise ManifestError(f"{where}: log parameter {pid} needs a range above 0")
+        if not isinstance(default, (int, float)) or not rng[0] <= default <= rng[1]:
+            raise ManifestError(f"{where}: parameter {pid}'s default {default!r} is outside its range")
+        rng, default = (float(rng[0]), float(rng[1])), float(default)
+    elif ptype == "choice":
+        if not choices or default not in choices:
+            raise ManifestError(f"{where}: choice parameter {pid} needs choices including its default")
+    elif ptype == "toggle":
+        if not isinstance(default, bool):
+            raise ManifestError(f"{where}: toggle parameter {pid} needs a true/false default")
+    elif not (isinstance(default, str) and _COLOR.match(default)):
+        raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
+    return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
+                     raw.get("group", ""), choices, bool(raw.get("rate", False)))
+
+
+def _include(name, folder):
+    for d in (folder, SHADERS_DIR):
+        if (d / name).is_file():
+            return (d / name).read_text(encoding="utf-8")
+    raise ManifestError(f"{folder.name}: include {name!r} not found")
+
+
+def load_manifest(folder):
+    """The module in `folder` (its manifest.json and GLSL), checked."""
+    folder = Path(folder)
+    where = str(folder / "manifest.json")
+    try:
+        raw = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ManifestError(f"{where}: {e}") from e
+    if not _ID.match(str(raw.get("id", ""))):
+        raise ManifestError(f"{where}: bad module id {raw.get('id')!r}")
+    if not _VERSION.match(str(raw.get("version", ""))):
+        raise ManifestError(f"{where}: version must be MAJOR.MINOR.PATCH, not {raw.get('version')!r}")
+    outputs = _ports(raw.get("outputs", []), where)
+    if not outputs:
+        raise ManifestError(f"{where}: a module needs at least one output")
+    params = tuple(_parameter(p, where) for p in raw.get("parameters", []))
+    ids = [p.get("id") for p in raw.get("inputs", []) + raw.get("parameters", [])]
+    if len(set(ids)) != len(ids):
+        raise ManifestError(f"{where}: input and parameter ids must be unique")
+    passes = raw.get("passes", [])
+    if len(passes) != 1:
+        raise ManifestError(f"{where}: a module has exactly one pass (multi-pass modules aren't supported yet)")
+    src = [_include(name, folder) for name in passes[0].get("include", [])]
+    try:
+        src.append((folder / passes[0]["fragment"]).read_text(encoding="utf-8"))
+    except (KeyError, OSError) as e:
+        raise ManifestError(f"{where}: pass fragment: {e}") from e
+    return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), _ports(raw.get("inputs", []), where),
+                    outputs, params, "\n".join(src))
+
+
+class Registry:
+    """The modules the host can run: every folder with a manifest.json under the given folders
+    (the host's own modules by default), by ID and version."""
+
+    def __init__(self, folders=(MODULES_DIR,)):
+        self._modules = {}
+        for root in folders:
+            for path in sorted(Path(root).glob("*/manifest.json")):
+                m = load_manifest(path.parent)
+                self._modules.setdefault(m.id, {})[m.version] = m
+
+    def get(self, module_id, version=None):
+        """The module, at `version` if given (a patch's pin), else the newest."""
+        versions = self._modules.get(module_id)
+        if not versions:
+            raise ManifestError(f"unknown module {module_id!r}")
+        if version is None:
+            return versions[max(versions, key=version_key)]
+        if version not in versions:
+            have = ", ".join(sorted(versions, key=version_key))
+            raise ManifestError(f"module {module_id!r} has no version {version} (this host has {have})")
+        return versions[version]
