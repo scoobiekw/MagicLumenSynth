@@ -34,8 +34,10 @@ HTTP API (JSON in and out):
                               waiting to bind, and why the mappings can't be kept), the frame count and the previews' frame,
                               the Looks in the library ("looks") and a Router's inputs ("inputs"),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
-                              Preview is ("last_preview"), and the pane layout ("layout": layout.py,
-                              Host.layout)
+                              Preview is ("last_preview"), the pane layout ("layout": layout.py,
+                              Host.layout), the node graph ("graph": node_graph.describe: boxes,
+                              ports by kind, wires, feedback wires, the modules a new box can be)
+                              and each instance's "thumb_frame" (the frame its thumbnail is from)
   GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
                               (touchosc/; README's "TouchOSC layout")
   GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
@@ -76,7 +78,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-from . import settings
+from . import node_graph, settings
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LOOK_ADDRESS, PARAM_ADDRESS, PRESET_ADDRESS,
@@ -420,6 +422,7 @@ class App:
                               "params": [parameter(p, raw["params"].get(p.id), inst.values if inst else None)
                                          for p in m.parameters],
                               "presets": host.presets.names(m.id),
+                              "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"])} if m.id == ROUTER and inst else {})})
         main = self._images.get("main")
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
@@ -428,7 +431,7 @@ class App:
                 "instances": instances, "main": self.main_view(host) if host.graph else None,
                 "frame": self.frame, "preview_frame": main[1] if main else -1, "looks": host.look_names(),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
-                "layout": host.layout(),
+                "layout": host.layout(), "graph": node_graph.describe(host),
                 "osc": self.osc.status() if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())

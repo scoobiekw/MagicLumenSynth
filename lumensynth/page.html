@@ -94,6 +94,29 @@
   .tile-body > #instances { padding-top: 12px; }
   .drop { position: absolute; pointer-events: none; background: var(--accent); opacity: .25; }
   #parked { display: none; }
+  /* the node graph (#77) */
+  #graph { display: flex; flex-direction: column; height: 100%; }
+  #graph .graph-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  #graph .graph-bar .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
+  #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
+  #graph .graph-bar .legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  #graph .graph-bar .msg { color: var(--bad); font-size: 12px; }
+  #graph .graph-view { flex: 1; min-height: 0; overflow: auto; background: #0e1013; }
+  #graph svg { display: block; user-select: none; }
+  #graph .node .frame { fill: #1b1e23; stroke: #343a43; }
+  #graph .node.selected .frame { stroke: var(--text); }
+  #graph .node.last-preview .frame { stroke: var(--accent); stroke-width: 2; }
+  #graph .node.error .frame { stroke: var(--bad); }
+  #graph .node .head { cursor: move; }
+  #graph .node text { fill: var(--text); font-size: 11px; pointer-events: none; }
+  #graph .node text.module, #graph .node text.port-name { fill: var(--dim); font-size: 10px; }
+  #graph .node.idle image { opacity: .35; }
+  #graph .port { cursor: crosshair; stroke: #0e1013; stroke-width: 1.5; }
+  #graph .port.field { stroke: var(--dim); }
+  #graph .wire { fill: none; stroke-width: 2; pointer-events: none; }
+  #graph .wire.selected { stroke-width: 4; }
+  #graph .wire.target { stroke-width: 5; }
+  #graph .hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -466,6 +489,7 @@ function render(s) {
   updateMidiLearn(s.midi);
   looksPanel.update(s);
   viewerPanes.update(s);
+  graphPane.update(s);
   tiles.update(s);
 }
 
@@ -687,13 +711,13 @@ const viewerPanes = (() => {
 // window from its menu. The host keeps the layout (POST /api/layout), so every window follows it;
 // the main window opens and closes the pane windows (window.py) to match.
 const tiles = (() => {
-  const NAMES = {view: "Main view", clock: "Master clock", looks: "Looks", parameters: "Parameters"};
+  const NAMES = {view: "Main view", clock: "Master clock", looks: "Looks", parameters: "Parameters", graph: "Node graph"};
   const el = (tag, cls) => Object.assign(document.createElement(tag), cls ? {className: cls} : {});
   let sig = "", shownWith = {}, dragging = false, synced = "", sentBounds = "", windowIds = [];
   const change = op => api("/api/layout", op);
   function element(id) {
     if (id.startsWith("viewer:")) return viewerPanes.box(id.slice(7));
-    return {view: $("view"), clock: $("clock"), looks: $("looks"), parameters: $("instances")}[id] || null;
+    return {view: $("view"), clock: $("clock"), looks: $("looks"), parameters: $("instances"), graph: $("graph")}[id] || null;
   }
   function name(id, s) {
     if (!id.startsWith("viewer:")) return NAMES[id] || id;
@@ -823,6 +847,298 @@ const tiles = (() => {
   // what the self-test reads: this window, the panes it shows, and the layout's other windows
   window.paneReport = () => ({window: WINDOW, panes: Object.keys(shownWith),
                               layout_windows: windowIds.filter(w => w !== "main")});
+  return {update};
+})();
+// ---------------------------------------------------------------- node graph (#77)
+// Instances as boxes and wires between their ports (node_graph.py: /api/state's "graph"). Each kind
+// has its colour on ports and wires, a field-driven parameter has its own small port, and the wire
+// that closes a feedback loop is dashed. Drag a module from the bar onto a wire to insert it (main
+// input to main output) or anywhere else to add it unwired (click it: added unwired, placed for
+// you). Drag from an output onto an input to wire them; drag a wired input off into space to
+// unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
+// head to move it. Every change is a live edit (POST /api/edit). Clicking a box makes its instance
+// the last Preview. Boxes show static thumbnails (thumbs.py), dimmed while idle.
+// window.graphReport() and window.graphExercise() are for the self-test (window.py).
+const graphPane = (() => {
+  const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
+  const NS = "http://www.w3.org/2000/svg";
+  const W = 168, HEAD = 20, THUMB_H = 54, ROW = 15, GAP_X = 70, GAP_Y = 24, PAD = 20;
+  let root = null, view, svg, wiresG, boxesG, bar, palette, msg, removeBtn;
+  let graph = null, state = null, sig = "", paletteSig = "", places = {}, ports = {}, thumbs = {};
+  let selected = null, busy = false, clicked = null;
+  const node = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const colour = kind => KIND_COLOURS[kind] || "#8a919c";
+  async function edit(edits) {
+    msg.textContent = "";
+    const r = await api("/api/edit", {edits});
+    if (!r.ok) msg.textContent = r.error || "That edit can't apply";
+    return r;
+  }
+  function point(e) {                       // a mouse event in the graph's coordinates
+    const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+    return p.matrixTransform(svg.getScreenCTM().inverse());
+  }
+  function make() {
+    root = el("div", {id: "graph"});
+    bar = el("div", {className: "graph-bar"});
+    palette = el("span");
+    removeBtn = el("button", {className: "small", textContent: "Remove", title: "Remove the selected box or wire (Delete)"});
+    removeBtn.onclick = removeSelected;
+    const legend = el("span", {className: "legend"});
+    for (const [kind, c] of Object.entries(KIND_COLOURS)) {
+      const dot = el("i"); dot.style.background = c;
+      legend.append(dot, kind[0].toUpperCase() + kind.slice(1));
+    }
+    msg = el("span", {className: "msg"});
+    bar.append(palette, removeBtn, legend, msg);
+    view = el("div", {className: "graph-view"});
+    svg = node("svg", {width: 400, height: 300});
+    wiresG = node("g", {}); boxesG = node("g", {});
+    svg.append(wiresG, boxesG);
+    view.append(svg);
+    root.append(bar, view);
+    view.ondragover = e => {
+      if (!e.dataTransfer.types.includes("text/x-module")) return;
+      e.preventDefault();
+      target(document.elementFromPoint(e.clientX, e.clientY));
+    };
+    view.ondragleave = e => { if (!view.contains(e.relatedTarget)) target(null); };
+    view.ondrop = e => {
+      const module = e.dataTransfer.getData("text/x-module");
+      if (!module) return;
+      e.preventDefault();
+      target(null);
+      const p = point(e), hit = document.elementFromPoint(e.clientX, e.clientY);
+      const instance = {module, position: [Math.round(p.x), Math.round(p.y)]};
+      if (hit && hit.classList.contains("hit")) edit([{op: "insert_instance", instance, on: hit.dataset.to.split("/")}]);
+      else edit([{op: "add_instance", instance}]);
+    };
+    svg.addEventListener("mousedown", e => { if (e.target === svg) select(null); });
+    document.addEventListener("keydown", e => {
+      if ((e.key === "Delete" || e.key === "Backspace") && selected && root.closest("#tiles")
+          && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
+    });
+    $("parked").append(root);               // a pane: tiles places it
+  }
+  function target(hit) {                    // the wire a dragged module would go onto
+    wiresG.querySelectorAll(".wire.target").forEach(w => w.classList.remove("target"));
+    if (hit && hit.classList.contains("hit")) hit.previousSibling.classList.add("target");
+  }
+  function fillPalette(modules) {
+    palette.textContent = "";
+    for (const m of modules) {
+      const chip = el("button", {className: "chip", textContent: m.name, draggable: true,
+        title: `${m.name} (${m.id} ${m.version}): drag onto a wire to insert it, or anywhere to add it`});
+      chip.ondragstart = e => { e.dataTransfer.setData("text/x-module", m.id); e.dataTransfer.effectAllowed = "copy"; };
+      chip.onclick = () => edit([{op: "add_instance", instance: {module: m.id}}]);
+      palette.append(chip);
+    }
+  }
+  function height(b) { return HEAD + THUMB_H + 8 + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
+  function autoPlace(g) {                   // boxes without a position: a column per step from the sources
+    const into = {}, depth = {}, out = {}, columns = {};
+    for (const w of g.wires) if (!w.feedback) (into[w.to[0]] = into[w.to[0]] || []).push(w.from[0]);
+    const deep = (id, seen) => {
+      if (id in depth) return depth[id];
+      if (seen.has(id)) return 0;
+      seen.add(id);
+      return (depth[id] = Math.max(0, ...(into[id] || []).map(s => deep(s, seen) + 1)));
+    };
+    for (const b of g.instances) {
+      if (b.position) { out[b.id] = {x: b.position[0], y: b.position[1]}; continue; }
+      const c = deep(b.id, new Set()), y = columns[c] || PAD;
+      out[b.id] = {x: PAD + c * (W + GAP_X), y};
+      columns[c] = y + height(b) + GAP_Y;
+    }
+    return out;
+  }
+  const key = (id, port, dir) => `${id}/${port}/${dir}`;
+  function at(k) { const p = ports[k]; return p ? {x: places[p.id].x + p.dx, y: places[p.id].y + p.dy} : null; }
+  function curve(a, b) {
+    const d = Math.max(40, Math.abs(b.x - a.x) / 2);
+    return `M${a.x},${a.y} C${a.x + d},${a.y} ${b.x - d},${b.y} ${b.x},${b.y}`;
+  }
+  function drawWires() {
+    wiresG.textContent = "";
+    for (const w of graph.wires) {
+      const a = at(key(w.from[0], w.from[1], "out")), b = at(key(w.to[0], w.to[1], "in"));
+      if (!a || !b) continue;
+      const to = w.to.join("/"), d = curve(a, b);
+      const path = node("path", {d, class: "wire" + (w.feedback ? " feedback" : ""), stroke: colour(w.kind)});
+      if (w.feedback) path.setAttribute("stroke-dasharray", "6 4");
+      path.dataset.kind = w.kind; path.dataset.to = to;
+      if (selected && selected.wire === to) path.classList.add("selected");
+      const hit = node("path", {d, class: "hit"});
+      hit.dataset.to = to;
+      hit.onmousedown = e => { e.stopPropagation(); select({wire: to}); };
+      wiresG.append(path, hit);
+    }
+    const fields = new Set(graph.wires.map(w => key(w.to[0], w.to[1], "in")));
+    boxesG.querySelectorAll(".port.field").forEach(c => {
+      const w = graph.wires.find(w => key(w.to[0], w.to[1], "in") === c.dataset.key);
+      c.setAttribute("fill", fields.has(c.dataset.key) && w ? colour(w.kind) : "none");
+    });
+  }
+  function addPort(g, b, dir, p, x, y, field) {
+    const k = key(b.id, p.id, dir);
+    ports[k] = {id: b.id, dx: x, dy: y, kind: p.kind};
+    const c = node("circle", {cx: x, cy: y, r: field ? 3.5 : 5, class: "port" + (field ? " field" : ""),
+                              fill: field ? "none" : colour(p.kind)});
+    c.dataset.key = k; c.dataset.dir = dir;
+    const t = node("title", {}); t.textContent = `${p.name || p.id}${field ? " (field-driven)" : " · " + p.kind}`;
+    c.append(t);
+    const label = node("text", {x: dir === "in" ? x + 8 : x - 8, y: y + 3.5, class: "port-name",
+                                "text-anchor": dir === "in" ? "start" : "end"});
+    label.textContent = (p.name || p.id).replace(/_/g, " ");
+    c.onmousedown = e => { e.stopPropagation(); e.preventDefault(); dragWire(k, dir); };
+    g.append(c, label);
+  }
+  function drawBox(b) {
+    const p = places[b.id], h = height(b);
+    const g = node("g", {class: "node", transform: `translate(${p.x},${p.y})`});
+    g.dataset.id = b.id;
+    if (selected && selected.box === b.id) g.classList.add("selected");
+    g.append(node("rect", {class: "frame", width: W, height: h, rx: 5}));
+    const head = node("rect", {class: "head", width: W, height: HEAD, fill: "transparent"});
+    const title = node("text", {x: 7, y: 14}); title.textContent = b.name;
+    const module = node("text", {x: W - 7, y: 14, class: "module", "text-anchor": "end"}); module.textContent = b.module;
+    const tw = THUMB_H * 16 / 9;
+    const img = node("image", {x: (W - tw) / 2, y: HEAD, width: tw, height: THUMB_H, preserveAspectRatio: "xMidYMid meet"});
+    g.append(head, title, module, img);
+    let y = HEAD + THUMB_H + 8 + ROW / 2;
+    for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
+    for (const port of b.fields) { addPort(g, b, "in", port, 0, y, true); y += ROW; }
+    y = HEAD + THUMB_H + 8 + ROW / 2;
+    for (const port of b.outputs) { addPort(g, b, "out", port, W, y, false); y += ROW; }
+    g.onmousedown = e => { if (e.button === 0) moveBox(e, b, g); };
+    g.addEventListener("click", () => {
+      if (g.dataset.moved) { delete g.dataset.moved; return; }
+      choose(b.id);
+    });
+    boxesG.append(g);
+  }
+  function fit() {
+    let w = 0, h = 0;
+    for (const b of graph.instances) { const p = places[b.id]; w = Math.max(w, p.x + W); h = Math.max(h, p.y + height(b)); }
+    svg.setAttribute("width", Math.max(w + PAD + 120, view.clientWidth));
+    svg.setAttribute("height", Math.max(h + PAD + 80, view.clientHeight));
+  }
+  function build() {
+    places = autoPlace(graph); ports = {}; thumbs = {};
+    boxesG.textContent = "";
+    for (const b of graph.instances) drawBox(b);
+    drawWires();
+    fit();
+    if (selected && selected.box && !places[selected.box]) selected = null;
+    if (selected && selected.wire && !graph.wires.some(w => w.to.join("/") === selected.wire)) selected = null;
+  }
+  function select(what) {
+    selected = what;
+    boxesG.querySelectorAll(".node").forEach(g => g.classList.toggle("selected", !!what && what.box === g.dataset.id));
+    wiresG.querySelectorAll(".wire").forEach(p => p.classList.toggle("selected", !!what && what.wire === p.dataset.to));
+    removeBtn.disabled = !what;
+  }
+  function choose(id) {                     // a clicked box: the last Preview
+    select({box: id});
+    clicked = id;
+    api("/api/last_preview", {instance: id});
+  }
+  function removeSelected() {
+    if (!selected) return;
+    if (selected.box) edit([{op: "remove_instance", id: selected.box}]);
+    else edit([{op: "remove_wire", to: selected.wire.split("/")}]);
+    select(null);
+  }
+  function moveBox(e, b, g) {
+    const start = point(e), from = {...places[b.id]};
+    let moved = false;
+    busy = true;
+    const move = m => {
+      const p = point(m), dx = p.x - start.x, dy = p.y - start.y;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      moved = true;
+      places[b.id] = {x: Math.max(0, from.x + dx), y: Math.max(0, from.y + dy)};
+      g.setAttribute("transform", `translate(${places[b.id].x},${places[b.id].y})`);
+      drawWires();
+    };
+    const up = () => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+      busy = false;
+      if (!moved) return;
+      g.dataset.moved = "1";
+      const p = places[b.id];
+      edit([{op: "place", id: b.id, position: [Math.round(p.x), Math.round(p.y)]}]);
+      fit();
+    };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  }
+  function dragWire(k, dir) {               // from an output: wire it; from a wired input: rewire or unwire
+    const [id, port] = k.split("/");
+    let source = dir === "out" ? [id, port] : null;
+    if (dir === "in") {
+      const w = graph.wires.find(w => w.to[0] === id && w.to[1] === port);
+      if (!w) return;
+      source = w.from;
+    }
+    const s = ports[key(source[0], source[1], "out")];
+    const a = at(key(source[0], source[1], "out"));
+    const line = node("path", {class: "wire", stroke: colour(s && s.kind), "stroke-dasharray": "3 3"});
+    wiresG.append(line);
+    busy = true;
+    const move = m => line.setAttribute("d", curve(a, point(m)));
+    const up = m => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+      line.remove();
+      busy = false;
+      const over = m.target && m.target.dataset ? m.target : null;
+      const into = over && over.dataset.dir === "in" ? over.dataset.key.split("/") : null;
+      const edits = [];
+      if (dir === "in" && !(into && into[0] === id && into[1] === port)) edits.push({op: "remove_wire", to: [id, port]});
+      if (into && !(dir === "in" && into[0] === id && into[1] === port))
+        edits.push({op: "add_wire", from: source, to: into.slice(0, 2)});
+      if (edits.length) edit(edits);
+    };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  }
+  function update(s) {
+    if (!root) make();
+    state = s;
+    if (!s.graph) return;
+    graph = s.graph;
+    const modules = JSON.stringify(graph.modules);
+    if (modules !== paletteSig) { paletteSig = modules; fillPalette(graph.modules); }
+    const now = JSON.stringify([graph.instances, graph.wires]);
+    if (now !== sig && !busy) { sig = now; build(); }
+    removeBtn.disabled = !selected;
+    const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
+    for (const g of boxesG.children) {
+      const id = g.dataset.id, inst = byId[id];
+      if (!inst) continue;
+      g.classList.toggle("idle", !!inst.idle);
+      g.classList.toggle("error", !!inst.error);
+      g.classList.toggle("last-preview", id === s.last_preview);
+      if (inst.thumb_frame >= 0 && thumbs[id] !== inst.thumb_frame) {     // static: fetched only when it changes
+        thumbs[id] = inst.thumb_frame;
+        g.querySelector("image").setAttribute("href", `/api/preview/${encodeURIComponent(id)}.png?f=${inst.thumb_frame}`);
+      }
+    }
+  }
+  // what the self-test reads: the boxes and wires drawn against the patch, and the box it clicked
+  window.graphReport = () => !graph ? null : {
+    boxes: boxesG.querySelectorAll(".node").length, instances: state.instances.length,
+    wires: wiresG.querySelectorAll("path.wire").length, expected_wires: graph.wires.length,
+    dashed: wiresG.querySelectorAll("path.wire.feedback[stroke-dasharray]").length,
+    expected_dashed: graph.wires.filter(w => w.feedback).length,
+    coloured: [...wiresG.querySelectorAll("path.wire")].every(p => p.getAttribute("stroke") === colour(p.dataset.kind))
+      && [...boxesG.querySelectorAll(".port:not(.field)")].every(c => c.getAttribute("fill") === colour(ports[c.dataset.key].kind)),
+    clicked, last_preview: state.last_preview};
+  window.graphExercise = () => {            // click the first box with an output, as a performer would
+    const b = graph && graph.instances.find(b => b.outputs.length);
+    const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);
+    if (g) g.dispatchEvent(new MouseEvent("click", {bubbles: true}));
+    return b ? b.id : null;
+  };
   return {update};
 })();
 </script>

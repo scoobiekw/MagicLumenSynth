@@ -45,12 +45,13 @@ ROUTERS = {"routera": ("Router A", ["Fringes", "Rings"]), "routerb": ("Router B"
 VIEWERS = [("viewer_a", "A", ["routera", "program"]), ("viewer_b", "B", ["routerb", "program"]),
            ("composition", "Composition", ["mixer", "picture"]), ("last_preview", "Last preview", None)]
 
-# The Viewers along the top, then the main view, the parameters, and the clock over the Looks.
+# The Viewers along the top, then the main view, the node graph beside the parameters (#77), and the clock over the Looks.
 LAYOUT = {"windows": [{"id": "main", "root": {
     "split": "column", "sizes": [0.4, 0.6], "children": [
         {"split": "row", "sizes": [0.25] * 4, "children": [{"pane": "viewer:" + v[0]} for v in VIEWERS]},
         {"split": "row", "sizes": [0.3, 0.5, 0.2], "children": [
-            {"pane": "view"}, {"pane": "parameters"},
+            {"pane": "view"},
+            {"split": "row", "sizes": [0.55, 0.45], "children": [{"pane": "graph"}, {"pane": "parameters"}]},
             {"split": "column", "sizes": [0.4, 0.6], "children": [{"pane": "clock"}, {"pane": "looks"}]}]}]}}]}
 
 
