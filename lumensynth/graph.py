@@ -22,6 +22,7 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
   float lumen_scalar(vec4 v, int kind)   a wire's value read as one number: Picture its
                               luminance (Rec.709), Phase its first phase in cycles, Coordinates
                               the distance from the canvas centre, Polarization its retardance.
+  per host service:           what the service sets (services.py)
 The module declares its own uniforms and its outputs (layout(location = i) out vec4).
 """
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ import numpy as np
 
 from .manifest import KINDS, ManifestError
 from .params import Values
+from .services import SERVICES
 
 VERTEX = """#version 330 core
 void main() {
@@ -80,6 +82,7 @@ class Instance:
     links: dict = field(default_factory=dict)       # input port or field-driven parameter ->
                                                     # (instance id, output port)
     outputs: dict = field(default_factory=dict)     # output port -> Wire
+    services: list = field(default_factory=list)    # host services (services.py)
     program: moderngl.Program = None
     vao: moderngl.VertexArray = None
     fbo: moderngl.Framebuffer = None
@@ -130,6 +133,7 @@ class Graph:
         inst.fbo = self.ctx.framebuffer(color_attachments=[w.texture for w in inst.outputs.values()])
         for unit, name in enumerate(self._samplers(m)):
             self._set(inst, name, unit)
+        inst.services = [SERVICES[name](self.ctx) for name in m.services]
 
     @staticmethod
     def _samplers(m):
@@ -172,6 +176,9 @@ class Graph:
             elif p.type == "color":
                 v = srgb_to_linear(v)
             self._set(inst, p.id, v)
+        for service in inst.services:
+            for name, v in service.uniforms(inst.values.now(), len(self._samplers(m))).items():
+                self._set(inst, name, v)
         inst.fbo.use()
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
@@ -197,4 +204,6 @@ class Graph:
             for obj in (inst.fbo, *(w.texture for w in inst.outputs.values()), inst.vao, inst.program):
                 if obj is not None:
                     obj.release()
+            for service in inst.services:
+                service.release()
         self.empty.release()
