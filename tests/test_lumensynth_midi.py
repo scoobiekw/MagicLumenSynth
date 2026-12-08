@@ -258,8 +258,8 @@ def test_rtpmidi_ranks_as_network_and_usb_midi_as_local_in_the_default_priority_
     host.clock.add_source(usb_midi_source())
     host.clock.add_source(rtpmidi_source())
     sources = host.status()["clock"]["sources"]
-    assert [(s["id"], s["kind"]) for s in sources] == [("rtpmidi", "network"), ("usb_midi", "local"),
-                                                       ("tap", "tap")]
+    assert [(s["id"], s["kind"]) for s in sources] == [         # the spec's order: network, local, tap
+        ("pulse", "network"), ("resolume", "network"), ("rtpmidi", "network"), ("usb_midi", "local"), ("tap", "tap")]
 
 
 # ------------------------------------------------------------------ rtpMIDI ---
