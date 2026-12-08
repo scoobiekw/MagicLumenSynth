@@ -94,6 +94,8 @@ def parameter(p, value):
         out["choices"] = list(p.choices)
     if p.type == "trigger":
         out["quantize"] = p.quantize        # a mode, or the choice parameter that picks it
+        if p.fade is not None:              # an Auto: the float it fades, the choice of its beats
+            out["fade"] = {"parameter": p.fade[0], "beats": p.fade[1]}
     return out
 
 

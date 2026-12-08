@@ -1,0 +1,21 @@
+{
+  "id": "mixer",
+  "version": "0.1.0",
+  "name": "Mixer",
+  "inputs": [
+    {"id": "a", "kind": "picture", "name": "A"},
+    {"id": "b", "kind": "picture", "name": "B"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "mode", "type": "choice", "choices": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"], "default": "alpha", "group": "Mix"},
+    {"id": "crossfade", "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 0, "group": "Mix"},
+    {"id": "auto", "type": "trigger", "fade": {"parameter": "crossfade", "beats": "auto_length"}, "group": "Auto"},
+    {"id": "auto_length", "type": "choice", "choices": ["1", "2", "4", "8", "16"], "default": "4", "unit": "beats", "group": "Auto"}
+  ],
+  "passes": [
+    {"fragment": "mixer.frag", "include": ["MoireField.glsl"]}
+  ]
+}
