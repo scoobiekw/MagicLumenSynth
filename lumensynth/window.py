@@ -5,7 +5,8 @@ pywebview shows the page in the system's web view (Edge WebView2 on Windows, WKW
 macOS). Closing the window quits the app. Without a web view the page opens in the browser.
 webview.start must run on the main thread (macOS); the app's frames run on their own.
 
---self-test opens the window, waits for the page to start and its preview to receive frames,
+--self-test opens the window, waits for the page to start, its preview to receive frames and
+its Viewer panes (if the patch has Viewers) to receive them for two seconds,
 writes what it read to self-test.json in the settings folder and exits with check()'s verdict.
 
 Adapted from Magic Moire Studio's app_window.py (copied, not imported).
@@ -61,17 +62,29 @@ PROBE = """(() => {
   return { ready, title: document.title,
            instances: document.querySelectorAll(".instance").length,
            frames: window.previewFrames || 0,
+           viewers: typeof window.viewerReport === "function" ? window.viewerReport() : [],
            host_error: ready ? CFG.host_error : null };
 })()"""
 FRAMES_WAIT = 15            # seconds the self-test waits for the preview's frames once the page is up
+VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
+
+
+def viewer_ok(viewer):
+    """Whether a Viewer pane (PROBE's viewers) received frames at its refresh cap: measured over
+    at least a second, within VIEWER_TOLERANCE of it."""
+    cap, fps = viewer.get("cap") or 0, viewer.get("fps") or 0
+    return viewer.get("seconds", 0) >= 1 and (1 - VIEWER_TOLERANCE) * cap <= fps <= (1 + VIEWER_TOLERANCE) * cap + 1
 
 
 def check(report):
-    """The self-test's verdict: 0 the window works and its preview gets frames, 2 the page works
-    but no frames come (the host can't draw: no GPU), 1 it doesn't work."""
+    """The self-test's verdict: 0 the window works, its preview gets frames and every Viewer pane
+    receives frames at its refresh cap, 2 the page works but no frames come (the host can't draw:
+    no GPU), 1 it doesn't work."""
     if not report.get("ready") or report.get("title") != TITLE:
         return 1
-    return 0 if report.get("instances") and report.get("frames") else 2
+    if not (report.get("instances") and report.get("frames")):
+        return 2
+    return 0 if all(viewer_ok(v) for v in report.get("viewers") or []) else 1
 
 
 def self_test(window, report, timeout=60):
@@ -89,7 +102,8 @@ def self_test(window, report, timeout=60):
         report.update(r)
         if r.get("ready"):
             started = started or time.monotonic()
-            if r.get("frames", 0) >= 3 or time.monotonic() - started > FRAMES_WAIT:
+            measured = all(v.get("seconds", 0) >= 2 for v in r.get("viewers") or [])
+            if (r.get("frames", 0) >= 3 and measured) or time.monotonic() - started > FRAMES_WAIT:
                 break
         time.sleep(0.5)
     else:

@@ -32,7 +32,9 @@ HTTP API (JSON in and out):
                               settings "mod" and its value as modulated now, "live"),
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
                               waiting to bind, and why the mappings can't be kept), the frame count and the previews' frame,
-                              the Looks in the library ("looks") and a Router's inputs ("inputs")
+                              the Looks in the library ("looks") and a Router's inputs ("inputs"),
+                              the Viewers ("viewers": App.viewer_state) and the instance the last
+                              Preview is ("last_preview")
   GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
                               shows (404 until there is one)
   POST /api/control           {"address", "args"}: Host.apply_control_message, as OSC does (so
@@ -49,6 +51,10 @@ HTTP API (JSON in and out):
                               input buttons); {"address": null} stops learning; {"ok"} or
                               {"ok": false, "error"}
   POST /api/midi/clear        {"address", "args"?, "value"?}: remove the mapping to it; {"ok"}
+  POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
+                              following the last Preview show it; {"ok"} or {"ok": false, "error"}
+  GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
+                              messages); the panes a page shows go in Host.watch, so they run
   POST /api/quit              stop the app (the window closes)
 """
 import importlib.util
@@ -79,6 +85,7 @@ from .preview import Previews
 from .router import ROUTER
 from .sends import SYSTEMS
 from .thumbs import Thumbnails
+from .viewer_feed import GpuReadback, ViewerFeed, accept_key
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -174,6 +181,8 @@ class App:
         self._png = {}                          # preview key -> (frame, PNG bytes)
         self._full_until = 0.0
         self.thumbs = Thumbnails()              # which thumbnails to read back (they are static)
+        self.viewer_feed = ViewerFeed(None, fps)    # Viewer panes' pictures (viewer_feed.py); its
+                                                    # GPU readback is made on the frame thread
         self._threads = []
         self.server = None
         self.url = None
@@ -255,6 +264,7 @@ class App:
                     print(self.session.error, flush=True)
             self._start_inputs(host)
             previews = Previews(host.ctx)
+            self.viewer_feed.reader = GpuReadback(host.ctx)
             self._ready.set()
             every = max(1, round(self.fps / PREVIEW_FPS))
 
@@ -263,6 +273,7 @@ class App:
                 self._run_jobs()
                 if self.feedback is not None:
                     self.feedback.tick()        # modulated values move every frame
+                self._viewers(host, n)
                 if n % every == 0:
                     self._images.update(previews.collect())
                     previews.request(host.graph, self._preview_sizes(host), n)
@@ -276,6 +287,9 @@ class App:
             self._stop_inputs()
             if previews is not None:
                 previews.release()
+            self.viewer_feed.close()
+            if self.viewer_feed.reader is not None:
+                self.viewer_feed.reader.release()
             if self.session is not None:
                 self.session.close()
             self._fail_jobs()
@@ -347,19 +361,27 @@ class App:
             return False, "timed out"
 
     def main_view(self, host):
-        """The instance the main view shows: the patch's first Output, else its last instance."""
-        order = host.graph.order
+        """The instance the main view shows: the patch's first Output, else its last instance with
+        an output (a Viewer has none)."""
+        order = [i for i in host.graph.order if i.manifest.outputs]
         for inst in order:
             if inst.send is not None:
                 return inst.id
         return order[-1].id if order else None
+
+    def _viewers(self, host, n):
+        """Every frame: what the window shows runs (Host.watch: the main view and the Viewer panes
+        a page shows), and the Viewer feed sends what is due."""
+        main = self.main_view(host)
+        shown = self.viewer_feed.shown()
+        host.watch(([main] if main is not None else []) + list(shown))
+        self.viewer_feed.frame(host.graph, host.viewers(), n)
 
     def _preview_sizes(self, host):
         due = self.thumbs.due(host)
         host.refresh(due)                       # an idle instance runs once for its thumbnail
         sizes = {iid: (iid, THUMB_BOX) for iid in due}
         main = self.main_view(host)
-        host.watch([main] if main is not None else [])     # the main view runs what it shows
         if main is not None:
             sizes["main"] = (main, MAIN_BOX)
             if time.monotonic() < self._full_until:
@@ -398,6 +420,7 @@ class App:
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
                 "instances": instances, "main": self.main_view(host) if host.graph else None,
                 "frame": self.frame, "preview_frame": main[1] if main else -1, "looks": host.look_names(),
+                "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "osc": self.osc.status() if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
@@ -406,6 +429,31 @@ class App:
                          "learning_args": host.midi_map.learning_args,
                          "learning_value": host.midi_map.learning_value,
                          "error": host.midi_map.error}}
+
+    def viewer_state(self, host):
+        """The patch's Viewers as the page shows them: [{"id", "name", "follows", "refresh_cap"
+        (fps, capped at the Output rate), "shows" (an instance id or None), "offered", "sent",
+        "dropped" (viewer_feed.py)}]."""
+        stats, names = self.viewer_feed.status(), {}
+        if host.graph is not None:
+            names = {i.id: i.name for i in host.graph.instances.values()}
+        out = []
+        for vid, v in host.viewers().items():
+            out.append({"id": vid, "name": names.get(vid, vid), "follows": v["follows"],
+                        "refresh_cap": min(float(v["refresh_cap"]), float(self.fps)),
+                        "shows": v["shows"][0] if v["shows"] else None,
+                        **stats.get(vid, {"offered": 0, "sent": 0, "dropped": 0})})
+        return out
+
+    def choose_preview(self, instance_id):
+        host = self.host
+        if host is None:
+            return {"ok": False, "error": self.host_error}
+        try:
+            host.choose_preview(str(instance_id))
+        except KeyError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
 
     def control(self, address, args):
         host = self.host
@@ -510,8 +558,26 @@ def _handler(app):
         def _json(self, obj, code=200):
             self._send(code, json.dumps(obj).encode(), "application/json")
 
+        def _viewer_socket(self):
+            """GET /api/viewers with Upgrade: websocket: the Viewer feed (viewer_feed.py)."""
+            key = self.headers.get("Sec-WebSocket-Key")
+            if not key or "websocket" not in (self.headers.get("Upgrade") or "").lower():
+                return self._json({"error": "a WebSocket"}, 400)
+            self.protocol_version = "HTTP/1.1"         # a WebSocket upgrade is HTTP/1.1
+            self.send_response(101, "Switching Protocols")
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", accept_key(key))
+            self.end_headers()
+            self.wfile.flush()
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self.close_connection = True
+            app.viewer_feed.attach(self.connection).serve()     # until the page closes it
+
         def do_GET(self):
             path = self.path.split("?")[0]
+            if path == "/api/viewers":
+                return self._viewer_socket()
             if path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "page.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -542,6 +608,8 @@ def _handler(app):
                 return self._json(app.control(body.get("address", ""), args if isinstance(args, list) else [args]))
             if path == "/api/canvas":
                 return self._json(app.set_canvas(body.get("width"), body.get("height")))
+            if path == "/api/last_preview":
+                return self._json(app.choose_preview(body.get("instance", "")))
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
             if path == "/api/midi":

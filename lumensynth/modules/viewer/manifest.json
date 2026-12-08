@@ -1,0 +1,15 @@
+{
+  "id": "viewer",
+  "version": "0.1.0",
+  "name": "Viewer",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [],
+  "parameters": [
+    {"id": "follows", "type": "choice", "choices": ["its_wire", "last_preview"], "default": "its_wire", "group": "Viewer"},
+    {"id": "refresh_cap", "type": "float", "unit": "fps", "whole": true, "range": [1, 60], "default": 30, "group": "Viewer"}
+  ],
+  "passes": [],
+  "services": ["viewer"]
+}

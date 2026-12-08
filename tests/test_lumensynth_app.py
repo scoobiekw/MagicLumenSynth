@@ -533,3 +533,92 @@ def test_the_page_lists_saves_and_loads_looks_onto_a_routers_inputs(tmp_path):
         assert a.json("/api/state")["midi"]["learning_args"] == [1, "Wide"]
     finally:
         a.close()
+
+
+# --- Viewers (#75): raw frames over a WebSocket
+
+def viewer_socket(app):
+    """A page's WebSocket to the Viewer feed (GET /api/viewers), past the handshake."""
+    host, port = app.url.split("//")[1].split(":")
+    sock = socket.create_connection((host, int(port)), timeout=10)
+    sock.sendall(b"GET /api/viewers HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                 b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+    head = b""
+    while b"\r\n\r\n" not in head:
+        head += sock.recv(1)
+    assert head.startswith(b"HTTP/1.1 101")
+    assert b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" in head          # RFC 6455's worked example
+    return sock
+
+
+def ws_text(sock, obj):
+    """Send a page's (masked) text message."""
+    data, mask = json.dumps(obj).encode(), b"\x07\x01\x02\x03"
+    assert len(data) < 126
+    sock.sendall(bytes([0x81, 0x80 | len(data)]) + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(data)))
+
+
+def ws_frames(sock, seconds):
+    """The Viewer frames that arrive in `seconds`: [(viewer, w, h, frame, rgb bytes)]."""
+    def exact(n):
+        buf = b""
+        while len(buf) < n:
+            chunk = sock.recv(n - len(buf))
+            assert chunk, "the feed closed"
+            buf += chunk
+        return buf
+
+    out, end = [], time.monotonic() + seconds
+    while time.monotonic() < end:
+        b0, b1 = exact(2)
+        n = b1 & 0x7F
+        if n == 126:
+            n = int.from_bytes(exact(2), "big")
+        elif n == 127:
+            n = int.from_bytes(exact(8), "big")
+        payload = exact(n)
+        assert b0 == 0x82
+        w, h, frame, name = (int.from_bytes(payload[i:i + 4], "little") for i in range(0, 16, 4))
+        out.append((payload[16:16 + name].decode(), w, h, frame, payload[16 + name:]))
+    return out
+
+
+def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it_shows(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        needs_real_time(a)
+        done = a.post("/api/edit", {"edits": [
+            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern3"}},
+            {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer1", "params": {"refresh_cap": 10}}},
+            {"op": "add_wire", "from": ["pattern3", "phase"], "to": ["viewer1", "picture"]}]})
+        assert done["ok"], done
+        state = a.json("/api/state")
+        assert state["viewers"] == [{"id": "viewer1", "name": "viewer1", "follows": "its_wire", "refresh_cap": 10.0,
+                                     "shows": "pattern3", "offered": 0, "sent": 0, "dropped": 0}]
+        assert instance(state, "pattern3")["idle"]                  # no page shows viewer1 yet
+        sock = viewer_socket(a)
+        ws_text(sock, {"show": {"viewer1": [64, 64]}})
+        ws_frames(sock, 0.5)                                        # settling in
+        got = ws_frames(sock, 2.0)
+        assert 14 <= len(got) <= 22                                 # 10 a second
+        assert {(v, w, h) for v, w, h, _, _ in got} == {("viewer1", 64, 36)}   # the pane, at the canvas's shape
+        assert all(len(rgb) == 64 * 36 * 3 for *_, rgb in got)
+        assert not instance(a.json("/api/state"), "pattern3")["idle"]          # shown: it runs
+        ws_text(sock, {"show": {}})
+        time.sleep(0.3)
+        assert instance(a.json("/api/state"), "pattern3")["idle"]
+        sock.close()
+    finally:
+        a.close()
+
+
+def test_a_clicked_instance_becomes_the_last_preview(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        assert a.post("/api/last_preview", {"instance": "pattern2"}) == {"ok": True}
+        assert a.json("/api/state")["last_preview"] == "pattern2"
+        assert a.post("/api/last_preview", {"instance": "nobody"})["ok"] is False
+    finally:
+        a.close()

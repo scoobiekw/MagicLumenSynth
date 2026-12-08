@@ -66,6 +66,14 @@
   .modtrack span { position: absolute; top: -1px; width: 3px; height: 8px; margin-left: -1px; }
   .modtrack .base { background: var(--dim); } .modtrack .live { background: var(--accent); }
   .modnow { color: var(--accent); font-variant-numeric: tabular-nums; }
+  #viewers { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; padding: 0 12px 12px; }
+  #viewers:empty { display: none; }
+  .viewer { position: relative; background: #000; border: 1px solid var(--line); aspect-ratio: 16 / 9; overflow: hidden; }
+  .viewer canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .viewer .label { position: absolute; left: 6px; top: 4px; background: #000a; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
+  .viewer .label .unit { margin-left: 6px; }
+  .instance .head { cursor: pointer; }
+  .instance.last-preview { border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -437,6 +445,7 @@ function render(s) {
   $("status").textContent = [s.renderer, osc + fb, rtp, usb, `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi);
   looksPanel.update(s);
+  viewerPanes.update(s);
 }
 
 async function poll() {
@@ -542,6 +551,113 @@ function autoButton(b, fade) {
   b.title = "Fades " + fade.parameter.replace(/_/g, " ") + " to the other end over the beats its "
     + fade.beats.replace(/_/g, " ") + " says; moving it by hand stops the fade";
 }
+// ---------------------------------------------------------------- Viewers (#75)
+// A plain pane per Viewer. Its pictures come over a WebSocket (viewer_feed.py) as raw RGB, bottom
+// row first, and are drawn with WebGL. The page tells the host which panes it shows and at what
+// size: those run (Host.watch); a hidden page shows none. Clicking an instance's head makes it the
+// last Preview. window.viewerReport() is what the self-test reads.
+const viewerPanes = (() => {
+  const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap}
+  let ws = null, root = null, sig = "", sentShow = "";
+  const VS = "attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
+  const FS = "precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }";
+  function glFor(canvas) {
+    const gl = canvas.getContext("webgl", {antialias: false, alpha: false});
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(pr); gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, "p");
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                          [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    return gl;
+  }
+  function showing() {
+    const out = {};
+    if (document.visibilityState === "hidden") return out;
+    for (const [id, p] of Object.entries(panes)) {
+      const r = p.box.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      if (r.width > 0 && r.height > 0) out[id] = [Math.round(r.width * d), Math.round(r.height * d)];
+    }
+    return out;
+  }
+  function tell(force) {
+    const show = JSON.stringify({show: showing()});
+    if (ws && ws.readyState === 1 && (force || show !== sentShow)) { ws.send(show); sentShow = show; }
+  }
+  function draw(data) {
+    const v = new DataView(data), w = v.getUint32(0, true), h = v.getUint32(4, true), n = v.getUint32(12, true);
+    const id = new TextDecoder().decode(new Uint8Array(data, 16, n)), p = panes[id];
+    if (!p) return;
+    const gl = p.gl;
+    if (p.canvas.width !== w || p.canvas.height !== h) { p.canvas.width = w; p.canvas.height = h; gl.viewport(0, 0, w, h); }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(data, 16 + n));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    p.draws.push(performance.now()); p.count++;
+    if (p.draws.length > 400) p.draws.splice(0, 200);
+  }
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/api/viewers`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => tell(true);
+    ws.onmessage = e => { if (typeof e.data !== "string") draw(e.data); };
+    ws.onclose = () => { ws = null; setTimeout(connect, 1000); };
+  }
+  const resized = new ResizeObserver(() => tell(false));
+  function build(viewers) {
+    root.textContent = "";
+    for (const k of Object.keys(panes)) delete panes[k];
+    for (const v of viewers) {
+      const box = Object.assign(document.createElement("div"), {className: "viewer"});
+      box.dataset.id = v.id;
+      const canvas = document.createElement("canvas");
+      const label = Object.assign(document.createElement("div"), {className: "label"});
+      box.append(canvas, label);
+      root.append(box);
+      panes[v.id] = {box, canvas, gl: glFor(canvas), label, draws: [], count: 0, cap: v.refresh_cap};
+      resized.observe(box);
+    }
+    tell(false);
+  }
+  function update(s) {
+    if (!root) {
+      root = Object.assign(document.createElement("section"), {id: "viewers"});
+      $("instances").before(root);
+      document.addEventListener("visibilitychange", () => tell(false));
+      document.addEventListener("click", e => {
+        const head = e.target.closest(".instance .head");
+        if (head) api("/api/last_preview", {instance: head.closest(".instance").dataset.id});
+      });
+      connect();
+    }
+    const viewers = s.viewers || [], now = viewers.map(v => v.id).join(",");
+    if (now !== sig) { sig = now; build(viewers); }
+    for (const v of viewers) {
+      const p = panes[v.id];
+      p.cap = v.refresh_cap;
+      const what = v.follows === "last_preview" ? "last preview" : "its wire";
+      p.label.textContent = v.name;
+      p.label.append(Object.assign(document.createElement("span"), {className: "unit",
+        textContent: `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`}));
+    }
+    document.querySelectorAll(".instance").forEach(el => el.classList.toggle("last-preview", el.dataset.id === s.last_preview));
+    tell(false);
+  }
+  // per Viewer pane: its refresh cap, frames drawn, and frames a second over the last 2 s it drew
+  window.viewerReport = () => Object.entries(panes).map(([id, p]) => {
+    const t = performance.now(), recent = p.draws.filter(d => t - d <= 2000);
+    const span = p.draws.length ? Math.min(2000, t - p.draws[0]) : 0;
+    return {id, cap: p.cap, frames: p.count, seconds: span / 1000,
+            fps: span >= 1000 ? recent.length / (span / 1000) : 0};
+  });
+  return {update};
+})();
 </script>
 </body>
 </html>

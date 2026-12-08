@@ -95,6 +95,9 @@ Only what is on air or watched runs (on_air.py): an instance whose picture reach
 instance the window shows (watch) or a Router's selected Program or Preview input. The rest is
 idle and does no GPU work, while its glides, rates and modulators move on; status()["ran"] says
 what ran.
+A Viewer (viewers.py) shows its wire or the last Preview (the last Router Preview change, or the
+instance last clicked: choose_preview); viewers() says what each shows. A Viewer in watch (a
+shown one) runs what it shows; an unshown one keeps nothing running.
 MIDI controllers reach the same paths through midi_map (midimap.py): a learned CC sets a
 parameter's /norm, a learned note or button fires a Trigger or sets one value (a Router's
 input buttons), and the host sends their LEDs and rings back their state (feedback, #73).
@@ -129,6 +132,7 @@ from .params import Values, to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
 from .sends import Sends, open_sender
+from .viewers import LastPreview, is_viewer, shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires")    # what load_patch reads
@@ -261,6 +265,7 @@ class Host:
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.looks = Looks(folder)          # the Looks library, in the settings folder (looks.py)
         self.watching = set()               # instance ids the window shows (watch)
+        self.last_preview = LastPreview()   # what Viewers following the last Preview show (viewers.py)
 
     @property
     def stage_white(self):
@@ -421,6 +426,8 @@ class Host:
             self._apply_pending_edits()
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
             self.graph.watching = self.watching
+            self.last_preview.step(self.graph)
+            self.graph.chosen = self.last_preview.source(self.graph)
             self.graph.run(self.time, self.clock.reading())
         if faded:
             self._changed()                 # where an Auto ended is kept
@@ -896,6 +903,34 @@ class Host:
         run, with what feeds them, even where nothing on air reads them (on_air.py)."""
         with self.lock:
             self.watching = set(instance_ids)
+
+    def choose_preview(self, instance_id):
+        """An instance clicked in the page: Viewers following the last Preview show it (its main
+        output) until a Router's Preview changes or another is clicked; while a shown Viewer
+        shows it, it runs (viewers.py). Raises KeyError for an unknown instance."""
+        with self.lock:
+            if self.graph is None or instance_id not in self.graph.instances:
+                raise KeyError(f"no instance {instance_id!r} in the patch")
+            self.last_preview.choose(instance_id)
+            self.graph.chosen = self.last_preview.source(self.graph)
+
+    def last_preview_instance(self):
+        """The id of the instance the last Preview shows now (what a Viewer following it
+        shows), or None."""
+        with self.lock:
+            source = self.last_preview.source(self.graph)
+            return source[0] if source else None
+
+    def viewers(self):
+        """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":
+        (instance id, output port) or None}}, in patch order."""
+        with self.lock:
+            if self.graph is None:
+                return {}
+            chosen = self.last_preview.source(self.graph)
+            return {inst.id: {"follows": inst.values.targets["follows"],
+                              "refresh_cap": inst.values.targets["refresh_cap"], "shows": shows(inst, chosen)}
+                    for inst in self.graph.instances.values() if is_viewer(inst)}
 
     def refresh(self, instance_ids):
         """Bring idle instances' outputs up to the last frame by running them (and what feeds
