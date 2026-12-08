@@ -1,0 +1,122 @@
+# Builds MagicLumenSynth for Windows and macOS when one of its releases (tag magiclumensynth-v*)
+# is published; Magic Moire Studio's releases (v*) are skipped. Attaches the Mac apps:
+#   MagicLumenSynth-mac-arm64.zip    (Apple Silicon)
+#   MagicLumenSynth-mac-x86_64.zip   (Intel)
+# The names matter: the host's updater (lumensynth/updater.py) looks for them.
+# MagicLumenSynth.exe is attached by release.ps1, which builds and self-tests it on a real
+# Windows machine before publishing; the Windows job here checks the exe also builds on a clean
+# machine and starts there, and keeps it as a workflow artifact.
+# To add the Mac zips to an existing release, run it by hand: Actions -> MagicLumenSynth release
+# builds -> Run workflow, and give the tag.
+name: MagicLumenSynth release builds
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach to (e.g. magiclumensynth-v0.1.0)
+        required: true
+
+permissions:
+  contents: write          # upload release assets
+
+jobs:
+  mac:
+    # Releases: MagicLumenSynth's (magiclumensynth-v*) only.
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'magiclumensynth-v')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15         # Apple Silicon
+            arch: arm64
+          - runner: macos-15-intel   # Intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      ZIP: MagicLumenSynth-mac-${{ matrix.arch }}.zip
+      APP: dist/Magic LumenSynth.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the app
+        run: |
+          chmod +x build_lumensynth_mac.sh
+          PYTHON=python ./build_lumensynth_mac.sh
+
+      - name: Check it is built for ${{ matrix.arch }}, with its notices
+        run: |
+          exe="$APP/Contents/MacOS/Magic LumenSynth"
+          file "$exe"
+          file "$exe" | grep -q "${{ matrix.arch }}"
+          find "$APP" -name THIRD_PARTY_NOTICES.md | grep -q .
+
+      - name: Zip
+        # ditto keeps the bundle's symlinks and permissions, which plain zip can break
+        run: ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$ZIP" --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Self-test the app window (the page starts, the preview gets frames)
+        # Opens the real window (WKWebView): the only test of the Mac window before a Mac tester
+        # opens the app. It runs after the upload, so a broken window turns this run red without
+        # holding back the zip. Exit 2: the window works but this runner can't draw (no GL 3.3).
+        run: |
+          mkdir -p "$RUNNER_TEMP/st"
+          LUMENSYNTH_CONFIG_DIR="$RUNNER_TEMP/st" "$APP/Contents/MacOS/Magic LumenSynth" --self-test &
+          pid=$!
+          for i in $(seq 1 120); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          if kill -0 $pid 2>/dev/null; then kill $pid; echo "::error::The self-test didn't finish in 120 s"; exit 1; fi
+          set +e; wait $pid; code=$?; set -e
+          cat "$RUNNER_TEMP/st/self-test.json" || echo "no self-test.json"
+          if [ $code -eq 2 ]; then echo "::warning::The app window works, but this runner can't draw"; exit 0; fi
+          exit $code
+
+  windows:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'magiclumensynth-v')
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the exe
+        shell: cmd
+        run: |
+          set PYTHON=python
+          build_lumensynth.bat
+
+      - name: Self-test (exit 2 here, as the runner has no GL 3.3 to draw with)
+        shell: pwsh
+        run: |
+          $cfg = Join-Path $env:RUNNER_TEMP "st"
+          New-Item -ItemType Directory $cfg | Out-Null
+          $env:LUMENSYNTH_CONFIG_DIR = $cfg
+          $p = Start-Process dist\MagicLumenSynth.exe -ArgumentList "--self-test" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The self-test didn't finish in 120 s" }
+          Get-Content "$cfg\self-test.json"
+          if ($p.ExitCode -eq 2) { "::warning::The app window works, but this runner can't draw"; exit 0 }
+          exit $p.ExitCode
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MagicLumenSynth-windows
+          path: dist/MagicLumenSynth.exe

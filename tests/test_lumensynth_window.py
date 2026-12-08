@@ -14,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from lumensynth import window  # noqa: E402
+from lumensynth.version import APP_VERSION  # noqa: E402
 from lumensynth.window import launch_mode  # noqa: E402
 from test_lumensynth_app import free_tcp_port, free_udp_port  # noqa: E402
 
@@ -95,3 +96,4 @@ def test_self_test_opens_the_window_and_the_preview_gets_frames(tmp_path):
     expected = 0 if _gl_available() else 2              # the Windows CI runner has no GL 3.3
     assert done.returncode == report["result"] == expected, (report, done.stdout, done.stderr)
     assert report["title"] == "Magic LumenSynth"
+    assert report["version"] == APP_VERSION              # release.ps1 checks the built exe's version
