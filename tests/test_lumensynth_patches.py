@@ -155,6 +155,34 @@ def test_fields_the_host_doesnt_know_survive_load_and_resave(ctx, tmp_path):
     assert wire == {"from": ["left", "phase"], "to": ["fringes", "beam_a"], "bend": 0.3}
 
 
+# A patch as MagicLumenSynth saved it before Video Out, with an Output of each kind it had.
+BEFORE_VIDEO_OUT = {
+    "format": 1, "canvas": [W, H], "stage_white": 5200.0,
+    "clock": {"priority": ["pulse", "resolume", "rtpmidi", "usb_midi"], "beats_per_bar": 4},
+    "instances": [
+        {"id": "grey", "module": "flat", "version": "1.0.0", "name": "Grey", "seed": 1,
+         "params": {"level": 0.5, "coverage": 1.0}, "glide": {}, "depth": {}, "per_beat": []},
+        {"id": "stage_left", "module": "spout_out", "version": "0.1.0", "name": "Stage left", "seed": 77,
+         "params": {"sender": "Left wall", "highlights": "roll_off"}, "glide": {}, "depth": {}, "per_beat": [],
+         "colour_tag": "red"},
+        {"id": "stage_right", "module": "syphon_out", "version": "0.1.0", "name": "Stage right", "seed": 78,
+         "params": {"sender": "Right wall", "highlights": "clip"}, "glide": {}, "depth": {}, "per_beat": []}],
+    "wires": [{"from": ["grey", "picture"], "to": ["stage_left", "picture"]},
+              {"from": ["stage_left", "picture"], "to": ["stage_right", "picture"], "bend": 0.2}]}
+
+
+def test_a_patch_with_spout_out_or_syphon_out_resaves_them_as_video_out_and_nothing_else(ctx, tmp_path):
+    (tmp_path / "old.json").write_text(json.dumps(BEFORE_VIDEO_OUT), encoding="utf-8")
+    with make_host(ctx) as host:
+        host.open_patch(tmp_path / "old.json")
+        frames(host, "stage_right")
+        host.save_patch(tmp_path / "new.json")
+    saved = json.loads((tmp_path / "new.json").read_text(encoding="utf-8"))
+    want = json.loads(json.dumps(BEFORE_VIDEO_OUT))
+    want["instances"][1]["module"] = want["instances"][2]["module"] = "video_out"
+    assert saved == want
+
+
 def test_a_saved_patch_pins_module_versions_and_holds_the_canvas_names_and_seeds(ctx):
     with make_host(ctx, size=(320, 180)) as host:
         host.load_patch(TWO_PATTERNS)
@@ -260,13 +288,23 @@ def test_a_new_patch_is_two_patterns_into_interferences_beams_into_an_output(ctx
         host.new_patch()
         patch = host.patch()
     modules = {i["id"]: i["module"] for i in patch["instances"]}
-    output = "syphon_out" if sys.platform == "darwin" else "spout_out"
     beams = {w["to"][1]: modules[w["from"][0]] for w in patch["wires"] if modules[w["to"][0]] == "interference"}
-    sent = [(modules[w["from"][0]], w["from"][1]) for w in patch["wires"] if modules[w["to"][0]] == output]
-    assert sorted(modules.values()) == sorted(["interference", "pattern", "pattern", output])
+    sent = [(modules[w["from"][0]], w["from"][1]) for w in patch["wires"] if modules[w["to"][0]] == "video_out"]
+    assert sorted(modules.values()) == sorted(["interference", "pattern", "pattern", "video_out"])
     assert beams == {"beam_a": "pattern", "beam_b": "pattern"}
     assert sent == [("interference", "picture")]
     assert patch["canvas"] == [W, H]                  # the host's canvas, not the starter's own
+
+
+def test_the_starter_patch_is_the_same_on_windows_and_macos(ctx, monkeypatch, tmp_path):
+    for platform in ("win32", "darwin"):
+        monkeypatch.setattr(sys, "platform", platform)
+        with make_host(ctx) as host:
+            host.new_patch()
+            host.save_patch(tmp_path / f"{platform}.json")
+    windows, mac = ((tmp_path / f"{p}.json").read_text(encoding="utf-8") for p in ("win32", "darwin"))
+    assert windows == mac
+    assert '"module": "video_out"' in windows
 
 
 def test_a_new_patch_renders_fringes(ctx):

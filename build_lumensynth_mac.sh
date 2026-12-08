@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build "Magic LumenSynth.app" for macOS (Syphon out, the window, USB MIDI).
+# Build "Magic LumenSynth.app" for macOS (Video Out over Syphon, the window, USB MIDI).
 # Magic Moire Studio's app is build_mac.sh's; the two products share nothing here.
 #
 #   ./build_lumensynth_mac.sh
@@ -16,7 +16,7 @@ echo "==> Setting up build environment (.venv-lumensynth-mac)"
 "$PY" -m venv .venv-lumensynth-mac
 source .venv-lumensynth-mac/bin/activate
 python -m pip install --upgrade pip >/dev/null
-# moderngl 6 is a different API; syphon-python 0.2.0 is the one Syphon Out is written against.
+# moderngl 6 is a different API; syphon-python 0.2.0 is the one Video Out's Syphon send is written against.
 python -m pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]==0.2.0" pywebview python-rtmidi pyinstaller
 python -c 'import moderngl, syphon, webview, rtmidi; print("moderngl, syphon, webview and rtmidi import OK")'
 

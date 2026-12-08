@@ -1,7 +1,7 @@
 {
-  "id": "spout_out",
+  "id": "video_out",
   "version": "0.1.0",
-  "name": "Spout Out",
+  "name": "Video Out",
   "inputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],
@@ -13,7 +13,7 @@
     {"id": "highlights", "type": "choice", "choices": ["clip", "roll_off"], "default": "clip", "group": "Output"}
   ],
   "passes": [
-    {"fragment": "spout_out.frag"}
+    {"fragment": "video_out.frag"}
   ],
-  "services": ["spout"]
+  "services": ["video"]
 }

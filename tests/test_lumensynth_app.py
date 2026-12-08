@@ -166,6 +166,9 @@ def test_the_app_serves_its_page_and_the_starter_patch(app):
     assert spacing["range"] == [0.001, 0.5] and spacing["curve"] == "log"
     assert state["canvas"] == [320, 180]
     assert "gpu_warning" in state and state["renderer"]
+    output = instance(state, "output1")
+    assert output["module"] == "Video Out"
+    assert output["sends_over"] == ("Syphon" if sys.platform == "darwin" else "Spout")   # this computer's system
 
 
 def test_it_reopens_the_last_patch_at_start(tmp_path):

@@ -46,6 +46,11 @@ _ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
+# Modules that were replaced: old id -> (the id and version that replaced it). Old patches name
+# them and always will, so they stay accepted; they aren't modules, so never offered for a new
+# instance. Spout Out and Syphon Out 0.1.0 were Video Out 0.1.0 tied to one platform.
+RENAMED = {"spout_out": ("video_out", "0.1.0"), "syphon_out": ("video_out", "0.1.0")}
+
 MODULES_DIR = Path(__file__).resolve().parent / "modules"
 SHADERS_DIR = Path(__file__).resolve().parent.parent / "shaders"    # shared with Magic Moire Studio
 
@@ -228,7 +233,10 @@ class Registry:
                 self._modules.setdefault(m.id, {})[m.version] = m
 
     def get(self, module_id, version=None):
-        """The module, at `version` if given (a patch's pin), else the newest."""
+        """The module, at `version` if given (a patch's pin), else the newest. A replaced
+        module's id (RENAMED), at any version, gives the module that replaced it."""
+        if module_id in RENAMED:
+            module_id, version = RENAMED[module_id]
         versions = self._modules.get(module_id)
         if not versions:
             raise ManifestError(f"unknown module {module_id!r}")

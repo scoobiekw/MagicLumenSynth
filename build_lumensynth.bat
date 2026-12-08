@@ -1,5 +1,5 @@
 @echo off
-rem Build MagicLumenSynth.exe (Spout out, the window, USB MIDI). Output goes to .\dist
+rem Build MagicLumenSynth.exe (Video Out over Spout, the window, USB MIDI). Output goes to .\dist
 rem Magic Moire Studio's exes are build_windows.bat's; the two products share nothing here.
 setlocal
 cd /d "%~dp0"

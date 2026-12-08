@@ -1,5 +1,6 @@
-"""Outputs (#55) through the headless Host seam: Spout Out and Syphon Out send the frame a
-receiving app would see, sRGB RGBA8 with straight alpha, under the sender names the patch gives.
+"""Outputs (#55) through the headless Host seam: Video Out sends the frame a receiving app would
+see, sRGB RGBA8 with straight alpha, under the sender names the patch gives, over Spout on
+Windows and Syphon on macOS, whatever platform the patch was saved on.
 
 Sends go to a recording stand-in for Spout and Syphon (the Host's `senders`), so these run where
 neither library exists. The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux
@@ -66,11 +67,11 @@ class Sender:
         self.released = True
 
 
-def make_host(ctx, senders):
-    return Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=senders)
+def make_host(ctx, senders, platform="win32"):
+    return Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=senders, platform=platform)
 
 
-def flat_into_output(level, coverage=1.0, module="spout_out", **output):
+def flat_into_output(level, coverage=1.0, module="video_out", **output):
     return {"format": 1, "wires": [{"from": ["flat1", "picture"], "to": ["out1", "picture"]}],
             "instances": [{"id": "flat1", "module": "flat", "params": {"level": level, "coverage": coverage}},
                           {"id": "out1", "module": module, "params": output}]}
@@ -111,6 +112,47 @@ def test_the_soft_roll_off_brings_values_above_one_under_white(ctx, level, want)
     assert (frame[..., 3] == 64).all()
 
 
+# What Spout Out (0.1.0, before Video Out replaced it) sent for a flat grey of each level, per
+# highlights mode: the sRGB byte of every colour channel. Recorded from Spout Out itself, at
+# levels whose sRGB value isn't near a rounding edge, so every GPU gives the same bytes.
+SPOUT_OUT_SENT = {
+    "clip": {0.0: 0, 0.05: 63, 0.1: 89, 0.15: 108, 0.25: 137, 0.3: 149, 0.35: 160, 0.4: 170,
+             0.45: 179, 0.55: 196, 0.65: 211, 0.7: 218, 0.75: 225, 0.8: 231, 0.85: 237,
+             0.95: 249, 1.0: 255, 1.5: 255, 4.0: 255},
+    "roll_off": {0.25: 137, 0.45: 179, 0.55: 195, 0.6: 201, 0.75: 213, 0.9: 221, 1.0: 225,
+                 1.15: 229, 1.5: 235, 1.9: 240, 2.45: 243, 2.9: 245, 3.5: 247, 4.0: 248},
+}
+
+
+@pytest.mark.parametrize("highlights", sorted(SPOUT_OUT_SENT))
+def test_video_out_sends_the_frame_spout_out_sent(ctx, highlights):
+    for level, want in SPOUT_OUT_SENT[highlights].items():
+        for coverage, alpha in ((1.0, 255), (0.25, 64)):
+            frame = sent(ctx, flat_into_output(level, coverage, module="video_out", highlights=highlights))
+            assert (frame == [want, want, want, alpha]).all(), (level, coverage, frame[0, 0])
+
+
+# --- One Video Out on every platform
+
+@pytest.mark.parametrize("saved_as, platform, system", [
+    ("spout_out", "darwin", "syphon"),      # saved on Windows, opened on a Mac
+    ("syphon_out", "win32", "spout"),       # saved on a Mac, opened on Windows
+    ("video_out", "darwin", "syphon"),
+    ("video_out", "win32", "spout"),
+])
+def test_an_output_sends_over_the_platforms_system_whatever_it_was_saved_as(ctx, saved_as, platform, system):
+    senders = Senders()
+    patch = flat_into_output(0.2, module=saved_as, sender="Stage")
+    patch["instances"][1]["version"] = "0.1.0"
+    with make_host(ctx, senders, platform) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        status = host.status()["outputs"]["out1"]
+    assert [(s.system, s.name, len(s.frames)) for s in senders.opened] == [(system, "Stage", 1)]
+    assert (senders.opened[0].frames[0] == [124, 124, 124, 255]).all()
+    assert status == {"system": system, "sender": "Stage", "sending": True, "error": None}
+
+
 # --- Senders
 
 def two_outputs():
@@ -118,8 +160,8 @@ def two_outputs():
     return {"format": 1,
             "instances": [{"id": "pattern1", "module": "pattern", "params": {"spacing": 0.2}},
                           {"id": "flat1", "module": "flat", "params": {"level": 0.2}},
-                          {"id": "lines", "module": "spout_out", "params": {"sender": "Lines"}},
-                          {"id": "grey", "module": "syphon_out", "params": {"sender": "Grey"}}],
+                          {"id": "lines", "module": "video_out", "params": {"sender": "Lines"}},
+                          {"id": "grey", "module": "video_out", "params": {"sender": "Grey"}}],
             "wires": [{"from": ["pattern1", "picture"], "to": ["lines", "picture"]},
                       {"from": ["flat1", "picture"], "to": ["grey", "picture"]}]}
 
@@ -132,7 +174,7 @@ def test_a_patch_with_two_outputs_sends_two_named_senders(ctx):
             host.set_time(t)
             host.run_frame()
         live = senders.live()
-        assert {(s.system, s.name) for s in live.values()} == {("spout", "Lines"), ("syphon", "Grey")}
+        assert {(s.system, s.name) for s in live.values()} == {("spout", "Lines"), ("spout", "Grey")}
         for name, instance in (("Lines", "lines"), ("Grey", "grey")):
             assert len(live[name].frames) == 2                  # one a frame; none in the warm-up
             np.testing.assert_array_equal(live[name].frames[-1], host.sent_frame(instance))
@@ -141,7 +183,7 @@ def test_a_patch_with_two_outputs_sends_two_named_senders(ctx):
         assert lines[..., 3].min() == 0 and lines[..., 3].max() == 255      # lines on transparent
         assert host.status()["outputs"] == {
             "lines": {"system": "spout", "sender": "Lines", "sending": True, "error": None},
-            "grey": {"system": "syphon", "sender": "Grey", "sending": True, "error": None}}
+            "grey": {"system": "spout", "sender": "Grey", "sending": True, "error": None}}
 
 
 def test_renaming_a_sender_over_osc_releases_the_old_name(ctx):
@@ -159,7 +201,6 @@ def test_renaming_a_sender_over_osc_releases_the_old_name(ctx):
 
 def test_two_outputs_cant_share_a_sender_name(ctx):
     patch = two_outputs()
-    patch["instances"][3]["module"] = "spout_out"
     patch["instances"][3]["params"]["sender"] = "Lines"
     senders = Senders()
     with make_host(ctx, senders) as host:
@@ -190,14 +231,15 @@ def test_loading_a_patch_that_keeps_a_sender_name_keeps_the_sender(ctx):
 def test_outputs_render_where_neither_spout_nor_syphon_exists(ctx, monkeypatch):
     monkeypatch.setitem(sys.modules, "SpoutGL", None)       # import SpoutGL raises ImportError
     monkeypatch.setitem(sys.modules, "syphon", None)
-    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:     # the real senders
         host.load_patch(two_outputs())
         host.run_frame()
         outputs = host.status()["outputs"]
         grey = host.sent_frame("grey")
     assert (grey == [124, 124, 124, 255]).all()
-    assert not outputs["lines"]["sending"] and "Spout" in outputs["lines"]["error"]
-    assert not outputs["grey"]["sending"] and "Syphon" in outputs["grey"]["error"]
+    system = "Syphon" if sys.platform == "darwin" else "Spout"
+    for output in ("lines", "grey"):
+        assert not outputs[output]["sending"] and system in outputs[output]["error"]
 
 
 def test_syphon_out_publishes_a_frame_on_macos():

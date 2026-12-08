@@ -175,6 +175,8 @@ function buildInstances(state) {
     names.innerHTML = `<div class="title"></div><div class="module"></div>`;
     names.firstChild.textContent = inst.name;
     names.lastChild.textContent = `${inst.module} - ${inst.id}`;
+    const sends = Object.assign(document.createElement("div"), {className: "module"});
+    if (inst.sends_over) names.append(sends);
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, err);
@@ -191,7 +193,7 @@ function buildInstances(state) {
       groups[g].append(row);
       rows[p.id] = update;
     }
-    updaters[inst.id] = {rows, err};
+    updaters[inst.id] = {rows, err, sends};
     root.append(box);
   }
 }
@@ -241,6 +243,10 @@ function render(s) {
   for (const inst of s.instances) {
     const u = updaters[inst.id];
     u.err.textContent = inst.error || (inst.output && inst.output.error ? inst.output.error : "");
+    if (inst.sends_over) {
+      const o = inst.output;
+      u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "");
+    }
     for (const p of inst.params) u.rows[p.id](p);
   }
   renderClock(s.clock);
