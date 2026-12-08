@@ -21,8 +21,9 @@ does. `output` is the instance and output port wired into the Router input.
 import copy
 import os
 
-from .edits import free_id
+from .edits import ADD, ADD_WIRE_OP, REMOVE, renumber
 from .manifest import ManifestError
+from .on_air import reach
 from .rig import looks as built_in_looks
 from .store import Library
 
@@ -40,13 +41,9 @@ def upstream(patch, target):
     wire = _wire_into(patch, target)
     if wire is None:
         return []
-    found, todo = set(), [wire["from"][0]]
-    while todo:
-        iid = todo.pop()
-        if iid in found or iid == target[0]:
-            continue
-        found.add(iid)
-        todo += [w["from"][0] for w in patch["wires"] if w["to"][0] == iid]
+    found = reach([wire["from"][0]], lambda iid: [w["from"][0] for w in patch["wires"]
+                                                 if w["to"][0] == iid and w["from"][0] != target[0]])
+    found.discard(target[0])
     return [i["id"] for i in patch["instances"] if i["id"] in found]
 
 
@@ -83,22 +80,18 @@ def load_edits(patch, look, target):
     if not (isinstance(instances, list) and instances and all(isinstance(i, dict) for i in instances)
             and isinstance(wires, list) and isinstance(output, list) and len(output) == 2):
         raise ManifestError("a Look has instances, wires and the output wired into the Router input")
-    taken = {"instances": list(patch["instances"])}      # new names: none the patch has, or had
-    names = {}
-    for inst in instances:
-        names[inst.get("id")] = free_id(taken, str(inst.get("module")))
-        taken["instances"].append({"id": names[inst.get("id")]})
+    names = renumber(instances, patch["instances"])      # new names: none the patch has, or had
     if output[0] not in names:
         raise ManifestError(f"the Look's output {output[0]!r} isn't one of its instances")
-    edits = [{"op": "remove_instance", "id": iid} for iid in _replaced(patch, target)]
-    edits += [{"op": "add_instance", "instance": {**copy.deepcopy(i), "id": names[i.get("id")]}} for i in instances]
+    edits = [{"op": REMOVE, "id": iid} for iid in _replaced(patch, target)]
+    edits += [{"op": ADD, "instance": {**copy.deepcopy(i), "id": names[i.get("id")]}} for i in instances]
     for w in wires:
         try:
-            edits.append({"op": "add_wire", "from": [names[w["from"][0]], w["from"][1]],
+            edits.append({"op": ADD_WIRE_OP, "from": [names[w["from"][0]], w["from"][1]],
                           "to": [names[w["to"][0]], w["to"][1]]})
         except (KeyError, TypeError, IndexError):
             raise ManifestError(f"a Look's wire joins its own instances, not {w!r}") from None
-    edits.append({"op": "add_wire", "from": [names[output[0]], output[1]], "to": list(target)})
+    edits.append({"op": ADD_WIRE_OP, "from": [names[output[0]], output[1]], "to": list(target)})
     return edits
 
 

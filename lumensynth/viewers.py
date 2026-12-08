@@ -65,7 +65,7 @@ class LastPreview:
         if inst is not None and what == "instance":
             return (iid, inst.manifest.outputs[0].id) if inst.manifest.outputs else None
         if inst is None or what != "router":
-            inst = next((i for i in graph.instances.values() if "router" in i.manifest.services), None)
+            inst = next((i for i in graph.instances.values() if router.is_router(i)), None)
         if inst is None:
             return None
         port = router.selected(inst)["preview"]

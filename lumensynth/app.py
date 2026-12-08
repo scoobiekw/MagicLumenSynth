@@ -68,6 +68,7 @@ HTTP API (JSON in and out):
                               messages); the panes a page shows go in Host.watch, so they run
   POST /api/quit              stop the app (the window closes)
 """
+import functools
 import importlib.util
 import io
 import json
@@ -95,7 +96,7 @@ from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
 from .manifest import QUANTIZE_LABELS
-from .router import BUS_NAMES, BUSES, ROUTER
+from .router import BUS_NAMES, BUSES, is_router
 from .sends import SYSTEMS
 from .thumbs import Thumbnails
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
@@ -120,6 +121,18 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save"}             # <input> <name>
 log = logging.getLogger("lumensynth.app")
+
+
+def needs_host(method):
+    """An App method that answers {"ok": false, "error", "frame"} while there is no Host (no GL
+    here), and is otherwise called with the Host."""
+    @functools.wraps(method)
+    def call(self, *args, **kwargs):
+        host = self.host
+        if host is None:
+            return {"ok": False, "error": self.host_error, "frame": self.frame}
+        return method(self, host, *args, **kwargs)
+    return call
 
 
 def learning_state(learning):
@@ -441,7 +454,7 @@ class App:
                                          for p in m.parameters],
                               "presets": host.presets.names(m.id),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
-                              **({"inputs": host.inputs(raw["id"])} if m.id == ROUTER and inst else {})})
+                              **({"inputs": host.inputs(raw["id"])} if inst and is_router(inst) else {})})
         main = self._images.get("main")
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
@@ -472,20 +485,16 @@ class App:
                         **stats.get(vid, {"offered": 0, "sent": 0, "dropped": 0})})
         return out
 
-    def choose_preview(self, instance_id):
-        host = self.host
-        if host is None:
-            return {"ok": False, "error": self.host_error}
+    @needs_host
+    def choose_preview(self, host, instance_id):
         try:
             host.choose_preview(str(instance_id))
         except KeyError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
 
-    def control(self, address, args):
-        host = self.host
-        if host is None:
-            return {"ok": False, "frame": self.frame}
+    @needs_host
+    def control(self, host, address, args):
         with host.lock:                         # the change is in every frame after this one
             ok = host.apply_control_message(str(address), list(args))
             return {"ok": ok, "frame": self.frame}
@@ -516,11 +525,9 @@ class App:
         ok, result = self.on_frame_thread(apply)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
 
-    def edit_layout(self, op):
+    @needs_host
+    def edit_layout(self, host, op):
         """A change to the pane layout (Host.edit_layout); {"ok", "layout"} or {"ok": false, "error"}."""
-        host = self.host
-        if host is None:
-            return {"ok": False, "error": self.host_error}
         try:
             return {"ok": True, "layout": host.edit_layout(op)}
         except ValueError as e:                     # LayoutError
@@ -532,10 +539,8 @@ class App:
         ok = self.usb_midi.open(str(name))
         return {"ok": ok, "error": self.usb_midi.error}
 
-    def midi_learn(self, address, args=None, value=None):
-        host = self.host
-        if host is None:
-            return {"ok": False, "error": self.host_error}
+    @needs_host
+    def midi_learn(self, host, address, args=None, value=None):
         if address is None:
             host.midi_map.cancel()
             return {"ok": True}
@@ -545,10 +550,8 @@ class App:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
 
-    def midi_clear(self, address, args=None, value=None):
-        host = self.host
-        if host is None:
-            return {"ok": False, "error": self.host_error}
+    @needs_host
+    def midi_clear(self, host, address, args=None, value=None):
         return {"ok": host.midi_map.clear(str(address), args if isinstance(args, list) else None, value)}
 
     def preview_png(self, key):

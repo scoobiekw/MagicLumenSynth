@@ -19,6 +19,8 @@ one loaded. Fringes is the starter patch before the rig, without its Output.
 """
 import copy
 
+from .edits import renumber
+from .layout import VIEWER_PANE_PREFIX
 from .patch import PATCH_FORMAT
 
 
@@ -48,7 +50,7 @@ VIEWERS = [("viewer_a", "A", ["routera", "program"]), ("viewer_b", "B", ["router
 # The Viewers along the top, then the main view, the node graph beside the parameters (#77), and the clock over the Looks.
 LAYOUT = {"windows": [{"id": "main", "root": {
     "split": "column", "sizes": [0.4, 0.6], "children": [
-        {"split": "row", "sizes": [0.25] * 4, "children": [{"pane": "viewer:" + v[0]} for v in VIEWERS]},
+        {"split": "row", "sizes": [0.25] * 4, "children": [{"pane": VIEWER_PANE_PREFIX + v[0]} for v in VIEWERS]},
         {"split": "row", "sizes": [0.3, 0.5, 0.2], "children": [
             {"pane": "view"},
             {"split": "row", "sizes": [0.55, 0.45], "children": [{"pane": "graph"}, {"pane": "parameters"}]},
@@ -62,15 +64,11 @@ def looks():
 
 def starter():
     """A fresh copy of the starter patch: the rig."""
-    instances, wires, count = [], [], {}
-    chains = []
-    for router, (name, names) in ROUTERS.items():
+    instances, wires, chains = [], [], []
+    for router, (_, names) in ROUTERS.items():
         for n, look_name in enumerate(names, 1):
             look = LOOKS[look_name]
-            ids = {}
-            for inst in look["instances"]:
-                count[inst["module"]] = count.get(inst["module"], 0) + 1
-                ids[inst["id"]] = f"{inst['module']}{count[inst['module']]}"
+            ids = renumber(look["instances"], chains)       # numbered as loading the Looks would
             seed = 10 * len(chains)
             chains += [{**copy.deepcopy(i), "id": ids[i["id"]], "seed": i["seed"] + seed} for i in look["instances"]]
             wires += [{"from": [ids[w["from"][0]], w["from"][1]], "to": [ids[w["to"][0]], w["to"][1]]}
