@@ -253,6 +253,23 @@ def test_resolume_not_answering_the_status_check_fails_over_to_tap_tempo(resolum
     assert fake.queries[-1][0] > 15.0                           # still asking, so it is taken back
 
 
+DEFAULT_PRIORITY = ["pulse", "resolume", "rtpmidi", "usb_midi"]      # the spec's, tap always last
+
+
+def test_a_patch_without_clock_settings_gets_the_default_priority_and_resolume_is_asked(resolume_host):
+    host, fake = resolume_host(0.125, at=0.5)                       # 80 BPM
+    watch(host, 1.0, fake)
+    assert fake.queries                                             # a new host, no patch yet
+    host.load_patch({"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}],
+                     "clock": {"priority": ["tap"]}})
+    assert host.patch()["clock"]["priority"] == []
+    host.load_patch({"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}]})
+    assert host.patch()["clock"]["priority"] == DEFAULT_PRIORITY
+    seen = watch(host, 10.0, fake)
+    assert fake.queries
+    assert at(seen, 9.0)[1] == "resolume"                           # steady, and still leading
+
+
 def test_resolume_is_not_asked_for_its_tempo_unless_it_is_in_the_priority_list(resolume_host):
     host, fake = resolume_host(0.125)
     assert host.apply_control_message("/lumensynth/clock_priority", ["pulse"])

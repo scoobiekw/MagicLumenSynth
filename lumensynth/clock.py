@@ -24,6 +24,7 @@ time (Host.time) under Host.lock. BeatSource is a base for sources that send bea
 import math
 
 KINDS = ("network", "local", "tap")
+DEFAULT_PRIORITY = ("pulse", "resolume", "rtpmidi", "usb_midi", "tap")    # the spec's: network first
 FRESH_BEATS = 2.0           # beats of silence before a beat sender counts as gone (beat.h)
 TEMPO_ONLY_TIMEOUT = 60.0   # seconds a tempo-only sender stays alive after its last tempo
 BPM_RANGE = (20.0, 500.0)   # every tempo input's range (tempo.cpp)
@@ -200,6 +201,7 @@ class MasterClock:
         self.tap = TapTempo()
         self.sources = {self.tap.id: self.tap}
         self.priority = []              # the user's order (ids, kept even for absent sources)
+        self.set_priority(DEFAULT_PRIORITY)
         self.beats_per_bar = DEFAULT_BEATS_PER_BAR
         self.leader = None
         self.now = None
@@ -239,9 +241,10 @@ class MasterClock:
         return True
 
     def load(self, settings):
-        """A patch's "clock": {"priority": [ids], "beats_per_bar": n}; missing ones default."""
+        """A patch's "clock": {"priority": [ids], "beats_per_bar": n}; missing ones default
+        (DEFAULT_PRIORITY, DEFAULT_BEATS_PER_BAR)."""
         settings = settings or {}
-        self.set_priority(settings.get("priority", []))
+        self.set_priority(settings.get("priority", DEFAULT_PRIORITY))
         if not self.set_beats_per_bar(settings.get("beats_per_bar", DEFAULT_BEATS_PER_BAR)):
             self.beats_per_bar = DEFAULT_BEATS_PER_BAR
 
