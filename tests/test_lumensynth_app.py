@@ -280,6 +280,19 @@ def test_it_runs_beside_magic_moire_studio_even_on_the_same_http_port(tmp_path):
         mms.wait()
 
 
+def test_the_http_server_starts_without_looking_up_the_computers_name(monkeypatch):
+    """HTTPServer looks it up (socket.getfqdn) as it binds; where that gets no answer (GitHub's
+    macOS runners) the app didn't serve for over 30 s."""
+    def no_lookup(*args):
+        raise AssertionError("looked up the computer's name")
+    monkeypatch.setattr(socket, "getfqdn", no_lookup)
+    server = lumen_app._Server(("127.0.0.1", 0), lumen_app.BaseHTTPRequestHandler)
+    try:
+        assert server.server_port == server.server_address[1] > 0
+    finally:
+        server.server_close()
+
+
 def test_its_ports_settings_folder_and_title_are_its_own():
     """The spec's names and ports (#47), none of them Magic Moire Studio's."""
     assert (window.TITLE, app_window.TITLE) == ("Magic LumenSynth", "Magic Moire Studio")
