@@ -1,0 +1,17 @@
+{
+  "id": "mistyped",
+  "version": "1.0.0",
+  "name": "Mistyped (tests only)",
+  "inputs": [
+    {"id": "source", "kind": "picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "level", "type": "float", "range": [0, 1], "default": 0.5}
+  ],
+  "passes": [
+    {"fragment": "mistyped.frag"}
+  ]
+}

@@ -85,9 +85,13 @@ class Host:
         renderer     the GL renderer it draws with
         gpu_warning  why that isn't the discrete GPU, or None
         errors       {instance id: message} for modules whose pass failed (each passes its main
-                     input through, transparent black if none)"""
+                     input through, transparent black if none)
+        compiles     shader programs compiled for the loaded patch (loading compiles them all)
+        runs         {instance id: passes run}, counting the warm-up run when the patch loaded"""
+        g = self.graph
         return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
-                "errors": self.graph.errors if self.graph is not None else {}}
+                "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
+                "runs": dict(g.runs) if g is not None else {}}
 
     def load_patch(self, patch):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host

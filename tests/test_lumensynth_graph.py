@@ -5,7 +5,6 @@ The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llv
 import logging
 import os
 import sys
-import time
 
 import numpy as np
 import pytest
@@ -140,6 +139,21 @@ def test_a_module_whose_shader_fails_passes_its_main_input_through_and_host_stat
     assert "no_such_variable" in errors["broken1"]
 
 
+def test_a_module_whose_pass_fails_while_running_passes_its_main_input_through(ctx):
+    # mistyped compiles, but its float parameter is a vec3 in the shader, so setting it fails
+    p = patch({"pattern1": {"module": "pattern", "params": {"spacing": 0.1}}, "mistyped1": {"module": "mistyped"}},
+              [(("pattern1", "picture"), ("mistyped1", "source"))])
+    with host(ctx) as h:
+        h.load_patch(p)
+        h.run_frame()
+        picture = h.read_output("pattern1")
+        assert picture[..., 3].std() > 0.3
+        assert np.array_equal(h.read_output("mistyped1"), picture)
+        errors = h.status()["errors"]
+    assert list(errors) == ["mistyped1"]
+    assert "didn't run" in errors["mistyped1"]
+
+
 def test_a_broken_module_with_nothing_wired_in_gives_transparent_black(ctx):
     with host(ctx) as h:
         h.load_patch(patch({"broken1": {"module": "broken"}}))
@@ -155,23 +169,21 @@ def test_host_status_has_no_errors_when_every_module_runs(ctx):
         assert h.status()["errors"] == {}
 
 
-def test_the_first_frame_after_loading_a_patch_takes_no_compile_time(ctx):
-    # compiling and first running a pass costs tens of ms; a warmed-up frame here, well under one
-    looks = [{"pattern": k, "spacing": 0.05, "angle": 10.0 * i} for i, k in
-             enumerate(["spiral", "dots_hex", "checkerboard", "hyperbolic", "log_spiral", "polar_grid",
-                                  "zone_plate", "concentric_hexagons"])]
-    p = patch({f"pattern{i}": {"module": "pattern", "params": look} for i, look in enumerate(looks)})
-    p["instances"].append({"id": "probe1", "module": "probe"})
-    p["wires"].append({"from": ["pattern0", "phase"], "to": ["probe1", "source"]})
-    with host(ctx, (128, 96)) as h:
+def test_loading_a_patch_compiles_and_runs_every_module_so_the_first_frame_compiles_nothing(ctx):
+    p = patch({"pattern1": {"module": "pattern"}, "pattern2": {"module": "pattern", "params": {"pattern": "circles"}},
+               "probe1": {"module": "probe"}, "broken1": {"module": "broken"}},
+              [(("pattern1", "phase"), ("probe1", "source")), (("pattern2", "picture"), ("broken1", "source"))])
+    with host(ctx) as h:
         h.load_patch(p)
-        times = []
-        for _ in range(6):
-            t0 = time.perf_counter()
+        warm = h.status()
+        assert set(warm["runs"]) == {"pattern1", "pattern2", "probe1", "broken1"}
+        assert all(n == 1 for n in warm["runs"].values())               # each ran once, off air
+        compiled = warm["compiles"]
+        assert compiled >= 4
+        for _ in range(3):
             h.run_frame()
-            ctx.finish()
-            times.append(time.perf_counter() - t0)
-    assert times[0] < 2 * np.median(times[1:]) + 0.002, [f"{t * 1000:.1f} ms" for t in times]
+        assert h.status()["compiles"] == compiled                       # live frames compile nothing
+        assert all(n == 4 for n in h.status()["runs"].values())
 
 
 def test_warm_up_leaves_nothing_behind_for_the_first_frame_to_read(ctx):

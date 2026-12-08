@@ -197,6 +197,8 @@ class Graph:
         self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()}     # the previews
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         self.time = None        # the time of the last frame run
+        self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
+        self.runs = {}          # instance id -> passes run, warm-up included
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self.ctx) for name in inst.manifest.services]
@@ -221,10 +223,12 @@ class Graph:
             try:
                 drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
                 fragment = _variant(m.fragment, len(m.outputs), rendered)
+                self.compiles += 1
                 inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + fragment)
             except moderngl.Error as e:
                 inst.error = f"{m.name} ({m.id} {m.version}) didn't compile: {e}"
         if inst.error is not None:
+            self.compiles += 1
             inst.program = self.ctx.program(vertex_shader=VERTEX,
                                             fragment_shader=_passthrough(m.inputs[0].id if m.inputs else None,
                                                                          len(rendered)))
@@ -324,6 +328,7 @@ class Graph:
         inst.fbo.use()
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
+        self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
 
     def _describe(self, link, seen=()):
         """The kind of what the output `link` carries, and whether it is a phase pair. A failed
@@ -345,6 +350,7 @@ class Graph:
         for inst in self.instances.values():
             inst.links = {port: moved(link) for port, link in inst.links.items()}
         self.instances[new].id = new
+        self.runs = {(new if k == old else k): v for k, v in self.runs.items()}
         self.watched = {moved(k) for k in self.watched}
         self.feedback = {moved(k) for k in self.feedback}
         self.previous = {moved(k): v for k, v in self.previous.items()}
