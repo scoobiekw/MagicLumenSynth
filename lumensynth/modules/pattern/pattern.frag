@@ -28,11 +28,13 @@ uniform float opacity;
 
 layout(location = 0) out vec4 o_picture;    // linear, premultiplied
 layout(location = 1) out vec4 o_phase;
+layout(location = 2) out vec4 o_coordinates;  // where it was drawn: origin centre, y down, long side 1
 
 void main()
 {
     float ref = max(resolution.x, resolution.y);
-    vec2 p = vec2(gl_FragCoord.x, resolution.y - gl_FragCoord.y) - resolution * 0.5;   // px, y down
+    vec2 cn = (vec2(gl_FragCoord.x, resolution.y - gl_FragCoord.y) - resolution * 0.5) / ref;
+    vec2 p = cn * ref;                                        // px from the centre, y down
     vec2 d = p - vec2(offset_x, offset_y) * ref;
     float a = radians(angle + spin);
     float c = cos(a), s = sin(a);
@@ -43,4 +45,5 @@ void main()
     o_picture = vec4(color * cover, cover);
     vec3 ph = f.ph - flow;
     o_phase = vec4(ph.x, f.sets > 1 ? ph.y : 0.0, opacity, 1.0);
+    o_coordinates = vec4(cn, 0.0, 1.0);
 }

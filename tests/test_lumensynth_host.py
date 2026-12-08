@@ -160,6 +160,37 @@ def test_lines_phase_counts_fringes_across_the_canvas_without_wrapping(ctx):
     assert (seen[..., 2] == 0).all()                                 # one phase, not a pair
 
 
+def test_a_square_grids_phase_is_a_pair_one_per_set_of_lines(ctx):
+    # spacing 0.1 of a 200 px canvas: 20 px squares; R counts columns, G counts rows (y down)
+    phase, seen = probe_pattern(ctx, (200, 200), "phase", pattern="square_grid", spacing=0.1)
+    assert np.allclose(np.diff(phase[..., 0], axis=1), 1 / 20, atol=1e-4)
+    assert np.allclose(np.diff(phase[..., 0], axis=0), 0, atol=1e-5)
+    assert np.allclose(np.diff(phase[..., 1], axis=0), 1 / 20, atol=1e-4)
+    assert np.allclose(np.diff(phase[..., 1], axis=1), 0, atol=1e-5)
+    assert (seen[..., 2] == 1).all()
+
+
+@pytest.mark.parametrize("kind, pair", [("lines", False), ("circles", False), ("polar_grid", True),
+                                        ("triangle_grid", True), ("checkerboard", True), ("dots_hex", True)])
+def test_only_grid_patterns_say_their_phase_is_a_pair(ctx, kind, pair):
+    phase, seen = probe_pattern(ctx, (40, 40), "phase", pattern=kind, spacing=0.2)
+    assert (seen[..., 2] == pair).all()
+    assert phase[..., 1].any() == pair                               # G carries the second set
+
+
+def test_coordinates_run_minus_half_to_half_across_the_long_side_from_the_centre_y_down(ctx):
+    coords, seen = probe_pattern(ctx, (200, 100), "coordinates", angle=30.0, offset_x=0.2, zoom=2.0)
+    x, y = coords[..., 0], coords[..., 1]
+    # pixel centres: the first column is half a pixel in from -0.5, the last half a pixel short of 0.5
+    assert x[0, 0] == pytest.approx(-0.5 + 0.5 / 200, abs=1e-6)
+    assert x[0, -1] == pytest.approx(0.5 - 0.5 / 200, abs=1e-6)
+    assert y[0, 0] == pytest.approx(-0.25 + 0.5 / 200, abs=1e-6)     # top row: y is negative
+    assert y[-1, 0] == pytest.approx(0.25 - 0.5 / 200, abs=1e-6)
+    assert np.allclose(x[:, 100] + x[:, 99], 0, atol=1e-6)           # origin at the centre
+    assert np.allclose(coords[..., 3], 1.0)
+    assert (seen[..., 1] == KINDS.index("coordinates")).all()
+
+
 def test_flow_moves_the_phase_on_by_its_rate(ctx):
     # flow 0.5 cycles/s for 2 s: every fringe has moved on by one
     still, _ = probe_pattern(ctx, (64, 32), "phase", pattern="lines", spacing=0.25)
