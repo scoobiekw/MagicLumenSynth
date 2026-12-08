@@ -15,7 +15,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, ManifestError  # noqa: E402
+from lumensynth import Host, ManifestError, settings  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -199,6 +199,64 @@ def test_a_new_patch_renders_fringes(ctx):
     crossings = np.count_nonzero(np.diff(bright.astype(int)) == 1)
     assert 2 <= crossings <= 20                        # light and dark bands, each many pixels wide
     assert bright.sum() > 10 and dark.sum() > 10
+
+
+# --- MagicLumenSynth's own settings folder; the last patch reopens
+
+@pytest.mark.parametrize("platform, env, under", [
+    ("win32", {"APPDATA": "R"}, "R"),
+    ("darwin", {}, os.path.expanduser("~/Library/Application Support")),
+    ("linux", {"XDG_CONFIG_HOME": "X"}, "X"),
+])
+def test_the_settings_folder_is_magiclumensynths_own_beside_magic_moire_studios(tmp_path, platform, env, under):
+    moire = str(tmp_path / "moire")
+    env = {k: str(tmp_path / v) if len(v) == 1 else v for k, v in env.items()}
+    under = str(tmp_path / under) if len(under) == 1 else under
+    got = settings.config_dir({**env, "MOIRE_CONFIG_DIR": moire}, platform, create=False)
+    assert got == os.path.join(under, "MagicLumenSynth")
+    assert got != moire
+
+
+def test_an_environment_variable_moves_the_settings_folder_for_tests_and_dev(tmp_path):
+    got = settings.config_dir({"LUMENSYNTH_CONFIG_DIR": str(tmp_path / "dev"), "APPDATA": str(tmp_path)}, "win32")
+    assert got == str(tmp_path / "dev")
+    assert os.path.isdir(got)
+
+
+def test_the_last_patch_reopens_at_start_and_moire_studios_folder_is_never_touched(ctx, tmp_path, monkeypatch):
+    moire, ours = tmp_path / "moire", tmp_path / "ours"
+    moire.mkdir()
+    monkeypatch.setenv("MOIRE_CONFIG_DIR", str(moire))
+    monkeypatch.setenv("LUMENSYNTH_CONFIG_DIR", str(ours))
+    with make_host(ctx) as host:
+        session = settings.Session(host, settings.config_dir())
+        session.start()                                  # first run: the starter patch
+        starter = host.patch()
+        host.apply_control_message("/lumensynth/pattern2/angle", [9.0])
+        host.reroll_seed("pattern1")
+        want_patch = host.patch()
+        want = frames(host, "interference1", t=1.0)[0]      # the angle has glided in
+        session.close()
+    with make_host(ctx) as host:
+        session = settings.Session(host, settings.config_dir())
+        session.start()
+        assert host.patch() == want_patch
+        np.testing.assert_array_equal(frames(host, "interference1", t=1.0)[0], want)
+        session.close()
+    assert want_patch != starter
+    assert list(moire.iterdir()) == []
+
+
+def test_a_last_patch_that_wont_open_starts_the_starter_patch_and_is_kept(ctx, tmp_path):
+    (tmp_path / "last_patch.json").write_text(json.dumps(newer_format()), encoding="utf-8")
+    with make_host(ctx) as host:
+        session = settings.Session(host, str(tmp_path))
+        session.start()
+        assert [i["module"] for i in host.patch()["instances"]] == ["interference", "pattern", "pattern"]
+        assert "format 2" in session.error
+        session.close()
+    kept = json.loads((tmp_path / "last_patch.unopened.json").read_text(encoding="utf-8"))
+    assert kept["format"] == 2
 
 
 def test_a_patch_opens_at_its_own_canvas_size(ctx):

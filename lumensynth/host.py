@@ -10,15 +10,22 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         picture = host.read_output("pattern1")     # float32 (height, width, 4), top row first
         host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
 
-A patch is JSON:
-    {"format": 1,
-     "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "params": {...},
-                    "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01}}],
+A patch is JSON (patch.py reads and writes the files and holds the starter patch):
+    {"format": 1, "canvas": [1920, 1080], "stage_white": 5200, "clock_priority": [...],
+     "outputs": [],
+     "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "name": "Pattern A",
+                    "seed": 1, "params": {...}, "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01}}],
      "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
 `version` pins the module version the patch was made with (the newest when absent); params are
 in the manifest's real units, and missing ones take their defaults. `glide` overrides the
 manifest's suggested glide times (seconds) for this instance; `depth` sets field-driven
 parameters' depths. A wire may end at a field-driven parameter instead of an input port.
+`seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
+id. `canvas` (absent: the host's size) sets the canvas the patch runs at. Every other field,
+here Stage white, clock priority and outputs too for now, the host keeps as it was and writes
+back on save (patch()), as it does fields it doesn't know on instances and wires. A patch
+loaded with the clock at t runs as if it had been running since 0 s, so the same patch and
+clock give the same frames.
 
 Control messages (the OSC server passes every message it gets to apply_control_message):
     /lumensynth/<instance>/<param>         value in real units (choices: name or index;
