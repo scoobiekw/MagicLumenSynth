@@ -23,7 +23,7 @@ sys.path.insert(0, ROOT)
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import app as lumen_app, feedback, osc, settings, window  # noqa: E402
+from lumensynth import app as lumen_app, feedback, osc, settings, thumbs, window  # noqa: E402
 from lumensynth.osc import build_message, parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
 
@@ -226,8 +226,7 @@ def test_changing_a_parameter_in_the_panel_changes_the_next_frame_and_sends_feed
     try:
         controller.sendto(build_message("/lumensynth/sync"), ("127.0.0.1", app.osc_port))
         listener.recvfrom(65536)                        # the controller's first sync
-        before, frame = preview(app, "pattern1")
-        assert preview(app, "pattern1", after=frame)[0] == before      # nothing moves in it
+        before, _ = preview(app, "pattern1")
         done = app.control("/lumensynth/pattern1/spacing/norm", 0.8)
         assert done["ok"]
         after, _ = preview(app, "pattern1", after=done["frame"])
@@ -427,6 +426,30 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
         assert a.post("/api/edit", {"edits": "not a list"})["ok"] is False
         assert [i["id"] for i in a.json("/api/state")["instances"]] == ["interference1", "pattern1", "pattern2",
                                                                          "output1"]
+    finally:
+        a.close()
+
+
+# --- What runs (#69): static thumbnails, dimmed while idle
+
+def test_thumbnails_are_static_refresh_after_an_edit_and_say_while_their_instance_is_idle(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        done = a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern",
+                                                                                  "id": "pattern3"}}]})
+        assert done["ok"], done
+        preview(a, "pattern3", after=done["frame"])     # an idle instance's thumbnail, for the edit
+        idle = {i["id"]: i["idle"] for i in a.json("/api/state")["instances"]}
+        assert idle == {"interference1": False, "pattern1": False, "pattern2": False, "output1": False,
+                        "pattern3": True}               # nothing on air reads pattern3
+        time.sleep(thumbs.THUMB_HOLD + 0.5)
+        _, settled = preview(a, "pattern3")
+        time.sleep(0.5)
+        assert preview(a, "pattern3")[1] == settled     # static: no new frame without an edit
+        done = a.control("/lumensynth/pattern3/spacing", 0.3)
+        assert done["ok"]
+        preview(a, "pattern3", after=done["frame"])
     finally:
         a.close()
 

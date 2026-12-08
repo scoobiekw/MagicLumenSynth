@@ -180,6 +180,7 @@ def test_loading_a_patch_compiles_and_runs_every_module_so_the_first_frame_compi
         assert all(n == 1 for n in warm["runs"].values())               # each ran once, off air
         compiled = warm["compiles"]
         assert compiled >= 4
+        h.watch(["probe1", "broken1"])                                  # no Output: the window shows them
         for _ in range(3):
             h.run_frame()
         assert h.status()["compiles"] == compiled                       # live frames compile nothing

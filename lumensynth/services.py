@@ -46,6 +46,11 @@ class Service:
     def after(self, inst, params, on_air):
         pass
 
+    def idle(self, inst):
+        """Called instead of the pass on a frame the instance is idle (on_air.py). A live input's
+        service (a later build) keeps receiving here, so cutting to it is instant; only its
+        upload to the GPU waits until it runs again."""
+
     def release(self):
         pass
 

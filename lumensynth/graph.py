@@ -4,7 +4,8 @@ Every wire is one RGBA32F texture at the canvas size, tagged with the kind its o
 declares; an output feeding several inputs is one texture. Each instance is one full-screen
 pass that writes its outputs at once (MRT). Instances run in wire order; where wires form a
 feedback loop, the wire that closes it carries the previous frame (transparent black on the
-first), so each frame is acyclic.
+first), so each frame is acyclic. Only what is on air or watched runs (on_air.py): the other
+instances are idle and keep their last frame; read() runs an idle one (and what feeds it) once.
 
 Any output plugs into any input: the input sees the wire's kind and reads it by kind, through
 the standard readings below where it doesn't special-case one.
@@ -51,6 +52,7 @@ import moderngl
 import numpy as np
 
 from .clock import ClockReading
+from . import on_air
 from .manifest import KINDS
 from .params import Values
 from .sends import Sends
@@ -237,6 +239,9 @@ class Graph:
         self.clock = ClockReading()     # and the master clock's then
         self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
         self.runs = {}          # instance id -> passes run, warm-up included
+        self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
+        self.ran = set()        # the instance ids the last frame ran (the others were idle)
+        self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
@@ -313,9 +318,10 @@ class Graph:
         Outputs open their senders but send nothing."""
         self.on_air = False
         try:
-            self.run(time)
+            self.run(time, everything=True)
         finally:
             self.on_air = True
+        self.ran, self._fresh = set(), set()
         for inst in self.order:
             inst.fbo.clear()
         for _, fbo, _ in self.previous.values():
@@ -323,16 +329,30 @@ class Graph:
         self.ctx.finish()
         self.time = None
 
-    def run(self, time, clock=ClockReading()):
-        """Run a frame at `time` seconds, the master clock reading `clock` (a ClockReading)."""
+    def run(self, time, clock=ClockReading(), everything=False):
+        """Run a frame at `time` seconds, the master clock reading `clock` (a ClockReading): what
+        is on air or watched (on_air.py), or `everything` (the warm-up)."""
         self.clock = clock
-        for _, fbo, src in self.previous.values():      # keep last frame for the loops
-            self.ctx.copy_framebuffer(fbo, src)
+        active = set(self.instances) if everything else on_air.running(self, self.watching)
+        self._run_these(active, time)
         for inst in self.order:
-            self._run(inst, time)
+            if inst.id not in active:
+                for service in inst.services:
+                    service.idle(inst)
+        self.ran, self._fresh = active, set(active)
         self.time = time
         if self.on_air:
             self.sends.end_frame(set(self.instances))
+
+    def _run_these(self, ids, time):
+        """Run the passes of the instances `ids`, in wire order, keeping last frame for the loops
+        they close (an idle loop's memory stays as it was)."""
+        for source, (_, fbo, src) in self.previous.items():
+            if source[0] in ids:
+                self.ctx.copy_framebuffer(fbo, src)
+        for inst in self.order:
+            if inst.id in ids:
+                self._run(inst, time)
 
     def _run(self, inst, time):
         try:
@@ -431,6 +451,7 @@ class Graph:
             inst.wires = {port: moved(source) for port, source in inst.wires.items()}
         self.instances[new].id = new
         self.runs = {(new if k == old else k): v for k, v in self.runs.items()}
+        self.ran, self._fresh = ({new if k == old else k for k in ids} for ids in (self.ran, self._fresh))
         self.watched = {moved(k) for k in self.watched}
         self.feedback = {moved(k) for k in self.feedback}
         self.previous = {moved(k): v for k, v in self.previous.items()}
@@ -455,6 +476,19 @@ class Graph:
             dst.release()
         self.time = old.time
 
+    def inspect(self, ids):
+        """Bring the instances `ids` up to this frame: those of them, and of what feeds them, that
+        were idle run once now, off air (an inspection: they stay idle on the next frame)."""
+        need = on_air.upstream(self, ids) - self._fresh
+        if not need or self.time is None:
+            return
+        self.on_air = False
+        try:
+            self._run_these(need, self.time)
+        finally:
+            self.on_air = True
+        self._fresh |= need
+
     @property
     def errors(self):
         """{instance id: why its pass failed} for the instances passing their main input through."""
@@ -468,6 +502,8 @@ class Graph:
         port = port or inst.manifest.outputs[0].id
         if port not in {p.id for p in inst.manifest.outputs}:
             raise KeyError(f"{instance_id} has no output {port!r}")
+        if instance_id not in self._fresh and self.time is not None:
+            self.inspect([instance_id])
         if port not in inst.outputs:        # nothing read it: render it from now on, and this frame
             self.watched.add((instance_id, port))
             self._build(inst)

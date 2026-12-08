@@ -87,6 +87,10 @@ A Router's inputs grow with its wires (inputs(): up to the highest wired, plus o
 patch needs no more than its wires to reopen with the same inputs.
 A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
 control message setting that float stops the fade (fades.py).
+Only what is on air or watched runs (on_air.py): an instance whose picture reaches an Output, an
+instance the window shows (watch) or a Router's selected Program or Preview input. The rest is
+idle and does no GPU work, while its glides, rates and modulators move on; status()["ran"] says
+what ran.
 MIDI controllers reach the same paths through midi_map (midimap.py): a learned CC sets a
 parameter's /norm, a learned note or button fires a Trigger.
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
@@ -245,6 +249,7 @@ class Host:
         self.folder = folder
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
+        self.watching = set()               # instance ids the window shows (watch)
 
     @property
     def stage_white(self):
@@ -274,6 +279,8 @@ class Host:
                      and the live edits since (each compiles the edited patch, off air)
         runs         {instance id: passes run}, counting the warm-up run when the patch loaded
                      and when each live edit since did
+        ran          the instance ids the last frame ran, sorted: what is on air or watched
+                     (on_air.py); the others were idle
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
         outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
@@ -287,7 +294,8 @@ class Host:
             g = self.graph
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
-                    "runs": dict(g.runs) if g is not None else {}, "clock": self.clock.status(self.time),
+                    "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
+                    "clock": self.clock.status(self.time),
                     "outputs": {k: dict(v) for k, v in self.sends.status.items()},
                     "resolume": self.resolume_poll.status()}
 
@@ -401,6 +409,7 @@ class Host:
             self._land_triggers()
             self._apply_pending_edits()
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
+            self.graph.watching = self.watching
             self.graph.run(self.time, self.clock.reading())
         if faded:
             self._changed()                 # where an Auto ended is kept
@@ -796,6 +805,19 @@ class Host:
                 raise KeyError(f"no instance {instance_id!r} in the patch")
             return [p.id for p in inst.manifest.inputs]
 
+    def watch(self, instance_ids):
+        """Set the instances the window shows (its main view; Viewers): from the next frame they
+        run, with what feeds them, even where nothing on air reads them (on_air.py)."""
+        with self.lock:
+            self.watching = set(instance_ids)
+
+    def refresh(self, instance_ids):
+        """Bring idle instances' outputs up to the last frame by running them (and what feeds
+        them) once, off air: for a thumbnail of one that was edited. Frame thread only."""
+        with self.lock:
+            if self.graph is not None:
+                self.graph.inspect([i for i in instance_ids if i in self.graph.instances])
+
     def service(self, instance_id, name):
         """An instance's host service (services.py) by name, e.g. its "light" (for counters)."""
         if self.graph is None or instance_id not in self.graph.instances:
@@ -805,7 +827,8 @@ class Host:
 
     def read_output(self, instance_id, port=None):
         """An instance's output from the last frame (its main output unless `port` is given), as
-        float32 (height, width, 4), top row first. Pictures are linear and premultiplied."""
+        float32 (height, width, 4), top row first. Pictures are linear and premultiplied. An idle
+        instance (status()["ran"]) runs for it, with what feeds it, once (Host.refresh)."""
         if self.graph is None:
             raise RuntimeError("no patch loaded")
         return self.graph.read(instance_id, port)

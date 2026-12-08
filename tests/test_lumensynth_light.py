@@ -285,6 +285,7 @@ def test_a_patch_sets_the_stage_white(ctx):
 def test_the_table_is_rebuilt_only_when_a_light_parameter_changes(ctx):
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
         host.load_patch(patch({"light": "band", "drift": 100.0}))
+        host.watch(["fringes"])                      # it runs every frame (no Output reads it)
         light = host.service("fringes", "light")
         t = 0.0
 
