@@ -7,6 +7,9 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/sync                       send every value back (feedback, on 9011)
+    /lumensynth/tap                        a tap on tap tempo (the master clock)
+    /lumensynth/beats_per_bar <n>          the master clock's bar, 1-16 beats
+    /lumensynth/clock_priority <id> ...    the clock sources' priority order
 
 Out-of-range values clamp; unknown addresses change nothing and show as not ok in the log.
 
