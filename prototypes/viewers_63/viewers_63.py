@@ -1,15 +1,17 @@
 """PROTOTYPE for #63 (throwaway, not product code): can the host's window show four live Viewers
 at 60 fps while the patch keeps its frame budget?
 
-Runs the starter patch at 1920x1080, 60 fps, with its Video Out sending over Spout, through
-these phases (30 s each, the first 3 s not counted):
+Runs the starter patch at 1920x1080 and 30 fps (the user's show rate, with headroom; --fps 60
+to try 60), with its Video Out sending over Spout, through these phases (30 s each, the first 3 s
+not counted):
 
   baseline   the web window open, no Viewers
-  web-60     four Viewers in the web window, raw RGB over a WebSocket, every frame
+  web        four Viewers in the web window, raw RGB over a WebSocket, every frame
              (three at 640x360 and one at 1280x720: A, B, Composition, Last preview)
-  web-60-sm  the same, with all four at 640x360
-  web-30     the same as web-60, every other frame
-  native-60  four native GPU windows (GLFW) showing the same pictures: no readback at all
+  web-sm     the same, with all four at 640x360
+  native     four native GPU windows (GLFW) showing the same pictures: no readback at all
+
+Pass: the host at the target fps with no late frames, and the Viewers at the target fps too.
 
 and prints, per phase, the host's frame timing and late frames, the readback cost, and what the
 Viewers actually showed (frames per second, latency). The results are also saved to
@@ -45,7 +47,7 @@ from lumensynth.manifest import KINDS                       # noqa: E402
 from lumensynth.preview import Previews, fit                # noqa: E402
 
 SIZE = (1920, 1080)
-FPS = 60
+FPS = 30                                                    # --fps
 SKIP = 3.0                                                  # seconds not counted at a phase's start
 # the four Viewers: (label, instance, box)
 VIEWERS = [("A", "pattern1", (640, 360)), ("B", "pattern2", (640, 360)),
@@ -306,8 +308,7 @@ def web_phases(seconds, results, window_ref, done):
 
     small = {i: (iid, (640, 360)) for i, (_, iid, _) in enumerate(VIEWERS)}
 
-    plan = [("baseline", lambda n: None), ("web-60", viewers(1, sizes)), ("web-60-sm", viewers(1, small)),
-            ("web-30", viewers(2, sizes))]
+    plan = [("baseline", lambda n: None), ("web", viewers(1, sizes)), ("web-sm", viewers(1, small))]
     for name, each in plan:
         server.send(f"phase {name}: running {seconds:.0f} s".encode(), text=True)
         print(f"  {name} ...", flush=True)
@@ -437,8 +438,8 @@ def run_native(seconds, results):
         glfw.make_context_current(main)
         glfw.poll_events()
 
-    print("  native-60 ...", flush=True)
-    st = Stats("native-60")
+    print("  native ...", flush=True)
+    st = Stats("native")
     run_phase(host, st, seconds, each)
     results["phases"].append(st.summary())
     previews.release()
@@ -450,7 +451,7 @@ def run_native(seconds, results):
 
 
 def report(results):
-    lines = ["PROTOTYPE #63: four live Viewers, starter patch at 1920x1080 60 fps with Video Out over Spout",
+    lines = [f"PROTOTYPE #63: four live Viewers, starter patch at 1920x1080 {FPS} fps with Video Out over Spout",
              f"Machine: {results['machine']}", f"GPU: {results.get('renderer')}"]
     if results.get("gpu_warning"):
         lines.append(f"GPU WARNING: {results['gpu_warning']}")
@@ -467,7 +468,7 @@ def report(results):
                      f"{ivs:>21}{str(p['patch_ms']['mean']):>10}"
                      f"{str(p['viewer_work_ms']['mean']):>11}{vf:>24}"
                      f"{str(p['viewer_latency_ms']['mean']):>12}{p['viewer_frames_dropped']:>9}")
-    lines += ["", "Pass: host fps ~60 with no late frames, and every Viewer near 60 (web-60 / native-60).",
+    lines += ["", f"Pass: host at {FPS} fps with no late frames, and every Viewer near {FPS} (web or native).",
               "", json.dumps(results, indent=1)]
     return "\n".join(lines)
 
@@ -476,11 +477,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seconds", type=float, default=30.0)
     ap.add_argument("--only", choices=["web", "native"])
+    ap.add_argument("--fps", type=int, default=30)
     a = ap.parse_args()
+    global FPS
+    FPS = a.fps
     print(__doc__.split("\n\n")[0], flush=True)
     print("Keep the laptop plugged in. Don't touch the windows while it runs (about "
-          f"{(a.seconds + 1) * 5 / 60:.0f} minutes).\n", flush=True)
-    results = {"machine": f"{platform.node()} / {platform.platform()} / {platform.processor()}",
+          f"{(a.seconds + 1) * 4 / 60:.0f} minutes).\n", flush=True)
+    results = {"machine": f"{platform.node()} / {platform.platform()} / {platform.processor()}", "fps": FPS,
                "seconds_per_phase": a.seconds, "phases": []}
     if a.only != "native":
         run_web(a.seconds, results)
