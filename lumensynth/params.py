@@ -5,8 +5,8 @@ Values are held in the manifest's real units. A float glides: a new value is rea
 straight line over its glide time (the manifest's suggestion, or the patch's override for the
 instance), starting from wherever it is when the change arrives, so nothing jumps. Choices,
 toggles and triggers step. A rate parameter is a speed: the host integrates it, gliding speed
-and all, into an accumulated position, which is what the shader sees. A rate synced to the beat
-(the patch's "sync": {"<id>": "beat"}) is a speed per beat of the master clock.
+and all, into an accumulated position, which is what the shader sees. A rate that runs per beat
+(listed in the patch's "per_beat") is a speed per beat of the master clock.
 
 A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
 either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
@@ -17,6 +17,7 @@ import math
 import re
 
 from .manifest import MAX_TEXT
+from .messages import number
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -36,12 +37,6 @@ def to_norm(p, value):
     if p.curve == "log":
         return math.log(value / lo) / math.log(hi / lo)
     return (value - lo) / (hi - lo)
-
-
-def _number(arg):
-    if isinstance(arg, bool) or not isinstance(arg, (int, float)) or not math.isfinite(arg):
-        return None
-    return float(arg)
 
 
 def _truthy(arg, current):
@@ -78,7 +73,7 @@ class Glide:
         d = min(e, self.duration)
         return self.start * d + (self.target - self.start) * d * d / (2 * self.duration) + self.target * (e - d)
 
-    def advance(self, dt, beats=0.0):
+    def advance(self, dt):
         """Move on dt seconds; returns the integral of the value over them (for rates)."""
         e0 = self.elapsed
         area = self._area(e0 + dt) - self._area(e0)
@@ -91,10 +86,11 @@ class Values:
     `overrides` are the parameters the patch or a control message has set: one that follows a
     host-wide value (manifest "follows") takes the host's until it is set."""
 
-    def __init__(self, manifest, params=None, glide=None, depth=None, sync=None):
+    def __init__(self, manifest, params=None, glide=None, depth=None, per_beat=None):
+        """per_beat: the rate parameters that are a speed per beat (others are ignored)."""
         self.manifest = manifest
         rates = {p.id for p in manifest.parameters if p.rate}
-        self.by_beat = {k for k, v in (sync or {}).items() if v == "beat" and k in rates}
+        self.per_beat = {k for k in (per_beat or ()) if isinstance(k, str) and k in rates}
         self.glide_override = {k: float(v) for k, v in (glide or {}).items() if self._float(k)}
         self.targets = {}
         self.glides = {}
@@ -122,7 +118,7 @@ class Values:
 
     @staticmethod
     def _depth(p, arg):
-        v = _number(arg)
+        v = number(arg)
         if v is None:
             return None
         width = p.range[1] - p.range[0]
@@ -133,14 +129,14 @@ class Values:
         aren't one. Floats clamp to the range."""
         arg = args[0] if args else None
         if p.type == "float":
-            v = _number(arg)
+            v = number(arg)
             if v is None:
                 return None
             return from_norm(p, v) if norm else min(max(v, p.range[0]), p.range[1])
         if p.type == "choice":
             if isinstance(arg, str):
                 return next((c for c in p.choices if c.lower() == arg.lower()), None)
-            v = _number(arg)
+            v = number(arg)
             if v is None:
                 return None
             i = round(v * (len(p.choices) - 1)) if norm else int(v)
@@ -150,7 +146,7 @@ class Values:
         if p.type == "color":
             if isinstance(arg, str) and _HEX.match(arg):
                 return arg.lower()
-            rgb = [_number(a) for a in args[:3]]
+            rgb = [number(a) for a in args[:3]]
             if len(rgb) == 3 and None not in rgb:
                 return "#" + "".join(f"{round(min(max(c, 0.0), 1.0) * 255):02x}" for c in rgb)
             return None
@@ -191,12 +187,12 @@ class Values:
 
     def advance(self, dt, beats=0.0):
         """Move glides and rate positions on by dt seconds, over which the master clock moved
-        on `beats` beats. A rate synced to the beat is a speed per beat: its position moves on
+        on `beats` beats. A rate that runs per beat is a speed per beat: its position moves on
         by its mean value over the step times the beats."""
         for pid, g in self.glides.items():
             value = g.value
             area = g.advance(dt)
-            if pid in self.by_beat:
+            if pid in self.per_beat:
                 area = area / dt * beats if dt > 0 else value * beats
             if pid in self.positions:
                 self.positions[pid] += area

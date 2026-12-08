@@ -5,6 +5,7 @@ file it writes. The GL tests skip without an OpenGL 3.3 context; CI runs them on
 import json
 import os
 import sys
+import threading
 
 import numpy as np
 import pytest
@@ -201,6 +202,47 @@ def test_a_patch_from_a_newer_version_fails_clearly_and_the_running_patch_plays_
     np.testing.assert_array_equal(after, before)
 
 
+# --- Loading a patch over the control path (/lumensynth/patch/load <path>, as OSC sends it)
+
+def test_a_control_message_loads_a_patch_file(ctx, tmp_path):
+    (tmp_path / "look.json").write_text(json.dumps(TWO_PATTERNS), encoding="utf-8")
+    with make_host(ctx) as host:
+        host.load_patch(SPECKLES)
+        assert host.apply_control_message("/lumensynth/patch/load", [str(tmp_path / "look.json")])
+        assert [i["id"] for i in host.patch()["instances"]] == ["fringes", "left", "right"]
+        frames(host, "fringes")
+
+
+@pytest.mark.parametrize("args", [["missing.json"], ["not_a_patch.json"], ["newer.json"], [], [3.0]])
+def test_a_patch_load_that_cant_load_changes_nothing_and_the_running_patch_plays_on(ctx, tmp_path, args, caplog):
+    (tmp_path / "not_a_patch.json").write_text("[1, 2]", encoding="utf-8")
+    (tmp_path / "newer.json").write_text(json.dumps(newer_module()), encoding="utf-8")
+    args = [str(tmp_path / a) if isinstance(a, str) else a for a in args]
+    with make_host(ctx) as host:
+        host.load_patch(SPECKLES)
+        before = frames(host, "one")[0]
+        assert host.apply_control_message("/lumensynth/patch/load", args) is False
+        assert [i["id"] for i in host.patch()["instances"]] == ["one", "two", "lines"]
+        np.testing.assert_array_equal(frames(host, "one")[0], before)
+    assert "/lumensynth/patch/load" in caplog.text
+
+
+def test_a_patch_load_from_another_thread_lands_at_the_next_frame_on_the_hosts_own(ctx, tmp_path):
+    # OSC and the page's HTTP arrive on their own threads; the GL context is the frame thread's
+    (tmp_path / "look.json").write_text(json.dumps(TWO_PATTERNS), encoding="utf-8")
+    answers = []
+    with make_host(ctx) as host:
+        host.load_patch(SPECKLES)
+        osc = threading.Thread(target=lambda: answers.append(
+            host.apply_control_message("/lumensynth/patch/load", [str(tmp_path / "look.json")])))
+        osc.start()
+        osc.join()
+        assert answers == [True]
+        assert [i["id"] for i in host.patch()["instances"]] == ["one", "two", "lines"]
+        frames(host, "fringes")
+        assert [i["id"] for i in host.patch()["instances"]] == ["fringes", "left", "right"]
+
+
 # --- The starter patch
 
 def test_a_new_patch_is_two_patterns_into_interferences_beams_into_an_output(ctx):
@@ -271,7 +313,13 @@ def test_the_last_patch_reopens_at_start_and_moire_studios_folder_is_never_touch
         session = settings.Session(host, settings.config_dir())
         session.start()
         assert host.patch() == want_patch
-        np.testing.assert_array_equal(frames(host, "interference1", t=1.0)[0], want)
+        # Both frames are at 1 s on the host's own clock, from the same patch. macOS's Apple
+        # Software Renderer can still differ in the last bit between two loads of the same shader
+        # with the same uniforms (measured on CI: Pattern's phase output changes between loads and
+        # not between frames, by float rounding, which Interference's fringes turn into up to
+        # 6e-5); every other renderer gives identical frames. 1e-4 of a picture's ~2.3 is far
+        # below what a wrong parameter or time changes.
+        np.testing.assert_allclose(frames(host, "interference1", t=1.0)[0], want, rtol=0, atol=1e-4)
         session.close()
     assert want_patch != starter
     assert list(moire.iterdir()) == []

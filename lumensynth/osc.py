@@ -14,6 +14,7 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/resolume_port <n>          ... and its port (7000)
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, its answers (3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/patch/load <path>          open a patch file (on this computer), at the next frame
     /beat, /measure, /bpm, /confidence     Hybrid Labs Pulse's beat and tempo (osc_clock.py)
     /composition/tempocontroller/tempo     Resolume's tempo, 0..1 over 20-500 BPM (osc_clock.py)
 
@@ -27,6 +28,8 @@ import struct
 import threading
 import time
 from collections import deque
+
+from .messages import address_key
 
 OSC_PORT = 9010
 ADDRESS_HELP = [line.strip() for line in __doc__.splitlines() if line.strip().startswith("/lumensynth")]
@@ -173,7 +176,7 @@ class OscServer:
 
     def handle(self, addr, args, sender=None):
         """Apply one message. `sender` is the controller's IP, so feedback isn't echoed to it."""
-        wants_sync = addr.lower().rstrip("/") == SYNC
+        wants_sync = address_key(addr) == SYNC
         if not self.feedback:
             return wants_sync or self.host.apply_control_message(addr, args)
         ok = wants_sync

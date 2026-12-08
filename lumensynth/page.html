@@ -112,7 +112,7 @@ let previewers = [];
 
 // ---------------------------------------------------------------- instance panels
 function control(inst, p) {
-  const addr = `/lumensynth/${inst.id}/${p.id}`;
+  const addr = CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id);
   const row = document.createElement("div");
   row.className = "param";
   const label = document.createElement("span");
@@ -211,7 +211,7 @@ function renderClock(c) {
     const li = document.createElement("li");
     if (s.id === c.leader) li.className = "leader";
     li.innerHTML = `<span class="dot${s.alive ? " alive" : ""}"></span><span class="name"></span><span class="bpm"></span>`;
-    li.children[1].textContent = `${i + 1}. ${s.id} (${s.kind})`;
+    li.children[1].textContent = `${i + 1}. ${s.id} (${s.reach})`;
     li.children[2].textContent = s.bpm ? s.bpm.toFixed(1) : "";
     if (s.id !== "tap") {
       for (const [label, d] of [["↑", -1], ["↓", 1]]) {
@@ -220,7 +220,7 @@ function renderClock(c) {
           const o = order.slice(), j = i + d;
           if (j < 0 || j >= o.length) return;
           [o[i], o[j]] = [o[j], o[i]];
-          send("/lumensynth/clock_priority", ...o);
+          send(CFG.control.clock_priority, ...o);
         };
         li.append(b);
       }
@@ -270,11 +270,11 @@ async function boot() {
   for (const [w, h] of CFG.canvas_sizes) $("canvas").append(new Option(`${w} × ${h}`, `${w}x${h}`));
   $("canvas").onchange = e => { const [width, height] = e.target.value.split("x").map(Number); api("/api/canvas", {width, height}); };
   Object.assign($("stageWhite"), {min: CFG.stage_white_range[0], max: CFG.stage_white_range[1]});
-  $("stageWhite").oninput = e => send("/lumensynth/stage_white", Number(e.target.value));
-  for (let n = 1; n <= 16; n++) $("beatsPerBar").append(new Option(n, n));
-  $("beatsPerBar").onchange = e => send("/lumensynth/beats_per_bar", Number(e.target.value));
-  $("tap").onclick = () => send("/lumensynth/tap");
-  document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "t" && !/INPUT|SELECT/.test(e.target.tagName)) send("/lumensynth/tap"); });
+  $("stageWhite").oninput = e => send(CFG.control.stage_white, Number(e.target.value));
+  for (let n = 1; n <= CFG.max_beats_per_bar; n++) $("beatsPerBar").append(new Option(n, n));
+  $("beatsPerBar").onchange = e => send(CFG.control.beats_per_bar, Number(e.target.value));
+  $("tap").onclick = () => send(CFG.control.tap);
+  document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "t" && !/INPUT|SELECT/.test(e.target.tagName)) send(CFG.control.tap); });
   $("fullPreview").onclick = () => {
     if (window.pywebview && window.pywebview.api) window.pywebview.api.full_preview();
     else window.open("/full", "_blank");

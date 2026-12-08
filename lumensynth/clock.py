@@ -11,7 +11,7 @@ never sleep.
 Clock sources sit behind one adapter interface (ClockSource). A source:
     id       its name in the priority order, the patch and Host status: "pulse", "resolume",
              "rtpmidi", "usb_midi" (#57, #58) or "tap"
-    kind     "network", "local" or "tap": the default priority order ranks them in that order
+    reach    "network", "local" or "tap": the default priority order ranks them in that order
     handle(address, args, now)   offered every control message first; True if it took it
                                  (how OSC sources such as Pulse and Resolume listen, #57)
     alive(now)   whether it is sending; a source that stops being alive is failed over from
@@ -22,8 +22,9 @@ A source fed from elsewhere (a MIDI port's thread, #58) calls its own methods wi
 time (Host.time) under Host.lock. BeatSource is a base for sources that send beats and tempo.
 """
 import math
+from dataclasses import dataclass
 
-KINDS = ("network", "local", "tap")
+REACHES = ("network", "local", "tap")       # where a clock source's tempo comes from
 DEFAULT_PRIORITY = ("pulse", "resolume", "rtpmidi", "usb_midi", "tap")    # the spec's: network first
 FRESH_BEATS = 2.0           # beats of silence before a beat sender counts as gone (beat.h)
 TEMPO_ONLY_TIMEOUT = 60.0   # seconds a tempo-only sender stays alive after its last tempo
@@ -40,6 +41,21 @@ MAX_BEATS_PER_BAR = 16
 
 def valid_bpm(bpm):
     return bpm is not None and math.isfinite(bpm) and BPM_RANGE[0] <= bpm <= BPM_RANGE[1]
+
+
+def fresh(since, bpm):
+    """Whether a sender whose last beat (or MIDI clock pulse) was `since` seconds ago, at `bpm`,
+    is still sending: FRESH_BEATS beats of silence end it."""
+    return valid_bpm(bpm) and since <= FRESH_BEATS * 60.0 / bpm
+
+
+@dataclass(frozen=True)
+class ClockReading:
+    """What the master clock gives modules: a continuous beat count (42.5: half way from beat
+    42 to 43), the tempo and the bar's length in beats."""
+    beat: float = 0.0
+    bpm: float = DEFAULT_BPM
+    beats_per_bar: int = DEFAULT_BEATS_PER_BAR
 
 
 class BeatClock:
@@ -84,7 +100,7 @@ class BeatClock:
         self.anchor = now
 
     def fresh(self, now, bpm):
-        return self.anchor is not None and valid_bpm(bpm) and now - self.anchor <= FRESH_BEATS * 60.0 / bpm
+        return self.anchor is not None and fresh(now - self.anchor, bpm)
 
     def position(self, now, bpm):
         """The count plus the beats since its anchor; None before the first anchor."""
@@ -97,7 +113,7 @@ class ClockSource:
     """The adapter interface (see the module docstring). The defaults: takes no messages, is
     never alive, has no tempo and no beats."""
     id = "source"
-    kind = "network"
+    reach = "network"
 
     def handle(self, address, args, now):
         return False
@@ -119,8 +135,8 @@ class BeatSource(ClockSource):
     its own) after the last one. Beats from a source
     count only while it is alive and the master follows it, which the master decides."""
 
-    def __init__(self, id, kind="network"):
-        self.id, self.kind = id, kind
+    def __init__(self, id, reach="network"):
+        self.id, self.reach = id, reach
         self.clock = BeatClock()
         self.tempo = None           # the sender's own tempo, if it says
         self.last_tempo = None      # when it last did
@@ -149,7 +165,7 @@ class BeatSource(ClockSource):
     def alive(self, now):
         bpm = self.bpm(now)
         if self.clock.last_beat is not None:
-            return valid_bpm(bpm) and now - self.clock.last_beat <= FRESH_BEATS * 60.0 / bpm
+            return fresh(now - self.clock.last_beat, bpm)
         return self.last_tempo is not None and now - self.last_tempo <= self.tempo_timeout
 
     def beat(self, now):
@@ -162,7 +178,7 @@ class TapTempo(ClockSource):
     """Tap tempo, the always-present last source: from the second tap in a 15 s window, the
     tempo is the average of the last (up to 4) taps' gaps; each tap is a beat."""
     id = "tap"
-    kind = "tap"
+    reach = "tap"
 
     def __init__(self, bpm=DEFAULT_BPM):
         self.tempo = float(bpm)
@@ -216,8 +232,8 @@ class MasterClock:
     # ------------------------------------------------------------ setup
     def add_source(self, source):
         """Add a clock source (the adapter interface). The tap is always there."""
-        if source.kind not in KINDS[:2]:
-            raise ValueError(f"a clock source is network or local, not {source.kind!r}")
+        if source.reach not in REACHES[:2]:
+            raise ValueError(f"a clock source is network or local, not {source.reach!r}")
         if source.id in self.sources:
             raise ValueError(f"there is already a clock source {source.id!r}")
         self.sources[source.id] = source
@@ -227,7 +243,7 @@ class MasterClock:
         local; tap tempo always last."""
         listed = [i for i in self.priority if i in self.sources and i != self.tap.id]
         rest = sorted((s for i, s in self.sources.items() if i not in listed and i != self.tap.id),
-                      key=lambda s: KINDS.index(s.kind))
+                      key=lambda s: REACHES.index(s.reach))
         return [self.sources[i] for i in listed] + rest + [self.tap]
 
     def set_priority(self, ids):
@@ -311,8 +327,12 @@ class MasterClock:
             self._following = leader.id
         self.beat = own + self._offset
 
+    def reading(self):
+        """The clock as modules see it now (ClockReading)."""
+        return ClockReading(self.beat, self.bpm, self.beats_per_bar)
+
     def status(self, now):
         return {"leader": self.leader, "bpm": self.bpm, "beat": self.beat,
                 "beats_per_bar": self.beats_per_bar,
-                "sources": [{"id": s.id, "kind": s.kind, "alive": bool(s.alive(now)), "bpm": s.bpm(now)}
+                "sources": [{"id": s.id, "reach": s.reach, "alive": bool(s.alive(now)), "bpm": s.bpm(now)}
                             for s in self.order()]}
