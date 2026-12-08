@@ -16,9 +16,13 @@ _Avoid_: effect (unless it is one), extension
 Working title for the family of modules that model optical phenomena; the final name is still open.
 _Avoid_: the ecosystem, the synth
 
+**Host**:
+The app that runs LumenSynth patches, taking live inputs and sending pictures to other visual software.
+_Avoid_: engine, runtime, player
+
 **Module**:
-One LumenSynth plugin, built to combine with the others; Moire Pattern and Moire Synth are the first two.
-_Avoid_: oscillator, processor, unit
+One LumenSynth building block the host runs, built to combine with the others by passing pictures and fields.
+_Avoid_: oscillator, processor, unit, plugin
 
 ## Patterns
 
@@ -35,11 +39,77 @@ One pattern drawn in the app, blended over the layers beneath it.
 _Avoid_: carrier (in the app)
 
 **Field**:
-The per-pixel value a pattern computes before it becomes colour.
+A per-pixel quantity that is not colour, such as phase, coordinates or polarization, computed inside a pattern or passed between modules.
 _Avoid_: signal, map, texture
 
-## Inputs
+**Phase**:
+How far through its repeat a pattern is at a pixel, counted in cycles without wrapping; one cycle is one fringe.
+_Avoid_: angle, offset
+
+## Patching
+
+**Patch**:
+A saved graph of module instances, their wires and their parameter values, pinned to the module versions it was made with.
+_Avoid_: scene, preset (a preset is one module's settings), project
+
+**Instance**:
+One use of a module in a patch, with its own name, parameter values and seed.
+_Avoid_: node, copy
+
+**Port**:
+A named input or output on a module; a module's first output is its main output.
+_Avoid_: jack, socket, pin
+
+**Wire**:
+A connection from one module's output port to another's input port, carrying one kind.
+_Avoid_: cable, link, edge, signal
+
+**Kind**:
+What a wire carries: Picture, Phase, Coordinates or Polarization; the host defines the set, and each kind can be read as a picture or as a single value.
+_Avoid_: type, format, channel
+
+**Coverage**:
+How much of a field is present at a pixel; where there is none, the receiving module uses its own parameters.
+_Avoid_: mask, alpha (except in a picture)
+
+**Feedback loop**:
+Wires that lead from a module back to itself; the wire that closes the loop carries the previous frame.
+_Avoid_: cycle, recursion
+
+## Parameters
+
+**Parameter**:
+One setting of a module, held in real units (degrees, cycles, nanometres) with a range and a default.
+_Avoid_: control, knob, uniform
+
+**Rate parameter**:
+A parameter that sets a speed, such as Spin; the host accumulates it into a position so changing it never jumps.
+_Avoid_: speed control
+
+**Field-driven parameter**:
+A parameter that also takes a wire, which varies it per pixel.
+_Avoid_: modulation input, CV
+
+**Glide**:
+The host smoothing a parameter's change over time.
+_Avoid_: lag, slew, smoothing
+
+**Quality**:
+A module's choice between cheaper and more faithful rendering, set for every module at once by the host's Draft or Show level.
+_Avoid_: LOD, resolution
+
+## Time
+
+**Master clock**:
+The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo.
+_Avoid_: sync, transport
+
+## Inputs and outputs
 
 **Live input**:
-A picture arriving in real time from outside, such as NDI, Spout or a webcam, that a module can process.
+A picture arriving in real time from outside, over NDI, Spout, Syphon or a webcam, brought into a patch by one of the host's input modules.
 _Avoid_: camera feed, source (ambiguous with Resolume's sources)
+
+**Output**:
+One of the host's modules that sends a picture from a patch to other visual software over Spout, Syphon or NDI; a patch can have several.
+_Avoid_: sender, sink, destination
