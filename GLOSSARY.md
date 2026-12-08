@@ -102,6 +102,18 @@ _Avoid_: lag, slew, smoothing
 A module's choice between cheaper and more faithful rendering, set for every module at once by the host's Draft or Show level.
 _Avoid_: LOD, resolution
 
+**Modulator**:
+A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
+_Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
+
+**Trigger**:
+A one-shot action rather than a value, such as Take, loading a Look or tapping the tempo, fired by a button, a MIDI note or OSC.
+_Avoid_: event, cue, bang
+
+**Preset**:
+One instance's saved parameter values, recalled onto that instance or another of the same module.
+_Avoid_: look (a whole chain), patch, scene
+
 ## Light
 
 **Light**:
