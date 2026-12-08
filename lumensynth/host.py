@@ -55,6 +55,7 @@ import zlib
 import moderngl
 
 from .clock import MasterClock
+from .osc_clock import PulseSource, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import ManifestError, Registry
 from . import patch as patch_file
@@ -120,6 +121,8 @@ class Host:
         self.fields = {}                    # the running patch's fields the host doesn't read (outputs, ...)
         self.time = 0.0
         self.clock = MasterClock()          # the master clock (clock.py); sources: clock.add_source
+        for source in (PulseSource(), ResolumeSource()):    # network sources on the OSC port (osc_clock.py)
+            self.clock.add_source(source)
         self.clock.update(self.time)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self.listeners = []                 # called with no arguments after a control change
