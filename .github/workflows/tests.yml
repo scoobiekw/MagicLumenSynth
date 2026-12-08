@@ -74,5 +74,5 @@ jobs:
 
       - name: Host tests
         run: >-
-          python -m pytest -rs tests/test_lumensynth_host.py tests/test_lumensynth_params.py
+          python -m pytest -rs -s tests/test_zz_diag_macos.py tests/test_lumensynth_host.py tests/test_lumensynth_params.py
           tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py
