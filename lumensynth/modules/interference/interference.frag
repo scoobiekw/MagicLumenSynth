@@ -78,6 +78,20 @@ Beam readBeam(sampler2D tex, int plugged, int kind, int pair)
     return Beam(vec3(1.0), vec2(v.r, 0.0), v.a, false);
 }
 
+// Trig by Taylor series (lumen_cos_cycles, and the series below), not the driver's sin/cos: some
+// drivers' (Apple's software renderer) are only good to ~1e-3, which tilts fringes off their
+// spacing and, in sin(x)/x near x = 0, loses a percent of fringe visibility.
+
+// sin(pi f) / (pi f), series to x^18 (under 1e-8 at f = 1); 0 past f = 1
+float fade(float f)
+{
+    if (f >= 1.0) return 0.0;
+    float x2 = PI * PI * f * f;
+    float s = 1.0;
+    for (int k = 9; k >= 1; k--) s = 1.0 - s * x2 / float((2 * k) * (2 * k + 1));
+    return s;
+}
+
 // The Light at path difference d nm: its interference colour T(d) (rgb) and luminance (a), and
 // |gamma(d)|. T is even in d. Texel centres, clamp to edge: no blend with the far end at d = 0.
 struct Fringe { vec4 colour; float gamma; };
@@ -91,13 +105,11 @@ Fringe lightAt(float d)
     float x = (u * (n - 1.0) + 0.5) / n;
     vec4 re = texture(light_table, vec2(x, 0.25));
     vec4 im = texture(light_table, vec2(x, 0.75));
-    float carrier = 2.0 * PI * fract(d / light_lambda);
-    return Fringe(re * cos(carrier) - im * sin(carrier), length(vec2(re.a, im.a)));
+    float carrier = fract(d / light_lambda);         // cycles
+    return Fringe(re * lumen_cos_cycles(carrier) - im * lumen_cos_cycles(carrier - 0.25), length(vec2(re.a, im.a)));
 }
 
 vec2 wrapped(vec2 d) { return d - floor(d + 0.5); }
-
-float fade(float f) { return f < 1e-4 ? 1.0 : (f < 1.0 ? sin(PI * f) / (PI * f) : 0.0); }
 
 void main()
 {
@@ -109,8 +121,8 @@ void main()
 
     // delta in nm = cycles * nm_per_cycle (phases: may have seams) + nm (smooth)
     vec2 cycles = a.phase - b.phase;
-    float ang = radians(tilt_angle);
-    float tilt = dot(cn, vec2(cos(ang), sin(ang))) * fringe_spacing * light_lambda;
+    float turn = tilt_angle / 360.0;
+    float tilt = dot(cn, vec2(lumen_cos_cycles(turn), lumen_cos_cycles(turn - 0.25))) * fringe_spacing * light_lambda;
     float nm = tilt;
     if (plug_path == 1) {
         vec4 v = texelFetch(in_path, ivec2(gl_FragCoord.xy), 0);
