@@ -82,6 +82,28 @@ def test_angle_offset_zoom_and_spin_draw_as_the_app_draws_them(ctx, t):
     assert_renderers_agree(got, want)
 
 
+@pytest.mark.parametrize("kind", list(moire_studio.PATTERNS))
+def test_every_pattern_is_the_golden_image_the_app_draws(ctx, kind):
+    # the app's own pattern renderer is the golden image, so a pattern change there fails here
+    size = 256
+    got = host_picture(ctx, size, size, pattern=kind, spacing=24 / size, weight=0.5, count=12)[..., 3]
+    want = moire_studio.render_pattern(kind, size, 24, 0.5, 12, size)
+    diff = np.abs(got - want)
+    assert diff.mean() < 0.02
+    assert (diff > 0.5).mean() < 0.005
+
+
+@pytest.mark.parametrize("kind, curl", [("spiral", -1.0), ("spiral", 0.4), ("log_spiral", -1.0), ("dots_hex", 1.0)])
+def test_zoom_and_curl_draw_as_the_app_draws_them(ctx, kind, curl):
+    size = 256
+    got = host_picture(ctx, size, size, pattern=kind, spacing=20 / size, weight=0.45, count=3, zoom=1.7,
+                       curl=curl)[..., 3]
+    want = moire_studio.render_pattern(kind, size, 20, 0.45, 3, size, zoom=1.7, bend=curl)
+    diff = np.abs(got - want)
+    assert diff.mean() < 0.02
+    assert (diff > 0.5).mean() < 0.005
+
+
 def test_the_same_patch_at_twice_the_size_is_the_same_image_scaled(ctx):
     params = dict(spacing=0.1, weight=0.3, angle=20.0, offset_x=0.05)
     small = host_picture(ctx, 160, 120, **params)

@@ -9,6 +9,8 @@
 uniform int pattern;
 uniform float spacing;
 uniform float weight;
+uniform float count;        // radial, spirals, polar grid: lines round the centre (rounded)
+uniform float curl;         // spirals: how the arms bend, -1..1 (the app's bend)
 uniform float zoom;
 uniform float angle;
 uniform float spin;
@@ -28,7 +30,7 @@ void main()
     float c = cos(a), s = sin(a);
     vec2 q = vec2(c * d.x + s * d.y, -s * d.x + c * d.y);    // undo the clockwise turn
     float P = spacing * ref;
-    Field f = patternField(pattern, q / zoom, P, 1.0, ref, 1.0);
+    Field f = patternField(pattern, q / zoom, P, floor(count + 0.5), ref, curl);
     float cover = shade(fieldSD(f, weight, P * zoom, 0.0), 0, 0.0) * opacity;   // dots: edges in output px
     o_picture = vec4(color * cover, cover);
 }
