@@ -39,7 +39,9 @@ def from_norm(p, v):
 
 
 def to_norm(p, value):
-    """Real units -> 0..1 through the parameter's curve."""
+    """Real units -> 0..1 through the parameter's curve; a choice's place in its choices."""
+    if p.type == "choice":
+        return p.choices.index(value) / max(len(p.choices) - 1, 1)
     lo, hi = p.range
     if p.curve == "log":
         return math.log(value / lo) / math.log(hi / lo)
@@ -242,8 +244,7 @@ class Values:
             return float(round(value)) if p.whole else value     # an index stays whole
         if p.type == "choice":
             n = len(p.choices) - 1
-            i = p.choices.index(base) / n if n else 0.0
-            return p.choices[round(min(max(i + swing, 0.0), 1.0) * n)]
+            return p.choices[round(min(max(to_norm(p, base) + swing, 0.0), 1.0) * n)]
         return (1.0 if base else 0.0) + swing >= 0.5                    # toggle
 
     def advance(self, dt, beats=0.0, clock=None):

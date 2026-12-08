@@ -257,6 +257,7 @@ function modulator(p, addr, row) {
   phase.onchange = () => send(mod + "phase", parseFloat(phase.value));
   const depth = field("Depth", Object.assign(document.createElement("input"), {type: "range", min: -1, max: 1, step: 0.01}));
   depth.oninput = () => send(mod + "depth", parseFloat(depth.value));
+  for (const k of CFG.midi_learn.mod) panel.append(midiLearn(mod + k, null, "MIDI " + k));
   const now = Object.assign(document.createElement("span"), {className: "modnow"});
   panel.append(now);
   const track = document.createElement("div"); track.className = "modtrack";
@@ -340,7 +341,7 @@ function midiLearn(addr, value = null, label = "MIDI") {
     const m = (midi.mappings || []).find(m => m.target === key && (m.value ?? null) == value);
     learning = midi.learning === key && (midi.learning_value ?? null) == value;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (value === null ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
+    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
     learn.title = learning ? "Move a control on your MIDI controller (click to stop)"
       : (m ? `${m.message === "cc" ? "CC" : "Note"} ${m.number}, channel ${m.channel}, ${m.port}: click to learn another`
            : "MIDI learn: click, then move a control");
@@ -402,7 +403,7 @@ function buildInstances(state) {
         box.append(groups[g]);
       }
       const [row, update] = control(inst, p);
-      if (["float", "choice", "trigger"].includes(p.type)) {
+      if (CFG.midi_learn.types.includes(p.type)) {
         row.classList.add("learnable");
         row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
       }

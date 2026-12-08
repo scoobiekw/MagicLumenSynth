@@ -23,7 +23,8 @@ HTTP API (JSON in and out):
                               beats per bar's limit, the control addresses it sends to
                               ("param" has {instance} and {param} to fill in, "preset_save",
                               "preset_recall", "look" and "look_save" {instance}), the OSC
-                              addresses' help, host_error (why there is no Host: no GL here)
+                              addresses' help, host_error (why there is no Host: no GL here),
+                              what MIDI learn takes ("midi_learn": midimap.learnable)
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
@@ -85,6 +86,7 @@ from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LOOK_ADDRESS, PARAM_ADDRESS, P
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .live import FPS, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
+from .midimap import learnable
 from .modulators import DIVISIONS, FREE_HZ, SHAPES
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
@@ -113,6 +115,13 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save"}             # <input> <name>
 log = logging.getLogger("lumensynth.app")
+
+
+def learning_state(learning):
+    """What MIDI learn is waiting to bind (midimap.Learning or None), as the page reads it."""
+    return {"learning": learning.target if learning else None,
+            "learning_args": learning.args if learning else [],
+            "learning_value": learning.value if learning else None}
 
 
 def parameter(p, value, values=None):
@@ -402,7 +411,8 @@ class App:
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "stage_white_range": list(STAGE_WHITE_RANGE), "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
-                "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ)}}
+                "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ)},
+                "midi_learn": learnable()}
 
     def state(self):
         host = self.host
@@ -436,9 +446,7 @@ class App:
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None,
-                         "mappings": host.midi_map.mappings(), "learning": host.midi_map.learning,
-                         "learning_args": host.midi_map.learning_args,
-                         "learning_value": host.midi_map.learning_value,
+                         "mappings": host.midi_map.mappings(), **learning_state(host.midi_map.learning),
                          "error": host.midi_map.error}}
 
     def viewer_state(self, host):

@@ -1018,6 +1018,7 @@ class Host:
 
     def release(self):
         self.resolume_poll.stop()
+        self.midi_map.close()
         if self.graph is not None:
             self.graph.release()
             self.graph = None

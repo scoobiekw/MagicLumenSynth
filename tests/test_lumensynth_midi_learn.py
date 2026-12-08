@@ -159,7 +159,7 @@ def test_learning_a_parameter_waits_for_a_cc_and_a_note_doesnt_bind_it(host):
     host.midi_map.learn("/lumensynth/dial1/level")
     keys.send(NOTE_ON, 60, 100)
     assert host.midi_map.mappings() == []
-    assert host.midi_map.learning == "/lumensynth/dial1/level"
+    assert host.midi_map.learning.target == "/lumensynth/dial1/level"
     keys.send(CC, 1, 5)
     assert host.midi_map.learning is None
     assert [m["number"] for m in host.midi_map.mappings()] == [1]
@@ -177,9 +177,10 @@ def test_a_control_drives_one_target_and_a_target_has_one_control(host):
 
 
 def test_learn_refuses_what_the_patch_has_no_control_for_and_a_mapping_clears(host):
-    for address in ("/lumensynth/dial1/nothing", "/lumensynth/nobody/level", "/lumensynth/dial1/on"):
+    for address in ("/lumensynth/dial1/nothing", "/lumensynth/nobody/level", "/lumensynth/dial1/mode/norm",
+                    "/lumensynth/dial1/level/mod/shape", "/lumensynth/dial1/level/depth"):
         with pytest.raises(ValueError):
-            host.midi_map.learn(address)                # a toggle has no /norm to map a CC to
+            host.midi_map.learn(address)                # not a parameter, nor a modulator's depth or rate
     c = Controller(host)
     host.midi_map.learn("/LumenSynth/Dial1/Level")      # addresses ignore case
     c.send(CC, 7, 1)
@@ -271,3 +272,51 @@ def test_cc_and_notes_over_rtpmidi_are_mapped_as_its_own_port(host):
     usb = Controller(host)
     usb.send(CC, 7, 0)                                  # the same CC from the USB port isn't mapped
     assert value(host, "dial1", "level") == pytest.approx(10)
+
+
+def mod(host, iid, pid):
+    """A parameter's modulator settings."""
+    return next(i for i in host.patch()["instances"] if i["id"] == iid)["mods"][pid]
+
+
+def test_a_note_learned_for_a_toggle_flips_it_on_each_press(host):
+    pad = Controller(host)
+    host.midi_map.learn("/lumensynth/dial1/on")
+    pad.send(NOTE_ON, 40, 100)                          # binds it
+    assert value(host, "dial1", "on") is False
+    pad.send(NOTE_ON, 40, 100)
+    assert value(host, "dial1", "on") is True
+    pad.send(NOTE_OFF, 40, 0)                           # a release does nothing
+    assert value(host, "dial1", "on") is True
+    pad.send(NOTE_ON, 40, 100)
+    assert value(host, "dial1", "on") is False
+
+
+def test_a_cc_learned_for_a_toggle_sets_it_on_above_0_and_off_at_0(host):
+    switch = Controller(host)
+    host.midi_map.learn("/lumensynth/dial1/on")
+    switch.send(CC, 64, 127)                            # binds it
+    switch.send(CC, 64, 127)
+    assert value(host, "dial1", "on") is True
+    switch.send(CC, 64, 90)                             # still on
+    assert value(host, "dial1", "on") is True
+    switch.send(CC, 64, 0)
+    assert value(host, "dial1", "on") is False
+
+
+def test_a_modulators_depth_and_rate_learn_a_cc_across_their_norm(host):
+    knobs = Controller(host)
+    host.midi_map.learn("/lumensynth/dial1/level/mod/depth")
+    knobs.send(CC, 10, 5)                               # binds it
+    knobs.send(CC, 10, 127)
+    assert mod(host, "dial1", "level")["depth"] == pytest.approx(1)
+    knobs.send(CC, 10, 0)
+    assert mod(host, "dial1", "level")["depth"] == pytest.approx(-1)
+    host.midi_map.learn("/lumensynth/dial1/level/mod/rate")
+    knobs.send(CC, 11, 5)
+    knobs.send(CC, 11, 0)                               # synced: the shortest division
+    assert mod(host, "dial1", "level")["rate"] == "1/16 triplet"
+    knobs.send(CC, 11, 127)                             # and the longest
+    assert mod(host, "dial1", "level")["rate"] == "16 bars dotted"
+    assert [m["target"] for m in host.midi_map.mappings()] == [
+        "/lumensynth/dial1/level/mod/depth", "/lumensynth/dial1/level/mod/rate"]
