@@ -9,11 +9,14 @@ and all, into an accumulated position, which is what the shader sees. A rate syn
 (the patch's "sync": {"<id>": "beat"}) is a speed per beat of the master clock.
 
 A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
-either way it is clamped to the range. Field-driven depths are in the parameter's units per
+either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
+characters, spaces trimmed. Field-driven depths are in the parameter's units per
 unit of the wire's scalar reading, clamped to +/- the range's width.
 """
 import math
 import re
+
+from .manifest import MAX_TEXT
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -150,6 +153,10 @@ class Values:
             rgb = [_number(a) for a in args[:3]]
             if len(rgb) == 3 and None not in rgb:
                 return "#" + "".join(f"{round(min(max(c, 0.0), 1.0) * 255):02x}" for c in rgb)
+            return None
+        if p.type == "text":
+            if isinstance(arg, str) and 0 < len(arg.strip()) <= MAX_TEXT:
+                return arg.strip()
             return None
         return None
 

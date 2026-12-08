@@ -1,9 +1,10 @@
 """Host services: CPU work a module's manifest asks for ("services": ["light"]), since modules
-have no Python of their own. The graph runner makes one of each per instance and, before the
-instance's pass, calls `uniforms(params, unit)` and sets what it returns. `unit` is the first
-texture unit after the instance's samplers (inputs and field-driven parameters), for a service
-that binds a texture. params are the instance's current values, gliding ones included, with
-parameters that follow the host (the Stage white) filled in.
+have no Python of their own. The graph runner makes one of each per instance, giving it the
+graph, and before the instance's pass calls `uniforms(params, unit)` and sets what it returns;
+after the pass it calls `after(instance, params, on_air)` (on_air is False in the warm-up).
+`unit` is the first texture unit after the instance's samplers (inputs and field-driven
+parameters), for a service that binds a texture. params are the instance's current values,
+gliding ones included, with parameters that follow the host (the Stage white) filled in.
 
 light   The instance's Light: its spectral table (spectral.py), from the `light`, `wavelength`,
         `wavelength_2`, `bandwidth` and `temperature` parameters, rebuilt only when one the
@@ -16,6 +17,11 @@ light   The instance's Light: its spectral table (spectral.py), from the `light`
           float light_lambda     the carrier wavelength in nm: what one fringe of path is
           float light_extent     the path difference (nm) the table spans
           int light_repeats      1: the table repeats every light_extent; 0: past it, E = 0
+
+spout,  An Output's send (sends.py): after the pass, the instance's main output (a Picture:
+syphon  linear, premultiplied) encoded as the receiver gets it, sRGB RGBA8 with straight alpha
+        (until Video in and out measurement, #37, confirms Resolume's convention), is sent under
+        the instance's `sender` parameter. Sets nothing.
 """
 import moderngl
 
@@ -25,9 +31,28 @@ LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavel
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
 
 
-class LightService:
-    def __init__(self, ctx):
-        self.ctx = ctx
+class Service:
+    def uniforms(self, params, unit):
+        return {}
+
+    def after(self, inst, params, on_air):
+        pass
+
+    def release(self):
+        pass
+
+
+VERTEX = """#version 330 core
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+
+class LightService(Service):
+    def __init__(self, graph):
+        self.ctx = graph.ctx
         self.texture = None
         self.builds = 0             # how many times the table has been built (tests, benches)
         self._key = None
@@ -56,4 +81,53 @@ class LightService:
             self.texture = None
 
 
-SERVICES = {"light": LightService}
+ENCODE = """#version 330 core
+uniform sampler2D picture;
+out vec4 sent;
+void main() {
+    vec4 v = texelFetch(picture, ivec2(gl_FragCoord.xy), 0);
+    float a = clamp(v.a, 0.0, 1.0);
+    vec3 c = a > 0.0 ? clamp(v.rgb / a, 0.0, 1.0) : vec3(0.0);
+    c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+    sent = vec4(c, a);
+}
+"""
+
+
+class SendService(Service):
+    """Encodes an Output's picture into an RGBA8 texture (the frame it sends) and sends it."""
+    system = None
+
+    def __init__(self, graph):
+        self.graph = graph
+        ctx = graph.ctx
+        self.texture = ctx.texture(graph.size, 4, dtype="f1")
+        self.fbo = ctx.framebuffer(color_attachments=[self.texture])
+        self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=ENCODE)
+        self.vao = ctx.vertex_array(self.program, [])
+
+    def after(self, inst, params, on_air):
+        inst.outputs[inst.manifest.outputs[0].id].texture.use(0)
+        self.program["picture"].value = 0
+        self.fbo.use()
+        self.vao.render(moderngl.TRIANGLES, vertices=3)
+        sends = self.graph.sends
+        if on_air:
+            sends.send(self.system, params["sender"], self.texture, inst.id)
+        else:
+            sends.open(self.system, params["sender"], inst.id)
+
+    def release(self):
+        for obj in (self.vao, self.program, self.fbo, self.texture):
+            obj.release()
+
+
+class SpoutService(SendService):
+    system = "spout"
+
+
+class SyphonService(SendService):
+    system = "syphon"
+
+
+SERVICES = {"light": LightService, "spout": SpoutService, "syphon": SyphonService}

@@ -95,4 +95,5 @@ class Session:
             timer = self._timer
         if timer is not None:
             timer.cancel()
+            timer.join()            # a write already under way finishes before we exit
         self.flush()

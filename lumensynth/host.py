@@ -9,10 +9,14 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         host.run_frame()
         picture = host.read_output("pattern1")     # float32 (height, width, 4), top row first
         host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
+        frame = host.sent_frame("output1")         # what an Output sends: uint8 sRGB RGBA8
+
+Outputs (Spout Out, Syphon Out) send every frame run_frame() runs, through the host's senders
+(sends.py), which stay open across patches that keep their names.
 
 A patch is JSON (patch.py reads and writes the files and holds the starter patch):
     {"format": 1, "canvas": [1920, 1080], "stage_white": 5200,
-     "clock": {"priority": ["pulse", "resolume", "tap"], "beats_per_bar": 4}, "outputs": [],
+     "clock": {"priority": ["pulse", "resolume", "tap"], "beats_per_bar": 4},
      "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "name": "Pattern A",
                     "seed": 1, "params": {...}, "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01},
                     "sync": {"flow": "beat"}}],
@@ -28,8 +32,8 @@ master clock instead of per second. A wire may end at a field-driven parameter i
 `clock` is the master clock's priority order (source ids; sources it doesn't list follow,
 network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
 `seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
-id. `canvas` (absent: the host's size) sets the canvas the patch runs at. Every other field,
-here outputs for now, the host keeps as it was and writes back on save (patch()), as it does
+id. `canvas` (absent: the host's size) sets the canvas the patch runs at. Any other
+field the host keeps as it was and writes back on save (patch()), as it does
 fields it doesn't know on instances and wires. A patch loaded with the clock at t runs as if it
 had been running since 0 s, so the same patch and clock give the same frames.
 
@@ -53,6 +57,7 @@ import threading
 import zlib
 
 import moderngl
+import numpy as np
 
 from .clock import MasterClock
 from .osc_clock import PulseSource, ResolumeSource
@@ -61,6 +66,8 @@ from .manifest import ManifestError, Registry
 from . import patch as patch_file
 from .params import Values, to_norm
 from .patch import PATCH_FORMAT
+from .sends import Sends, open_sender
+from .services import SendService
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires")    # what load_patch reads
@@ -109,16 +116,19 @@ def _seed(seed, iid):
 
 
 class Host:
-    def __init__(self, size, ctx=None, module_dirs=None):
+    def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
-        module_dirs: folders of modules to use instead of the host's own (tests)."""
+        module_dirs: folders of modules to use instead of the host's own (tests).
+        senders(system, name): opens the sender an Output sends through, Spout or Syphon by
+        default (sends.py); tests give one that records what is sent."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
         self.registry = Registry(module_dirs) if module_dirs else Registry()
         self.graph = None
-        self.fields = {}                    # the running patch's fields the host doesn't read (outputs, ...)
+        self.sends = Sends(senders)         # the Outputs' senders (sends.py), kept across patches
+        self.fields = {}                    # the running patch's fields the host doesn't read
         self.time = 0.0
         self.clock = MasterClock()          # the master clock (clock.py); sources: clock.add_source
         for source in (PulseSource(), ResolumeSource()):    # network sources on the OSC port (osc_clock.py)
@@ -159,12 +169,16 @@ class Host:
         compiles     shader programs compiled for the loaded patch (loading compiles them all)
         runs         {instance id: passes run}, counting the warm-up run when the patch loaded
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
-                     "sources": [{"id", "kind", "alive", "bpm"}] in priority order}"""
+                     "sources": [{"id", "kind", "alive", "bpm"}] in priority order}
+        outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
+                     last frame: "spout" or "syphon", the sender name, whether it sent, and why
+                     not (no Spout here, a name another Output has) or None"""
         with self.lock:
             g = self.graph
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
-                    "runs": dict(g.runs) if g is not None else {}, "clock": self.clock.status(self.time)}
+                    "runs": dict(g.runs) if g is not None else {}, "clock": self.clock.status(self.time),
+                    "outputs": {k: dict(v) for k, v in self.sends.status.items()}}
 
     def load_patch(self, patch):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
@@ -194,7 +208,7 @@ class Host:
                 raise ManifestError(f"wire to unknown input {dst}/{inp}")
             instances[dst].links[inp] = (src, out)
             instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
-        graph = Graph(self.ctx, size, instances.values())
+        graph = Graph(self.ctx, size, instances.values(), self.sends)
         graph.advance(self.time)            # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
         graph.warm_up(self.time)            # off air: the running patch stays live until now
@@ -386,10 +400,23 @@ class Host:
             raise RuntimeError("no patch loaded")
         return self.graph.read(instance_id, port)
 
+    def sent_frame(self, instance_id):
+        """What an Output sent (or would have, where its system isn't available) on the last
+        frame: uint8 (height, width, 4), sRGB with straight alpha, top row first."""
+        if self.graph is None:
+            raise RuntimeError("no patch loaded")
+        inst = self.graph.instances.get(instance_id)
+        send = next((s for s in inst.services if isinstance(s, SendService)), None) if inst else None
+        if send is None:
+            raise KeyError(f"{instance_id!r} isn't an Output in the patch")
+        w, h = self.size
+        return np.frombuffer(send.texture.read(), np.uint8).reshape(h, w, 4)[::-1].copy()
+
     def release(self):
         if self.graph is not None:
             self.graph.release()
             self.graph = None
+        self.sends.release()
         if self._own_ctx and self.ctx is not None:
             self.ctx.release()
             self.ctx = None

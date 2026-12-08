@@ -17,6 +17,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host, ManifestError, settings  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.sends import Unavailable  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 96, 64
@@ -29,8 +30,13 @@ def ctx():
     ctx.release()
 
 
+def no_senders(system, name):
+    """The starter patch has an Output: these tests don't send it anywhere."""
+    raise Unavailable("the tests send nothing")
+
+
 def make_host(ctx, size=(W, H)):
-    return Host(size, ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES])
+    return Host(size, ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=no_senders)
 
 
 def frames(host, *instance_ids, t=0.0):
@@ -176,14 +182,17 @@ def test_a_patch_from_a_newer_version_fails_clearly_and_the_running_patch_plays_
 
 # --- The starter patch
 
-def test_a_new_patch_is_two_patterns_into_interferences_beams(ctx):
+def test_a_new_patch_is_two_patterns_into_interferences_beams_into_an_output(ctx):
     with make_host(ctx) as host:
         host.new_patch()
         patch = host.patch()
     modules = {i["id"]: i["module"] for i in patch["instances"]}
+    output = "syphon_out" if sys.platform == "darwin" else "spout_out"
     beams = {w["to"][1]: modules[w["from"][0]] for w in patch["wires"] if modules[w["to"][0]] == "interference"}
-    assert sorted(modules.values()) == ["interference", "pattern", "pattern"]
+    sent = [(modules[w["from"][0]], w["from"][1]) for w in patch["wires"] if modules[w["to"][0]] == output]
+    assert sorted(modules.values()) == sorted(["interference", "pattern", "pattern", output])
     assert beams == {"beam_a": "pattern", "beam_b": "pattern"}
+    assert sent == [("interference", "picture")]
     assert patch["canvas"] == [W, H]                  # the host's canvas, not the starter's own
 
 
@@ -252,7 +261,7 @@ def test_a_last_patch_that_wont_open_starts_the_starter_patch_and_is_kept(ctx, t
     with make_host(ctx) as host:
         session = settings.Session(host, str(tmp_path))
         session.start()
-        assert [i["module"] for i in host.patch()["instances"]] == ["interference", "pattern", "pattern"]
+        assert [i["module"] for i in host.patch()["instances"]][:3] == ["interference", "pattern", "pattern"]
         assert "format 2" in session.error
         session.close()
     kept = json.loads((tmp_path / "last_patch.unopened.json").read_text(encoding="utf-8"))

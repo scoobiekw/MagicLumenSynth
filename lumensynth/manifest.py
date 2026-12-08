@@ -11,7 +11,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     depends on a choice. Modules reading the wire see it as pair_<input>.
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
                     type: float, choice (with "choices"), toggle, trigger (no default: the
-                    shader sees how many times it has fired) or color ("#rrggbb", sRGB).
+                    shader sees how many times it has fired), color ("#rrggbb", sRGB) or text
+                    (a name for the host, such as an Output's sender; not in the shader).
                     curve: linear or log, how a 0..1 control maps onto the range.
                     "glide": seconds a float takes to reach a new value (the suggested time; a
                     patch can override it per instance); DEFAULT_GLIDE when absent.
@@ -36,7 +37,8 @@ from pathlib import Path
 from .services import SERVICES
 
 KINDS = ("picture", "phase", "coordinates", "polarization")
-PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color")
+PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color", "text")
+MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
 DEFAULT_GLIDE = 0.1          # seconds
 CURVES = ("linear", "log")
 FOLLOWS = ("stage_white",)      # host-wide values a parameter can follow
@@ -161,6 +163,9 @@ def _parameter(raw, where):
             raise ManifestError(f"{where}: toggle parameter {pid} needs a true/false default")
     elif ptype == "trigger":
         default = 0
+    elif ptype == "text":
+        if not isinstance(default, str) or not 0 < len(default.strip()) <= MAX_TEXT:
+            raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {MAX_TEXT} characters")
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,

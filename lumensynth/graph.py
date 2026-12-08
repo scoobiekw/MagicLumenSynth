@@ -32,7 +32,7 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
                               gl_FragCoord; check plug_<p> first (unplugged, in_<p> is 1x1 black).
   per parameter <id>:         float (rate parameters: the accumulated position; floats glide),
                               int (choice index, toggle 0/1, trigger: times fired) or vec3
-                              (colour, linear Rec.709)
+                              (colour, linear Rec.709); text parameters are the host's only
   per field-driven <id>:      float drive_<id>(float v) = v + depth x the scalar reading of the
                               wire into <id> at this pixel (v when unwired). The host declares
                               its field_<id> sampler and plug_/kind_/depth_<id> uniforms.
@@ -52,16 +52,10 @@ import numpy as np
 
 from .manifest import KINDS
 from .params import Values
-from .services import SERVICES
+from .sends import Sends
+from .services import SERVICES, VERTEX
 
 STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
-
-VERTEX = """#version 330 core
-void main() {
-    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-"""
 
 PRELUDE = "#version 330 core\n" + "".join(
     f"const int KIND_{k.upper()} = {i};\n" for i, k in enumerate(KINDS)) + """uniform vec2 resolution;
@@ -212,10 +206,13 @@ def _ordered(instances):
 
 
 class Graph:
-    """A loaded patch, ready to run frames on `ctx` at `size`."""
+    """A loaded patch, ready to run frames on `ctx` at `size`. Its Outputs send through `sends`
+    (the host's senders, sends.py)."""
 
-    def __init__(self, ctx, size, instances):
+    def __init__(self, ctx, size, instances, sends=None):
         self.ctx, self.size = ctx, tuple(size)
+        self.sends = Sends() if sends is None else sends
+        self.on_air = True      # False in the warm-up: Outputs open their senders but don't send
         self.stage_white = STAGE_WHITE                        # K, the host's (Host.stage_white)
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
         self.instances = {i.id: i for i in instances}
@@ -230,7 +227,7 @@ class Graph:
         self.runs = {}          # instance id -> passes run, warm-up included
         try:
             for inst in self.order:
-                inst.services = [SERVICES[name](self.ctx) for name in inst.manifest.services]
+                inst.services = [SERVICES[name](self) for name in inst.manifest.services]
                 self._build(inst)
             for iid, port in self.feedback:
                 link = self.instances[iid].links[port]
@@ -300,8 +297,13 @@ class Graph:
 
     def warm_up(self, time):
         """Run every pass once off air, so the first live frame pays no compile or first-draw
-        cost, then clear every wire: the first live frame reads what a fresh patch would."""
-        self.run(time)
+        cost, then clear every wire: the first live frame reads what a fresh patch would.
+        Outputs open their senders but send nothing."""
+        self.on_air = False
+        try:
+            self.run(time)
+        finally:
+            self.on_air = True
         for inst in self.order:
             inst.fbo.clear()
         for _, fbo, _ in self.previous.values():
@@ -318,6 +320,8 @@ class Graph:
         for inst in self.order:
             self._run(inst, time)
         self.time = time
+        if self.on_air:
+            self.sends.end_frame(set(self.instances))
 
     def _run(self, inst, time):
         try:
@@ -358,6 +362,8 @@ class Graph:
                 v = int(bool(v))
             elif p.type == "color":
                 v = srgb_to_linear(v)
+            elif p.type == "text":
+                continue
             self._set(inst, p.id, v)
         for service in inst.services:
             for name, v in service.uniforms(values, len(self._samplers(m))).items():
@@ -365,6 +371,8 @@ class Graph:
         inst.fbo.use()
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
+        for service in inst.services:
+            service.after(inst, values, self.on_air)
         self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
 
     def values(self, inst):
