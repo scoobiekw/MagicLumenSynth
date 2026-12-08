@@ -34,6 +34,7 @@ from .live import report, run_live, to_srgb8
 from .manifest import ManifestError
 from .midi import RTPMIDI_PORT
 from .osc import OSC_PORT
+from .version import APP_VERSION
 
 DEFAULT_PATCH = {"format": PATCH_FORMAT, "wires": [],
                  "instances": [{"id": "pattern1", "module": "pattern", "params": {"spacing": 0.1}}]}
@@ -89,6 +90,7 @@ def run_app(args, argv, size):
         app.stop()
         app.join()
     if report is not None:
+        report["version"] = APP_VERSION          # release.ps1 checks the built app's version
         return window.write_report(report, os.path.join(folder, "self-test.json"))
     return 0
 
