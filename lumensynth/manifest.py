@@ -59,6 +59,7 @@ from .services import SERVICES
 KINDS = ("picture", "phase", "coordinates", "polarization")
 PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color", "text")
 QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
+QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
 DEFAULT_GLIDE = 0.1          # seconds
 CURVES = ("linear", "log")

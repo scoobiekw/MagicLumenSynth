@@ -160,6 +160,7 @@ async function api(path, body) {
 }
 const send = (address, ...args) => api("/api/control", {address, args});
 
+const choiceLabel = c => CFG.choice_labels[c] || c.replace(/_/g, " ");     // the host's label, if it has one
 function fmt(v) {
   if (typeof v !== "number") return String(v);
   const a = Math.abs(v);
@@ -201,7 +202,7 @@ function control(inst, p) {
                     if (document.activeElement !== box) box.value = fmt(q.value); };
   } else if (p.type === "choice") {
     const sel = document.createElement("select");
-    for (const c of p.choices) sel.append(new Option(c.replace(/_/g, " "), c));
+    for (const c of p.choices) sel.append(new Option(choiceLabel(c), c));
     sel.onchange = () => send(addr, sel.value);
     row.append(sel, document.createElement("span"));
     update = q => { if (document.activeElement !== sel) sel.value = q.value; };
@@ -212,9 +213,7 @@ function control(inst, p) {
     update = q => { cb.checked = !!q.value; };
   } else if (p.type === "trigger") {
     const b = Object.assign(document.createElement("button"), {textContent: "Fire"});
-    b.title = p.quantize === "immediate" ? "Fires on the next frame"
-      : "Fires at the " + (p.quantize === "next_bar" ? "next bar" : p.quantize === "next_beat" ? "next beat"
-                           : "point its " + p.quantize.replace(/_/g, " ") + " picks");
+    b.title = "Fires " + (CFG.choice_labels[p.quantize] || "at the point its " + p.quantize.replace(/_/g, " ") + " picks");
     if (p.fade) autoButton(b, p.fade);
     b.onclick = () => send(addr, 1);
     row.append(b, document.createElement("span"));
@@ -358,9 +357,9 @@ function midiLearn(addr, value = null, label = "MIDI") {
 function routerButtons(inst) {
   const group = Object.assign(document.createElement("div"), {className: "group"});
   group.append(Object.assign(document.createElement("h3"), {textContent: "MIDI buttons"}));
-  for (const bus of ["program", "preview"]) {
+  for (const bus of CFG.router.buses) {
     const row = Object.assign(document.createElement("div"), {className: "param"});
-    row.append(Object.assign(document.createElement("label"), {textContent: bus === "program" ? "Program" : "Preview"}));
+    row.append(Object.assign(document.createElement("label"), {textContent: CFG.router.names[bus] || bus}));
     const addr = CFG.control.param.replace("{instance}", inst.id).replace("{param}", bus);
     inst.inputs.forEach((_, i) => row.append(midiLearn(addr, i + 1, String(i + 1))));
     group.append(row);
@@ -395,7 +394,7 @@ function buildInstances(state) {
     box.append(head, err);
     const presets = presetRow(inst);
     box.append(presets.row);
-    if ((inst.inputs || []).length && ["program", "preview"].every(b => inst.params.some(p => p.id === b)))
+    if ((inst.inputs || []).length && CFG.router.buses.every(b => inst.params.some(p => p.id === b)))
       box.append(routerButtons(inst));
     const rows = {};
     const groups = {};
@@ -740,7 +739,7 @@ const viewerPanes = (() => {
     for (const v of viewers) {
       const p = panes[v.id];
       p.cap = v.refresh_cap;
-      const what = v.follows === "last_preview" ? "last preview" : "its wire";
+      const what = choiceLabel(v.follows);
       p.label.textContent = v.name;
       p.label.append(Object.assign(document.createElement("span"), {className: "unit",
         textContent: `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`}));
@@ -766,18 +765,19 @@ const viewerPanes = (() => {
 // window from its menu. The host keeps the layout (POST /api/layout), so every window follows it;
 // the main window opens and closes the pane windows (window.py) to match.
 const tiles = (() => {
-  const NAMES = {view: "Main view", clock: "Master clock", looks: "Looks", parameters: "Parameters", graph: "Node graph"};
+  const L = () => CFG.layout;               // pane ids, names, a Viewer pane's prefix, the default layout (layout.py)
+  const DOM = {parameters: "instances"};    // a pane whose element id isn't the pane's own
   const el = (tag, cls) => Object.assign(document.createElement(tag), cls ? {className: cls} : {});
   let sig = "", shownWith = {}, dragging = false, synced = "", sentBounds = "", windowIds = [];
   const change = op => api("/api/layout", op);
   function element(id) {
-    if (id.startsWith("viewer:")) return viewerPanes.box(id.slice(7));
-    return {view: $("view"), clock: $("clock"), looks: $("looks"), parameters: $("instances"), graph: $("graph")}[id] || null;
+    if (id.startsWith(L().viewer_prefix)) return viewerPanes.box(id.slice(L().viewer_prefix.length));
+    return L().fixed.includes(id) ? $(DOM[id] || id) : null;
   }
   function name(id, s) {
-    if (!id.startsWith("viewer:")) return NAMES[id] || id;
-    const v = (s.viewers || []).find(v => v.id === id.slice(7));
-    return v ? v.name : id.slice(7);
+    if (!id.startsWith(L().viewer_prefix)) return L().names[id] || id;
+    const vid = id.slice(L().viewer_prefix.length), v = (s.viewers || []).find(v => v.id === vid);
+    return v ? v.name : vid;
   }
   const windowName = w => w === "main" ? "Main window" : w.replace("window", "Window ");
   function side(e, rect) {                  // where a dropped pane goes: the nearest edge, or the middle
@@ -879,8 +879,7 @@ const tiles = (() => {
     sentBounds = now;
   }
   function update(s) {
-    const layout = s.layout || {windows: [{id: "main", root: {split: "column", sizes: [0.5, 0.5],
-                                                               children: [{pane: "clock"}, {pane: "parameters"}]}}]};
+    const layout = s.layout || L().default;
     windowIds = layout.windows.map(w => w.id);
     const mine = layout.windows.find(w => w.id === WINDOW);
     syncWindows(layout);

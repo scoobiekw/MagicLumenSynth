@@ -24,7 +24,10 @@ HTTP API (JSON in and out):
                               ("param" has {instance} and {param} to fill in, "preset_save",
                               "preset_recall", "look" and "look_save" {instance}), the OSC
                               addresses' help, host_error (why there is no Host: no GL here),
-                              what MIDI learn takes ("midi_learn": midimap.learnable)
+                              what MIDI learn takes ("midi_learn": midimap.learnable), the panes
+                              ("layout": their ids, names, a Viewer pane's prefix and the
+                              default layout: layout.py), the Router's buses ("router") and
+                              labels for choices such as quantize and follows ("choice_labels")
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
@@ -79,7 +82,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-from . import node_graph, settings
+from . import layout, node_graph, settings
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LOOK_ADDRESS, PARAM_ADDRESS, PRESET_ADDRESS,
@@ -91,10 +94,12 @@ from .modulators import DIVISIONS, FREE_HZ, SHAPES
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
-from .router import ROUTER
+from .manifest import QUANTIZE_LABELS
+from .router import BUS_NAMES, BUSES, ROUTER
 from .sends import SYSTEMS
 from .thumbs import Thumbnails
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
+from .viewers import FOLLOWS_LABELS
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -411,7 +416,11 @@ class App:
                 "stage_white_range": list(STAGE_WHITE_RANGE), "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ)},
-                "midi_learn": learnable()}
+                "midi_learn": learnable(),
+                "layout": {"fixed": list(layout.FIXED), "viewer_prefix": layout.VIEWER_PANE_PREFIX,
+                           "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
+                "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
+                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS}}
 
     def state(self):
         host = self.host

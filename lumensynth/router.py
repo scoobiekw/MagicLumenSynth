@@ -11,6 +11,7 @@ reads as its picture).
 """
 ROUTER = "router"       # the Router module's id
 BUSES = ("program", "preview")
+BUS_NAMES = {"program": "Program", "preview": "Preview"}
 INPUT = "input"         # the growing input's id: ports input1, input2, ...
 
 

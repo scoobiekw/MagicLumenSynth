@@ -19,6 +19,7 @@ from . import router
 VIEWER = "viewer"           # the Viewer module's id (and its host service's name)
 INPUT = "picture"           # its input
 FOLLOWS = ("its_wire", "last_preview")
+FOLLOWS_LABELS = {"its_wire": "its wire", "last_preview": "last preview"}
 
 
 def is_viewer(inst):
