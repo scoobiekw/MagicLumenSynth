@@ -356,6 +356,8 @@ def test_the_page_learns_a_midi_cc_for_a_parameter_shows_the_mapping_and_clears_
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl"})["ok"]
     assert app.post("/api/midi/learn", {"address": None})["ok"]     # cancels
     assert app.json("/api/state")["midi"]["learning"] is None
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl", "value": 0.5})["ok"]
+    assert app.json("/api/state")["midi"]["learning_value"] == 0.5  # a button that sets curl to 0.5
 
 
 def test_the_app_asks_resolume_for_its_tempo_and_follows_the_answers(tmp_path):

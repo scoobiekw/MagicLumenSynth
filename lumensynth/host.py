@@ -88,7 +88,8 @@ patch needs no more than its wires to reopen with the same inputs.
 A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
 control message setting that float stops the fade (fades.py).
 MIDI controllers reach the same paths through midi_map (midimap.py): a learned CC sets a
-parameter's /norm, a learned note or button fires a Trigger.
+parameter's /norm, a learned note or button fires a Trigger or sets one value (a Router's
+input buttons), and the host sends their LEDs and rings back their state (feedback, #73).
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """

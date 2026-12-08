@@ -40,9 +40,11 @@ HTTP API (JSON in and out):
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
                               every frame after it) or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
-  POST /api/midi/learn        {"address"}: MIDI learn (midimap.py) for that parameter or Trigger;
-                              {"address": null} stops learning; {"ok"} or {"ok": false, "error"}
-  POST /api/midi/clear        {"address"}: remove the mapping to it; {"ok"}
+  POST /api/midi/learn        {"address", "value"?}: MIDI learn (midimap.py) for that parameter or
+                              Trigger, or with "value" for a button setting that value (a
+                              Router's input buttons); {"address": null} stops learning; {"ok"}
+                              or {"ok": false, "error"}
+  POST /api/midi/clear        {"address", "value"?}: remove the mapping to it; {"ok"}
   POST /api/quit              stop the app (the window closes)
 """
 import importlib.util
@@ -376,7 +378,8 @@ class App:
                               "sends_over": SYSTEMS[host.sends.system] if is_output else None,
                               "params": [parameter(p, raw["params"].get(p.id), inst.values if inst else None)
                                          for p in m.parameters],
-                              "presets": host.presets.names(m.id)})
+                              "presets": host.presets.names(m.id),
+                              "inputs": host.inputs(raw["id"]) if inst is not None else []})
         main = self._images.get("main")
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
@@ -388,6 +391,7 @@ class App:
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None,
                          "mappings": host.midi_map.mappings(), "learning": host.midi_map.learning,
+                         "learning_value": host.midi_map.learning_value,
                          "error": host.midi_map.error}}
 
     def control(self, address, args):
@@ -430,7 +434,7 @@ class App:
         ok = self.usb_midi.open(str(name))
         return {"ok": ok, "error": self.usb_midi.error}
 
-    def midi_learn(self, address):
+    def midi_learn(self, address, value=None):
         host = self.host
         if host is None:
             return {"ok": False, "error": self.host_error}
@@ -438,16 +442,16 @@ class App:
             host.midi_map.cancel()
             return {"ok": True}
         try:
-            host.midi_map.learn(str(address))
+            host.midi_map.learn(str(address), value)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
 
-    def midi_clear(self, address):
+    def midi_clear(self, address, value=None):
         host = self.host
         if host is None:
             return {"ok": False, "error": self.host_error}
-        return {"ok": host.midi_map.clear(str(address))}
+        return {"ok": host.midi_map.clear(str(address), value)}
 
     def preview_png(self, key):
         """(PNG bytes, frame) of a preview, or None."""
@@ -530,9 +534,9 @@ def _handler(app):
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/midi/learn":
-                return self._json(app.midi_learn(body.get("address")))
+                return self._json(app.midi_learn(body.get("address"), body.get("value")))
             if path == "/api/midi/clear":
-                return self._json(app.midi_clear(body.get("address", "")))
+                return self._json(app.midi_clear(body.get("address", ""), body.get("value")))
             if path == "/api/quit":
                 self._json({"ok": True})
                 return app.stop()

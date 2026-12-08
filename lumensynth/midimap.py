@@ -8,8 +8,10 @@ the target, binds it, and stops learning (cancel() stops it without binding).
   a Trigger (/lumensynth/<instance>/<trigger>, or /lumensynth/tap): the next note or CC press.
       A note on (velocity above 0) or a CC above 0 then fires it, with the Trigger's own quantize;
       note offs and a button's release (CC 0) do nothing.
-The message that binds a control only binds it. One control drives one target and a target has
-one control: binding either replaces the mapping it had.
+  one value of a parameter (learn(address, value), e.g. a Router's /program 3: a button that
+      cuts input 3 to Program): the next note or CC press. Pressing it then sets that value.
+The message that binds a control only binds it. One control drives one target (or value) and a
+target (or value) has one control: binding either replaces the mapping it had.
 
 A control is its port (the MIDI source's id: "usb_midi" or "rtpmidi"), the message ("cc" or
 "note"), its channel (1-16) and number (0-127). Mappings are the host's, not the patch's: kept
@@ -19,11 +21,26 @@ running patch lacks is kept and does nothing.
 
     midi_mappings.json  {"format": 1, "mappings": [{"target": "/lumensynth/pattern1/spacing",
                          "port": "usb_midi", "message": "cc", "channel": 1, "number": 7}, ...]}
+                        a value's mapping has its "value" too (a number, or a choice's name)
+
+Feedback (#73): the host sends MIDI back to the mapped controls over the port they came from
+(the MIDI inputs connect() their port's way back), so LEDs and rings follow the host whoever
+changed it (OSC, the page, a Preset, a Take landing). After every control change
+(Host.listeners) each mapped control's state is compared with what it was last sent, and only
+what changed goes out:
+  a CC mapped to a parameter: its value, 0-127 along the parameter's curve (its /norm), as set
+      (where a glide goes, without a Modulator's swing)
+  a value's note or CC (a Router's input buttons): 127 (lit) while the parameter has that value,
+      else 0; a note as a note on with that velocity
+  a Trigger's control: nothing
+A CC isn't sent back the value it just sent (as with OSC feedback: motorised faders would
+fight the hand), and a port that connects is sent every one of its controls' state.
 """
 import logging
 import os
 
 from .messages import address_key
+from .params import to_norm
 from .store import read_json, write_json
 
 log = logging.getLogger("lumensynth.midi")
@@ -42,32 +59,44 @@ class MidiMap:
         self.learning = None            # the target address learn() is waiting to bind, or None
         self.error = ""                 # why the saved mappings couldn't be read or written
         self._mappings = self._read()
+        self.learning_value = None      # the value learn() binds to, with `learning`
+        self._outputs = {}              # port -> send(status, d1, d2): feedback's way back
+        self._shown = {}                # control -> the state it was last sent
+        self._moving = None             # the control whose message is being handled
+        host.listeners.append(self.show)
 
     # ------------------------------------------------------------ learning
-    def learn(self, address):
+    def learn(self, address, value=None):
         """Bind the next fitting message (see the module docstring) to the parameter or Trigger
-        at `address`. Raises ValueError if the running patch has no such parameter or Trigger,
-        or it is a parameter a CC can't set."""
+        at `address`, or with `value` to setting the parameter to that value. Raises ValueError
+        if the running patch has no such parameter or Trigger, it is a parameter a CC can't set,
+        or `value` isn't one of its values."""
         target = address_key(str(address))
         with self.host.lock:
-            if not self._is_trigger(target):
+            if value is not None or not self._is_trigger(target):
                 found = self.host.resolve(target)
                 if found is None or found[2] != "":
                     raise ValueError(f"no parameter or Trigger {address} in the patch")
-                if found[1].type not in LEARNABLE:
-                    raise ValueError(f"a CC can't set {address}: a {found[1].type}")
-            self.learning = target
+                inst, p, _ = found
+                if p.type not in LEARNABLE:
+                    raise ValueError(f"a CC can't set {address}: a {p.type}")
+                if value is not None:
+                    given, value = value, inst.values.coerce(p, [value])
+                    if value is None:
+                        raise ValueError(f"{given!r} isn't a value of {address}")
+            self.learning, self.learning_value = target, value
 
     def cancel(self):
         """Stop learning without binding anything."""
         with self.host.lock:
             self.learning = None
 
-    def clear(self, address):
-        """Remove the mapping to `address`; False if there was none."""
+    def clear(self, address, value=None):
+        """Remove the mapping to `address` (with `value`, to that value of it); False if there
+        was none."""
         target = address_key(str(address))
         with self.host.lock:
-            kept = [m for m in self._mappings if m["target"] != target]
+            kept = [m for m in self._mappings if (m["target"], m.get("value")) != (target, value)]
             if len(kept) == len(self._mappings):
                 return False
             self._mappings = kept
@@ -76,7 +105,7 @@ class MidiMap:
 
     def mappings(self):
         """The mappings, in the order they were learned: [{"target", "port", "message",
-        "channel", "number"}]."""
+        "channel", "number"}, and "value" for a value's]."""
         with self.host.lock:
             return [dict(m) for m in self._mappings]
 
@@ -92,35 +121,96 @@ class MidiMap:
         else:
             return                      # note offs (and note on at 0), and everything else
         with self.host.lock:
-            if self.learning is not None:
-                if self._learn(port, control, pressed):
+            self._moving = (port, *control)
+            try:
+                if self.learning is not None and self._learn(port, control, pressed):
+                    self.show()             # the new mapping's state
                     return
-            m = next((m for m in self._mappings if self._control(m) == (port, *control)), None)
-            if m is None:
-                return
-            target = m["target"]
-            if self._is_trigger(target):
-                if pressed:
-                    self.host.apply_control_message(target, [])
-            elif control[0] == "cc" and self.host.resolve(target) is not None:
-                self.host.apply_control_message(target + "/norm", [d2 / 127])
+                m = next((m for m in self._mappings if self._control(m) == (port, *control)), None)
+                if m is None:
+                    return
+                target = m["target"]
+                if "value" in m:
+                    if pressed and self.host.resolve(target) is not None:
+                        self.host.apply_control_message(target, [m["value"]])
+                elif self._is_trigger(target):
+                    if pressed:
+                        self.host.apply_control_message(target, [])
+                elif control[0] == "cc" and self.host.resolve(target) is not None:
+                    self.host.apply_control_message(target + "/norm", [d2 / 127])
+            finally:
+                self._moving = None
 
     def _learn(self, port, control, pressed):
         """Bind the control if it fits what is being learned; True if it did."""
-        target = self.learning
-        if self._is_trigger(target):
+        target, value = self.learning, self.learning_value
+        if value is not None or self._is_trigger(target):
             if not pressed:
                 return False
         elif control[0] != "cc":
             return False
         mapping = {"target": target, "port": port, "message": control[0], "channel": control[1],
                    "number": control[2]}
-        self._mappings = [m for m in self._mappings
-                          if m["target"] != target and self._control(m) != (port, *control)] + [mapping]
+        if value is not None:
+            mapping["value"] = value
+        self._mappings = [m for m in self._mappings if (m["target"], m.get("value")) != (target, value)
+                          and self._control(m) != (port, *control)] + [mapping]
         self.learning = None
         self._write()
         log.info("MIDI: %s %s %d on channel %d maps to %s", port, control[0], control[2], control[1], target)
         return True
+
+    # ------------------------------------------------------------ feedback
+    def connect(self, port, send):
+        """A port's way back to its controls: send(status, d1, d2) sends one message there. The
+        port's controls are sent their state now."""
+        with self.host.lock:
+            self._outputs[port] = send
+            self._shown = {c: v for c, v in self._shown.items() if c[0] != port}
+            self.show()
+
+    def disconnect(self, port):
+        with self.host.lock:
+            self._outputs.pop(port, None)
+
+    def show(self):
+        """Send each mapped control on a connected port its state where it changed (a Host
+        listener: see the module docstring)."""
+        with self.host.lock:
+            for m in self._mappings:
+                send = self._outputs.get(m["port"])
+                state = None if send is None else self._state(m)
+                if state is None:
+                    continue
+                control = self._control(m)
+                if control == self._moving and "value" not in m:
+                    self._shown[control] = state        # it shows what it just sent
+                elif self._shown.get(control) != state:
+                    self._shown[control] = state
+                    status = (CC if m["message"] == "cc" else NOTE_ON) | (m["channel"] - 1)
+                    try:
+                        send(status, m["number"], state)
+                    except Exception as e:              # a device unplugged: the host runs on
+                        log.warning("MIDI feedback to %s failed: %s", m["port"], e)
+
+    def _state(self, m):
+        """What a mapped control shows (0-127); None for a Trigger's or a missing target's."""
+        if "value" not in m and self._is_trigger(m["target"]):
+            return None
+        found = self.host.resolve(m["target"])
+        if found is None or found[2] != "":
+            return None
+        inst, p, _ = found
+        v = inst.values.targets[p.id]
+        if "value" in m:
+            return 127 if v == m["value"] else 0
+        if p.type == "float":
+            norm = to_norm(p, v)
+        elif p.type == "choice":
+            norm = p.choices.index(v) / max(len(p.choices) - 1, 1)
+        else:
+            return None
+        return min(max(round(norm * 127), 0), 127)
 
     def _is_trigger(self, target):
         return any(address_key(t["address"]) == target for t in self.host.triggers())
@@ -159,4 +249,5 @@ def _valid(m):
         return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
     return (isinstance(m, dict) and isinstance(m.get("target"), str) and isinstance(m.get("port"), str)
             and m.get("message") in ("cc", "note") and whole(m.get("channel"), 1, 16)
-            and whole(m.get("number"), 0, 127))
+            and whole(m.get("number"), 0, 127)
+            and isinstance(m.get("value", 0), (int, float, str)) and not isinstance(m.get("value"), bool))
