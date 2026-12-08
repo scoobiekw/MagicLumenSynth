@@ -39,6 +39,7 @@ import logging
 import os
 import queue
 import socket
+import socketserver
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -98,13 +99,16 @@ def port_free(port):
 
 class _Server(ThreadingHTTPServer):
     """Takes its port alone: Windows' SO_REUSEADDR (Python's default for HTTP servers) would let
-    two apps bind the same port."""
+    two apps bind the same port. Binding doesn't look up the computer's name, as HTTPServer's
+    does (socket.getfqdn): where the name lookup gets no answer (GitHub's macOS runners) that
+    held start-up past 30 s."""
     allow_reuse_address = False
     daemon_threads = True
 
     def server_bind(self):
         _exclusive(self.socket)
-        super().server_bind()
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class App:

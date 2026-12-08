@@ -139,6 +139,19 @@ def preview(app, iid, after=-1, timeout=5.0):
     raise AssertionError(f"no preview of {iid} after frame {after}")
 
 
+def needs_real_time(app, fps=30):
+    """Skip a test that needs the app drawing in real time (taps are timed by frame; previews
+    come every 4th frame) where it can't: GitHub's macOS runners draw the starter patch on
+    Apple's software renderer at 0.5 to 10 frames a second. Where REQUIRE_GL is set (Linux CI)
+    it runs anyway, so a slow app fails there."""
+    first = app.json("/api/state")["frame"]
+    time.sleep(1.0)
+    state = app.json("/api/state")
+    drawn = state["frame"] - first
+    if drawn < fps and not os.environ.get("REQUIRE_GL"):
+        pytest.skip(f"the app draws {drawn} frames a second here ({state['renderer']}); this test needs {fps}")
+
+
 # --- The page, its state and the patch it reopens
 
 def test_the_app_serves_its_page_and_the_starter_patch(app):
@@ -215,6 +228,7 @@ def test_stage_white_is_set_from_the_page(app):
 # --- The clock panel
 
 def test_the_clock_shows_its_leader_bpm_and_beat_and_tap_sets_the_tempo(app):
+    needs_real_time(app)
     first = app.json("/api/state")["clock"]
     time.sleep(0.3)
     clock = app.json("/api/state")["clock"]
@@ -274,6 +288,7 @@ def test_the_app_asks_resolume_for_its_tempo_and_follows_the_answers(tmp_path):
 # --- Canvas size
 
 def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
+    needs_real_time(app)
     done = app.post("/api/canvas", {"width": 1280, "height": 960})
     assert done["ok"], done
     body, _ = preview(app, "main", after=done["frame"])
@@ -297,8 +312,9 @@ def test_it_runs_beside_magic_moire_studio_even_on_the_same_http_port(tmp_path):
     try:
         end = time.monotonic() + 15
         while True:
-            try:
-                urllib.request.urlopen(f"http://127.0.0.1:{port}/api/config", timeout=1)
+            try:                    # its page: /api/config looks up the computer's own addresses, which
+                                    # took 70 s on GitHub's macOS runners
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1)
                 break
             except OSError:
                 assert time.monotonic() < end, "Magic Moire Studio didn't start"
@@ -313,6 +329,19 @@ def test_it_runs_beside_magic_moire_studio_even_on_the_same_http_port(tmp_path):
             lumen.close()
         mms.kill()
         mms.wait()
+
+
+def test_the_http_server_starts_without_looking_up_the_computers_name(monkeypatch):
+    """HTTPServer looks it up (socket.getfqdn) as it binds; where that gets no answer (GitHub's
+    macOS runners) the app didn't serve for over 30 s."""
+    def no_lookup(*args):
+        raise AssertionError("looked up the computer's name")
+    monkeypatch.setattr(socket, "getfqdn", no_lookup)
+    server = lumen_app._Server(("127.0.0.1", 0), lumen_app.BaseHTTPRequestHandler)
+    try:
+        assert server.server_port == server.server_address[1] > 0
+    finally:
+        server.server_close()
 
 
 def test_its_ports_settings_folder_and_title_are_its_own():

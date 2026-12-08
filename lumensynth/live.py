@@ -7,6 +7,7 @@ import time
 import numpy as np
 
 FPS = 60
+YIELD = 0.001           # seconds a late frame waits for control messages before it takes Host.lock
 
 
 def to_srgb8(picture):
@@ -50,6 +51,11 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
             if stop is not None and stop.is_set():
                 break
             due = paced + frames * period
+            if frames and time.perf_counter() >= due:
+                # Due already (running late): let a control message waiting for Host.lock take it
+                # first. The lock isn't fair, and without a pause this thread takes it straight
+                # back: on a slow renderer the page and OSC waited many frames (macOS's software GL).
+                time.sleep(YIELD)
             while (now := time.perf_counter()) < due:
                 if due - now > 0.002:
                     time.sleep(due - now - 0.0015)

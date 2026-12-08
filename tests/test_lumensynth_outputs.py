@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 
 import numpy as np
 import pytest
@@ -20,7 +21,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host  # noqa: E402
+from lumensynth import Host, live  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.sends import open_sender  # noqa: E402
 
@@ -224,7 +225,77 @@ def test_syphon_out_publishes_a_frame_on_macos():
 
 # --- Running live
 
-def test_python_m_lumensynth_runs_the_patch_live_at_60_fps(ctx, tmp_path):
+class FakeTime:
+    """Stands in for the time module in live.py: a clock that moves only when slept on, run
+    frames or read (a little each read, so a busy wait ends)."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []            # when each sleep started
+
+    def perf_counter(self):
+        self.now += 1e-5
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(self.now)
+        self.now += seconds
+
+
+class FakeHost:
+    """Records when each frame started; frame n (from 1) takes cost(n) seconds on the fake clock."""
+
+    def __init__(self, clock, cost):
+        self.clock, self.cost = clock, cost
+        self.lock, self.time, self.starts = threading.Lock(), 0.0, []
+
+    def set_time(self, t):
+        self.time = t
+
+    def run_frame(self):
+        self.starts.append(self.clock.now)
+        self.clock.now += self.cost(len(self.starts))
+
+    def status(self):
+        return {"errors": {}, "outputs": {}}
+
+
+def test_the_live_run_paces_frames_at_60_a_second(monkeypatch):
+    clock = FakeTime()
+    monkeypatch.setattr(live, "time", clock)
+    host = FakeHost(clock, lambda n: 0.002)
+    assert live.run_live(host, seconds=1.0) == (61, 0)                  # at 0 s, 1/60 s, ... 1 s
+    gaps = np.diff(host.starts)
+    assert np.allclose(gaps, 1 / 60, atol=1e-3)
+    assert host.time == pytest.approx(host.starts[-1], abs=1e-3)       # the clock follows the wall clock
+
+
+def test_after_a_slow_frame_the_live_run_keeps_its_pace_rather_than_rushing(monkeypatch):
+    clock = FakeTime()
+    monkeypatch.setattr(live, "time", clock)
+    host = FakeHost(clock, lambda n: 0.1 if n == 10 else 0.002)        # frame 10 takes 6 frames' time
+    frames, late = live.run_live(host, seconds=1.0)
+    assert late == 1
+    assert frames == 61 - 5                                             # the 5 frames it overran are skipped
+    assert np.diff(host.starts).min() > 1 / 60 - 1e-3                   # never two frames in a rush
+
+
+def test_a_live_run_that_cant_keep_up_still_lets_control_messages_in(monkeypatch):
+    """Host.lock isn't fair: a frame thread that takes it straight back after each frame kept
+    the page and OSC waiting many frames on a slow renderer. Between every two frames it sleeps,
+    with the lock free, however late it is."""
+    clock = FakeTime()
+    monkeypatch.setattr(live, "time", clock)
+    host = FakeHost(clock, lambda n: 0.1)                               # 10 frames a second at most
+    frames, late = live.run_live(host, seconds=1.0)
+    assert frames >= 9 and late == frames - 1
+    for before, after in zip(host.starts, host.starts[1:]):
+        assert any(before < s < after for s in clock.sleeps)
+
+
+def test_python_m_lumensynth_runs_the_patch_live(ctx, tmp_path):
+    """The real headless run, end to end. How many frames a second it manages depends on the
+    machine (a busy CI runner drops some), so its pacing is tested above, on a fake clock."""
     patch = {"format": 1, "wires": [], "instances": [{"id": "pattern1", "module": "pattern"}]}
     (tmp_path / "patch.json").write_text(json.dumps(patch), encoding="utf-8")
     env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path / "settings")}
@@ -232,6 +303,6 @@ def test_python_m_lumensynth_runs_the_patch_live_at_60_fps(ctx, tmp_path):
                            "--seconds", "1"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     frames = int(re.search(r"ran (\d+) frames", done.stdout).group(1))
-    assert 45 <= frames <= 61                       # 60 a second, a few dropped on a busy CI runner
+    assert 1 <= frames <= 61                        # it ran live, and never faster than 60 a second
     kept = json.loads((tmp_path / "settings" / "last_patch.json").read_text(encoding="utf-8"))
     assert [i["module"] for i in kept["instances"]] == ["pattern"]      # what reopens next time
