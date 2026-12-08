@@ -10,12 +10,12 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         picture = host.read_output("pattern1")     # float32 (height, width, 4), top row first
         host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
 
-A patch is JSON:
-    {"format": 1,
-     "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "params": {...},
-                    "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01}}],
-     "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}],
-     "stage_white": 5200}
+A patch is JSON (patch.py reads and writes the files and holds the starter patch):
+    {"format": 1, "canvas": [1920, 1080], "stage_white": 5200, "clock_priority": [...],
+     "outputs": [],
+     "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "name": "Pattern A",
+                    "seed": 1, "params": {...}, "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01}}],
+     "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
 `version` pins the module version the patch was made with (the newest when absent); params are
 in the manifest's real units, and missing ones take their defaults, except that a parameter
 that follows the Stage white (White's temperature) follows it until the patch or a control
@@ -23,6 +23,12 @@ message sets it. `stage_white` (K) sets the host's Stage white; without it the h
 own. `glide` overrides the
 manifest's suggested glide times (seconds) for this instance; `depth` sets field-driven
 parameters' depths. A wire may end at a field-driven parameter instead of an input port.
+`seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
+id. `canvas` (absent: the host's size) sets the canvas the patch runs at. Every other field,
+here clock priority and outputs for now, the host keeps as it was and writes back
+on save (patch()), as it does fields it doesn't know on instances and wires. A patch
+loaded with the clock at t runs as if it had been running since 0 s, so the same patch and
+clock give the same frames.
 
 Control messages (the OSC server passes every message it gets to apply_control_message):
     /lumensynth/<instance>/<param>         value in real units (choices: name or index;
@@ -32,18 +38,25 @@ Control messages (the OSC server passes every message it gets to apply_control_m
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
+import copy
 import logging
 import re
+import secrets
 import threading
+import zlib
 
 import moderngl
 
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import ManifestError, Registry
+from . import patch as patch_file
 from .params import Values, to_norm
+from .patch import PATCH_FORMAT
 
-PATCH_FORMAT = 1
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
+PATCH_FIELDS = ("format", "canvas", "stage_white", "instances", "wires")      # what load_patch reads
+INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth")
+SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 log = logging.getLogger("lumensynth.control")
 gpu_log = logging.getLogger("lumensynth.gpu")
@@ -62,6 +75,26 @@ def gpu_warning(renderer):
             "discrete GPU (Windows: Settings > Display > Graphics, High performance)")
 
 
+def _canvas(size):
+    try:
+        w, h = (int(v) for v in size)
+    except (TypeError, ValueError):
+        raise ManifestError(f"a patch's canvas is [width, height] in px, not {size!r}") from None
+    if w < 1 or h < 1:
+        raise ManifestError(f"a patch's canvas is [width, height] in px, not {size!r}")
+    return w, h
+
+
+def _seed(seed, iid):
+    """An instance's seed: the patch's, else one made from its id (so a patch without seeds
+    still gives the same frames every time)."""
+    if seed is None:
+        return zlib.crc32(iid.encode()) % SEEDS
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < SEEDS:
+        raise ManifestError(f"instance {iid}'s seed must be a whole number 0 .. {SEEDS - 1}, not {seed!r}")
+    return seed
+
+
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
@@ -72,6 +105,7 @@ class Host:
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
         self.registry = Registry(module_dirs) if module_dirs else Registry()
         self.graph = None
+        self.fields = {}                    # the running patch's other fields (Stage white, ...)
         self.time = 0.0
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self.listeners = []                 # called with no arguments after a control change
@@ -114,17 +148,22 @@ class Host:
 
     def load_patch(self, patch):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
-        can't run: a newer format, an unknown module or version, a bad wire."""
+        can't run: a newer format or module version, an unknown module, a bad wire. The patch
+        that was running keeps running."""
         fmt = patch.get("format", PATCH_FORMAT)
         if not isinstance(fmt, int) or fmt > PATCH_FORMAT:
-            raise ManifestError(f"the patch is format {fmt}; this host reads format {PATCH_FORMAT} and older")
+            raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
+                                f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
+        size = _canvas(patch.get("canvas", self.size))
         instances = {}
         for raw in patch.get("instances", []):
             iid = raw.get("id")
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
             m = self.registry.get(raw.get("module"), raw.get("version"))
-            instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth")))
+            instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth")),
+                                      name=str(raw.get("name", iid)), seed=_seed(raw.get("seed"), iid),
+                                      extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS})
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -133,14 +172,50 @@ class Host:
             if m is None or inp not in {p.id for p in m.inputs} | {p.id for p in m.parameters if p.field}:
                 raise ManifestError(f"wire to unknown input {dst}/{inp}")
             instances[dst].links[inp] = (src, out)
-        graph = Graph(self.ctx, self.size, instances.values())
+            instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
+        graph = Graph(self.ctx, size, instances.values())
+        graph.advance(self.time)            # rates where they'd be had it run from 0 s: the same
+                                            # patch and clock give the same frames
         graph.warm_up(self.time)            # off air: the running patch stays live until now
         with self.lock:
             if self.graph is not None:
                 self.graph.release()
-            self.graph = graph
+            self.graph, self.size = graph, size
             self.stage_white = patch.get("stage_white", self.stage_white)
+            self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
         self._changed()
+
+    def patch(self):
+        """The running patch as it stands now (parameter values as set, names, seeds, wires),
+        with every field it was loaded with that the host doesn't read kept as it was."""
+        with self.lock:
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            instances, wires = [], []
+            for inst in self.graph.instances.values():
+                v = inst.values
+                instances.append({
+                    **copy.deepcopy(inst.extra), "id": inst.id, "module": inst.manifest.id,
+                    "version": inst.manifest.version, "name": inst.name, "seed": inst.seed,
+                    "params": {p.id: v.targets[p.id] for p in inst.manifest.parameters if p.type != "trigger"},
+                    "glide": dict(v.glide_override), "depth": dict(v.depths)})
+                for port, (src, out) in inst.links.items():
+                    wires.append({**copy.deepcopy(inst.wire_extra.get(port, {})),
+                                  "from": [src, out], "to": [inst.id, port]})
+            return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
+                    "stage_white": self.stage_white, "instances": instances, "wires": wires}
+
+    def new_patch(self):
+        """Start a new patch: the starter patch, at the host's canvas size."""
+        self.load_patch(patch_file.starter())
+
+    def open_patch(self, path):
+        """Load a patch file (see load_patch). Raises ManifestError, ValueError or OSError."""
+        self.load_patch(patch_file.read(path))
+
+    def save_patch(self, path):
+        """Write the running patch to a file."""
+        patch_file.write(path, self.patch())
 
     def set_time(self, seconds):
         """Move the clock to `seconds`; rate parameters advance with it."""
@@ -208,6 +283,19 @@ class Host:
                 raise ValueError(f"there is already an instance {new!r}")
             self.graph.rename(inst.id, new)
         self._changed()
+
+    def reroll_seed(self, instance_id):
+        """Give an instance a new random seed (a variation without touching its parameters);
+        returns it. Raises ValueError for an unknown instance."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None:
+                raise ValueError(f"no instance {instance_id!r} in the patch")
+            old = inst.seed
+            while inst.seed == old:
+                inst.seed = secrets.randbelow(SEEDS)
+        self._changed()
+        return inst.seed
 
     def controls(self):
         """Every parameter's set value as [(address, [args])], in patch and manifest order and

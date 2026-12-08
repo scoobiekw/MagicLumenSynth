@@ -231,5 +231,8 @@ class Registry:
             return versions[max(versions, key=version_key)]
         if version not in versions:
             have = ", ".join(sorted(versions, key=version_key))
+            if _VERSION.match(str(version)) and version_key(version) > version_key(max(versions, key=version_key)):
+                raise ManifestError(f"this patch needs {module_id} {version}, newer than this MagicLumenSynth's "
+                                    f"({have}). Update MagicLumenSynth to open it")
             raise ManifestError(f"module {module_id!r} has no version {version} (this host has {have})")
         return versions[version]
