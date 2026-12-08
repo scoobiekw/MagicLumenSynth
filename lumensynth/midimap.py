@@ -7,7 +7,9 @@ the target, binds it, and stops learning (cancel() stops it without binding).
       change does.
   a Trigger (/lumensynth/<instance>/<trigger>, or /lumensynth/tap): the next note or CC press.
       A note on (velocity above 0) or a CC above 0 then fires it, with the Trigger's own quantize;
-      note offs and a button's release (CC 0) do nothing.
+      note offs and a button's release (CC 0) do nothing. A Trigger fired with arguments
+      (Host.triggers() "args": a Router's look, its input and the Look's name) is learned with
+      them, and each set of arguments is a target of its own.
 The message that binds a control only binds it. One control drives one target and a target has
 one control: binding either replaces the mapping it had.
 
@@ -40,34 +42,41 @@ class MidiMap:
         self.host = host
         self.path = None if folder is None else os.path.join(folder, MAPPINGS_FILE)
         self.learning = None            # the target address learn() is waiting to bind, or None
+        self.learning_args = []         # and the arguments it fires that Trigger with
         self.error = ""                 # why the saved mappings couldn't be read or written
         self._mappings = self._read()
 
     # ------------------------------------------------------------ learning
-    def learn(self, address):
+    def learn(self, address, args=None):
         """Bind the next fitting message (see the module docstring) to the parameter or Trigger
-        at `address`. Raises ValueError if the running patch has no such parameter or Trigger,
-        or it is a parameter a CC can't set."""
-        target = address_key(str(address))
+        at `address` (fired with `args`, for a Trigger that takes them). Raises ValueError if the
+        running patch has no such parameter or Trigger, it is a parameter a CC can't set, or the
+        arguments don't fit."""
+        target, args = address_key(str(address)), list(args or [])
         with self.host.lock:
-            if not self._is_trigger(target):
+            takes = self._trigger_args(target)
+            if takes is not None and len(args) != len(takes):
+                raise ValueError(f"{address} is fired with {len(takes)} arguments ({', '.join(takes) or 'none'})")
+            if takes is None and args:
+                raise ValueError(f"{address} isn't a Trigger fired with arguments")
+            if takes is None:
                 found = self.host.resolve(target)
                 if found is None or found[2] != "":
                     raise ValueError(f"no parameter or Trigger {address} in the patch")
                 if found[1].type not in LEARNABLE:
                     raise ValueError(f"a CC can't set {address}: a {found[1].type}")
-            self.learning = target
+            self.learning, self.learning_args = target, args
 
     def cancel(self):
         """Stop learning without binding anything."""
         with self.host.lock:
-            self.learning = None
+            self.learning, self.learning_args = None, []
 
-    def clear(self, address):
-        """Remove the mapping to `address`; False if there was none."""
-        target = address_key(str(address))
+    def clear(self, address, args=None):
+        """Remove the mapping to `address` (with `args`); False if there was none."""
+        target, args = address_key(str(address)), list(args or [])
         with self.host.lock:
-            kept = [m for m in self._mappings if m["target"] != target]
+            kept = [m for m in self._mappings if (m["target"], m.get("args", [])) != (target, args)]
             if len(kept) == len(self._mappings):
                 return False
             self._mappings = kept
@@ -76,7 +85,7 @@ class MidiMap:
 
     def mappings(self):
         """The mappings, in the order they were learned: [{"target", "port", "message",
-        "channel", "number"}]."""
+        "channel", "number"}], and "args" for a Trigger fired with arguments."""
         with self.host.lock:
             return [dict(m) for m in self._mappings]
 
@@ -101,29 +110,34 @@ class MidiMap:
             target = m["target"]
             if self._is_trigger(target):
                 if pressed:
-                    self.host.apply_control_message(target, [])
+                    self.host.apply_control_message(target, list(m.get("args", [])))
             elif control[0] == "cc" and self.host.resolve(target) is not None:
                 self.host.apply_control_message(target + "/norm", [d2 / 127])
 
     def _learn(self, port, control, pressed):
         """Bind the control if it fits what is being learned; True if it did."""
-        target = self.learning
+        target, args = self.learning, self.learning_args
         if self._is_trigger(target):
             if not pressed:
                 return False
         elif control[0] != "cc":
             return False
-        mapping = {"target": target, "port": port, "message": control[0], "channel": control[1],
-                   "number": control[2]}
-        self._mappings = [m for m in self._mappings
-                          if m["target"] != target and self._control(m) != (port, *control)] + [mapping]
-        self.learning = None
+        mapping = {"target": target, **({"args": args} if args else {}), "port": port, "message": control[0],
+                   "channel": control[1], "number": control[2]}
+        self._mappings = [m for m in self._mappings if (m["target"], m.get("args", [])) != (target, args)
+                          and self._control(m) != (port, *control)] + [mapping]
+        self.learning, self.learning_args = None, []
         self._write()
         log.info("MIDI: %s %s %d on channel %d maps to %s", port, control[0], control[2], control[1], target)
         return True
 
     def _is_trigger(self, target):
-        return any(address_key(t["address"]) == target for t in self.host.triggers())
+        return self._trigger_args(target) is not None
+
+    def _trigger_args(self, target):
+        """What the Trigger at `target` is fired with (Host.triggers() "args", [] for most), or
+        None if it isn't a Trigger."""
+        return next((t.get("args", []) for t in self.host.triggers() if address_key(t["address"]) == target), None)
 
     @staticmethod
     def _control(m):
@@ -159,4 +173,5 @@ def _valid(m):
         return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
     return (isinstance(m, dict) and isinstance(m.get("target"), str) and isinstance(m.get("port"), str)
             and m.get("message") in ("cc", "note") and whole(m.get("channel"), 1, 16)
+            and isinstance(m.get("args", []), list)
             and whole(m.get("number"), 0, 127))

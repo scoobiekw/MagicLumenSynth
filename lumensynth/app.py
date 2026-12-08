@@ -20,8 +20,8 @@ HTTP API (JSON in and out):
   GET  /                      the page;  /full  the full-resolution preview page
   GET  /api/config            what the page needs once: title, canvas sizes, Stage white range,
                               beats per bar's limit, the control addresses it sends to
-                              ("param" has {instance} and {param} to fill in, "preset_save"
-                              and "preset_recall" {instance}), the OSC
+                              ("param" has {instance} and {param} to fill in, "preset_save",
+                              "preset_recall", "look" and "look_save" {instance}), the OSC
                               addresses' help, host_error (why there is no Host: no GL here)
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error) and the names of their module's Presets, and for an Output its send status and what it sends over
@@ -29,7 +29,8 @@ HTTP API (JSON in and out):
                               white, canvas, GPU warning, (a parameter with a modulator: its
                               settings "mod" and its value as modulated now, "live"),
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
-                              waiting to bind, and why the mappings can't be kept), the frame count and the previews' frame
+                              waiting to bind, and why the mappings can't be kept), the frame count and the previews' frame,
+                              the Looks in the library ("looks") and a Router's inputs ("inputs")
   GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
                               shows (404 until there is one)
   POST /api/control           {"address", "args"}: Host.apply_control_message, as OSC does (so
@@ -40,7 +41,8 @@ HTTP API (JSON in and out):
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
                               every frame after it) or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
-  POST /api/midi/learn        {"address"}: MIDI learn (midimap.py) for that parameter or Trigger;
+  POST /api/midi/learn        {"address", "args"}: MIDI learn (midimap.py) for that parameter or
+                              Trigger (args: what a Trigger such as a Router's look is fired with);
                               {"address": null} stops learning; {"ok"} or {"ok": false, "error"}
   POST /api/midi/clear        {"address"}: remove the mapping to it; {"ok"}
   POST /api/quit              stop the app (the window closes)
@@ -62,14 +64,15 @@ from PIL import Image
 from . import settings
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
-from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, PARAM_ADDRESS, PRESET_ADDRESS, STAGE_WHITE_ADDRESS,
-                   STAGE_WHITE_RANGE, TAP, Host)
+from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LOOK_ADDRESS, PARAM_ADDRESS, PRESET_ADDRESS,
+                   STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .live import FPS, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .modulators import DIVISIONS, FREE_HZ, SHAPES
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
+from .router import ROUTER
 from .sends import SYSTEMS
 from .window import TITLE
 
@@ -86,7 +89,8 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
     "stage_white": STAGE_WHITE_ADDRESS,
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
-    "preset_recall": PRESET_ADDRESS.replace("{action}", "recall")}
+    "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
+    "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save"}             # <input> <name>
 log = logging.getLogger("lumensynth.app")
 
 
@@ -376,18 +380,20 @@ class App:
                               "sends_over": SYSTEMS[host.sends.system] if is_output else None,
                               "params": [parameter(p, raw["params"].get(p.id), inst.values if inst else None)
                                          for p in m.parameters],
-                              "presets": host.presets.names(m.id)})
+                              "presets": host.presets.names(m.id),
+                              **({"inputs": host.inputs(raw["id"])} if m.id == ROUTER and inst else {})})
         main = self._images.get("main")
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
                 "instances": instances, "main": self.main_view(host) if host.graph else None,
-                "frame": self.frame, "preview_frame": main[1] if main else -1,
+                "frame": self.frame, "preview_frame": main[1] if main else -1, "looks": host.look_names(),
                 "osc": self.osc.status() if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None,
                          "mappings": host.midi_map.mappings(), "learning": host.midi_map.learning,
+                         "learning_args": host.midi_map.learning_args,
                          "error": host.midi_map.error}}
 
     def control(self, address, args):
@@ -430,7 +436,7 @@ class App:
         ok = self.usb_midi.open(str(name))
         return {"ok": ok, "error": self.usb_midi.error}
 
-    def midi_learn(self, address):
+    def midi_learn(self, address, args=None):
         host = self.host
         if host is None:
             return {"ok": False, "error": self.host_error}
@@ -438,7 +444,7 @@ class App:
             host.midi_map.cancel()
             return {"ok": True}
         try:
-            host.midi_map.learn(str(address))
+            host.midi_map.learn(str(address), args if isinstance(args, list) else None)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
@@ -530,7 +536,7 @@ def _handler(app):
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/midi/learn":
-                return self._json(app.midi_learn(body.get("address")))
+                return self._json(app.midi_learn(body.get("address"), body.get("args")))
             if path == "/api/midi/clear":
                 return self._json(app.midi_clear(body.get("address", "")))
             if path == "/api/quit":

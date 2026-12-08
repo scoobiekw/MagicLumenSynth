@@ -58,6 +58,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
     /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
+    /lumensynth/<router>/look <n> <name>   load a Look (looks.py) onto its input n (or a port id),
+                                           replacing the chain there, as a live edit (a Trigger
+                                           fired with arguments; triggers() lists it)
+    /lumensynth/<router>/look/save <n> <name>   save the chain on input n as a Look
     /lumensynth/tap                        a tap on tap tempo (the host's own Trigger; it
                                            counts when it arrives, not at the next frame)
     /lumensynth/beats_per_bar <n>          1-16
@@ -111,6 +115,9 @@ from .manifest import QUANTIZE, ManifestError, Registry
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import address_key, first_number, whole
 from . import edits as edits_module
+from . import looks as looks_module
+from .looks import Looks
+from .router import INPUT as ROUTER_INPUT, ROUTER
 from . import patch as patch_file
 from .midimap import MidiMap
 from .params import Values, to_norm
@@ -139,6 +146,8 @@ STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
 PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
 PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or recall; matched before
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
+LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name> (looks.py)
+LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 
 gpu_log = logging.getLogger("lumensynth.gpu")
 
@@ -245,6 +254,7 @@ class Host:
         self.folder = folder
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
+        self.looks = Looks(folder)          # the Looks library, in the settings folder (looks.py)
 
     @property
     def stage_white(self):
@@ -468,6 +478,9 @@ class Host:
         preset = self._preset_message(name, args)
         if preset is not None:
             return preset
+        look = self._look_message(name, args)
+        if look is not None:
+            return look
         if name in edits_module.ADDRESSES:
             return self._edit_message(name, args)
         if name == STAGE_WHITE_ADDRESS:
@@ -518,13 +531,17 @@ class Host:
         """Every Trigger the host and the running patch have, as the page lists them:
         [{"address", "instance" (None for the host's own), "trigger", "quantize"}]. quantize is
         "immediate", "next_beat" or "next_bar" (an instance's choice, where its module lets it
-        choose). Tap tempo is the host's."""
+        choose). Tap tempo is the host's. A Trigger fired with arguments lists them as "args"
+        (a Router's look: its input and the Look's name)."""
         with self.lock:
             out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"}]
             for inst in (self.graph.instances.values() if self.graph else ()):
                 for p in inst.manifest.triggers:
                     out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
                                 "instance": inst.id, "trigger": p.id, "quantize": self._quantize(inst, p)})
+                if inst.manifest.id == ROUTER:          # loading a Look: fired with its input and name
+                    out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
+                                "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
             return out
 
     def fire(self, instance_id, trigger_id, quantize=None):
@@ -637,6 +654,74 @@ class Host:
             self.fades.stop(inst)                       # as a hand on its values would
         if notify:
             self._changed()
+
+    # ------------------------------------------------------------ Looks (looks.py)
+    def _look_target(self, router_id, input_):
+        """[router id, input port] for a Router and an input (n: its input n, or a port id).
+        Raises ValueError."""
+        inst = self._instance(str(router_id))
+        if inst is None or inst.manifest.id != ROUTER:
+            raise ValueError(f"no Router {router_id!r} in the patch")
+        if isinstance(input_, str):
+            n = int(input_) if input_.strip().isdigit() else None
+        else:
+            n = whole(input_)
+            if n is None:
+                raise ValueError(f"not an input: {input_!r}")
+        if n is not None:
+            if n < 1:
+                raise ValueError(f"a Router's inputs count from 1, not {input_!r}")
+            return [inst.id, f"{ROUTER_INPUT}{n}"]
+        if not isinstance(input_, str) or not input_:
+            raise ValueError(f"not an input: {input_!r}")
+        return [inst.id, input_.lower()]
+
+    def _look_message(self, name, args):
+        """/lumensynth/<router>/look <input> <name> and .../look/save <input> <name>, else None
+        (another module's parameter called look keeps its address)."""
+        parts = name.strip("/").split("/")
+        if not (len(parts) in (3, 4) and parts[0] == PREFIX.strip("/") and parts[2] == LOOK
+                and parts[3:] in ([], ["save"])):
+            return None
+        inst = self._instance(parts[1])
+        if inst is None or inst.manifest.id != ROUTER:
+            return None
+        if len(args) != 2 or not isinstance(args[1], str):
+            return False, "not an input and a Look's name"
+        try:
+            if parts[3:]:
+                self.save_look(inst.id, args[0], args[1])
+            else:
+                self.load_look(inst.id, args[0], args[1])
+        except (OSError, ValueError) as e:                  # ManifestError is a ValueError
+            return False, str(e)
+        return True, ""
+
+    def look_names(self):
+        """The Looks in the library (looks.py), sorted ignoring case."""
+        return self.looks.names()
+
+    def save_look(self, router_id, input_, name):
+        """Save the chain upstream of a Router input (n, or its port id) as a Look; returns the
+        name as kept. Raises ValueError (nothing wired there, a name that can't be a file name,
+        no settings folder) or OSError."""
+        with self.lock:
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            look = looks_module.chain(self.patch(), self._look_target(router_id, input_))
+        return self.looks.save(name, look)
+
+    def load_look(self, router_id, input_, name):
+        """Load a Look onto a Router input (n, or its port id): its chain is removed and a fresh
+        copy, with new instance names, wired in, as one live edit (apply_edits: compiled and
+        run once off air, swapped in on a frame boundary). Raises ValueError (ManifestError
+        included): no such Look or input, or a Look the host can't run; nothing changes."""
+        look = self.looks.read(name)
+        with self.lock:
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            patch = self.patch()
+            self.apply_edits(looks_module.load_edits(patch, look, self._look_target(router_id, input_)))
 
     def rename_instance(self, old, new):
         """Give an instance a new id; its control addresses follow. Ids are lowercase letters,
