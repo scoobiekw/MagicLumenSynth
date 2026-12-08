@@ -48,6 +48,8 @@ from .manifest import KINDS
 from .params import Values
 from .services import SERVICES
 
+STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
+
 VERTEX = """#version 330 core
 void main() {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -189,6 +191,7 @@ class Graph:
 
     def __init__(self, ctx, size, instances):
         self.ctx, self.size = ctx, tuple(size)
+        self.stage_white = STAGE_WHITE                        # K, the host's (Host.stage_white)
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
         self.instances = {i.id: i for i in instances}
         self.order, self.feedback = _ordered(self.instances)
@@ -311,8 +314,9 @@ class Graph:
             self._set(inst, "pair_" + port, int(pair))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
+        values = self.values(inst)
         for p in m.parameters:
-            v = inst.values.current(p)
+            v = values[p.id]
             if p.field:
                 self._set(inst, "depth_" + p.id, inst.values.depths[p.id])
             if p.type == "choice":
@@ -323,12 +327,22 @@ class Graph:
                 v = srgb_to_linear(v)
             self._set(inst, p.id, v)
         for service in inst.services:
-            for name, v in service.uniforms(inst.values.now(), len(self._samplers(m))).items():
+            for name, v in service.uniforms(values, len(self._samplers(m))).items():
                 self._set(inst, name, v)
         inst.fbo.use()
         inst.fbo.clear()
         inst.vao.render(moderngl.TRIANGLES, vertices=3)
         self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
+
+    def values(self, inst):
+        """The instance's parameters now (Values.now), with those that follow the host and
+        that the instance hasn't set filled in from the host."""
+        follow = {"stage_white": self.stage_white}
+        values = inst.values.now()
+        for p in inst.manifest.parameters:
+            if p.follows and p.id not in inst.values.overrides:
+                values[p.id] = follow[p.follows]
+        return values
 
     def _describe(self, link, seen=()):
         """The kind of what the output `link` carries, and whether it is a phase pair. A failed

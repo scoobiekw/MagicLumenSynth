@@ -14,9 +14,13 @@ A patch is JSON:
     {"format": 1,
      "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "params": {...},
                     "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01}}],
-     "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
+     "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}],
+     "stage_white": 5200}
 `version` pins the module version the patch was made with (the newest when absent); params are
-in the manifest's real units, and missing ones take their defaults. `glide` overrides the
+in the manifest's real units, and missing ones take their defaults, except that a parameter
+that follows the Stage white (White's temperature) follows it until the patch or a control
+message sets it. `stage_white` (K) sets the host's Stage white; without it the host keeps its
+own. `glide` overrides the
 manifest's suggested glide times (seconds) for this instance; `depth` sets field-driven
 parameters' depths. A wire may end at a field-driven parameter instead of an input port.
 
@@ -34,11 +38,12 @@ import threading
 
 import moderngl
 
-from .graph import Graph, Instance
+from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import ManifestError, Registry
 from .params import Values, to_norm
 
 PATCH_FORMAT = 1
+STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 log = logging.getLogger("lumensynth.control")
 gpu_log = logging.getLogger("lumensynth.gpu")
@@ -74,6 +79,20 @@ class Host:
         gpu_log.info("GL renderer: %s (%s)", self.renderer, self.ctx.info.get("GL_VENDOR", "unknown vendor"))
         if self.gpu_warning:
             gpu_log.warning(self.gpu_warning)
+        self._stage_white = STAGE_WHITE
+
+    @property
+    def stage_white(self):
+        """The host's colour temperature for white light (K), set to match the venue's
+        lighting rig: every White follows it unless its instance overrides it."""
+        return self._stage_white
+
+    @stage_white.setter
+    def stage_white(self, kelvin):
+        with self.lock:
+            self._stage_white = min(max(float(kelvin), STAGE_WHITE_RANGE[0]), STAGE_WHITE_RANGE[1])
+            if self.graph is not None:
+                self.graph.stage_white = self._stage_white
 
     @property
     def renderer(self):
@@ -120,6 +139,7 @@ class Host:
             if self.graph is not None:
                 self.graph.release()
             self.graph = graph
+            self.stage_white = patch.get("stage_white", self.stage_white)
         self._changed()
 
     def set_time(self, seconds):
@@ -213,6 +233,13 @@ class Host:
     def _changed(self):
         for fn in list(self.listeners):
             fn()
+
+    def service(self, instance_id, name):
+        """An instance's host service (services.py) by name, e.g. its "light" (for counters)."""
+        if self.graph is None or instance_id not in self.graph.instances:
+            raise KeyError(f"no instance {instance_id!r} in the patch")
+        inst = self.graph.instances[instance_id]
+        return inst.services[inst.manifest.services.index(name)]
 
     def read_output(self, instance_id, port=None):
         """An instance's output from the last frame (its main output unless `port` is given), as
