@@ -17,6 +17,7 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
                               index, toggle 0/1) or vec3 (colour, linear Rec.709)
 The module declares its own uniforms and its outputs (layout(location = i) out vec4).
 """
+import re
 from dataclasses import dataclass, field
 
 import moderngl
@@ -56,6 +57,26 @@ float as_scalar(vec4 v, int kind)
     return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));             // luminance (Rec.709)
 }
 """
+
+
+_OUTPUT = re.compile(r"layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\s+vec4\s+(\w+)\s*;")
+
+
+def _variant(fragment, n_outputs, rendered):
+    """`fragment` writing only the outputs at the indices `rendered` (renumbered in order); the
+    others become plain variables, so the compiler drops the work that only feeds them."""
+    found = []
+
+    def declare(match):
+        loc, name = int(match.group(1)), match.group(2)
+        found.append(loc)
+        return f"layout(location = {rendered.index(loc)}) out vec4 {name};" if loc in rendered else f"vec4 {name};"
+
+    fragment = _OUTPUT.sub(declare, fragment)
+    if sorted(found) != list(range(n_outputs)):
+        raise moderngl.Error(f"the shader must declare its {n_outputs} outputs, in the manifest's order, "
+                             "as layout(location = i) out vec4 <name>;")
+    return fragment
 
 
 def srgb_to_linear(hex_color):
@@ -125,34 +146,53 @@ class Graph:
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
         self.instances = {i.id: i for i in instances}
         self.order, self.feedback = _ordered(self.instances)
+        # outputs that are read although no wire is: (instance id, output port)
+        self.watched = {(i, link_port) for inst in self.instances.values() for i, link_port in inst.links.values()}
+        self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()}     # the previews
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
+        self.time = None        # the time of the last frame run
         try:
             for inst in self.order:
+                for p in inst.manifest.parameters:
+                    if p.rate:
+                        inst.positions[p.id] = 0.0
                 self._build(inst)
             for iid, port in self.feedback:
                 link = self.instances[iid].links[port]
                 if link not in self.previous:
                     tex = self._texture()
-                    self.previous[link] = (tex, self.ctx.framebuffer(color_attachments=[tex]))
+                    src = self.instances[link[0]].outputs[link[1]].texture
+                    self.previous[link] = (tex, self.ctx.framebuffer(color_attachments=[tex]),
+                                           self.ctx.framebuffer(color_attachments=[src]))
         except Exception:
             self.release()
             raise
 
     def _build(self, inst):
+        """(Re)compile inst's pass for the outputs something reads, and give them textures."""
         m = inst.manifest
+        rendered = [i for i, port in enumerate(m.outputs) if (inst.id, port.id) in self.watched]
+        self._release_pass(inst)
         try:
-            inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + m.fragment)
+            fragment = _variant(m.fragment, len(m.outputs), rendered)
+            inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + fragment)
         except moderngl.Error as e:
             raise ManifestError(f"module {m.id} {m.version} didn't compile: {e}") from e
         inst.vao = self.ctx.vertex_array(inst.program, [])
-        for port in m.outputs:
-            inst.outputs[port.id] = Wire(self._texture(), port.kind)
-        inst.fbo = self.ctx.framebuffer(color_attachments=[w.texture for w in inst.outputs.values()])
+        for i in rendered:
+            port = m.outputs[i]
+            if port.id not in inst.outputs:
+                inst.outputs[port.id] = Wire(self._texture(), port.kind)
+        inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
         for unit, port in enumerate(m.inputs):
             self._set(inst, "in_" + port.id, unit)
-        for p in m.parameters:
-            if p.rate:
-                inst.positions[p.id] = 0.0
+
+    @staticmethod
+    def _release_pass(inst):
+        for obj in (inst.fbo, inst.vao, inst.program):
+            if obj is not None:
+                obj.release()
+        inst.fbo = inst.vao = inst.program = None
 
     def _texture(self):
         tex = self.ctx.texture(self.size, 4, dtype="f4")
@@ -171,12 +211,11 @@ class Graph:
                 inst.positions[pid] += inst.params[pid] * dt
 
     def run(self, time):
-        for (iid, port), (_, fbo) in self.previous.items():     # keep last frame for the loops
-            src = self.ctx.framebuffer(color_attachments=[self.instances[iid].outputs[port].texture])
+        for _, fbo, src in self.previous.values():      # keep last frame for the loops
             self.ctx.copy_framebuffer(fbo, src)
-            src.release()
         for inst in self.order:
             self._run(inst, time)
+        self.time = time
 
     def _run(self, inst, time):
         m = inst.manifest
@@ -217,18 +256,23 @@ class Graph:
         if inst is None:
             raise KeyError(f"no instance {instance_id!r} in the patch")
         port = port or inst.manifest.outputs[0].id
-        if port not in inst.outputs:
+        if port not in {p.id for p in inst.manifest.outputs}:
             raise KeyError(f"{instance_id} has no output {port!r}")
+        if port not in inst.outputs:        # nothing read it: render it from now on, and this frame
+            self.watched.add((instance_id, port))
+            self._build(inst)
+            if self.time is not None:
+                self._run(inst, self.time)
         w, h = self.size
         data = np.frombuffer(inst.outputs[port].texture.read(), np.float32).reshape(h, w, 4)
         return data[::-1].copy()
 
     def release(self):
+        for objs in self.previous.values():
+            for obj in objs:
+                obj.release()
         for inst in self.instances.values():
-            for obj in (inst.fbo, *(w.texture for w in inst.outputs.values()), inst.vao, inst.program):
-                if obj is not None:
-                    obj.release()
-        for tex, fbo in self.previous.values():
-            fbo.release()
-            tex.release()
+            self._release_pass(inst)
+            for w in inst.outputs.values():
+                w.texture.release()
         self.empty.release()

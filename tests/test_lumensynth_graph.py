@@ -88,6 +88,39 @@ def frames(h, n, *reads):
     return out
 
 
+def main_frames(ctx, p, times=(0.0, 0.5, 1.25)):
+    with host(ctx, (96, 64)) as h:
+        h.load_patch(p)
+        out = []
+        for t in times:
+            h.set_time(t)
+            h.run_frame()
+            out.append(h.read_output("pattern1"))
+        return out
+
+
+@pytest.mark.parametrize("kind", ["lines", "square_grid"])
+def test_connecting_or_disconnecting_an_unread_output_doesnt_change_the_main_output(ctx, kind):
+    look = {"module": "pattern", "params": {"pattern": kind, "spacing": 0.08, "spin": 20.0, "flow": 0.5}}
+    alone = main_frames(ctx, patch({"pattern1": look}))
+    wired = main_frames(ctx, patch({"pattern1": look, "probe1": {"module": "probe"}, "probe2": {"module": "probe"}},
+                                   [(("pattern1", "phase"), ("probe1", "source")),
+                                    (("pattern1", "coordinates"), ("probe2", "source"))]))
+    assert alone[0][..., 3].std() > 0.3
+    for a, w in zip(alone, wired):
+        assert np.array_equal(a, w)
+
+
+def test_an_output_nothing_is_wired_to_can_still_be_read(ctx):
+    # as the preview reads one: Pattern's Coordinates, read without a wire, are the canvas's
+    with host(ctx, (40, 20)) as h:
+        h.load_patch(patch({"pattern1": {"module": "pattern"}}))
+        h.run_frame()
+        coords = h.read_output("pattern1", "coordinates")
+    assert coords[0, 0, 0] == pytest.approx(-0.5 + 0.5 / 40)
+    assert coords[-1, -1, 1] == pytest.approx(0.25 - 0.5 / 40)
+
+
 def test_a_module_wired_into_itself_reads_its_previous_frame(ctx):
     with host(ctx) as h:
         h.load_patch(patch({"count1": {"module": "accumulate"}}, [(("count1", "sum"), ("count1", "source"))]))
