@@ -10,7 +10,7 @@ and all, into an accumulated position, which is what the shader sees. A rate tha
 
 A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
 either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
-characters, spaces trimmed. Field-driven depths are in the parameter's units per
+characters, spaces trimmed. A whole float (an index) rounds to the nearest whole number, modulated or not. Field-driven depths are in the parameter's units per
 unit of the wire's scalar reading, clamped to +/- the range's width.
 
 A float, choice or toggle can carry a modulator (modulators.py): what the shader sees is then
@@ -151,7 +151,8 @@ class Values:
             v = number(arg)
             if v is None:
                 return None
-            return from_norm(p, v) if norm else min(max(v, p.range[0]), p.range[1])
+            v = from_norm(p, v) if norm else min(max(v, p.range[0]), p.range[1])
+            return float(round(v)) if p.whole else v
         if p.type == "choice":
             if isinstance(arg, str):
                 return next((c for c in p.choices if c.lower() == arg.lower()), None)
@@ -237,7 +238,8 @@ class Values:
             return base
         swing = lfo.depth * lfo.value(self.clock)
         if p.type == "float":
-            return from_norm(p, to_norm(p, base) + swing)
+            value = from_norm(p, to_norm(p, base) + swing)
+            return float(round(value)) if p.whole else value     # an index stays whole
         if p.type == "choice":
             n = len(p.choices) - 1
             i = p.choices.index(base) / n if n else 0.0

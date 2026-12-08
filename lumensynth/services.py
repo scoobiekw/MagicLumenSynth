@@ -24,10 +24,16 @@ video   An Output's send (sends.py): after the pass, the instance's main output 
         the instance's `sender` parameter over the host's video system: Spout on Windows,
         Syphon on macOS (Sends.system, from the platform the host runs on; a patch never says
         which). Sets nothing.
+
+router  A Router's buses (router.py): binds the wires into the inputs its `program` and
+        `preview` select, from unit on. Sets, for each bus <b> in program, preview:
+          sampler2D bus_<b>      the selected input's wire (1x1 black when it is empty)
+          int bus_<b>_plug       1 when the selected input is wired
+          int bus_<b>_kind       the wire's KIND_*
 """
 import moderngl
 
-from . import spectral
+from . import router, spectral
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
@@ -124,4 +130,22 @@ class SendService(Service):
             obj.release()
 
 
-SERVICES = {"light": LightService, "video": SendService}
+class RouterService(Service):
+    """Binds a Router's selected inputs (router.py) for its pass."""
+
+    def __init__(self, graph):
+        self.graph = graph
+
+    def uniforms(self, params, unit):
+        inst = next(i for i in self.graph.instances.values() if self in i.services)
+        out = {}
+        for i, (bus, port) in enumerate(router.selected(inst, params).items()):
+            wire = self.graph.wire_texture(inst, port) if port else None
+            texture, kind = wire if wire else (self.graph.empty, 0)
+            texture.use(unit + i)
+            out.update({f"bus_{bus}": unit + i, f"bus_{bus}_plug": int(wire is not None),
+                        f"bus_{bus}_kind": kind})
+        return out
+
+
+SERVICES = {"light": LightService, "video": SendService, "router": RouterService}
