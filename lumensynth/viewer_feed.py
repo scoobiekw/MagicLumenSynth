@@ -14,7 +14,8 @@ The frame thread never waits on a Viewer:
 
 The WebSocket (RFC 6455, just enough of it; GET /api/viewers on the app's HTTP server):
   page -> host   text: {"show": {"<viewer id>": [width, height], ...}}, the Viewer panes the page
-                 shows and their sizes in pixels, sent whenever they change ({} when it shows none)
+                 shows and their sizes in pixels, sent whenever they change ({} when it shows none);
+                 a frame declaring more than MAX_MESSAGE bytes closes the connection (1009)
   host -> page   binary: little-endian uint32 width, height, frame, n; n bytes of the Viewer's id
                  (UTF-8); then width x height RGB bytes (sRGB), bottom row first (the page flips
                  them, as WebGL's texture rows run bottom-up)
@@ -32,6 +33,8 @@ from .preview import Previews
 
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_PANE = 4096             # px a side a page can ask for
+MAX_MESSAGE = 16 * 1024     # bytes a page's message can declare: control messages only
+CLOSE_TOO_BIG = 1009
 OPCODE_TEXT, OPCODE_BINARY, OPCODE_CLOSE, OPCODE_PING, OPCODE_PONG = 1, 2, 8, 9, 10
 
 
@@ -131,7 +134,7 @@ class Client:
                 except OSError:
                     self.feed.detach(self)
                     return
-                self.feed._sent(vid)
+                self.feed.count(vid, "sent")
 
     def _recv(self, n):
         buf = b""
@@ -153,6 +156,9 @@ class Client:
                 elif n == 127:
                     n = struct.unpack(">Q", self._recv(8))[0]
                 mask = self._recv(4) if b1 & 0x80 else b"\0\0\0\0"
+                if n > MAX_MESSAGE:             # never read (or buffer) a payload that long
+                    self._close_frame(CLOSE_TOO_BIG)
+                    break
                 payload = bytes(c ^ mask[i % 4] for i, c in enumerate(self._recv(n)))
                 opcode = b0 & 0x0F
                 if opcode == OPCODE_CLOSE:
@@ -169,6 +175,14 @@ class Client:
         finally:
             self.feed.detach(self)
 
+    def _close_frame(self, code):
+        """Tell the page why it is being closed (from the reading thread; best effort)."""
+        payload = struct.pack(">H", code)
+        try:
+            self.sock.sendall(frame_head(OPCODE_CLOSE, len(payload)) + payload)
+        except OSError:
+            pass
+
     def close(self):
         with self._have:
             self.closed = True
@@ -180,12 +194,12 @@ class Client:
 
 
 class ViewerFeed:
-    """Sends shown Viewers' pictures to the pages (see the module docstring). `reader` reads
-    them back from the GPU (GpuReadback); `fps` is the Output rate, which caps every Viewer;
-    now(): seconds, for the refresh caps."""
+    """Sends shown Viewers' pictures to the pages (see the module docstring). `fps` is the
+    Output rate, which caps every Viewer; now(): seconds, for the refresh caps. The pages attach
+    from any thread; the frame thread hands each frame() its GPU reader."""
 
-    def __init__(self, reader, fps, now=time.monotonic):
-        self.reader, self.fps, self.now = reader, fps, now
+    def __init__(self, fps, now=time.monotonic):
+        self.fps, self.now = fps, now
         self.clients = []
         self._lock = threading.Lock()
         self._due = {}                  # viewer id -> when its next readback is due
@@ -221,29 +235,27 @@ class ViewerFeed:
         with self._lock:
             return {k: dict(v) for k, v in self._stats.items()}
 
-    def _count(self, vid, what):
+    def count(self, vid, what):
+        """Count a frame "offered", "sent" or "dropped" for a Viewer (status())."""
         with self._lock:
             stats = self._stats.setdefault(vid, {"offered": 0, "sent": 0, "dropped": 0})
             stats[what] += 1
 
-    def _sent(self, vid):
-        self._count(vid, "sent")
-
-    def frame(self, graph, viewers, n):
-        """After frame n (frame thread): send the readbacks that are done, and ask for those that
-        are due. viewers: Host.viewers()."""
+    def frame(self, reader, graph, viewers, n):
+        """After frame n (frame thread): send the readbacks `reader` (GpuReadback, made on the
+        frame thread) has done, and ask it for those that are due. viewers: Host.viewers()."""
         shown = self.shown()
         with self._lock:
             clients = list(self.clients)
-        for vid, (w, h), data, frame in self.reader.ready(n):
+        for vid, (w, h), data, frame in reader.ready(n):
             name = vid.encode("utf-8")
             head = struct.pack("<4I", w, h, frame, len(name)) + name
             for c in clients:
                 if vid not in c.panes:
                     continue
-                self._count(vid, "offered")
+                self.count(vid, "offered")
                 if c.offer(vid, head, data):
-                    self._count(vid, "dropped")
+                    self.count(vid, "dropped")
         now, sizes = self.now(), {}
         for vid, box in shown.items():
             info = viewers.get(vid)
@@ -258,7 +270,7 @@ class ViewerFeed:
             sizes[vid] = (iid, box, port)
         self._due = {k: v for k, v in self._due.items() if k in shown}
         if sizes:
-            self.reader.request(graph, sizes, n)
+            reader.request(graph, sizes, n)
 
     def close(self):
         with self._lock:

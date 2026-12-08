@@ -23,23 +23,29 @@ def _reads(graph, inst):
     if viewers.is_viewer(inst):
         shown = viewers.shows(inst, graph.chosen)
         return {shown[0]} if shown else set()
-    if "router" not in inst.manifest.services:
+    if not router.is_router(inst):
         return {src for src, _ in inst.wires.values()}
     selected = set(router.selected(inst, graph.values(inst)).values())
     inputs = {p.id for p in inst.manifest.inputs}
     return {src for port, (src, _) in inst.wires.items() if port in selected or port not in inputs}
 
 
-def upstream(graph, ids):
-    """`ids` and every instance whose picture reaches them this frame."""
-    found, todo = set(), [i for i in ids if i in graph.instances]
+def reach(starts, sources):
+    """`starts` and everything upstream of them: sources(id) gives the ids an id reads from (an
+    id it gives that is already found isn't walked again)."""
+    found, todo = set(), list(starts)
     while todo:
         iid = todo.pop()
         if iid in found:
             continue
         found.add(iid)
-        todo += [src for src in _reads(graph, graph.instances[iid]) if src not in found]
+        todo += [src for src in sources(iid) if src not in found]
     return found
+
+
+def upstream(graph, ids):
+    """`ids` and every instance whose picture reaches them this frame."""
+    return reach([i for i in ids if i in graph.instances], lambda iid: _reads(graph, graph.instances[iid]))
 
 
 def running(graph, watching=()):
@@ -48,7 +54,7 @@ def running(graph, watching=()):
     for inst in graph.instances.values():
         if inst.send is not None:
             roots.add(inst.id)
-        if "router" in inst.manifest.services:
+        if router.is_router(inst):
             selected = {p for p in router.selected(inst, graph.values(inst)).values() if p}
             roots |= {src for port, (src, _) in inst.wires.items() if port in selected}
     return upstream(graph, roots)

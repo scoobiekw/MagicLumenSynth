@@ -9,9 +9,15 @@ waits for the Router's quantize point; `take` (a Trigger) swaps the two there (m
 shows transparent black. The Router never fades, and switches pictures only (any other kind
 reads as its picture).
 """
-ROUTER = "router"       # the Router module's id
+ROUTER = "router"       # the Router module's id (and its host service's name)
 BUSES = ("program", "preview")
+BUS_NAMES = {"program": "Program", "preview": "Preview"}
 INPUT = "input"         # the growing input's id: ports input1, input2, ...
+
+
+def is_router(inst):
+    """Whether an instance (graph.Instance) is a Router."""
+    return ROUTER in inst.manifest.services
 
 
 def selected(inst, values=None):

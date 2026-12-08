@@ -24,7 +24,9 @@ import math
 
 MAIN = "main"
 FIXED = ("view", "clock", "looks", "parameters", "graph")
-VIEWER = "viewer:"                  # a Viewer's pane: "viewer:<instance id>"
+PANE_NAMES = {"view": "Main view", "clock": "Master clock", "looks": "Looks", "parameters": "Parameters",
+              "graph": "Node graph"}       # what the page calls FIXED's panes
+VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
 MIN_SHARE = 0.02                    # a pane keeps at least this share of its split
@@ -37,7 +39,7 @@ class LayoutError(ValueError):
 
 def panes_for(viewer_ids):
     """The panes a patch with these Viewers has."""
-    return list(FIXED) + [VIEWER + v for v in viewer_ids]
+    return list(FIXED) + [VIEWER_PANE_PREFIX + v for v in viewer_ids]
 
 
 def _pane(p):
@@ -53,7 +55,7 @@ def default(panes):
     """The layout a patch without one opens with: the main view beside the clock and the Looks,
     a row of Viewers under them, and the node graph beside the parameters at the bottom, all in
     the main window."""
-    viewers = [p for p in panes if p.startswith(VIEWER)]
+    viewers = [p for p in panes if p.startswith(VIEWER_PANE_PREFIX)]
     top = _split("row", [_pane("view"), _split("column", [_pane("clock"), _pane("looks")])], [0.72, 0.28])
     bottom = _split("row", [_pane("graph"), _pane("parameters")], [0.55, 0.45])
     if viewers:
@@ -122,8 +124,8 @@ def _at(node, path):
 def _join(root, pane):
     """root with a new pane added: a Viewer beside another Viewer if there is one, else at the
     end of the window."""
-    viewers = [p for p in _panes(root) if p.startswith(VIEWER)]
-    if pane.startswith(VIEWER) and viewers:
+    viewers = [p for p in _panes(root) if p.startswith(VIEWER_PANE_PREFIX)]
+    if pane.startswith(VIEWER_PANE_PREFIX) and viewers:
         path = _find(root, viewers[-1])
         if path and _at(root, path[:-1])["split"] == "row":
             return _replace(root, path[:-1], _add(_at(root, path[:-1]), _pane(pane), "row"))
@@ -342,7 +344,7 @@ def rename(layout, old, new):
     out = copy.deepcopy(layout)
     for w in out.get("windows") or []:
         if isinstance(w, dict) and isinstance(w.get("root"), dict):
-            w["root"] = _swap_name(w["root"], VIEWER + old, VIEWER + new)
+            w["root"] = _swap_name(w["root"], VIEWER_PANE_PREFIX + old, VIEWER_PANE_PREFIX + new)
     return out
 
 

@@ -111,6 +111,7 @@ PROBE = """(() => {
            instances: document.querySelectorAll(".instance").length,
            frames: window.previewFrames || 0,
            viewers: typeof window.viewerReport === "function" ? window.viewerReport() : [],
+           patch_viewers: ready && typeof STATE !== "undefined" && STATE ? (STATE.viewers || []).map(v => v.id) : null,
            window: panes.window || null, panes: panes.panes || [], layout_windows: panes.layout_windows || [],
            graph: typeof window.graphReport === "function" ? window.graphReport() : null,
            host_error: ready ? CFG.host_error : null };
@@ -139,17 +140,28 @@ def graph_ok(graph):
             and (graph.get("clicked") is None or graph.get("last_preview") == graph.get("clicked")))
 
 
+def viewers_covered(report):
+    """Whether every Viewer the patch has ("patch_viewers", from the page's state) has a pane
+    reporting in some window; False when the page didn't say which Viewers the patch has."""
+    want = report.get("patch_viewers")
+    if not isinstance(want, list):
+        return False
+    return set(want) <= {v.get("id") for v in report.get("viewers") or []}
+
+
 def check(report):
     """The self-test's verdict: 0 the window works, its preview gets frames, every pane window
-    the layout has opened, every Viewer pane, in any window, receives frames at its refresh
-    cap and the node graph pane shows the patch (graph_ok); 2 the page works but no frames come (the host can't draw: no GPU); 1 it doesn't work."""
+    the layout has opened, every Viewer the patch has has a pane, in any window, receiving
+    frames at its refresh cap (none only for a patch the page says has no Viewers) and the node
+    graph pane shows the patch (graph_ok); 2 the page works but no frames come (the host can't
+    draw: no GPU); 1 it doesn't work."""
     if not report.get("ready") or report.get("title") != TITLE:
         return 1
     if not (report.get("instances") and report.get("frames")):
         return 2
     if report.get("missing_windows"):
         return 1
-    if not graph_ok(report.get("graph")):
+    if not graph_ok(report.get("graph")) or not viewers_covered(report):
         return 1
     return 0 if all(viewer_ok(v) for v in report.get("viewers") or []) else 1
 
@@ -201,6 +213,7 @@ def self_test(window, report, timeout=60, pane_windows=dict):
                 clicked = True
                 _evaluate(window, GRAPH_EXERCISE)
             measured = all(v.get("seconds", 0) >= 2 for v in r["viewers"]) and not r["missing_windows"]
+            measured = measured and viewers_covered(r)
             measured = measured and (clicked or r.get("graph") is None) and graph_ok(r.get("graph"))
             if (r.get("frames", 0) >= 3 and measured) or time.monotonic() - started > FRAMES_WAIT:
                 break

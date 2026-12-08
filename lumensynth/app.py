@@ -23,7 +23,11 @@ HTTP API (JSON in and out):
                               beats per bar's limit, the control addresses it sends to
                               ("param" has {instance} and {param} to fill in, "preset_save",
                               "preset_recall", "look" and "look_save" {instance}), the OSC
-                              addresses' help, host_error (why there is no Host: no GL here)
+                              addresses' help, host_error (why there is no Host: no GL here),
+                              what MIDI learn takes ("midi_learn": midimap.learnable), the panes
+                              ("layout": their ids, names, a Viewer pane's prefix and the
+                              default layout: layout.py), the Router's buses ("router") and
+                              labels for choices such as quantize and follows ("choice_labels")
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
@@ -64,6 +68,7 @@ HTTP API (JSON in and out):
                               messages); the panes a page shows go in Host.watch, so they run
   POST /api/quit              stop the app (the window closes)
 """
+import functools
 import importlib.util
 import io
 import json
@@ -78,21 +83,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-from . import node_graph, settings
+from . import layout, node_graph, settings
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LOOK_ADDRESS, PARAM_ADDRESS, PRESET_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .live import FPS, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
+from .midimap import learnable
 from .modulators import DIVISIONS, FREE_HZ, SHAPES
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
-from .router import ROUTER
+from .manifest import QUANTIZE_LABELS
+from .router import BUS_NAMES, BUSES, is_router
 from .sends import SYSTEMS
 from .thumbs import Thumbnails
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
+from .viewers import FOLLOWS_LABELS
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -113,6 +121,25 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save"}             # <input> <name>
 log = logging.getLogger("lumensynth.app")
+
+
+def needs_host(method):
+    """An App method that answers {"ok": false, "error", "frame"} while there is no Host (no GL
+    here), and is otherwise called with the Host."""
+    @functools.wraps(method)
+    def call(self, *args, **kwargs):
+        host = self.host
+        if host is None:
+            return {"ok": False, "error": self.host_error, "frame": self.frame}
+        return method(self, host, *args, **kwargs)
+    return call
+
+
+def learning_state(learning):
+    """What MIDI learn is waiting to bind (midimap.Learning or None), as the page reads it."""
+    return {"learning": learning.target if learning else None,
+            "learning_args": learning.args if learning else [],
+            "learning_value": learning.value if learning else None}
 
 
 def parameter(p, value, values=None):
@@ -190,8 +217,7 @@ class App:
         self._png = {}                          # preview key -> (frame, PNG bytes)
         self._full_until = 0.0
         self.thumbs = Thumbnails()              # which thumbnails to read back (they are static)
-        self.viewer_feed = ViewerFeed(None, fps)    # Viewer panes' pictures (viewer_feed.py); its
-                                                    # GPU readback is made on the frame thread
+        self.viewer_feed = ViewerFeed(fps)      # Viewer panes' pictures (viewer_feed.py)
         self._threads = []
         self.server = None
         self.url = None
@@ -255,7 +281,7 @@ class App:
             log.error(self.host_error)
             self._ready.set()
             return
-        previews = None
+        previews = readback = None
         try:
             self.host = host
             print(host.renderer, flush=True)
@@ -273,7 +299,7 @@ class App:
                     print(self.session.error, flush=True)
             self._start_inputs(host)
             previews = Previews(host.ctx)
-            self.viewer_feed.reader = GpuReadback(host.ctx)
+            readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
             self._ready.set()
             every = max(1, round(self.fps / PREVIEW_FPS))
 
@@ -282,7 +308,7 @@ class App:
                 self._run_jobs()
                 if self.feedback is not None:
                     self.feedback.tick()        # modulated values move every frame
-                self._viewers(host, n)
+                self._viewers(host, readback, n)
                 if n % every == 0:
                     self._images.update(previews.collect())
                     previews.request(host.graph, self._preview_sizes(host), n)
@@ -297,8 +323,8 @@ class App:
             if previews is not None:
                 previews.release()
             self.viewer_feed.close()
-            if self.viewer_feed.reader is not None:
-                self.viewer_feed.reader.release()
+            if readback is not None:
+                readback.release()
             if self.session is not None:
                 self.session.close()
             self._fail_jobs()
@@ -378,13 +404,13 @@ class App:
                 return inst.id
         return order[-1].id if order else None
 
-    def _viewers(self, host, n):
+    def _viewers(self, host, readback, n):
         """Every frame: what the window shows runs (Host.watch: the main view and the Viewer panes
         a page shows), and the Viewer feed sends what is due."""
         main = self.main_view(host)
         shown = self.viewer_feed.shown()
         host.watch(([main] if main is not None else []) + list(shown))
-        self.viewer_feed.frame(host.graph, host.viewers(), n)
+        self.viewer_feed.frame(readback, host.graph, host.viewers(), n)
 
     def _preview_sizes(self, host):
         due = self.thumbs.due(host)
@@ -402,7 +428,12 @@ class App:
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "stage_white_range": list(STAGE_WHITE_RANGE), "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
-                "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ)}}
+                "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ)},
+                "midi_learn": learnable(),
+                "layout": {"fixed": list(layout.FIXED), "viewer_prefix": layout.VIEWER_PANE_PREFIX,
+                           "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
+                "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
+                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS}}
 
     def state(self):
         host = self.host
@@ -423,7 +454,7 @@ class App:
                                          for p in m.parameters],
                               "presets": host.presets.names(m.id),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
-                              **({"inputs": host.inputs(raw["id"])} if m.id == ROUTER and inst else {})})
+                              **({"inputs": host.inputs(raw["id"])} if inst and is_router(inst) else {})})
         main = self._images.get("main")
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
@@ -436,9 +467,7 @@ class App:
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None,
-                         "mappings": host.midi_map.mappings(), "learning": host.midi_map.learning,
-                         "learning_args": host.midi_map.learning_args,
-                         "learning_value": host.midi_map.learning_value,
+                         "mappings": host.midi_map.mappings(), **learning_state(host.midi_map.learning),
                          "error": host.midi_map.error}}
 
     def viewer_state(self, host):
@@ -456,20 +485,16 @@ class App:
                         **stats.get(vid, {"offered": 0, "sent": 0, "dropped": 0})})
         return out
 
-    def choose_preview(self, instance_id):
-        host = self.host
-        if host is None:
-            return {"ok": False, "error": self.host_error}
+    @needs_host
+    def choose_preview(self, host, instance_id):
         try:
             host.choose_preview(str(instance_id))
         except KeyError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
 
-    def control(self, address, args):
-        host = self.host
-        if host is None:
-            return {"ok": False, "frame": self.frame}
+    @needs_host
+    def control(self, host, address, args):
         with host.lock:                         # the change is in every frame after this one
             ok = host.apply_control_message(str(address), list(args))
             return {"ok": ok, "frame": self.frame}
@@ -500,11 +525,9 @@ class App:
         ok, result = self.on_frame_thread(apply)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
 
-    def edit_layout(self, op):
+    @needs_host
+    def edit_layout(self, host, op):
         """A change to the pane layout (Host.edit_layout); {"ok", "layout"} or {"ok": false, "error"}."""
-        host = self.host
-        if host is None:
-            return {"ok": False, "error": self.host_error}
         try:
             return {"ok": True, "layout": host.edit_layout(op)}
         except ValueError as e:                     # LayoutError
@@ -516,10 +539,8 @@ class App:
         ok = self.usb_midi.open(str(name))
         return {"ok": ok, "error": self.usb_midi.error}
 
-    def midi_learn(self, address, args=None, value=None):
-        host = self.host
-        if host is None:
-            return {"ok": False, "error": self.host_error}
+    @needs_host
+    def midi_learn(self, host, address, args=None, value=None):
         if address is None:
             host.midi_map.cancel()
             return {"ok": True}
@@ -529,10 +550,8 @@ class App:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
 
-    def midi_clear(self, address, args=None, value=None):
-        host = self.host
-        if host is None:
-            return {"ok": False, "error": self.host_error}
+    @needs_host
+    def midi_clear(self, host, address, args=None, value=None):
         return {"ok": host.midi_map.clear(str(address), args if isinstance(args, list) else None, value)}
 
     def preview_png(self, key):

@@ -159,6 +159,18 @@ class Lfo:
         self.hz = lo * (hi / lo) ** min(max(v, 0.0), 1.0) if norm else min(max(v, lo), hi)
         return True
 
+    def norm(self, setting):
+        """A setting of NORM_SETTINGS as 0..1, as its /norm sets it (the way back for MIDI
+        feedback)."""
+        if setting == "depth":
+            return (self.depth + 1) / 2
+        if setting == "phase":
+            return self.phase
+        if self.sync:
+            return DIVISIONS.index(self.division) / (len(DIVISIONS) - 1)
+        lo, hi = FREE_HZ
+        return math.log(self.hz / lo) / math.log(hi / lo)
+
     def advance(self, dt):
         self.cycles += dt * self.hz
 

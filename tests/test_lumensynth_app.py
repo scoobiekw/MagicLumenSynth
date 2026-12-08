@@ -299,6 +299,29 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     assert app.control(control["tap"])["ok"]
     page, _ = app.get("/")
     assert b"/lumensynth/" not in page
+    learn = config["midi_learn"]                # what MIDI learn takes, for the page's MIDI buttons
+    assert learn == {"types": ["float", "choice", "toggle", "trigger"], "mod": ["depth", "rate"]}
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/angle/mod/depth"})["ok"]
+    assert app.post("/api/midi/learn", {"address": None})["ok"]
+
+
+def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
+    # "Python owns shared values": the pane ids, a Viewer pane's prefix and the default layout
+    # (layout.py), the Router's buses and the labels of quantize and follows choices
+    config = app.json("/api/config")
+    panes = config["layout"]
+    assert panes["fixed"] == ["view", "clock", "looks", "parameters", "graph"]
+    assert panes["viewer_prefix"] == "viewer:"
+    assert set(panes["names"]) == set(panes["fixed"])
+    assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
+    assert config["router"]["buses"] == ["program", "preview"]
+    assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}
+    labels = config["choice_labels"]
+    assert {"immediate", "next_beat", "next_bar", "its_wire", "last_preview"} <= set(labels)
+    page, _ = app.get("/")
+    for copy in (b'"viewer:"', b'"next_bar"', b'"next_beat"', b'"immediate"', b'=== "last_preview"',
+                 b'["program", "preview"]', b'pane: "clock"'):
+        assert copy not in page, copy
 
 
 def test_the_page_lists_saves_and_recalls_presets(app):

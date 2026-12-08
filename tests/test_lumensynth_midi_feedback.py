@@ -13,6 +13,7 @@ Note n on channel 1 is 90 nn vv; CC 7 on channel 1 is B0 07 vv."""
 import os
 import socket
 import sys
+import threading
 
 import pytest
 
@@ -81,6 +82,7 @@ class Controller:
     """A MIDI controller on a fake USB MIDI port pair the host reads and answers on."""
 
     def __init__(self, host):
+        self.host = host
         self.fake_in = self.fake_out = None
         source = usb_midi_source()
         host.clock.add_source(source)
@@ -100,7 +102,8 @@ class Controller:
         self.fake_in.send(bytes(message))
 
     def sent(self):
-        """What the host has sent since last asked."""
+        """What the host has sent since last asked (once its feedback queue has gone out)."""
+        self.host.midi_map.flush()
         out, self.fake_out.sent = self.fake_out.sent, []
         return out
 
@@ -240,3 +243,42 @@ def test_a_look_mapping_and_a_value_mapping_coexist_and_both_persist(ctx, host, 
         assert [m["number"] for m in again.midi_map.mappings()] == [37, 38]
         assert again.midi_map.clear("/lumensynth/router1/program", value=2)
         assert [m["number"] for m in again.midi_map.mappings()] == [38]
+
+
+def test_a_toggles_button_lights_while_it_is_on_and_a_depth_knob_follows_its_modulator(host):
+    c = Controller(host)
+    host.midi_map.learn("/lumensynth/dial1/on")
+    c.send(NOTE_ON, 40, 100)
+    host.midi_map.learn("/lumensynth/dial1/level/mod/depth")
+    c.send(CC, 10, 64)
+    c.sent()
+    host.apply_control_message("/lumensynth/dial1/on", [1])
+    assert c.sent() == [(NOTE_ON, 40, 127)]
+    host.apply_control_message("/lumensynth/dial1/level/mod/depth", [1.0])
+    assert c.sent() == [(CC, 10, 127)]                  # depth -1 .. +1: +1 is the top
+    host.apply_control_message("/lumensynth/dial1/level/mod/depth", [-1.0])
+    assert c.sent() == [(CC, 10, 0)]
+
+
+def test_feedback_is_sent_off_the_thread_that_changed_the_value(host):
+    """A change under the host's lock (the frame thread's) only queues the feedback: a slow
+    device never holds the host up, and the newest value for a control is what goes out."""
+    knob = Controller(host)
+    host.midi_map.learn("/lumensynth/dial1/level")
+    knob.send(CC, 7, 30)
+    knob.sent()
+    gate, senders = threading.Event(), []
+    real = knob.fake_out.send_message
+
+    def slow(message):
+        senders.append(threading.current_thread())
+        gate.wait(5)
+        real(message)
+    knob.fake_out.send_message = slow
+    for v in (2.0, 4.0, 6.0, 10.0):
+        host.apply_control_message("/lumensynth/dial1/level", [v])     # returns though the port is stuck
+    gate.set()
+    host.midi_map.flush()
+    assert threading.current_thread() not in senders
+    sent = knob.sent()
+    assert sent[-1] == (CC, 7, 127) and len(sent) < 4                  # stale values were dropped

@@ -103,14 +103,14 @@ def offered(feed, viewer):
     return feed.status().get(viewer, {}).get("offered", 0)
 
 
-def run(monkeypatch, feed, clock, seconds=1.0, fps=60, cost=0.002):
+def run(monkeypatch, feed, reader, clock, seconds=1.0, fps=60, cost=0.002):
     monkeypatch.setattr(live, "time", clock)
     host = FakeHost(clock, lambda n: cost)
     result = {}
 
     def go():
         result["run"] = live.run_live(host, seconds=seconds, fps=fps,
-                                      each_frame=lambda n: feed.frame(None, VIEWERS, n))
+                                      each_frame=lambda n: feed.frame(reader, None, VIEWERS, n))
     t = threading.Thread(target=go, daemon=True)
     t.start()
     t.join(10)
@@ -121,10 +121,10 @@ def run(monkeypatch, feed, clock, seconds=1.0, fps=60, cost=0.002):
 def test_each_shown_viewer_gets_frames_at_its_refresh_cap_and_an_unshown_one_none(monkeypatch):
     clock = FakeTime()
     reader = FakeReadback()
-    feed = ViewerFeed(reader, fps=60, now=lambda: clock.now)
+    feed = ViewerFeed(fps=60, now=lambda: clock.now)
     client = feed.attach(Socket())
     client.show({"viewer1": (64, 36), "viewer2": (32, 18), "viewer3": (16, 9)})
-    run(monkeypatch, feed, clock)
+    run(monkeypatch, feed, reader, clock)
     feed.close()
     counts = {v: offered(feed, v) for v in VIEWERS}
     assert counts["viewer1"] == pytest.approx(15, abs=1)
@@ -136,9 +136,9 @@ def test_each_shown_viewer_gets_frames_at_its_refresh_cap_and_an_unshown_one_non
 
 def test_no_viewer_is_sent_faster_than_the_output_rate(monkeypatch):
     clock = FakeTime()
-    feed = ViewerFeed(FakeReadback(), fps=30, now=lambda: clock.now)
+    feed = ViewerFeed(fps=30, now=lambda: clock.now)
     feed.attach(Socket()).show({"viewer3": (16, 9)})
-    run(monkeypatch, feed, clock, fps=30)
+    run(monkeypatch, feed, FakeReadback(), clock, fps=30)
     feed.close()
     assert offered(feed, "viewer3") == pytest.approx(30, abs=1)
 
@@ -146,12 +146,12 @@ def test_no_viewer_is_sent_faster_than_the_output_rate(monkeypatch):
 def test_the_frame_thread_never_waits_on_a_viewers_readback_or_send(monkeypatch):
     clock = FakeTime()
     reader = FakeReadback(clock)
-    feed = ViewerFeed(reader, fps=60, now=lambda: clock.now)
+    feed = ViewerFeed(fps=60, now=lambda: clock.now)
     stuck = threading.Event()                   # a page that stops reading: its sends never finish
     sock = Socket(block=stuck)
     feed.attach(sock).show({"viewer3": (16, 9)})
     try:
-        frames, late = run(monkeypatch, feed, clock)
+        frames, late = run(monkeypatch, feed, reader, clock)
         assert (frames, late) == (61, 0)        # no stall: no readback was read the frame it was asked
         assert len(reader.asked) == 61          # one a frame, though none got past the first send
         assert feed.status()["viewer3"]["dropped"] > 50       # replaced while the page was stuck
@@ -161,7 +161,7 @@ def test_the_frame_thread_never_waits_on_a_viewers_readback_or_send(monkeypatch)
 
 
 def test_a_page_says_what_it_shows_over_a_websocket_and_gets_raw_frames_bottom_row_first():
-    feed = ViewerFeed(FakeReadback(), fps=60, now=lambda: 0.0)
+    feed, reader = ViewerFeed(fps=60, now=lambda: 0.0), FakeReadback()
     page, server = socket.socketpair()
     try:
         client = feed.attach(server)
@@ -174,8 +174,8 @@ def test_a_page_says_what_it_shows_over_a_websocket_and_gets_raw_frames_bottom_r
                 break
             threading.Event().wait(0.01)
         assert feed.shown() == {"viewer2": (32, 18)}
-        feed.frame(None, VIEWERS, 1)                # asks for the readback
-        feed.frame(None, VIEWERS, 2)                # sends it
+        feed.frame(reader, None, VIEWERS, 1)        # asks for the readback
+        feed.frame(reader, None, VIEWERS, 2)        # sends it
         page.settimeout(5)
         data = b""
         while len(data) < 4 + 16 + 7 + 32 * 18 * 3:
@@ -213,3 +213,33 @@ def test_the_gpu_readback_is_the_pictures_rows_bottom_row_first_a_frame_later():
             assert np.abs(got.astype(int) - want).max() <= 1
     finally:
         ctx.release()
+
+
+def test_a_page_declaring_more_than_a_control_message_is_closed_unread():
+    """Pages only send small control messages: a frame declaring a longer payload closes the
+    connection (close code 1009, too big) without the feed reading or buffering it."""
+    feed = ViewerFeed(fps=60, now=lambda: 0.0)
+    page, server = socket.socketpair()
+    try:
+        client = feed.attach(server)
+        threading.Thread(target=client.serve, daemon=True).start()
+        page.sendall(bytes([0x81, 0x80 | 127]) + struct.pack(">Q", 1 << 40) + bytes([1, 2, 3, 4]))
+        page.settimeout(5)
+        got = b""
+        while True:
+            try:
+                chunk = page.recv(4096)
+            except ConnectionResetError:        # Windows resets a socket closed with bytes unread
+                break
+            if not chunk:
+                break
+            got += chunk
+        assert got[0] == 0x88 and struct.unpack(">H", got[2:4])[0] == 1009     # a close frame: too big
+        for _ in range(200):
+            if not feed.clients:
+                break
+            threading.Event().wait(0.01)
+        assert feed.clients == []
+    finally:
+        page.close()
+        feed.close()

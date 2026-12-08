@@ -126,13 +126,13 @@ from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import QUANTIZE, ManifestError, Registry
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
-from .messages import address_key, first_number, whole
+from .messages import PREFIX, address_key, first_number, whole
 from . import edits as edits_module
 from . import layout as layout_module
 from . import looks as looks_module
 from . import node_graph
 from .looks import Looks
-from .router import INPUT as ROUTER_INPUT, ROUTER
+from .router import INPUT as ROUTER_INPUT, is_router
 from . import patch as patch_file
 from . import rig
 from .midimap import MidiMap
@@ -151,7 +151,6 @@ SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 log = logging.getLogger("lumensynth.control")
 NOT_A_VALUE = "not a value it takes"
-PREFIX = "/lumensynth"
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
@@ -447,6 +446,13 @@ class Host:
             return None
         return next((i for i in self.graph.instances.values() if i.id.lower() == name.lower()), None)
 
+    def _known_instance(self, name):
+        """The instance called `name` (ignoring case). Raises ValueError if the patch has none."""
+        inst = self._instance(name)
+        if inst is None:
+            raise ValueError(f"no instance {name!r} in the patch")
+        return inst
+
     def resolve(self, address):
         """(instance, parameter, suffix) for a control address, or None if the host has no such
         parameter. suffix is "", "norm", "depth" or a modulator's "mod/<setting>[/norm]"."""
@@ -565,7 +571,7 @@ class Host:
                 for p in inst.manifest.triggers:
                     out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
                                 "instance": inst.id, "trigger": p.id, "quantize": self._quantize(inst, p)})
-                if inst.manifest.id == ROUTER:          # loading a Look: fired with its input and name
+                if is_router(inst):                     # loading a Look: fired with its input and name
                     out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
                                 "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
             return out
@@ -653,9 +659,7 @@ class Host:
         """The names of the Presets that recall onto an instance (its module's), sorted ignoring
         case. Raises ValueError for an unknown instance."""
         with self.lock:
-            inst = self._instance(instance_id)
-            if inst is None:
-                raise ValueError(f"no instance {instance_id!r} in the patch")
+            inst = self._known_instance(instance_id)
             return self.presets.names(inst.manifest.id)
 
     def save_preset(self, instance_id, name):
@@ -663,9 +667,7 @@ class Host:
         the name as kept. Raises ValueError (no such instance, a name that can't be a file name,
         no settings folder) or OSError."""
         with self.lock:
-            inst = self._instance(instance_id)
-            if inst is None:
-                raise ValueError(f"no instance {instance_id!r} in the patch")
+            inst = self._known_instance(instance_id)
             return self.presets.save(inst, name)
 
     def recall_preset(self, instance_id, name, notify=True):
@@ -673,9 +675,7 @@ class Host:
         Raises ValueError: no such instance, or its module has no Preset of that name (a Preset
         of another module is refused)."""
         with self.lock:
-            inst = self._instance(instance_id)
-            if inst is None:
-                raise ValueError(f"no instance {instance_id!r} in the patch")
+            inst = self._known_instance(instance_id)
             self.presets.recall(inst, name)
             self.fades.stop(inst)                       # as a hand on its values would
         if notify:
@@ -686,7 +686,7 @@ class Host:
         """[router id, input port] for a Router and an input (n: its input n, or a port id).
         Raises ValueError."""
         inst = self._instance(str(router_id))
-        if inst is None or inst.manifest.id != ROUTER:
+        if inst is None or not is_router(inst):
             raise ValueError(f"no Router {router_id!r} in the patch")
         if isinstance(input_, str):
             n = int(input_) if input_.strip().isdigit() else None
@@ -710,7 +710,7 @@ class Host:
                 and parts[3:] in ([], ["save"])):
             return None
         inst = self._instance(parts[1])
-        if inst is None or inst.manifest.id != ROUTER:
+        if inst is None or not is_router(inst):
             return None
         if len(args) != 2 or not isinstance(args[1], str):
             return False, "not an input and a Look's name"
@@ -769,9 +769,7 @@ class Host:
         """Give an instance a new random seed (a variation without touching its parameters);
         returns it. Raises ValueError for an unknown instance."""
         with self.lock:
-            inst = self._instance(instance_id)
-            if inst is None:
-                raise ValueError(f"no instance {instance_id!r} in the patch")
+            inst = self._known_instance(instance_id)
             old = inst.seed
             while inst.seed == old:
                 inst.seed = secrets.randbelow(SEEDS)
@@ -842,21 +840,21 @@ class Host:
             instance = dict(instance)
             if "id" not in instance and self.graph is not None:
                 instance["id"] = edits_module.free_id(self.patch(), instance.get("module"))
-            self.apply_edits([{"op": "add_instance", "instance": instance}])
+            self.apply_edits([{"op": edits_module.ADD, "instance": instance}])
             return instance.get("id")
 
     def remove_instance(self, instance_id):
         """Remove an instance and every wire into and out of it. See apply_edits."""
-        self.apply_edits([{"op": "remove_instance", "id": instance_id}])
+        self.apply_edits([{"op": edits_module.REMOVE, "id": instance_id}])
 
     def add_wire(self, source, target):
         """Wire `source` (instance, output port) into `target` (instance, input port or field-driven
         parameter), replacing the wire into it if there is one. See apply_edits."""
-        self.apply_edits([{"op": "add_wire", "from": list(source), "to": list(target)}])
+        self.apply_edits([{"op": edits_module.ADD_WIRE_OP, "from": list(source), "to": list(target)}])
 
     def remove_wire(self, target):
         """Remove the wire into `target` (instance, input port or parameter). See apply_edits."""
-        self.apply_edits([{"op": "remove_wire", "to": list(target)}])
+        self.apply_edits([{"op": edits_module.REMOVE_WIRE_OP, "to": list(target)}])
 
     def _apply_pending_edits(self):
         pending, self._pending_edits = self._pending_edits, []
@@ -1018,6 +1016,7 @@ class Host:
 
     def release(self):
         self.resolume_poll.stop()
+        self.midi_map.close()
         if self.graph is not None:
             self.graph.release()
             self.graph = None

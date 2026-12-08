@@ -24,8 +24,10 @@ an edit that applies, applies, also to what is on air.
 import copy
 
 from .manifest import ManifestError
+from .messages import PREFIX
 
-PREFIX = "/lumensynth"
+ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE = (
+    "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place")   # edit ops
 ADD_INSTANCE = PREFIX + "/instance/add"         # <module> [<id>]
 REMOVE_INSTANCE = PREFIX + "/instance/remove"   # <id>
 ADD_WIRE = PREFIX + "/wire/add"                 # <from instance> <output> <to instance> <input>
@@ -58,7 +60,14 @@ def free_id(patch, module):
     return f"{module}{n}"
 
 
-PLACE = "place"
+def renumber(instances, taken):
+    """{id: new id} for instances joining a patch (a Look's): <module><n>, the first n free of
+    the instances `taken` and of those numbered before them."""
+    taken, names = list(taken), {}
+    for inst in instances:
+        names[inst.get("id")] = free_id({"instances": taken}, str(inst.get("module")))
+        taken.append({"id": names[inst.get("id")]})
+    return names
 
 
 def _position(value):
@@ -71,7 +80,7 @@ def _position(value):
 def _add(patch, inst):
     inst = copy.deepcopy(inst)
     if not isinstance(inst, dict) or not isinstance(inst.get("module"), str):
-        raise ManifestError("add_instance needs an instance with a module")
+        raise ManifestError(f"{ADD} needs an instance with a module")
     inst.setdefault("id", free_id(patch, inst["module"]))
     if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
@@ -91,9 +100,9 @@ def apply(patch, edits, main_ports=None):
         raise ManifestError("edits are a list")
     for edit in edits:
         op = edit.get("op") if isinstance(edit, dict) else None
-        if op == "add_instance":
+        if op == ADD:
             _add(patch, edit.get("instance"))
-        elif op == "insert_instance":
+        elif op == INSERT:
             dst, inp = _port(edit.get("on"), "on")
             dst = _find(patch, dst)
             wire = next((w for w in patch["wires"] if list(w["to"]) == [dst, inp]), None)
@@ -112,16 +121,16 @@ def apply(patch, edits, main_ports=None):
             iid = _find(patch, edit.get("id"))
             position = _position(edit.get("position"))
             next(i for i in patch["instances"] if i["id"] == iid)["position"] = position
-        elif op == "remove_instance":
+        elif op == REMOVE:
             iid = _find(patch, edit.get("id"))
             patch["instances"] = [i for i in patch["instances"] if i["id"] != iid]
             patch["wires"] = [w for w in patch["wires"] if iid not in (w["from"][0], w["to"][0])]
-        elif op == "add_wire":
+        elif op == ADD_WIRE_OP:
             (src, out), (dst, inp) = _port(edit.get("from"), "from"), _port(edit.get("to"), "to")
             src, dst = _find(patch, src), _find(patch, dst)
             patch["wires"] = [w for w in patch["wires"] if w["to"] != [dst, inp]]
             patch["wires"].append({"from": [src, out], "to": [dst, inp]})
-        elif op == "remove_wire":
+        elif op == REMOVE_WIRE_OP:
             dst, inp = _port(edit.get("to"), "to")
             dst = _find(patch, dst)
             kept = [w for w in patch["wires"] if list(w["to"]) != [dst, inp]]
@@ -140,11 +149,11 @@ def message(name, args):
     if not strings:
         return None
     if name == ADD_INSTANCE and len(args) in (1, 2):
-        return [{"op": "add_instance", "instance": {"module": args[0], **({"id": args[1]} if len(args) == 2 else {})}}]
+        return [{"op": ADD, "instance": {"module": args[0], **({"id": args[1]} if len(args) == 2 else {})}}]
     if name == REMOVE_INSTANCE and len(args) == 1:
-        return [{"op": "remove_instance", "id": args[0]}]
+        return [{"op": REMOVE, "id": args[0]}]
     if name == ADD_WIRE and len(args) == 4:
-        return [{"op": "add_wire", "from": list(args[:2]), "to": list(args[2:])}]
+        return [{"op": ADD_WIRE_OP, "from": list(args[:2]), "to": list(args[2:])}]
     if name == REMOVE_WIRE and len(args) == 2:
-        return [{"op": "remove_wire", "to": list(args)}]
+        return [{"op": REMOVE_WIRE_OP, "to": list(args)}]
     return None

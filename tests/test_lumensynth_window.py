@@ -56,7 +56,8 @@ def test_without_pywebview_the_caller_falls_back_to_the_browser(monkeypatch, tmp
 
 
 # --self-test's verdict on what it read from the page in the window (its exit code).
-WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "frames": 12}
+WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "frames": 12, "patch_viewers": []}
+VIEWER1_OK = {"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}
 
 
 @pytest.mark.parametrize("change, result", [
@@ -70,9 +71,17 @@ WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "frames": 1
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 30, "seconds": 2}]}, 1),      # above its cap
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 3, "seconds": 2}]}, 1),       # far below it
     ({"missing_windows": ["window2"]}, 1),     # a pane window the layout has never started
+    ({"patch_viewers": ["viewer1"], "viewers": [VIEWER1_OK]}, 0),
+    ({"patch_viewers": ["viewer1"]}, 1),       # the patch's Viewer has no pane reporting frames
+    ({"patch_viewers": ["viewer1", "viewer2"], "viewers": [VIEWER1_OK]}, 1),
 ])
 def test_the_self_test_passes_only_a_window_whose_preview_gets_frames(change, result):
     assert window.check({**WORKS, **change}) == result
+
+
+def test_the_self_test_passes_without_viewer_panes_only_when_the_page_says_the_patch_has_no_viewers():
+    unknown = {k: v for k, v in WORKS.items() if k != "patch_viewers"}
+    assert window.check(unknown) == 1
 
 
 # What the self-test reads from the node graph pane (#77): its boxes and wires against the patch,

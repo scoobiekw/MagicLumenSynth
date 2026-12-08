@@ -19,6 +19,7 @@ from . import router
 VIEWER = "viewer"           # the Viewer module's id (and its host service's name)
 INPUT = "picture"           # its input
 FOLLOWS = ("its_wire", "last_preview")
+FOLLOWS_LABELS = {"its_wire": "its wire", "last_preview": "last preview"}
 
 
 def is_viewer(inst):
@@ -64,7 +65,7 @@ class LastPreview:
         if inst is not None and what == "instance":
             return (iid, inst.manifest.outputs[0].id) if inst.manifest.outputs else None
         if inst is None or what != "router":
-            inst = next((i for i in graph.instances.values() if "router" in i.manifest.services), None)
+            inst = next((i for i in graph.instances.values() if router.is_router(i)), None)
         if inst is None:
             return None
         port = router.selected(inst)["preview"]

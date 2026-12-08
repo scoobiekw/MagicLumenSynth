@@ -98,6 +98,10 @@
   #graph { display: flex; flex-direction: column; height: 100%; }
   #graph .graph-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid var(--line); }
   #graph .graph-bar .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
+  #looks .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+  #looks .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
+  #looks .lookdrop { border: 1px dashed var(--dim); border-radius: 3px; padding: 1px 6px; font-size: 12px; }
+  .lookdrop.over, #graph .port.lookover { outline: 2px solid var(--accent); stroke: var(--accent); }
   #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
   #graph .graph-bar .legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   #graph .graph-bar .msg { color: var(--bad); font-size: 12px; }
@@ -156,6 +160,7 @@ async function api(path, body) {
 }
 const send = (address, ...args) => api("/api/control", {address, args});
 
+const choiceLabel = c => CFG.choice_labels[c] || c.replace(/_/g, " ");     // the host's label, if it has one
 function fmt(v) {
   if (typeof v !== "number") return String(v);
   const a = Math.abs(v);
@@ -197,7 +202,7 @@ function control(inst, p) {
                     if (document.activeElement !== box) box.value = fmt(q.value); };
   } else if (p.type === "choice") {
     const sel = document.createElement("select");
-    for (const c of p.choices) sel.append(new Option(c.replace(/_/g, " "), c));
+    for (const c of p.choices) sel.append(new Option(choiceLabel(c), c));
     sel.onchange = () => send(addr, sel.value);
     row.append(sel, document.createElement("span"));
     update = q => { if (document.activeElement !== sel) sel.value = q.value; };
@@ -208,9 +213,7 @@ function control(inst, p) {
     update = q => { cb.checked = !!q.value; };
   } else if (p.type === "trigger") {
     const b = Object.assign(document.createElement("button"), {textContent: "Fire"});
-    b.title = p.quantize === "immediate" ? "Fires on the next frame"
-      : "Fires at the " + (p.quantize === "next_bar" ? "next bar" : p.quantize === "next_beat" ? "next beat"
-                           : "point its " + p.quantize.replace(/_/g, " ") + " picks");
+    b.title = "Fires " + (CFG.choice_labels[p.quantize] || "at the point its " + p.quantize.replace(/_/g, " ") + " picks");
     if (p.fade) autoButton(b, p.fade);
     b.onclick = () => send(addr, 1);
     row.append(b, document.createElement("span"));
@@ -257,6 +260,7 @@ function modulator(p, addr, row) {
   phase.onchange = () => send(mod + "phase", parseFloat(phase.value));
   const depth = field("Depth", Object.assign(document.createElement("input"), {type: "range", min: -1, max: 1, step: 0.01}));
   depth.oninput = () => send(mod + "depth", parseFloat(depth.value));
+  for (const k of CFG.midi_learn.mod) panel.append(midiLearn(mod + k, null, "MIDI " + k));
   const now = Object.assign(document.createElement("span"), {className: "modnow"});
   panel.append(now);
   const track = document.createElement("div"); track.className = "modtrack";
@@ -340,7 +344,7 @@ function midiLearn(addr, value = null, label = "MIDI") {
     const m = (midi.mappings || []).find(m => m.target === key && (m.value ?? null) == value);
     learning = midi.learning === key && (midi.learning_value ?? null) == value;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (value === null ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
+    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
     learn.title = learning ? "Move a control on your MIDI controller (click to stop)"
       : (m ? `${m.message === "cc" ? "CC" : "Note"} ${m.number}, channel ${m.channel}, ${m.port}: click to learn another`
            : "MIDI learn: click, then move a control");
@@ -353,9 +357,9 @@ function midiLearn(addr, value = null, label = "MIDI") {
 function routerButtons(inst) {
   const group = Object.assign(document.createElement("div"), {className: "group"});
   group.append(Object.assign(document.createElement("h3"), {textContent: "MIDI buttons"}));
-  for (const bus of ["program", "preview"]) {
+  for (const bus of CFG.router.buses) {
     const row = Object.assign(document.createElement("div"), {className: "param"});
-    row.append(Object.assign(document.createElement("label"), {textContent: bus === "program" ? "Program" : "Preview"}));
+    row.append(Object.assign(document.createElement("label"), {textContent: CFG.router.names[bus] || bus}));
     const addr = CFG.control.param.replace("{instance}", inst.id).replace("{param}", bus);
     inst.inputs.forEach((_, i) => row.append(midiLearn(addr, i + 1, String(i + 1))));
     group.append(row);
@@ -390,7 +394,7 @@ function buildInstances(state) {
     box.append(head, err);
     const presets = presetRow(inst);
     box.append(presets.row);
-    if ((inst.inputs || []).length && ["program", "preview"].every(b => inst.params.some(p => p.id === b)))
+    if ((inst.inputs || []).length && CFG.router.buses.every(b => inst.params.some(p => p.id === b)))
       box.append(routerButtons(inst));
     const rows = {};
     const groups = {};
@@ -402,7 +406,7 @@ function buildInstances(state) {
         box.append(groups[g]);
       }
       const [row, update] = control(inst, p);
-      if (["float", "choice", "trigger"].includes(p.type)) {
+      if (CFG.midi_learn.types.includes(p.type)) {
         row.classList.add("learnable");
         row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
       }
@@ -522,9 +526,11 @@ async function boot() {
 boot();
 // ---------------------------------------------------------------- Looks
 // The Looks library (looks.py): load a Look onto a Router input (replacing the chain there), save
-// the chain on an input as a Look, and learn a MIDI note or button that loads it.
+// the chain on an input as a Look, and learn a MIDI note or button that loads it. A Look can also
+// be dragged from the pane onto a Router input: one of the pane's own input targets, or the
+// Router's input port in the node graph.
 const looksPanel = (() => {
-  let box = null, look, input, load, learn, name, save, shown = "";
+  let box = null, look, input, load, learn, name, save, chips, drops, shown = "";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const target = () => { const [router, n] = (input.value || "/").split("/"); return {router, n: Number(n)}; };
   const address = key => CFG.control[key].replace("{instance}", target().router);
@@ -556,8 +562,55 @@ const looksPanel = (() => {
     r1.append(look, load, learn);
     r2.append(el("span", {className: "unit", textContent: "onto"}), input);
     r3.append(name, save);
-    box.append(r1, r2, r3);
+    chips = el("div", {className: "chips", title: "Drag a Look onto a Router input: below, or its port in the node graph"});
+    drops = el("div", {className: "chips"});
+    box.append(r1, r2, r3, chips, drops);
     $("parked").append(box);                // a pane: tiles places it
+    document.addEventListener("dragover", e => {
+      if (!e.dataTransfer.types.includes(LOOK_DRAG)) return;
+      mark(dropTarget(e.target));
+      if (dropTarget(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+    });
+    document.addEventListener("dragend", () => mark(null));
+    document.addEventListener("drop", e => {
+      const look = e.dataTransfer.getData(LOOK_DRAG), to = look && dropTarget(e.target);
+      mark(null);
+      if (!to) return;
+      e.preventDefault();
+      send(CFG.control.look.replace("{instance}", to.router), to.n, look);
+    });
+  }
+  // Where a dragged Look would load: {router, n} for a Router input under the pointer, else null.
+  const LOOK_DRAG = "text/x-look";
+  function dropTarget(node) {
+    const t = node && node.closest ? node.closest("[data-look-drop], #graph .port[data-dir='in']") : null;
+    if (!t) return null;
+    if (t.dataset.lookDrop) { const [router, n] = t.dataset.lookDrop.split("/"); return {router, n: Number(n), el: t}; }
+    const [id, port] = t.dataset.key.split("/");
+    const inst = ((STATE || {}).instances || []).find(i => i.id === id);
+    const i = inst && inst.inputs ? inst.inputs.indexOf(port) : -1;
+    return i < 0 ? null : {router: id, n: i + 1, el: t};
+  }
+  let marked = null;
+  function mark(to) {
+    const over = to ? to.el : null;
+    if (over === marked) return;
+    if (marked) marked.classList.remove("over", "lookover");
+    marked = over;
+    if (over) over.classList.add(over.dataset.lookDrop ? "over" : "lookover");
+  }
+  function fillDrag(looks, inputs) {
+    chips.textContent = ""; drops.textContent = "";
+    for (const n of looks) {
+      const chip = el("button", {className: "chip", textContent: n, draggable: true, title: `Drag ${n} onto a Router input`});
+      chip.ondragstart = e => { e.dataTransfer.setData(LOOK_DRAG, n); e.dataTransfer.effectAllowed = "copy"; };
+      chips.append(chip);
+    }
+    for (const [value, label] of inputs) {
+      const d = el("span", {className: "lookdrop", textContent: label, title: `Drop a Look here to load it onto ${label}`});
+      d.dataset.lookDrop = value;
+      drops.append(d);
+    }
   }
   function fill(select, options) {
     const keep = select.dataset.want || select.value;
@@ -578,6 +631,7 @@ const looksPanel = (() => {
       shown = sig;
       fill(look, (s.looks || []).map(n => [n, n]));
       fill(input, inputs);
+      fillDrag(s.looks || [], inputs);
     }
     load.disabled = !look.value || !input.value;
     const midi = s.midi || {}, key = input.value ? address("look").toLowerCase() : "";
@@ -685,7 +739,7 @@ const viewerPanes = (() => {
     for (const v of viewers) {
       const p = panes[v.id];
       p.cap = v.refresh_cap;
-      const what = v.follows === "last_preview" ? "last preview" : "its wire";
+      const what = choiceLabel(v.follows);
       p.label.textContent = v.name;
       p.label.append(Object.assign(document.createElement("span"), {className: "unit",
         textContent: `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`}));
@@ -711,18 +765,19 @@ const viewerPanes = (() => {
 // window from its menu. The host keeps the layout (POST /api/layout), so every window follows it;
 // the main window opens and closes the pane windows (window.py) to match.
 const tiles = (() => {
-  const NAMES = {view: "Main view", clock: "Master clock", looks: "Looks", parameters: "Parameters", graph: "Node graph"};
+  const L = () => CFG.layout;               // pane ids, names, a Viewer pane's prefix, the default layout (layout.py)
+  const DOM = {parameters: "instances"};    // a pane whose element id isn't the pane's own
   const el = (tag, cls) => Object.assign(document.createElement(tag), cls ? {className: cls} : {});
   let sig = "", shownWith = {}, dragging = false, synced = "", sentBounds = "", windowIds = [];
   const change = op => api("/api/layout", op);
   function element(id) {
-    if (id.startsWith("viewer:")) return viewerPanes.box(id.slice(7));
-    return {view: $("view"), clock: $("clock"), looks: $("looks"), parameters: $("instances"), graph: $("graph")}[id] || null;
+    if (id.startsWith(L().viewer_prefix)) return viewerPanes.box(id.slice(L().viewer_prefix.length));
+    return L().fixed.includes(id) ? $(DOM[id] || id) : null;
   }
   function name(id, s) {
-    if (!id.startsWith("viewer:")) return NAMES[id] || id;
-    const v = (s.viewers || []).find(v => v.id === id.slice(7));
-    return v ? v.name : id.slice(7);
+    if (!id.startsWith(L().viewer_prefix)) return L().names[id] || id;
+    const vid = id.slice(L().viewer_prefix.length), v = (s.viewers || []).find(v => v.id === vid);
+    return v ? v.name : vid;
   }
   const windowName = w => w === "main" ? "Main window" : w.replace("window", "Window ");
   function side(e, rect) {                  // where a dropped pane goes: the nearest edge, or the middle
@@ -824,8 +879,7 @@ const tiles = (() => {
     sentBounds = now;
   }
   function update(s) {
-    const layout = s.layout || {windows: [{id: "main", root: {split: "column", sizes: [0.5, 0.5],
-                                                               children: [{pane: "clock"}, {pane: "parameters"}]}}]};
+    const layout = s.layout || L().default;
     windowIds = layout.windows.map(w => w.id);
     const mine = layout.windows.find(w => w.id === WINDOW);
     syncWindows(layout);
