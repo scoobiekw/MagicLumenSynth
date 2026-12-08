@@ -263,6 +263,20 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     assert b"/lumensynth/" not in page
 
 
+def test_the_page_lists_saves_and_recalls_presets(app):
+    control = app.json("/api/config")["control"]
+    save, recall = (control[k].replace("{instance}", "pattern1") for k in ("preset_save", "preset_recall"))
+    assert app.control("/lumensynth/pattern1/spacing", 0.05)["ok"]
+    assert app.control(save, "Wide")["ok"]
+    state = app.json("/api/state")
+    assert instance(state, "pattern1")["presets"] == ["Wide"]
+    assert instance(state, "pattern2")["presets"] == ["Wide"]             # the same module's
+    assert instance(state, "interference1")["presets"] == []
+    assert app.control(recall.replace("pattern1", "pattern2"), "Wide")["ok"]
+    spacing = next(p for p in instance(app.json("/api/state"), "pattern2")["params"] if p["id"] == "spacing")
+    assert spacing["value"] == 0.05
+
+
 def test_stage_white_is_set_from_the_page(app):
     assert app.control("/lumensynth/stage_white", 3200.0)["ok"]
     assert app.json("/api/state")["stage_white"] == 3200.0
@@ -340,6 +354,30 @@ def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
     assert Image.open(io.BytesIO(body)).size == (180, 135)          # thumbnails fit 240 x 135
     assert app.json("/api/state")["canvas"] == [1280, 960]
     assert app.post("/api/canvas", {"width": 0, "height": 480})["ok"] is False
+
+
+# --- Live edits (#66)
+
+def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        done = a.post("/api/edit", {"edits": [
+            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern3"}},
+            {"op": "add_wire", "from": ["pattern3", "phase"], "to": ["interference1", "beam_b"]}]})
+        assert done["ok"], done
+        state = a.json("/api/state")
+        assert [i["id"] for i in state["instances"]] == ["interference1", "pattern1", "pattern2", "output1", "pattern3"]
+        preview(a, "pattern3", after=done["frame"])
+        refused = a.post("/api/edit", {"edits": [{"op": "add_wire", "from": ["pattern3", "phase"],
+                                                  "to": ["interference1", "beam_z"]}]})
+        assert refused["ok"] is False and "beam_z" in refused["error"]
+        assert a.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "pattern3"}]})["ok"]
+        assert a.post("/api/edit", {"edits": "not a list"})["ok"] is False
+        assert [i["id"] for i in a.json("/api/state")["instances"]] == ["interference1", "pattern1", "pattern2",
+                                                                         "output1"]
+    finally:
+        a.close()
 
 
 # --- Beside Magic Moire Studio

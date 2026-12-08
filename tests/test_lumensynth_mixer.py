@@ -163,6 +163,38 @@ def test_moving_the_crossfade_by_hand_during_auto_stops_it_there(host):
     assert crossfade(host) == pytest.approx(0.2)
 
 
+def test_recalling_a_preset_during_auto_stops_it_at_the_presets_crossfade(ctx, tmp_path):
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=tmp_path) as host:
+        host.load_patch(mixer_patch("alpha", 0.3, auto_length="4"))
+        host.save_preset("mixer", "low")
+        host.apply_control_message("/lumensynth/mixer/crossfade", [0.0])
+        host.apply_control_message("/lumensynth/mixer/auto", [])
+        mixed(host, 0.0)
+        mixed(host, 2.0)
+        host.recall_preset("mixer", "low")
+        mixed(host, 3.0)
+        mixed(host, 6.0)
+        assert crossfade(host) == pytest.approx(0.3)
+
+
+def test_a_live_edit_during_auto_doesnt_stop_it(host):
+    host.load_patch(mixer_patch("alpha", 0.0, auto_length="4"))
+    host.apply_control_message("/lumensynth/mixer/auto", [])
+    mixed(host, 0.0)
+    host.add_instance({"id": "flat_c", "module": "flat"})
+    mixed(host, 2.0)
+    assert crossfade(host) == pytest.approx(0.5)
+
+
+def test_loading_another_patch_drops_a_running_auto(host):
+    host.load_patch(mixer_patch("alpha", 0.0, auto_length="4"))
+    host.apply_control_message("/lumensynth/mixer/auto", [])
+    mixed(host, 0.0)
+    host.load_patch(mixer_patch("alpha", 0.0, auto_length="4"))
+    mixed(host, 2.0)
+    assert crossfade(host) == pytest.approx(0.0)
+
+
 def test_auto_is_one_of_the_hosts_triggers(host):
     host.load_patch(mixer_patch())
     assert {"address": "/lumensynth/mixer/auto", "instance": "mixer", "trigger": "auto",

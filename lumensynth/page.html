@@ -50,6 +50,8 @@
   .param .val { display: flex; gap: 3px; align-items: center; }
   .param .val input[type=number] { width: 60px; }
   .param .unit { color: var(--dim); font-size: 11px; }
+  .presets { display: flex; gap: 4px; align-items: center; margin: 4px 0; }
+  .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
 </style>
 </head>
@@ -163,6 +165,43 @@ function control(inst, p) {
   return [row, update];
 }
 
+// ---------------------------------------------------------------- presets
+// A row for an instance's Presets: recall one of its module's, or save its values as one.
+function presetRow(inst) {
+  const fill = key => CFG.control[key].replace("{instance}", inst.id);
+  const row = Object.assign(document.createElement("div"), {className: "presets"});
+  const label = Object.assign(document.createElement("span"), {className: "unit", textContent: "Preset"});
+  const pick = document.createElement("select");
+  pick.title = "This module's Presets";
+  const recall = Object.assign(document.createElement("button"), {textContent: "Recall"});
+  recall.onclick = () => { if (pick.value) send(fill("preset_recall"), pick.value); };
+  const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "name"});
+  const save = Object.assign(document.createElement("button"), {textContent: "Save", title: "Save these values as a Preset (replaces one of that name)"});
+  save.onclick = async () => {
+    const n = name.value.trim();
+    if (!n) return name.focus();
+    const r = await send(fill("preset_save"), n);
+    if (r.ok) { name.value = ""; pick.dataset.want = n; }
+  };
+  name.onkeydown = e => { if (e.key === "Enter") save.onclick(); };
+  row.append(label, pick, recall, name, save);
+  let shown = null;
+  const update = names => {
+    const sig = names.join("\n");
+    if (sig === shown) return;
+    shown = sig;
+    const keep = pick.dataset.want || pick.value;
+    pick.textContent = "";
+    for (const n of names) pick.append(new Option(n, n));
+    const match = names.find(n => n.toLowerCase() === keep.toLowerCase());
+    if (match) pick.value = match;
+    delete pick.dataset.want;
+    recall.disabled = !names.length;
+  };
+  update([]);
+  return {row, update};
+}
+
 let updaters = {};
 function buildInstances(state) {
   const root = $("instances");
@@ -184,6 +223,8 @@ function buildInstances(state) {
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, err);
+    const presets = presetRow(inst);
+    box.append(presets.row);
     const rows = {};
     const groups = {};
     for (const p of inst.params) {
@@ -197,7 +238,7 @@ function buildInstances(state) {
       groups[g].append(row);
       rows[p.id] = update;
     }
-    updaters[inst.id] = {rows, err, sends};
+    updaters[inst.id] = {rows, err, sends, presets};
     root.append(box);
   }
 }
@@ -252,6 +293,7 @@ function render(s) {
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "");
     }
     for (const p of inst.params) u.rows[p.id](p);
+    u.presets.update(inst.presets || []);
   }
   renderClock(s.clock);
   const cs = $("canvas"), want = s.canvas.join("x");
