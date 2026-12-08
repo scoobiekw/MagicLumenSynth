@@ -51,6 +51,16 @@
   .param .val input[type=number] { width: 60px; }
   .param .unit { color: var(--dim); font-size: 11px; }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
+  .param button.mod { margin-left: auto; color: var(--dim); }
+  .param button.mod.on { color: var(--accent); border-color: var(--accent); }
+  .modpanel { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 4px 0 6px 12px; border-left: 2px solid var(--line); }
+  .modpanel[hidden], .modpanel [hidden] { display: none; }
+  .modpanel label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
+  .modpanel input[type=number] { width: 58px; }
+  .modtrack { position: relative; flex: 1 1 100%; height: 8px; background: #0f1114; border: 1px solid var(--line); border-radius: 4px; }
+  .modtrack span { position: absolute; top: -1px; width: 3px; height: 8px; margin-left: -1px; }
+  .modtrack .base { background: var(--dim); } .modtrack .live { background: var(--accent); }
+  .modnow { color: var(--accent); font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -156,7 +166,64 @@ function control(inst, p) {
     row.append(t, document.createElement("span"));
     update = q => { if (document.activeElement !== t) t.value = q.value; };
   }
-  return [row, update];
+  const modUpdate = modulator(p, addr, row);
+  return [row, q => { update(q); modUpdate(q); }];
+}
+
+// ---------------------------------------------------------------- modulators (LFOs)
+// A "~" button on each parameter that can take one opens its LFO's settings; the track shows the
+// base value (grey) and the value as modulated now (blue).
+function modulator(p, addr, row) {
+  if (!p.modulatable) return () => {};
+  const M = CFG.modulators, mod = addr + "/mod/";
+  const btn = Object.assign(document.createElement("button"), {className: "small mod", textContent: "~", title: "Modulator (LFO)"});
+  row.lastChild.append(btn);
+  const panel = document.createElement("div");
+  panel.className = "modpanel"; panel.hidden = true;
+  btn.onclick = () => { panel.hidden = !panel.hidden; };
+  const field = (label, el) => { const l = document.createElement("label"); l.append(label, el); panel.append(l); return el; };
+  const shape = field("Shape", document.createElement("select"));
+  for (const s of ["off", ...M.shapes]) shape.append(new Option(s.replace(/_/g, " "), s));
+  shape.onchange = () => send(mod + "shape", shape.value);
+  const sync = field("Sync", Object.assign(document.createElement("input"), {type: "checkbox"}));
+  sync.onchange = () => send(mod + "sync", sync.checked ? 1 : 0);
+  const division = document.createElement("select");
+  for (const d of M.divisions) division.append(new Option(d, d));
+  division.onchange = () => send(mod + "rate", division.value);
+  const hz = Object.assign(document.createElement("input"), {type: "number", step: "any", min: M.free_hz[0], max: M.free_hz[1]});
+  hz.onchange = () => send(mod + "rate", parseFloat(hz.value));
+  const rate = document.createElement("label"); rate.append("Rate", division, hz); panel.append(rate);
+  const phase = field("Phase", Object.assign(document.createElement("input"), {type: "number", step: 0.05, min: 0, max: 1}));
+  phase.onchange = () => send(mod + "phase", parseFloat(phase.value));
+  const depth = field("Depth", Object.assign(document.createElement("input"), {type: "range", min: -1, max: 1, step: 0.01}));
+  depth.oninput = () => send(mod + "depth", parseFloat(depth.value));
+  const now = Object.assign(document.createElement("span"), {className: "modnow"});
+  panel.append(now);
+  const track = document.createElement("div"); track.className = "modtrack";
+  const base = Object.assign(document.createElement("span"), {className: "base"});
+  const live = Object.assign(document.createElement("span"), {className: "live"});
+  track.append(base, live);
+  if (p.type === "float") panel.append(track);
+  row.append(panel);
+  const idle = el => document.activeElement !== el;
+  return q => {
+    const m = q.mod;
+    btn.classList.toggle("on", !!m);
+    if (idle(shape)) shape.value = m ? m.shape : "off";
+    track.hidden = !m;
+    if (!m) { now.textContent = ""; return; }
+    if (idle(sync)) sync.checked = m.sync;
+    division.hidden = !m.sync; hz.hidden = m.sync;
+    if (m.sync && idle(division)) division.value = m.rate;
+    if (!m.sync && idle(hz)) hz.value = fmt(m.rate);
+    if (idle(phase)) phase.value = m.phase;
+    if (idle(depth)) depth.value = m.depth;
+    now.textContent = "now " + (typeof q.live === "boolean" ? (q.live ? "on" : "off") : fmt(q.live));
+    if (q.live_norm !== undefined) {
+      base.style.left = (q.norm * 100) + "%";
+      live.style.left = (Math.min(Math.max(q.live_norm, 0), 1) * 100) + "%";
+    }
+  };
 }
 
 let updaters = {};

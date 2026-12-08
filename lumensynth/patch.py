@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 
-PATCH_FORMAT = 1
+PATCH_FORMAT = 2                # 2: modulators ("mods"); 1 still opens
 
 # a new patch: two Patterns' phases into Interference's beams, so it plays fringes at once, and
 # Interference's picture into an Output (Video Out: Spout on Windows, Syphon on a Mac).

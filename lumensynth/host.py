@@ -20,7 +20,8 @@ A patch is JSON (patch.py reads and writes the files and holds the starter patch
      "clock": {"priority": ["pulse", "resolume", "tap"], "beats_per_bar": 4},
      "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "name": "Pattern A",
                     "seed": 1, "params": {...}, "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01},
-                    "per_beat": ["flow"]}],
+                    "per_beat": ["flow"], "mods": {"spacing": {"shape": "sine", "sync": true,
+                    "rate": "1 bar", "phase": 0.0, "depth": 0.25}}}],
      "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
 `version` pins the module version the patch was made with (the newest when absent); a module
 that has been replaced still loads, as its replacement (manifest.RENAMED: Spout Out and Syphon
@@ -32,7 +33,9 @@ own. `glide` overrides the
 manifest's suggested glide times (seconds) for this instance; `depth` sets field-driven
 parameters' depths; `per_beat` lists the rate parameters that are a speed per beat of the
 master clock instead of per second (patches before it said "sync": {"flow": "beat"}, which
-still loads; the host writes per_beat). A wire may end at a field-driven parameter instead of an input port.
+still loads; the host writes per_beat). `mods` attaches modulators (modulators.py: LFOs) to
+parameters, at most one each, with their settings (format 2; older patches have none). A wire
+may end at a field-driven parameter instead of an input port.
 `clock` is the master clock's priority order (source ids; sources it doesn't list follow,
 network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
 `seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
@@ -46,6 +49,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            toggles: 1/0, none toggles; triggers: anything)
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/<instance>/<param>/mod/<setting>[/norm]
+                                           its modulator's shape, sync, rate, phase or depth
+                                           (modulators.py), attaching one; shape "off" removes it
     /lumensynth/tap                        a tap on tap tempo
     /lumensynth/beats_per_bar <n>          1-16
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
@@ -74,6 +80,7 @@ from .clock import MasterClock
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import ManifestError, Registry
+from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import address_key, first_number, whole
 from . import patch as patch_file
 from .params import Values, to_norm
@@ -83,7 +90,7 @@ from .sends import Sends, open_sender
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires")    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "per_beat",
-                   "sync")              # sync: per_beat's old form, read and not written back
+                   "mods", "sync")              # sync: per_beat's old form, read and not written back
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 log = logging.getLogger("lumensynth.control")
@@ -240,9 +247,10 @@ class Host:
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
             m = self.registry.get(raw.get("module"), raw.get("version"))
+            seed = _seed(raw.get("seed"), iid)
             instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
-                                                     _per_beat(raw)),
-                                      name=str(raw.get("name", iid)), seed=_seed(raw.get("seed"), iid),
+                                                     _per_beat(raw), raw.get("mods"), seed),
+                                      name=str(raw.get("name", iid)), seed=seed,
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS})
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
@@ -254,7 +262,7 @@ class Host:
             instances[dst].wires[inp] = (src, out)
             instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
         graph = Graph(self.ctx, size, instances.values(), self.sends)
-        graph.advance(self.time)            # rates where they'd be had it run from 0 s: the same
+        graph.advance(self.time, clock=self.clock.reading())     # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
         graph.warm_up(self.time)            # off air: the running patch stays live until now
         with self.lock:
@@ -280,7 +288,7 @@ class Host:
                     "version": inst.manifest.version, "name": inst.name, "seed": inst.seed,
                     "params": {p.id: v.targets[p.id] for p in inst.manifest.parameters if p.type != "trigger"},
                     "glide": dict(v.glide_override), "depth": dict(v.depths),
-                    "per_beat": sorted(v.per_beat)})
+                    "per_beat": sorted(v.per_beat), **({"mods": v.mod_settings()} if v.mods else {})})
                 for port, (src, out) in inst.wires.items():
                     wires.append({**copy.deepcopy(inst.wire_extra.get(port, {})),
                                   "from": [src, out], "to": [inst.id, port]})
@@ -308,7 +316,7 @@ class Host:
             beat = self.clock.beat
             self.clock.update(seconds)
             if self.graph is not None:
-                self.graph.advance(seconds - self.time, self.clock.beat - beat)
+                self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading())
             self.time = seconds
 
     def run_frame(self):
@@ -334,14 +342,16 @@ class Host:
 
     def resolve(self, address):
         """(instance, parameter, suffix) for a control address, or None if the host has no such
-        parameter. suffix is "", "norm" or "depth"."""
+        parameter. suffix is "", "norm", "depth" or a modulator's "mod/<setting>[/norm]"."""
         parts = [p for p in address.lower().split("/") if p]
-        if len(parts) not in (3, 4) or parts[0] != PREFIX.strip("/"):
+        if len(parts) not in (3, 4, 5, 6) or parts[0] != PREFIX.strip("/"):
             return None
-        suffix = parts[3] if len(parts) == 4 else ""
+        suffix = "/".join(parts[3:])
         inst = self._instance(parts[1])
         p = inst.manifest.parameter(parts[2]) if inst else None
-        if p is None or suffix not in ("", "norm", "depth"):
+        mod = len(parts) >= 5 and parts[3] == "mod" and parts[4] in MOD_SETTINGS and (
+            len(parts) == 5 or (parts[5] == "norm" and parts[4] in NORM_SETTINGS))
+        if p is None or not (suffix in ("", "norm", "depth") or mod):
             return None
         return inst, p, suffix
 
@@ -357,7 +367,10 @@ class Host:
                 ok, why = False, "unknown address"
             else:
                 inst, p, suffix = found
-                if suffix == "depth":
+                if suffix.startswith("mod/"):
+                    setting = suffix.split("/")[1]
+                    ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
+                elif suffix == "depth":
                     ok = inst.values.set_depth(p.id, args)
                 else:
                     ok = inst.values.set(p.id, args, norm=suffix == "norm")
@@ -448,7 +461,9 @@ class Host:
     def controls(self):
         """Every parameter's set value as [(address, [args])], in patch and manifest order and
         real units, with /norm for floats and /depth for field-driven ones: what feedback sends.
-        A gliding float reports where it is going."""
+        A gliding float reports where it is going. A modulated parameter reports its value as
+        modulated now (a rate: its speed), and its modulator's settings (/mod/<setting>): these
+        change every frame, so feedback sends them at its capped rate (OscFeedback.tick)."""
         out = []
         with self.lock:
             for inst in (self.graph.instances.values() if self.graph else ()):
@@ -456,6 +471,9 @@ class Host:
                     if p.type == "trigger":
                         continue
                     addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
+                    lfo = inst.values.mods.get(p.id)
+                    if lfo is not None:
+                        v = inst.values.modulated(p)
                     if p.type == "float":
                         out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v))])]
                     elif p.type == "toggle":
@@ -464,6 +482,9 @@ class Host:
                         out.append((addr, [v]))
                     if p.field:
                         out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
+                    if lfo is not None:
+                        out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
+                                for k, v in lfo.settings().items()]
         return out
 
     def _changed(self):

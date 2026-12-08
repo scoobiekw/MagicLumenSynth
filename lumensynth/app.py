@@ -25,7 +25,8 @@ HTTP API (JSON in and out):
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), and for an Output its send status and what it sends over
                               (sends_over: "Spout" or "Syphon"), the clock (Host.status), Stage
-                              white, canvas, GPU warning,
+                              white, canvas, GPU warning, (a parameter with a modulator: its
+                              settings "mod" and its value as modulated now, "live"),
                               OSC and MIDI status, the frame count and the previews' frame
   GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
                               shows (404 until there is one)
@@ -56,6 +57,7 @@ from .clock import MAX_BEATS_PER_BAR
 from .host import BEATS_PER_BAR, CLOCK_PRIORITY, PARAM_ADDRESS, STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host
 from .live import FPS, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
+from .modulators import DIVISIONS, FREE_HZ, SHAPES
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
@@ -77,10 +79,20 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
 log = logging.getLogger("lumensynth.app")
 
 
-def parameter(p, value):
-    """A parameter as the page shows it: its manifest fields, its value, and its 0..1 position."""
+def parameter(p, value, values=None):
+    """A parameter as the page shows it: its manifest fields, its value, and its 0..1 position;
+    with the instance's Values, whether it can take a modulator and, if it has one, its settings
+    and its value as modulated now ("live"; a rate's speed)."""
     out = {"id": p.id, "type": p.type, "unit": p.unit, "group": p.group, "value": value,
            "rate": p.rate, "follows": p.follows}
+    if values is not None:
+        out["modulatable"] = values.modulatable(p)
+        lfo = values.mods.get(p.id)
+        if lfo is not None:
+            live = values.modulated(p)
+            out.update(mod=lfo.settings(), live=live)
+            if p.type == "float":
+                out["live_norm"] = float(to_norm(p, live))
     if p.type == "float":
         out.update(range=list(p.range), curve=p.curve, norm=float(to_norm(p, value)))
     if p.type == "choice":
@@ -224,6 +236,8 @@ class App:
             def each_frame(n):
                 self.frame = n
                 self._run_jobs()
+                if self.feedback is not None:
+                    self.feedback.tick()        # modulated values move every frame
                 if n % every == 0:
                     self._images.update(previews.collect())
                     previews.request(host.graph, self._preview_sizes(host), n)
@@ -328,7 +342,8 @@ class App:
     def config(self):
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "stage_white_range": list(STAGE_WHITE_RANGE), "max_beats_per_bar": MAX_BEATS_PER_BAR,
-                "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS}
+                "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
+                "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ)}}
 
     def state(self):
         host = self.host
@@ -344,7 +359,8 @@ class App:
                               "error": status["errors"].get(raw["id"]),
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[host.sends.system] if is_output else None,
-                              "params": [parameter(p, raw["params"].get(p.id)) for p in m.parameters]})
+                              "params": [parameter(p, raw["params"].get(p.id), inst.values if inst else None)
+                                         for p in m.parameters]})
         main = self._images.get("main")
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,

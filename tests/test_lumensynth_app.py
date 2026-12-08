@@ -219,6 +219,22 @@ def test_changing_a_parameter_in_the_panel_changes_the_next_frame_and_sends_feed
     assert instance(app.json("/api/state"), "pattern1")["params"][1]["norm"] == pytest.approx(0.8)
 
 
+def test_the_page_sees_a_modulated_parameters_live_value_moving_against_its_base(app):
+    config = app.json("/api/config")["modulators"]
+    assert "smooth_random" in config["shapes"] and "16 bars" in config["divisions"]
+    assert app.control("/lumensynth/pattern1/angle", 10.0)["ok"]
+    assert app.control("/lumensynth/pattern1/angle/mod/sync", 0)["ok"]           # free: 1 Hz
+    assert app.control("/lumensynth/pattern1/angle/mod/depth", 0.25)["ok"]
+    lives = set()
+    for _ in range(10):
+        angle = next(p for p in instance(app.json("/api/state"), "pattern1")["params"] if p["id"] == "angle")
+        assert angle["value"] == 10.0                                            # the base stays put
+        assert angle["mod"]["depth"] == 0.25 and angle["mod"]["shape"] == "sine"
+        lives.add(angle["live"])
+        time.sleep(0.05)
+    assert len(lives) > 1 and all(-80.0 <= v <= 100.0 for v in lives)            # 10 +/- a quarter of 360
+
+
 def test_a_control_the_host_doesnt_know_is_refused(app):
     assert app.control("/lumensynth/nobody/spacing", 1.0)["ok"] is False
 

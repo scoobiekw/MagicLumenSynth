@@ -6,6 +6,11 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
                                            toggles: 1/0, no argument toggles; triggers: anything)
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/<instance>/<param>/mod/<setting>   its LFO: shape (sine, triangle, saw_up, saw_down,
+                                           square, random_step, smooth_random; off removes it),
+                                           sync 1/0, rate (a division such as "1/4" or "2 bars",
+                                           or Hz when free), phase 0..1, depth -1..1
+    /lumensynth/<instance>/<param>/mod/<setting>/norm   rate, phase or depth as 0..1
     /lumensynth/sync                       send every value back (feedback, on 9011)
     /lumensynth/tap                        a tap on tap tempo (the master clock)
     /lumensynth/beats_per_bar <n>          the master clock's bar, 1-16 beats
