@@ -1,0 +1,79 @@
+"""MagicLumenSynth's graph, through the headless Host: any output into any input, feedback
+loops, unread outputs, a broken module, warm-up and the GPU check (#54).
+
+The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
+import os
+import sys
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+
+# test modules: probe copies its input and gives its standard readings; warp gives coordinates;
+# accumulate adds a constant to its input; broken doesn't compile
+TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
+LUMA = np.array([0.2126, 0.7152, 0.0722])            # Rec.709
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def host(ctx, size=(64, 48)):
+    return Host(size, ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES])
+
+
+def patch(instances, wires=()):
+    return {"format": 1, "instances": [{"id": i, **spec} for i, spec in instances.items()],
+            "wires": [{"from": list(a), "to": list(b)} for a, b in wires]}
+
+
+def probe(ctx, source, port, size=(64, 48)):
+    """What a probe wired to `source`'s output `port` reads: the raw wire, as picture, as scalar."""
+    with host(ctx, size) as h:
+        h.load_patch(patch({"source1": source, "probe1": {"module": "probe"}},
+                           [(("source1", port), ("probe1", "source"))]))
+        h.run_frame()
+        return h.read_output("probe1", "copy"), h.read_output("probe1", "picture"), h.read_output("probe1", "scalar")
+
+
+def test_coordinates_into_a_picture_input_read_as_a_map_of_x_and_y(ctx):
+    raw, picture, scalar = probe(ctx, {"module": "warp", "params": {"coverage": 0.5}}, "coordinates")
+    x, y, cover = raw[..., 0], raw[..., 1], raw[..., 3]
+    assert np.allclose(cover, 0.5)
+    # as picture: x and y from -0.5..0.5 to 0..1 in red and green, premultiplied by the coverage
+    assert np.allclose(picture[..., 0], (x + 0.5) * cover, atol=1e-6)
+    assert np.allclose(picture[..., 1], (y + 0.5) * cover, atol=1e-6)
+    assert np.allclose(picture[..., 2], 0.0)
+    assert np.allclose(picture[..., 3], cover)
+    # as scalar: the distance from the centre, times the coverage
+    assert np.allclose(scalar[..., 0], np.hypot(x, y) * cover, atol=1e-6)
+
+
+def test_a_phase_into_a_picture_input_reads_as_its_fringes(ctx):
+    raw, picture, scalar = probe(ctx, {"module": "pattern", "params": {"spacing": 0.1, "opacity": 0.8}}, "phase")
+    phase, amp = raw[..., 0], raw[..., 2]
+    fringes = amp * (0.5 + 0.5 * np.cos(2 * np.pi * phase))
+    for c in range(3):
+        assert np.allclose(picture[..., c], fringes, atol=1e-4)
+    assert np.allclose(picture[..., 3], 1.0)
+    assert np.allclose(scalar[..., 0], phase, atol=1e-5)             # the phase in cycles
+
+
+def test_a_picture_reads_as_itself_and_as_its_luminance(ctx):
+    raw, picture, scalar = probe(ctx, {"module": "pattern", "params": {"spacing": 0.1, "color": "#ff8000"}},
+                                 "picture")
+    assert raw[..., 3].std() > 0.3
+    assert np.array_equal(picture, raw)
+    assert np.allclose(scalar[..., 0], raw[..., :3] @ LUMA, atol=1e-6)

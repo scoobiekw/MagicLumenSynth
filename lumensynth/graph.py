@@ -34,6 +34,27 @@ void main() {
 PRELUDE = "#version 330 core\n" + "".join(
     f"const int KIND_{k.upper()} = {i};\n" for i, k in enumerate(KINDS)) + """uniform vec2 resolution;
 uniform float time;
+
+// The kinds' standard readings, for ports that don't special-case a kind. v is the wire's
+// texel; a field's alpha is its coverage, and both readings are weighted by it.
+vec4 as_picture(vec4 v, int kind)
+{
+    if (kind == KIND_PHASE)              // the fringes: amplitude x (1 + cos 2 pi phase) / 2
+        return vec4(vec3(v.b * (0.5 + 0.5 * cos(6.28318530718 * v.r)) * v.a), v.a);
+    if (kind == KIND_COORDINATES)        // x, y (-0.5..0.5) as red, green (0..1)
+        return vec4((v.rg + 0.5) * v.a, 0.0, v.a);
+    if (kind == KIND_POLARIZATION)       // between crossed polarizers: sin^2(pi retardance)
+        return vec4(vec3(pow(sin(3.14159265359 * v.r), 2.0) * v.a), v.a);
+    return v;                            // a picture is itself
+}
+
+float as_scalar(vec4 v, int kind)
+{
+    if (kind == KIND_PHASE) return v.r * v.a;                    // the phase in cycles
+    if (kind == KIND_COORDINATES) return length(v.rg) * v.a;     // distance from the centre
+    if (kind == KIND_POLARIZATION) return v.r * v.a;             // retardance in waves
+    return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));             // luminance (Rec.709)
+}
 """
 
 
