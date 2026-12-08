@@ -9,6 +9,7 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
   #version 330 core; KIND_PICTURE, KIND_PHASE, KIND_COORDINATES, KIND_POLARIZATION
   uniform vec2 resolution     canvas width, height in px
   uniform float time          seconds on the host's clock
+  uniform int seed            the instance's seed, 0 .. 2^31 - 1 (re-rolled for a variation)
   per input port <p>:         uniform sampler2D in_<p>; uniform int plug_<p> (1 when wired),
                               kind_<p> (the wire's KIND_*), pair_<p> (1 when the wire is a phase
                               pair). Read a wired input with texelFetch at
@@ -44,6 +45,7 @@ void main() {
 PRELUDE = "#version 330 core\n" + "".join(
     f"const int KIND_{k.upper()} = {i};\n" for i, k in enumerate(KINDS)) + """uniform vec2 resolution;
 uniform float time;
+uniform int seed;
 float lumen_scalar(vec4 v, int kind) {
     if (kind == KIND_PICTURE) return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));
     if (kind == KIND_COORDINATES) return length(v.rg);
@@ -81,6 +83,10 @@ class Instance:
     values: Values                                  # its parameters (params.py)
     links: dict = field(default_factory=dict)       # input port or field-driven parameter ->
                                                     # (instance id, output port)
+    name: str = ""                                  # the display name
+    seed: int = 0                                   # 0 .. 2**31 - 1
+    extra: dict = field(default_factory=dict)       # the patch's fields the host doesn't read
+    wire_extra: dict = field(default_factory=dict)  # port in links -> its wire's unread fields
     outputs: dict = field(default_factory=dict)     # output port -> Wire
     services: list = field(default_factory=list)    # host services (services.py)
     program: moderngl.Program = None
@@ -165,6 +171,7 @@ class Graph:
             self._set(inst, "pair_" + port, int(bool(wire and self._pair(link))))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
+        self._set(inst, "seed", int(inst.seed))
         for p in m.parameters:
             v = inst.values.current(p)
             if p.field:

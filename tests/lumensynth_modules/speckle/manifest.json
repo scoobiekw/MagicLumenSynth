@@ -1,0 +1,13 @@
+{
+  "id": "speckle",
+  "version": "1.0.0",
+  "name": "Speckle (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [],
+  "passes": [
+    {"fragment": "speckle.frag"}
+  ]
+}

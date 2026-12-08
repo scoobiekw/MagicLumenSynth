@@ -1,0 +1,53 @@
+"""Patch files and the starter patch.
+
+A patch is JSON (format PATCH_FORMAT); the Host reads and writes it (host.py's docstring has
+the fields). Files are written atomically, so a crash mid-save never leaves half a patch.
+"""
+import copy
+import json
+import os
+from pathlib import Path
+
+PATCH_FORMAT = 1
+
+# a new patch: two Patterns' phases into Interference's beams, so it plays fringes at once.
+# Outputs (Spout Out, Syphon Out) join it when the host has them (#55).
+STARTER_PATCH = {
+    "format": PATCH_FORMAT,
+    "stage_white": 5200.0,
+    "clock_priority": ["pulse", "resolume", "rtpmidi", "usb_midi", "tap"],
+    "instances": [
+        {"id": "interference1", "module": "interference", "name": "Interference", "seed": 3,
+         "params": {"fringe_spacing": 2.0}},
+        {"id": "pattern1", "module": "pattern", "name": "Pattern A", "seed": 1,
+         "params": {"pattern": "lines", "spacing": 0.02}},
+        {"id": "pattern2", "module": "pattern", "name": "Pattern B", "seed": 2,
+         "params": {"pattern": "lines", "spacing": 0.02, "angle": 4.0}}],
+    "wires": [{"from": ["pattern1", "phase"], "to": ["interference1", "beam_a"]},
+              {"from": ["pattern2", "phase"], "to": ["interference1", "beam_b"]}],
+    "outputs": [],
+}
+
+
+def starter():
+    """A fresh copy of the starter patch."""
+    return copy.deepcopy(STARTER_PATCH)
+
+
+def read(path):
+    """The patch in a file. Raises ValueError (not a patch: bad JSON or not an object) or
+    OSError."""
+    with open(path, encoding="utf-8") as f:
+        patch = json.load(f)
+    if not isinstance(patch, dict):
+        raise ValueError(f"{path} isn't a patch (a JSON object)")
+    return patch
+
+
+def write(path, patch):
+    """Write a patch to a file atomically (via path.tmp)."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(patch, f, indent=2)
+    os.replace(tmp, path)
