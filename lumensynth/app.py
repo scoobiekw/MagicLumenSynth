@@ -10,15 +10,16 @@ there, and the patch is reopened there (settings.Session). Around it:
   OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py)
   the MIDI clock sources (midi.py): rtpMIDI on 5004/5005, and USB MIDI (its first port) when
   python-rtmidi is installed, both on the Host's master clock
-  the previews (preview.py), read back at PREVIEW_FPS: a main view (the patch's first Output, else
-  its last instance, which then runs: Host.watch), a static thumbnail per instance (thumbs.py:
-  read back for a moment after an edit) and, while a full preview window is open, the
-  main view at full resolution
+  the previews (preview.py), read back at PREVIEW_FPS: a static thumbnail per instance (thumbs.py:
+  read back for a moment after an edit) and, while a full preview window is open, the Output it
+  shows at full resolution (what that Output sends). Viewers (viewer_feed.py) show the pictures
+  in the window itself
   the HTTP server the window's page (page.html) talks to, on 127.0.0.1, port 8775 or the next
   free one of 20 (so it never shares Magic Moire Studio's)
 
 HTTP API (JSON in and out):
-  GET  /                      the page;  /full  the full-resolution preview page
+  GET  /                      the page;  /full?output=<id>  the full-resolution preview page of
+                              an Output (none given: the patch's first)
   GET  /api/config            what the page needs once: title, canvas sizes, Stage white range,
                               beats per bar's limit, the control addresses it sends to
                               ("param" has {instance} and {param} to fill in, "preset_save",
@@ -27,7 +28,12 @@ HTTP API (JSON in and out):
                               what MIDI learn takes ("midi_learn": midimap.learnable), the panes
                               ("layout": their ids, names, a Viewer pane's prefix and the
                               default layout: layout.py), the Router's buses ("router") and
-                              labels for choices such as quantize and follows ("choice_labels")
+                              labels for choices such as quantize and follows ("choice_labels"),
+                              the app's version and settings folder (Help > About)
+  GET  /api/menu?window=<id>  the menu bar of the page showing that window (menu.py): File, Edit,
+                              View, Window, Help (a pane window: View and Window), built from the
+                              patch's Outputs, the screens (App.screens), canvas sizes, the
+                              Patches library and the layout
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
@@ -35,7 +41,10 @@ HTTP API (JSON in and out):
                               white, canvas, GPU warning, (a parameter with a modulator: its
                               settings "mod" and its value as modulated now, "live"),
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
-                              waiting to bind, and why the mappings can't be kept), the frame count and the previews' frame,
+                              waiting to bind, and why the mappings can't be kept), the frame count,
+                              the patch's Outputs ("outputs": [{"id", "name"}], what Full preview offers),
+                              the Patches library's names ("patches") and the running patch's
+                              name there ("patch_name": None until it is saved or opened),
                               the Looks in the library ("looks") and a Router's inputs ("inputs"),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
@@ -44,12 +53,23 @@ HTTP API (JSON in and out):
                               and each instance's "thumb_frame" (the frame its thumbnail is from)
   GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
                               (touchosc/; README's "TouchOSC layout")
-  GET  /api/preview/<k>.png   a preview: "main", "full" or an instance id; X-Frame: the frame it
-                              shows (404 until there is one)
+  GET  /api/preview/<k>.png   an instance's thumbnail, or "full" (?output=<id>, none given: the
+                              first Output): that Output at full resolution, read back for
+                              FULL_PREVIEW_HOLD seconds after its page last asked; X-Frame: the
+                              frame it shows (404 until there is one, and for what isn't an Output)
   POST /api/control           {"address", "args"}: Host.apply_control_message, as OSC does (so
                               feedback follows); answers {"ok", "frame"}: the change is in every
                               frame after `frame`
   POST /api/canvas            {"width", "height"}: run the patch at that canvas; {"ok", "frame"}
+  POST /api/patch/save        {"name", "overwrite"?}: keep the running patch in the Patches library
+                              (the settings folder's patches/<name>.json, store.Library) and make
+                              it the patch's name; {"ok", "name"}, {"ok": false, "exists": <the
+                              name kept>} for a name taken (the page asks, then sends overwrite)
+                              or {"ok": false, "error"} (a name that can't be a file name)
+  POST /api/patch/open        {"name"}: open a patch from the library, between frames; {"ok",
+                              "name", "frame"} or {"ok": false, "error"}: nothing changed
+  POST /api/patch/new         {}: start a new patch, the starter rig (Host.new_patch); {"ok", "frame"}
+                              The running patch is still kept as last_patch.json (settings.py)
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
                               every frame after it) or {"ok": false, "error"}: nothing changed
@@ -79,11 +99,12 @@ import socket
 import socketserver
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-from . import layout, node_graph, settings
+from . import layout, menu, node_graph, settings, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LOOK_ADDRESS, PARAM_ADDRESS, PRESET_ADDRESS,
@@ -101,17 +122,19 @@ from .sends import SYSTEMS
 from .thumbs import Thumbnails
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
 from .viewers import FOLLOWS_LABELS
+from .version import APP_VERSION
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"                  # the TouchOSC layout (#79)
 TOUCHOSC_LAYOUT = os.path.join(HERE, "touchosc", "MagicLumenSynth.tosc")
+PATCHES = "patches"             # the Patches library, in the settings folder
 HTTP_PORT = 8775
 PORT_TRIES = 20
 PREVIEW_FPS = 15
-MAIN_BOX = (960, 540)           # the main view fits this
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
-FULL_PREVIEW_HOLD = 2.0         # seconds the full-size preview is read after its page last asked
+FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
+FULL_KEY = "full:"              # the previews' key of an Output's full preview: "full:<id>"
 CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]
 MAX_CANVAS = 8192
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
@@ -215,8 +238,11 @@ class App:
         self._jobs = queue.Queue()              # work for the frame thread: [(fn, answer queue)]
         self._images = {}                       # preview key -> (uint8 array, frame)
         self._png = {}                          # preview key -> (frame, PNG bytes)
-        self._full_until = 0.0
+        self._full_until = {}                   # Output id -> until when its full preview is read
         self.thumbs = Thumbnails()              # which thumbnails to read back (they are static)
+        self.patches = store.Library(os.path.join(folder, PATCHES))
+        self.patch_name = None                  # the running patch's name in the library, if it has one
+        self.screens = list                     # () -> [(width, height)] of the screens (window.screens)
         self.viewer_feed = ViewerFeed(fps)      # Viewer panes' pictures (viewer_feed.py)
         self._threads = []
         self.server = None
@@ -395,32 +421,31 @@ class App:
         except queue.Empty:
             return False, "timed out"
 
-    def main_view(self, host):
-        """The instance the main view shows: the patch's first Output, else its last instance with
-        an output (a Viewer has none)."""
-        order = [i for i in host.graph.order if i.manifest.outputs]
-        for inst in order:
-            if inst.send is not None:
-                return inst.id
-        return order[-1].id if order else None
+    @staticmethod
+    def outputs(host):
+        """The patch's Outputs, in the patch's order: [(id, name)] (what Full preview offers)."""
+        if host is None or host.graph is None:
+            return []
+        return [(i.id, i.name) for i in host.graph.instances.values() if i.send is not None]
+
+    def _full_shown(self):
+        now = time.monotonic()
+        return [o for o, until in list(self._full_until.items()) if until > now]
 
     def _viewers(self, host, readback, n):
-        """Every frame: what the window shows runs (Host.watch: the main view and the Viewer panes
-        a page shows), and the Viewer feed sends what is due."""
-        main = self.main_view(host)
-        shown = self.viewer_feed.shown()
-        host.watch(([main] if main is not None else []) + list(shown))
+        """Every frame: what the window shows runs (Host.watch: the Viewer panes a page shows and
+        the Outputs in a full preview), and the Viewer feed sends what is due."""
+        host.watch(list(self.viewer_feed.shown()) + self._full_shown())
         self.viewer_feed.frame(readback, host.graph, host.viewers(), n)
 
     def _preview_sizes(self, host):
         due = self.thumbs.due(host)
         host.refresh(due)                       # an idle instance runs once for its thumbnail
         sizes = {iid: (iid, THUMB_BOX) for iid in due}
-        main = self.main_view(host)
-        if main is not None:
-            sizes["main"] = (main, MAIN_BOX)
-            if time.monotonic() < self._full_until:
-                sizes["full"] = (main, None)
+        outputs = {o for o, _ in self.outputs(host)}
+        for o in self._full_shown():
+            if o in outputs:
+                sizes[FULL_KEY + o] = (o, None)
         return sizes
 
     # ------------------------------------------------------------ what the page asks
@@ -433,7 +458,24 @@ class App:
                 "layout": {"fixed": list(layout.FIXED), "viewer_prefix": layout.VIEWER_PANE_PREFIX,
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
-                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS}}
+                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS},
+                "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
+
+    def menu(self, window):
+        """The menu bar of the page showing `window` (menu.build)."""
+        host = self.host
+        names = dict(layout.PANE_NAMES)
+        try:
+            screens = [(int(w), int(h)) for w, h in self.screens()]
+        except Exception:                       # no window, or it can't say
+            screens = []
+        ctx = {"outputs": self.outputs(host), "screens": screens, "canvas_sizes": CANVAS_SIZES,
+               "patches": self.patches.names(), "patch_name": self.patch_name}
+        if host is not None and host.graph is not None:
+            names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
+            ctx.update(canvas=list(host.size), layout=host.layout())
+        ctx["pane_names"] = names
+        return menu.build(str(window or layout.MAIN), ctx)
 
     def state(self):
         host = self.host
@@ -455,12 +497,12 @@ class App:
                               "presets": host.presets.names(m.id),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"])} if inst and is_router(inst) else {})})
-        main = self._images.get("main")
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
-                "instances": instances, "main": self.main_view(host) if host.graph else None,
-                "frame": self.frame, "preview_frame": main[1] if main else -1, "looks": host.look_names(),
+                "instances": instances, "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
+                "frame": self.frame, "looks": host.look_names(),
+                "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "graph": node_graph.describe(host),
                 "osc": self.osc.status() if self.osc else None, "resolume": status["resolume"],
@@ -515,6 +557,64 @@ class App:
         ok, result = self.on_frame_thread(resize)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
 
+    # ------------------------------------------------------------ patches
+    @needs_host
+    def save_patch(self, host, name, overwrite=False):
+        """Keep the running patch in the Patches library as `name` (see the docstring)."""
+        try:
+            name = store.check_name(name)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        taken = self.patches.find(name)
+        if taken is not None and not overwrite:
+            return {"ok": False, "exists": taken, "error": f'there is a patch called "{taken}" already'}
+        try:
+            with host.lock:
+                name = self.patches.write(name, host.patch())
+        except OSError as e:
+            return {"ok": False, "error": f"can't save the patch: {e}"}
+        self.patch_name = name
+        return {"ok": True, "name": name}
+
+    def open_patch(self, name):
+        """Open a patch from the library, between frames."""
+        try:
+            found = self.patches.find(name)
+            doc = self.patches.read(name)
+        except KeyError:
+            return {"ok": False, "error": f"there is no patch called {name!r}"}
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": f"can't read the patch: {e}"}
+        return self._load(lambda: self.host.load_patch(doc), found)
+
+    def new_patch(self):
+        """Start a new patch (the starter rig), between frames."""
+        return self._load(lambda: self.host.new_patch(), None)
+
+    def open_patch_file(self, path):
+        """Open a patch file chosen in the window's file dialog (WindowApi.open_patch_file)."""
+        return self._load(lambda: self.host.open_patch(path), None)
+
+    @needs_host
+    def save_patch_file(self, host, path):
+        """Write the running patch to a file chosen in the window's file dialog."""
+        try:
+            with host.lock:
+                host.save_patch(path)
+        except OSError as e:
+            return {"ok": False, "error": f"can't save the patch: {e}"}
+        return {"ok": True}
+
+    def _load(self, load, name):
+        def run():
+            load()
+            return self.frame
+        ok, result = self.on_frame_thread(run)
+        if not ok:
+            return {"ok": False, "error": result}
+        self.patch_name = name
+        return {"ok": True, "name": name, "frame": result}
+
     def edit(self, edits):
         if not isinstance(edits, list):
             return {"ok": False, "error": "edits are a list"}
@@ -554,10 +654,18 @@ class App:
     def midi_clear(self, host, address, args=None, value=None):
         return {"ok": host.midi_map.clear(str(address), args if isinstance(args, list) else None, value)}
 
-    def preview_png(self, key):
-        """(PNG bytes, frame) of a preview, or None."""
+    def preview_png(self, key, output=None):
+        """(PNG bytes, frame) of a preview, or None: an instance's thumbnail, or for key "full"
+        an Output (output: its id; None: the first) at full resolution."""
         if key == "full":
-            self._full_until = time.monotonic() + FULL_PREVIEW_HOLD
+            outputs = [o for o, _ in self.outputs(self.host)]
+            output = output if output is not None else (outputs[0] if outputs else None)
+            if output not in outputs:
+                return None
+            self._full_until[output] = time.monotonic() + FULL_PREVIEW_HOLD
+            key = FULL_KEY + output
+        elif key.startswith(FULL_KEY):
+            return None
         image = self._images.get(key)
         if image is None:
             return None
@@ -573,9 +681,10 @@ class App:
 FULL_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Magic LumenSynth - full preview</title>
 <style>html,body{margin:0;height:100%;background:#000}img{width:100%;height:100%;object-fit:contain;display:block}</style>
 </head><body><img id="v" alt=""><script>
-const v = document.getElementById("v");
+const v = document.getElementById("v"), output = new URLSearchParams(location.search).get("output");
+const query = output ? "output=" + encodeURIComponent(output) + "&" : "";
 function next() { const i = new Image(); i.onload = () => { v.src = i.src; setTimeout(next, 30); };
-  i.onerror = () => setTimeout(next, 500); i.src = "/api/preview/full.png?t=" + Date.now(); }
+  i.onerror = () => setTimeout(next, 500); i.src = "/api/preview/full.png?" + query + "t=" + Date.now(); }
 next();
 </script></body></html>"""
 
@@ -615,7 +724,7 @@ def _handler(app):
             app.viewer_feed.attach(self.connection).serve()     # until the page closes it
 
         def do_GET(self):
-            path = self.path.split("?")[0]
+            path, _, query = self.path.partition("?")
             if path == "/api/viewers":
                 return self._viewer_socket()
             if path in ("/", "/index.html"):
@@ -631,8 +740,11 @@ def _handler(app):
                 return self._json(app.config())
             if path == "/api/state":
                 return self._json(app.state())
+            if path == "/api/menu":
+                return self._json(app.menu(urllib.parse.parse_qs(query).get("window", [None])[0]))
             if path.startswith("/api/preview/") and path.endswith(".png"):
-                found = app.preview_png(path[len("/api/preview/"):-4])
+                output = urllib.parse.parse_qs(query).get("output", [None])[0]
+                found = app.preview_png(urllib.parse.unquote(path[len("/api/preview/"):-4]), output)
                 if found is None:
                     return self._json({"error": "no preview yet"}, 404)
                 return self._send(200, found[0], "image/png", {"X-Frame": str(found[1])})
@@ -654,6 +766,12 @@ def _handler(app):
                 return self._json(app.set_canvas(body.get("width"), body.get("height")))
             if path == "/api/last_preview":
                 return self._json(app.choose_preview(body.get("instance", "")))
+            if path == "/api/patch/save":
+                return self._json(app.save_patch(body.get("name"), bool(body.get("overwrite"))))
+            if path == "/api/patch/open":
+                return self._json(app.open_patch(body.get("name")))
+            if path == "/api/patch/new":
+                return self._json(app.new_patch())
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
             if path == "/api/layout":

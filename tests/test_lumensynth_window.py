@@ -56,14 +56,17 @@ def test_without_pywebview_the_caller_falls_back_to_the_browser(monkeypatch, tmp
 
 
 # --self-test's verdict on what it read from the page in the window (its exit code).
-WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "frames": 12, "patch_viewers": []}
+# host_frames: the frames the host drew while the self-test watched (STATE.frame moving on)
+WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "host_frames": 12, "patch_viewers": [],
+         "menu": ["File", "Edit", "View", "Window", "Help"]}
 VIEWER1_OK = {"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}
 
 
 @pytest.mark.parametrize("change, result", [
     ({}, 0),
-    ({"frames": 0}, 2),                 # the page works, but no frames came: the host can't draw (no GPU)
-    ({"instances": 0, "frames": 0}, 2),
+    ({"host_frames": 0}, 2),            # the page works, but the host drew nothing: it can't draw (no GPU)
+    ({"instances": 0, "host_frames": 0}, 2),
+    ({"host_frames": None}, 2),         # the page never had the host's frame count
     ({"ready": False}, 1),              # the page never started
     ({"title": "Magic Moire Studio"}, 1),
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}]}, 0),     # at its refresh cap
@@ -71,12 +74,20 @@ VIEWER1_OK = {"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 30, "seconds": 2}]}, 1),      # above its cap
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 3, "seconds": 2}]}, 1),       # far below it
     ({"missing_windows": ["window2"]}, 1),     # a pane window the layout has never started
+    ({"menu": ["View", "Window"]}, 1),         # the main window's menu bar is a pane window's
+    ({"menu": []}, 1),                         # no menu bar drawn
     ({"patch_viewers": ["viewer1"], "viewers": [VIEWER1_OK]}, 0),
     ({"patch_viewers": ["viewer1"]}, 1),       # the patch's Viewer has no pane reporting frames
     ({"patch_viewers": ["viewer1", "viewer2"], "viewers": [VIEWER1_OK]}, 1),
 ])
-def test_the_self_test_passes_only_a_window_whose_preview_gets_frames(change, result):
+def test_the_self_test_passes_only_a_window_whose_host_draws(change, result):
     assert window.check({**WORKS, **change}) == result
+
+
+def test_a_patch_without_viewers_passes_on_the_hosts_own_frames():
+    # no main view any more: with no Viewer panes, the host's frame count moving on shows it draws
+    assert window.check({**WORKS, "patch_viewers": [], "viewers": []}) == 0
+    assert "frames" not in WORKS
 
 
 def test_the_self_test_passes_without_viewer_panes_only_when_the_page_says_the_patch_has_no_viewers():
@@ -118,7 +129,7 @@ def _gl_available():
         return False
 
 
-def test_self_test_opens_the_window_and_the_preview_gets_frames(tmp_path):
+def test_self_test_opens_the_window_and_the_host_draws(tmp_path):
     """The real thing: python -m lumensynth --self-test, on throwaway settings and ports."""
     pytest.importorskip("webview")
     env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
@@ -138,6 +149,7 @@ def test_self_test_opens_the_window_and_the_preview_gets_frames(tmp_path):
         assert report["outputs"]["output1"]["sender"] == "Magic LumenSynth"
         assert window.graph_ok(report["graph"]) and report["graph"]["boxes"] == report["graph"]["instances"] > 0, report["graph"]
         assert report["graph"]["clicked"] == report["graph"]["last_preview"], report["graph"]   # the graph pane on the rig
+        assert report["menu"] == ["File", "Edit", "View", "Window", "Help"]
         if importlib.util.find_spec("SpoutGL") and sys.platform == "win32":
             assert report["outputs"]["output1"]["sending"], report["outputs"]
 
@@ -182,7 +194,7 @@ def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_
     pytest.importorskip("webview")
     patch = tmp_path / "viewers.json"
     layout = {"windows": [{"id": "main", "root": {"split": "column", "sizes": [0.5, 0.5],
-                                                  "children": [{"pane": "viewer:viewer1"}, {"pane": "view"}]}},
+                                                  "children": [{"pane": "viewer:viewer1"}, {"pane": "graph"}]}},
                           {"id": "window2", "root": {"pane": "viewer:viewer2"}}]}
     patch.write_text(json.dumps({**VIEWER_PATCH, "format": 3, "layout": layout}), encoding="utf-8")
     env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
@@ -195,7 +207,7 @@ def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_
     if not _gl_available():                             # the Windows CI runner has no GL 3.3
         assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
         return
-    why = {k: report.get(k) for k in ("missing_windows", "windows", "viewers", "host_fps", "frames", "error")}
+    why = {k: report.get(k) for k in ("missing_windows", "windows", "viewers", "host_fps", "host_frames", "error")}
     assert done.returncode == report["result"] == 0, json.dumps(why) + "\n" + done.stderr[-2000:]
     assert report["windows"]["window2"] == ["viewer:viewer2"]
     assert {v["id"]: v["window"] for v in report["viewers"]} == {"viewer1": "main", "viewer2": "window2"}
