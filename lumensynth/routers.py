@@ -1,0 +1,57 @@
+"""The Router family (#73): what a Router instance passes on, for both its kinds.
+
+A Router sends pictures from its inputs to its outputs. Its inputs are a growing row, input1,
+input2, ... (manifest "grows"), and each of its outputs has a whole-number parameter of the same
+name holding the number of the input it shows (0, or one past the last: nothing). Two kinds share
+that rule, each a module here that says what is its own:
+  bus_router.py  the Bus router: two outputs, its buses `program` and `preview`, whose inputs
+                 stay on air even when nothing watches the Bus router
+  matrix.py      the Matrix router: a growing row of outputs, and its grid's Visible points
+
+Everything here works on plain graph.Instances, without GL; the host services (services.py) bind
+the wires this selects.
+"""
+from . import bus_router, matrix
+
+INPUT = "input"         # a Router's growing input row: ports input1, input2, ...
+KINDS = {kind.SERVICE: kind for kind in (bus_router, matrix)}
+
+
+def of(inst):
+    """The Router kind (bus_router or matrix) of an instance (graph.Instance), or None if it
+    isn't a Router."""
+    return next((KINDS[s] for s in inst.manifest.services if s in KINDS), None)
+
+
+def input_port(n):
+    """The id of a Router's input n (counting from 1)."""
+    return f"{INPUT}{n}"
+
+
+def selected(inst, values=None):
+    """{output port id: the input port id it shows, or None} for a Router instance
+    (graph.Instance). `values`: its parameter values now (else its targets)."""
+    values = inst.values.targets if values is None else values
+    inputs = {p.id for p in inst.manifest.inputs}
+    out = {}
+    for port in inst.manifest.outputs:
+        n = int(round(values.get(port.id, 0)))
+        out[port.id] = input_port(n) if n >= 1 and input_port(n) in inputs else None
+    return out
+
+
+def reads(inst, values):
+    """The ids of the instances a Router instance reads this frame: what its selected inputs are
+    wired to, and any wire into something other than an input (a field-driven parameter)."""
+    shown = set(selected(inst, values).values())
+    inputs = {p.id for p in inst.manifest.inputs}
+    return {src for port, (src, _) in inst.wires.items() if port in shown or port not in inputs}
+
+
+def kept_on_air(inst, values):
+    """The ids of the instances wired to the inputs a Router instance keeps on air whether or not
+    anything watches it: a Bus router's buses (bus_router.py), nothing for a Matrix."""
+    if not of(inst).KEEPS_SELECTED_ON_AIR:
+        return set()
+    shown = {p for p in selected(inst, values).values() if p}
+    return {src for port, (src, _) in inst.wires.items() if port in shown}
