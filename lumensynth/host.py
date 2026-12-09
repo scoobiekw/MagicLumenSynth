@@ -55,7 +55,7 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<param>/mod/<setting>[/norm]
                                            its modulator's shape, sync, rate, phase or depth
                                            (modulators.py), attaching one; shape "off" removes it
-    /lumensynth/<router>/program <n>       a Router's (router.py) direct cut of input n to Program,
+    /lumensynth/<router>/program <n>       a Bus router's (bus_router.py) direct cut of input n to Program,
                                            at its quantize point
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
     /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
@@ -139,8 +139,8 @@ from . import layout as layout_module
 from . import looks as looks_module
 from . import node_graph
 from .looks import Looks
-from . import matrix as matrix_module
-from .router import INPUT as ROUTER_INPUT, is_router
+from . import matrix as matrix_module, routers
+from .bus_router import is_bus_router
 from . import patch as patch_file
 from . import rig
 from .midimap import MidiMap
@@ -616,7 +616,7 @@ class Host:
                 for p in inst.manifest.triggers:
                     out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
                                 "instance": inst.id, "trigger": p.id, "quantize": self._quantize(inst, p)})
-                if is_router(inst):                     # loading a Look: fired with its input and name
+                if is_bus_router(inst):                 # loading a Look: fired with its input and name
                     out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
                                 "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
             return out
@@ -733,7 +733,7 @@ class Host:
         """[router id, input port] for a Router and an input (n: its input n, or a port id).
         Raises ValueError."""
         inst = self._instance(str(router_id))
-        if inst is None or not is_router(inst):
+        if inst is None or not is_bus_router(inst):
             raise ValueError(f"no Router {router_id!r} in the patch")
         if isinstance(input_, str):
             n = int(input_) if input_.strip().isdigit() else None
@@ -744,7 +744,7 @@ class Host:
         if n is not None:
             if n < 1:
                 raise ValueError(f"a Router's inputs count from 1, not {input_!r}")
-            return [inst.id, f"{ROUTER_INPUT}{n}"]
+            return [inst.id, routers.input_port(n)]
         if not isinstance(input_, str) or not input_:
             raise ValueError(f"not an input: {input_!r}")
         return [inst.id, input_.lower()]
@@ -757,7 +757,7 @@ class Host:
                 and parts[3:] in ([], ["save"])):
             return None
         inst = self._instance(parts[1])
-        if inst is None or not is_router(inst):
+        if inst is None or not is_bus_router(inst):
             return None
         if len(args) != 2 or not isinstance(args[1], str):
             return False, "not an input and a Look's name"
@@ -1007,38 +1007,15 @@ class Host:
             return [p.id for p in inst.manifest.inputs]
 
     def matrix(self, instance_id):
-        """A Matrix router's grid (matrix.py), as the Parameters pane draws it:
-        {"inputs":  [{"id", "number", "source": the name of the instance wired in or None, "wired",
-                      "hidden"}],
-         "outputs": [{"id", "number", "feeds": the names of the instances it is wired into, in
-                      patch order, "wired", "hidden", "live": the input number it shows now (0:
-                      none), "pending": the input number waiting for the quantize point, or None}],
-         "hidden_live": how many hidden outputs show an input}
-        "hidden": a visible point hidden in the grid (edits.py's view edit); wiring a port shows it
-        again, and a row's new spare starts shown. Raises KeyError for an instance that isn't a Matrix."""
+        """A Matrix router's grid, as the Parameters pane draws it (matrix.grid), with the
+        crosspoints waiting for its quantize point. Raises KeyError for an instance that isn't a
+        Matrix."""
         with self.lock:
             inst = self._instance(instance_id)
             if inst is None or not matrix_module.is_matrix(inst):
                 raise KeyError(f"no Matrix router {instance_id!r} in the patch")
-            others = self.graph.instances.values()
-            hide = set(inst.extra.get(edits_module.HIDDEN, []))
-            inputs = []
-            for p in inst.manifest.inputs:
-                src = inst.wires.get(p.id)
-                inputs.append({"id": p.id, "number": matrix_module.number(p.id, matrix_module.INPUT),
-                               "source": self.graph.instances[src[0]].name if src else None,
-                               "wired": src is not None, "hidden": p.id in hide})
             pending = {pid: value for _, q, pid, value in self._queued if q is inst}     # the last one wins
-            outputs = []
-            for p in inst.manifest.outputs:
-                feeds = [o.name for o in others for source in o.wires.values() if source == (inst.id, p.id)]
-                waiting = pending.get(p.id)
-                outputs.append({"id": p.id, "number": matrix_module.number(p.id, matrix_module.OUTPUT),
-                                "feeds": feeds, "wired": bool(feeds), "hidden": p.id in hide,
-                                "live": int(round(inst.values.targets[p.id])),
-                                "pending": None if waiting is None else int(round(waiting))})
-            return {"inputs": inputs, "outputs": outputs,
-                    "hidden_live": sum(1 for o in outputs if o["hidden"] and o["live"])}
+            return matrix_module.grid(inst, self.graph.instances, pending)
 
     def watch(self, instance_ids):
         """Set the instances the window shows (Viewers; an Output's full preview): from the next frame they

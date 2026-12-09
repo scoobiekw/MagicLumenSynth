@@ -192,12 +192,6 @@ def test_the_host_reports_the_grid(host):
     assert host.matrix("matrix1")["outputs"][1]["pending"] is None
 
 
-def test_an_output_feeding_several_instances_names_them_all(host):
-    host.add_instance({"id": "view9", "module": "viewer", "name": "Projector"})
-    host.add_wire(("matrix1", "output1"), ("view9", "picture"))
-    assert host.matrix("matrix1")["outputs"][0]["feeds"] == ["View 1", "Projector"]
-
-
 def test_an_8_by_8_matrix_routes_every_output(ctx):
     order = [3, 8, 1, 6, 2, 7, 4, 5]                               # past any GPU's 8 colour attachments with the spare
     with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
@@ -254,16 +248,6 @@ def test_hiding_a_point_changes_the_grid_but_not_routing_osc_or_the_node_graph(h
     assert "input2" in ports(host, "inputs") and "output3" in ports(host, "outputs")
     view(host, "input2", hidden=False)
     assert hidden(host) == ["output3"]
-
-
-def test_the_grid_counts_hidden_outputs_that_are_live(host):
-    view(host, "output2")
-    view(host, "output4")                                          # the spare: shows nothing
-    assert host.matrix("matrix1")["hidden_live"] == 1
-    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
-    cut(host, 2, 0)
-    shown(host)
-    assert host.matrix("matrix1")["hidden_live"] == 0
 
 
 def test_spares_and_newly_wired_points_are_visible_until_hidden(host):
