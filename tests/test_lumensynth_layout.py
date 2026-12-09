@@ -48,6 +48,8 @@ def panes(node):
         return []
     if "pane" in node:
         return [node["pane"]]
+    if "tabs" in node:
+        return list(node["tabs"])
     return [p for child in node["children"] for p in panes(child)]
 
 
@@ -64,9 +66,9 @@ def node_at(layout, window, path):
 
 
 def where(node, pane, path=()):
-    """The path to a pane's node."""
-    if "pane" in node:
-        return list(path) if node["pane"] == pane else None
+    """The path to a pane's node (a tab group's, for a pane in one)."""
+    if "pane" in node or "tabs" in node:
+        return list(path) if pane in panes(node) else None
     for i, child in enumerate(node["children"]):
         found = where(child, pane, path + (i,))
         if found is not None:
@@ -195,3 +197,147 @@ def test_a_layout_saved_with_the_main_view_opens_without_it(ctx):
     assert list(found) == ["main"]                      # window2 had only the main view: it closes
     assert sorted(found["main"]) == sorted(FIXED + ["viewer:viewer1", "viewer:viewer2"])
     assert found["main"][:2] == ["clock", "looks"]
+
+
+# --- Tabs (#panes-tabs): a pane dropped on the middle of another joins it in a tab group
+
+def test_a_pane_dropped_on_another_makes_a_tab_group_that_reopens_with_its_active_tab(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "tab", "pane": "looks", "to": "parameters"})
+        host.edit_layout({"op": "tab", "pane": "clock", "to": "parameters"})
+        arranged = host.layout()
+        saved = host.patch()
+    group = node_at(arranged, "main", where(arranged["windows"][0]["root"], "parameters"))
+    assert group == {"tabs": ["parameters", "looks", "clock"], "active": "clock"}   # the one dropped shows
+    assert sorted(windows(arranged)["main"]) == sorted(FIXED + ["viewer:viewer1", "viewer:viewer2"])
+    with make_host(ctx) as reopened:
+        reopened.load_patch(saved)
+        assert reopened.layout() == arranged
+
+
+def test_a_tab_activates_and_one_dragged_out_splits_or_joins_another_group(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "tab", "pane": "looks", "to": "parameters"})
+        host.edit_layout({"op": "tab", "pane": "clock", "to": "parameters"})
+        host.edit_layout({"op": "activate", "pane": "parameters"})
+        root = host.layout()["windows"][0]["root"]
+        assert node_at(host.layout(), "main", where(root, "clock"))["active"] == "parameters"
+        host.edit_layout({"op": "move", "pane": "clock", "to": "graph", "side": "left"})    # dragged out onto an edge
+        layout = host.layout()
+        root = layout["windows"][0]["root"]
+        assert node_at(layout, "main", where(root, "looks")) == {"tabs": ["parameters", "looks"], "active": "parameters"}
+        beside = node_at(layout, "main", where(root, "clock")[:-1])
+        assert beside["split"] == "row" and panes(beside)[:2] == ["clock", "graph"]
+        host.edit_layout({"op": "tab", "pane": "looks", "to": "graph"})                     # onto another pane
+        layout = host.layout()
+        root = layout["windows"][0]["root"]
+        assert {"pane": "parameters"} in [node_at(layout, "main", where(root, "parameters"))]  # a group of one: a plain pane
+        assert node_at(layout, "main", where(root, "graph")) == {"tabs": ["graph", "looks"], "active": "looks"}
+        host.edit_layout({"op": "untab", "pane": "looks"})                                  # out of the group, beside it
+        layout = host.layout()
+        root = layout["windows"][0]["root"]
+        assert node_at(layout, "main", where(root, "graph")) == {"pane": "graph"}
+        assert node_at(layout, "main", where(root, "looks")) == {"pane": "looks"}
+
+
+def test_tabs_work_in_a_pane_window(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "window", "pane": "viewer:viewer1", "window": None})
+        host.edit_layout({"op": "tab", "pane": "viewer:viewer2", "to": "viewer:viewer1"})
+        layout = host.layout()
+    assert layout["windows"][1]["root"] == {"tabs": ["viewer:viewer1", "viewer:viewer2"], "active": "viewer:viewer2"}
+
+
+# --- Hiding: a pane or a pane window hidden, and shown again where it was
+
+def shown(layout):
+    return sorted(p for ps in windows(layout).values() for p in ps)
+
+
+def test_a_hidden_pane_leaves_the_layout_and_comes_back_where_it_was_after_reopening(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        before = host.layout()
+        host.edit_layout({"op": "hide", "pane": "clock"})
+        hidden = host.layout()
+        saved = host.patch()
+    assert "clock" not in shown(hidden) and hidden["hidden"][0]["pane"] == "clock"
+    with make_host(ctx) as reopened:
+        reopened.load_patch(saved)
+        assert reopened.layout() == hidden              # still hidden: not joined to the main window
+        reopened.edit_layout({"op": "show", "pane": "clock"})
+        back = reopened.layout()
+    assert windows(back) == windows(before) and "hidden" not in back
+    clock = node_at(back, "main", where(back["windows"][0]["root"], "clock")[:-1])
+    assert panes(clock) == ["clock", "looks"]           # beside the Looks again, above them
+
+
+def test_a_hidden_tab_leaves_its_group_and_comes_back_to_it(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "tab", "pane": "looks", "to": "parameters"})
+        host.edit_layout({"op": "hide", "pane": "looks"})
+        layout = host.layout()
+        assert node_at(layout, "main", where(layout["windows"][0]["root"], "parameters")) == {"pane": "parameters"}
+        host.edit_layout({"op": "show", "pane": "looks"})
+        layout = host.layout()
+    assert node_at(layout, "main", where(layout["windows"][0]["root"], "looks")) == {
+        "tabs": ["parameters", "looks"], "active": "looks"}
+
+
+def test_a_hidden_pane_window_closes_and_its_panes_come_back_to_it(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "window", "pane": "viewer:viewer1", "window": None})
+        host.edit_layout({"op": "window", "pane": "viewer:viewer2", "window": "window2"})
+        host.edit_layout({"op": "bounds", "window": "window2", "bounds": [1920, 0, 1280, 720]})
+        before = host.layout()["windows"][1]
+        host.edit_layout({"op": "hide_window", "window": "window2"})
+        hidden = host.layout()
+        assert list(windows(hidden)) == ["main"]
+        assert sorted(h["pane"] for h in hidden["hidden"]) == ["viewer:viewer1", "viewer:viewer2"]
+        host.edit_layout({"op": "show_window", "window": "window2"})
+        assert host.layout()["windows"][1] == before    # the same panes, split the same way, where it was
+        host.edit_layout({"op": "hide_window", "window": "window2"})
+        host.edit_layout({"op": "show", "pane": "viewer:viewer2"})       # one of them: the window reopens with it
+        assert windows(host.layout())["window2"] == ["viewer:viewer2"]
+
+
+def test_a_hidden_pane_whose_window_was_closed_comes_back_to_the_main_window(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "window", "pane": "clock", "window": None})
+        host.edit_layout({"op": "window", "pane": "looks", "window": "window2"})
+        host.edit_layout({"op": "hide", "pane": "looks"})
+        host.edit_layout({"op": "close_window", "window": "window2"})
+        host.edit_layout({"op": "show", "pane": "looks"})
+        found = windows(host.layout())
+    assert list(found) == ["main"] and "looks" in found["main"]
+
+
+def test_a_removed_viewer_that_was_hidden_is_forgotten(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "hide", "pane": "viewer:viewer1"})
+        host.remove_instance("viewer1")
+        assert "hidden" not in host.layout()
+
+
+@pytest.mark.parametrize("op", [
+    {"op": "hide", "pane": "nope"},
+    {"op": "show", "pane": "nope"},
+    {"op": "hide_window", "window": "main"},
+    {"op": "show_window", "window": "window7"},
+    {"op": "tab", "pane": "clock", "to": "nope"},
+    {"op": "activate", "pane": "nope"},
+])
+def test_a_hide_or_tab_change_that_cant_apply_changes_nothing(ctx, op):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        before = host.layout()
+        with pytest.raises(ValueError):
+            host.edit_layout(op)
+        assert host.layout() == before

@@ -111,7 +111,17 @@
   .tile-body > .box { border: 0; border-radius: 0; background: none; }
   .tile-body > .box > h2 { display: none; }
   .tile-body > #instances { padding-top: 12px; }
-  .drop { position: absolute; pointer-events: none; background: var(--accent); opacity: .25; }
+  .tile-bar .tabs { flex: 1; display: flex; gap: 2px; min-width: 0; overflow: hidden; }
+  .tile-bar .tab { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 8px; color: var(--dim);
+                   background: none; border: 1px solid transparent; border-radius: 4px 4px 0 0; white-space: nowrap; cursor: grab; }
+  .tile-bar .tab.active { color: var(--text); background: #22262d; border-color: #343a43; }
+  .tile-bar .hide { color: var(--dim); }
+  .drop { position: absolute; pointer-events: none; display: flex; align-items: center; justify-content: center;
+          font-size: 12px; font-weight: 600; }
+  .drop span { background: var(--accent); color: #000; padding: 2px 8px; border-radius: 3px; }
+  .drop.as-split { background: #7fb4ff55; border: 2px solid var(--accent); }
+  .drop.as-tab { background: #7fb4ff22; border: 2px dashed var(--accent); }
+  .drop[hidden] { display: none; }
   #parked { display: none; }
   /* the node graph (#77) */
   #graph { display: flex; flex-direction: column; height: 100%; }
@@ -516,6 +526,16 @@ function render(s) {
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);
+  followSelection(s.selection);
+}
+
+// A box selected in the node graph (in any window: App.select) scrolls this window's Parameters
+// pane, if it shows it, so that instance's parameters are at the top.
+let selectionSeen = null;
+function followSelection(sel) {
+  if (!sel) return;
+  if (selectionSeen !== null && sel.n !== selectionSeen && sel.instance) tiles.reveal(sel.instance);
+  selectionSeen = sel.n;
 }
 
 async function poll() {
@@ -731,6 +751,9 @@ const menubar = (() => {
       if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen();
     },
     pane_to_window: a => api("/api/layout", {op: "window", pane: a.pane, window: a.window}).then(done),
+    show_pane: a => api("/api/layout", {op: a.show ? "show" : "hide", pane: a.pane}).then(done),
+    show_window: a => api("/api/layout", {op: "show_window", window: a.window}).then(done),
+    hide_window: a => api("/api/layout", {op: "hide_window", window: a.window}).then(r => { if (r.ok && !inApp()) window.close(); return done(r); }),
     layout_reset: () => api("/api/layout", {op: "reset"}).then(done),
     focus_window: a => winApi() && winApi().focus_window(a.window),
     close_window: a => api("/api/layout", {op: "close_window", window: a.window}).then(r => { if (r.ok && !inApp()) window.close(); }),
@@ -755,7 +778,8 @@ const menubar = (() => {
     addEventListener("blur", closeAll);
   }
   window.menuReport = () => tops.map(t => t.textContent);
-  return {start};
+  const refresh = () => { if (model && !open.length) load().then(drawTops).catch(() => {}); };   // the layout changed
+  return {start, refresh};
 })();
 // ---------------------------------------------------------------- Looks
 // The Looks library (looks.py): load a Look onto a Router input (replacing the chain there), save
@@ -993,9 +1017,11 @@ const viewerPanes = (() => {
 // ---------------------------------------------------------------- tiles (#76)
 // Every pane tiled by the patch's layout (layout.py, in /api/state): splits of panes with shared
 // gutters. This page shows one window's panes (?window=<id>; the host's own is "main"); the rest
-// wait in #parked, where a Viewer counts as not shown. Drag a pane's bar onto another pane's edge
-// to put it there (its middle: they swap), drag a gutter to resize, or send a pane to another
-// window from its menu. The host keeps the layout (POST /api/layout), so every window follows it;
+// wait in #parked, where a Viewer counts as not shown (so it isn't sent frames): hidden panes and
+// the tabs a group isn't showing. Drag a pane's bar (or a tab) onto another pane's edge to split
+// there, or onto its middle or bar to make them a tab group; click a tab to show it; "–" hides a
+// pane (Window shows it again); drag a gutter to resize, or send a pane to another window from its
+// menu. The host keeps the layout (POST /api/layout), so every window follows it;
 // the main window opens and closes the pane windows (window.py) to match.
 const tiles = (() => {
   const L = () => CFG.layout;               // pane ids, names, a Viewer pane's prefix, the default layout (layout.py)
@@ -1018,12 +1044,30 @@ const tiles = (() => {
     const edges = [["left", x], ["right", 1 - x], ["top", y], ["bottom", 1 - y]].sort((a, b) => a[1] - b[1]);
     return edges[0][1] < 0.3 ? edges[0][0] : "center";
   }
-  function tile(id, s) {
+  let dragged = null;                       // the pane being dragged (dragover can't read the data)
+  function tile(leaf, s) {                  // a pane, or a tab group showing its active pane
+    const members = leaf.tabs || [leaf.pane], id = leaf.tabs ? leaf.active : leaf.pane;
     const box = el("div", "tile"), bar = el("div", "tile-bar"), body = el("div", "tile-body");
     box.dataset.pane = id;
     bar.draggable = true;
-    bar.title = "Drag onto another pane to move it there";
-    bar.append(Object.assign(el("span", "name"), {textContent: name(id, s)}));
+    bar.title = "Drag onto another pane: its middle makes tabs, an edge splits";
+    const start = (e, pane) => {
+      e.stopPropagation();
+      dragged = pane;
+      e.dataTransfer.setData("text/x-pane", pane); e.dataTransfer.effectAllowed = "move";
+    };
+    if (leaf.tabs) {
+      const tabs = el("span", "tabs");
+      for (const p of members) {
+        const t = Object.assign(el("button", "tab" + (p === id ? " active" : "")), {textContent: name(p, s), draggable: true,
+          title: "Click to show; drag out onto an edge to split, or onto another pane to join it"});
+        t.dataset.pane = p;
+        t.onclick = () => { if (p !== id) change({op: "activate", pane: p}); };
+        t.ondragstart = e => start(e, p);
+        tabs.append(t);
+      }
+      bar.append(tabs);
+    } else bar.append(Object.assign(el("span", "name"), {textContent: name(id, s)}));
     const to = el("select");
     to.title = "Move this pane to another window";
     to.append(new Option("Move to…", ""));
@@ -1031,29 +1075,50 @@ const tiles = (() => {
     to.append(new Option("New window", "new"));
     to.onchange = () => { if (to.value) change({op: "window", pane: id, window: to.value === "new" ? null : to.value}); };
     to.onmousedown = e => e.stopPropagation();
-    bar.append(to);
-    bar.ondragstart = e => { e.dataTransfer.setData("text/x-pane", id); e.dataTransfer.effectAllowed = "move"; };
+    const hide = Object.assign(el("button", "small hide"), {textContent: "–", title: "Hide this pane (Window shows it again)"});
+    hide.onclick = () => change({op: "hide", pane: id});
+    hide.onmousedown = e => e.stopPropagation();
+    bar.append(to, hide);
+    bar.ondragstart = e => start(e, id);
+    bar.ondragend = () => { dragged = null; };
     const mark = el("div", "drop"); mark.hidden = true;
+    const where = e => e.target.closest(".tile-bar") ? "center" : side(e, box.getBoundingClientRect());
+    const own = () => members.includes(dragged);
     box.ondragover = e => {
       if (!e.dataTransfer.types.includes("text/x-pane")) return;
+      const at = where(e);
+      if (own() && (members.length === 1 || at === "center")) { mark.hidden = true; return; }    // nowhere new
       e.preventDefault();
-      const r = box.getBoundingClientRect(), where = side(e, r);
       const half = {left: [0, 0, 50, 100], right: [50, 0, 50, 100], top: [0, 0, 100, 50],
-                    bottom: [0, 50, 100, 50], center: [25, 25, 50, 50]}[where];
+                    bottom: [0, 50, 100, 50], center: [0, 0, 100, 100]}[at];
       Object.assign(mark.style, {left: half[0] + "%", top: half[1] + "%", width: half[2] + "%", height: half[3] + "%"});
+      mark.className = "drop " + (at === "center" ? "as-tab" : "as-split");
+      mark.replaceChildren(Object.assign(el("span"), {textContent: at === "center" ? "Add as a tab" : "Split " + at}));
       mark.hidden = false;
     };
     box.ondragleave = e => { if (!box.contains(e.relatedTarget)) mark.hidden = true; };
     box.ondrop = e => {
       e.preventDefault();
       mark.hidden = true;
-      const pane = e.dataTransfer.getData("text/x-pane");
-      if (pane && pane !== id) change({op: "move", pane, to: id, side: side(e, box.getBoundingClientRect())});
+      const pane = e.dataTransfer.getData("text/x-pane"), at = where(e);
+      dragged = null;
+      if (!pane) return;
+      if (at === "center") { if (!members.includes(pane)) change({op: "tab", pane, to: id}); return; }
+      const target = members.find(p => p !== pane);      // dragged out of its own group: beside the rest
+      if (target) change({op: "move", pane, to: target, side: at});
     };
     const content = element(id);
     if (content) { body.append(content); shownWith[id] = content; }
     box.append(bar, body, mark);
     return box;
+  }
+  function reveal(instance) {               // scroll the Parameters pane (if this window shows it) to an instance
+    const params = shownWith.parameters, body = params && params.closest(".tile-body");
+    const box = body && params.querySelector(`.instance[data-id="${CSS.escape(instance)}"]`);
+    if (!box) return false;
+    const top = box.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 6;
+    body.scrollTo({top: Math.max(0, top), behavior: "smooth"});
+    return true;
   }
   function gutter(split, path, i, node) {
     const g = el("div", "gutter");
@@ -1080,7 +1145,7 @@ const tiles = (() => {
     return g;
   }
   function node(n, path, s) {
-    if (n.pane !== undefined) return tile(n.pane, s);
+    if (n.pane !== undefined || n.tabs) return tile(n, s);
     const split = el("div", "split " + n.split);
     n.children.forEach((c, i) => {
       if (i) split.append(gutter(split, path, i - 1, n));
@@ -1122,19 +1187,20 @@ const tiles = (() => {
     const stale = Object.entries(shownWith).some(([id, e]) => element(id) !== e);
     window.layoutShown = true;
     if (dragging || (now === sig && !stale)) return;
+    if (sig) menubar.refresh();              // Window's checks follow at once
     sig = now;
     const parked = $("parked"), root = $("tiles");
     for (const [id, e] of Object.entries(shownWith)) if (element(id) === e) parked.append(e);   // not a removed Viewer's
     shownWith = {};
     root.textContent = "";
     if (mine && mine.root) root.append(node(mine.root, [], s));
-    else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is in another window: move one back from its menu"
+    else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is hidden or in another window: Window shows them"
                                                                      : "This window's panes have gone back to the main window"}));
   }
   // what the self-test reads: this window, the panes it shows, and the layout's other windows
   window.paneReport = () => ({window: WINDOW, panes: Object.keys(shownWith),
                               layout_windows: windowIds.filter(w => w !== "main")});
-  return {update};
+  return {update, reveal};
 })();
 // ---------------------------------------------------------------- node graph (#77)
 // Instances as boxes and wires between their ports (node_graph.py: /api/state's "graph"). Each kind
@@ -1326,10 +1392,10 @@ const graphPane = (() => {
     wiresG.querySelectorAll(".wire").forEach(p => p.classList.toggle("selected", !!what && what.wire === p.dataset.to));
     removeBtn.disabled = !what;
   }
-  function choose(id) {                     // a clicked box: the last Preview
+  function choose(id) {                     // a clicked box: the last Preview, its parameters brought into view
     select({box: id});
     clicked = id;
-    api("/api/last_preview", {instance: id});
+    api("/api/select", {instance: id});
   }
   function removeSelected() {
     if (!selected) return;

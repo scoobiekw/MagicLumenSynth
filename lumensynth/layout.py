@@ -2,8 +2,10 @@
 other windows (for other screens), saved in the patch as "layout".
 
     {"windows": [{"id": "main", "root": node},
-                 {"id": "window2", "root": node, "bounds": [x, y, width, height]}]}
+                 {"id": "window2", "root": node, "bounds": [x, y, width, height]}],
+     "hidden": [{"pane", "window", "near"?, "side"?, "tab"?, "bounds"?}, ...]}     (none hidden: absent)
     node: {"pane": "<pane id>"}
+          {"tabs": ["<pane id>", ...], "active": "<pane id>"}     a tab group showing one of them
           {"split": "row" | "column", "children": [node, ...], "sizes": [fraction, ...]}
 
 A row lays its children out left to right, a column top to bottom; sizes are their shares (they
@@ -14,6 +16,12 @@ the Looks ("looks"), the instances' parameters ("parameters"), the node graph ("
 node_graph.py) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
 gets its pane at the bottom of the main window; one saved with the old main view ("view", which
 Viewers replaced) opens without it, as with any pane that is gone.
+
+A tab group has two panes or more (one left is a plain pane). A hidden pane is in no window: its
+record says where it was (its window and where that was on screen, the pane it was beside and on
+which side, a pane of its tab group) so showing it puts it back, or in the main window if that
+place has gone. Hiding a pane window hides its panes and closes it; showing one reopens it.
+Neither needs a new patch format: a layout without them is one with nothing tabbed or hidden.
 
 normalize() makes any saved layout fit the patch: a pane that is gone (a removed Viewer) leaves,
 one that is new (an added Viewer, or every pane of a patch from before layouts: default()) joins
@@ -31,7 +39,8 @@ VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
 MIN_SHARE = 0.02                    # a pane keeps at least this share of its split
-OPS = ("move", "window", "close_window", "resize", "bounds", "reset")
+OPS = ("move", "tab", "untab", "activate", "hide", "show", "hide_window", "show_window", "window", "close_window",
+       "resize", "bounds", "reset")
 
 
 class LayoutError(ValueError):
@@ -45,6 +54,16 @@ def panes_for(viewer_ids):
 
 def _pane(p):
     return {"pane": p}
+
+
+def _tabs(panes, active=None):
+    """A tab group of these panes showing `active` (the first if it isn't one of them); one pane
+    is a plain pane, none is None."""
+    if not panes:
+        return None
+    if len(panes) == 1:
+        return _pane(panes[0])
+    return {"tabs": list(panes), "active": active if active in panes else panes[0]}
 
 
 def _split(direction, children, sizes=None):
@@ -78,6 +97,11 @@ def _clean(node, known, placed):
             return None
         placed.add(p)
         return _pane(p)
+    if "tabs" in node:
+        tabs = node["tabs"] if isinstance(node["tabs"], list) else []
+        kept = [p for p in tabs if isinstance(p, str) and p in known and p not in placed]
+        placed.update(kept)
+        return _tabs(list(dict.fromkeys(kept)), node.get("active"))
     children, sizes = node.get("children"), node.get("sizes")
     if not isinstance(children, list):
         return None
@@ -108,8 +132,8 @@ def _add(root, node, direction="row"):
 def _find(node, pane, path=()):
     if node is None:
         return None
-    if "pane" in node:
-        return path if node["pane"] == pane else None
+    if "pane" in node or "tabs" in node:
+        return path if pane in _panes(node) else None
     for i, child in enumerate(node["children"]):
         found = _find(child, pane, path + (i,))
         if found is not None:
@@ -131,7 +155,7 @@ def _join(root, pane):
         path = _find(root, viewers[-1])
         if path and _at(root, path[:-1])["split"] == "row":
             return _replace(root, path[:-1], _add(_at(root, path[:-1]), _pane(pane), "row"))
-        return _replace(root, path, _split("row", [_pane(viewers[-1]), _pane(pane)]))
+        return _replace(root, path, _split("row", [copy.deepcopy(_at(root, path)), _pane(pane)]))
     return _add(root, _pane(pane), "column")
 
 
@@ -149,6 +173,8 @@ def _panes(node):
         return []
     if "pane" in node:
         return [node["pane"]]
+    if "tabs" in node:
+        return list(node["tabs"])
     return [p for c in node["children"] for p in _panes(c)]
 
 
@@ -178,11 +204,46 @@ def normalize(layout, panes):
         windows.append(out)
     if not windows or windows[0]["id"] != MAIN:
         windows.insert(0, {"id": MAIN, "root": None})
+    hidden = []
+    for h in layout.get("hidden") if isinstance(layout.get("hidden"), list) else []:
+        h = _hidden(h, known, placed)
+        if h is not None:
+            placed.add(h["pane"])
+            hidden.append(h)
     for p in panes:
         if p not in placed:
             windows[0]["root"] = _join(windows[0]["root"], p)
             placed.add(p)
-    return {"windows": [w for w in windows if w["id"] == MAIN or w["root"] is not None]}
+    out = {"windows": [w for w in windows if w["id"] == MAIN or w["root"] is not None]}
+    if hidden:
+        out["hidden"] = hidden
+    return out
+
+
+def _hidden(h, known, placed):
+    """A hidden pane's record as it fits the patch, or None (a pane that is gone, or shown)."""
+    if not isinstance(h, dict) or h.get("pane") not in known or h["pane"] in placed:
+        return None
+    out = {"pane": h["pane"], "window": h["window"] if isinstance(h.get("window"), str) else MAIN}
+    if isinstance(h.get("near"), str) and h.get("side") in SIDES:
+        out.update(near=h["near"], side=h["side"])
+    if isinstance(h.get("tab"), str):
+        out["tab"] = h["tab"]
+    b = _bounds(h.get("bounds"))
+    if b is not None and out["window"] != MAIN:
+        out["bounds"] = b
+    return out
+
+
+def hidden(layout):
+    """The hidden panes, in the order they were hidden."""
+    return [h["pane"] for h in layout.get("hidden", [])]
+
+
+def hidden_windows(layout):
+    """Pane windows that closed with their panes hidden (showing one of them reopens it)."""
+    open_ = {w["id"] for w in layout["windows"]}
+    return list(dict.fromkeys(h["window"] for h in layout.get("hidden", []) if h["window"] not in open_))
 
 
 def windows(layout):
@@ -203,6 +264,13 @@ def _take(layout, pane):
         path = _find(w["root"], pane)
         if path is None:
             continue
+        leaf = _at(w["root"], path)
+        if "tabs" in leaf:                              # out of its group: the next tab shows
+            i = leaf["tabs"].index(pane)
+            rest = leaf["tabs"][:i] + leaf["tabs"][i + 1:]
+            active = leaf["active"] if leaf["active"] != pane else rest[min(i, len(rest) - 1)]
+            w["root"] = _replace(w["root"], list(path), _tabs(rest, active))
+            return
         if not path:
             w["root"] = None
             return
@@ -228,6 +296,11 @@ def _move(layout, pane, to, side):
             w["root"] = _swap(w["root"], pane, to)
         return
     _take(layout, pane)
+    _beside(layout, pane, to, side)
+
+
+def _beside(layout, pane, to, side):
+    """Put a pane (in no window now) left, right, top or bottom of another (or of its tab group)."""
     direction, after = SIDES[side]
     for w in layout["windows"]:
         path = _find(w["root"], to)
@@ -241,9 +314,99 @@ def _move(layout, pane, to, side):
                 parent["sizes"][i] = share
                 parent["sizes"].insert(i + after, share)
                 return
-        pair = [_pane(to), _pane(pane)] if after else [_pane(pane), _pane(to)]
+        there = copy.deepcopy(_at(w["root"], path))
+        pair = [there, _pane(pane)] if after else [_pane(pane), there]
         w["root"] = _replace(w["root"], list(path), _split(direction, pair, [0.5, 0.5]))
         return
+
+
+def _tab(layout, pane, to):
+    """Put a pane into another's tab group (making one if it has none), showing it."""
+    for p in (pane, to):
+        if _find_any(layout, p) is None:
+            raise LayoutError(f"no pane {p!r}")
+    if pane == to:
+        return
+    _take(layout, pane)
+    _join_tabs(layout, pane, to)
+
+
+def _join_tabs(layout, pane, to):
+    w = _find_any(layout, to)
+    path = list(_find(w["root"], to))
+    w["root"] = _replace(w["root"], path, _tabs(_panes(_at(w["root"], path)) + [pane], pane))
+
+
+def _untab(layout, pane):
+    """A pane out of its tab group, to the right of it."""
+    w = _find_any(layout, pane)
+    if w is None:
+        raise LayoutError(f"no pane {pane!r}")
+    leaf = _at(w["root"], _find(w["root"], pane))
+    if "tabs" not in leaf:
+        return
+    other = next(p for p in leaf["tabs"] if p != pane)
+    _take(layout, pane)
+    _beside(layout, pane, other, "right")
+
+
+def _activate(layout, pane):
+    w = _find_any(layout, pane)
+    if w is None:
+        raise LayoutError(f"no pane {pane!r} shown")
+    path = _find(w["root"], pane)
+    leaf = _at(w["root"], path)
+    if "tabs" in leaf:
+        leaf["active"] = pane
+
+
+def _hide(layout, pane):
+    """Take a pane out of the layout, remembering where it was: its window (and where that was
+    on screen), its tab group, the pane beside it."""
+    w = _find_any(layout, pane)
+    if w is None:
+        if pane in hidden(layout):
+            return
+        raise LayoutError(f"no pane {pane!r}")
+    path = _find(w["root"], pane)
+    leaf = _at(w["root"], path)
+    rec = {"pane": pane, "window": w["id"]}
+    if "bounds" in w:
+        rec["bounds"] = list(w["bounds"])
+    if path:
+        parent, i = _at(w["root"], path[:-1]), path[-1]
+        if i > 0:
+            rec.update(near=_panes(parent["children"][i - 1])[-1], side="right" if parent["split"] == "row" else "bottom")
+        else:
+            rec.update(near=_panes(parent["children"][1])[0], side="left" if parent["split"] == "row" else "top")
+    if "tabs" in leaf:
+        rec["tab"] = next(p for p in ([leaf["active"]] + leaf["tabs"]) if p != pane)
+    _take(layout, pane)
+    layout.setdefault("hidden", []).append(rec)
+
+
+def _show(layout, pane):
+    """A hidden pane back where it was: in its tab group, beside the pane it was beside, in its
+    window (reopened where it was, if it closed with it), or else the main window."""
+    rec = next((h for h in layout.get("hidden", []) if h["pane"] == pane), None)
+    if rec is None:
+        if _find_any(layout, pane) is not None:
+            return
+        raise LayoutError(f"no pane {pane!r}")
+    layout["hidden"].remove(rec)
+    w = _window(layout, rec["window"])
+    if rec.get("tab") and _find_any(layout, rec["tab"]) is not None:
+        _join_tabs(layout, pane, rec["tab"])
+    elif rec.get("near") and w is not None and _find(w["root"], rec["near"]) is not None:
+        _beside(layout, pane, rec["near"], rec["side"])
+    elif w is not None:
+        w["root"] = _add(w["root"], _pane(pane), "row")
+    elif rec["window"] != MAIN:
+        layout["windows"].append({"id": rec["window"], "root": _pane(pane),
+                                  **({"bounds": rec["bounds"]} if "bounds" in rec else {})})
+    else:
+        main = _window(layout, MAIN)
+        main["root"] = _join(main["root"], pane)
 
 
 def _find_any(layout, pane):
@@ -258,6 +421,10 @@ def _swap(node, a, b):
         return None
     if "pane" in node:
         return _pane(b if node["pane"] == a else a if node["pane"] == b else node["pane"])
+    if "tabs" in node:
+        def other(p):
+            return b if p == a else a if p == b else p
+        return _tabs([other(p) for p in node["tabs"]], other(node["active"]))
     return {**node, "children": [_swap(c, a, b) for c in node["children"]]}
 
 
@@ -266,6 +433,7 @@ def _to_window(layout, pane, wid):
         raise LayoutError(f"no pane {pane!r}")
     if wid is None:                                     # a new window
         ids = {w["id"] for w in layout["windows"]}
+        ids |= {h["window"] for h in layout.get("hidden", [])}      # a hidden window's comes back
         wid = next(f"window{n}" for n in range(2, len(ids) + 3) if f"window{n}" not in ids)
         _take(layout, pane)
         layout["windows"].append({"id": wid, "root": _pane(pane)})
@@ -304,6 +472,12 @@ def apply(layout, op, panes):
     """The layout after one change (a dict, "op" one of OPS):
         {"op": "move", "pane", "to", "side"}   put a pane left, right, top or bottom of another
                                                (splitting its space), or "center": they swap
+        {"op": "tab", "pane", "to"}            put a pane in another's tab group (one is made),
+                                               showing it
+        {"op": "untab", "pane"}                a pane out of its tab group, to its right
+        {"op": "activate", "pane"}             the tab its group shows
+        {"op": "hide", "pane"} / {"op": "show", "pane"}    hide a pane / show it where it was
+        {"op": "hide_window", "window"} / {"op": "show_window", "window"}   a pane window's panes
         {"op": "window", "pane", "window"}     move a pane into a window (null: a new one)
         {"op": "close_window", "window"}       its panes go back to the main window (an unknown
                                                one changes nothing: it has closed already)
@@ -318,6 +492,29 @@ def apply(layout, op, panes):
     kind = op["op"]
     if kind == "move":
         _move(out, op.get("pane"), op.get("to"), op.get("side"))
+    elif kind == "tab":
+        _tab(out, op.get("pane"), op.get("to"))
+    elif kind == "untab":
+        _untab(out, op.get("pane"))
+    elif kind == "activate":
+        _activate(out, op.get("pane"))
+    elif kind == "hide":
+        _hide(out, op.get("pane"))
+    elif kind == "show":
+        _show(out, op.get("pane"))
+    elif kind == "hide_window":
+        w = _window(out, op.get("window"))
+        if w is None or w["id"] == MAIN:
+            raise LayoutError("a pane window hides (the main window stays)")
+        for p in reversed(_panes(w["root"])):          # the last first, so each comes back beside the one before
+            _hide(out, p)
+    elif kind == "show_window":
+        wid = op.get("window")
+        recs = [h["pane"] for h in out.get("hidden", []) if h["window"] == wid]
+        if not recs:
+            raise LayoutError(f"no hidden window {wid!r}")
+        for p in reversed(recs):
+            _show(out, p)
     elif kind == "window":
         _to_window(out, op.get("pane"), op.get("window"))
     elif kind == "close_window":
@@ -326,6 +523,10 @@ def apply(layout, op, panes):
         w = _window(out, op.get("window"))
         if w is not None:
             out["windows"].remove(w)                    # normalize brings its panes home
+        for h in out.get("hidden", []):                 # and its hidden ones come back there
+            if h["window"] == op.get("window"):
+                h["window"] = MAIN
+                h.pop("bounds", None)
     elif kind == "resize":
         _resize(out, op.get("window"), op.get("path") or [], op.get("sizes"))
     elif kind == "bounds":
@@ -344,15 +545,22 @@ def rename(layout, old, new):
     if not isinstance(layout, dict):
         return layout
     out = copy.deepcopy(layout)
+    old, new = VIEWER_PANE_PREFIX + old, VIEWER_PANE_PREFIX + new
     for w in out.get("windows") or []:
         if isinstance(w, dict) and isinstance(w.get("root"), dict):
-            w["root"] = _swap_name(w["root"], VIEWER_PANE_PREFIX + old, VIEWER_PANE_PREFIX + new)
+            w["root"] = _swap_name(w["root"], old, new)
+    for h in out.get("hidden") if isinstance(out.get("hidden"), list) else []:
+        if isinstance(h, dict):
+            h.update({k: new for k in ("pane", "near", "tab") if h.get(k) == old})
     return out
 
 
 def _swap_name(node, old, new):
     if "pane" in node:
         return _pane(new) if node["pane"] == old else node
+    if isinstance(node.get("tabs"), list):
+        return {**node, "tabs": [new if p == old else p for p in node["tabs"]],
+                "active": new if node.get("active") == old else node.get("active")}
     if isinstance(node.get("children"), list):
         return {**node, "children": [_swap_name(c, old, new) if isinstance(c, dict) else c
                                      for c in node["children"]]}

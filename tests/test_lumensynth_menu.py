@@ -91,3 +91,25 @@ def test_panes_move_between_windows_and_a_pane_window_can_close_itself():
     assert "Close this window" not in [i.get("label") for i in menu_of(menu.build("main", CTX), "Window")]
     close = item(menu_of(menu.build("window2", CTX), "Window"), "Close this window")
     assert close["args"] == {"window": "window2"}
+
+
+def test_window_lists_every_pane_checked_when_shown_so_a_hidden_one_comes_back():
+    layout = {**LAYOUT, "hidden": [{"pane": "looks", "window": "main"},
+                                   {"pane": "viewer:viewer2", "window": "window3"}]}
+    names = {**CTX["pane_names"], "looks": "Looks", "viewer:viewer2": "Booth"}
+    window = menu_of(menu.build("main", {**CTX, "layout": layout, "pane_names": names}), "Window")
+    panes = [i for i in window if i.get("action") == "show_pane"]
+    assert [(i["label"], i["checked"], i["args"]) for i in panes] == [
+        ("Master clock", True, {"pane": "clock", "show": False}),
+        ("Stage", True, {"pane": "viewer:viewer1", "show": False}),
+        ("Node graph", True, {"pane": "graph", "show": False}),
+        ("Looks", False, {"pane": "looks", "show": True}),
+        ("Booth", False, {"pane": "viewer:viewer2", "show": True})]
+    shows = item(window, "Window 3 (hidden)")                       # it closed with its panes hidden
+    assert (shows["action"], shows["args"], shows["checked"]) == ("show_window", {"window": "window3"}, False)
+
+
+def test_a_pane_window_can_hide_itself():
+    hide = item(menu_of(menu.build("window2", CTX), "Window"), "Hide this window")
+    assert (hide["action"], hide["args"]) == ("hide_window", {"window": "window2"})
+    assert "Hide this window" not in [i.get("label") for i in menu_of(menu.build("main", CTX), "Window")]

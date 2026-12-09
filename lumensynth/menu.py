@@ -22,7 +22,7 @@ PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "quit",
            "delete_selected", "canvas", "stage_white",
            "full_preview", "full_preview_close", "fullscreen", "pane_to_window", "layout_reset",
-           "close_window", "focus_window",
+           "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
              "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen")}
@@ -122,13 +122,24 @@ def _window(window, ctx):
     names = ctx.get("pane_names") or {}
     new = [_item(names.get(p, p), "pane_to_window", {"pane": p, "window": None}) for p, _ in _panes(ctx)]
     items = [_item("New window", items=new)]
-    others = [w["id"] for w in (ctx.get("layout") or {}).get("windows", []) if w["id"] != layout_module.MAIN]
-    if others:
+    lay = ctx.get("layout") or {"windows": []}
+    others = [w["id"] for w in lay["windows"] if w["id"] != layout_module.MAIN]
+    hidden_windows = layout_module.hidden_windows(lay)
+    if others or hidden_windows:
         items.append(SEPARATOR)
         items += [_item(window_name(w), "focus_window", {"window": w}, checked=w == window, app_window=True)
                   for w in others]
+        items += [_item(window_name(w) + " (hidden)", "show_window", {"window": w}, checked=False,
+                        title="Show it again, with its panes") for w in hidden_windows]
+    # every pane, checked while it shows: choosing one hides it or shows it where it was
+    items.append(SEPARATOR)
+    items += [_item(names.get(p, p), "show_pane", {"pane": p, "show": False}, checked=True) for p, _ in _panes(ctx)]
+    items += [_item(names.get(p, p), "show_pane", {"pane": p, "show": True}, checked=False)
+              for p in layout_module.hidden(lay)]
     if window != layout_module.MAIN:
-        items += [SEPARATOR, _item("Close this window", "close_window", {"window": window})]
+        items += [SEPARATOR, _item("Hide this window", "hide_window", {"window": window},
+                                   title="Its panes hide with it; Window shows them again"),
+                  _item("Close this window", "close_window", {"window": window})]
     return items
 
 
