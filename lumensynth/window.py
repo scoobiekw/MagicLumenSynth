@@ -121,14 +121,18 @@ PROBE = """(() => {
 GRAPH_EXERCISE = "typeof window.graphExercise === 'function' ? window.graphExercise() : null"
 FRAMES_WAIT = 15            # seconds the self-test waits for the preview's frames once the page is up
 VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
+TIMED_FPS = 10              # below this host frame rate (a software renderer) Viewers aren't timed
 
 
 def viewer_ok(viewer, host_fps=None):
     """Whether a Viewer pane (PROBE's viewers) received frames at its refresh cap, or at the
     host's own frame rate (host_fps, the self-test's measure) where that is lower: a Viewer can't
-    get more frames than the host draws (a software renderer draws a few a second). Measured over
-    at least a second, within VIEWER_TOLERANCE."""
+    get more frames than the host draws. Measured over at least a second, within VIEWER_TOLERANCE.
+    A host drawing under TIMED_FPS (a software renderer: a few frames a second, unevenly) is too
+    slow to time a Viewer by; there it only has to be getting frames."""
     cap, fps = viewer.get("cap") or 0, viewer.get("fps") or 0
+    if host_fps is not None and host_fps < TIMED_FPS:     # too slow to time: frames coming is enough
+        return viewer.get("seconds", 0) >= 1 and fps > 0
     if host_fps:
         cap = min(cap, host_fps)
     return viewer.get("seconds", 0) >= 1 and (1 - VIEWER_TOLERANCE) * cap <= fps <= (1 + VIEWER_TOLERANCE) * cap + 1

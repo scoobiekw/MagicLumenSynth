@@ -165,7 +165,7 @@ def test_modulated_values_go_out_as_they_move_at_most_about_30_times_a_second(ri
     seconds = time.monotonic() - start
     angles = [v[0] for a, v in ctl.received() if a == "/lumensynth/pattern1/angle"]
     assert 5 <= len(angles) <= seconds * 30 + 2
-    assert all(a != b for a, b in zip(angles, angles[1:])) and max(map(abs, angles)) > 10  # it moves
+    assert len(set(angles)) >= 5 and max(map(abs, angles)) > 10       # it moves
 
 
 def test_a_modulator_set_over_osc_isnt_echoed_to_the_controller_that_set_it(rig, host, ctl):

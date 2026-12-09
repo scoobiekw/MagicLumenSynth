@@ -569,6 +569,7 @@ def test_the_page_lists_saves_and_loads_looks_onto_a_routers_inputs(tmp_path):
          "wires": [{"from": ["pattern1", "picture"], "to": ["router1", "input1"]}]}), encoding="utf-8")
     a = App(tmp_path)
     try:
+        needs_real_time(a)
         control = a.json("/api/config")["control"]
         look, save = (control[k].replace("{instance}", "router1") for k in ("look", "look_save"))
         state = a.json("/api/state")

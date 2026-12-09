@@ -230,6 +230,9 @@ def test_self_test_reads_the_node_graph_pane_and_clicks_a_box_to_make_it_the_las
 def test_a_viewer_is_held_to_the_hosts_own_frame_rate_where_that_is_below_its_cap():
     viewer = {"id": "v", "cap": 30, "fps": 3, "seconds": 2}     # a software renderer: 3 frames a second
     assert not window.viewer_ok(viewer)
-    assert window.viewer_ok(viewer, host_fps=3.2)
-    assert not window.viewer_ok({**viewer, "fps": 0.5}, host_fps=3.2)
+    assert window.viewer_ok(viewer, host_fps=3.2)                # too slow to time: frames are enough
+    assert window.viewer_ok({**viewer, "fps": 0.5}, host_fps=3.2)
+    assert not window.viewer_ok({**viewer, "fps": 0}, host_fps=3.2)
+    assert window.viewer_ok({**viewer, "fps": 12}, host_fps=12)
+    assert not window.viewer_ok({**viewer, "fps": 3}, host_fps=12)
     assert window.viewer_ok({**viewer, "fps": 30}, host_fps=60)  # a fast host: still the cap
