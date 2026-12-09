@@ -115,7 +115,12 @@ def run_app(args, argv, size):
     if report is not None:
         faulthandler.cancel_dump_traceback_later()
         report["version"] = APP_VERSION          # release.ps1 checks the built app's version
-        return window.write_report(report, os.path.join(folder, "self-test.json"))
+        result = window.write_report(report, os.path.join(folder, "self-test.json"))
+        sys.stdout.flush()
+        sys.stderr.flush()
+        # Exit now: on macOS pywebview can leave a thread waiting for ever on a script the page
+        # never answered, and Python would wait for it before exiting.
+        os._exit(result)
     return 0
 
 

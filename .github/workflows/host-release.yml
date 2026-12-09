@@ -82,13 +82,14 @@ jobs:
         # Opens the real window (WKWebView): the only test of the Mac window before a Mac tester
         # opens the app. It runs after the upload, so a broken window turns this run red without
         # holding back the zip. Exit 2: the window works but this runner can't draw (no GL 3.3).
-        # The runner draws with Apple's software renderer: the app takes a minute or more to open
-        # its patch before it serves the page, and the self-test then waits up to a minute more.
+        # The runner draws with Apple's software renderer, so the canvas is small, as in the tests
+        # (host-macos.yml): at the app's 1920x1080 it draws a frame every few seconds, each render
+        # holding Python's lock, and the window's scripts never get an answer back to Python.
         # If it hasn't finished in 300 s, the app prints every thread's stack (SIGUSR1) and a
         # screenshot of the runner's screen is kept with the run, to show where it stuck.
         run: |
           mkdir -p "$RUNNER_TEMP/st"
-          LUMENSYNTH_CONFIG_DIR="$RUNNER_TEMP/st" "$APP/Contents/MacOS/Magic LumenSynth" --self-test &
+          LUMENSYNTH_CONFIG_DIR="$RUNNER_TEMP/st" "$APP/Contents/MacOS/Magic LumenSynth" --self-test --size 320x180 &
           pid=$!
           for i in $(seq 1 300); do kill -0 $pid 2>/dev/null || break; sleep 1; done
           if kill -0 $pid 2>/dev/null; then
