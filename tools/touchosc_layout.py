@@ -125,9 +125,10 @@ def node(type_, name, frame, props=(), values="", messages="", children=()):
 
 
 def label(name, text, frame, size=18):
-    return node("LABEL", name, frame, [prop("text", "s", text), prop("textSize", "i", size),
+    """A label: TouchOSC shows its "text" value (the property alone shows "Label")."""
+    return node("LABEL", name, frame, [prop("textSize", "i", size),
                                        prop("interactive", "b", False), prop("background", "b", False),
-                                       prop("color", "c", COLOURS["text"])])
+                                       prop("color", "c", COLOURS["text"])], values=value("text", text))
 
 
 def button(name, text, address, frame, colour):

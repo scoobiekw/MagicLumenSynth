@@ -171,3 +171,14 @@ def test_the_app_serves_the_layout_to_download(tmp_path):
         app.close()
     assert body == open(LAYOUT, "rb").read()
     assert "attachment" in headers["Content-Disposition"]
+
+
+def test_every_label_shows_its_text_not_touchoscs_default():
+    """TouchOSC shows a label's "text" value; with only the property set every label reads "Label"."""
+    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
+    labels = {n.findtext("properties/property[key='name']/value"):
+              {v.findtext("key"): v.findtext("default") for v in n.findall("values/value")}
+              for n in root.iter("node") if n.get("type") == "LABEL"}
+    assert labels and all(v.get("text") for v in labels.values()), labels
+    assert labels["routera_program_label"]["text"] == "Program"
+    assert labels["mixer_mode_intersect"]["text"] != "Label"
