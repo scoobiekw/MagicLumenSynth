@@ -75,7 +75,23 @@ def values(msgs):
     return dict((a, v) for a, v in msgs)
 
 
+def in_use(port):
+    """Whether something on this computer (MagicLumenSynth itself, on a developer's machine or the
+    self-hosted CI runner) already has UDP `port`."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.bind(("0.0.0.0", port))
+        return False
+    except OSError:
+        return True
+    finally:
+        probe.close()
+
+
 def test_a_change_over_udp_on_9010_comes_back_as_feedback_on_9011(host):
+    busy = [p for p in (OSC_PORT, FEEDBACK_PORT) if in_use(p)]
+    if busy:
+        pytest.skip(f"UDP {busy} in use here (MagicLumenSynth running?): the default ports can't be tested")
     listener = Listener(FEEDBACK_PORT)
     fb = OscFeedback(host)
     server = OscServer(host, fb)
@@ -91,7 +107,9 @@ def test_a_change_over_udp_on_9010_comes_back_as_feedback_on_9011(host):
         fb.close()
         listener.close()
     assert got["/lumensynth/pattern1/spacing"] == [pytest.approx(0.05)]
-    assert server.log[0]["ok"] and server.log[0]["msg"] == "/lumensynth/pattern1/spacing 0.050"
+    # what it did, not the server's log: a tablet on this network may be sending to 9010 too
+    # (TouchOSC's /measure), and its messages fill the log
+    assert dict(host.controls())["/lumensynth/pattern1/spacing"] == [pytest.approx(0.05)]
 
 
 def test_feedback_sends_only_what_changed_with_its_norm(rig, host, ctl):
