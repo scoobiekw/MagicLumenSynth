@@ -61,7 +61,9 @@
   .instance .head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 6px; }
   .instance .thumb { width: 120px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border: 1px solid var(--line); }
   .instance .thumb.idle { opacity: 0.35; }
-  .instance .title { font-weight: 600; } .instance .module { color: var(--dim); font-size: 12px; }
+  .instance .thumb:not([src]) { display: none; }   /* none yet, or never (a Viewer has no picture out) */
+  .instance .title { font-weight: 600; cursor: text; }
+  .instance .rename { font: inherit; font-weight: 600; width: 100%; box-sizing: border-box; border-color: var(--accent); } .instance .module { color: var(--dim); font-size: 12px; }
   .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; }
   .instance .error:empty { display: none; }
   .group { margin-top: 6px; } .group h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 2px; font-weight: 600; }
@@ -239,6 +241,25 @@ function previewLoop(img, key) {            // an instance's static thumbnail, f
 let previewers = [];
 
 // ---------------------------------------------------------------- instance panels
+// Double-click a panel's name to rename the instance, as in the node graph: Enter keeps the name,
+// Esc or clicking away doesn't, and its id (its OSC address) stays.
+function renamePanel(title, id) {
+  if (title.hidden) return;
+  const input = Object.assign(document.createElement("input"),
+    {type: "text", className: "rename", value: title.textContent, title: `Its id, ${id}, stays its OSC address`});
+  let closed = false;              // once only: removing the focused input fires its blur, which closes too
+  const close = () => { if (closed) return; closed = true; input.remove(); title.hidden = false; };
+  input.onkeydown = e => {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      const name = input.value.trim(); close();
+      if (name && name !== title.textContent) api("/api/edit", {edits: [{op: "rename", id, name}]});
+    } else if (e.key === "Escape") close();
+  };
+  input.onblur = close;
+  title.hidden = true; title.after(input);
+  input.focus(); input.select();
+}
 function control(inst, p) {
   const addr = CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id);
   const row = document.createElement("div");
@@ -546,6 +567,8 @@ function buildInstances(state) {
     const names = document.createElement("div");
     names.innerHTML = `<div class="title"></div><div class="module"></div>`;
     names.firstChild.textContent = inst.name;
+    names.firstChild.title = `${inst.name}: double-click to rename`;
+    names.firstChild.ondblclick = () => renamePanel(names.firstChild, inst.id);
     names.lastChild.textContent = `${inst.module} - ${inst.id}`;
     const sends = Object.assign(document.createElement("div"), {className: "module"});
     if (inst.sends_over || inst.receives_over) names.append(sends);
@@ -639,7 +662,9 @@ function render(s) {
   if (sig !== structure) { structure = sig; buildInstances(s); }
   for (const inst of s.instances) {
     const u = updaters[inst.id];
-    if (u.title.textContent !== inst.name) u.title.textContent = inst.name;     // renamed in the node graph
+    if (u.title.textContent !== inst.name) {            // renamed here or in the node graph
+      u.title.textContent = inst.name; u.title.title = `${inst.name}: double-click to rename`;
+    }
     u.err.textContent = inst.error ||(inst.output && inst.output.error ? inst.output.error : "");
     if (inst.receives_over) {
       const r = inst.source;
@@ -1452,7 +1477,9 @@ const graphPane = (() => {
       const r = g.querySelector(".head").getBoundingClientRect(), v = view.getBoundingClientRect();
       Object.assign(input.style, {left: r.left - v.left + "px", top: r.top - v.top + "px", width: r.width + "px", height: r.height + "px"});
     };
-    const close = () => { input.remove(); renaming = null; };
+    // once only: removing the focused input fires its blur, which closes too
+    let closed = false;
+    const close = () => { if (closed) return; closed = true; renaming = null; input.remove(); };
     input.onkeydown = e => {
       e.stopPropagation();
       if (e.key === "Enter") { const name = input.value; close(); edit([{op: "rename", id, name}]); }
