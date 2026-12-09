@@ -124,6 +124,21 @@ class Values:
         self.mods = {}                  # parameter id -> its modulator (an Lfo)
         self.set_mods(mods or {})
 
+    def adopt(self, manifest):
+        """Carry on with `manifest`, the same module with its growing rows grown or shrunk (a
+        live edit): parameters it adds take their defaults, those it drops go, and the rest keep
+        where they are (glides, rate positions, modulators)."""
+        if manifest is self.manifest:
+            return
+        fresh = Values(manifest, seed=self.seed)
+        ids = {p.id for p in manifest.parameters}
+        for store in ("targets", "glides", "positions", "depths"):
+            mine, theirs = getattr(self, store), getattr(fresh, store)
+            setattr(self, store, {k: mine.get(k, v) for k, v in theirs.items()})
+        self.mods = {k: v for k, v in self.mods.items() if k in ids}
+        self.overrides &= ids
+        self.manifest = manifest
+
     def set_mods(self, mods):
         """Replace every modulator with `mods`, {parameter id: settings} as a patch keeps them
         (parameters that can't take one are skipped)."""

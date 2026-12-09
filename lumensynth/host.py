@@ -212,16 +212,16 @@ def _seed(seed, iid):
     return seed
 
 
-def _grow(instances, wires):
-    """Give each instance with growing inputs (a Router's) the inputs its wires call for:
-    up to the highest one wired, plus a spare (Manifest.grown)."""
-    wired = {}
+def _wired(wires):
+    """({instance id: its input ports wired}, {instance id: its output ports wired}) of a patch's
+    wires: what growing rows (a Router's inputs, a Matrix's outputs) grow to (Manifest.grown)."""
+    ins, outs = {}, {}
     for wire in wires:
-        to = wire.get("to") if isinstance(wire, dict) else None
-        if isinstance(to, (list, tuple)) and len(to) == 2 and isinstance(to[1], str):
-            wired.setdefault(to[0], set()).add(to[1])
-    for iid, inst in instances.items():
-        inst.manifest = inst.manifest.grown(wired.get(iid, ()))
+        for end, found in (("to", ins), ("from", outs)):
+            port = wire.get(end) if isinstance(wire, dict) else None
+            if isinstance(port, (list, tuple)) and len(port) == 2 and isinstance(port[1], str):
+                found.setdefault(port[0], set()).add(port[1])
+    return ins, outs
 
 
 class Host:
@@ -327,17 +327,18 @@ class Host:
         """The patch's instances, wired, as {id: Instance}, with no GL work yet. Raises
         ManifestError for an unknown module or a bad wire."""
         instances = {}
+        wired_in, wired_out = _wired(patch.get("wires", []))
         for raw in patch.get("instances", []):
             iid = raw.get("id")
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
             m = self.registry.get(raw.get("module"), raw.get("version"))
+            m = m.grown(wired_in.get(iid, ()), wired_out.get(iid, ()))    # growing rows, as wired
             seed = _seed(raw.get("seed"), iid)
             instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
                                                      _per_beat(raw), raw.get("mods"), seed),
                                       name=str(raw.get("name", iid)), seed=seed,
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS})
-        _grow(instances, patch.get("wires", []))
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -633,6 +634,8 @@ class Host:
             if id(inst) not in live:        # gone with a patch that loaded since: dropped
                 continue
             p = inst.manifest.parameter(tid)
+            if p is None:                   # a per-port parameter whose port has gone since
+                continue
             if p.type != "trigger":
                 changed = inst.values.set(tid, [value]) or changed
                 continue
@@ -824,6 +827,7 @@ class Host:
         for iid, inst in instances.items():
             if iid in old.instances:
                 inst.values = old.instances[iid].values     # where it is: glides, rate positions
+                inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
             else:
                 inst.values.advance(self.time, clock=self.clock.reading())     # as load_patch
         graph = Graph(self.ctx, self.size, instances.values(), self.sends)

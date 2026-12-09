@@ -45,6 +45,10 @@ class Service:
     def uniforms(self, params, unit):
         return {}
 
+    def port_uniforms(self, inst, params, unit, index):
+        """For a per-port pass (graph.py), before its run for output port number `index`."""
+        return {}
+
     def after(self, inst, params, on_air):
         pass
 

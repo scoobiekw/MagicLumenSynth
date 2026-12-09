@@ -44,6 +44,13 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
   per host service:           what the service sets (services.py)
 The module declares its own uniforms and its outputs, each as
 `layout(location = i) out vec4 <name>;` with i its index in the manifest's outputs.
+
+A module whose output grows (a Matrix router's) has a per-port pass: it declares one output,
+`layout(location = 0)`, and runs once for each of its output ports that is read, each into that
+port's wire. On each run it also sees
+  uniform int port_index      the port's number (1 for <row>1)
+  per per-port parameter <id>: port_<id>, that port's copy of it (as any parameter's type)
+and each host service's port_uniforms for that port.
 """
 import re
 from dataclasses import dataclass, field
@@ -132,6 +139,17 @@ def _variant(fragment, n_outputs, rendered):
     return fragment
 
 
+def _uniform(p, v):
+    """A parameter's value as the shader sees it (not for text parameters)."""
+    if p.type == "choice":
+        return p.choices.index(v)
+    if p.type == "toggle":
+        return int(bool(v))
+    if p.type == "color":
+        return srgb_to_linear(v)
+    return v
+
+
 def srgb_to_linear(hex_color):
     """'#rrggbb' (sRGB) -> linear r, g, b."""
     c = np.array([int(hex_color[i:i + 2], 16) / 255.0 for i in (1, 3, 5)])
@@ -160,6 +178,7 @@ class Instance:
     program: moderngl.Program = None
     vao: moderngl.VertexArray = None
     fbo: moderngl.Framebuffer = None
+    port_fbos: dict = field(default_factory=dict)   # a per-port pass's: output port -> its framebuffer
     error: str = None                               # why its pass failed (it passes its main input through)
 
     @property
@@ -269,7 +288,8 @@ class Graph:
         if inst.error is None:
             try:
                 drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
-                fragment = _variant(m.fragment, len(m.outputs), rendered)
+                fragment = (_variant(m.fragment, 1, [0]) if m.per_port_pass
+                            else _variant(m.fragment, len(m.outputs), rendered))
                 self.compiles += 1
                 inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + fragment)
             except moderngl.Error as e:
@@ -278,13 +298,17 @@ class Graph:
             self.compiles += 1
             inst.program = self.ctx.program(vertex_shader=VERTEX,
                                             fragment_shader=_passthrough(m.inputs[0].id if m.inputs else None,
-                                                                         len(rendered)))
+                                                                         1 if m.per_port_pass else len(rendered)))
         inst.vao = self.ctx.vertex_array(inst.program, [])
         for i in rendered:
             port = m.outputs[i]
             if port.id not in inst.outputs:
                 inst.outputs[port.id] = Wire(self._texture(), port.kind)
-        inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
+        if m.per_port_pass:
+            inst.port_fbos = {m.outputs[i].id: self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture])
+                              for i in rendered}
+        else:
+            inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
         for unit, name in enumerate(self._samplers(m)):
             self._set(inst, name, unit)
 
@@ -295,10 +319,16 @@ class Graph:
 
     @staticmethod
     def _release_pass(inst):
-        for obj in (inst.fbo, inst.vao, inst.program):
+        for obj in (inst.fbo, inst.vao, inst.program, *inst.port_fbos.values()):
             if obj is not None:
                 obj.release()
         inst.fbo = inst.vao = inst.program = None
+        inst.port_fbos = {}
+
+    @staticmethod
+    def _framebuffers(inst):
+        """The framebuffers inst's pass draws into (one, or a per-port pass's one per port)."""
+        return [inst.fbo] if inst.fbo is not None else list(inst.port_fbos.values())
 
     def _texture(self):
         tex = self.ctx.texture(self.size, 4, dtype="f4")
@@ -327,8 +357,8 @@ class Graph:
             self.on_air = True
         self.ran, self._fresh = set(), set()
         for inst in self.order:
-            if inst.fbo is not None:
-                inst.fbo.clear()
+            for fbo in self._framebuffers(inst):
+                fbo.clear()
         for _, fbo, _ in self.previous.values():
             fbo.clear()
         self.ctx.finish()
@@ -395,21 +425,31 @@ class Graph:
             v = values[p.id]
             if p.field:
                 self._set(inst, "depth_" + p.id, inst.values.depths[p.id])
-            if p.type == "choice":
-                v = p.choices.index(v)
-            elif p.type == "toggle":
-                v = int(bool(v))
-            elif p.type == "color":
-                v = srgb_to_linear(v)
-            elif p.type == "text":
+            if p.type == "text":
                 continue
-            self._set(inst, p.id, v)
+            self._set(inst, p.id, _uniform(p, v))
+        unit = len(self._samplers(m))
         for service in inst.services:
-            for name, v in service.uniforms(values, len(self._samplers(m))).items():
+            for name, v in service.uniforms(values, unit).items():
                 self._set(inst, name, v)
-        inst.fbo.use()
-        inst.fbo.clear()
-        inst.vao.render(moderngl.TRIANGLES, vertices=3)
+        if inst.fbo is not None:
+            inst.fbo.use()
+            inst.fbo.clear()
+            inst.vao.render(moderngl.TRIANGLES, vertices=3)
+        for n, (port, fbo) in enumerate(inst.port_fbos.items()):
+            fbo.use()
+            fbo.clear()
+            if inst.error is not None and n:            # a failed module: its main output only
+                continue
+            index = int(port[len(m.outputs[0].row):])
+            self._set(inst, "port_index", index)
+            for p in m.parameters:
+                if p.port is not None and p.port[1] == index:
+                    self._set(inst, "port_" + p.port[0], _uniform(p, values[p.id]))
+            for service in inst.services:
+                for name, v in service.port_uniforms(inst, values, unit, index).items():
+                    self._set(inst, name, v)
+            inst.vao.render(moderngl.TRIANGLES, vertices=3)
         for service in inst.services:
             service.after(inst, values, self.on_air)
         self.runs[inst.id] = self.runs.get(inst.id, 0) + 1

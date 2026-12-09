@@ -13,6 +13,11 @@ the host reads the manifest and runs the passes. A manifest says:
                     that always keeps one spare: an instance has them up to the highest one
                     wired, plus one (just <id>1 when none is). Wiring the spare adds another;
                     unwiring the last removes the spares above the new last (grown()).
+                    An output can grow the same way (<id>1, <id>2, ..., one spare; an output
+                    is wired when a wire leaves it); a growing output is its module's only
+                    output, and its pass is a per-port pass: it declares one output,
+                    layout(location = 0), and runs once for each port, seeing int port_index
+                    (1 for <id>1) and each per-port parameter as port_<id> (graph.py).
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
                     type: float, choice (with "choices"), toggle, trigger, color ("#rrggbb",
                     sRGB) or text (a name for the host, such as an Output's sender; not in the
@@ -42,6 +47,10 @@ the host reads the manifest and runs the passes. A manifest says:
                     that point on the master clock, as a trigger does (the Router's cuts).
                     "swaps": [a, b] on a trigger swaps the values of parameters a and b (of
                     one type) as it lands (the Router's Take).
+                    "per_port": "<growing output id>" declares a parameter once for a growing
+                    output row: it repeats for each port, as <id>1, <id>2, ... (one per output
+                    port, numbered as they are), and each is an ordinary parameter (OSC, MIDI
+                    learn, modulators, Presets, patches). The declaration itself isn't one.
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
                     A module with no outputs has no pass ("passes": []): it sends nothing on,
                     and the host reads its input itself (the Viewer: viewers.py).
@@ -91,7 +100,8 @@ class Port:
     kind: str
     name: str
     pair: object = False        # False, True or (choice parameter id, frozenset of choices)
-    grows: bool = False         # a row of inputs <id>1, <id>2, ... keeping one spare (manifests only)
+    grows: bool = False         # a row of ports <id>1, <id>2, ... keeping one spare (manifests only)
+    row: str = None             # a grown port's row (the growing port's id), its number after it
 
     def carries_pair(self, params):
         """Whether this output's wire carries a phase pair, for an instance's parameters."""
@@ -118,6 +128,8 @@ class Parameter:
     whole: bool = False         # floats: whole numbers only (no glide)
     swaps: tuple = ()           # triggers: the two parameters whose values it swaps as it lands
     fade: tuple = None          # triggers: (float id, choice id of its length in beats) for an Auto
+    per_port: str = None        # declared once for a growing output row (manifests only)
+    port: tuple = None          # one port's copy of a per_port parameter: (its declaration's id, n)
 
 
 @dataclass(frozen=True)
@@ -134,26 +146,45 @@ class Manifest:
     def parameter(self, pid):
         return next((p for p in self.parameters if p.id == pid), None)
 
-    def grown(self, wired):
-        """This module as an instance with the input ports in `wired` (ids) wired has it: each
-        growing input becomes <id>1 .. <id>n, n the highest wired plus one (a spare). Ports
-        are renamed only, so a module without growing inputs is itself."""
-        if not any(p.grows for p in self.inputs):
+    def grown(self, wired, wired_outputs=()):
+        """This module as an instance with the input ports in `wired` and the output ports in
+        `wired_outputs` (ids) wired has it: each growing row becomes <id>1 .. <id>n, n the
+        highest wired plus one (a spare), and each per-port parameter one parameter per output
+        port. A module without growing ports is itself."""
+        if not any(p.grows for p in self.inputs + self.outputs):
             return self
-        inputs = []
-        for p in self.inputs:
-            if not p.grows:
-                inputs.append(p)
+        outputs = _grow_row(self.outputs, wired_outputs)
+        params = []
+        for p in self.parameters:
+            if p.per_port is None:
+                params.append(p)
                 continue
-            row = re.compile(rf"^{re.escape(p.id)}([1-9][0-9]*)$")
-            n = max((int(m.group(1)) for m in map(row.match, wired) if m), default=0) + 1
-            inputs += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}") for i in range(1, n + 1)]
-        return replace(self, inputs=tuple(inputs))
+            n = sum(1 for o in outputs if o.row == p.per_port)
+            params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i)) for i in range(1, n + 1)]
+        return replace(self, inputs=_grow_row(self.inputs, wired), outputs=outputs, parameters=tuple(params))
+
+    @property
+    def per_port_pass(self):
+        """Whether its pass runs once per output port (a growing output row)."""
+        return any(p.grows or p.row is not None for p in self.outputs)
 
     @property
     def triggers(self):
         """The module's Triggers (its "trigger" parameters), in manifest order."""
         return tuple(p for p in self.parameters if p.type == "trigger")
+
+
+def _grow_row(ports, wired):
+    """`ports` with each growing row as <id>1 .. <id>n, n the highest of `wired` plus one."""
+    out = []
+    for p in ports:
+        if not p.grows:
+            out.append(p)
+            continue
+        row = re.compile(rf"^{re.escape(p.id)}([1-9][0-9]*)$")
+        n = max((int(m.group(1)) for m in map(row.match, wired) if m), default=0) + 1
+        out += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}", row=p.id) for i in range(1, n + 1)]
+    return tuple(out)
 
 
 def _ports(raw, where):
@@ -172,7 +203,7 @@ def _ports(raw, where):
             raise ManifestError(f"{where}: port {p['id']} carries a pair but isn't a phase")
         grows = p.get("grows", False)
         if grows not in (True, False) or (grows and p["kind"] != "picture"):
-            raise ManifestError(f"{where}: only a picture input grows ({p['id']})")
+            raise ManifestError(f"{where}: only a picture port grows ({p['id']})")
         ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows))
     return tuple(ports)
 
@@ -244,10 +275,13 @@ def _parameter(raw, where):
         if ptype != "trigger" or not isinstance(fade, dict):
             raise ManifestError(f"{where}: only a trigger fades, with {{parameter, beats}} ({pid})")
         fade = (fade.get("parameter"), fade.get("beats"))
+    per_port = raw.get("per_port")
+    if per_port is not None and (not isinstance(per_port, str) or ptype in ("trigger", "text") or field):
+        raise ManifestError(f"{where}: per_port names a growing output, on a value parameter ({pid})")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(raw.get("rate", False)),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
-                     whole=whole, swaps=swaps, fade=fade)
+                     whole=whole, swaps=swaps, fade=fade, per_port=per_port)
 
 
 def _beats(choice):
@@ -287,6 +321,17 @@ def _check_quantize(params, where):
                                 f"parameter of them, not {p.quantize!r}")
 
 
+def _check_growing_outputs(outputs, params, where):
+    """A growing output is its module's only output; a per-port parameter names one."""
+    if any(p.grows for p in outputs) and len(outputs) != 1:
+        raise ManifestError(f"{where}: a growing output is its module's only output")
+    rows = {p.id for p in outputs if p.grows}
+    for p in params:
+        if p.per_port is not None and p.per_port not in rows:
+            raise ManifestError(f"{where}: parameter {p.id}'s per_port must name a growing output, "
+                                f"not {p.per_port!r}")
+
+
 def _include(name, folder):
     for d in (folder, SHADERS_DIR):
         if (d / name).is_file():
@@ -311,6 +356,7 @@ def load_manifest(folder):
     _check_pairs(outputs, params, where)
     _check_quantize(params, where)
     _check_fades(params, where)
+    _check_growing_outputs(outputs, params, where)
     ids = [p.get("id") for p in raw.get("inputs", []) + raw.get("parameters", [])]
     if len(set(ids)) != len(ids):
         raise ManifestError(f"{where}: input and parameter ids must be unique")

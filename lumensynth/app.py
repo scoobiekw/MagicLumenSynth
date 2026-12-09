@@ -498,7 +498,7 @@ class App:
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[host.sends.system] if is_output else None,
                               "params": [parameter(p, raw["params"].get(p.id), inst.values if inst else None)
-                                         for p in m.parameters],
+                                         for p in (inst.manifest if inst else m).parameters],   # rows grown
                               "presets": host.presets.names(m.id),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"])} if inst and is_router(inst) else {})})

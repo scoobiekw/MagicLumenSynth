@@ -1,0 +1,17 @@
+{
+  "id": "fan",
+  "version": "1.0.0",
+  "name": "Fan of greys (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "out", "kind": "picture", "name": "Out", "grows": true}
+  ],
+  "parameters": [
+    {"id": "level", "type": "float", "whole": true, "range": [0, 64], "default": 0,
+     "per_port": "out", "quantize": "quantize"},
+    {"id": "quantize", "type": "choice", "choices": ["immediate", "next_beat", "next_bar"], "default": "immediate"}
+  ],
+  "passes": [
+    {"fragment": "fan.frag"}
+  ]
+}
