@@ -119,7 +119,8 @@ PROBE = """(() => {
 })()"""
 # --self-test clicks a box in the node graph pane once (#77): it becomes the last Preview
 GRAPH_EXERCISE = "typeof window.graphExercise === 'function' ? window.graphExercise() : null"
-FRAMES_WAIT = 15            # seconds the self-test waits for the preview's frames once the page is up
+FRAMES_WAIT = 30            # seconds the self-test waits for the preview's frames once the page is up
+                            # (and the pane windows: a software renderer opens them slowly)
 VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
 TIMED_FPS = 10              # below this host frame rate (a software renderer) Viewers aren't timed
 

@@ -193,7 +193,8 @@ def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_
     if not _gl_available():                             # the Windows CI runner has no GL 3.3
         assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
         return
-    assert done.returncode == report["result"] == 0, (report, done.stdout, done.stderr)
+    why = {k: report.get(k) for k in ("missing_windows", "windows", "viewers", "host_fps", "frames", "error")}
+    assert done.returncode == report["result"] == 0, json.dumps(why) + "\n" + done.stderr[-2000:]
     assert report["windows"]["window2"] == ["viewer:viewer2"]
     assert {v["id"]: v["window"] for v in report["viewers"]} == {"viewer1": "main", "viewer2": "window2"}
     assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
