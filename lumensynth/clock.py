@@ -9,8 +9,8 @@ Every time is the host's (seconds, as Host.set_time sets it), passed in as `now`
 never sleep.
 
 Clock sources sit behind one adapter interface (ClockSource). A source:
-    id       its name in the priority order, the patch and Host status: "pulse", "resolume",
-             "rtpmidi", "usb_midi" (#57, #58) or "tap"
+    id       its name in the priority order, the patch and Host status: "link" (link_clock.py),
+             "pulse", "resolume", "rtpmidi", "usb_midi" (#57, #58) or "tap"
     reach    "network", "local" or "tap": the default priority order ranks them in that order
     handle(address, args, now)   offered every control message first; True if it took it
                                  (how OSC sources such as Pulse and Resolume listen, #57)
@@ -18,6 +18,12 @@ Clock sources sit behind one adapter interface (ClockSource). A source:
     bpm(now)     its tempo, or None
     beat(now)    its own continuous beat count (42.5: half way from beat 42 to 43), or None for a
                  source that gives only a tempo (the master then counts beats at that tempo)
+Optionally:
+    bars     True for a source whose beats carry the bar (Link): while it leads, the master lines
+             its bars up with them, moving its count by whole bars only. Such a source has a
+             `quantum`, which the master keeps at its beats per bar.
+    on_master(now, bpm, leading)   called after every update with the master's tempo and
+             whether it follows this source (how Link offers the host's tempo to its peers)
 A source fed from elsewhere (a MIDI port's thread, #58) calls its own methods with the host's
 time (Host.time) under Host.lock. BeatSource is a base for sources that send beats and tempo.
 """
@@ -25,7 +31,7 @@ import math
 from dataclasses import dataclass
 
 REACHES = ("network", "local", "tap")       # where a clock source's tempo comes from
-DEFAULT_PRIORITY = ("pulse", "resolume", "rtpmidi", "usb_midi", "tap")    # the spec's: network first
+DEFAULT_PRIORITY = ("link", "pulse", "resolume", "rtpmidi", "usb_midi", "tap")    # network first
 FRESH_BEATS = 2.0           # beats of silence before a beat sender counts as gone (beat.h)
 TEMPO_ONLY_TIMEOUT = 60.0   # seconds a tempo-only sender stays alive after its last tempo
 BPM_RANGE = (20.0, 500.0)   # every tempo input's range (tempo.cpp)
@@ -114,6 +120,7 @@ class ClockSource:
     never alive, has no tempo and no beats."""
     id = "source"
     reach = "network"
+    bars = False
 
     def handle(self, address, args, now):
         return False
@@ -237,6 +244,8 @@ class MasterClock:
         if source.id in self.sources:
             raise ValueError(f"there is already a clock source {source.id!r}")
         self.sources[source.id] = source
+        if source.bars:
+            source.quantum = self.beats_per_bar
 
     def order(self):
         """The sources in priority order: the user's order first, then the rest network before
@@ -253,7 +262,14 @@ class MasterClock:
         n = int(n)
         if not 1 <= n <= MAX_BEATS_PER_BAR:
             return False
-        self.beats_per_bar = n
+        if n != self.beats_per_bar:
+            self.beats_per_bar = n
+            for s in self.sources.values():
+                if s.bars:
+                    s.quantum = n
+            leader = self.sources.get(self.leader)
+            if leader is not None and leader.bars and self._following == leader.id:
+                self._following = None          # line its bars up again, in the new length
         return True
 
     def load(self, settings):
@@ -262,7 +278,7 @@ class MasterClock:
         settings = settings or {}
         self.set_priority(settings.get("priority", DEFAULT_PRIORITY))
         if not self.set_beats_per_bar(settings.get("beats_per_bar", DEFAULT_BEATS_PER_BAR)):
-            self.beats_per_bar = DEFAULT_BEATS_PER_BAR
+            self.set_beats_per_bar(DEFAULT_BEATS_PER_BAR)
 
     # ------------------------------------------------------------ running
     def handle(self, address, args, now):
@@ -302,6 +318,10 @@ class MasterClock:
             self._returning.discard(leader.id)
             self._glide = None if first else (now, self.bpm)
         self._advance(leader, now, dt)
+        for s in self.sources.values():
+            hook = getattr(s, "on_master", None)
+            if hook is not None:
+                hook(now, self.bpm, s.id == self.leader)
 
     def _advance(self, leader, now, dt):
         target = leader.bpm(now)
@@ -324,6 +344,9 @@ class MasterClock:
             return
         if self._following != leader.id:                    # its beats, carrying on from ours
             self._offset = self.beat - own
+            if leader.bars:                                 # ...in whole bars: its bars are ours
+                bar = self.beats_per_bar
+                self._offset = bar * round(self._offset / bar)
             self._following = leader.id
         self.beat = own + self._offset
 

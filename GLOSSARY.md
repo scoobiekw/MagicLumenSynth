@@ -130,6 +130,10 @@ _Avoid_: white point, white balance
 The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo.
 _Avoid_: sync, transport
 
+**Link**:
+Ableton Link: a network clock source that shares tempo and bars with other Link apps. It leads only while another Link app is in the session, and the host's bars line up with Link's.
+_Avoid_: Ableton sync, network clock (Pulse, Resolume and rtpMIDI are network sources too)
+
 ## Inputs and outputs
 
 **Live input**:

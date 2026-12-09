@@ -2,7 +2,8 @@
 
 MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
 modules (Pattern, Interference, Mixer, Router, Matrix, Color, Geometry, sources and outputs) patched
-together and played live, sending pictures to other visual software over Spout, Syphon and NDI.
+together and played live, sending pictures to other visual software over Spout and Syphon, and receiving NDI, Spout,
+Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md).
 
@@ -36,12 +37,18 @@ git add vendor/MagicMoireStudio && git commit -m "Magic Moire Studio <version>"
 You need Python 3.12 or newer.
 
 ```bash
-pip install numpy pillow "moderngl<6" glcontext SpoutGL cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi   # Windows
-pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]" cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi   # macOS
+pip install numpy pillow "moderngl<6" glcontext SpoutGL cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0"   # Windows
+pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]" cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0"   # macOS
 python -m lumensynth                 # the window
 python -m lumensynth --browser       # the page in the browser instead
 python -m lumensynth --help          # headless runs, one-frame renders, ports
 ```
+
+**NDI In** needs the NDI 6 Runtime installed on the computer
+([download](https://ndi.link/NDIRedistV6); NDI Tools installs it too). The app doesn't include it,
+because NDI's SDK licence can't be combined with the GPL. Windows builds use the installed runtime.
+Running from source falls back to the copy inside cyndilib. The macOS app has no NDI In yet. NDI®
+is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)).
 
 Its settings live in its own folder (`LUMENSYNTH_CONFIG_DIR` overrides it, for tests and
 development). The page is on http://127.0.0.1:8775 (or the next free port); OSC comes in on 9010
@@ -55,10 +62,10 @@ python -m ruff check .
 python -m pytest
 ```
 
-CI (`.github/workflows/tests.yml`) runs them on Windows and on Linux with Mesa's software OpenGL
-(where the GL tests that skip on the Windows runner run for real). macOS runs only by hand
-(`.github/workflows/host-macos.yml`: `gh workflow run host-macos.yml --ref <branch>`), since its
-minutes cost about six times as much.
+CI (`.github/workflows/tests.yml`) runs them on Windows, on a self-hosted runner (the maintainer's PC,
+where the GL tests run on its GPU), and on Linux with Mesa's software OpenGL. macOS runs on the
+same events in `.github/workflows/host-macos.yml` (GitHub's runners are free in a public repo), and
+by hand: `gh workflow run host-macos.yml --ref <branch>`.
 
 ## TouchOSC layout
 
@@ -68,7 +75,7 @@ new patch is). One landscape page has:
 - **Router A** and **Router B**: Program and Preview buttons for inputs 1 and 2 (the rig's
   Looks), **Take**, and Quantize (Now, Beat, Bar).
 - **Mixer**: the A–B crossfade, **Auto** with its length in beats, and the blend Mode.
-- **Clock**: **Tap** (tap tempo) and the clock source (Pulse, Resolume, rtpMIDI, USB MIDI): the
+- **Clock**: **Tap** (tap tempo) and the clock source (Link, Pulse, Resolume, rtpMIDI, USB MIDI): the
   one picked leads the master clock when it is there. Tap tempo always comes last, so it isn't one
   to pick.
 
@@ -136,6 +143,19 @@ included, and finds them by these file names.
 | `lumensynth/touchosc/MagicLumenSynth.tosc` / `tools/touchosc_layout.py` | The TouchOSC layout for the starter rig, and the script that writes it |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
+| `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's licence |
 | `THIRD_PARTY_NOTICES.md` | The licences of the libraries the builds bundle |
 | `docs/ISSUE_MAP.md` | Which issue here each `#N` from the Magic Moire Studio days became |
 | `icon.ico` / `icon.icns` | App icons |
+
+## Licences
+
+MagicLumenSynth is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See [`LICENSE`](LICENSE) for the full text.
+
+Copyright (C) 2026 scoobiekw. The libraries the builds include keep their own licences, listed in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The NDI runtime isn't one of them: NDI In uses
+the runtime installed on the computer.

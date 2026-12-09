@@ -253,7 +253,7 @@ def test_resolume_not_answering_the_status_check_fails_over_to_tap_tempo(resolum
     assert fake.queries[-1][0] > 15.0                           # still asking, so it is taken back
 
 
-DEFAULT_PRIORITY = ["pulse", "resolume", "rtpmidi", "usb_midi"]      # the spec's, tap always last
+DEFAULT_PRIORITY = ["link", "pulse", "resolume", "rtpmidi", "usb_midi"]      # network first, tap always last
 
 
 def test_a_patch_without_clock_settings_gets_the_default_priority_and_resolume_is_asked(resolume_host):
