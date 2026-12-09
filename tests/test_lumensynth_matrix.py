@@ -6,8 +6,10 @@ for the Matrix's quantize point as a Bus router's cuts do.
 Time is the Host's own (set_time): the master clock runs on tap tempo's default 120 BPM, so beat
 b falls at b / 2 seconds. Inputs are the flat test module, input n a grey n / 8; outputs are
 wired into Viewers (view<n>), so reading output n says which input it shows."""
+import json
 import os
 import sys
+import time
 
 import pytest
 
@@ -19,6 +21,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host, node_graph  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from test_lumensynth_app import App, instance, needs_gl  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
@@ -214,3 +217,34 @@ def test_a_new_instance_gets_a_readable_name(host):
     iid = host.add_instance({"module": "matrix"})
     assert iid == "matrix2"
     assert next(i for i in host.patch()["instances"] if i["id"] == iid)["name"] == "Matrix 2"
+
+
+# --- The grid in the Parameters pane (#87): what the page reads and what its clicks send
+
+def test_the_page_gets_the_grid_and_a_click_routes_after_the_beat(tmp_path):
+    needs_gl()
+    patch = rig(params={"output1": 1, "output2": 2, "output3": 3, "quantize": "immediate"})
+    for inst in patch["instances"]:             # the app has only its own modules: Patterns for the flats
+        if inst["module"] == "flat":
+            inst.update(module="pattern", params={})
+    (tmp_path / "last_patch.json").write_text(json.dumps(patch), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        grid = instance(a.json("/api/state"), "matrix1")["matrix"]
+        assert [i["source"] for i in grid["inputs"]] == ["Flat 1", "Flat 2", "Flat 3", None]
+        assert [o["feeds"] for o in grid["outputs"]] == [["View 1"], ["View 2"], ["View 3"], []]
+        assert [o["live"] for o in grid["outputs"]] == [1, 2, 3, 0]
+        assert a.control("/lumensynth/matrix1/output2", 3)["ok"]          # a cell clicked
+        assert a.post("/api/edit", {"edits": [{"op": "rename", "id": "flat3", "name": "Kaleido"}]})["ok"]
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            grid = instance(a.json("/api/state"), "matrix1")["matrix"]
+            if grid["outputs"][1]["live"] == 3 and grid["inputs"][2]["source"] == "Kaleido":
+                break
+            time.sleep(0.1)
+        assert grid["outputs"][1]["live"] == 3
+        assert grid["inputs"][2]["source"] == "Kaleido"                   # renames relabel at once
+        params = [p["id"] for p in instance(a.json("/api/state"), "matrix1")["params"]]
+        assert "output4" in params and "quantize" in params               # OSC, MIDI learn: still parameters
+    finally:
+        a.close()

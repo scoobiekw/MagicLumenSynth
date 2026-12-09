@@ -75,6 +75,20 @@
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
   .param.learnable { grid-template-columns: 92px 1fr 88px auto; }
   .midi { display: inline-flex; gap: 2px; } .midi .learning { color: var(--accent); }
+  /* a Matrix router's grid (#87): inputs down the side, outputs across the top */
+  .matrix { overflow: auto; max-height: 360px; margin: 4px 0; }
+  .matrix table { border-collapse: separate; border-spacing: 2px; }
+  .matrix th { position: sticky; background: var(--panel); font-weight: normal; font-size: 11px; white-space: nowrap;
+               max-width: 96px; overflow: hidden; text-overflow: ellipsis; padding: 0 3px; }
+  .matrix thead th { top: 0; z-index: 1; } .matrix tbody th { left: 0; z-index: 1; text-align: right; }
+  .matrix thead th.corner { left: 0; z-index: 2; color: var(--dim); }
+  .matrix td { min-width: 20px; height: 20px; border: 1px solid #343a43; border-radius: 3px; background: #0f1114; cursor: pointer; }
+  .matrix td:hover { border-color: var(--accent); }
+  .matrix td.live { background: var(--accent); }
+  .matrix td.pending { background: repeating-linear-gradient(45deg, var(--warn) 0 3px, transparent 3px 6px); }
+  .matrix .unwired { opacity: .45; }
+  .matrix th.spare { outline: 1px dashed var(--dim); outline-offset: -1px; } .matrix td.spare { border-style: dashed; }
+  .matrix-midi { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
   .param button.mod { margin-left: auto; color: var(--dim); }
   .param button.mod.on { color: var(--accent); border-color: var(--accent); }
@@ -407,6 +421,67 @@ function updateMidiLearn(midi) {
   for (const b of midiButtons) b.update(midi);
 }
 
+// ---------------------------------------------------------------- Matrix router grid (#87)
+// Inputs down the side and outputs across the top, labelled with the names of the instances
+// wired to them. A lit cell is live, a striped one waits for the quantize point; unwired ports are
+// greyed, each row's spare dashed. Clicking a cell routes that input to that output (a parameter
+// change, so it waits for the quantize point); clicking a column's lit cell sets it to nothing.
+function matrixGrid(inst) {
+  const el = Object.assign(document.createElement("div"), {className: "group"});
+  el.append(Object.assign(document.createElement("h3"), {textContent: "Crosspoints"}));
+  const scroll = Object.assign(document.createElement("div"), {className: "matrix"});
+  const midi = Object.assign(document.createElement("div"), {className: "matrix-midi"});
+  el.append(scroll, midi);
+  const addr = id => CFG.control.param.replace("{instance}", inst.id).replace("{param}", id);
+  let seen = "", midiSeen = "";
+  const short = names => names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
+  function update(m) {
+    const sig = JSON.stringify(m);
+    if (sig === seen) return;
+    seen = sig;
+    const inName = i => i.source || `input ${i.number}`;
+    const outName = o => o.feeds.length ? o.feeds.join(", ") : `output ${o.number}`;
+    const lastIn = m.inputs.length - 1, lastOut = m.outputs.length - 1;
+    const table = document.createElement("table");
+    const head = table.createTHead().insertRow();
+    head.append(Object.assign(document.createElement("th"), {className: "corner", textContent: "in ↓ out →"}));
+    m.outputs.forEach((o, j) => {
+      const th = document.createElement("th");
+      th.textContent = o.feeds.length ? short(o.feeds) : `out ${o.number}`;
+      th.title = `${outName(o)} (output ${o.number})`;
+      th.classList.toggle("unwired", !o.wired);
+      th.classList.toggle("spare", j === lastOut && !o.wired);
+      head.append(th);
+    });
+    const body = table.createTBody();
+    m.inputs.forEach((i, k) => {
+      const tr = body.insertRow();
+      const th = document.createElement("th");
+      th.textContent = i.source || `in ${i.number}`;
+      th.title = `${inName(i)} (input ${i.number})`;
+      th.classList.toggle("unwired", !i.wired);
+      th.classList.toggle("spare", k === lastIn && !i.wired);
+      tr.append(th);
+      m.outputs.forEach((o, j) => {
+        const td = tr.insertCell();
+        const live = o.live === i.number, pending = o.pending === i.number;
+        const state = pending ? "pending" : live && o.pending === null ? "live" : live ? "live, changing" : "free";
+        td.className = [live ? "live" : "", pending ? "pending" : "", (!i.wired || !o.wired) ? "unwired" : "",
+                        (k === lastIn && !i.wired) || (j === lastOut && !o.wired) ? "spare" : ""].join(" ").trim();
+        td.title = `${inName(i)} → ${outName(o)} (${state})`;
+        td.onclick = () => send(addr(o.id), live ? 0 : i.number);
+      });
+    });
+    scroll.replaceChildren(table);
+    const ids = m.outputs.map(o => o.id).join(",");
+    if (ids !== midiSeen) {                     // MIDI learn per output: a CC or pads switch it
+      midiSeen = ids;
+      midi.replaceChildren("MIDI", ...m.outputs.map(o => midiLearn(addr(o.id), null, `out ${o.number}`)));
+    }
+  }
+  return {el, update};
+}
+
 let updaters = {};
 function buildInstances(state) {
   const root = $("instances");
@@ -434,7 +509,11 @@ function buildInstances(state) {
       box.append(routerButtons(inst));
     const rows = {};
     const groups = {};
+    const grid = inst.matrix ? matrixGrid(inst) : null;
+    const crosspoints = new Set(inst.matrix ? inst.matrix.outputs.map(o => o.id) : []);
+    if (grid) box.append(grid.el);
     for (const p of inst.params) {
+      if (crosspoints.has(p.id)) { rows[p.id] = () => {}; continue; }     // the grid shows them
       const g = p.group || "Other";
       if (!groups[g]) {
         groups[g] = document.createElement("div"); groups[g].className = "group";
@@ -449,7 +528,7 @@ function buildInstances(state) {
       groups[g].append(row);
       rows[p.id] = update;
     }
-    updaters[inst.id] = {rows, err, sends, presets, title: names.firstChild};
+    updaters[inst.id] = {rows, err, sends, presets, grid, title: names.firstChild};
     root.append(box);
   }
 }
@@ -510,7 +589,8 @@ function render(s) {
       const o = inst.output;
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "");
     }
-    for (const p of inst.params) u.rows[p.id](p);
+    for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
+    if (u.grid && inst.matrix) u.grid.update(inst.matrix);
     u.presets.update(inst.presets || []);
     dimIdle(inst);
   }
