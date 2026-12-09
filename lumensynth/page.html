@@ -902,7 +902,9 @@ const menubar = (() => {
       dialog("Keyboard shortcuts", t);
     },
     about: () => dialog("About MagicLumenSynth", [`MagicLumenSynth ${CFG.version}`,
-      `Renderer: ${(STATE && STATE.renderer) || CFG.host_error || "none"}`, `Settings folder: ${CFG.settings_folder}`].join("\n")),
+      `Renderer: ${(STATE && STATE.renderer) || CFG.host_error || "none"}`, `Settings folder: ${CFG.settings_folder}`,
+      "", "NDI In uses the NDI runtime installed on this computer (https://ndi.link/NDIRedistV6).",
+      "NDI® is a registered trademark of Vizrt NDI AB (https://ndi.video)."].join("\n")),
   };
   async function start() {
     await load();
