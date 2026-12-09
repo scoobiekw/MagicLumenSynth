@@ -89,7 +89,7 @@ def starter():
               {"from": ["routerb", "program"], "to": ["mixer", "b"]},
               {"from": ["mixer", "picture"], "to": ["output1", "picture"]}]
     return {"format": PATCH_FORMAT, "stage_white": 5200.0,
-            "clock": {"priority": ["pulse", "resolume", "rtpmidi", "usb_midi", "tap"], "beats_per_bar": 4},
+            "clock": {"priority": ["link", "pulse", "resolume", "rtpmidi", "usb_midi", "tap"], "beats_per_bar": 4},
             "layout": copy.deepcopy(LAYOUT), "instances": instances + chains, "wires": wires}
 
 

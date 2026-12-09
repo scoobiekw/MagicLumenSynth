@@ -37,8 +37,8 @@ git add vendor/MagicMoireStudio && git commit -m "Magic Moire Studio <version>"
 You need Python 3.12 or newer.
 
 ```bash
-pip install numpy pillow "moderngl<6" glcontext SpoutGL cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi   # Windows
-pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]" cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi   # macOS
+pip install numpy pillow "moderngl<6" glcontext SpoutGL cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0"   # Windows
+pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]" cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0"   # macOS
 python -m lumensynth                 # the window
 python -m lumensynth --browser       # the page in the browser instead
 python -m lumensynth --help          # headless runs, one-frame renders, ports
@@ -63,9 +63,9 @@ python -m pytest
 ```
 
 CI (`.github/workflows/tests.yml`) runs them on Windows, on a self-hosted runner (the maintainer's PC,
-where the GL tests run on its GPU), and on Linux with Mesa's software OpenGL. macOS runs only by hand
-(`.github/workflows/host-macos.yml`: `gh workflow run host-macos.yml --ref <branch>`), since its
-minutes cost about six times as much.
+where the GL tests run on its GPU), and on Linux with Mesa's software OpenGL. macOS runs on the
+same events in `.github/workflows/host-macos.yml` (GitHub's runners are free in a public repo), and
+by hand: `gh workflow run host-macos.yml --ref <branch>`.
 
 ## TouchOSC layout
 
@@ -75,7 +75,7 @@ new patch is). One landscape page has:
 - **Router A** and **Router B**: Program and Preview buttons for inputs 1 and 2 (the rig's
   Looks), **Take**, and Quantize (Now, Beat, Bar).
 - **Mixer**: the A–B crossfade, **Auto** with its length in beats, and the blend Mode.
-- **Clock**: **Tap** (tap tempo) and the clock source (Pulse, Resolume, rtpMIDI, USB MIDI): the
+- **Clock**: **Tap** (tap tempo) and the clock source (Link, Pulse, Resolume, rtpMIDI, USB MIDI): the
   one picked leads the master clock when it is there. Tap tempo always comes last, so it isn't one
   to pick.
 
