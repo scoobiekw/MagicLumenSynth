@@ -191,3 +191,14 @@ def test_every_row_of_choices_runs_left_to_right_under_its_labels():
     radios = {n.findtext("properties/property[key='name']/value"): prop(n, "orientation")
               for n in root.iter("node") if n.get("type") == "RADIO"}
     assert radios and set(radios.values()) == {"1"}, radios
+
+
+def test_every_row_of_choices_receives_its_address_so_feedback_reaches_its_script():
+    """TouchOSC only hands a control the messages one of its OSC messages receives: without a
+    receive-only message for its address, a row's onReceiveOSC never hears the host (a Take's
+    swapped Program and Preview didn't show)."""
+    for node_type, name, msgs, tag, _ in controls():
+        if node_type != "RADIO":
+            continue
+        address = tag.split()[1]
+        assert [(m["path"], m["send"], m["receive"]) for m in msgs] == [(address, False, True)], name

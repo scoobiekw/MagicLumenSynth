@@ -109,8 +109,8 @@ def partial(type_, conversion, v, lo=0, hi=1):
             f"<scaleMin>{lo}</scaleMin><scaleMax>{hi}</scaleMax></partial>")
 
 
-def osc(address, condition, args="", receive=False):
-    return ("<osc><enabled>1</enabled><send>1</send>"
+def osc(address, condition, args="", receive=False, send=True):
+    return (f"<osc><enabled>1</enabled><send>{int(send)}</send>"
             f"<receive>{int(receive)}</receive><feedback>0</feedback><connections>00001</connections>"
             f"<triggers><trigger><var>{cdata('x')}</var><condition>{condition}</condition></trigger></triggers>"
             f"<path>{partial('CONSTANT', 'STRING', address)}</path><arguments>{args}</arguments></osc>")
@@ -152,7 +152,9 @@ def row(name, kind, address, steps, frame, colour):
     out = [node("RADIO", name, frame, [prop("color", "c", colour), prop("steps", "i", len(steps)),
                                        prop("orientation", "i", 1), prop("tag", "s", tag),
                                        prop("script", "s", CHOICE_SCRIPT)],
-                values=value("x", 0) + value("touch", "false"))]
+                values=value("x", 0) + value("touch", "false"),
+                # receive only: TouchOSC hands the script (onReceiveOSC) only what a message receives
+                messages=osc(address, "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False))]
     step = w / len(steps)
     out += [label(f"{name}_{c}", text, (round(x + i * step), y, round(step), h), 16)
             for i, (c, text) in enumerate(steps)]
