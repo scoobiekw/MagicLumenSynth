@@ -1,0 +1,85 @@
+// Geometry: moves a Picture. Each output pixel is mapped back into the source (an inverse
+// mapping), in this order:
+//   position -> rotate (rotate + spin) -> scale (uniform x per axis), about the pivot;
+//   the mirror fold; tiling; flips; then the edge mode for what falls outside the source.
+// Positions and the pivot are frame-relative (the pivot 0..1 from the bottom-left, centre by
+// default; positive positions move right and up), angles turn counter-clockwise, and spin is
+// the host's accumulated turns (a rate per bar of the master clock). Turning is done in pixels,
+// so it keeps the frame's aspect. The source is read bilinearly, each tap through the edge
+// mode. At the defaults every output pixel reads its own source pixel. Any kind reads as its
+// picture.
+uniform sampler2D in_picture;
+uniform int plug_picture;
+uniform int kind_picture;
+
+uniform int flip_h, flip_v;
+uniform float position_x, position_y, rotate, spin;
+uniform float scale, scale_x, scale_y, pivot_x, pivot_y;
+uniform int mirror;                     // off, left_to_right, right_to_left, top_to_bottom, bottom_to_top, quad, kaleidoscope
+uniform float segments;
+uniform float tiles;
+uniform int edge;                       // black, clamp, repeat, mirror
+
+layout(location = 0) out vec4 picture;
+
+const float TAU = 6.28318530718;
+
+vec2 turn(vec2 v, float a)
+{
+    float c = cos(a), s = sin(a);
+    return vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+vec4 tap(ivec2 i, ivec2 size)           // one source texel, through the edge mode
+{
+    if (edge == 0) {
+        if (any(lessThan(i, ivec2(0))) || any(greaterThanEqual(i, size))) return vec4(0.0);
+    } else if (edge == 1) {
+        i = clamp(i, ivec2(0), size - 1);
+    } else if (edge == 2) {
+        i = ((i % size) + size) % size;
+    } else {
+        ivec2 m = ((i % (2 * size)) + 2 * size) % (2 * size);
+        i = ivec2(m.x >= size.x ? 2 * size.x - 1 - m.x : m.x, m.y >= size.y ? 2 * size.y - 1 - m.y : m.y);
+    }
+    return lumen_picture(texelFetch(in_picture, i, 0), kind_picture);
+}
+
+void main()
+{
+    if (plug_picture == 0) { picture = vec4(0.0); return; }
+    vec2 res = resolution;
+    ivec2 size = ivec2(res);
+    // position -> rotate -> scale about the pivot, undone for this output pixel
+    vec2 pivot = vec2(pivot_x, pivot_y) * res;
+    vec2 d = (gl_FragCoord.xy - pivot) / (scale * vec2(scale_x, scale_y));
+    d = turn(d, -(rotate / 360.0 + spin) * TAU);
+    vec2 s = (d + pivot - vec2(position_x, position_y) * res) / res;     // 0..1 across the source
+    // the mirror fold
+    if (mirror == 1 && s.x > 0.5) s.x = 1.0 - s.x;
+    else if (mirror == 2 && s.x < 0.5) s.x = 1.0 - s.x;
+    else if (mirror == 3 && s.y < 0.5) s.y = 1.0 - s.y;
+    else if (mirror == 4 && s.y > 0.5) s.y = 1.0 - s.y;
+    else if (mirror == 5) {
+        if (s.x > 0.5) s.x = 1.0 - s.x;
+        if (s.y < 0.5) s.y = 1.0 - s.y;
+    } else if (mirror == 6) {                   // wedges about the centre: the first starts straight up
+        vec2 p = (s - 0.5) * res;               // and turns left; each is mirrored into it
+        float wedge = TAU / segments;
+        float a = mod(atan(p.y, p.x) - TAU / 4.0, wedge);
+        if (a > wedge / 2.0) a = wedge - a;
+        s = turn(vec2(length(p), 0.0), a + TAU / 4.0) / res + 0.5;
+    }
+    // tiling: the frame holds tiles x tiles copies; outside them the edge mode still applies
+    s *= tiles;
+    s -= clamp(floor(s), 0.0, tiles - 1.0);
+    // flips
+    if (flip_h == 1) s.x = 1.0 - s.x;
+    if (flip_v == 1) s.y = 1.0 - s.y;
+    // bilinear, each tap through the edge mode
+    vec2 t = s * res - 0.5;
+    ivec2 i = ivec2(floor(t));
+    vec2 f = t - floor(t);
+    picture = mix(mix(tap(i, size), tap(i + ivec2(1, 0), size), f.x),
+                  mix(tap(i + ivec2(0, 1), size), tap(i + ivec2(1, 1), size), f.x), f.y);
+}

@@ -35,6 +35,9 @@ the host reads the manifest and runs the passes. A manifest says:
                     patch can override it per instance); DEFAULT_GLIDE when absent.
                     "rate": true marks a rate parameter (a speed, in unit per second); the host
                     accumulates it, and the shader's uniform of that name is the position.
+                    "rate": "per_bar" is a rate in unit per bar of the master clock (Geometry's
+                    spin, in turns per bar): it moves on with the beats, so it stays in phase
+                    with the bar, and a change of speed never jumps its position.
                     "field": true marks a field-driven float: it also takes a wire (to the
                     parameter's id) and a depth, and the shader reads it per pixel through
                     drive_<id>(<id>) (graph.py).
@@ -130,6 +133,7 @@ class Parameter:
     fade: tuple = None          # triggers: (float id, choice id of its length in beats) for an Auto
     per_port: str = None        # declared once for a growing output row (manifests only)
     port: tuple = None          # one port's copy of a per_port parameter: (its declaration's id, n)
+    per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
 
 
 @dataclass(frozen=True)
@@ -275,13 +279,16 @@ def _parameter(raw, where):
         if ptype != "trigger" or not isinstance(fade, dict):
             raise ManifestError(f"{where}: only a trigger fades, with {{parameter, beats}} ({pid})")
         fade = (fade.get("parameter"), fade.get("beats"))
+    rate = raw.get("rate", False)
+    if rate not in (True, False, "per_bar") or (rate and ptype != "float"):
+        raise ManifestError(f"{where}: a rate is a float, with rate true or \"per_bar\" ({pid})")
     per_port = raw.get("per_port")
     if per_port is not None and (not isinstance(per_port, str) or ptype in ("trigger", "text") or field):
         raise ManifestError(f"{where}: per_port names a growing output, on a value parameter ({pid})")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
-                     raw.get("group", ""), choices, bool(raw.get("rate", False)),
+                     raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
-                     whole=whole, swaps=swaps, fade=fade, per_port=per_port)
+                     whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_bar=rate == "per_bar")
 
 
 def _beats(choice):

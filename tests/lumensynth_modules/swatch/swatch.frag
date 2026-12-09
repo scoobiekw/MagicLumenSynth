@@ -1,6 +1,6 @@
 // A test module: a uniform colour (r, g, b) given in sRGB (0..1) at alpha a, as a Picture wire
 // carries it: linear light, premultiplied. With `split`, the left half of the frame is the colour
-// and the right half transparent black, with a 1 px white marker at the top-left corner pixel,
+// and the right half transparent black, with a 2x2 px white marker in the top-left corner,
 // so tests can see where pixels went.
 uniform float r;
 uniform float g;
@@ -21,6 +21,6 @@ void main()
     if (split == 1) {
         ivec2 p = ivec2(gl_FragCoord.xy);
         if (p.x >= int(resolution.x) / 2) picture = vec4(0.0);
-        if (p.x == 0 && p.y == int(resolution.y) - 1) picture = vec4(1.0);
+        if (p.x < 2 && p.y >= int(resolution.y) - 2) picture = vec4(1.0);
     }
 }

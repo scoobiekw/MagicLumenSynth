@@ -1,0 +1,179 @@
+"""The Geometry module through the headless Host (MagicLumenSynth, #90): an Effect that moves a
+picture. Per output pixel it maps back into the source: position -> rotate (plus spin) -> scale
+around the pivot, then the mirror fold, then tiling, then the edge mode for what falls outside.
+Spin is a rate in turns per bar of the master clock. At its defaults it passes the picture
+through.
+
+The input is the swatch test module, split: the left half an opaque colour, the right half
+transparent black, with a 2x2 white marker in the top-left corner. The frame is 8x8 px and is
+read top row first, so the marker starts at rows 0-1, columns 0-1. Positive angles turn
+counter-clockwise, positive positions move right and up."""
+import os
+import sys
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+
+TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
+N = 8                                   # the frame, px
+COLOUR = (0.2, 0.6, 0.4)                # the swatch, sRGB
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def patch(**geometry):
+    return {"format": 3,
+            "instances": [{"id": "swatch1", "module": "swatch",
+                           "params": {"r": COLOUR[0], "g": COLOUR[1], "b": COLOUR[2], "split": True}},
+                          {"id": "geometry1", "module": "geometry", "params": geometry}],
+            "wires": [{"from": ["swatch1", "picture"], "to": ["geometry1", "picture"]}]}
+
+
+@pytest.fixture
+def host(ctx):
+    with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as h:
+        h.load_patch(patch())
+        yield h
+
+
+def frame(host, **params):
+    """geometry1's output with `params` set (glides done), top row first."""
+    for k, v in params.items():
+        host.apply_control_message(f"/lumensynth/geometry1/{k}", [v])
+    host.set_time(host.time + 10)
+    host.run_frame()
+    return host.read_output("geometry1")
+
+
+def source(host):
+    host.run_frame()
+    return host.read_output("swatch1")
+
+
+def white(px):
+    return bool(np.allclose(px, 1.0, atol=1e-3))
+
+
+def marker(out):
+    """The (row, column) of the top-left pixel of each 2x2 white block."""
+    w = np.all(np.isclose(out, 1.0, atol=1e-3), axis=2)
+    return sorted((r, c) for r in range(N - 1) for c in range(N - 1)
+                  if w[r, c] and w[r + 1, c] and w[r, c + 1] and w[r + 1, c + 1]
+                  and not (r and w[r - 1, c]) and not (c and w[r, c - 1]))
+
+
+def test_the_defaults_pass_the_picture_through(host):
+    assert np.allclose(frame(host), source(host), atol=1e-5)
+
+
+def test_flip_h_moves_the_left_edge_marker_to_the_right_edge(host):
+    out = frame(host, flip_h=1)
+    assert marker(out) == [(0, 6)]
+    assert out[4, 1, 3] == 0 and out[4, 6, 3] == 1             # the colour is on the right now
+    assert marker(frame(host, flip_h=0, flip_v=1)) == [(6, 0)]
+
+
+def test_rotate_90_turns_the_marker_a_quarter_about_the_pivot(host):
+    assert marker(frame(host, rotate=90)) == [(6, 0)]           # top-left to bottom-left
+    assert marker(frame(host, rotate=-90)) == [(0, 6)]
+    # about the bottom-left corner instead: top-left goes off the frame to the left
+    out = frame(host, rotate=90, pivot_x=0, pivot_y=0)
+    assert marker(out) == [] and out[6, 0, 3] == 0
+
+
+def test_scale_half_with_edge_black_leaves_a_black_border(host):
+    out = frame(host, scale=0.5, edge="black")
+    for border in (out[0], out[-1], out[:, 0], out[:, -1]):
+        assert np.all(border[:, 3] == 0)
+    assert out[4, 3, 3] == pytest.approx(1)                      # the picture, smaller, in the middle
+
+
+def test_scale_x_and_y_stretch_separately(host):
+    out = frame(host, scale_x=0.5, edge="black")
+    assert np.all(out[:, 0, 3] == 0) and out[0, 2, 3] == pytest.approx(1)
+
+
+def test_position_moves_the_marker(host):
+    assert marker(frame(host, position_x=0.25)) == [(0, 2)]
+    assert marker(frame(host, position_x=0, position_y=-0.25)) == [(2, 0)]
+
+
+def test_each_mirror_mode_makes_its_symmetry(host):
+    out = frame(host, mirror="left_to_right")
+    assert np.allclose(out, out[:, ::-1]) and marker(out) == [(0, 0), (0, 6)]
+    out = frame(host, mirror="right_to_left")
+    assert np.allclose(out, out[:, ::-1]) and np.all(out[..., 3] == 0)    # the empty half, twice
+    out = frame(host, mirror="top_to_bottom")
+    assert np.allclose(out, out[::-1]) and marker(out) == [(0, 0), (6, 0)]
+    out = frame(host, mirror="bottom_to_top")
+    assert np.allclose(out, out[::-1]) and marker(out) == []
+    out = frame(host, mirror="quad")
+    assert np.allclose(out, out[::-1]) and np.allclose(out, out[:, ::-1])
+    assert marker(out) == [(0, 0), (0, 6), (6, 0), (6, 6)]
+
+
+@pytest.mark.parametrize("segments", [2, 4])
+def test_kaleidoscope_n_gives_n_fold_symmetry(host, segments):
+    out = frame(host, mirror="kaleidoscope", segments=segments)
+    assert np.allclose(out, np.rot90(out, 4 // segments), atol=1e-4)
+    assert out[..., 3].max() == pytest.approx(1)              # the wedge (from straight up, turning left) has the picture
+
+
+def test_tiles_2_repeats_the_marker_four_times(host):
+    out = frame(host, tiles=2)                                  # each copy half size: the marker is 1 px
+    assert [(r, c) for r in range(N) for c in range(N) if white(out[r, c])] == [(0, 0), (0, 4), (4, 0), (4, 4)]
+
+
+def test_each_edge_mode_fills_the_outside_as_named(host):
+    assert frame(host, scale=0.5, edge="black")[0, 0, 3] == 0
+    assert white(frame(host, edge="clamp")[0, 0])                  # the corner's own pixel
+    mirrored = frame(host, edge="mirror")[0, 0]
+    assert mirrored[3] == pytest.approx(1) and not white(mirrored)
+    # moved half a frame left: black leaves the right half empty, repeat wraps the left half round
+    assert frame(host, scale=1, position_x=-0.5, edge="black")[0, 4, 3] == 0
+    assert marker(frame(host, edge="repeat")) == [(0, 4)]
+
+
+def test_spin_at_one_turn_per_bar_has_turned_90_degrees_after_one_beat(ctx):
+    with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch(spin=1))                          # 120 BPM, 4/4: a beat is 0.5 s
+        host.set_time(0.5)
+        host.run_frame()
+        assert marker(host.read_output("geometry1")) == [(6, 0)]
+
+
+def test_changing_spin_never_jumps_the_angle(ctx):
+    with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch(spin=1))
+        host.set_time(0.5)
+        host.run_frame()
+        before = host.read_output("geometry1")
+        host.apply_control_message("/lumensynth/geometry1/spin", [3])
+        host.run_frame()                                        # same instant: same angle
+        assert np.allclose(host.read_output("geometry1"), before)
+
+
+def test_its_controls_take_modulators_presets_and_midi_learn(ctx, tmp_path):
+    with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=tmp_path) as host:
+        host.load_patch(patch())
+        assert host.apply_control_message("/lumensynth/geometry1/rotate/mod/shape", ["sine"])
+        assert host.resolve("/lumensynth/geometry1/scale/norm") is not None
+        host.apply_control_message("/lumensynth/geometry1/mirror", ["quad"])
+        host.save_preset("geometry1", "Quad")
+        host.apply_control_message("/lumensynth/geometry1/mirror", ["off"])
+        host.recall_preset("geometry1", "Quad")
+        assert host.patch()["instances"][1]["params"]["mirror"] == "quad"
