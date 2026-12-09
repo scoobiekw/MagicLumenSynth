@@ -1,0 +1,311 @@
+"""Source modules (Texture In, NDI In, Camera In) through the headless Host seam: what each shows
+of the picture its source sends, placed on the canvas by `fit`, as a Picture (linear light,
+premultiplied), and which receivers the host keeps open.
+
+Receivers are stand-ins (the Host's `receivers`) that give pictures through the CPU, as NDI,
+Syphon and cameras do, so these run where none of the libraries exists. Two tests receive for
+real on this computer: Spout (Windows, SpoutGL) and NDI (cyndilib), each sending to itself; they
+skip where the library is missing. The GL tests skip without an OpenGL 3.3 context."""
+import os
+import sys
+import time
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
+from lumensynth.receives import CpuReceiver, Unavailable, pick  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def srgb(v):
+    """What an 8-bit sRGB value is in linear light (worked from the sRGB curve)."""
+    c = v / 255
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+class Feed(CpuReceiver):
+    """A stand-in source: gives its pictures one a frame, then none new (the last is held)."""
+
+    def __init__(self, system, name, options, pictures, swizzle="RGBA"):
+        super().__init__()
+        self.system, self.name, self.options = system, name, options
+        self.pictures, self.swizzle, self.closed = list(pictures), swizzle, False
+        self.source = name
+
+    def latest(self):
+        return self.pictures.pop(0) if self.pictures else None
+
+    def close(self):
+        self.closed = True
+        self.release()
+
+
+class Receivers:
+    """Stands in for the host's receivers: `pictures[(system, name)]` are what that source sends."""
+
+    def __init__(self):
+        self.opened, self.pictures, self.swizzle = [], {}, {}
+
+    def __call__(self, system, name, options, receives):
+        if system == "camera" and name == "unplugged":
+            raise LookupError("no camera called 'unplugged'")
+        if system == "nowhere":
+            raise Unavailable("not here")
+        feed = Feed(system, name, options, self.pictures.get((system, name), []), self.swizzle.get(system, "RGBA"))
+        self.opened.append(feed)
+        return feed
+
+    def live(self):
+        return [(f.system, f.name) for f in self.opened if not f.closed]
+
+
+def grid():
+    """A 4x4 picture whose pixel at row r, column c is (64 c, 64 r, 0, 255): where it lands says
+    which of its pixels each canvas pixel shows. Top row first."""
+    g = np.zeros((4, 4, 4), np.uint8)
+    for r in range(4):
+        for c in range(4):
+            g[r, c] = (64 * c, 64 * r, 0, 255)
+    return g
+
+
+def which(pixel):
+    """The (row, column) of grid() a canvas pixel shows, or None where it is transparent."""
+    if pixel[3] == 0:
+        return None
+    return round(pixel[1] ** (1 / 2.2) * 255 / 64), round(pixel[0] ** (1 / 2.2) * 255 / 64)
+
+
+def rig(module, **params):
+    return {"format": 3, "instances": [{"id": "in1", "module": module, "params": params}], "wires": []}
+
+
+def show(ctx, size, picture, module="ndi_in", system="ndi", name="any", platform=None, **params):
+    receivers = Receivers()
+    receivers.pictures[(system, name)] = [picture]
+    with Host(size, ctx=ctx, receivers=receivers, platform=platform) as host:
+        host.load_patch(rig(module, **params))
+        host.watch(["in1"])
+        host.run_frame()
+        return host.read_output("in1"), host.status()["sources"]["in1"], receivers
+
+
+def test_a_source_shows_its_picture_right_way_up_in_linear_light_premultiplied(ctx):
+    picture = np.zeros((2, 4, 4), np.uint8)
+    picture[0, 0] = (255, 0, 0, 255)           # top-left: red
+    picture[1, 3] = (128, 128, 128, 128)       # bottom-right: half grey, half covering
+    out, status, _ = show(ctx, (4, 2), picture)
+    assert np.allclose(out[0, 0], (1, 0, 0, 1), atol=1e-3)
+    half = srgb(128) * 128 / 255
+    assert np.allclose(out[1, 3], (half, half, half, 128 / 255), atol=2e-3)
+    assert status == {"system": "ndi", "source": "any", "receiving": True, "size": [4, 2], "error": None}
+
+
+def test_alpha_off_makes_it_opaque(ctx):
+    picture = np.full((2, 2, 4), (255, 255, 255, 0), np.uint8)
+    out, _, _ = show(ctx, (2, 2), picture, alpha=False)
+    assert np.allclose(out, 1, atol=1e-3)
+
+
+def test_fit_shows_all_of_it_with_bars(ctx):
+    out, _, _ = show(ctx, (8, 4), grid(), fit="fit")     # square on 2:1: bars left and right
+    assert [which(p) for p in out[0]] == [None, None, (0, 0), (0, 1), (0, 2), (0, 3), None, None]
+    assert [which(out[r, 2]) for r in range(4)] == [(0, 0), (1, 0), (2, 0), (3, 0)]
+
+
+def test_fill_crops_to_the_middle(ctx):
+    out, _, _ = show(ctx, (4, 2), grid(), fit="fill")    # square on 2:1: the middle two rows
+    assert [[which(p) for p in row] for row in out] == [[(1, c) for c in range(4)], [(2, c) for c in range(4)]]
+
+
+def test_stretch_fills_the_canvas_with_all_of_it(ctx):
+    out, _, _ = show(ctx, (4, 4), grid()[:, :2].repeat(2, axis=1), fit="stretch")   # 2 wide, 4 high
+    assert [which(p) for p in out[1]] == [(1, 0), (1, 0), (1, 1), (1, 1)]
+
+
+def test_native_shows_it_pixel_for_pixel_in_the_middle(ctx):
+    out, _, _ = show(ctx, (8, 8), grid(), fit="native")
+    assert which(out[2, 2]) == (0, 0) and which(out[5, 5]) == (3, 3)
+    assert which(out[1, 1]) is None and which(out[6, 6]) is None
+
+
+def test_a_camera_is_opaque_and_its_bgr_frames_read_right(ctx):
+    receivers = Receivers()
+    receivers.swizzle["camera"] = "BGR1"
+    receivers.pictures[("camera", "any")] = [np.array([[[0, 0, 255]]], np.uint8)]     # BGR: red
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(rig("camera_in"))
+        host.watch(["in1"])
+        host.run_frame()
+        assert np.allclose(host.read_output("in1"), (1, 0, 0, 1), atol=1e-3)
+
+
+def test_before_a_frame_comes_it_shows_transparent_black_and_says_it_is_waiting(ctx):
+    out, status, _ = show(ctx, (2, 2), None, name="any")         # the source sends nothing yet
+    assert not out.any()
+    assert status["receiving"] is False and status["error"].startswith("waiting for")
+
+
+def test_a_source_that_stops_holds_its_last_frame(ctx):
+    receivers = Receivers()
+    receivers.pictures[("ndi", "any")] = [np.full((1, 1, 4), 255, np.uint8)]
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(rig("ndi_in"))
+        host.watch(["in1"])
+        for t in range(3):
+            host.set_time(t)
+            host.run_frame()
+        assert np.allclose(host.read_output("in1"), 1, atol=1e-3)
+        assert len(receivers.opened) == 1
+
+
+def test_a_camera_not_plugged_in_says_so_and_shows_nothing(ctx):
+    out, status, _ = show(ctx, (2, 2), None, module="camera_in", system="camera", name="unplugged",
+                          device="unplugged")
+    assert not out.any() and status["error"] == "no camera called 'unplugged'"
+
+
+def test_texture_in_receives_over_spout_on_windows_and_syphon_on_macos(ctx):
+    _, status, receivers = show(ctx, (2, 2), grid(), module="texture_in", system="spout", platform="win32")
+    assert status["system"] == "spout" and receivers.opened[0].system == "spout"
+    _, status, receivers = show(ctx, (2, 2), grid(), module="texture_in", system="syphon", platform="darwin")
+    assert status["system"] == "syphon"
+
+
+def test_two_modules_on_one_source_share_its_receiver_and_a_new_choice_opens_another(ctx):
+    receivers = Receivers()
+    patch = rig("ndi_in", source="Camera")
+    patch["instances"].append({"id": "in2", "module": "ndi_in", "params": {"source": "Camera"}})
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(patch)
+        host.watch(["in1", "in2"])
+        host.run_frame()
+        assert receivers.live() == [("ndi", "Camera")]
+        host.apply_control_message("/lumensynth/in2/bandwidth", ["lowest"])
+        host.set_time(1)
+        host.run_frame()
+        assert [f.options for f in receivers.opened if not f.closed] == [{"bandwidth": "highest"}, {"bandwidth": "lowest"}]
+        host.apply_control_message("/lumensynth/in1/source", ["Stage"])
+        host.apply_control_message("/lumensynth/in2/source", ["Stage"])
+        host.set_time(2)
+        host.run_frame()
+        assert receivers.live() == [("ndi", "Stage"), ("ndi", "Stage")]      # Camera's are closed
+
+
+def test_an_idle_source_keeps_its_receiver_open_and_one_taken_out_closes_it(ctx):
+    receivers = Receivers()
+    patch = rig("ndi_in")
+    patch["instances"].append({"id": "in2", "module": "ndi_in", "params": {"source": "Stage"}})
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(patch)
+        host.watch(["in1"])
+        host.run_frame()
+        host.set_time(1)
+        host.run_frame()
+        assert "in1" in host.status()["ran"] and "in2" not in host.status()["ran"]      # in2 is idle
+        assert sorted(receivers.live()) == [("ndi", "Stage"), ("ndi", "any")]
+        assert host.status()["sources"]["in2"]["source"] == "Stage"
+        host.load_patch(rig("ndi_in", source="Stage"))
+        host.set_time(2)
+        host.run_frame()
+        assert receivers.live() == [("ndi", "Stage")]
+
+
+def test_a_system_that_isnt_here_says_why(ctx):
+    receivers = Receivers()
+    with Host((2, 2), ctx=ctx, receivers=receivers, platform="win32") as host:
+        host.receives.texture_system = "nowhere"
+        host.load_patch(rig("texture_in"))
+        host.watch(["in1"])
+        host.run_frame()
+        assert host.status()["sources"]["in1"]["error"] == "not here"
+        assert not host.read_output("in1").any()
+
+
+def test_a_source_name_picks_exactly_then_by_part_ignoring_case():
+    names = ["STAGE-PC (Camera)", "STAGE-PC (Camera 2)", "FOH (Slides)"]
+    assert pick(names, "any") == "STAGE-PC (Camera)"
+    assert pick(names, "STAGE-PC (Camera 2)") == "STAGE-PC (Camera 2)"
+    assert pick(names, "stage-pc (camera 2)") == "STAGE-PC (Camera 2)"
+    assert pick(names, "slides") == "FOH (Slides)"
+    assert pick(names, "Projector") is None
+    assert pick([], "any") is None
+
+
+# ---- receiving for real, on this computer
+
+def test_spout_receives_a_sender_on_this_computer(ctx):
+    SpoutGL = pytest.importorskip("SpoutGL")
+    w, h = 8, 4
+    picture = np.zeros((h, w, 4), np.uint8)
+    picture[..., 3] = 255
+    picture[0, 0] = (255, 0, 0, 255)                     # top-left: red
+    texture = ctx.texture((w, h), 4, picture[::-1].tobytes())  # GL's rows, bottom up
+    sender = SpoutGL.SpoutSender()
+    sender.setSenderName("LumenSynth test sender")
+    try:
+        with Host((w, h), ctx=ctx, platform="win32") as host:
+            host.load_patch(rig("texture_in", source="LumenSynth test sender"))
+            host.watch(["in1"])
+            for t in range(5):
+                sender.sendTexture(texture.glo, 0x0DE1, w, h, True, 0)
+                host.set_time(t)
+                host.run_frame()
+            out = host.read_output("in1")
+            assert host.status()["sources"]["in1"]["size"] == [w, h]
+    finally:
+        sender.releaseSender()
+        texture.release()
+    assert np.allclose(out[0, 0], (1, 0, 0, 1), atol=1e-2)
+    assert np.allclose(out[h - 1, w - 1], (0, 0, 0, 1), atol=1e-2)
+
+
+def test_ndi_receives_a_source_on_this_computer(ctx):
+    pytest.importorskip("cyndilib")
+    from fractions import Fraction
+
+    from cyndilib.sender import Sender
+    from cyndilib.video_frame import VideoSendFrame
+    from cyndilib.wrapper.ndi_structs import FourCC
+    w, h = 64, 32
+    picture = np.zeros((h, w, 4), np.uint8)
+    picture[..., 3] = 255
+    picture[:8, :8] = (255, 0, 0, 255)                   # top-left: red (NDI's compression blurs edges)
+    frame = VideoSendFrame()
+    frame.set_resolution(w, h)
+    frame.set_frame_rate(Fraction(30))
+    frame.set_fourcc(FourCC.RGBA)
+    sender = Sender("LumenSynth test source")
+    sender.set_video_frame(frame)
+    sender.open()
+    try:
+        with Host((w, h), ctx=ctx) as host:
+            host.load_patch(rig("ndi_in", source="LumenSynth test source"))
+            host.watch(["in1"])
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline and not host.status()["sources"]["in1"]["receiving"]:
+                sender.write_video_async(picture.ravel())
+                time.sleep(1 / 30)
+                host.set_time(time.monotonic())
+                host.run_frame()
+            status, out = host.status()["sources"]["in1"], host.read_output("in1")
+    finally:
+        sender.close()
+    if not status["receiving"]:
+        pytest.skip(f"no NDI source found on this computer's network: {status['error']}")
+    assert status["source"].endswith("(LumenSynth test source)") and status["size"] == [w, h]
+    assert np.allclose(out[2, 2], (1, 0, 0, 1), atol=0.05)
+    assert np.allclose(out[h - 3, w - 3], (0, 0, 0, 1), atol=0.05)

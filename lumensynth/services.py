@@ -32,6 +32,17 @@ router  A Router's buses (router.py): binds the wires into the inputs its `progr
           int bus_<b>_kind       the wire's KIND_*
 
 viewer  A Viewer (viewers.py): a module with no pass. Sets nothing.
+
+texture_in, ndi, camera
+        A source module's receive (receives.py): before the pass, the latest frame from the
+        source its `source` (Camera In: `device`) parameter names, over the host's video system
+        (Texture In: Spout on Windows, Syphon on macOS), NDI or a camera, with NDI In's
+        `bandwidth` and Camera In's `size` and `fps`. Idle, it keeps its receiver open, so
+        cutting to it is instant. Sets (shaders/LumenSource.glsl reads them):
+          sampler2D source_frame   the frame: sRGB 8-bit, straight alpha (1x1 black before one)
+          vec2 source_size         its width, height in px
+          int source_live          1 once a frame has come
+          int source_top_first     1 when its first row is the picture's top
 """
 import moderngl
 
@@ -163,4 +174,50 @@ class ViewerService(Service):
         pass
 
 
-SERVICES = {"light": LightService, "video": SendService, "router": RouterService, "viewer": ViewerService}
+class SourceService(Service):
+    """Receives a source module's picture (receives.py) and binds it for its pass."""
+    system = None
+    options = ()            # the parameters that open a different receiver
+    name = "source"         # the parameter that names the source
+
+    def __init__(self, graph):
+        self.graph = graph
+
+    def _owner(self):
+        return next(i for i in self.graph.instances.values() if self in i.services)
+
+    def _receive(self, params):
+        receives = self.graph.receives
+        system = receives.texture_system if self.system is None else self.system
+        return system, params[self.name], {o: params[o] for o in self.options}
+
+    def uniforms(self, params, unit):
+        system, name, options = self._receive(params)
+        texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options)
+        (texture or self.graph.empty).use(unit)
+        receiver_top_first = self.graph.receives.top_first(system, name, options)
+        return {"source_frame": unit, "source_size": tuple(float(v) for v in (texture.size if texture else (1, 1))),
+                "source_live": int(texture is not None), "source_top_first": int(receiver_top_first)}
+
+    def idle(self, inst):
+        system, name, options = self._receive(self.graph.values(inst))
+        self.graph.receives.keep(system, name, inst.id, options)
+
+
+class TextureInService(SourceService):
+    pass
+
+
+class NdiService(SourceService):
+    system = "ndi"
+    options = ("bandwidth",)
+
+
+class CameraService(SourceService):
+    system = "camera"
+    options = ("size", "fps")
+    name = "device"
+
+
+SERVICES = {"light": LightService, "video": SendService, "router": RouterService, "viewer": ViewerService,
+            "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService}

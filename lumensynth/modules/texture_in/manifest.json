@@ -1,0 +1,18 @@
+{
+  "id": "texture_in",
+  "version": "0.1.0",
+  "name": "Texture In",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "source", "type": "text", "default": "any", "group": "Source"},
+    {"id": "fit", "type": "choice", "choices": ["fit", "fill", "stretch", "native"], "default": "fit", "group": "Source"},
+    {"id": "alpha", "type": "toggle", "default": true, "group": "Source"}
+  ],
+  "passes": [
+    {"fragment": "texture_in.frag", "include": ["LumenSource.glsl"]}
+  ],
+  "services": ["texture_in"]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "camera_in",
+  "version": "0.1.0",
+  "name": "Camera In",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "device", "type": "text", "default": "any", "group": "Source"},
+    {"id": "size", "type": "choice", "choices": ["auto", "720p", "1080p", "2160p"], "default": "auto", "group": "Source"},
+    {"id": "fps", "type": "choice", "choices": ["auto", "30", "60"], "default": "auto", "group": "Source"},
+    {"id": "fit", "type": "choice", "choices": ["fit", "fill", "stretch", "native"], "default": "fit", "group": "Source"}
+  ],
+  "passes": [
+    {"fragment": "camera_in.frag", "include": ["LumenSource.glsl"]}
+  ],
+  "services": ["camera"]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "ndi_in",
+  "version": "0.1.0",
+  "name": "NDI In",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "source", "type": "text", "default": "any", "group": "Source"},
+    {"id": "bandwidth", "type": "choice", "choices": ["highest", "lowest"], "default": "highest", "group": "Source"},
+    {"id": "fit", "type": "choice", "choices": ["fit", "fill", "stretch", "native"], "default": "fit", "group": "Source"},
+    {"id": "alpha", "type": "toggle", "default": true, "group": "Source"}
+  ],
+  "passes": [
+    {"fragment": "ndi_in.frag", "include": ["LumenSource.glsl"]}
+  ],
+  "services": ["ndi"]
+}
