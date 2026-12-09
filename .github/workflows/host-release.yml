@@ -138,7 +138,7 @@ jobs:
           New-Item -ItemType Directory $cfg | Out-Null
           $env:LUMENSYNTH_CONFIG_DIR = $cfg
           $p = Start-Process dist\MagicLumenSynth.exe -ArgumentList "--self-test" -PassThru
-          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The self-test didn't finish in 120 s" }
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "The self-test didn't finish in 180 s" }
           Get-Content "$cfg\self-test.json"
           if ($p.ExitCode -eq 2) { "::warning::The app window works, but this runner can't draw"; exit 0 }
           exit $p.ExitCode

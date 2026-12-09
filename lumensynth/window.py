@@ -186,6 +186,8 @@ PROBE = """(() => {
 })()"""
 # --self-test clicks a box in the node graph pane once (#77): it becomes the last Preview
 GRAPH_EXERCISE = "typeof window.graphExercise === 'function' ? window.graphExercise() : null"
+PAGE_WAIT = 120             # seconds the self-test waits for the page to start (GitHub's Intel Mac
+                            # runner, drawing in software, takes over a minute)
 FRAMES_WAIT = 30            # seconds the self-test waits for the host's frames once the page is up
                             # (and the pane windows: a software renderer opens them slowly)
 VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
@@ -351,7 +353,7 @@ def run(url, stopped, stop, storage, report=None, closed=None, patches=None):
 
     threading.Thread(target=close_when_stopped, daemon=True).start()
     if report is not None:
-        threading.Thread(target=self_test, args=(window, report, 60, api._pane_windows), daemon=True).start()
+        threading.Thread(target=self_test, args=(window, report, PAGE_WAIT, api._pane_windows), daemon=True).start()
     window.events.closed += stop
     try:
         # private_mode off + a storage folder: the page's localStorage survives restarts.

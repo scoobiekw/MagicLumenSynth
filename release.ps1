@@ -124,7 +124,7 @@ foreach ($exe in $Exes) {
     '{"osc_enabled": false, "check_updates": false}' | Set-Content -Encoding ascii "$cfg\settings.json"
     Set-Item "env:$ConfigEnv" $cfg
     $p = Start-Process "dist\$exe" -ArgumentList "--self-test" -PassThru
-    if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail "$exe --self-test didn't finish in 2 minutes." }
+    if (-not $p.WaitForExit(180000)) { $p.Kill(); Fail "$exe --self-test didn't finish in 3 minutes." }
     Remove-Item "env:$ConfigEnv"
     if (-not (Test-Path "$cfg\self-test.json")) { Fail "$exe --self-test wrote no report (exit $($p.ExitCode)); see $cfg\log.txt" }
     $r = Get-Content -Raw "$cfg\self-test.json" | ConvertFrom-Json
