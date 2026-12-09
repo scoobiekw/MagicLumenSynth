@@ -87,7 +87,11 @@ _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 RENAMED = {"spout_out": ("video_out", "0.1.0"), "syphon_out": ("video_out", "0.1.0")}
 
 MODULES_DIR = Path(__file__).resolve().parent / "modules"
-SHADERS_DIR = Path(__file__).resolve().parent.parent / "shaders"    # shared with Magic Moire Studio
+_ROOT = Path(__file__).resolve().parent.parent
+# Where includes are found after the module's own folder: this repo's shaders (LumenSource.glsl),
+# then Magic Moire Studio's (MoireField.glsl, shared with it, from the vendor/MagicMoireStudio
+# submodule). A built app carries both in its own shaders/.
+SHADERS_DIRS = (_ROOT / "shaders", _ROOT / "vendor" / "MagicMoireStudio" / "shaders")
 
 
 class ManifestError(ValueError):
@@ -343,7 +347,7 @@ def _check_growing_outputs(outputs, params, where):
 
 
 def _include(name, folder):
-    for d in (folder, SHADERS_DIR):
+    for d in (folder, *SHADERS_DIRS):
         if (d / name).is_file():
             return (d / name).read_text(encoding="utf-8")
     raise ManifestError(f"{folder.name}: include {name!r} not found")

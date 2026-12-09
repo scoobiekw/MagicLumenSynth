@@ -3,11 +3,11 @@
 # anything else that's open.
 #
 #   powershell -File tools\window_shot.ps1 -ProcessId $p.Id -Out shot.png -Width 968
-#   powershell -File tools\window_shot.ps1 -Title "Magic Moire Studio" -Out shot.png
+#   powershell -File tools\window_shot.ps1 -Title "Magic LumenSynth" -Out shot.png
 # Give -ProcessId for a copy you started yourself: the user may have the app open too, under the
 # same title. A one-file exe is two processes; either one's id works.
 param(
-    [string]$Title = "Magic Moire Studio",
+    [string]$Title = "Magic LumenSynth",
     [int]$ProcessId = 0,                 # the copy you started (it or its child process owns the window)
     [Parameter(Mandatory = $true)][string]$Out,
     [int]$Width = 0                      # scale to this width (0: full size)

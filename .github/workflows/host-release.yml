@@ -43,6 +43,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
+          submodules: true           # vendor/MagicMoireStudio: the shared MoireField.glsl
 
       - uses: actions/setup-python@v5
         with:
@@ -93,6 +94,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
+          submodules: true           # vendor/MagicMoireStudio: the shared MoireField.glsl
 
       - uses: actions/setup-python@v5
         with:

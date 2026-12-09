@@ -1,9 +1,9 @@
-"""MagicLumenSynth's update check: the newest MagicLumenSynth release in this repo on GitHub.
+"""MagicLumenSynth's update check: the newest MagicLumenSynth release on GitHub.
 
-The repo holds two products. MagicLumenSynth's releases are tagged magiclumensynth-v<version>
-and are all GitHub prereleases until Magic Moire Studio retires, so the check includes
-prereleases and only considers those tags (newest_release); Magic Moire Studio's v* releases,
-and drafts, are never offered. Asset names (release.ps1 and host-release.yml attach them):
+Releases are tagged magiclumensynth-v<version> and are all GitHub prereleases for now, so the
+check includes prereleases and only considers those tags (newest_release); other tags, and
+drafts, are never offered. Releases up to 0.1.7 were published from scoobiekw/MagicMoireStudio,
+which held both products; they stay there. Asset names (release.ps1 and host-release.yml attach them):
     MagicLumenSynth.exe, MagicLumenSynth-mac-arm64.zip, MagicLumenSynth-mac-x86_64.zip
 Checksums come from GitHub's asset digests.
 
@@ -18,7 +18,7 @@ import urllib.request
 
 from .version import APP_VERSION
 
-SOURCE = "github:scoobiekw/MagicMoireStudio"
+SOURCE = "github:scoobiekw/MagicLumenSynth"
 USER_AGENT = f"MagicLumenSynth/{APP_VERSION}"
 TAG_PREFIX = "magiclumensynth-v"
 TAG = re.compile(r"^magiclumensynth-v\d")

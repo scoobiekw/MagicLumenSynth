@@ -21,8 +21,7 @@ def _release(tmp_path, *args):
     notes = tmp_path / "notes.md"
     notes.write_text("Notes.\n", encoding="utf-8")
     return subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                           "-File", os.path.join(ROOT, "release.ps1"), "-Version", "0.1.0", "-Notes", str(notes),
-                           "-Product", "MagicLumenSynth", *args],
+                           "-File", os.path.join(ROOT, "release.ps1"), "-Version", "0.1.0", "-Notes", str(notes), *args],
                           cwd=ROOT, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
 
 

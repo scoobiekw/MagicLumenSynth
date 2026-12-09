@@ -19,6 +19,7 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+MMS_ROOT = os.path.join(ROOT, "vendor", "MagicMoireStudio")    # the submodule (conftest.py)
 
 import app_state  # noqa: E402
 import app_window  # noqa: E402
@@ -614,7 +615,7 @@ def test_it_runs_beside_magic_moire_studio_even_on_the_same_http_port(tmp_path):
     env = {**os.environ, "PORT": str(port), "MOIRE_CONFIG_DIR": str(tmp_path / "mms"), "MOIRE_NO_BROWSER": "1"}
     os.makedirs(tmp_path / "mms")
     (tmp_path / "mms" / "settings.json").write_text('{"osc_enabled": false, "check_updates": false}')
-    mms = subprocess.Popen([sys.executable, os.path.join(ROOT, "moire_studio.py"), "--no-browser"], cwd=ROOT,
+    mms = subprocess.Popen([sys.executable, os.path.join(MMS_ROOT, "moire_studio.py"), "--no-browser"], cwd=MMS_ROOT,
                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     lumen = None
     try:

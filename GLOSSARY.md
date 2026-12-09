@@ -1,0 +1,191 @@
+# MagicLumenSynth
+
+MagicLumenSynth, the host for LumenSynth modules, and the vocabulary it shares with Magic Moire Studio (scoobiekw/MagicMoireStudio: the app and its Resolume plugins), whose patterns it draws.
+
+## Products
+
+**Magic Moire Studio**:
+The standalone app: a preview, live Spout/Syphon output and MOV/PNG renders of layered patterns.
+_Avoid_: MagicMoire, the tool, the generator, the app (the host is an app too)
+
+**Plugin**:
+A Resolume (FFGL) build that runs inside Resolume, such as Moire Pattern or Moire Synth.
+_Avoid_: effect (unless it is one), extension
+
+**LumenSynth**:
+The family of modules that model optical phenomena, patched together in the host.
+_Avoid_: the ecosystem, the synth
+
+**MagicLumenSynth**:
+The host app (shown as "Magic LumenSynth"), which replaces Magic Moire Studio over time.
+_Avoid_: LumenSynth (the module family), the new app
+
+**Host**:
+The role MagicLumenSynth plays: running LumenSynth patches, taking live inputs and sending pictures to other visual software.
+_Avoid_: engine, runtime, player
+
+**Module**:
+One LumenSynth building block the host runs, built to combine with the others by passing pictures and fields.
+_Avoid_: oscillator, processor, unit, plugin
+
+## Patterns
+
+**Pattern**:
+One of the 17 shape families (lines, rings, spirals, hex grid and so on) the app and plugins draw.
+_Avoid_: oscillator, generator, texture
+
+**Carrier**:
+A pattern instance feeding a mix, as Moire Synth's carriers A and B do.
+_Avoid_: oscillator, layer (in Moire Synth)
+
+**Layer**:
+One pattern drawn in the app, blended over the layers beneath it.
+_Avoid_: carrier (in the app)
+
+**Field**:
+A per-pixel quantity that is not colour, such as phase, coordinates or polarization, computed inside a pattern or passed between modules.
+_Avoid_: signal, map, texture
+
+**Phase**:
+How far through its repeat a pattern is at a pixel, counted in cycles without wrapping; one cycle is one fringe.
+_Avoid_: angle, offset
+
+## Patching
+
+**Patch**:
+A saved graph of module instances, their wires and their parameter values, pinned to the module versions it was made with.
+_Avoid_: scene, preset (a preset is one module's settings), project
+
+**Instance**:
+One use of a module in a patch, with its own name, parameter values and seed.
+_Avoid_: node, copy
+
+**Port**:
+A named input or output on a module; a module's first output is its main output.
+_Avoid_: jack, socket, pin
+
+**Wire**:
+A connection from one module's output port to another's input port, carrying one kind.
+_Avoid_: cable, link, edge, signal
+
+**Kind**:
+What a wire carries: Picture, Phase, Coordinates or Polarization; the host defines the set, and each kind can be read as a picture or as a single value.
+_Avoid_: type, format, channel
+
+**Coverage**:
+How much of a field is present at a pixel; where there is none, the receiving module uses its own parameters.
+_Avoid_: mask, alpha (except in a picture)
+
+**Feedback loop**:
+Wires that lead from a module back to itself; the wire that closes the loop carries the previous frame.
+_Avoid_: cycle, recursion
+
+## Parameters
+
+**Parameter**:
+One setting of a module, held in real units (degrees, cycles, nanometres) with a range and a default.
+_Avoid_: control, knob, uniform
+
+**Rate parameter**:
+A parameter that sets a speed, such as Spin; the host accumulates it into a position so changing it never jumps.
+_Avoid_: speed control
+
+**Field-driven parameter**:
+A parameter that also takes a wire, which varies it per pixel.
+_Avoid_: modulation input, CV
+
+**Glide**:
+The host smoothing a parameter's change over time.
+_Avoid_: lag, slew, smoothing
+
+**Quality**:
+A module's choice between cheaper and more faithful rendering, set for every module at once by the host's Draft or Show level.
+_Avoid_: LOD, resolution
+
+**Modulator**:
+A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
+_Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
+
+**Trigger**:
+A one-shot action rather than a value, such as Take, loading a Look or tapping the tempo, fired by a button, a MIDI note or OSC.
+_Avoid_: event, cue, bang
+
+**Preset**:
+One instance's saved parameter values, recalled onto that instance or another of the same module.
+_Avoid_: look (a whole chain), patch, scene
+
+## Light
+
+**Light**:
+The light a light-based module models: a laser, two spectral lines, a band, or white light at a colour temperature.
+_Avoid_: source (ambiguous with Resolume's sources), illuminant
+
+**Stage white**:
+The host's colour temperature for white light, set to match the venue's lighting rig; every module's white follows it unless an instance overrides it.
+_Avoid_: white point, white balance
+
+## Time
+
+**Master clock**:
+The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo.
+_Avoid_: sync, transport
+
+## Inputs and outputs
+
+**Live input**:
+A picture arriving in real time from outside, over NDI, Spout, Syphon or a webcam, brought into a patch by one of the host's input modules.
+_Avoid_: camera feed, source (ambiguous with Resolume's sources)
+
+**Output**:
+One of the host's modules that sends a picture from a patch to other visual software over Spout, Syphon or NDI; a patch can have several.
+_Avoid_: sender, sink, destination
+
+**Composition**:
+The picture a patch sends to its Outputs.
+_Avoid_: master, final output
+
+## Performing
+
+**Effect**:
+Any module with a Picture input and a Picture output; it can sit anywhere in a chain, including after a Mixer.
+_Avoid_: filter, FX
+
+**Router**:
+The family of modules that send pictures from their inputs to their outputs: the Bus router and the Matrix router.
+_Avoid_: switcher, bank, layer (a Resolume layer is the nearest thing)
+
+**Bus router**:
+A Router that picks which of its inputs go to its Program and Preview buses.
+_Avoid_: router (the family), switcher
+
+**Matrix router**:
+A module that sends any of its inputs to any of its outputs, each output showing one input or none. "Matrix" is its short form.
+_Avoid_: XY router, patchbay, crossbar
+
+**Crosspoint**:
+One input-to-output connection inside a Matrix router.
+_Avoid_: route, patch (the whole graph), connection (a wire)
+
+**Visible point**:
+An input or output a Matrix router shows in its grid. Hidden points still route.
+_Avoid_: enabled, active (a hidden point is still live)
+
+**Bus**:
+One of a Bus router's two outputs: Program, the input on air, or Preview, the input lined up next.
+_Avoid_: deck, side, channel
+
+**Look**:
+A saved chain of instances ending in one picture, loaded onto a Bus router input to replace the chain there.
+_Avoid_: preset (one module's settings), patch (the whole graph), scene, clip
+
+**Take**:
+Swapping a Bus router's Program and Preview, as a hard cut.
+_Avoid_: cut (a direct cut to Program skips Preview), transition
+
+**Mixer**:
+A module that combines two pictures, A and B, by a blend mode and a crossfade.
+_Avoid_: crossfader (the Mixer's control), A/B sides
+
+**Viewer**:
+A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire or the last chosen Preview.
+_Avoid_: monitor, preview (a Bus router's bus)

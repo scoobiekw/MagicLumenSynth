@@ -1,17 +1,20 @@
-# Lint and tests on every push and pull request.
+# Lint and tests on pushes to main and on pull requests.
 #
-# Windows runs the full suite. Live output (Spout/Syphon) isn't installed there; the app reports
-# it as unavailable and everything else runs, including the real HTTP server tests. The runner
-# has no OpenGL 3.3, so the GL tests skip there and run on Linux instead, on Mesa's llvmpipe
-# (software rendering), where REQUIRE_GL makes a missing context a failure rather than a skip.
-# macOS runs MagicLumenSynth's host tests (their GL ones skip if the runner has no GL 3.3), with
-# syphon-python installed, where REQUIRE_SYPHON makes the Syphon send's test fail rather than skip.
-# Windows and macOS install pywebview, so MagicLumenSynth's --self-test opens its real window
-# (exit 2 where there is no GL 3.3 to draw with, as on the Windows runner; 0 where there is).
+# Every checkout fetches the vendor/MagicMoireStudio submodule: the Pattern and Mixer include its
+# shaders/MoireField.glsl, and the tests compare them with its moire_studio.py and blend.py.
+#
+# Windows runs the full suite. Video out (Spout) isn't installed there; everything else runs,
+# including the real HTTP server tests. The runner has no OpenGL 3.3, so the GL tests skip there and
+# run on Linux instead, on Mesa's llvmpipe (software rendering), where REQUIRE_GL makes a missing
+# context a failure rather than a skip. macOS runs the suite too (its GL tests skip if the runner has
+# no GL 3.3), with syphon-python installed, where REQUIRE_SYPHON makes the Syphon send's test fail
+# rather than skip. Windows and macOS install pywebview, so --self-test opens the real window (exit 2
+# where there is no GL 3.3 to draw with, as on the Windows runner; 0 where there is).
 name: Tests
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -19,6 +22,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - uses: actions/setup-python@v5
         with:
@@ -42,6 +47,8 @@ jobs:
       GALLIUM_DRIVER: llvmpipe
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - uses: actions/setup-python@v5
         with:
@@ -53,21 +60,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb libgl1 libglx-mesa0 libgl1-mesa-dri
 
       - name: Install
-        run: python -m pip install numpy pillow "moderngl<6" pytest
+        run: python -m pip install numpy pillow "moderngl<6" pyyaml pytest
 
-      - name: GL tests
-        run: >-
-          xvfb-run -a python -m pytest -rs
-          tests/test_lumensynth_host.py tests/test_lumensynth_graph.py tests/test_lumensynth_params.py
-          tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py tests/test_lumensynth_light.py
-          tests/test_lumensynth_patches.py tests/test_lumensynth_clock.py tests/test_lumensynth_network_clock.py
-          tests/test_lumensynth_midi.py tests/test_lumensynth_outputs.py tests/test_lumensynth_app.py
-          tests/test_lumensynth_window.py tests/test_blend_shader.py tests/test_lumensynth_touchosc.py
-          tests/test_resolume_shader.py tests/test_resolume_synth_shader.py
-          tests/test_lumensynth_edits.py tests/test_lumensynth_idle.py tests/test_lumensynth_layout.py tests/test_lumensynth_looks.py
-          tests/test_lumensynth_midi_feedback.py tests/test_lumensynth_midi_learn.py tests/test_lumensynth_mixer.py tests/test_lumensynth_modulators.py
-          tests/test_lumensynth_node_graph.py tests/test_lumensynth_presets.py tests/test_lumensynth_rig.py tests/test_lumensynth_router.py
-          tests/test_lumensynth_triggers.py tests/test_lumensynth_viewer_feed.py tests/test_lumensynth_viewers.py
+      - name: Tests
+        run: xvfb-run -a python -m pytest -rs
 
   host-macos:
     name: Host tests (macOS)
@@ -76,22 +72,15 @@ jobs:
       REQUIRE_SYPHON: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install
-        run: python -m pip install numpy pillow "moderngl<6" pywebview pytest "syphon-python[numpy]==0.2.0"
+        run: python -m pip install numpy pillow "moderngl<6" pywebview pyyaml pytest "syphon-python[numpy]==0.2.0"
 
-      - name: Host tests
-        run: >-
-          python -m pytest -rs tests/test_lumensynth_host.py tests/test_lumensynth_graph.py
-          tests/test_lumensynth_params.py tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py
-          tests/test_lumensynth_light.py tests/test_lumensynth_patches.py tests/test_lumensynth_clock.py
-          tests/test_lumensynth_network_clock.py tests/test_lumensynth_midi.py tests/test_lumensynth_outputs.py
-          tests/test_lumensynth_app.py tests/test_lumensynth_window.py tests/test_lumensynth_touchosc.py
-          tests/test_lumensynth_edits.py tests/test_lumensynth_idle.py tests/test_lumensynth_layout.py tests/test_lumensynth_looks.py
-          tests/test_lumensynth_midi_feedback.py tests/test_lumensynth_midi_learn.py tests/test_lumensynth_mixer.py tests/test_lumensynth_modulators.py
-          tests/test_lumensynth_node_graph.py tests/test_lumensynth_presets.py tests/test_lumensynth_rig.py tests/test_lumensynth_router.py
-          tests/test_lumensynth_triggers.py tests/test_lumensynth_viewer_feed.py tests/test_lumensynth_viewers.py
+      - name: Tests
+        run: python -m pytest -rs

@@ -10,15 +10,7 @@ __pycache__/
 *.exe
 *.exe.old
 *.exe.new
-ffmpeg*
-
-# local helpers
-Start Moire Studio.bat
 
 # test caches
 .pytest_cache/
-
-# make_moire.py output
-moire_patterns/
-contact_sheet.png
-overlay_examples.png
+.ruff_cache/

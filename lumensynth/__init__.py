@@ -1,7 +1,8 @@
 """MagicLumenSynth: the host that runs LumenSynth modules (see GLOSSARY.md).
 
-Nothing here imports Magic Moire Studio's Python; the only file the two share is the neutral
-shaders/MoireField.glsl, which Pattern includes unchanged.
+Nothing here imports Magic Moire Studio's Python; the only file the two share is its neutral
+shaders/MoireField.glsl (from the vendor/MagicMoireStudio submodule), which Pattern and Mixer
+include unchanged.
 """
 from . import settings
 from .host import PATCH_FORMAT, Host

@@ -1,6 +1,6 @@
 @echo off
 rem Build MagicLumenSynth.exe (Video Out and Texture In over Spout, NDI In, Camera In, the window, USB MIDI). Output goes to .\dist
-rem Magic Moire Studio's exes are build_windows.bat's; the two products share nothing here.
+rem MoireField.glsl, shared with Magic Moire Studio, comes from the vendor/MagicMoireStudio submodule.
 setlocal
 cd /d "%~dp0"
 
@@ -14,7 +14,7 @@ rem --windowed: no console. The page, the modules' manifests and GLSL, the share
 rem the TouchOSC layout and the third-party notices travel inside the exe, where lumensynth/ finds them beside its code.
 %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name MagicLumenSynth --icon icon.ico ^
  --add-data "lumensynth/page.html;lumensynth" --add-data "lumensynth/modules;lumensynth/modules" --add-data "lumensynth/touchosc;lumensynth/touchosc" ^
- --add-data "shaders/MoireField.glsl;shaders" --add-data "shaders/LumenSource.glsl;shaders" --add-data "THIRD_PARTY_NOTICES.md;." ^
+ --add-data "vendor/MagicMoireStudio/shaders/MoireField.glsl;shaders" --add-data "shaders/LumenSource.glsl;shaders" --add-data "THIRD_PARTY_NOTICES.md;." ^
  --collect-submodules lumensynth ^
  --collect-all SpoutGL --collect-all cyndilib --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all webview --collect-all glcontext --collect-all moderngl --collect-all rtmidi ^
  --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas ^
