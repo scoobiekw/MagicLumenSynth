@@ -93,7 +93,7 @@ def test_rotate_90_turns_the_marker_a_quarter_about_the_pivot(host):
     assert marker(frame(host, rotate=-90)) == [(6, 0)]
     # anticlockwise about the bottom-left corner instead: top-left goes off the frame to the left
     out = frame(host, rotate=-90, pivot_x=0, pivot_y=1)
-    assert marker(out) == [] and out[6, 0, 3] == 0
+    assert marker(out) == [] and out[6, 0, 3] == pytest.approx(0, abs=1e-5)     # macOS GL: ~6e-8
 
 
 def test_scale_half_with_edge_black_leaves_a_black_border(host):
