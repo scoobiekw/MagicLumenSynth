@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODULES = os.path.join(ROOT, "lumensynth", "modules")
 OUT = os.path.join(ROOT, "lumensynth", "touchosc", "MagicLumenSynth.tosc")
 SIZE = (1024, 768)                      # landscape tablet
-CLOCK_SOURCES = [("pulse", "Pulse"), ("resolume", "Resolume"), ("rtpmidi", "rtpMIDI"), ("usb_midi", "USB MIDI")]
+CLOCK_SOURCES = [("link", "Link"), ("pulse", "Pulse"), ("resolume", "Resolume"), ("rtpmidi", "rtpMIDI"), ("usb_midi", "USB MIDI")]
 
 CHOICE_SCRIPT = """\
 -- A row of choices for MagicLumenSynth. The tag is "<names|numbers> <address> <choice> ...",

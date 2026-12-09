@@ -115,8 +115,9 @@ from PIL import Image
 from . import layout, menu, node_graph, settings, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
-from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LOOK_ADDRESS, PARAM_ADDRESS, PRESET_ADDRESS,
+from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, PARAM_ADDRESS, PRESET_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
+from .link_clock import open_session as open_link_session
 from .live import FPS, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
@@ -150,6 +151,7 @@ CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 19
 MAX_CANVAS = 8192
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
+    "link": LINK_ADDRESS,
     "stage_white": STAGE_WHITE_ADDRESS,
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
@@ -313,7 +315,8 @@ class App:
 
     def _frames(self):
         try:
-            host = Host(self.size, folder=self.folder)
+            host = Host(self.size, folder=self.folder,
+                        link_session=functools.partial(open_link_session, self.now))    # Link on the host's time
         except Exception as e:                  # no GL 3.3: the page still says why
             self.host_error = f"MagicLumenSynth can't draw on this computer: {e}"
             log.error(self.host_error)
@@ -519,6 +522,7 @@ class App:
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
+                "link": status["link"],
                 "instances": instances, "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
                 "frame": self.frame, "looks": host.look_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
