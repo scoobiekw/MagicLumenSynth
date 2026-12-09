@@ -143,6 +143,7 @@ from .midimap import MidiMap
 from .params import Values, to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
+from .receives import Receives, list_sources, open_receiver
 from .sends import Sends, open_sender
 from .viewers import LastPreview, is_viewer, shows
 
@@ -230,14 +231,17 @@ def _wired(wires):
 
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None,
-                 platform=None, folder=None):
+                 platform=None, folder=None, receivers=open_receiver, sources=list_sources):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
         module_dirs: folders of modules to use instead of the host's own (tests).
         senders(system, name): opens the sender an Output sends through, Spout or Syphon by
         default (sends.py); tests give one that records what is sent.
-        platform: what Outputs send over, Syphon on "darwin" and Spout elsewhere (default
-        sys.platform; tests fake the other one).
+        receivers(system, name, options, receives) and sources(system, receives): open the
+        receiver a source module (Texture In, NDI In, Camera In) receives through, and list
+        the sources a system can receive from (receives.py); tests give fakes.
+        platform: what Outputs send over and Texture In receives over, Syphon on "darwin" and
+        Spout elsewhere (default sys.platform; tests fake the other one).
         resolume_sender: what Resolume's status check sends through (osc_clock.ResolumePoll),
         UDP by default; tests give a fake. The check runs only once the shell calls
         resolume_poll.start() (and release() stops it).
@@ -249,6 +253,7 @@ class Host:
         self.registry = Registry(module_dirs) if module_dirs else Registry()
         self.graph = None
         self.sends = Sends(senders, platform)   # the Outputs' senders (sends.py), kept across patches
+        self.receives = Receives(receivers, sources, platform)  # the source modules' (receives.py), too
         self.fields = {}                    # the running patch's fields the host doesn't read
         self.time = 0.0
         self.clock = MasterClock()          # the master clock (clock.py); sources: clock.add_source
@@ -311,6 +316,11 @@ class Host:
                      (on_air.py); the others were idle
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
+        sources      {instance id: {system, source, receiving, size, error}} for the source
+                     modules (Texture In, NDI In, Camera In), as of the last frame: the system
+                     ("spout", "syphon", "ndi", "camera"), the source found (None before one
+                     is), whether frames are coming, the frame's [width, height], and why there
+                     is no picture (waiting for the source, no NDI here) or None
         outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
                      last frame: the system it sends over ("spout" on Windows, "syphon" on
                      macOS), the sender name, whether it sent, and why
@@ -325,6 +335,7 @@ class Host:
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
                     "clock": self.clock.status(self.time),
                     "outputs": {k: dict(v) for k, v in self.sends.status.items()},
+                    "sources": {k: dict(v) for k, v in self.receives.status.items()},
                     "resolume": self.resolume_poll.status()}
 
     def _instances(self, patch):
@@ -364,7 +375,7 @@ class Host:
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
         instances = self._instances(patch)
-        graph = Graph(self.ctx, size, instances.values(), self.sends)
+        graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives)
         graph.advance(self.time, clock=self.clock.reading())     # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
         graph.warm_up(self.time)            # off air: the running patch stays live until now
@@ -838,7 +849,7 @@ class Host:
                 inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
             else:
                 inst.values.advance(self.time, clock=self.clock.reading())     # as load_patch
-        graph = Graph(self.ctx, self.size, instances.values(), self.sends)
+        graph = Graph(self.ctx, self.size, instances.values(), self.sends, self.receives)
         graph.stage_white = self.stage_white
         try:
             graph.warm_up(self.time)                        # off air: compiles and runs once
@@ -1079,6 +1090,7 @@ class Host:
             self.graph.release()
             self.graph = None
         self.sends.release()
+        self.receives.release()
         if self._own_ctx and self.ctx is not None:
             self.ctx.release()
             self.ctx = None

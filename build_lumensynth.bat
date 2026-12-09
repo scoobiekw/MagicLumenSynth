@@ -1,5 +1,5 @@
 @echo off
-rem Build MagicLumenSynth.exe (Video Out over Spout, the window, USB MIDI). Output goes to .\dist
+rem Build MagicLumenSynth.exe (Video Out and Texture In over Spout, NDI In, Camera In, the window, USB MIDI). Output goes to .\dist
 rem Magic Moire Studio's exes are build_windows.bat's; the two products share nothing here.
 setlocal
 cd /d "%~dp0"
@@ -8,15 +8,15 @@ rem Needs Python 3.12+. Uses the py launcher's 3.12 unless PYTHON is set.
 if not defined PYTHON set PYTHON=py -3.12
 %PYTHON% -c "import sys; assert sys.version_info >= (3, 12), 'Python 3.12+ needed'" || exit /b 1
 
-%PYTHON% -m pip install numpy pillow "moderngl<6" glcontext SpoutGL pywebview python-rtmidi pyinstaller || exit /b 1
+%PYTHON% -m pip install numpy pillow "moderngl<6" glcontext SpoutGL cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi pyinstaller || exit /b 1
 
 rem --windowed: no console. The page, the modules' manifests and GLSL, the shared MoireField.glsl,
 rem the TouchOSC layout and the third-party notices travel inside the exe, where lumensynth/ finds them beside its code.
 %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name MagicLumenSynth --icon icon.ico ^
  --add-data "lumensynth/page.html;lumensynth" --add-data "lumensynth/modules;lumensynth/modules" --add-data "lumensynth/touchosc;lumensynth/touchosc" ^
- --add-data "shaders/MoireField.glsl;shaders" --add-data "THIRD_PARTY_NOTICES.md;." ^
+ --add-data "shaders/MoireField.glsl;shaders" --add-data "shaders/LumenSource.glsl;shaders" --add-data "THIRD_PARTY_NOTICES.md;." ^
  --collect-submodules lumensynth ^
- --collect-all SpoutGL --collect-all webview --collect-all glcontext --collect-all moderngl --collect-all rtmidi ^
+ --collect-all SpoutGL --collect-all cyndilib --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all webview --collect-all glcontext --collect-all moderngl --collect-all rtmidi ^
  --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas ^
  lumensynth_app.py || exit /b 1
 echo Built %~dp0dist\MagicLumenSynth.exe

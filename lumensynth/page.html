@@ -279,6 +279,12 @@ function control(inst, p) {
     update = q => { if (document.activeElement !== c) c.value = q.value; };
   } else {
     const t = Object.assign(document.createElement("input"), {type: "text"});
+    if (p.id === inst.names_source) {             // a source module's: offer the sources found
+      const list = Object.assign(document.createElement("datalist"), {id: `sources-${inst.id}`});
+      t.setAttribute("list", list.id);
+      t.title = `"any" takes the first ${inst.receives_over} source found; part of a name finds it too`;
+      row.append(list);
+    }
     t.onchange = () => send(addr, t.value);
     row.append(t, document.createElement("span"));
     update = q => { if (document.activeElement !== t) t.value = q.value; };
@@ -529,7 +535,7 @@ function buildInstances(state) {
     names.firstChild.textContent = inst.name;
     names.lastChild.textContent = `${inst.module} - ${inst.id}`;
     const sends = Object.assign(document.createElement("div"), {className: "module"});
-    if (inst.sends_over) names.append(sends);
+    if (inst.sends_over || inst.receives_over) names.append(sends);
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, err);
@@ -615,6 +621,19 @@ function render(s) {
     const u = updaters[inst.id];
     if (u.title.textContent !== inst.name) u.title.textContent = inst.name;     // renamed in the node graph
     u.err.textContent = inst.error ||(inst.output && inst.output.error ? inst.output.error : "");
+    if (inst.receives_over) {
+      const r = inst.source;
+      const size = r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "";
+      u.sends.textContent = !r ? `${inst.receives_over}: not receiving`
+        : r.error ? `${inst.receives_over}: ${r.error}`
+        : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`;
+      const list = document.getElementById(`sources-${inst.id}`);
+      const want = JSON.stringify(inst.sources);
+      if (list && list.dataset.names !== want) {
+        list.dataset.names = want;
+        list.replaceChildren(...["any", ...inst.sources].map(n => new Option(n)));
+      }
+    }
     if (inst.sends_over) {
       const o = inst.output;
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "");

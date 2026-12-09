@@ -62,6 +62,7 @@ from .clock import ClockReading
 from . import on_air
 from .manifest import KINDS
 from .params import Values
+from .receives import Receives
 from .sends import Sends
 from .services import SERVICES, VERTEX, SendService
 
@@ -240,11 +241,13 @@ def _ordered(instances):
 
 class Graph:
     """A loaded patch, ready to run frames on `ctx` at `size`. Its Outputs send through `sends`
-    (the host's senders, sends.py)."""
+    (the host's senders, sends.py) and its source modules receive through `receives` (the
+    host's receivers, receives.py)."""
 
-    def __init__(self, ctx, size, instances, sends=None):
+    def __init__(self, ctx, size, instances, sends=None, receives=None):
         self.ctx, self.size = ctx, tuple(size)
         self.sends = Sends() if sends is None else sends
+        self.receives = Receives() if receives is None else receives
         self.on_air = True      # False in the warm-up: Outputs open their senders but don't send
         self.stage_white = STAGE_WHITE                        # K, the host's (Host.stage_white)
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
@@ -378,6 +381,7 @@ class Graph:
         self.time = time
         if self.on_air:
             self.sends.end_frame(set(self.instances))
+            self.receives.end_frame(set(self.instances))
 
     def _run_these(self, ids, time):
         """Run the passes of the instances `ids`, in wire order, keeping last frame for the loops
