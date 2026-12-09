@@ -6,10 +6,11 @@
 # Windows runs the full suite. Video out (Spout) isn't installed there; everything else runs,
 # including the real HTTP server tests. The runner has no OpenGL 3.3, so the GL tests skip there and
 # run on Linux instead, on Mesa's llvmpipe (software rendering), where REQUIRE_GL makes a missing
-# context a failure rather than a skip. macOS runs the suite too (its GL tests skip if the runner has
-# no GL 3.3), with syphon-python installed, where REQUIRE_SYPHON makes the Syphon send's test fail
-# rather than skip. Windows and macOS install pywebview, so --self-test opens the real window (exit 2
-# where there is no GL 3.3 to draw with, as on the Windows runner; 0 where there is).
+# context a failure rather than a skip. Windows installs pywebview, so --self-test opens the real
+# window (exit 2 where there is no GL 3.3 to draw with, as on the Windows runner).
+#
+# macOS isn't run here: a macOS minute costs about six times a Windows one in a private repo, so its
+# tests are host-macos.yml, run by hand (gh workflow run host-macos.yml) when a change needs them.
 name: Tests
 
 on:
@@ -64,23 +65,3 @@ jobs:
 
       - name: Tests
         run: xvfb-run -a python -m pytest -rs
-
-  host-macos:
-    name: Host tests (macOS)
-    runs-on: macos-latest
-    env:
-      REQUIRE_SYPHON: "1"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install
-        run: python -m pip install numpy pillow "moderngl<6" pywebview pyyaml pytest "syphon-python[numpy]==0.2.0"
-
-      - name: Tests
-        run: python -m pytest -rs
