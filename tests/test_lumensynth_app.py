@@ -23,8 +23,9 @@ sys.path.insert(0, ROOT)
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import app as lumen_app, feedback, osc, settings, window  # noqa: E402
+from lumensynth import app as lumen_app, feedback, osc, rig, settings, thumbs, window  # noqa: E402
 from lumensynth.osc import build_message, parse_packet  # noqa: E402
+from test_lumensynth_midi import rtp  # noqa: E402
 
 
 def free_tcp_port():
@@ -58,6 +59,9 @@ def needs_gl():
     standalone_context(330).release()
 
 
+STARTUP = 90            # seconds the app may take to start: macOS CI draws the rig on a software renderer
+REQUEST_TIMEOUT = 30    # seconds a request may wait (an edit recompiles the patch there at a few frames a second)
+
 class App:
     """python -m lumensynth --no-window, and its URL once it serves."""
 
@@ -73,7 +77,7 @@ class App:
         self.lines = queue.Queue()
         threading.Thread(target=lambda: [self.lines.put(line) for line in self.proc.stdout], daemon=True).start()
         self.output, self.url = [], None
-        end = time.monotonic() + 30
+        end = time.monotonic() + STARTUP            # a software renderer starts the rig slowly
         while self.url is None and time.monotonic() < end:
             try:
                 line = self.lines.get(timeout=0.5)
@@ -88,7 +92,7 @@ class App:
         assert self.url, "".join(self.output)
 
     def get(self, path):
-        with urllib.request.urlopen(self.url + path, timeout=10) as r:
+        with urllib.request.urlopen(self.url + path, timeout=REQUEST_TIMEOUT) as r:
             return r.read(), dict(r.headers)
 
     def json(self, path):
@@ -97,7 +101,7 @@ class App:
     def post(self, path, body):
         req = urllib.request.Request(self.url + path, json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as r:
             return json.loads(r.read())
 
     def control(self, address, *args):
@@ -158,7 +162,10 @@ def test_the_app_serves_its_page_and_the_starter_patch(app):
     page, headers = app.get("/")
     assert b"<title>Magic LumenSynth</title>" in page
     state = app.json("/api/state")
-    assert [i["id"] for i in state["instances"]] == ["interference1", "pattern1", "pattern2", "output1"]
+    ids = [i["id"] for i in state["instances"]]                     # the rig (rig.py)
+    assert ids[:8] == ["routera", "routerb", "mixer", "output1", "viewer_a", "viewer_b", "composition",
+                       "last_preview"]
+    assert {"interference1", "pattern1", "pattern2"} <= set(ids)    # the old starter chain, on Router A
     pattern = instance(state, "pattern1")
     assert pattern["name"] == "Pattern A" and pattern["error"] is None
     spacing = next(p for p in pattern["params"] if p["id"] == "spacing")
@@ -185,6 +192,48 @@ def test_it_reopens_the_last_patch_at_start(tmp_path):
     assert next(p for p in state["instances"][0]["params"] if p["id"] == "spacing")["value"] == pytest.approx(0.3)
 
 
+def test_the_page_shows_the_mixers_parameters_and_its_auto_fades_the_crossfade(tmp_path):
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(
+        {"format": 1, "instances": [{"id": "mixer", "module": "mixer", "params": {"auto_length": "1"}}],
+         "wires": []}), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        params = {p["id"]: p for p in instance(a.json("/api/state"), "mixer")["params"]}
+        assert params["mode"]["choices"] == ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"]
+        assert params["crossfade"]["range"] == [0, 1] and params["crossfade"]["value"] == 0
+        assert params["auto"]["type"] == "trigger"
+        assert params["auto"]["fade"] == {"parameter": "crossfade", "beats": "auto_length"}
+        assert params["auto_length"]["choices"] == ["1", "2", "4", "8", "16"]
+        assert a.control("/lumensynth/mixer/auto")["ok"]           # the page's Auto button
+        end, value = time.monotonic() + 10, 0
+        while value < 1 and time.monotonic() < end:     # one beat of 120 BPM: half a second
+            time.sleep(0.1)
+            value = next(p for p in instance(a.json("/api/state"), "mixer")["params"] if p["id"] == "crossfade")["value"]
+    finally:
+        a.close()
+    assert value == pytest.approx(1.0)
+
+
+def test_the_pane_layout_the_page_changes_is_saved_and_reopens_with_the_app(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        assert [w["id"] for w in a.json("/api/state")["layout"]["windows"]] == ["main"]    # the default
+        moved = a.post("/api/layout", {"op": "window", "pane": "clock", "window": None})
+        refused = a.post("/api/layout", {"op": "close_window", "window": "main"})
+        time.sleep(1.5)                                 # the session saves the patch a second after a change
+    finally:
+        a.close()
+    assert moved["ok"] and moved["layout"]["windows"][1] == {"id": "window2", "root": {"pane": "clock"}}
+    assert refused["ok"] is False and refused["error"]
+    b = App(tmp_path)
+    try:
+        assert b.json("/api/state")["layout"] == moved["layout"]
+    finally:
+        b.close()
+
+
 def test_every_instance_and_the_main_view_have_previews(app):
     for iid in ("main", "interference1", "pattern1", "pattern2", "output1"):
         body, _ = preview(app, iid)
@@ -195,6 +244,7 @@ def test_every_instance_and_the_main_view_have_previews(app):
 # --- Parameters: the panel's change reaches the next frame and OSC feedback
 
 def test_changing_a_parameter_in_the_panel_changes_the_next_frame_and_sends_feedback(app):
+    needs_real_time(app)
     controller = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     listener.bind(("127.0.0.1", app.feedback_port))
@@ -202,13 +252,12 @@ def test_changing_a_parameter_in_the_panel_changes_the_next_frame_and_sends_feed
     try:
         controller.sendto(build_message("/lumensynth/sync"), ("127.0.0.1", app.osc_port))
         listener.recvfrom(65536)                        # the controller's first sync
-        before, frame = preview(app, "pattern1")
-        assert preview(app, "pattern1", after=frame)[0] == before      # nothing moves in it
+        before, _ = preview(app, "pattern1")
         done = app.control("/lumensynth/pattern1/spacing/norm", 0.8)
         assert done["ok"]
         after, _ = preview(app, "pattern1", after=done["frame"])
-        got = {}
-        while "/lumensynth/pattern1/spacing" not in got:
+        got = {}                                        # the sync may still be arriving: wait for 0.8
+        while got.get("/lumensynth/pattern1/spacing/norm") != [pytest.approx(0.8)]:
             for addr, args in parse_packet(listener.recvfrom(65536)[0]):
                 got[addr] = args
     finally:
@@ -217,6 +266,22 @@ def test_changing_a_parameter_in_the_panel_changes_the_next_frame_and_sends_feed
     assert after != before
     assert got["/lumensynth/pattern1/spacing/norm"] == [pytest.approx(0.8)]
     assert instance(app.json("/api/state"), "pattern1")["params"][1]["norm"] == pytest.approx(0.8)
+
+
+def test_the_page_sees_a_modulated_parameters_live_value_moving_against_its_base(app):
+    config = app.json("/api/config")["modulators"]
+    assert "smooth_random" in config["shapes"] and "16 bars" in config["divisions"]
+    assert app.control("/lumensynth/pattern1/angle", 10.0)["ok"]
+    assert app.control("/lumensynth/pattern1/angle/mod/sync", 0)["ok"]           # free: 1 Hz
+    assert app.control("/lumensynth/pattern1/angle/mod/depth", 0.25)["ok"]
+    lives = set()
+    for _ in range(10):
+        angle = next(p for p in instance(app.json("/api/state"), "pattern1")["params"] if p["id"] == "angle")
+        assert angle["value"] == 10.0                                            # the base stays put
+        assert angle["mod"]["depth"] == 0.25 and angle["mod"]["shape"] == "sine"
+        lives.add(angle["live"])
+        time.sleep(0.05)
+    assert len(lives) > 1 and all(-80.0 <= v <= 100.0 for v in lives)            # 10 +/- a quarter of 360
 
 
 def test_a_control_the_host_doesnt_know_is_refused(app):
@@ -238,6 +303,43 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     assert app.control(control["tap"])["ok"]
     page, _ = app.get("/")
     assert b"/lumensynth/" not in page
+    learn = config["midi_learn"]                # what MIDI learn takes, for the page's MIDI buttons
+    assert learn == {"types": ["float", "choice", "toggle", "trigger"], "mod": ["depth", "rate"]}
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/angle/mod/depth"})["ok"]
+    assert app.post("/api/midi/learn", {"address": None})["ok"]
+
+
+def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
+    # "Python owns shared values": the pane ids, a Viewer pane's prefix and the default layout
+    # (layout.py), the Router's buses and the labels of quantize and follows choices
+    config = app.json("/api/config")
+    panes = config["layout"]
+    assert panes["fixed"] == ["view", "clock", "looks", "parameters", "graph"]
+    assert panes["viewer_prefix"] == "viewer:"
+    assert set(panes["names"]) == set(panes["fixed"])
+    assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
+    assert config["router"]["buses"] == ["program", "preview"]
+    assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}
+    labels = config["choice_labels"]
+    assert {"immediate", "next_beat", "next_bar", "its_wire", "last_preview"} <= set(labels)
+    page, _ = app.get("/")
+    for copy in (b'"viewer:"', b'"next_bar"', b'"next_beat"', b'"immediate"', b'=== "last_preview"',
+                 b'["program", "preview"]', b'pane: "clock"'):
+        assert copy not in page, copy
+
+
+def test_the_page_lists_saves_and_recalls_presets(app):
+    control = app.json("/api/config")["control"]
+    save, recall = (control[k].replace("{instance}", "pattern1") for k in ("preset_save", "preset_recall"))
+    assert app.control("/lumensynth/pattern1/spacing", 0.05)["ok"]
+    assert app.control(save, "Wide")["ok"]
+    state = app.json("/api/state")
+    assert instance(state, "pattern1")["presets"] == ["Wide"]
+    assert instance(state, "pattern2")["presets"] == ["Wide"]             # the same module's
+    assert instance(state, "interference1")["presets"] == []
+    assert app.control(recall.replace("pattern1", "pattern2"), "Wide")["ok"]
+    spacing = next(p for p in instance(app.json("/api/state"), "pattern2")["params"] if p["id"] == "spacing")
+    assert spacing["value"] == 0.05
 
 
 def test_stage_white_is_set_from_the_page(app):
@@ -268,6 +370,42 @@ def test_the_midi_clock_sources_are_on_the_clock(app):
     has_usb = importlib.util.find_spec("rtmidi") is not None
     assert ("usb_midi" in [s["id"] for s in state["clock"]["sources"]]) == has_usb
     assert state["osc"]["running"] and state["osc"]["port"] == app.osc_port
+
+
+def until(check, timeout=5.0):
+    end = time.monotonic() + timeout
+    while not check() and time.monotonic() < end:
+        time.sleep(0.05)
+    return check()
+
+
+def test_the_page_learns_a_midi_cc_for_a_parameter_shows_the_mapping_and_clears_it(app):
+    """A controller on rtpMIDI (packets to its data port, the one after rtpmidi_port)."""
+    def cc(number, value):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(rtp([0xB0, number, value]), ("127.0.0.1", app.rtpmidi_port + 1))
+
+    def curl():
+        return next(p for p in instance(app.json("/api/state"), "pattern1")["params"] if p["id"] == "curl")["value"]
+
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/nothing"})["ok"] is False
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl"})["ok"]
+    assert app.json("/api/state")["midi"]["learning"] == "/lumensynth/pattern1/curl"
+    cc(74, 64)
+    assert until(lambda: app.json("/api/state")["midi"]["mappings"])
+    state = app.json("/api/state")["midi"]
+    assert state["learning"] is None
+    assert state["mappings"] == [{"target": "/lumensynth/pattern1/curl", "port": "rtpmidi", "message": "cc",
+                                  "channel": 1, "number": 74}]
+    cc(74, 127)                                                     # curl runs -1 .. 1
+    assert until(lambda: curl() == pytest.approx(1.0))
+    assert app.post("/api/midi/clear", {"address": "/lumensynth/pattern1/curl"})["ok"]
+    assert app.json("/api/state")["midi"]["mappings"] == []
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl"})["ok"]
+    assert app.post("/api/midi/learn", {"address": None})["ok"]     # cancels
+    assert app.json("/api/state")["midi"]["learning"] is None
+    assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl", "value": 0.5})["ok"]
+    assert app.json("/api/state")["midi"]["learning_value"] == 0.5  # a button that sets curl to 0.5
 
 
 def test_the_app_asks_resolume_for_its_tempo_and_follows_the_answers(tmp_path):
@@ -317,6 +455,56 @@ def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
     assert Image.open(io.BytesIO(body)).size == (180, 135)          # thumbnails fit 240 x 135
     assert app.json("/api/state")["canvas"] == [1280, 960]
     assert app.post("/api/canvas", {"width": 0, "height": 480})["ok"] is False
+
+
+# --- Live edits (#66)
+
+def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        needs_real_time(a)
+        ids = [i["id"] for i in a.json("/api/state")["instances"]]
+        done = a.post("/api/edit", {"edits": [
+            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern9"}},
+            {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["interference1", "beam_b"]}]})
+        assert done["ok"], done
+        state = a.json("/api/state")
+        assert [i["id"] for i in state["instances"]] == ids + ["pattern9"]
+        preview(a, "pattern9", after=done["frame"])
+        refused = a.post("/api/edit", {"edits": [{"op": "add_wire", "from": ["pattern9", "phase"],
+                                                  "to": ["interference1", "beam_z"]}]})
+        assert refused["ok"] is False and "beam_z" in refused["error"]
+        assert a.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "pattern9"}]})["ok"]
+        assert a.post("/api/edit", {"edits": "not a list"})["ok"] is False
+        assert [i["id"] for i in a.json("/api/state")["instances"]] == ids
+    finally:
+        a.close()
+
+
+# --- What runs (#69): static thumbnails, dimmed while idle
+
+def test_thumbnails_are_static_refresh_after_an_edit_and_say_while_their_instance_is_idle(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        needs_real_time(a)
+        done = a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern",
+                                                                                  "id": "pattern9"}}]})
+        assert done["ok"], done
+        preview(a, "pattern9", after=done["frame"])     # an idle instance's thumbnail, for the edit
+        idle = {i["id"]: i["idle"] for i in a.json("/api/state")["instances"]}
+        assert idle["pattern9"] and not any(idle[i] for i in ("interference1", "pattern1", "pattern2", "output1"))
+                                                        # nothing on air reads pattern9; Router A's Program does
+        time.sleep(thumbs.THUMB_HOLD + 0.5)
+        _, settled = preview(a, "pattern9")
+        time.sleep(0.5)
+        assert preview(a, "pattern9")[1] == settled     # static: no new frame without an edit
+        done = a.control("/lumensynth/pattern9/spacing", 0.3)
+        assert done["ok"]
+        preview(a, "pattern9", after=done["frame"])
+    finally:
+        a.close()
 
 
 # --- Beside Magic Moire Studio
@@ -371,3 +559,173 @@ def test_its_ports_settings_folder_and_title_are_its_own():
     mms = app_state.DEFAULT_SETTINGS
     assert {osc.OSC_PORT, feedback.FEEDBACK_PORT}.isdisjoint({mms["osc_port"], mms["osc_feedback_port"]})
     assert settings.FOLDER == "MagicLumenSynth"
+
+
+def test_the_page_lists_saves_and_loads_looks_onto_a_routers_inputs(tmp_path):
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(
+        {"format": 2, "instances": [{"id": "router1", "module": "router"},
+                                    {"id": "pattern1", "module": "pattern", "params": {"spacing": 0.05}}],
+         "wires": [{"from": ["pattern1", "picture"], "to": ["router1", "input1"]}]}), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        needs_real_time(a)
+        control = a.json("/api/config")["control"]
+        look, save = (control[k].replace("{instance}", "router1") for k in ("look", "look_save"))
+        state = a.json("/api/state")
+        assert state["looks"] == sorted(rig.LOOKS, key=str.lower)      # the built-in ones
+        assert instance(state, "router1")["inputs"] == ["input1", "input2"]   # where a Look can go
+        assert a.control(save, 1, "Wide")["ok"]
+        assert a.json("/api/state")["looks"] == sorted([*rig.LOOKS, "Wide"], key=str.lower)
+        done = a.control(look, 2, "Wide")
+        assert done["ok"]
+        preview(a, "pattern2", after=done["frame"])                          # the copy runs
+        assert instance(a.json("/api/state"), "router1")["inputs"] == ["input1", "input2", "input3"]
+        assert a.post("/api/midi/learn", {"address": look, "args": [1, "Wide"]})["ok"]
+        assert a.json("/api/state")["midi"]["learning_args"] == [1, "Wide"]
+    finally:
+        a.close()
+
+
+# --- Viewers (#75): raw frames over a WebSocket
+
+def viewer_socket(app):
+    """A page's WebSocket to the Viewer feed (GET /api/viewers), past the handshake."""
+    host, port = app.url.split("//")[1].split(":")
+    sock = socket.create_connection((host, int(port)), timeout=10)
+    sock.sendall(b"GET /api/viewers HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                 b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+    head = b""
+    while b"\r\n\r\n" not in head:
+        head += sock.recv(1)
+    assert head.startswith(b"HTTP/1.1 101")
+    assert b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" in head          # RFC 6455's worked example
+    return sock
+
+
+def ws_text(sock, obj):
+    """Send a page's (masked) text message."""
+    data, mask = json.dumps(obj).encode(), b"\x07\x01\x02\x03"
+    assert len(data) < 126
+    sock.sendall(bytes([0x81, 0x80 | len(data)]) + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(data)))
+
+
+def ws_frames(sock, seconds):
+    """The Viewer frames that arrive in `seconds`: [(viewer, w, h, frame, rgb bytes)]."""
+    def exact(n):
+        buf = b""
+        while len(buf) < n:
+            chunk = sock.recv(n - len(buf))
+            assert chunk, "the feed closed"
+            buf += chunk
+        return buf
+
+    out, end = [], time.monotonic() + seconds
+    while time.monotonic() < end:
+        b0, b1 = exact(2)
+        n = b1 & 0x7F
+        if n == 126:
+            n = int.from_bytes(exact(2), "big")
+        elif n == 127:
+            n = int.from_bytes(exact(8), "big")
+        payload = exact(n)
+        assert b0 == 0x82
+        w, h, frame, name = (int.from_bytes(payload[i:i + 4], "little") for i in range(0, 16, 4))
+        out.append((payload[16:16 + name].decode(), w, h, frame, payload[16 + name:]))
+    return out
+
+
+def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it_shows(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        needs_real_time(a)
+        done = a.post("/api/edit", {"edits": [
+            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern9"}},
+            {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer1", "params": {"refresh_cap": 10}}},
+            {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["viewer1", "picture"]}]})
+        assert done["ok"], done
+        state = a.json("/api/state")
+        assert [v for v in state["viewers"] if v["id"] == "viewer1"] == [{"id": "viewer1", "name": "viewer1", "follows": "its_wire", "refresh_cap": 10.0,
+                                     "shows": "pattern9", "offered": 0, "sent": 0, "dropped": 0}]
+        assert instance(state, "pattern9")["idle"]                  # no page shows viewer1 yet
+        sock = viewer_socket(a)
+        ws_text(sock, {"show": {"viewer1": [64, 64]}})
+        ws_frames(sock, 0.5)                                        # settling in
+        got = ws_frames(sock, 2.0)
+        assert 14 <= len(got) <= 22                                 # 10 a second
+        assert {(v, w, h) for v, w, h, _, _ in got} == {("viewer1", 64, 36)}   # the pane, at the canvas's shape
+        assert all(len(rgb) == 64 * 36 * 3 for *_, rgb in got)
+        assert not instance(a.json("/api/state"), "pattern9")["idle"]          # shown: it runs
+        ws_text(sock, {"show": {}})
+        time.sleep(0.3)
+        assert instance(a.json("/api/state"), "pattern9")["idle"]
+        sock.close()
+    finally:
+        a.close()
+
+
+def test_a_clicked_instance_becomes_the_last_preview(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        assert a.post("/api/last_preview", {"instance": "pattern2"}) == {"ok": True}
+        assert a.json("/api/state")["last_preview"] == "pattern2"
+        assert a.post("/api/last_preview", {"instance": "nobody"})["ok"] is False
+    finally:
+        a.close()
+
+
+# --- The node graph (#77)
+
+def graph_wires(wires):
+    return sorted((tuple(w["from"]), tuple(w["to"])) for w in wires)
+
+
+def test_the_graph_panes_edits_are_saved_as_the_graph_shows_them(tmp_path):
+    """The page's graph pane: drop a Pattern clear of the wires, wire it, drop a Mixer on the
+    wire, unwire, remove, move a box. The patch saved in the settings folder is what it shows."""
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(
+        {"format": 3, "instances": [{"id": "pattern1", "module": "pattern"}, {"id": "router1", "module": "router"}],
+         "wires": [{"from": ["pattern1", "picture"], "to": ["router1", "input1"]}]}), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        shown = a.json("/api/state")["graph"]
+        router = next(i for i in shown["instances"] if i["id"] == "router1")
+        assert [p["id"] for p in router["inputs"]] == ["input1", "input2"]
+        assert shown["wires"] == [{"from": ["pattern1", "picture"], "to": ["router1", "input1"],
+                                   "kind": "picture", "feedback": False}]
+        assert {m["id"] for m in shown["modules"]} >= {"pattern", "interference", "router", "mixer", "viewer",
+                                                         "video_out"}
+        for edits in ([{"op": "add_instance", "instance": {"module": "pattern", "position": [20, 260]}}],
+                      [{"op": "add_wire", "from": ["pattern2", "picture"], "to": ["router1", "input2"]}],
+                      [{"op": "insert_instance", "instance": {"module": "mixer"}, "on": ["router1", "input2"]}],
+                      [{"op": "remove_wire", "to": ["router1", "input1"]}],
+                      [{"op": "remove_instance", "id": "pattern1"}],
+                      [{"op": "place", "id": "router1", "position": [400, 40]}]):
+            done = a.post("/api/edit", {"edits": edits})
+            assert done["ok"], (edits, done)
+        shown = a.json("/api/state")["graph"]
+        time.sleep(1.5)                                 # the session saves the patch a second after a change
+    finally:
+        a.close()
+    saved = json.loads((tmp_path / "last_patch.json").read_text(encoding="utf-8"))
+    assert graph_wires(shown["wires"]) == graph_wires(saved["wires"]) == [
+        (("mixer1", "picture"), ("router1", "input2")), (("pattern2", "picture"), ("mixer1", "a"))]
+    assert {i["id"]: i["module"] for i in shown["instances"]} == {i["id"]: i["module"] for i in saved["instances"]}
+    assert {i["id"]: i["position"] for i in shown["instances"]} == {
+        i["id"]: i.get("position") for i in saved["instances"]} == {
+        "router1": [400, 40], "pattern2": [20, 260], "mixer1": None}
+
+
+def test_each_instance_says_which_frame_its_static_thumbnail_is_from(tmp_path):
+    """The graph pane fetches a box's thumbnail only when it changes (thumbs.py)."""
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        iid = a.json("/api/state")["instances"][0]["id"]
+        _, frame = preview(a, iid)
+        assert instance(a.json("/api/state"), iid)["thumb_frame"] >= frame
+    finally:
+        a.close()

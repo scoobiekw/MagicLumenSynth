@@ -15,12 +15,13 @@ Outputs (Video Out) send every frame run_frame() runs, through the host's sender
 which stay open across patches that keep their names: over Spout on Windows and Syphon on
 macOS, whichever platform the patch was saved on.
 
-A patch is JSON (patch.py reads and writes the files and holds the starter patch):
+A patch is JSON (patch.py reads and writes the files; rig.py holds the starter patch):
     {"format": 1, "canvas": [1920, 1080], "stage_white": 5200,
      "clock": {"priority": ["pulse", "resolume", "tap"], "beats_per_bar": 4},
      "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "name": "Pattern A",
                     "seed": 1, "params": {...}, "glide": {"spacing": 0.5}, "depth": {"spacing": 0.01},
-                    "per_beat": ["flow"]}],
+                    "per_beat": ["flow"], "mods": {"spacing": {"shape": "sine", "sync": true,
+                    "rate": "1 bar", "phase": 0.0, "depth": 0.25}}}],
      "wires": [{"from": ["pattern1", "picture"], "to": ["other1", "beam_a"]}]}
 `version` pins the module version the patch was made with (the newest when absent); a module
 that has been replaced still loads, as its replacement (manifest.RENAMED: Spout Out and Syphon
@@ -32,21 +33,39 @@ own. `glide` overrides the
 manifest's suggested glide times (seconds) for this instance; `depth` sets field-driven
 parameters' depths; `per_beat` lists the rate parameters that are a speed per beat of the
 master clock instead of per second (patches before it said "sync": {"flow": "beat"}, which
-still loads; the host writes per_beat). A wire may end at a field-driven parameter instead of an input port.
+still loads; the host writes per_beat). `mods` attaches modulators (modulators.py: LFOs) to
+parameters, at most one each, with their settings (format 2; older patches have none). A wire
+may end at a field-driven parameter instead of an input port.
 `clock` is the master clock's priority order (source ids; sources it doesn't list follow,
 network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
 `seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
-id. `canvas` (absent: the host's size) sets the canvas the patch runs at. Any other
+id. `canvas` (absent: the host's size) sets the canvas the patch runs at. `layout` is where
+the window's panes are, in which windows (layout.py; format 3: older patches open with the
+default layout; layout() and edit_layout()). Any other
 field the host keeps as it was and writes back on save (patch()), as it does
 fields it doesn't know on instances and wires. A patch loaded with the clock at t runs as if it
 had been running since 0 s, so the same patch and clock give the same frames.
 
 Control messages (the OSC server passes every message it gets to apply_control_message):
     /lumensynth/<instance>/<param>         value in real units (choices: name or index;
-                                           toggles: 1/0, none toggles; triggers: anything)
+                                           toggles: 1/0, none toggles)
+    /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none; see fire)
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
-    /lumensynth/tap                        a tap on tap tempo
+    /lumensynth/<instance>/<param>/mod/<setting>[/norm]
+                                           its modulator's shape, sync, rate, phase or depth
+                                           (modulators.py), attaching one; shape "off" removes it
+    /lumensynth/<router>/program <n>       a Router's (router.py) direct cut of input n to Program,
+                                           at its quantize point
+    /lumensynth/<router>/preview <n>       the input on its Preview (at once)
+    /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
+    /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
+    /lumensynth/<router>/look <n> <name>   load a Look (looks.py) onto its input n (or a port id),
+                                           replacing the chain there, as a live edit (a Trigger
+                                           fired with arguments; triggers() lists it)
+    /lumensynth/<router>/look/save <n> <name>   save the chain on input n as a Look
+    /lumensynth/tap                        a tap on tap tempo (the host's own Trigger; it
+                                           counts when it arrives, not at the next frame)
     /lumensynth/beats_per_bar <n>          1-16
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/resolume_address <host>    Resolume's OSC input, where the status check asks
@@ -56,12 +75,43 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
     /lumensynth/patch/load <path>          open a patch file (as open_patch); from a thread other
                                            than the one that made the host, at the next frame
+    /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its
+                                                 module (presets.py), replacing one of that name
+    /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it
+    /lumensynth/instance/add <module> [<id>]   live edits (edits.py, apply_edits): compiled off
+    /lumensynth/instance/remove <id>           air and swapped in on a frame boundary; from
+    /lumensynth/instance/rename <id> <new id>  another thread, checked at once and applied at
+    /lumensynth/wire/add <from> <output> <to> <input>   the next frame (rename is in place)
+    /lumensynth/wire/remove <to> <input>
+The node graph pane (node_graph.py) edits through apply_edits too: an instance dropped on a wire
+(insert_instance: main input to main output) and a box moved (place: the instance's "position",
+kept in the patch; nothing compiles for it).
 Every other message is offered to the clock sources first (Pulse's /beat and so on).
+Triggers (one-shot actions, not values: triggers() lists them) land on the next frame, or wait
+for the next beat or bar of the master clock as their module's manifest says (quantize); those
+waiting for the same point land in the order they were fired, and trigger_listeners hear each.
+A parameter whose manifest gives it a quantize (a Router's program) changes the same way, in
+order with them, and a Trigger that swaps two parameters (a Router's Take) swaps them as it lands.
+A Router's inputs grow with its wires (inputs(): up to the highest wired, plus one spare), so a
+patch needs no more than its wires to reopen with the same inputs.
+A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
+control message setting that float stops the fade (fades.py).
+Only what is on air or watched runs (on_air.py): an instance whose picture reaches an Output, an
+instance the window shows (watch) or a Router's selected Program or Preview input. The rest is
+idle and does no GPU work, while its glides, rates and modulators move on; status()["ran"] says
+what ran.
+A Viewer (viewers.py) shows its wire or the last Preview (the last Router Preview change, or the
+instance last clicked: choose_preview); viewers() says what each shows. A Viewer in watch (a
+shown one) runs what it shows; an unshown one keeps nothing running.
+MIDI controllers reach the same paths through midi_map (midimap.py): a learned CC sets a
+parameter's /norm, a learned note or button fires a Trigger or sets one value (a Router's
+input buttons), and the host sends their LEDs and rings back their state (feedback, #73).
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
 import copy
 import logging
+import math
 import re
 import secrets
 import threading
@@ -71,24 +121,36 @@ import moderngl
 import numpy as np
 
 from .clock import MasterClock
+from .fades import Fades
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
-from .manifest import ManifestError, Registry
-from .messages import address_key, first_number, whole
+from .manifest import QUANTIZE, ManifestError, Registry
+from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
+from .messages import PREFIX, address_key, first_number, whole
+from . import edits as edits_module
+from . import layout as layout_module
+from . import looks as looks_module
+from . import node_graph
+from .looks import Looks
+from .router import INPUT as ROUTER_INPUT, is_router
 from . import patch as patch_file
+from . import rig
+from .midimap import MidiMap
 from .params import Values, to_norm
 from .patch import PATCH_FORMAT
+from .presets import Presets
 from .sends import Sends, open_sender
+from .viewers import LastPreview, is_viewer, shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires")    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "per_beat",
-                   "sync")              # sync: per_beat's old form, read and not written back
+                   "mods", "sync")              # sync: per_beat's old form, read and not written back
+BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 log = logging.getLogger("lumensynth.control")
 NOT_A_VALUE = "not a value it takes"
-PREFIX = "/lumensynth"
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
@@ -98,6 +160,10 @@ RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
 PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
+PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or recall; matched before
+PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
+LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name> (looks.py)
+LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 
 gpu_log = logging.getLogger("lumensynth.gpu")
 
@@ -145,9 +211,21 @@ def _seed(seed, iid):
     return seed
 
 
+def _grow(instances, wires):
+    """Give each instance with growing inputs (a Router's) the inputs its wires call for:
+    up to the highest one wired, plus a spare (Manifest.grown)."""
+    wired = {}
+    for wire in wires:
+        to = wire.get("to") if isinstance(wire, dict) else None
+        if isinstance(to, (list, tuple)) and len(to) == 2 and isinstance(to[1], str):
+            wired.setdefault(to[0], set()).add(to[1])
+    for iid, inst in instances.items():
+        inst.manifest = inst.manifest.grown(wired.get(iid, ()))
+
+
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None,
-                 platform=None):
+                 platform=None, folder=None):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
         module_dirs: folders of modules to use instead of the host's own (tests).
@@ -157,7 +235,9 @@ class Host:
         sys.platform; tests fake the other one).
         resolume_sender: what Resolume's status check sends through (osc_clock.ResolumePoll),
         UDP by default; tests give a fake. The check runs only once the shell calls
-        resolume_poll.start() (and release() stops it)."""
+        resolume_poll.start() (and release() stops it).
+        folder: the settings folder (settings.config_dir), where Presets and MIDI mappings are
+        kept; None keeps none (tests that don't need them)."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
@@ -174,13 +254,25 @@ class Host:
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
+        self._queued = []                   # waiting to land, as fired: [(beat, instance, trigger or
+                                            # quantized parameter, its new value or None)]
+        self._pending_edits = []            # edits (apply_edits) from other threads, for the next frame
+        self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
+        self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
+                                            # on the frame thread before the frame runs
         self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
         self.gpu_warning = gpu_warning(self.renderer)
         gpu_log.info("GL renderer: %s (%s)", self.renderer, self.ctx.info.get("GL_VENDOR", "unknown vendor"))
         if self.gpu_warning:
             gpu_log.warning(self.gpu_warning)
         self._stage_white = STAGE_WHITE
+        self.folder = folder
+        self.presets = Presets(folder)      # Presets by module, in the settings folder
+        self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
+        self.looks = Looks(folder)          # the Looks library, in the settings folder (looks.py)
+        self.watching = set()               # instance ids the window shows (watch)
+        self.last_preview = LastPreview()   # what Viewers following the last Preview show (viewers.py)
 
     @property
     def stage_white(self):
@@ -207,7 +299,11 @@ class Host:
         errors       {instance id: message} for modules whose pass failed (each passes its main
                      input through, transparent black if none)
         compiles     shader programs compiled for the loaded patch (loading compiles them all)
+                     and the live edits since (each compiles the edited patch, off air)
         runs         {instance id: passes run}, counting the warm-up run when the patch loaded
+                     and when each live edit since did
+        ran          the instance ids the last frame ran, sorted: what is on air or watched
+                     (on_air.py); the others were idle
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
         outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
@@ -221,9 +317,36 @@ class Host:
             g = self.graph
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
-                    "runs": dict(g.runs) if g is not None else {}, "clock": self.clock.status(self.time),
+                    "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
+                    "clock": self.clock.status(self.time),
                     "outputs": {k: dict(v) for k, v in self.sends.status.items()},
                     "resolume": self.resolume_poll.status()}
+
+    def _instances(self, patch):
+        """The patch's instances, wired, as {id: Instance}, with no GL work yet. Raises
+        ManifestError for an unknown module or a bad wire."""
+        instances = {}
+        for raw in patch.get("instances", []):
+            iid = raw.get("id")
+            if not iid or str(iid).lower() in {i.lower() for i in instances}:
+                raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
+            m = self.registry.get(raw.get("module"), raw.get("version"))
+            seed = _seed(raw.get("seed"), iid)
+            instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
+                                                     _per_beat(raw), raw.get("mods"), seed),
+                                      name=str(raw.get("name", iid)), seed=seed,
+                                      extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS})
+        _grow(instances, patch.get("wires", []))
+        for wire in patch.get("wires", []):
+            (src, out), (dst, inp) = wire["from"], wire["to"]
+            if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
+                raise ManifestError(f"wire from unknown output {src}/{out}")
+            m = instances[dst].manifest if dst in instances else None
+            if m is None or inp not in {p.id for p in m.inputs} | {p.id for p in m.parameters if p.field}:
+                raise ManifestError(f"wire to unknown input {dst}/{inp}")
+            instances[dst].wires[inp] = (src, out)
+            instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
+        return instances
 
     def load_patch(self, patch):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
@@ -234,27 +357,9 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
-        instances = {}
-        for raw in patch.get("instances", []):
-            iid = raw.get("id")
-            if not iid or str(iid).lower() in {i.lower() for i in instances}:
-                raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
-            m = self.registry.get(raw.get("module"), raw.get("version"))
-            instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
-                                                     _per_beat(raw)),
-                                      name=str(raw.get("name", iid)), seed=_seed(raw.get("seed"), iid),
-                                      extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS})
-        for wire in patch.get("wires", []):
-            (src, out), (dst, inp) = wire["from"], wire["to"]
-            if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
-                raise ManifestError(f"wire from unknown output {src}/{out}")
-            m = instances[dst].manifest if dst in instances else None
-            if m is None or inp not in {p.id for p in m.inputs} | {p.id for p in m.parameters if p.field}:
-                raise ManifestError(f"wire to unknown input {dst}/{inp}")
-            instances[dst].wires[inp] = (src, out)
-            instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
+        instances = self._instances(patch)
         graph = Graph(self.ctx, size, instances.values(), self.sends)
-        graph.advance(self.time)            # rates where they'd be had it run from 0 s: the same
+        graph.advance(self.time, clock=self.clock.reading())     # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
         graph.warm_up(self.time)            # off air: the running patch stays live until now
         with self.lock:
@@ -280,7 +385,7 @@ class Host:
                     "version": inst.manifest.version, "name": inst.name, "seed": inst.seed,
                     "params": {p.id: v.targets[p.id] for p in inst.manifest.parameters if p.type != "trigger"},
                     "glide": dict(v.glide_override), "depth": dict(v.depths),
-                    "per_beat": sorted(v.per_beat)})
+                    "per_beat": sorted(v.per_beat), **({"mods": v.mod_settings()} if v.mods else {})})
                 for port, (src, out) in inst.wires.items():
                     wires.append({**copy.deepcopy(inst.wire_extra.get(port, {})),
                                   "from": [src, out], "to": [inst.id, port]})
@@ -290,8 +395,9 @@ class Host:
                     "instances": instances, "wires": wires}
 
     def new_patch(self):
-        """Start a new patch: the starter patch, at the host's canvas size."""
-        self.load_patch(patch_file.starter())
+        """Start a new patch: the starter patch (rig.py: the performer's rig), at the host's
+        canvas size."""
+        self.load_patch(rig.starter())
 
     def open_patch(self, path):
         """Load a patch file (see load_patch). Raises ManifestError, ValueError or OSError."""
@@ -308,7 +414,7 @@ class Host:
             beat = self.clock.beat
             self.clock.update(seconds)
             if self.graph is not None:
-                self.graph.advance(seconds - self.time, self.clock.beat - beat)
+                self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading())
             self.time = seconds
 
     def run_frame(self):
@@ -324,7 +430,15 @@ class Host:
                                 PATCH_LOAD, pending[0], e)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
+            self._land_triggers()
+            self._apply_pending_edits()
+            faded = self.fades.step(self.clock.beat, self.graph.instances.values())
+            self.graph.watching = self.watching
+            self.last_preview.step(self.graph)
+            self.graph.chosen = self.last_preview.source(self.graph)
             self.graph.run(self.time, self.clock.reading())
+        if faded:
+            self._changed()                 # where an Auto ended is kept
 
     # ------------------------------------------------------------ control path
     def _instance(self, name):
@@ -332,16 +446,25 @@ class Host:
             return None
         return next((i for i in self.graph.instances.values() if i.id.lower() == name.lower()), None)
 
+    def _known_instance(self, name):
+        """The instance called `name` (ignoring case). Raises ValueError if the patch has none."""
+        inst = self._instance(name)
+        if inst is None:
+            raise ValueError(f"no instance {name!r} in the patch")
+        return inst
+
     def resolve(self, address):
         """(instance, parameter, suffix) for a control address, or None if the host has no such
-        parameter. suffix is "", "norm" or "depth"."""
+        parameter. suffix is "", "norm", "depth" or a modulator's "mod/<setting>[/norm]"."""
         parts = [p for p in address.lower().split("/") if p]
-        if len(parts) not in (3, 4) or parts[0] != PREFIX.strip("/"):
+        if len(parts) not in (3, 4, 5, 6) or parts[0] != PREFIX.strip("/"):
             return None
-        suffix = parts[3] if len(parts) == 4 else ""
+        suffix = "/".join(parts[3:])
         inst = self._instance(parts[1])
         p = inst.manifest.parameter(parts[2]) if inst else None
-        if p is None or suffix not in ("", "norm", "depth"):
+        mod = len(parts) >= 5 and parts[3] == "mod" and parts[4] in MOD_SETTINGS and (
+            len(parts) == 5 or (parts[5] == "norm" and parts[4] in NORM_SETTINGS))
+        if p is None or not (suffix in ("", "norm", "depth") or mod):
             return None
         return inst, p, suffix
 
@@ -357,10 +480,19 @@ class Host:
                 ok, why = False, "unknown address"
             else:
                 inst, p, suffix = found
-                if suffix == "depth":
+                if p.type == "trigger":
+                    ok = suffix == "" and self._fire(inst, p)
+                elif suffix.startswith("mod/"):
+                    setting = suffix.split("/")[1]
+                    ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
+                elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
+                    ok = self._queue_value(inst, p, args, norm=suffix == "norm")
+                elif suffix == "depth":
                     ok = inst.values.set_depth(p.id, args)
                 else:
                     ok = inst.values.set(p.id, args, norm=suffix == "norm")
+                    if ok:
+                        self.fades.stop(inst, p.id)         # a hand on it stops an Auto
                 why = NOT_A_VALUE
         if not ok:
             log.warning("ignored control message %s %s: %s", address, list(args), why)
@@ -375,6 +507,14 @@ class Host:
         name = address_key(address)
         if name == PATCH_LOAD:
             return self._load_message(args)
+        preset = self._preset_message(name, args)
+        if preset is not None:
+            return preset
+        look = self._look_message(name, args)
+        if look is not None:
+            return look
+        if name in edits_module.ADDRESSES:
+            return self._edit_message(name, args)
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -418,6 +558,197 @@ class Host:
             return False, f"can't load the patch: {e}"
         return True, ""
 
+    # ------------------------------------------------------------ Triggers
+    def triggers(self):
+        """Every Trigger the host and the running patch have, as the page lists them:
+        [{"address", "instance" (None for the host's own), "trigger", "quantize"}]. quantize is
+        "immediate", "next_beat" or "next_bar" (an instance's choice, where its module lets it
+        choose). Tap tempo is the host's. A Trigger fired with arguments lists them as "args"
+        (a Router's look: its input and the Look's name)."""
+        with self.lock:
+            out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"}]
+            for inst in (self.graph.instances.values() if self.graph else ()):
+                for p in inst.manifest.triggers:
+                    out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
+                                "instance": inst.id, "trigger": p.id, "quantize": self._quantize(inst, p)})
+                if is_router(inst):                     # loading a Look: fired with its input and name
+                    out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
+                                "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
+            return out
+
+    def fire(self, instance_id, trigger_id, quantize=None):
+        """Fire an instance's Trigger, as /lumensynth/<instance>/<trigger> does: it lands on the
+        next frame, or the first frame at or past the next beat or bar of the master clock
+        (`quantize`, else the Trigger's own). Triggers waiting for the same point land in the
+        order they were fired. Raises ValueError for an unknown instance, Trigger or quantize."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            p = inst.manifest.parameter(trigger_id) if inst else None
+            if p is None or p.type != "trigger":
+                raise ValueError(f"no Trigger {instance_id}/{trigger_id} in the patch")
+            if quantize is not None and quantize not in QUANTIZE:
+                raise ValueError(f"quantize is one of {QUANTIZE}, not {quantize!r}")
+            self._fire(inst, p, quantize)
+        self._changed()
+
+    def _quantize(self, inst, p):
+        return p.quantize if p.quantize in QUANTIZE else inst.values.targets[p.quantize]
+
+    def _fire(self, inst, p, quantize=None, value=None):
+        """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point."""
+        quantize = quantize or self._quantize(inst, p)
+        beat, bar = self.clock.beat, self.clock.beats_per_bar
+        point = {"immediate": -math.inf, "next_beat": math.floor(beat) + 1,
+                 "next_bar": (math.floor(beat / bar) + 1) * bar}[quantize]
+        self._queued.append((point, inst, p.id, value))
+        return True
+
+    def _queue_value(self, inst, p, args, norm=False):
+        """A change to a quantized parameter (manifest "quantize"): checked now, and set when
+        the master clock reaches its point, in order with the Triggers waiting there."""
+        if norm and p.type not in ("float", "choice"):
+            return False
+        v = inst.values.coerce(p, args, norm)
+        return v is not None and self._fire(inst, p, value=v)
+
+    def _land_triggers(self):
+        """Land the Triggers whose point the master clock has reached, in the order they were
+        fired: each one's count, as the shader sees it, goes up, and the parameters it swaps
+        (manifest "swaps": a Router's Take) swap. Quantized parameter changes land with them."""
+        beat, live = self.clock.beat, set(map(id, self.graph.instances.values()))
+        due = [q for q in self._queued if q[0] <= beat + BEAT_EPSILON]
+        self._queued = [q for q in self._queued if q[0] > beat + BEAT_EPSILON and id(q[1]) in live]
+        changed = False
+        for _, inst, tid, value in due:
+            if id(inst) not in live:        # gone with a patch that loaded since: dropped
+                continue
+            p = inst.manifest.parameter(tid)
+            if p.type != "trigger":
+                changed = inst.values.set(tid, [value]) or changed
+                continue
+            inst.values.set(tid, [])
+            if p.fade is not None:
+                self.fades.start(inst, p, beat)
+            if p.swaps:
+                a, b = (inst.values.targets[s] for s in p.swaps)
+                inst.values.set(p.swaps[0], [b])
+                inst.values.set(p.swaps[1], [a])
+                changed = True
+            for fn in list(self.trigger_listeners):
+                fn(inst.id, tid)
+        if changed:
+            self._changed()
+
+    def _preset_message(self, name, args):
+        """/lumensynth/<instance>/preset/save|recall <name>, else None."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] != "preset" or parts[3] not in PRESET_ACTIONS:
+            return None
+        if len(args) != 1 or not isinstance(args[0], str):
+            return False, "not a Preset's name"
+        try:
+            if parts[3] == "save":
+                self.save_preset(parts[1], args[0])
+            else:
+                self.recall_preset(parts[1], args[0], notify=False)     # apply_control_message notifies
+        except (OSError, ValueError) as e:
+            return False, str(e)
+        return True, ""
+
+    def preset_names(self, instance_id):
+        """The names of the Presets that recall onto an instance (its module's), sorted ignoring
+        case. Raises ValueError for an unknown instance."""
+        with self.lock:
+            inst = self._known_instance(instance_id)
+            return self.presets.names(inst.manifest.id)
+
+    def save_preset(self, instance_id, name):
+        """Save an instance's parameter values as a Preset of its module (presets.py); returns
+        the name as kept. Raises ValueError (no such instance, a name that can't be a file name,
+        no settings folder) or OSError."""
+        with self.lock:
+            inst = self._known_instance(instance_id)
+            return self.presets.save(inst, name)
+
+    def recall_preset(self, instance_id, name, notify=True):
+        """Recall a Preset of an instance's module onto it; the values glide as any change does.
+        Raises ValueError: no such instance, or its module has no Preset of that name (a Preset
+        of another module is refused)."""
+        with self.lock:
+            inst = self._known_instance(instance_id)
+            self.presets.recall(inst, name)
+            self.fades.stop(inst)                       # as a hand on its values would
+        if notify:
+            self._changed()
+
+    # ------------------------------------------------------------ Looks (looks.py)
+    def _look_target(self, router_id, input_):
+        """[router id, input port] for a Router and an input (n: its input n, or a port id).
+        Raises ValueError."""
+        inst = self._instance(str(router_id))
+        if inst is None or not is_router(inst):
+            raise ValueError(f"no Router {router_id!r} in the patch")
+        if isinstance(input_, str):
+            n = int(input_) if input_.strip().isdigit() else None
+        else:
+            n = whole(input_)
+            if n is None:
+                raise ValueError(f"not an input: {input_!r}")
+        if n is not None:
+            if n < 1:
+                raise ValueError(f"a Router's inputs count from 1, not {input_!r}")
+            return [inst.id, f"{ROUTER_INPUT}{n}"]
+        if not isinstance(input_, str) or not input_:
+            raise ValueError(f"not an input: {input_!r}")
+        return [inst.id, input_.lower()]
+
+    def _look_message(self, name, args):
+        """/lumensynth/<router>/look <input> <name> and .../look/save <input> <name>, else None
+        (another module's parameter called look keeps its address)."""
+        parts = name.strip("/").split("/")
+        if not (len(parts) in (3, 4) and parts[0] == PREFIX.strip("/") and parts[2] == LOOK
+                and parts[3:] in ([], ["save"])):
+            return None
+        inst = self._instance(parts[1])
+        if inst is None or not is_router(inst):
+            return None
+        if len(args) != 2 or not isinstance(args[1], str):
+            return False, "not an input and a Look's name"
+        try:
+            if parts[3:]:
+                self.save_look(inst.id, args[0], args[1])
+            else:
+                self.load_look(inst.id, args[0], args[1])
+        except (OSError, ValueError) as e:                  # ManifestError is a ValueError
+            return False, str(e)
+        return True, ""
+
+    def look_names(self):
+        """The Looks in the library (looks.py), sorted ignoring case."""
+        return self.looks.names()
+
+    def save_look(self, router_id, input_, name):
+        """Save the chain upstream of a Router input (n, or its port id) as a Look; returns the
+        name as kept. Raises ValueError (nothing wired there, a name that can't be a file name,
+        no settings folder) or OSError."""
+        with self.lock:
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            look = looks_module.chain(self.patch(), self._look_target(router_id, input_))
+        return self.looks.save(name, look)
+
+    def load_look(self, router_id, input_, name):
+        """Load a Look onto a Router input (n, or its port id): its chain is removed and a fresh
+        copy, with new instance names, wired in, as one live edit (apply_edits: compiled and
+        run once off air, swapped in on a frame boundary). Raises ValueError (ManifestError
+        included): no such Look or input, or a Look the host can't run; nothing changes."""
+        look = self.looks.read(name)
+        with self.lock:
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            patch = self.patch()
+            self.apply_edits(looks_module.load_edits(patch, look, self._look_target(router_id, input_)))
+
     def rename_instance(self, old, new):
         """Give an instance a new id; its control addresses follow. Ids are lowercase letters,
         digits and _, starting with a letter. Raises ValueError."""
@@ -429,6 +760,8 @@ class Host:
                 raise ValueError(f"an instance id is lowercase letters, digits and _, not {new!r}")
             if new != inst.id and self._instance(new) is not None:
                 raise ValueError(f"there is already an instance {new!r}")
+            if "layout" in self.fields:                     # a Viewer's pane follows it
+                self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
             self.graph.rename(inst.id, new)
         self._changed()
 
@@ -436,19 +769,125 @@ class Host:
         """Give an instance a new random seed (a variation without touching its parameters);
         returns it. Raises ValueError for an unknown instance."""
         with self.lock:
-            inst = self._instance(instance_id)
-            if inst is None:
-                raise ValueError(f"no instance {instance_id!r} in the patch")
+            inst = self._known_instance(instance_id)
             old = inst.seed
             while inst.seed == old:
                 inst.seed = secrets.randbelow(SEEDS)
         self._changed()
         return inst.seed
 
+    # ------------------------------------------------------------ live edits (edits.py)
+    def apply_edits(self, edits):
+        """Apply live edits (edits.py) to the running patch as one change: the edited patch is
+        checked as load_patch checks one, compiled and run once off air, then swapped in on a
+        frame boundary; instances it keeps keep their values, glides and rate positions, and
+        feedback loops their memory. Raises ManifestError (a ValueError) for an edit that can't
+        apply; the running patch is unchanged. From a thread other than the one that made the
+        host, the edits are checked now and applied at the next frame (run_frame). Edits that only
+        place boxes (the node graph's) apply at once, in place, compiling nothing."""
+        with self.lock:
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            before = self.patch()
+            edited = edits_module.apply(before, edits, self._main_ports)
+            if edits and all(isinstance(e, dict) and e.get("op") == edits_module.PLACE for e in edits):
+                for raw in edited["instances"]:         # boxes moved in the node graph: in place,
+                    if "position" in raw:               # nothing compiles (any thread)
+                        self.graph.instances[raw["id"]].extra["position"] = raw["position"]
+            elif not self._swap_in(before, edited, edits):
+                return
+        self._changed()
+
+    def _swap_in(self, before, edited, edits):
+        """apply_edits' compile and swap (host locked); False if the edits wait for the next frame."""
+        had = {i["id"] for i in before["instances"]}
+        for raw in edited["instances"]:
+            if raw["id"] not in had and not INSTANCE_ID.match(str(raw["id"])):
+                raise ManifestError(f"an instance id is lowercase letters, digits and _, not {raw['id']!r}")
+        instances = self._instances(edited)
+        if threading.get_ident() != self._gl_thread:
+            self._pending_edits.append(list(edits))
+            return False
+        old = self.graph
+        for iid, inst in instances.items():
+            if iid in old.instances:
+                inst.values = old.instances[iid].values     # where it is: glides, rate positions
+            else:
+                inst.values.advance(self.time, clock=self.clock.reading())     # as load_patch
+        graph = Graph(self.ctx, self.size, instances.values(), self.sends)
+        graph.stage_white = self.stage_white
+        try:
+            graph.warm_up(self.time)                        # off air: compiles and runs once
+            graph.take_over(old)
+        except Exception:
+            graph.release()
+            raise
+        self.graph = graph                                  # the swap: the next frame runs it
+        self._queued = [(point, graph.instances[q.id], pid, value)    # waiting Triggers and cuts
+                        for point, q, pid, value in self._queued      # stay with the instances
+                        if graph.instances.get(q.id) is not None]     # the edit keeps
+        old.release()
+        return True
+
+    def _main_ports(self, raw):
+        """(main input, main output) port ids of a patch instance's module (node_graph.main_ports)."""
+        return node_graph.main_ports(self.registry.get(raw.get("module"), raw.get("version")))
+
+    def add_instance(self, instance):
+        """Add an instance (a patch's instance dict; without an id it gets one) to the running
+        patch; returns its id. See apply_edits."""
+        with self.lock:
+            instance = dict(instance)
+            if "id" not in instance and self.graph is not None:
+                instance["id"] = edits_module.free_id(self.patch(), instance.get("module"))
+            self.apply_edits([{"op": edits_module.ADD, "instance": instance}])
+            return instance.get("id")
+
+    def remove_instance(self, instance_id):
+        """Remove an instance and every wire into and out of it. See apply_edits."""
+        self.apply_edits([{"op": edits_module.REMOVE, "id": instance_id}])
+
+    def add_wire(self, source, target):
+        """Wire `source` (instance, output port) into `target` (instance, input port or field-driven
+        parameter), replacing the wire into it if there is one. See apply_edits."""
+        self.apply_edits([{"op": edits_module.ADD_WIRE_OP, "from": list(source), "to": list(target)}])
+
+    def remove_wire(self, target):
+        """Remove the wire into `target` (instance, input port or parameter). See apply_edits."""
+        self.apply_edits([{"op": edits_module.REMOVE_WIRE_OP, "to": list(target)}])
+
+    def _apply_pending_edits(self):
+        pending, self._pending_edits = self._pending_edits, []
+        for edits in pending:
+            try:
+                self.apply_edits(edits)
+            except ValueError as e:                         # the patch changed since they were checked
+                log.warning("ignored live edit %s: %s", edits, e)
+
+    def _edit_message(self, name, args):
+        """/lumensynth/instance/add|remove|rename, /lumensynth/wire/add|remove (edits.py)."""
+        try:
+            if name == edits_module.RENAME_INSTANCE:
+                if len(args) != 2 or not all(isinstance(a, str) for a in args):
+                    return False, "not an instance and its new id"
+                self.rename_instance(args[0], args[1])
+                return True, ""
+            found = edits_module.message(name, args)
+            if found is None:
+                return False, "not the edit's arguments"
+            self.apply_edits(found)
+        except ValueError as e:                             # ManifestError is a ValueError
+            return False, f"can't apply the edit: {e}"
+        return True, ""
+
     def controls(self):
         """Every parameter's set value as [(address, [args])], in patch and manifest order and
         real units, with /norm for floats and /depth for field-driven ones: what feedback sends.
-        A gliding float reports where it is going."""
+        A gliding float reports where it is going. A modulated parameter reports its value as
+        modulated now (a rate: its speed), and its modulator's settings (/mod/<setting>): these
+        change every frame, so feedback sends them at its capped rate (OscFeedback.tick). Last,
+        the master clock's priority order (/lumensynth/clock_priority), whose first source is the
+        one a controller's clock source shows."""
         out = []
         with self.lock:
             for inst in (self.graph.instances.values() if self.graph else ()):
@@ -456,6 +895,9 @@ class Host:
                     if p.type == "trigger":
                         continue
                     addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
+                    lfo = inst.values.mods.get(p.id)
+                    if lfo is not None:
+                        v = inst.values.modulated(p)
                     if p.type == "float":
                         out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v))])]
                     elif p.type == "toggle":
@@ -464,11 +906,86 @@ class Host:
                         out.append((addr, [v]))
                     if p.field:
                         out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
+                    if lfo is not None:
+                        out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
+                                for k, v in lfo.settings().items()]
+            if self.clock.priority:             # the clock source a controller picked (#79)
+                out.append((CLOCK_PRIORITY, list(self.clock.priority)))
         return out
 
     def _changed(self):
         for fn in list(self.listeners):
             fn()
+
+    def inputs(self, instance_id):
+        """An instance's input ports, in order: its module's, with a growing row (a Router's)
+        as the instance has it now, up to one spare. Raises KeyError for an unknown instance."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None:
+                raise KeyError(f"no instance {instance_id!r} in the patch")
+            return [p.id for p in inst.manifest.inputs]
+
+    def watch(self, instance_ids):
+        """Set the instances the window shows (its main view; Viewers): from the next frame they
+        run, with what feeds them, even where nothing on air reads them (on_air.py)."""
+        with self.lock:
+            self.watching = set(instance_ids)
+
+    def choose_preview(self, instance_id):
+        """An instance clicked in the page: Viewers following the last Preview show it (its main
+        output) until a Router's Preview changes or another is clicked; while a shown Viewer
+        shows it, it runs (viewers.py). Raises KeyError for an unknown instance."""
+        with self.lock:
+            if self.graph is None or instance_id not in self.graph.instances:
+                raise KeyError(f"no instance {instance_id!r} in the patch")
+            self.last_preview.choose(instance_id)
+            self.graph.chosen = self.last_preview.source(self.graph)
+
+    def last_preview_instance(self):
+        """The id of the instance the last Preview shows now (what a Viewer following it
+        shows), or None."""
+        with self.lock:
+            source = self.last_preview.source(self.graph)
+            return source[0] if source else None
+
+    def layout(self):
+        """The patch's pane layout (layout.py): as saved in it, fitted to its Viewers, or the
+        default one for a patch without one."""
+        with self.lock:
+            return layout_module.normalize(self.fields.get("layout"), self._panes())
+
+    def edit_layout(self, op):
+        """Rearrange the panes (layout.apply: move one, send one to a window, resize a split...);
+        the layout is saved in the patch. Returns the new layout; raises LayoutError (a
+        ValueError) for a change that can't apply, changing nothing."""
+        with self.lock:
+            self.fields["layout"] = layout_module.apply(self.fields.get("layout"), op, self._panes())
+            out = copy.deepcopy(self.fields["layout"])
+        self._changed()
+        return out
+
+    def _panes(self):
+        viewers = [i.id for i in self.graph.instances.values() if is_viewer(i)] if self.graph else []
+        return layout_module.panes_for(viewers)
+
+    def viewers(self):
+        """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":
+        (instance id, output port) or None}}, in patch order."""
+        with self.lock:
+            if self.graph is None:
+                return {}
+            chosen = self.last_preview.source(self.graph)
+            return {inst.id: {"follows": inst.values.targets["follows"],
+                              "refresh_cap": inst.values.targets["refresh_cap"], "shows": shows(inst, chosen)}
+                    for inst in self.graph.instances.values() if is_viewer(inst)}
+
+    def refresh(self, instance_ids):
+        """Bring idle instances' outputs up to the last frame by running them (and what feeds
+        them) once, off air: for a thumbnail of one that was edited. Frame thread only."""
+        with self.lock:
+            if self.graph is not None:
+                self.graph.inspect([i for i in instance_ids if i in self.graph.instances])
 
     def service(self, instance_id, name):
         """An instance's host service (services.py) by name, e.g. its "light" (for counters)."""
@@ -479,7 +996,8 @@ class Host:
 
     def read_output(self, instance_id, port=None):
         """An instance's output from the last frame (its main output unless `port` is given), as
-        float32 (height, width, 4), top row first. Pictures are linear and premultiplied."""
+        float32 (height, width, 4), top row first. Pictures are linear and premultiplied. An idle
+        instance (status()["ran"]) runs for it, with what feeds it, once (Host.refresh)."""
         if self.graph is None:
             raise RuntimeError("no patch loaded")
         return self.graph.read(instance_id, port)
@@ -498,6 +1016,7 @@ class Host:
 
     def release(self):
         self.resolume_poll.stop()
+        self.midi_map.close()
         if self.graph is not None:
             self.graph.release()
             self.graph = None

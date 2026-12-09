@@ -62,8 +62,12 @@ jobs:
           tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py tests/test_lumensynth_light.py
           tests/test_lumensynth_patches.py tests/test_lumensynth_clock.py tests/test_lumensynth_network_clock.py
           tests/test_lumensynth_midi.py tests/test_lumensynth_outputs.py tests/test_lumensynth_app.py
-          tests/test_lumensynth_window.py tests/test_blend_shader.py
+          tests/test_lumensynth_window.py tests/test_blend_shader.py tests/test_lumensynth_touchosc.py
           tests/test_resolume_shader.py tests/test_resolume_synth_shader.py
+          tests/test_lumensynth_edits.py tests/test_lumensynth_idle.py tests/test_lumensynth_layout.py tests/test_lumensynth_looks.py
+          tests/test_lumensynth_midi_feedback.py tests/test_lumensynth_midi_learn.py tests/test_lumensynth_mixer.py tests/test_lumensynth_modulators.py
+          tests/test_lumensynth_node_graph.py tests/test_lumensynth_presets.py tests/test_lumensynth_rig.py tests/test_lumensynth_router.py
+          tests/test_lumensynth_triggers.py tests/test_lumensynth_viewer_feed.py tests/test_lumensynth_viewers.py
 
   host-macos:
     name: Host tests (macOS)
@@ -86,4 +90,8 @@ jobs:
           tests/test_lumensynth_params.py tests/test_lumensynth_osc.py tests/test_lumensynth_interference.py
           tests/test_lumensynth_light.py tests/test_lumensynth_patches.py tests/test_lumensynth_clock.py
           tests/test_lumensynth_network_clock.py tests/test_lumensynth_midi.py tests/test_lumensynth_outputs.py
-          tests/test_lumensynth_app.py tests/test_lumensynth_window.py
+          tests/test_lumensynth_app.py tests/test_lumensynth_window.py tests/test_lumensynth_touchosc.py
+          tests/test_lumensynth_edits.py tests/test_lumensynth_idle.py tests/test_lumensynth_layout.py tests/test_lumensynth_looks.py
+          tests/test_lumensynth_midi_feedback.py tests/test_lumensynth_midi_learn.py tests/test_lumensynth_mixer.py tests/test_lumensynth_modulators.py
+          tests/test_lumensynth_node_graph.py tests/test_lumensynth_presets.py tests/test_lumensynth_rig.py tests/test_lumensynth_router.py
+          tests/test_lumensynth_triggers.py tests/test_lumensynth_viewer_feed.py tests/test_lumensynth_viewers.py

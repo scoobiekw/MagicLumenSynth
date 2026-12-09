@@ -3,6 +3,8 @@ addresses match ignoring case and a trailing slash, and a number is a finite int
 bool is not one, though Python counts it as an int)."""
 import math
 
+PREFIX = "/lumensynth"      # every MagicLumenSynth control address starts with it
+
 
 def address_key(address):
     """The address as it is matched: lowercase, without a trailing slash."""

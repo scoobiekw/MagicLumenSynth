@@ -10,14 +10,21 @@ and all, into an accumulated position, which is what the shader sees. A rate tha
 
 A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
 either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
-characters, spaces trimmed. Field-driven depths are in the parameter's units per
+characters, spaces trimmed. A whole float (an index) rounds to the nearest whole number, modulated or not. Field-driven depths are in the parameter's units per
 unit of the wire's scalar reading, clamped to +/- the range's width.
+
+A float, choice or toggle can carry a modulator (modulators.py): what the shader sees is then
+clamp(curve(norm(base) + depth x lfo)), the base being the gliding value (a choice's index and a
+toggle's 0/1 go through 0..1 the same way). On a rate parameter the modulated value is the speed,
+and its position keeps accumulating, so it never jumps.
 """
 import math
 import re
 
+from .clock import ClockReading
 from .manifest import MAX_TEXT
 from .messages import number
+from .modulators import OFF, Lfo, lfo_seed
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -32,7 +39,9 @@ def from_norm(p, v):
 
 
 def to_norm(p, value):
-    """Real units -> 0..1 through the parameter's curve."""
+    """Real units -> 0..1 through the parameter's curve; a choice's place in its choices."""
+    if p.type == "choice":
+        return p.choices.index(value) / max(len(p.choices) - 1, 1)
     lo, hi = p.range
     if p.curve == "log":
         return math.log(value / lo) / math.log(hi / lo)
@@ -86,8 +95,10 @@ class Values:
     `overrides` are the parameters the patch or a control message has set: one that follows a
     host-wide value (manifest "follows") takes the host's until it is set."""
 
-    def __init__(self, manifest, params=None, glide=None, depth=None, per_beat=None):
-        """per_beat: the rate parameters that are a speed per beat (others are ignored)."""
+    def __init__(self, manifest, params=None, glide=None, depth=None, per_beat=None, mods=None, seed=0):
+        """per_beat: the rate parameters that are a speed per beat (others are ignored).
+        mods: {parameter id: modulator settings} (modulators.py; others are ignored).
+        seed: the instance's, which makes its random LFOs repeatable."""
         self.manifest = manifest
         rates = {p.id for p in manifest.parameters if p.rate}
         self.per_beat = {k for k in (per_beat or ()) if isinstance(k, str) and k in rates}
@@ -108,6 +119,16 @@ class Values:
             if p.field:
                 d = self._depth(p, (depth or {}).get(p.id, 0.0))
                 self.depths[p.id] = 0.0 if d is None else d
+        self.seed = seed
+        self.clock = ClockReading()     # the master clock as of the last advance
+        self.mods = {}                  # parameter id -> its modulator (an Lfo)
+        self.set_mods(mods or {})
+
+    def set_mods(self, mods):
+        """Replace every modulator with `mods`, {parameter id: settings} as a patch keeps them
+        (parameters that can't take one are skipped)."""
+        self.mods = {pid: Lfo(settings, lfo_seed(self.seed, pid)) for pid, settings in mods.items()
+                     if self.modulatable(self.manifest.parameter(pid)) and isinstance(settings, dict)}
 
     def _float(self, pid):
         p = self.manifest.parameter(pid)
@@ -132,7 +153,8 @@ class Values:
             v = number(arg)
             if v is None:
                 return None
-            return from_norm(p, v) if norm else min(max(v, p.range[0]), p.range[1])
+            v = from_norm(p, v) if norm else min(max(v, p.range[0]), p.range[1])
+            return float(round(v)) if p.whole else v
         if p.type == "choice":
             if isinstance(arg, str):
                 return next((c for c in p.choices if c.lower() == arg.lower()), None)
@@ -185,13 +207,63 @@ class Values:
         self.depths[pid] = v
         return True
 
-    def advance(self, dt, beats=0.0):
-        """Move glides and rate positions on by dt seconds, over which the master clock moved
-        on `beats` beats. A rate that runs per beat is a speed per beat: its position moves on
-        by its mean value over the step times the beats."""
+    @staticmethod
+    def modulatable(p):
+        return p is not None and p.type in ("float", "choice", "toggle")
+
+    def set_mod(self, pid, setting, args, norm=False):
+        """Apply a control value to a parameter's modulator setting (modulators.py), attaching
+        one if it has none; shape "off" takes it away. True if it was one."""
+        p = self.manifest.parameter(pid)
+        if not self.modulatable(p):
+            return False
+        if setting == "shape" and args and isinstance(args[0], str) and args[0].lower() == OFF:
+            self.mods.pop(pid, None)
+            return True
+        lfo = self.mods.get(pid) or Lfo(seed=lfo_seed(self.seed, pid))
+        if not lfo.set(setting, args, norm):
+            return False
+        self.mods[pid] = lfo
+        return True
+
+    def mod_settings(self):
+        """{parameter id: its modulator's settings}, as a patch keeps them."""
+        return {pid: lfo.settings() for pid, lfo in self.mods.items()}
+
+    def modulated(self, p, base=None):
+        """p's value with its modulator applied to `base` (default: where its value is now,
+        gliding; a rate's speed, not its position); without a modulator, the base."""
+        if base is None:
+            base = self.glides[p.id].value if p.id in self.glides else self.targets[p.id]
+        lfo = self.mods.get(p.id)
+        if lfo is None:
+            return base
+        swing = lfo.depth * lfo.value(self.clock)
+        if p.type == "float":
+            value = from_norm(p, to_norm(p, base) + swing)
+            return float(round(value)) if p.whole else value     # an index stays whole
+        if p.type == "choice":
+            n = len(p.choices) - 1
+            return p.choices[round(min(max(to_norm(p, base) + swing, 0.0), 1.0) * n)]
+        return (1.0 if base else 0.0) + swing >= 0.5                    # toggle
+
+    def advance(self, dt, beats=0.0, clock=None):
+        """Move glides, rate positions and modulators on by dt seconds, over which the master
+        clock moved on `beats` beats to `clock` (a ClockReading). A rate that runs per beat is a
+        speed per beat: its position moves on by its mean value over the step times the beats.
+        A modulated rate moves on by the mean of its modulated speed at the step's two ends."""
+        p_of = self.manifest.parameter
+        start = {pid: self.modulated(p_of(pid)) for pid in self.mods if pid in self.positions}
+        if clock is not None:
+            self.clock = clock
+        for lfo in self.mods.values():
+            lfo.advance(dt)
         for pid, g in self.glides.items():
             value = g.value
             area = g.advance(dt)
+            if pid in start:
+                value = start[pid]
+                area = (value + self.modulated(p_of(pid))) / 2 * dt
             if pid in self.per_beat:
                 area = area / dt * beats if dt > 0 else value * beats
             if pid in self.positions:
@@ -205,6 +277,4 @@ class Values:
         """p's value now, as the shader sees it (rates: the position), in real units."""
         if p.rate:
             return self.positions[p.id]
-        if p.id in self.glides:
-            return self.glides[p.id].value
-        return self.targets[p.id]
+        return self.modulated(p)

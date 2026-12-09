@@ -6,7 +6,8 @@ $XDG_CONFIG_HOME (or ~/.config)/MagicLumenSynth elsewhere. LUMENSYNTH_CONFIG_DIR
 and dev); Magic Moire Studio's MOIRE_CONFIG_DIR doesn't, so each app can have its own.
 
 It holds last_patch.json: the running patch, written a moment after every change, so the
-host reopens where the performer left off.
+host reopens where the performer left off; and presets/<module>/<name>.json, the Presets
+(presets.py). store.py reads and writes what else is kept here.
 """
 import os
 import sys

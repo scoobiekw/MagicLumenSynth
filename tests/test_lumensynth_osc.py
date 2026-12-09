@@ -149,6 +149,35 @@ def test_rapid_changes_coalesce_and_the_latest_wins(rig, host, ctl):
     assert len(weights) <= 2 and weights[-1] == pytest.approx(0.4)
 
 
+def test_modulated_values_go_out_as_they_move_at_most_about_30_times_a_second(rig, host, ctl):
+    _, fb = rig
+    fb.configure(host="127.0.0.1")
+    fb.sync()
+    ctl.received()
+    host.apply_control_message("/lumensynth/pattern1/angle/mod/depth", [0.5])      # a sine on the beat
+    assert values(ctl.received())["/lumensynth/pattern1/angle/mod/depth"] == [0.5]
+    start, n = time.monotonic(), 0
+    while n < 60 or time.monotonic() - start < 0.5:             # at least 60 frames over at least 0.5 s
+        n += 1                                                  # (a coarse sleep, as on macOS runners,
+        host.set_time(n / 120)                                  # stretches the time, not the frame count)
+        fb.tick()                                               # each frame (the app calls it)
+        time.sleep(1 / 120)
+    seconds = time.monotonic() - start
+    angles = [v[0] for a, v in ctl.received() if a == "/lumensynth/pattern1/angle"]
+    assert 5 <= len(angles) <= seconds * 30 + 2
+    assert len(set(angles)) >= 5 and max(map(abs, angles)) > 10       # it moves
+
+
+def test_a_modulator_set_over_osc_isnt_echoed_to_the_controller_that_set_it(rig, host, ctl):
+    server, _ = rig
+    server.handle("/lumensynth/pattern1/opacity", [0.5], sender="127.0.0.1")     # first contact: a full sync
+    ctl.received()
+    server.handle("/lumensynth/pattern1/angle/mod/depth/norm", [0.75], sender="127.0.0.1")
+    got = values(ctl.received())
+    assert "/lumensynth/pattern1/angle/mod/depth" not in got
+    assert got["/lumensynth/pattern1/angle/mod/shape"] == ["sine"]                # its other settings, new
+
+
 def test_unknown_addresses_are_logged_and_send_nothing(rig, host, ctl, caplog):
     server, fb = rig
     fb.configure(host="127.0.0.1")

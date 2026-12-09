@@ -2,6 +2,7 @@
 real window and reads the started page from inside it."""
 import builtins
 import importlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -55,7 +56,8 @@ def test_without_pywebview_the_caller_falls_back_to_the_browser(monkeypatch, tmp
 
 
 # --self-test's verdict on what it read from the page in the window (its exit code).
-WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "frames": 12}
+WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "frames": 12, "patch_viewers": []}
+VIEWER1_OK = {"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}
 
 
 @pytest.mark.parametrize("change, result", [
@@ -64,9 +66,42 @@ WORKS = {"ready": True, "title": "Magic LumenSynth", "instances": 4, "frames": 1
     ({"instances": 0, "frames": 0}, 2),
     ({"ready": False}, 1),              # the page never started
     ({"title": "Magic Moire Studio"}, 1),
+    ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}]}, 0),     # at its refresh cap
+    ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 0, "seconds": 0}]}, 1),       # a pane got nothing
+    ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 30, "seconds": 2}]}, 1),      # above its cap
+    ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 3, "seconds": 2}]}, 1),       # far below it
+    ({"missing_windows": ["window2"]}, 1),     # a pane window the layout has never started
+    ({"patch_viewers": ["viewer1"], "viewers": [VIEWER1_OK]}, 0),
+    ({"patch_viewers": ["viewer1"]}, 1),       # the patch's Viewer has no pane reporting frames
+    ({"patch_viewers": ["viewer1", "viewer2"], "viewers": [VIEWER1_OK]}, 1),
 ])
 def test_the_self_test_passes_only_a_window_whose_preview_gets_frames(change, result):
     assert window.check({**WORKS, **change}) == result
+
+
+def test_the_self_test_passes_without_viewer_panes_only_when_the_page_says_the_patch_has_no_viewers():
+    unknown = {k: v for k, v in WORKS.items() if k != "patch_viewers"}
+    assert window.check(unknown) == 1
+
+
+# What the self-test reads from the node graph pane (#77): its boxes and wires against the patch,
+# and the box it clicked against the last Preview the host then reports.
+GRAPH = {"boxes": 4, "instances": 4, "wires": 3, "expected_wires": 3, "dashed": 1, "expected_dashed": 1,
+         "coloured": True, "clicked": "pattern1", "last_preview": "pattern1"}
+
+
+@pytest.mark.parametrize("change, result", [
+    ({}, 0),
+    ({"boxes": 3}, 1),                      # an instance without its box
+    ({"wires": 2}, 1),                      # a wire not drawn
+    ({"dashed": 0}, 1),                     # the wire closing a feedback loop isn't dashed
+    ({"coloured": False}, 1),               # a wire not in its kind's colour
+    ({"last_preview": "pattern2"}, 1),      # clicking a box didn't make it the last Preview
+    ({"clicked": None, "last_preview": "router1"}, 0),     # nothing to click (no box with an output)
+])
+def test_the_self_test_passes_only_a_graph_pane_that_shows_the_patch_and_whose_clicks_choose_the_preview(
+        change, result):
+    assert window.check({**WORKS, "graph": {**GRAPH, **change}}) == result
 
 
 def test_a_self_test_that_never_got_a_window_fails(tmp_path):
@@ -97,3 +132,108 @@ def test_self_test_opens_the_window_and_the_preview_gets_frames(tmp_path):
     assert done.returncode == report["result"] == expected, (report, done.stdout, done.stderr)
     assert report["title"] == "Magic LumenSynth"
     assert report["version"] == APP_VERSION              # release.ps1 checks the built exe's version
+    if expected == 0:                                   # the rig (rig.py): four Viewers, the Composition sent
+        assert sorted(v["id"] for v in report["viewers"]) == ["composition", "last_preview", "viewer_a", "viewer_b"]
+        assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
+        assert report["outputs"]["output1"]["sender"] == "Magic LumenSynth"
+        assert window.graph_ok(report["graph"]) and report["graph"]["boxes"] == report["graph"]["instances"] > 0, report["graph"]
+        assert report["graph"]["clicked"] == report["graph"]["last_preview"], report["graph"]   # the graph pane on the rig
+        if importlib.util.find_spec("SpoutGL") and sys.platform == "win32":
+            assert report["outputs"]["output1"]["sending"], report["outputs"]
+
+
+VIEWER_PATCH = {"format": 2, "canvas": [320, 180],
+                "instances": [{"id": "pattern1", "module": "pattern", "params": {"spacing": 0.05}},
+                              {"id": "pattern2", "module": "pattern", "params": {"spacing": 0.08}},
+                              {"id": "router1", "module": "router"},
+                              {"id": "viewer1", "module": "viewer", "params": {"refresh_cap": 10}},
+                              {"id": "viewer2", "module": "viewer",
+                               "params": {"follows": "last_preview", "refresh_cap": 5}}],
+                "wires": [{"from": ["pattern1", "phase"], "to": ["viewer1", "picture"]},
+                          {"from": ["pattern2", "phase"], "to": ["router1", "input2"]}]}   # on its Preview
+
+
+def test_self_test_shows_every_viewer_pane_receiving_frames_at_its_refresh_cap(tmp_path):
+    """--self-test on a patch with two Viewers (10 and 5 fps): each pane draws at its cap."""
+    pytest.importorskip("webview")
+    patch = tmp_path / "viewers.json"
+    patch.write_text(json.dumps(VIEWER_PATCH), encoding="utf-8")
+    env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
+    env.pop("LUMENSYNTH_NO_WINDOW", None)
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--patch", str(patch),
+                           "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
+                           "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
+    if not _gl_available():                             # the Windows CI runner has no GL 3.3
+        assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
+        return
+    assert done.returncode == report["result"] == 0, (report, done.stdout, done.stderr)
+    assert {v["id"]: v["cap"] for v in report["viewers"]} == {"viewer1": 10, "viewer2": 5}
+    assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
+
+
+def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_there(tmp_path):
+    """--self-test on the same patch with viewer2's pane moved to a second window (its layout,
+    as the page's "Move to: New window" leaves it): that window opens, shows the pane, and the
+    pane receives frames at its refresh cap there, as viewer1's does in the main window."""
+    pytest.importorskip("webview")
+    patch = tmp_path / "viewers.json"
+    layout = {"windows": [{"id": "main", "root": {"split": "column", "sizes": [0.5, 0.5],
+                                                  "children": [{"pane": "viewer:viewer1"}, {"pane": "view"}]}},
+                          {"id": "window2", "root": {"pane": "viewer:viewer2"}}]}
+    patch.write_text(json.dumps({**VIEWER_PATCH, "format": 3, "layout": layout}), encoding="utf-8")
+    env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
+    env.pop("LUMENSYNTH_NO_WINDOW", None)
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--patch", str(patch),
+                           "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
+                           "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
+    if not _gl_available():                             # the Windows CI runner has no GL 3.3
+        assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
+        return
+    why = {k: report.get(k) for k in ("missing_windows", "windows", "viewers", "host_fps", "frames", "error")}
+    assert done.returncode == report["result"] == 0, json.dumps(why) + "\n" + done.stderr[-2000:]
+    assert report["windows"]["window2"] == ["viewer:viewer2"]
+    assert {v["id"]: v["window"] for v in report["viewers"]} == {"viewer1": "main", "viewer2": "window2"}
+    assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
+
+
+LOOP_PATCH = {"format": 3, "canvas": [320, 180],
+              "instances": [{"id": "pattern1", "module": "pattern"}, {"id": "interference1", "module": "interference"}],
+              "wires": [{"from": ["pattern1", "phase"], "to": ["interference1", "beam_a"]},
+                        {"from": ["interference1", "picture"], "to": ["pattern1", "coordinates"]}]}   # a loop
+
+
+def test_self_test_reads_the_node_graph_pane_and_clicks_a_box_to_make_it_the_last_preview(tmp_path):
+    """--self-test on a patch with a feedback loop: the graph pane has a box per instance and every
+    wire in its kind's colour, the one closing the loop dashed, and the box it clicks becomes the
+    last Preview."""
+    pytest.importorskip("webview")
+    patch = tmp_path / "loop.json"
+    patch.write_text(json.dumps(LOOP_PATCH), encoding="utf-8")
+    env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
+    env.pop("LUMENSYNTH_NO_WINDOW", None)
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--patch", str(patch),
+                           "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
+                           "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
+    if not _gl_available():                             # the Windows CI runner has no GL 3.3
+        assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
+        return
+    assert done.returncode == report["result"] == 0, (report, done.stdout, done.stderr)
+    graph = report["graph"]
+    assert (graph["boxes"], graph["wires"], graph["dashed"], graph["coloured"]) == (2, 2, 1, True), graph
+    assert graph["clicked"] == graph["last_preview"] == "pattern1", graph
+
+def test_a_viewer_is_held_to_the_hosts_own_frame_rate_where_that_is_below_its_cap():
+    viewer = {"id": "v", "cap": 30, "fps": 3, "seconds": 2}     # a software renderer: 3 frames a second
+    assert not window.viewer_ok(viewer)
+    assert window.viewer_ok(viewer, host_fps=3.2)                # too slow to time: frames are enough
+    assert window.viewer_ok({**viewer, "fps": 0.5}, host_fps=3.2)
+    assert not window.viewer_ok({**viewer, "fps": 0}, host_fps=3.2)
+    assert window.viewer_ok({**viewer, "fps": 12}, host_fps=12)
+    assert not window.viewer_ok({**viewer, "fps": 3}, host_fps=12)
+    assert window.viewer_ok({**viewer, "fps": 30}, host_fps=60)  # a fast host: still the cap

@@ -1,0 +1,182 @@
+"""Modulators (MagicLumenSynth, #70): LFOs the host attaches to parameters, played through the
+headless Host's control path. The applied value is clamp(curve(norm(base) + depth x lfo)), the
+LFO synced to the master clock's beat count or free in Hz.
+
+Most tests read the dial test module, which writes its parameters out as its shader sees them.
+The master clock starts at 120 bpm (two beats a second) from beat 0."""
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+
+TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def dial(ctx, **raw):
+    host = Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES])
+    host.load_patch({"format": 1, "instances": [{"id": "dial1", "module": "dial", **raw}]})
+    return host
+
+
+@pytest.fixture
+def host(ctx):
+    with dial(ctx, params={"level": 5.0}) as h:
+        yield h
+
+
+def seen(host, t=None):
+    """What dial1's shader saw at time t (the host's time if None): level, gain, mode, on and the
+    speed's position."""
+    if t is not None:
+        host.set_time(t)
+    host.run_frame()
+    values = host.read_output("dial1")[0, 0].tolist()
+    return dict(zip(("level", "gain", "mode", "on"), values)) | {
+        "speed": float(host.read_output("dial1", "more")[0, 0, 0])}
+
+
+def mod(host, param, **settings):
+    for k, v in settings.items():
+        assert host.apply_control_message(f"/lumensynth/dial1/{param}/mod/{k}", [v]), k
+
+
+def test_a_synced_sine_at_depth_half_swings_the_value_on_the_beat(host):
+    # level 0..10, set to 5 (norm 0.5); a sine over 2 beats at depth 0.5 swings norm 0 .. 1
+    mod(host, "level", shape="sine", sync=1, rate="2", depth=0.5)
+    assert seen(host, 0.0)["level"] == pytest.approx(5.0, abs=1e-4)        # beat 0
+    assert seen(host, 0.25)["level"] == pytest.approx(10.0, abs=1e-4)      # beat 0.5: the peak
+    assert seen(host, 0.5)["level"] == pytest.approx(5.0, abs=1e-4)        # beat 1
+    assert seen(host, 0.75)["level"] == pytest.approx(0.0, abs=1e-4)       # beat 1.5: the trough
+    assert seen(host, 1.0)["level"] == pytest.approx(5.0, abs=1e-4)        # beat 2: round again
+
+
+def test_the_swing_clamps_at_the_range_and_follows_the_parameters_curve(host):
+    host.apply_control_message("/lumensynth/dial1/level", [8.0])            # norm 0.8
+    host.set_time(1.0)                                                      # past level's glide
+    mod(host, "level", rate="2", depth=0.5)                                 # a synced sine by default
+    mod(host, "gain", rate="2", depth=0.25)                                 # gain: log 0.01..100, at 1
+    peak = seen(host, 1.25)                                                 # beat 2.5
+    assert peak["level"] == pytest.approx(10.0, abs=1e-4)                  # norm 1.3 clamps at 1
+    assert peak["gain"] == pytest.approx(10.0, rel=1e-4)                   # norm 0.75 on the log curve
+    assert seen(host, 1.75)["level"] == pytest.approx(3.0, abs=1e-4)       # beat 3.5: norm 0.3
+
+
+def test_glide_smooths_a_change_of_base_while_the_modulation_stays_sharp(host):
+    mod(host, "level", shape="square", rate="1", depth=0.1)
+    assert seen(host, 1.0)["level"] == pytest.approx(6.0, abs=1e-4)        # beat 2: up, norm 0.5 + 0.1
+    host.apply_control_message("/lumensynth/dial1/level", [1.0])            # glides 5 -> 1 over 0.5 s
+    assert seen(host, 1.125)["level"] == pytest.approx(5.0, abs=1e-4)      # base 4, up
+    assert seen(host, 1.24)["level"] == pytest.approx(4.08, abs=1e-4)      # base 3.08, still up
+    assert seen(host, 1.26)["level"] == pytest.approx(1.92, abs=1e-4)      # base 2.92, down at once
+    assert seen(host, 2.0)["level"] == pytest.approx(2.0, abs=1e-4)        # base 1, up
+
+
+def test_a_modulated_rate_parameter_swings_its_speed_and_its_position_never_jumps(host):
+    # speed: 10 /s in -50..50 (norm 0.6); a sine at depth 0.2 swings it 10 +/- 20 /s
+    before = seen(host, 1.0)["speed"]
+    assert before == pytest.approx(10.0, abs=1e-3)
+    mod(host, "speed", rate="1", depth=0.2)
+    assert seen(host)["speed"] == pytest.approx(before, abs=1e-6)           # attaching it doesn't jump
+    last, steps = before, []
+    for n in range(1, 121):                                                 # 2 s at 60 fps: 4 cycles
+        now = seen(host, 1.0 + n / 60)["speed"]
+        steps.append(now - last)
+        last = now
+    assert max(abs(s) for s in steps) <= 30.0 / 60 + 1e-3                  # never faster than 30 /s
+    assert min(steps) < 0 < max(steps)                                      # it does swing backwards
+    assert last - before == pytest.approx(20.0, abs=0.05)                  # whole cycles: 10 /s on average
+
+
+def test_modulators_survive_saving_and_reopening_a_patch(ctx, host, tmp_path):
+    mod(host, "level", shape="triangle", rate="1 bar dotted", phase=0.25, depth=-0.3)
+    mod(host, "gain", shape="smooth_random", sync=0, rate=2.5, depth=0.5)
+    path = tmp_path / "modulated.json"
+    host.save_patch(path)
+    want = [seen(host, t) for t in (0.3, 1.7, 4.1)]
+    with dial(ctx) as reopened:
+        reopened.open_patch(path)
+        assert reopened.patch()["format"] >= 2                  # one with modulators
+        assert reopened.patch()["instances"][0]["mods"] == {
+            "level": {"shape": "triangle", "sync": True, "rate": "1 bar dotted", "phase": 0.25, "depth": -0.3},
+            "gain": {"shape": "smooth_random", "sync": False, "rate": 2.5, "phase": 0.0, "depth": 0.5}}
+        assert [seen(reopened, t) for t in (0.3, 1.7, 4.1)] == want
+
+
+def test_shape_off_takes_the_modulator_away(host):
+    mod(host, "level", shape="square", depth=0.5)
+    assert seen(host, 0.1)["level"] == pytest.approx(10.0, abs=1e-4)
+    mod(host, "level", shape="off")
+    assert seen(host, 0.1)["level"] == pytest.approx(5.0, abs=1e-4)
+    assert "mods" not in host.patch()["instances"][0]
+
+
+def test_a_bar_is_the_master_clocks_bar_and_the_phase_offset_shifts_the_cycle(host):
+    host.apply_control_message("/lumensynth/beats_per_bar", [3])
+    mod(host, "level", shape="saw_up", rate="1 bar", phase=0.5, depth=0.5)    # 3 beats a cycle
+    assert seen(host, 0.0)["level"] == pytest.approx(5.0, abs=1e-4)           # half way: the saw's middle
+    assert seen(host, 0.375)["level"] == pytest.approx(7.5, abs=1e-4)         # beat 0.75: 3/4 of the way
+    mod(host, "level", rate="1/4 triplet", phase=0.0)                          # 1/6 of a beat a cycle
+    assert seen(host, 0.5 + 1 / 48)["level"] == pytest.approx(2.5, abs=1e-3)  # beat 1 + 1/24: a quarter
+    assert seen(host, 0.5 + 1 / 24)["level"] == pytest.approx(5.0, abs=1e-3)  # beat 1 + 1/12: half way
+
+
+def test_a_free_lfo_runs_in_hz_and_a_change_of_rate_never_jumps_its_cycle(host):
+    mod(host, "level", shape="square", sync=0, rate=2.0, depth=0.5)
+    assert seen(host, 0.1)["level"] == pytest.approx(10.0, abs=1e-4)         # 0.2 cycles: up
+    assert seen(host, 0.3)["level"] == pytest.approx(0.0, abs=1e-4)          # 0.6 cycles: down
+    mod(host, "level", rate=1.0)
+    assert seen(host, 0.55)["level"] == pytest.approx(0.0, abs=1e-4)         # 0.6 + 0.25: still down
+    assert seen(host, 0.8)["level"] == pytest.approx(10.0, abs=1e-4)         # 1.1: up again
+
+
+def test_depth_and_rate_take_norm_as_a_midi_controller_sends(host):
+    assert host.apply_control_message("/lumensynth/dial1/level/mod/sync", [0])
+    assert host.apply_control_message("/lumensynth/dial1/level/mod/depth/norm", [0.75])   # -1..1: 0.5
+    assert host.apply_control_message("/lumensynth/dial1/level/mod/rate/norm", [0.5])     # 0.01..20 Hz, log
+    lfo = host.patch()["instances"][0]["mods"]["level"]
+    assert lfo["depth"] == pytest.approx(0.5)
+    assert lfo["rate"] == pytest.approx((0.01 * 20.0) ** 0.5)
+    assert not host.apply_control_message("/lumensynth/dial1/level/mod/shape/norm", [0.5])  # no /norm
+
+
+def test_random_step_holds_through_a_cycle_and_smooth_random_glides_between_its_steps(host):
+    mod(host, "level", shape="random_step", rate="1", depth=1.0)
+    steps = [seen(host, t)["level"] for t in (0.05, 0.2, 0.55, 0.7, 1.05)]    # beats 0.1, 0.4, 1.1, 1.4, 2.1
+    assert steps[0] == steps[1] and steps[2] == steps[3]
+    assert len({steps[0], steps[2], steps[4]}) == 3
+    mod(host, "level", shape="smooth_random")
+    path = [seen(host, 2.0 + n / 240)["level"] for n in range(240)]          # 2 beats in small steps
+    assert max(abs(b - a) for a, b in zip(path, path[1:])) < 0.5
+    assert all(0.0 <= v <= 10.0 for v in steps + path)
+
+
+def test_a_choice_and_a_toggle_swing_through_0_to_1(host):
+    mod(host, "mode", shape="square", depth=0.5)                               # soft (0) .. wild (1)
+    mod(host, "on", shape="square", depth=-0.6)
+    assert {k: seen(host, 0.1)[k] for k in ("mode", "on")} == {"mode": 1, "on": 0}   # 0.5, then 0 - 0.6
+    host.apply_control_message("/lumensynth/dial1/on", [1])
+    assert {k: seen(host, 0.4)[k] for k in ("mode", "on")} == {"mode": 0, "on": 1}   # 0.5 - 0.5, 1 + 0.6
+
+
+def test_a_trigger_or_a_parameter_the_host_doesnt_have_takes_no_modulator(host):
+    assert not host.apply_control_message("/lumensynth/dial1/fire/mod/depth", [0.5])
+    assert not host.apply_control_message("/lumensynth/dial1/nope/mod/depth", [0.5])
+    assert not host.apply_control_message("/lumensynth/dial1/level/mod/wobble", [0.5])
+    assert not host.apply_control_message("/lumensynth/dial1/level/mod/shape", ["wobbly"])
+    assert "mods" not in host.patch()["instances"][0]

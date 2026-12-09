@@ -9,10 +9,22 @@ the host reads the manifest and runs the passes. A manifest says:
                     A phase output may carry a pair (phases in R and G, as crossed gratings):
                     "pair": true, or {"parameter": "<choice id>", "in": [choices]} when that
                     depends on a choice. Modules reading the wire see it as pair_<input>.
+                    An input with "grows": true is a row of picture inputs, <id>1, <id>2, ...,
+                    that always keeps one spare: an instance has them up to the highest one
+                    wired, plus one (just <id>1 when none is). Wiring the spare adds another;
+                    unwiring the last removes the spares above the new last (grown()).
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
-                    type: float, choice (with "choices"), toggle, trigger (no default: the
-                    shader sees how many times it has fired), color ("#rrggbb", sRGB) or text
-                    (a name for the host, such as an Output's sender; not in the shader).
+                    type: float, choice (with "choices"), toggle, trigger, color ("#rrggbb",
+                    sRGB) or text (a name for the host, such as an Output's sender; not in the
+                    shader). A trigger is a Trigger: a one-shot action rather than a value (no
+                    default; the shader sees how many times it has fired, and a patch doesn't
+                    keep it). "quantize" says when it lands on the master clock: "immediate"
+                    (the next frame; the default), "next_beat", "next_bar", or the id of a
+                    choice parameter whose choices are those, which picks one per instance.
+                    "fade": {"parameter": "<float id>", "beats": "<choice id>"} makes a trigger
+                    an Auto: as it lands, the host fades that float to the other end of its range
+                    (the end it is further from) over as many beats of the master clock as the
+                    choice says (its choices are numbers of beats). Setting the float stops it.
                     curve: linear or log, how a 0..1 control maps onto the range.
                     "glide": seconds a float takes to reach a new value (the suggested time; a
                     patch can override it per instance); DEFAULT_GLIDE when absent.
@@ -24,20 +36,30 @@ the host reads the manifest and runs the passes. A manifest says:
                     "follows": "stage_white" marks a float that takes the host's Stage white
                     (Kelvin) until the instance sets its own value; `default` is then only the
                     value shown where there is no host.
+                    "whole": true marks a float that only takes whole numbers (an index, such
+                    as the Router's program input): values round, and it doesn't glide.
+                    "quantize" on a parameter other than a trigger makes its changes wait for
+                    that point on the master clock, as a trigger does (the Router's cuts).
+                    "swaps": [a, b] on a trigger swaps the values of parameters a and b (of
+                    one type) as it lands (the Router's Take).
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
+                    A module with no outputs has no pass ("passes": []): it sends nothing on,
+                    and the host reads its input itself (the Viewer: viewers.py).
   services          host services the module needs, by name (services.py), e.g. ["light"].
 
 How the shader sees all this is the graph runner's business (graph.py).
 """
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .services import SERVICES
 
 KINDS = ("picture", "phase", "coordinates", "polarization")
 PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color", "text")
+QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
+QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
 DEFAULT_GLIDE = 0.1          # seconds
 CURVES = ("linear", "log")
@@ -69,6 +91,7 @@ class Port:
     kind: str
     name: str
     pair: object = False        # False, True or (choice parameter id, frozenset of choices)
+    grows: bool = False         # a row of inputs <id>1, <id>2, ... keeping one spare (manifests only)
 
     def carries_pair(self, params):
         """Whether this output's wire carries a phase pair, for an instance's parameters."""
@@ -91,6 +114,10 @@ class Parameter:
     glide: float = 0.0          # suggested seconds (floats only)
     field: bool = False         # field-driven (floats only)
     follows: str = None         # a host-wide value (FOLLOWS) it takes unless the instance sets it
+    quantize: str = None        # triggers: a QUANTIZE mode, or the choice parameter that picks one
+    whole: bool = False         # floats: whole numbers only (no glide)
+    swaps: tuple = ()           # triggers: the two parameters whose values it swaps as it lands
+    fade: tuple = None          # triggers: (float id, choice id of its length in beats) for an Auto
 
 
 @dataclass(frozen=True)
@@ -107,6 +134,27 @@ class Manifest:
     def parameter(self, pid):
         return next((p for p in self.parameters if p.id == pid), None)
 
+    def grown(self, wired):
+        """This module as an instance with the input ports in `wired` (ids) wired has it: each
+        growing input becomes <id>1 .. <id>n, n the highest wired plus one (a spare). Ports
+        are renamed only, so a module without growing inputs is itself."""
+        if not any(p.grows for p in self.inputs):
+            return self
+        inputs = []
+        for p in self.inputs:
+            if not p.grows:
+                inputs.append(p)
+                continue
+            row = re.compile(rf"^{re.escape(p.id)}([1-9][0-9]*)$")
+            n = max((int(m.group(1)) for m in map(row.match, wired) if m), default=0) + 1
+            inputs += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}") for i in range(1, n + 1)]
+        return replace(self, inputs=tuple(inputs))
+
+    @property
+    def triggers(self):
+        """The module's Triggers (its "trigger" parameters), in manifest order."""
+        return tuple(p for p in self.parameters if p.type == "trigger")
+
 
 def _ports(raw, where):
     ports = []
@@ -122,7 +170,10 @@ def _ports(raw, where):
             raise ManifestError(f"{where}: port {p['id']}'s pair must be true/false or {{parameter, in}}")
         if pair and p["kind"] != "phase":
             raise ManifestError(f"{where}: port {p['id']} carries a pair but isn't a phase")
-        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair))
+        grows = p.get("grows", False)
+        if grows not in (True, False) or (grows and p["kind"] != "picture"):
+            raise ManifestError(f"{where}: only a picture input grows ({p['id']})")
+        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows))
     return tuple(ports)
 
 
@@ -173,9 +224,67 @@ def _parameter(raw, where):
             raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {MAX_TEXT} characters")
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
+    quantize = raw.get("quantize")
+    if quantize is not None and ptype == "text":
+        raise ManifestError(f"{where}: a text parameter isn't quantized ({pid})")
+    if ptype == "trigger" and quantize is None:
+        quantize = QUANTIZE[0]
+    whole = raw.get("whole", False)
+    if whole not in (True, False) or (whole and ptype != "float"):
+        raise ManifestError(f"{where}: only a float is whole ({pid})")
+    if whole:
+        glide = 0.0
+        if default != round(default):
+            raise ManifestError(f"{where}: whole parameter {pid}'s default must be a whole number")
+    swaps = tuple(raw.get("swaps", ()))
+    if swaps and (ptype != "trigger" or len(swaps) != 2):
+        raise ManifestError(f"{where}: only a trigger swaps, and it swaps two parameters ({pid})")
+    fade = raw.get("fade")
+    if fade is not None:
+        if ptype != "trigger" or not isinstance(fade, dict):
+            raise ManifestError(f"{where}: only a trigger fades, with {{parameter, beats}} ({pid})")
+        fade = (fade.get("parameter"), fade.get("beats"))
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(raw.get("rate", False)),
-                     float(glide) if ptype == "float" else 0.0, field, follows)
+                     float(glide) if ptype == "float" else 0.0, field, follows, quantize,
+                     whole=whole, swaps=swaps, fade=fade)
+
+
+def _beats(choice):
+    """A choice's choices as numbers of beats (all above 0), or None if they aren't."""
+    try:
+        beats = [float(c) for c in choice.choices]
+    except ValueError:
+        return None
+    return beats if all(b > 0 for b in beats) else None
+
+
+def _check_fades(params, where):
+    """A trigger's fade names a float parameter and a choice of numbers of beats."""
+    for p in params:
+        if p.fade is None:
+            continue
+        target = next((c for c in params if c.id == p.fade[0] and c.type == "float"), None)
+        length = next((c for c in params if c.id == p.fade[1] and c.type == "choice"), None)
+        if target is None or length is None or _beats(length) is None:
+            raise ManifestError(f"{where}: trigger {p.id}'s fade needs a float parameter and a choice "
+                                f"parameter of numbers of beats, not {p.fade!r}")
+
+
+def _check_quantize(params, where):
+    """A parameter's quantize is a mode, or a choice parameter whose choices are modes; what a
+    trigger swaps is two parameters of one type."""
+    for p in params:
+        if p.swaps:
+            a, b = (next((q for q in params if q.id == s), None) for s in p.swaps)
+            if a is None or b is None or a.type != b.type or a.type == "trigger" or a is b:
+                raise ManifestError(f"{where}: trigger {p.id} swaps two parameters of one type, not {p.swaps!r}")
+        if p.quantize is None or p.quantize in QUANTIZE:
+            continue
+        choice = next((c for c in params if c.id == p.quantize and c.type == "choice"), None)
+        if choice is None or not set(choice.choices) <= set(QUANTIZE):
+            raise ManifestError(f"{where}: parameter {p.id}'s quantize must be one of {QUANTIZE} or a choice "
+                                f"parameter of them, not {p.quantize!r}")
 
 
 def _include(name, folder):
@@ -198,19 +307,23 @@ def load_manifest(folder):
     if not _VERSION.match(str(raw.get("version", ""))):
         raise ManifestError(f"{where}: version must be MAJOR.MINOR.PATCH, not {raw.get('version')!r}")
     outputs = _ports(raw.get("outputs", []), where)
-    if not outputs:
-        raise ManifestError(f"{where}: a module needs at least one output")
     params = tuple(_parameter(p, where) for p in raw.get("parameters", []))
     _check_pairs(outputs, params, where)
+    _check_quantize(params, where)
+    _check_fades(params, where)
     ids = [p.get("id") for p in raw.get("inputs", []) + raw.get("parameters", [])]
     if len(set(ids)) != len(ids):
         raise ManifestError(f"{where}: input and parameter ids must be unique")
     passes = raw.get("passes", [])
-    if len(passes) != 1:
+    if not outputs:
+        if passes:
+            raise ManifestError(f"{where}: a module with no outputs has no pass")
+    elif len(passes) != 1:
         raise ManifestError(f"{where}: a module has exactly one pass (multi-pass modules aren't supported yet)")
-    src = [_include(name, folder) for name in passes[0].get("include", [])]
+    src = [_include(name, folder) for name in passes[0].get("include", [])] if passes else []
     try:
-        src.append((folder / passes[0]["fragment"]).read_text(encoding="utf-8"))
+        if passes:
+            src.append((folder / passes[0]["fragment"]).read_text(encoding="utf-8"))
     except (KeyError, OSError) as e:
         raise ManifestError(f"{where}: pass fragment: {e}") from e
     services = tuple(raw.get("services", []))
@@ -231,6 +344,10 @@ class Registry:
             for path in sorted(Path(root).glob("*/manifest.json")):
                 m = load_manifest(path.parent)
                 self._modules.setdefault(m.id, {})[m.version] = m
+
+    def ids(self):
+        """The ids of the modules it has, sorted (replaced ones, RENAMED, aren't modules)."""
+        return sorted(self._modules)
 
     def get(self, module_id, version=None):
         """The module, at `version` if given (a patch's pin), else the newest. A replaced

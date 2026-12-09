@@ -5,11 +5,18 @@ pywebview shows the page in the system's web view (Edge WebView2 on Windows, WKW
 macOS). Closing the window quits the app. Without a web view the page opens in the browser.
 webview.start must run on the main thread (macOS); the app's frames run on their own.
 
---self-test opens the window, waits for the page to start and its preview to receive frames,
-writes what it read to self-test.json in the settings folder and exits with check()'s verdict.
+Panes can move into other windows (the pane layout, layout.py): the page in the main window asks
+WindowApi.sync_windows to open and close them as the layout has them; each shows the page with
+?window=<id>. Closing one sends its panes back to the main window.
+
+--self-test opens the window (and the pane windows its patch's layout has), waits for the page
+to start, its preview to receive frames and its Viewer panes, in any window, to receive them for
+two seconds and a box it clicks in the node graph pane to become the last Preview, writes what it read to self-test.json in the settings folder and exits with
+check()'s verdict.
 
 Adapted from Magic Moire Studio's app_window.py (copied, not imported).
 """
+import functools
 import json
 import os
 import threading
@@ -32,10 +39,51 @@ class WindowApi:
     """What the page can ask of its window, as window.pywebview.api.*. pywebview shows the page
     every public attribute, so the windows themselves stay private."""
 
-    def __init__(self, url):
+    def __init__(self, url, closed=None, stopped=None):
+        """closed(window id): a pane window the performer closed (not one the layout closed, nor
+        one closing because the app stops: stopped is set)."""
         self._url = url
         self._window = None
         self._full = None
+        self._panes = {}                # pane window id -> its pywebview window
+        self._closing = set()           # pane windows sync_windows is closing
+        self._closed, self._stopped = closed, stopped
+        self._lock = threading.Lock()
+
+    def sync_windows(self, windows):
+        """The pane layout's windows other than the main one ([{"id", "bounds"?}]): open those
+        not open yet (where they were on screen), close those the layout no longer has. Each
+        shows the page with ?window=<id>: that window's panes."""
+        import webview
+        want = {str(w["id"]): w for w in windows or [] if isinstance(w, dict) and w.get("id")}
+        with self._lock:
+            gone = [(wid, w) for wid, w in self._panes.items() if wid not in want]
+            for wid, _ in gone:
+                del self._panes[wid]
+                self._closing.add(wid)
+            new = [w for wid, w in want.items() if wid not in self._panes]
+            for w in new:
+                wid = str(w["id"])
+                x, y, width, height = w.get("bounds") or (None, None, 960, 640)
+                self._panes[wid] = webview.create_window(
+                    f"{TITLE} - {wid.replace('window', 'window ')}", f"{self._url}/?window={wid}",
+                    x=x, y=y, width=width, height=height, min_size=(240, 160), background_color="#0b0c0e")
+                self._panes[wid].events.closed += functools.partial(self._pane_closed, wid)
+        for _, w in gone:
+            w.destroy()
+
+    def _pane_closed(self, wid):
+        with self._lock:
+            by_layout = wid in self._closing
+            self._closing.discard(wid)
+            self._panes.pop(wid, None)
+        if not by_layout and self._closed is not None and not (self._stopped and self._stopped.is_set()):
+            self._closed(wid)
+
+    def _pane_windows(self):
+        """{window id: pywebview window} of the pane windows open now."""
+        with self._lock:
+            return dict(self._panes)
 
     def fullscreen(self):
         self._window.toggle_fullscreen()
@@ -55,58 +103,152 @@ class WindowApi:
         self._full.events.closed += closed
 
 
-# --self-test: the page as it is once it has started, read from inside the window.
+# --self-test: the page as it is once it has started, read from inside each window.
 PROBE = """(() => {
-  const ready = typeof CFG !== "undefined" && !!CFG && !!document.getElementById("clock");
+  const ready = typeof CFG !== "undefined" && !!CFG && !!window.layoutShown;
+  const panes = typeof window.paneReport === "function" ? window.paneReport() : {};
   return { ready, title: document.title,
            instances: document.querySelectorAll(".instance").length,
            frames: window.previewFrames || 0,
+           viewers: typeof window.viewerReport === "function" ? window.viewerReport() : [],
+           host_frame: ready && typeof STATE !== "undefined" && STATE ? STATE.frame : null,
+           patch_viewers: ready && typeof STATE !== "undefined" && STATE ? (STATE.viewers || []).map(v => v.id) : null,
+           window: panes.window || null, panes: panes.panes || [], layout_windows: panes.layout_windows || [],
+           graph: typeof window.graphReport === "function" ? window.graphReport() : null,
            host_error: ready ? CFG.host_error : null };
 })()"""
-FRAMES_WAIT = 15            # seconds the self-test waits for the preview's frames once the page is up
+# --self-test clicks a box in the node graph pane once (#77): it becomes the last Preview
+GRAPH_EXERCISE = "typeof window.graphExercise === 'function' ? window.graphExercise() : null"
+FRAMES_WAIT = 30            # seconds the self-test waits for the preview's frames once the page is up
+                            # (and the pane windows: a software renderer opens them slowly)
+VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
+TIMED_FPS = 10              # below this host frame rate (a software renderer) Viewers aren't timed
+
+
+def viewer_ok(viewer, host_fps=None):
+    """Whether a Viewer pane (PROBE's viewers) received frames at its refresh cap, or at the
+    host's own frame rate (host_fps, the self-test's measure) where that is lower: a Viewer can't
+    get more frames than the host draws. Measured over at least a second, within VIEWER_TOLERANCE.
+    A host drawing under TIMED_FPS (a software renderer: a few frames a second, unevenly) is too
+    slow to time a Viewer by; there it only has to be getting frames."""
+    cap, fps = viewer.get("cap") or 0, viewer.get("fps") or 0
+    if host_fps is not None and host_fps < TIMED_FPS:     # too slow to time: frames coming is enough
+        return viewer.get("seconds", 0) >= 1 and fps > 0
+    if host_fps:
+        cap = min(cap, host_fps)
+    return viewer.get("seconds", 0) >= 1 and (1 - VIEWER_TOLERANCE) * cap <= fps <= (1 + VIEWER_TOLERANCE) * cap + 1
+
+
+def graph_ok(graph):
+    """Whether the node graph pane (PROBE's graph; None where the page has none to report) shows
+    a box per instance and every wire, in its kind's colour, the feedback ones dashed, and the box
+    the self-test clicked became the last Preview."""
+    if graph is None:
+        return True
+    return (graph.get("boxes") == graph.get("instances") and graph.get("wires") == graph.get("expected_wires")
+            and graph.get("dashed") == graph.get("expected_dashed") and bool(graph.get("coloured"))
+            and (graph.get("clicked") is None or graph.get("last_preview") == graph.get("clicked")))
+
+
+def viewers_covered(report):
+    """Whether every Viewer the patch has ("patch_viewers", from the page's state) has a pane
+    reporting in some window; False when the page didn't say which Viewers the patch has."""
+    want = report.get("patch_viewers")
+    if not isinstance(want, list):
+        return False
+    return set(want) <= {v.get("id") for v in report.get("viewers") or []}
 
 
 def check(report):
-    """The self-test's verdict: 0 the window works and its preview gets frames, 2 the page works
-    but no frames come (the host can't draw: no GPU), 1 it doesn't work."""
+    """The self-test's verdict: 0 the window works, its preview gets frames, every pane window
+    the layout has opened, every Viewer the patch has has a pane, in any window, receiving
+    frames at its refresh cap (none only for a patch the page says has no Viewers) and the node
+    graph pane shows the patch (graph_ok); 2 the page works but no frames come (the host can't
+    draw: no GPU); 1 it doesn't work."""
     if not report.get("ready") or report.get("title") != TITLE:
         return 1
-    return 0 if report.get("instances") and report.get("frames") else 2
+    if not (report.get("instances") and report.get("frames")):
+        return 2
+    if report.get("missing_windows"):
+        return 1
+    if not graph_ok(report.get("graph")) or not viewers_covered(report):
+        return 1
+    return 0 if all(viewer_ok(v, report.get("host_fps")) for v in report.get("viewers") or []) else 1
 
 
-def self_test(window, report, timeout=60):
-    """Waits for the page to start in the window and its preview to get frames, reads PROBE
-    into report, closes the window."""
+def _evaluate(window, js):
+    try:
+        return window.evaluate_js(js)
+    except Exception as e:                       # not loaded yet
+        return {"error": str(e)}
+
+
+def _probe(window):
+    r = _evaluate(window, PROBE)
+    return r if isinstance(r, dict) else {"error": repr(r)}
+
+
+def merge(main, others):
+    """One report from the main window's PROBE and the pane windows' ({window id: PROBE}): the
+    main window's, with every window's Viewer panes (each with its "window"), the pane windows'
+    panes ("windows": {id: [panes]}) and the layout's pane windows that haven't started
+    ("missing_windows")."""
+    out = dict(main)
+    out["viewers"] = [dict(v, window="main") for v in main.get("viewers") or []]
+    out["windows"] = {"main": main.get("panes") or []}
+    for wid, r in others.items():
+        if r.get("ready"):
+            out["viewers"] += [dict(v, window=wid) for v in r.get("viewers") or []]
+            out["windows"][wid] = r.get("panes") or []
+    out["missing_windows"] = [w for w in main.get("layout_windows") or [] if w not in out["windows"]]
+    return out
+
+
+def self_test(window, report, timeout=60, pane_windows=dict):
+    """Waits for the page to start in the window (and in the pane windows its layout opens:
+    pane_windows() gives them) and its preview and Viewer panes to get frames, reads PROBE into
+    report (merge), closes the window. Once the page is up it clicks a box in the node graph pane
+    (GRAPH_EXERCISE), and waits for the host to make it the last Preview."""
     end = time.monotonic() + timeout
-    started = None
+    started, clicked, first = None, False, None
     while time.monotonic() < end:
-        try:
-            r = window.evaluate_js(PROBE)
-        except Exception as e:                   # not loaded yet
-            r = {"error": str(e)}
-        r = r if isinstance(r, dict) else {"error": repr(r)}
+        r = _probe(window)
+        others = {wid: _probe(w) for wid, w in pane_windows().items()} if r.get("ready") else {}
+        r = merge(r, others)
+        if isinstance(r.get("host_frame"), int):        # the host's own frame rate (viewer_ok)
+            first = first or (time.monotonic(), r["host_frame"])
+            seconds = time.monotonic() - first[0]
+            if seconds >= 1:
+                r["host_fps"] = (r["host_frame"] - first[1]) / seconds
         report.clear()
         report.update(r)
         if r.get("ready"):
             started = started or time.monotonic()
-            if r.get("frames", 0) >= 3 or time.monotonic() - started > FRAMES_WAIT:
+            if not clicked and r.get("graph") is not None:
+                clicked = True
+                _evaluate(window, GRAPH_EXERCISE)
+            measured = all(v.get("seconds", 0) >= 2 for v in r["viewers"]) and not r["missing_windows"]
+            measured = measured and viewers_covered(r)
+            measured = measured and (clicked or r.get("graph") is None) and graph_ok(r.get("graph"))
+            if (r.get("frames", 0) >= 3 and measured) or time.monotonic() - started > FRAMES_WAIT:
                 break
         time.sleep(0.5)
     else:
         report["error"] = report.get("error") or "the page didn't start in time"
     window.destroy()
 
-
-def run(url, stopped, stop, storage, report=None):
-    """Shows url in a window until it's closed (then calls stop()) or stopped is set. With a
-    report dict (--self-test) it reads the started page into report and closes (self_test).
-    Returns False if no window could be made; the caller then opens the browser."""
+def run(url, stopped, stop, storage, report=None, closed=None):
+    """Shows url in a window until it's closed (then calls stop()) or stopped is set, with the
+    pane windows its layout has (WindowApi.sync_windows; closed(window id) when the performer
+    closes one). With a report dict (--self-test) it reads the started page into report and
+    closes (self_test). Returns False if no window could be made; the caller then opens the
+    browser."""
     try:
         import webview
     except Exception as e:                       # not installed / no web view backend
         print(f"App window unavailable ({e}); opening the browser instead.", flush=True)
         return False
-    api = WindowApi(url)
+    api = WindowApi(url, closed, stopped)
     window = webview.create_window(TITLE, url, width=1400, height=900, min_size=(720, 480),
                                    background_color="#0b0c0e", js_api=api)
     api._window = window
@@ -121,7 +263,7 @@ def run(url, stopped, stop, storage, report=None):
 
     threading.Thread(target=close_when_stopped, daemon=True).start()
     if report is not None:
-        threading.Thread(target=self_test, args=(window, report), daemon=True).start()
+        threading.Thread(target=self_test, args=(window, report, 60, api._pane_windows), daemon=True).start()
     window.events.closed += stop
     try:
         # private_mode off + a storage folder: the page's localStorage survives restarts.

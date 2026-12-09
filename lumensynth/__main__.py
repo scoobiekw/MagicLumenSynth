@@ -77,7 +77,9 @@ def run_app(args, argv, size):
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     report = {} if args.self_test else None
     try:
-        if mode == "window" and not window.run(app.url, app.stopped, app.stop, folder, report):
+        def closed(wid):                        # a pane window the performer closed: its panes come home
+            app.edit_layout({"op": "close_window", "window": wid})
+        if mode == "window" and not window.run(app.url, app.stopped, app.stop, folder, report, closed):
             if report is not None:
                 report["error"] = "no app window"
             else:
@@ -86,6 +88,8 @@ def run_app(args, argv, size):
             webbrowser.open(app.url)
         if mode != "window":
             app.wait()
+        if report is not None:                  # what the Outputs sent, while the app still runs
+            report["outputs"] = {i["id"]: i["output"] for i in app.state()["instances"] if i.get("output")}
     finally:
         app.stop()
         app.join()

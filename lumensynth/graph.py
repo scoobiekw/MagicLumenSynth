@@ -4,7 +4,8 @@ Every wire is one RGBA32F texture at the canvas size, tagged with the kind its o
 declares; an output feeding several inputs is one texture. Each instance is one full-screen
 pass that writes its outputs at once (MRT). Instances run in wire order; where wires form a
 feedback loop, the wire that closes it carries the previous frame (transparent black on the
-first), so each frame is acyclic.
+first), so each frame is acyclic. Only what is on air or watched runs (on_air.py): the other
+instances are idle and keep their last frame; read() runs an idle one (and what feeds it) once.
 
 Any output plugs into any input: the input sees the wire's kind and reads it by kind, through
 the standard readings below where it doesn't special-case one.
@@ -51,6 +52,7 @@ import moderngl
 import numpy as np
 
 from .clock import ClockReading
+from . import on_air
 from .manifest import KINDS
 from .params import Values
 from .sends import Sends
@@ -231,12 +233,17 @@ class Graph:
         self.order, self.feedback = _ordered(self.instances)
         # the outputs something reads, (instance id, output port): wires, the previews, read()
         self.watched = {source for inst in self.instances.values() for source in inst.wires.values()}
-        self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()}     # the previews
+        self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()
+                         if i.manifest.outputs}                                                 # the previews
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         self.time = None        # the time of the last frame run
         self.clock = ClockReading()     # and the master clock's then
         self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
         self.runs = {}          # instance id -> passes run, warm-up included
+        self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
+        self.ran = set()        # the instance ids the last frame ran (the others were idle)
+        self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
+        self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
@@ -257,6 +264,8 @@ class Graph:
         m = inst.manifest
         rendered = [i for i, port in enumerate(m.outputs) if (inst.id, port.id) in self.watched]
         self._release_pass(inst)
+        if not m.outputs:                   # no pass (a Viewer): nothing to compile
+            return
         if inst.error is None:
             try:
                 drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
@@ -301,11 +310,11 @@ class Graph:
         if name in inst.program:
             inst.program[name].value = value
 
-    def advance(self, dt, beats=0.0):
-        """Move every glide and rate parameter on by dt seconds, over which the master clock
-        moved on `beats` beats."""
+    def advance(self, dt, beats=0.0, clock=None):
+        """Move every glide, rate parameter and modulator on by dt seconds, over which the master
+        clock moved on `beats` beats to `clock` (a ClockReading)."""
         for inst in self.instances.values():
-            inst.values.advance(dt, beats)
+            inst.values.advance(dt, beats, clock)
 
     def warm_up(self, time):
         """Run every pass once off air, so the first live frame pays no compile or first-draw
@@ -313,28 +322,46 @@ class Graph:
         Outputs open their senders but send nothing."""
         self.on_air = False
         try:
-            self.run(time)
+            self.run(time, everything=True)
         finally:
             self.on_air = True
+        self.ran, self._fresh = set(), set()
         for inst in self.order:
-            inst.fbo.clear()
+            if inst.fbo is not None:
+                inst.fbo.clear()
         for _, fbo, _ in self.previous.values():
             fbo.clear()
         self.ctx.finish()
         self.time = None
 
-    def run(self, time, clock=ClockReading()):
-        """Run a frame at `time` seconds, the master clock reading `clock` (a ClockReading)."""
+    def run(self, time, clock=ClockReading(), everything=False):
+        """Run a frame at `time` seconds, the master clock reading `clock` (a ClockReading): what
+        is on air or watched (on_air.py), or `everything` (the warm-up)."""
         self.clock = clock
-        for _, fbo, src in self.previous.values():      # keep last frame for the loops
-            self.ctx.copy_framebuffer(fbo, src)
+        active = set(self.instances) if everything else on_air.running(self, self.watching)
+        self._run_these(active, time)
         for inst in self.order:
-            self._run(inst, time)
+            if inst.id not in active:
+                for service in inst.services:
+                    service.idle(inst)
+        self.ran, self._fresh = active, set(active)
         self.time = time
         if self.on_air:
             self.sends.end_frame(set(self.instances))
 
+    def _run_these(self, ids, time):
+        """Run the passes of the instances `ids`, in wire order, keeping last frame for the loops
+        they close (an idle loop's memory stays as it was)."""
+        for source, (_, fbo, src) in self.previous.items():
+            if source[0] in ids:
+                self.ctx.copy_framebuffer(fbo, src)
+        for inst in self.order:
+            if inst.id in ids:
+                self._run(inst, time)
+
     def _run(self, inst, time):
+        if not inst.manifest.outputs:       # no pass (a Viewer)
+            return
         try:
             self._pass(inst, time)
         except Exception as e:          # a pass that won't run: from now on, pass the main input through
@@ -387,6 +414,19 @@ class Graph:
             service.after(inst, values, self.on_air)
         self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
 
+    def wire_texture(self, inst, port):
+        """(texture, kind) of the wire into inst's input `port` as inst's pass reads it this
+        frame (over a feedback wire, last frame's copy), kind as the shader's KIND_* number, or
+        None if it is unwired."""
+        source = inst.wires.get(port)
+        if source is None:
+            return None
+        if (inst.id, port) in self.feedback:
+            texture = self.previous[source][0]
+        else:
+            texture = self.instances[source[0]].outputs[source[1]].texture
+        return texture, KINDS.index(self._describe(source)[0])
+
     def values(self, inst):
         """The instance's parameters now (Values.now), with those that follow the host and
         that the instance hasn't set filled in from the host."""
@@ -418,9 +458,43 @@ class Graph:
             inst.wires = {port: moved(source) for port, source in inst.wires.items()}
         self.instances[new].id = new
         self.runs = {(new if k == old else k): v for k, v in self.runs.items()}
+        self.ran, self._fresh = ({new if k == old else k for k in ids} for ids in (self.ran, self._fresh))
         self.watched = {moved(k) for k in self.watched}
         self.feedback = {moved(k) for k in self.feedback}
         self.previous = {moved(k): v for k, v in self.previous.items()}
+
+    def take_over(self, old):
+        """Carry on from `old`, the graph this one (an edit of it, warmed up) replaces: the
+        compile and run counts go on from its, and a feedback loop both have keeps its memory
+        (the wire that closes it reads old's last frame, not black)."""
+        self.compiles += old.compiles
+        for iid, n in old.runs.items():
+            if iid in self.instances:
+                self.runs[iid] = self.runs.get(iid, 0) + n
+        for iid, port in {source for source in self.previous}:
+            was = old.instances.get(iid)
+            wire = was.outputs.get(port) if was is not None else None
+            if wire is None or old.time is None:
+                continue
+            src = self.ctx.framebuffer(color_attachments=[wire.texture])
+            dst = self.ctx.framebuffer(color_attachments=[self.instances[iid].outputs[port].texture])
+            self.ctx.copy_framebuffer(dst, src)
+            src.release()
+            dst.release()
+        self.time = old.time
+
+    def inspect(self, ids):
+        """Bring the instances `ids` up to this frame: those of them, and of what feeds them, that
+        were idle run once now, off air (an inspection: they stay idle on the next frame)."""
+        need = on_air.upstream(self, ids) - self._fresh
+        if not need or self.time is None:
+            return
+        self.on_air = False
+        try:
+            self._run_these(need, self.time)
+        finally:
+            self.on_air = True
+        self._fresh |= need
 
     @property
     def errors(self):
@@ -432,9 +506,13 @@ class Graph:
         inst = self.instances.get(instance_id)
         if inst is None:
             raise KeyError(f"no instance {instance_id!r} in the patch")
+        if not inst.manifest.outputs:
+            raise KeyError(f"{instance_id} has no outputs")
         port = port or inst.manifest.outputs[0].id
         if port not in {p.id for p in inst.manifest.outputs}:
             raise KeyError(f"{instance_id} has no output {port!r}")
+        if instance_id not in self._fresh and self.time is not None:
+            self.inspect([instance_id])
         if port not in inst.outputs:        # nothing read it: render it from now on, and this frame
             self.watched.add((instance_id, port))
             self._build(inst)

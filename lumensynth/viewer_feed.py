@@ -1,0 +1,280 @@
+"""The Viewer feed (#75; measured in Prototype #63): Viewer pictures to the page, live.
+
+Each Viewer pane the page shows gets its Viewer's picture (viewers.py: what it shows) downscaled
+on the GPU to the pane's size and read back through a pixel buffer (GpuReadback), then sent over
+a WebSocket as raw bytes, with no PNG, at the Viewer's refresh cap (never above the Output rate).
+The page draws them with WebGL.
+
+The frame thread never waits on a Viewer:
+  - it asks the GPU for a readback (a downscale and an asynchronous copy into a pixel buffer) and
+    takes the bytes out of the buffer on a later frame, when the GPU is long done with it;
+  - each page has its own sender thread. The frame thread leaves a Viewer's newest frame in the
+    page's outbox and goes on; one still unsent there is replaced (dropped), so a page that can't
+    keep up drops frames rather than delay the frames.
+
+The WebSocket (RFC 6455, just enough of it; GET /api/viewers on the app's HTTP server):
+  page -> host   text: {"show": {"<viewer id>": [width, height], ...}}, the Viewer panes the page
+                 shows and their sizes in pixels, sent whenever they change ({} when it shows none);
+                 a frame declaring more than MAX_MESSAGE bytes closes the connection (1009)
+  host -> page   binary: little-endian uint32 width, height, frame, n; n bytes of the Viewer's id
+                 (UTF-8); then width x height RGB bytes (sRGB), bottom row first (the page flips
+                 them, as WebGL's texture rows run bottom-up)
+A Viewer is shown while any page shows it (shown()); the app puts shown Viewers in Host.watch.
+"""
+import base64
+import hashlib
+import json
+import math
+import struct
+import threading
+import time
+
+from .preview import Previews
+
+GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MAX_PANE = 4096             # px a side a page can ask for
+MAX_MESSAGE = 16 * 1024     # bytes a page's message can declare: control messages only
+CLOSE_TOO_BIG = 1009
+OPCODE_TEXT, OPCODE_BINARY, OPCODE_CLOSE, OPCODE_PING, OPCODE_PONG = 1, 2, 8, 9, 10
+
+
+def accept_key(key):
+    """The Sec-WebSocket-Accept answer to a page's Sec-WebSocket-Key."""
+    return base64.b64encode(hashlib.sha1(key.strip().encode() + GUID).digest()).decode()
+
+
+def frame_head(opcode, n):
+    """A WebSocket frame's head (final, unmasked) for an n-byte payload."""
+    head = bytes([0x80 | opcode])
+    if n < 126:
+        return head + bytes([n])
+    if n < 65536:
+        return head + bytes([126]) + struct.pack(">H", n)
+    return head + bytes([127]) + struct.pack(">Q", n)
+
+
+class GpuReadback:
+    """Viewer pictures read back from the GPU (frame thread only): request() downscales and
+    starts the copy into pixel buffers; ready() hands back those asked for on earlier frames."""
+
+    def __init__(self, ctx):
+        self.previews = Previews(ctx)
+        self.pending = []           # [(key, size, buffer, frame)]
+
+    def request(self, graph, sizes, frame):
+        """sizes: {key: (instance id, box, output port)} (see Previews.request)."""
+        self.previews.request(graph, sizes, frame)
+        self.pending += self.previews.pending
+        self.previews.pending = []
+
+    def ready(self, frame):
+        """[(key, (w, h), RGB bytes bottom row first, the frame it shows)] asked for before
+        `frame`: their copies are done, so reading them doesn't wait on the GPU."""
+        out, keep = [], []
+        for key, size, buf, asked in self.pending:
+            if asked >= frame:
+                keep.append((key, size, buf, asked))
+                continue
+            out.append((key, size, buf.read(), asked))
+            buf.release()
+        self.pending = keep
+        return out
+
+    def release(self):
+        for _, _, buf, _ in self.pending:
+            buf.release()
+        self.pending = []
+        self.previews.release()
+
+
+class Client:
+    """One page's WebSocket: the Viewer panes it shows, and the thread that sends to it."""
+
+    def __init__(self, sock, feed):
+        self.sock, self.feed = sock, feed
+        self.panes = {}                 # viewer id -> (width, height)
+        self.closed = False
+        self._outbox = {}               # viewer id -> (head, picture bytes), newest only
+        self._have = threading.Condition()
+        self._thread = threading.Thread(target=self._send, name="viewer feed", daemon=True)
+        self._thread.start()
+
+    def show(self, panes):
+        """The Viewer panes the page shows: {viewer id: (width, height)}."""
+        out = {}
+        for vid, size in dict(panes).items():
+            try:
+                w, h = (int(v) for v in size)
+            except (TypeError, ValueError):
+                continue
+            if w >= 1 and h >= 1:
+                out[str(vid)] = (min(w, MAX_PANE), min(h, MAX_PANE))
+        self.panes = out
+
+    def offer(self, vid, head, data):
+        """Leave a frame for the sender; True if it replaced one not yet sent (a drop)."""
+        with self._have:
+            dropped = vid in self._outbox
+            self._outbox[vid] = (head, data)
+            self._have.notify()
+        return dropped
+
+    def _send(self):
+        while True:
+            with self._have:
+                while not self._outbox and not self.closed:
+                    self._have.wait()
+                if self.closed:
+                    return
+                items, self._outbox = list(self._outbox.items()), {}
+            for vid, (head, data) in items:
+                try:
+                    self.sock.sendall(frame_head(OPCODE_BINARY, len(head) + len(data)) + head)
+                    self.sock.sendall(data)
+                except OSError:
+                    self.feed.detach(self)
+                    return
+                self.feed.count(vid, "sent")
+
+    def _recv(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError("the page closed")
+            buf += chunk
+        return buf
+
+    def serve(self):
+        """Read the page's messages until it closes (on the thread that accepted it)."""
+        try:
+            while not self.closed:
+                b0, b1 = self._recv(2)
+                n = b1 & 0x7F
+                if n == 126:
+                    n = struct.unpack(">H", self._recv(2))[0]
+                elif n == 127:
+                    n = struct.unpack(">Q", self._recv(8))[0]
+                mask = self._recv(4) if b1 & 0x80 else b"\0\0\0\0"
+                if n > MAX_MESSAGE:             # never read (or buffer) a payload that long
+                    self._close_frame(CLOSE_TOO_BIG)
+                    break
+                payload = bytes(c ^ mask[i % 4] for i, c in enumerate(self._recv(n)))
+                opcode = b0 & 0x0F
+                if opcode == OPCODE_CLOSE:
+                    break
+                if opcode == OPCODE_TEXT:
+                    try:
+                        msg = json.loads(payload.decode("utf-8"))
+                    except ValueError:
+                        continue
+                    if isinstance(msg, dict) and isinstance(msg.get("show"), dict):
+                        self.show(msg["show"])
+        except (ConnectionError, OSError, ValueError):
+            pass
+        finally:
+            self.feed.detach(self)
+
+    def _close_frame(self, code):
+        """Tell the page why it is being closed (from the reading thread; best effort)."""
+        payload = struct.pack(">H", code)
+        try:
+            self.sock.sendall(frame_head(OPCODE_CLOSE, len(payload)) + payload)
+        except OSError:
+            pass
+
+    def close(self):
+        with self._have:
+            self.closed = True
+            self._have.notify()
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+class ViewerFeed:
+    """Sends shown Viewers' pictures to the pages (see the module docstring). `fps` is the
+    Output rate, which caps every Viewer; now(): seconds, for the refresh caps. The pages attach
+    from any thread; the frame thread hands each frame() its GPU reader."""
+
+    def __init__(self, fps, now=time.monotonic):
+        self.fps, self.now = fps, now
+        self.clients = []
+        self._lock = threading.Lock()
+        self._due = {}                  # viewer id -> when its next readback is due
+        self._stats = {}                # viewer id -> {"sent", "dropped"}
+
+    def attach(self, sock):
+        """A page's WebSocket, after the handshake: a Client (call its serve() to read it)."""
+        client = Client(sock, self)
+        with self._lock:
+            self.clients.append(client)
+        return client
+
+    def detach(self, client):
+        with self._lock:
+            if client in self.clients:
+                self.clients.remove(client)
+        client.close()
+
+    def shown(self):
+        """{viewer id: (width, height)} of the Viewer panes any page shows (the largest pane)."""
+        out = {}
+        with self._lock:
+            clients = list(self.clients)
+        for c in clients:
+            for vid, (w, h) in c.panes.items():
+                ow, oh = out.get(vid, (0, 0))
+                out[vid] = (max(w, ow), max(h, oh))
+        return out
+
+    def status(self):
+        """{viewer id: {"offered": frames handed to pages' senders, "sent": sent to pages,
+        "dropped": replaced before they were sent}}, a frame shown on two pages counting twice."""
+        with self._lock:
+            return {k: dict(v) for k, v in self._stats.items()}
+
+    def count(self, vid, what):
+        """Count a frame "offered", "sent" or "dropped" for a Viewer (status())."""
+        with self._lock:
+            stats = self._stats.setdefault(vid, {"offered": 0, "sent": 0, "dropped": 0})
+            stats[what] += 1
+
+    def frame(self, reader, graph, viewers, n):
+        """After frame n (frame thread): send the readbacks `reader` (GpuReadback, made on the
+        frame thread) has done, and ask it for those that are due. viewers: Host.viewers()."""
+        shown = self.shown()
+        with self._lock:
+            clients = list(self.clients)
+        for vid, (w, h), data, frame in reader.ready(n):
+            name = vid.encode("utf-8")
+            head = struct.pack("<4I", w, h, frame, len(name)) + name
+            for c in clients:
+                if vid not in c.panes:
+                    continue
+                self.count(vid, "offered")
+                if c.offer(vid, head, data):
+                    self.count(vid, "dropped")
+        now, sizes = self.now(), {}
+        for vid, box in shown.items():
+            info = viewers.get(vid)
+            if not info or not info.get("shows"):
+                continue
+            period = 1.0 / max(1.0, min(float(info["refresh_cap"]), float(self.fps)))
+            due = self._due.get(vid, -math.inf)
+            if now + 0.5 / self.fps < due:
+                continue
+            self._due[vid] = due + period if now - due < period else now + period
+            iid, port = info["shows"]
+            sizes[vid] = (iid, box, port)
+        self._due = {k: v for k, v in self._due.items() if k in shown}
+        if sizes:
+            reader.request(graph, sizes, n)
+
+    def close(self):
+        with self._lock:
+            clients, self.clients = list(self.clients), []
+        for c in clients:
+            c.close()
+

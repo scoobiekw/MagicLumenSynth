@@ -1,0 +1,159 @@
+"""Live edits (#66): changes to a running patch, as a patch dict goes in and the edited one comes
+out. The Host (Host.apply_edits) checks the edited patch as it checks one it loads (unknown
+modules, wires to missing ports), compiles and runs it once off air, then swaps it in on a frame
+boundary; this module only knows the patch format.
+
+An edit is a dict (the HTTP API's form; OSC's single messages become these, see message()):
+    {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern3", ...}}
+        an instance as a patch has it; without an id it gets the module's id and the first
+        free number (pattern3)
+    {"op": "remove_instance", "id": "pattern3"}    with every wire into and out of it
+    {"op": "add_wire", "from": [instance, output], "to": [instance, input]}
+        replaces the wire into that input, if there is one (an input takes one wire)
+    {"op": "remove_wire", "to": [instance, input]}
+    {"op": "insert_instance", "instance": {...}, "on": [instance, input]}
+        an instance dropped on the wire into that input (the node graph, #77): added as
+        add_instance adds one, with the wire's source into its main input (its module's first)
+        and its main output (first) into that input in place of the wire
+    {"op": "place", "id": "pattern3", "position": [x, y]}
+        where the node graph draws the instance's box (its "position" in the patch); edits that
+        only place compile nothing (Host.apply_edits)
+Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
+an edit that applies, applies, also to what is on air.
+"""
+import copy
+
+from .manifest import ManifestError
+from .messages import PREFIX
+
+ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE = (
+    "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place")   # edit ops
+ADD_INSTANCE = PREFIX + "/instance/add"         # <module> [<id>]
+REMOVE_INSTANCE = PREFIX + "/instance/remove"   # <id>
+ADD_WIRE = PREFIX + "/wire/add"                 # <from instance> <output> <to instance> <input>
+REMOVE_WIRE = PREFIX + "/wire/remove"           # <to instance> <input>
+RENAME_INSTANCE = PREFIX + "/instance/rename"   # <id> <new id> (renames in place: nothing compiles)
+ADDRESSES = (ADD_INSTANCE, REMOVE_INSTANCE, ADD_WIRE, REMOVE_WIRE, RENAME_INSTANCE)
+
+
+def _find(patch, iid):
+    """The id of the patch's instance `iid`, ignoring case. Raises ManifestError."""
+    if isinstance(iid, str):
+        for inst in patch["instances"]:
+            if str(inst.get("id", "")).lower() == iid.lower():
+                return inst["id"]
+    raise ManifestError(f"no instance {iid!r} in the patch")
+
+
+def _port(value, what):
+    if not (isinstance(value, (list, tuple)) and len(value) == 2 and all(isinstance(v, str) for v in value)):
+        raise ManifestError(f"a wire's {what} is [instance, port], not {value!r}")
+    return list(value)
+
+
+def free_id(patch, module):
+    """The first `<module><n>` (n from 1) no instance in the patch has, ignoring case."""
+    taken = {str(i.get("id", "")).lower() for i in patch["instances"]}
+    n = 1
+    while f"{module}{n}".lower() in taken:
+        n += 1
+    return f"{module}{n}"
+
+
+def renumber(instances, taken):
+    """{id: new id} for instances joining a patch (a Look's): <module><n>, the first n free of
+    the instances `taken` and of those numbered before them."""
+    taken, names = list(taken), {}
+    for inst in instances:
+        names[inst.get("id")] = free_id({"instances": taken}, str(inst.get("module")))
+        taken.append({"id": names[inst.get("id")]})
+    return names
+
+
+def _position(value):
+    if not (isinstance(value, (list, tuple)) and len(value) == 2
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e6 for v in value)):
+        raise ManifestError(f"a position is [x, y], not {value!r}")
+    return [float(v) for v in value]
+
+
+def _add(patch, inst):
+    inst = copy.deepcopy(inst)
+    if not isinstance(inst, dict) or not isinstance(inst.get("module"), str):
+        raise ManifestError(f"{ADD} needs an instance with a module")
+    inst.setdefault("id", free_id(patch, inst["module"]))
+    if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
+        raise ManifestError(f"there is already an instance {inst['id']!r}")
+    patch["instances"].append(inst)
+    return inst
+
+
+def apply(patch, edits, main_ports=None):
+    """`patch` (a dict, as Host.patch() gives) with `edits` applied in order, as a new dict.
+    Raises ManifestError for an edit that can't apply to it; the Host checks modules and ports.
+    main_ports(instance dict) gives its module's (main input, main output) port ids, None where
+    it has none: insert_instance needs it."""
+    patch = copy.deepcopy(patch)
+    patch.setdefault("instances", [])
+    patch.setdefault("wires", [])
+    if not isinstance(edits, (list, tuple)):
+        raise ManifestError("edits are a list")
+    for edit in edits:
+        op = edit.get("op") if isinstance(edit, dict) else None
+        if op == ADD:
+            _add(patch, edit.get("instance"))
+        elif op == INSERT:
+            dst, inp = _port(edit.get("on"), "on")
+            dst = _find(patch, dst)
+            wire = next((w for w in patch["wires"] if list(w["to"]) == [dst, inp]), None)
+            if wire is None:
+                raise ManifestError(f"no wire into {dst}/{inp}")
+            inst = _add(patch, edit.get("instance"))
+            main_in, main_out = main_ports(inst) if main_ports else (None, None)
+            if main_in is None:
+                raise ManifestError(f"{inst['module']} has no input to take the wire in")
+            if main_out is None:
+                raise ManifestError(f"{inst['module']} has no output to send the wire on")
+            patch["wires"].remove(wire)
+            patch["wires"] += [{"from": list(wire["from"]), "to": [inst["id"], main_in]},
+                               {"from": [inst["id"], main_out], "to": [dst, inp]}]
+        elif op == PLACE:
+            iid = _find(patch, edit.get("id"))
+            position = _position(edit.get("position"))
+            next(i for i in patch["instances"] if i["id"] == iid)["position"] = position
+        elif op == REMOVE:
+            iid = _find(patch, edit.get("id"))
+            patch["instances"] = [i for i in patch["instances"] if i["id"] != iid]
+            patch["wires"] = [w for w in patch["wires"] if iid not in (w["from"][0], w["to"][0])]
+        elif op == ADD_WIRE_OP:
+            (src, out), (dst, inp) = _port(edit.get("from"), "from"), _port(edit.get("to"), "to")
+            src, dst = _find(patch, src), _find(patch, dst)
+            patch["wires"] = [w for w in patch["wires"] if w["to"] != [dst, inp]]
+            patch["wires"].append({"from": [src, out], "to": [dst, inp]})
+        elif op == REMOVE_WIRE_OP:
+            dst, inp = _port(edit.get("to"), "to")
+            dst = _find(patch, dst)
+            kept = [w for w in patch["wires"] if list(w["to"]) != [dst, inp]]
+            if len(kept) == len(patch["wires"]):
+                raise ManifestError(f"no wire into {dst}/{inp}")
+            patch["wires"] = kept
+        else:
+            raise ManifestError(f"not an edit: {edit!r}")
+    return patch
+
+
+def message(name, args):
+    """The edits a control message asks for (`name` lowercased, see ADDRESSES; not rename), or
+    None if `args` don't fit it."""
+    strings = all(isinstance(a, str) and a for a in args)
+    if not strings:
+        return None
+    if name == ADD_INSTANCE and len(args) in (1, 2):
+        return [{"op": ADD, "instance": {"module": args[0], **({"id": args[1]} if len(args) == 2 else {})}}]
+    if name == REMOVE_INSTANCE and len(args) == 1:
+        return [{"op": REMOVE, "id": args[0]}]
+    if name == ADD_WIRE and len(args) == 4:
+        return [{"op": ADD_WIRE_OP, "from": list(args[:2]), "to": list(args[2:])}]
+    if name == REMOVE_WIRE and len(args) == 2:
+        return [{"op": REMOVE_WIRE_OP, "to": list(args)}]
+    return None

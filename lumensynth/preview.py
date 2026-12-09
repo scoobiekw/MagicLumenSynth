@@ -58,10 +58,13 @@ class Previews:
 
     def request(self, graph, sizes, frame):
         """Start reading back previews of the last frame (number `frame`): sizes is {key:
-        (instance id, box)}, box as fit() takes it. Instances not in the graph are skipped."""
-        for key, (iid, box) in sizes.items():
+        (instance id, box)} or {key: (instance id, box, output port)} (else its main output), box
+        as fit() takes it. Instances not in the graph, or without that output, are skipped."""
+        for key, (iid, box, *port) in sizes.items():
             inst = graph.instances.get(iid)
-            wire = inst.outputs.get(inst.manifest.outputs[0].id) if inst else None
+            outputs = inst.manifest.outputs if inst else ()
+            port = port[0] if port else (outputs[0].id if outputs else None)
+            wire = inst.outputs.get(port) if inst else None
             if wire is None:
                 continue
             size = fit(graph.size, box)

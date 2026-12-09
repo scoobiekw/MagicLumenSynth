@@ -8,17 +8,18 @@
   :root { --bg: #0b0c0e; --panel: #15171b; --line: #262a31; --text: #d9dde4; --dim: #8a919c;
           --accent: #7fb4ff; --warn: #ffb454; --bad: #ff6b6b; --good: #6bd68f; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 system-ui, "Segoe UI", sans-serif; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 system-ui, "Segoe UI", sans-serif;
+         display: flex; flex-direction: column; }
+  body.pane-window header, body.pane-window footer { display: none; }
   header { display: flex; gap: 14px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .02em; }
   header label { color: var(--dim); display: flex; gap: 6px; align-items: center; }
   .banner { padding: 6px 14px; border-bottom: 1px solid var(--line); }
   .banner.warn { color: var(--warn); } .banner.bad { color: var(--bad); }
   .banner:empty { display: none; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; padding: 12px; }
-  #view { background: #000; border: 1px solid var(--line); display: flex; justify-content: center; align-items: center; min-height: 200px; }
-  #view img { max-width: 100%; max-height: 62vh; display: block; }
-  .side { display: flex; flex-direction: column; gap: 12px; }
+  #view { background: #000; display: flex; justify-content: center; align-items: center; height: 100%; }
+  #view img { max-width: 100%; max-height: 100%; display: block; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
   #clock .big { display: flex; gap: 14px; align-items: baseline; }
@@ -40,6 +41,7 @@
   #instances { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; padding: 0 12px 12px; }
   .instance .head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 6px; }
   .instance .thumb { width: 120px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border: 1px solid var(--line); }
+  .instance .thumb.idle { opacity: 0.35; }
   .instance .title { font-weight: 600; } .instance .module { color: var(--dim); font-size: 12px; }
   .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; }
   .instance .error:empty { display: none; }
@@ -50,7 +52,75 @@
   .param .val { display: flex; gap: 3px; align-items: center; }
   .param .val input[type=number] { width: 60px; }
   .param .unit { color: var(--dim); font-size: 11px; }
+  .presets { display: flex; gap: 4px; align-items: center; margin: 4px 0; }
+  .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
+  .param.learnable { grid-template-columns: 92px 1fr 88px auto; }
+  .midi { display: inline-flex; gap: 2px; } .midi .learning { color: var(--accent); }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
+  .param button.mod { margin-left: auto; color: var(--dim); }
+  .param button.mod.on { color: var(--accent); border-color: var(--accent); }
+  .modpanel { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 4px 0 6px 12px; border-left: 2px solid var(--line); }
+  .modpanel[hidden], .modpanel [hidden] { display: none; }
+  .modpanel label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
+  .modpanel input[type=number] { width: 58px; }
+  .modtrack { position: relative; flex: 1 1 100%; height: 8px; background: #0f1114; border: 1px solid var(--line); border-radius: 4px; }
+  .modtrack span { position: absolute; top: -1px; width: 3px; height: 8px; margin-left: -1px; }
+  .modtrack .base { background: var(--dim); } .modtrack .live { background: var(--accent); }
+  .modnow { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .viewer { position: relative; background: #000; height: 100%; overflow: hidden; }
+  .viewer canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .viewer .label { position: absolute; left: 6px; top: 4px; background: #000a; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
+  .viewer .label .unit { margin-left: 6px; }
+  .instance .head { cursor: pointer; }
+  .instance.last-preview { border-color: var(--accent); }
+  /* the tiled panes (#76): splits of panes with shared gutters */
+  #tiles { flex: 1; min-height: 0; display: flex; padding: 6px; }
+  #tiles .empty { margin: auto; color: var(--dim); }
+  .split { display: flex; flex: 1; min-width: 0; min-height: 0; }
+  .split.row { flex-direction: row; } .split.column { flex-direction: column; }
+  .slot { display: flex; min-width: 0; min-height: 0; overflow: hidden; }
+  .gutter { flex: 0 0 6px; cursor: col-resize; }
+  .split.column > .gutter { cursor: row-resize; }
+  .gutter:hover, .gutter.dragging { background: var(--accent); opacity: .5; }
+  .tile { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0;
+          background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .tile-bar { display: flex; gap: 6px; align-items: center; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line);
+              font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); cursor: grab; }
+  .tile-bar .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile-bar select { font-size: 11px; padding: 0 2px; }
+  .tile-body { flex: 1; min-height: 0; overflow: auto; }
+  .tile-body > .box { border: 0; border-radius: 0; background: none; }
+  .tile-body > .box > h2 { display: none; }
+  .tile-body > #instances { padding-top: 12px; }
+  .drop { position: absolute; pointer-events: none; background: var(--accent); opacity: .25; }
+  #parked { display: none; }
+  /* the node graph (#77) */
+  #graph { display: flex; flex-direction: column; height: 100%; }
+  #graph .graph-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  #graph .graph-bar .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
+  #looks .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+  #looks .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
+  #looks .lookdrop { border: 1px dashed var(--dim); border-radius: 3px; padding: 1px 6px; font-size: 12px; }
+  .lookdrop.over, #graph .port.lookover { outline: 2px solid var(--accent); stroke: var(--accent); }
+  #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
+  #graph .graph-bar .legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  #graph .graph-bar .msg { color: var(--bad); font-size: 12px; }
+  #graph .graph-view { flex: 1; min-height: 0; overflow: auto; background: #0e1013; }
+  #graph svg { display: block; user-select: none; }
+  #graph .node .frame { fill: #1b1e23; stroke: #343a43; }
+  #graph .node.selected .frame { stroke: var(--text); }
+  #graph .node.last-preview .frame { stroke: var(--accent); stroke-width: 2; }
+  #graph .node.error .frame { stroke: var(--bad); }
+  #graph .node .head { cursor: move; }
+  #graph .node text { fill: var(--text); font-size: 11px; pointer-events: none; }
+  #graph .node text.module, #graph .node text.port-name { fill: var(--dim); font-size: 10px; }
+  #graph .node.idle image { opacity: .35; }
+  #graph .port { cursor: crosshair; stroke: #0e1013; stroke-width: 1.5; }
+  #graph .port.field { stroke: var(--dim); }
+  #graph .wire { fill: none; stroke-width: 2; pointer-events: none; }
+  #graph .wire.selected { stroke-width: 4; }
+  #graph .wire.target { stroke-width: 5; }
+  #graph .hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -63,9 +133,10 @@
 <div class="banner bad" id="hostError"></div>
 <div class="banner warn" id="gpuWarning"></div>
 <div class="banner warn" id="sessionError"></div>
-<main>
+<div id="tiles"></div>
+<footer id="status"></footer>
+<div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
   <div id="view"><img id="mainView" alt="Main view"></div>
-  <div class="side">
     <div class="box" id="clock">
       <h2>Master clock</h2>
       <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span id="beat">-</span><span id="pulse"></span></div>
@@ -74,13 +145,12 @@
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <button id="tap" title="Tap tempo (T)">Tap</button>
     </div>
-  </div>
-</main>
-<section id="instances"></section>
-<footer id="status"></footer>
+  <section id="instances"></section>
+</div>
 <script>
 "use strict";
 let CFG = null, STATE = null, structure = "";
+const WINDOW = new URLSearchParams(location.search).get("window") || "main";    // which window's panes this page shows
 window.previewFrames = 0;                 // main-view frames shown (the self-test reads this)
 const $ = id => document.getElementById(id);
 
@@ -90,6 +160,7 @@ async function api(path, body) {
 }
 const send = (address, ...args) => api("/api/control", {address, args});
 
+const choiceLabel = c => CFG.choice_labels[c] || c.replace(/_/g, " ");     // the host's label, if it has one
 function fmt(v) {
   if (typeof v !== "number") return String(v);
   const a = Math.abs(v);
@@ -131,7 +202,7 @@ function control(inst, p) {
                     if (document.activeElement !== box) box.value = fmt(q.value); };
   } else if (p.type === "choice") {
     const sel = document.createElement("select");
-    for (const c of p.choices) sel.append(new Option(c.replace(/_/g, " "), c));
+    for (const c of p.choices) sel.append(new Option(choiceLabel(c), c));
     sel.onchange = () => send(addr, sel.value);
     row.append(sel, document.createElement("span"));
     update = q => { if (document.activeElement !== sel) sel.value = q.value; };
@@ -142,6 +213,8 @@ function control(inst, p) {
     update = q => { cb.checked = !!q.value; };
   } else if (p.type === "trigger") {
     const b = Object.assign(document.createElement("button"), {textContent: "Fire"});
+    b.title = "Fires " + (CFG.choice_labels[p.quantize] || "at the point its " + p.quantize.replace(/_/g, " ") + " picks");
+    if (p.fade) autoButton(b, p.fade);
     b.onclick = () => send(addr, 1);
     row.append(b, document.createElement("span"));
     update = () => {};
@@ -156,7 +229,146 @@ function control(inst, p) {
     row.append(t, document.createElement("span"));
     update = q => { if (document.activeElement !== t) t.value = q.value; };
   }
-  return [row, update];
+  const modUpdate = modulator(p, addr, row);
+  return [row, q => { update(q); modUpdate(q); }];
+}
+
+// ---------------------------------------------------------------- modulators (LFOs)
+// A "~" button on each parameter that can take one opens its LFO's settings; the track shows the
+// base value (grey) and the value as modulated now (blue).
+function modulator(p, addr, row) {
+  if (!p.modulatable) return () => {};
+  const M = CFG.modulators, mod = addr + "/mod/";
+  const btn = Object.assign(document.createElement("button"), {className: "small mod", textContent: "~", title: "Modulator (LFO)"});
+  row.lastChild.append(btn);
+  const panel = document.createElement("div");
+  panel.className = "modpanel"; panel.hidden = true;
+  btn.onclick = () => { panel.hidden = !panel.hidden; };
+  const field = (label, el) => { const l = document.createElement("label"); l.append(label, el); panel.append(l); return el; };
+  const shape = field("Shape", document.createElement("select"));
+  for (const s of ["off", ...M.shapes]) shape.append(new Option(s.replace(/_/g, " "), s));
+  shape.onchange = () => send(mod + "shape", shape.value);
+  const sync = field("Sync", Object.assign(document.createElement("input"), {type: "checkbox"}));
+  sync.onchange = () => send(mod + "sync", sync.checked ? 1 : 0);
+  const division = document.createElement("select");
+  for (const d of M.divisions) division.append(new Option(d, d));
+  division.onchange = () => send(mod + "rate", division.value);
+  const hz = Object.assign(document.createElement("input"), {type: "number", step: "any", min: M.free_hz[0], max: M.free_hz[1]});
+  hz.onchange = () => send(mod + "rate", parseFloat(hz.value));
+  const rate = document.createElement("label"); rate.append("Rate", division, hz); panel.append(rate);
+  const phase = field("Phase", Object.assign(document.createElement("input"), {type: "number", step: 0.05, min: 0, max: 1}));
+  phase.onchange = () => send(mod + "phase", parseFloat(phase.value));
+  const depth = field("Depth", Object.assign(document.createElement("input"), {type: "range", min: -1, max: 1, step: 0.01}));
+  depth.oninput = () => send(mod + "depth", parseFloat(depth.value));
+  for (const k of CFG.midi_learn.mod) panel.append(midiLearn(mod + k, null, "MIDI " + k));
+  const now = Object.assign(document.createElement("span"), {className: "modnow"});
+  panel.append(now);
+  const track = document.createElement("div"); track.className = "modtrack";
+  const base = Object.assign(document.createElement("span"), {className: "base"});
+  const live = Object.assign(document.createElement("span"), {className: "live"});
+  track.append(base, live);
+  if (p.type === "float") panel.append(track);
+  row.append(panel);
+  const idle = el => document.activeElement !== el;
+  return q => {
+    const m = q.mod;
+    btn.classList.toggle("on", !!m);
+    if (idle(shape)) shape.value = m ? m.shape : "off";
+    track.hidden = !m;
+    if (!m) { now.textContent = ""; return; }
+    if (idle(sync)) sync.checked = m.sync;
+    division.hidden = !m.sync; hz.hidden = m.sync;
+    if (m.sync && idle(division)) division.value = m.rate;
+    if (!m.sync && idle(hz)) hz.value = fmt(m.rate);
+    if (idle(phase)) phase.value = m.phase;
+    if (idle(depth)) depth.value = m.depth;
+    now.textContent = "now " + (typeof q.live === "boolean" ? (q.live ? "on" : "off") : fmt(q.live));
+    if (q.live_norm !== undefined) {
+      base.style.left = (q.norm * 100) + "%";
+      live.style.left = (Math.min(Math.max(q.live_norm, 0), 1) * 100) + "%";
+    }
+  };
+}
+
+// ---------------------------------------------------------------- presets
+// A row for an instance's Presets: recall one of its module's, or save its values as one.
+function presetRow(inst) {
+  const fill = key => CFG.control[key].replace("{instance}", inst.id);
+  const row = Object.assign(document.createElement("div"), {className: "presets"});
+  const label = Object.assign(document.createElement("span"), {className: "unit", textContent: "Preset"});
+  const pick = document.createElement("select");
+  pick.title = "This module's Presets";
+  const recall = Object.assign(document.createElement("button"), {textContent: "Recall"});
+  recall.onclick = () => { if (pick.value) send(fill("preset_recall"), pick.value); };
+  const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "name"});
+  const save = Object.assign(document.createElement("button"), {textContent: "Save", title: "Save these values as a Preset (replaces one of that name)"});
+  save.onclick = async () => {
+    const n = name.value.trim();
+    if (!n) return name.focus();
+    const r = await send(fill("preset_save"), n);
+    if (r.ok) { name.value = ""; pick.dataset.want = n; }
+  };
+  name.onkeydown = e => { if (e.key === "Enter") save.onclick(); };
+  row.append(label, pick, recall, name, save);
+  let shown = null;
+  const update = names => {
+    const sig = names.join("\n");
+    if (sig === shown) return;
+    shown = sig;
+    const keep = pick.dataset.want || pick.value;
+    pick.textContent = "";
+    for (const n of names) pick.append(new Option(n, n));
+    const match = names.find(n => n.toLowerCase() === keep.toLowerCase());
+    if (match) pick.value = match;
+    delete pick.dataset.want;
+    recall.disabled = !names.length;
+  };
+  update([]);
+  return {row, update};
+}
+
+// ---------------------------------------------------------------- MIDI learn
+// Buttons beside a parameter or Trigger: learn a MIDI control for it (the next CC that moves, or
+// note or button pressed), see the control it has, clear it. Mappings are the host's (midimap.py).
+let midiButtons = [];
+function midiLearn(addr, value = null, label = "MIDI") {
+  const key = addr.toLowerCase();
+  const wrap = Object.assign(document.createElement("span"), {className: "midi"});
+  const learn = Object.assign(document.createElement("button"), {className: "small", textContent: label});
+  const clear = Object.assign(document.createElement("button"), {className: "small", textContent: "×", title: "Clear its MIDI mapping"});
+  let learning = false;
+  learn.onclick = () => api("/api/midi/learn", {address: learning ? null : addr, value});
+  clear.onclick = () => api("/api/midi/clear", {address: addr, value});
+  wrap.append(learn, clear);
+  midiButtons.push({wrap, update: midi => {
+    const m = (midi.mappings || []).find(m => m.target === key && (m.value ?? null) == value);
+    learning = midi.learning === key && (midi.learning_value ?? null) == value;
+    learn.classList.toggle("learning", learning);
+    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
+    learn.title = learning ? "Move a control on your MIDI controller (click to stop)"
+      : (m ? `${m.message === "cc" ? "CC" : "Note"} ${m.number}, channel ${m.channel}, ${m.port}: click to learn another`
+           : "MIDI learn: click, then move a control");
+    clear.hidden = !m;
+  }});
+  return wrap;
+}
+// A Router's input buttons (#73): learn a pad for each input on each bus; pressing it cuts that
+// input to Program (or puts it on Preview), and its LED shows whether the input is on the bus.
+function routerButtons(inst) {
+  const group = Object.assign(document.createElement("div"), {className: "group"});
+  group.append(Object.assign(document.createElement("h3"), {textContent: "MIDI buttons"}));
+  for (const bus of CFG.router.buses) {
+    const row = Object.assign(document.createElement("div"), {className: "param"});
+    row.append(Object.assign(document.createElement("label"), {textContent: CFG.router.names[bus] || bus}));
+    const addr = CFG.control.param.replace("{instance}", inst.id).replace("{param}", bus);
+    inst.inputs.forEach((_, i) => row.append(midiLearn(addr, i + 1, String(i + 1))));
+    group.append(row);
+  }
+  return group;
+}
+function updateMidiLearn(midi) {
+  midiButtons = midiButtons.filter(b => b.wrap.isConnected);
+  for (const b of midiButtons) b.update(midi);
 }
 
 let updaters = {};
@@ -180,6 +392,10 @@ function buildInstances(state) {
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, err);
+    const presets = presetRow(inst);
+    box.append(presets.row);
+    if ((inst.inputs || []).length && CFG.router.buses.every(b => inst.params.some(p => p.id === b)))
+      box.append(routerButtons(inst));
     const rows = {};
     const groups = {};
     for (const p of inst.params) {
@@ -190,10 +406,14 @@ function buildInstances(state) {
         box.append(groups[g]);
       }
       const [row, update] = control(inst, p);
+      if (CFG.midi_learn.types.includes(p.type)) {
+        row.classList.add("learnable");
+        row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
+      }
       groups[g].append(row);
       rows[p.id] = update;
     }
-    updaters[inst.id] = {rows, err, sends};
+    updaters[inst.id] = {rows, err, sends, presets};
     root.append(box);
   }
 }
@@ -232,10 +452,16 @@ function renderClock(c) {
 }
 
 // ---------------------------------------------------------------- state
+// An idle instance (nothing on air or watched reads it, so it doesn't run) shows its thumbnail dimmed.
+function dimIdle(inst) {
+  const thumb = document.querySelector(`.instance[data-id="${CSS.escape(inst.id)}"] .thumb`);
+  if (thumb) { thumb.classList.toggle("idle", !!inst.idle); thumb.title = inst.idle ? "Idle: not on air, not running" : ""; }
+}
+
 function render(s) {
   STATE = s;
   $("hostError").textContent = s.host_error || "";
-  if (s.host_error) return;
+  if (s.host_error) return tiles.update(s);
   $("gpuWarning").textContent = s.gpu_warning ? "GPU: " + s.gpu_warning : "";
   $("sessionError").textContent = s.session_error || "";
   const sig = s.instances.map(i => i.id + ":" + i.module).join(",");
@@ -248,6 +474,8 @@ function render(s) {
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "");
     }
     for (const p of inst.params) u.rows[p.id](p);
+    u.presets.update(inst.presets || []);
+    dimIdle(inst);
   }
   renderClock(s.clock);
   const cs = $("canvas"), want = s.canvas.join("x");
@@ -262,6 +490,11 @@ function render(s) {
   const usb = s.midi.usb_midi ? (s.midi.usb_midi.port ? `USB MIDI: ${s.midi.usb_midi.port}` : (s.midi.usb_midi.error || "USB MIDI: no port"))
                               : "USB MIDI needs python-rtmidi";
   $("status").textContent = [s.renderer, osc + fb, rtp, usb, `frame ${s.frame}`].filter(Boolean).join("  ·  ");
+  updateMidiLearn(s.midi);
+  looksPanel.update(s);
+  viewerPanes.update(s);
+  graphPane.update(s);
+  tiles.update(s);
 }
 
 async function poll() {
@@ -272,7 +505,8 @@ setInterval(() => previewers.forEach(f => f()), 1000 / 30);
 
 async function boot() {
   CFG = await api("/api/config");
-  document.title = CFG.title;
+  document.title = WINDOW === "main" ? CFG.title : `${CFG.title} - ${WINDOW.replace("window", "window ")}`;
+  document.body.classList.toggle("pane-window", WINDOW !== "main");
   for (const [w, h] of CFG.canvas_sizes) $("canvas").append(new Option(`${w} × ${h}`, `${w}x${h}`));
   $("canvas").onchange = e => { const [width, height] = e.target.value.split("x").map(Number); api("/api/canvas", {width, height}); };
   Object.assign($("stageWhite"), {min: CFG.stage_white_range[0], max: CFG.stage_white_range[1]});
@@ -280,6 +514,7 @@ async function boot() {
   for (let n = 1; n <= CFG.max_beats_per_bar; n++) $("beatsPerBar").append(new Option(n, n));
   $("beatsPerBar").onchange = e => send(CFG.control.beats_per_bar, Number(e.target.value));
   $("tap").onclick = () => send(CFG.control.tap);
+  $("tap").after(midiLearn(CFG.control.tap));
   document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "t" && !/INPUT|SELECT/.test(e.target.tagName)) send(CFG.control.tap); });
   $("fullPreview").onclick = () => {
     if (window.pywebview && window.pywebview.api) window.pywebview.api.full_preview();
@@ -289,6 +524,677 @@ async function boot() {
   poll();
 }
 boot();
+// ---------------------------------------------------------------- Looks
+// The Looks library (looks.py): load a Look onto a Router input (replacing the chain there), save
+// the chain on an input as a Look, and learn a MIDI note or button that loads it. A Look can also
+// be dragged from the pane onto a Router input: one of the pane's own input targets, or the
+// Router's input port in the node graph.
+const looksPanel = (() => {
+  let box = null, look, input, load, learn, name, save, chips, drops, shown = "";
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const target = () => { const [router, n] = (input.value || "/").split("/"); return {router, n: Number(n)}; };
+  const address = key => CFG.control[key].replace("{instance}", target().router);
+  function build() {
+    box = el("div", {className: "box", id: "looks"});
+    box.append(el("h2", {textContent: "Looks"}));
+    look = el("select", {title: "The Looks library"});
+    input = el("select", {title: "The Router input a Look loads onto, or saves from"});
+    load = el("button", {textContent: "Load", title: "Load the Look onto the input, replacing its chain"});
+    load.onclick = () => { if (look.value && input.value) send(address("look"), target().n, look.value); };
+    learn = el("button", {className: "small", textContent: "MIDI"});
+    learn.onclick = () => {
+      if (!look.value || !input.value) return;
+      const learning = learn.classList.contains("learning");
+      api("/api/midi/learn", learning ? {address: null} : {address: address("look"), args: [target().n, look.value]});
+    };
+    name = el("input", {type: "text", placeholder: "name"});
+    save = el("button", {textContent: "Save", title: "Save the input's chain as a Look (replaces one of that name)"});
+    save.onclick = async () => {
+      const n = name.value.trim();
+      if (!n) return name.focus();
+      if (!input.value) return;
+      const r = await send(address("look_save"), target().n, n);
+      if (r.ok) { name.value = ""; look.dataset.want = n; }
+    };
+    name.onkeydown = e => { if (e.key === "Enter") save.onclick(); };
+    const row = cls => el("div", {className: cls || "presets"});
+    const r1 = row(), r2 = row(), r3 = row();
+    r1.append(look, load, learn);
+    r2.append(el("span", {className: "unit", textContent: "onto"}), input);
+    r3.append(name, save);
+    chips = el("div", {className: "chips", title: "Drag a Look onto a Router input: below, or its port in the node graph"});
+    drops = el("div", {className: "chips"});
+    box.append(r1, r2, r3, chips, drops);
+    $("parked").append(box);                // a pane: tiles places it
+    document.addEventListener("dragover", e => {
+      if (!e.dataTransfer.types.includes(LOOK_DRAG)) return;
+      mark(dropTarget(e.target));
+      if (dropTarget(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+    });
+    document.addEventListener("dragend", () => mark(null));
+    document.addEventListener("drop", e => {
+      const look = e.dataTransfer.getData(LOOK_DRAG), to = look && dropTarget(e.target);
+      mark(null);
+      if (!to) return;
+      e.preventDefault();
+      send(CFG.control.look.replace("{instance}", to.router), to.n, look);
+    });
+  }
+  // Where a dragged Look would load: {router, n} for a Router input under the pointer, else null.
+  const LOOK_DRAG = "text/x-look";
+  function dropTarget(node) {
+    const t = node && node.closest ? node.closest("[data-look-drop], #graph .port[data-dir='in']") : null;
+    if (!t) return null;
+    if (t.dataset.lookDrop) { const [router, n] = t.dataset.lookDrop.split("/"); return {router, n: Number(n), el: t}; }
+    const [id, port] = t.dataset.key.split("/");
+    const inst = ((STATE || {}).instances || []).find(i => i.id === id);
+    const i = inst && inst.inputs ? inst.inputs.indexOf(port) : -1;
+    return i < 0 ? null : {router: id, n: i + 1, el: t};
+  }
+  let marked = null;
+  function mark(to) {
+    const over = to ? to.el : null;
+    if (over === marked) return;
+    if (marked) marked.classList.remove("over", "lookover");
+    marked = over;
+    if (over) over.classList.add(over.dataset.lookDrop ? "over" : "lookover");
+  }
+  function fillDrag(looks, inputs) {
+    chips.textContent = ""; drops.textContent = "";
+    for (const n of looks) {
+      const chip = el("button", {className: "chip", textContent: n, draggable: true, title: `Drag ${n} onto a Router input`});
+      chip.ondragstart = e => { e.dataTransfer.setData(LOOK_DRAG, n); e.dataTransfer.effectAllowed = "copy"; };
+      chips.append(chip);
+    }
+    for (const [value, label] of inputs) {
+      const d = el("span", {className: "lookdrop", textContent: label, title: `Drop a Look here to load it onto ${label}`});
+      d.dataset.lookDrop = value;
+      drops.append(d);
+    }
+  }
+  function fill(select, options) {
+    const keep = select.dataset.want || select.value;
+    select.textContent = "";
+    for (const [value, label] of options) select.append(new Option(label, value));
+    const match = options.find(([v]) => v.toLowerCase() === (keep || "").toLowerCase());
+    if (match) select.value = match[0];
+    delete select.dataset.want;
+  }
+  function update(s) {
+    if (!box) build();
+    const inputs = [];
+    for (const inst of s.instances) {
+      (inst.inputs || []).forEach((port, i) => inputs.push([`${inst.id}/${i + 1}`, `${inst.name} ${port.replace(/^input/, "input ")}`]));
+    }
+    const sig = JSON.stringify([s.looks, inputs]);
+    if (sig !== shown) {
+      shown = sig;
+      fill(look, (s.looks || []).map(n => [n, n]));
+      fill(input, inputs);
+      fillDrag(s.looks || [], inputs);
+    }
+    load.disabled = !look.value || !input.value;
+    const midi = s.midi || {}, key = input.value ? address("look").toLowerCase() : "";
+    const args = JSON.stringify([target().n, look.value]);
+    const learning = midi.learning === key && JSON.stringify(midi.learning_args || []) === args;
+    const m = (midi.mappings || []).find(m => m.target === key && JSON.stringify(m.args || []) === args);
+    learn.classList.toggle("learning", learning);
+    learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
+    learn.title = learning ? "Press a note or button on your MIDI controller (click to stop)"
+                           : "MIDI learn: a note or button that loads this Look onto this input";
+  }
+  return {update};
+})();
+// An Auto (a Trigger with a fade, such as the Mixer's): the button says what it moves.
+function autoButton(b, fade) {
+  b.textContent = "Auto";
+  b.title = "Fades " + fade.parameter.replace(/_/g, " ") + " to the other end over the beats its "
+    + fade.beats.replace(/_/g, " ") + " says; moving it by hand stops the fade";
+}
+// ---------------------------------------------------------------- Viewers (#75)
+// A plain pane per Viewer. Its pictures come over a WebSocket (viewer_feed.py) as raw RGB, bottom
+// row first, and are drawn with WebGL. The page tells the host which panes it shows and at what
+// size: those run (Host.watch); a hidden page shows none. Clicking an instance's head makes it the
+// last Preview. window.viewerReport() is what the self-test reads.
+const viewerPanes = (() => {
+  const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap}
+  let ws = null, root = null, sig = "", sentShow = "";
+  const VS = "attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
+  const FS = "precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }";
+  function glFor(canvas) {
+    const gl = canvas.getContext("webgl", {antialias: false, alpha: false});
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(pr); gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, "p");
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                          [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    return gl;
+  }
+  function showing() {
+    const out = {};
+    if (document.visibilityState === "hidden") return out;
+    for (const [id, p] of Object.entries(panes)) {
+      const r = p.box.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      if (r.width > 0 && r.height > 0) out[id] = [Math.round(r.width * d), Math.round(r.height * d)];
+    }
+    return out;
+  }
+  function tell(force) {
+    const show = JSON.stringify({show: showing()});
+    if (ws && ws.readyState === 1 && (force || show !== sentShow)) { ws.send(show); sentShow = show; }
+  }
+  function draw(data) {
+    const v = new DataView(data), w = v.getUint32(0, true), h = v.getUint32(4, true), n = v.getUint32(12, true);
+    const id = new TextDecoder().decode(new Uint8Array(data, 16, n)), p = panes[id];
+    if (!p) return;
+    const gl = p.gl;
+    if (p.canvas.width !== w || p.canvas.height !== h) { p.canvas.width = w; p.canvas.height = h; gl.viewport(0, 0, w, h); }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(data, 16 + n));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    p.draws.push(performance.now()); p.count++;
+    if (p.draws.length > 400) p.draws.splice(0, 200);
+  }
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/api/viewers`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => tell(true);
+    ws.onmessage = e => { if (typeof e.data !== "string") draw(e.data); };
+    ws.onclose = () => { ws = null; setTimeout(connect, 1000); };
+  }
+  const resized = new ResizeObserver(() => tell(false));
+  function build(viewers) {
+    for (const k of Object.keys(panes)) { panes[k].box.remove(); delete panes[k]; }
+    for (const v of viewers) {
+      const box = Object.assign(document.createElement("div"), {className: "viewer"});
+      box.dataset.id = v.id;
+      const canvas = document.createElement("canvas");
+      const label = Object.assign(document.createElement("div"), {className: "label"});
+      box.append(canvas, label);
+      root.append(box);
+      panes[v.id] = {box, canvas, gl: glFor(canvas), label, draws: [], count: 0, cap: v.refresh_cap};
+      resized.observe(box);
+    }
+    tell(false);
+  }
+  function update(s) {
+    if (!root) {
+      root = $("parked");                   // each Viewer's pane: tiles places it
+      document.addEventListener("visibilitychange", () => tell(false));
+      document.addEventListener("click", e => {
+        const head = e.target.closest(".instance .head");
+        if (head) api("/api/last_preview", {instance: head.closest(".instance").dataset.id});
+      });
+      connect();
+    }
+    const viewers = s.viewers || [], now = viewers.map(v => v.id).join(",");
+    if (now !== sig) { sig = now; build(viewers); }
+    for (const v of viewers) {
+      const p = panes[v.id];
+      p.cap = v.refresh_cap;
+      const what = choiceLabel(v.follows);
+      p.label.textContent = v.name;
+      p.label.append(Object.assign(document.createElement("span"), {className: "unit",
+        textContent: `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`}));
+    }
+    document.querySelectorAll(".instance").forEach(el => el.classList.toggle("last-preview", el.dataset.id === s.last_preview));
+    tell(false);
+  }
+  // per Viewer pane this window shows: its refresh cap, frames drawn, and frames a second over the
+  // last 2 s it drew
+  window.viewerReport = () => Object.entries(panes).filter(([, p]) => p.box.closest("#tiles")).map(([id, p]) => {
+    const t = performance.now(), recent = p.draws.filter(d => t - d <= 2000);
+    const span = p.draws.length ? Math.min(2000, t - p.draws[0]) : 0;
+    return {id, cap: p.cap, frames: p.count, seconds: span / 1000,
+            fps: span >= 1000 ? recent.length / (span / 1000) : 0};
+  });
+  return {update, box: id => panes[id] ? panes[id].box : null};
+})();
+// ---------------------------------------------------------------- tiles (#76)
+// Every pane tiled by the patch's layout (layout.py, in /api/state): splits of panes with shared
+// gutters. This page shows one window's panes (?window=<id>; the host's own is "main"); the rest
+// wait in #parked, where a Viewer counts as not shown. Drag a pane's bar onto another pane's edge
+// to put it there (its middle: they swap), drag a gutter to resize, or send a pane to another
+// window from its menu. The host keeps the layout (POST /api/layout), so every window follows it;
+// the main window opens and closes the pane windows (window.py) to match.
+const tiles = (() => {
+  const L = () => CFG.layout;               // pane ids, names, a Viewer pane's prefix, the default layout (layout.py)
+  const DOM = {parameters: "instances"};    // a pane whose element id isn't the pane's own
+  const el = (tag, cls) => Object.assign(document.createElement(tag), cls ? {className: cls} : {});
+  let sig = "", shownWith = {}, dragging = false, synced = "", sentBounds = "", windowIds = [];
+  const change = op => api("/api/layout", op);
+  function element(id) {
+    if (id.startsWith(L().viewer_prefix)) return viewerPanes.box(id.slice(L().viewer_prefix.length));
+    return L().fixed.includes(id) ? $(DOM[id] || id) : null;
+  }
+  function name(id, s) {
+    if (!id.startsWith(L().viewer_prefix)) return L().names[id] || id;
+    const vid = id.slice(L().viewer_prefix.length), v = (s.viewers || []).find(v => v.id === vid);
+    return v ? v.name : vid;
+  }
+  const windowName = w => w === "main" ? "Main window" : w.replace("window", "Window ");
+  function side(e, rect) {                  // where a dropped pane goes: the nearest edge, or the middle
+    const x = (e.clientX - rect.left) / rect.width, y = (e.clientY - rect.top) / rect.height;
+    const edges = [["left", x], ["right", 1 - x], ["top", y], ["bottom", 1 - y]].sort((a, b) => a[1] - b[1]);
+    return edges[0][1] < 0.3 ? edges[0][0] : "center";
+  }
+  function tile(id, s) {
+    const box = el("div", "tile"), bar = el("div", "tile-bar"), body = el("div", "tile-body");
+    box.dataset.pane = id;
+    bar.draggable = true;
+    bar.title = "Drag onto another pane to move it there";
+    bar.append(Object.assign(el("span", "name"), {textContent: name(id, s)}));
+    const to = el("select");
+    to.title = "Move this pane to another window";
+    to.append(new Option("Move to…", ""));
+    for (const w of windowIds) if (w !== WINDOW) to.append(new Option(windowName(w), w));
+    to.append(new Option("New window", "new"));
+    to.onchange = () => { if (to.value) change({op: "window", pane: id, window: to.value === "new" ? null : to.value}); };
+    to.onmousedown = e => e.stopPropagation();
+    bar.append(to);
+    bar.ondragstart = e => { e.dataTransfer.setData("text/x-pane", id); e.dataTransfer.effectAllowed = "move"; };
+    const mark = el("div", "drop"); mark.hidden = true;
+    box.ondragover = e => {
+      if (!e.dataTransfer.types.includes("text/x-pane")) return;
+      e.preventDefault();
+      const r = box.getBoundingClientRect(), where = side(e, r);
+      const half = {left: [0, 0, 50, 100], right: [50, 0, 50, 100], top: [0, 0, 100, 50],
+                    bottom: [0, 50, 100, 50], center: [25, 25, 50, 50]}[where];
+      Object.assign(mark.style, {left: half[0] + "%", top: half[1] + "%", width: half[2] + "%", height: half[3] + "%"});
+      mark.hidden = false;
+    };
+    box.ondragleave = e => { if (!box.contains(e.relatedTarget)) mark.hidden = true; };
+    box.ondrop = e => {
+      e.preventDefault();
+      mark.hidden = true;
+      const pane = e.dataTransfer.getData("text/x-pane");
+      if (pane && pane !== id) change({op: "move", pane, to: id, side: side(e, box.getBoundingClientRect())});
+    };
+    const content = element(id);
+    if (content) { body.append(content); shownWith[id] = content; }
+    box.append(bar, body, mark);
+    return box;
+  }
+  function gutter(split, path, i, node) {
+    const g = el("div", "gutter");
+    g.onmousedown = e => {
+      e.preventDefault();
+      const row = node.split === "row", slots = [...split.children].filter(c => c.classList.contains("slot"));
+      const a = slots[i], b = slots[i + 1], sizes = node.sizes.slice();
+      const span = (row ? split.clientWidth : split.clientHeight) - (slots.length - 1) * 6;
+      const start = row ? e.clientX : e.clientY, pair = sizes[i] + sizes[i + 1];
+      dragging = true; g.classList.add("dragging");
+      const move = m => {
+        const d = ((row ? m.clientX : m.clientY) - start) / span;
+        sizes[i] = Math.min(Math.max(node.sizes[i] + d, 0.03), pair - 0.03);
+        sizes[i + 1] = pair - sizes[i];
+        a.style.flexGrow = sizes[i]; b.style.flexGrow = sizes[i + 1];
+      };
+      const up = () => {
+        removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+        dragging = false; g.classList.remove("dragging");
+        change({op: "resize", window: WINDOW, path, sizes});
+      };
+      addEventListener("mousemove", move); addEventListener("mouseup", up);
+    };
+    return g;
+  }
+  function node(n, path, s) {
+    if (n.pane !== undefined) return tile(n.pane, s);
+    const split = el("div", "split " + n.split);
+    n.children.forEach((c, i) => {
+      if (i) split.append(gutter(split, path, i - 1, n));
+      const slot = el("div", "slot");
+      slot.style.flex = `${n.sizes[i]} 1 0px`;
+      slot.append(node(c, path.concat(i), s));
+      split.append(slot);
+    });
+    return split;
+  }
+  function syncWindows(layout) {            // the main window opens the pane windows the layout has
+    if (WINDOW !== "main") return;
+    const others = layout.windows.filter(w => w.id !== "main");
+    const want = JSON.stringify(others.map(w => w.id));
+    if (want === synced) return;
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.sync_windows) {
+      window.pywebview.api.sync_windows(others);
+      synced = want;
+    } else if (!window.pywebview) {         // in a browser: a tab or window per pane window
+      for (const w of others) if (!JSON.parse(synced || "[]").includes(w.id)) window.open(`/?window=${w.id}`, w.id);
+      synced = want;
+    }
+  }
+  function reportBounds(layout) {           // a pane window says where it is, so it reopens there
+    if (WINDOW === "main") return;
+    const b = [screenX, screenY, outerWidth, outerHeight].map(Math.round), now = JSON.stringify(b);
+    const saved = (layout.windows.find(w => w.id === WINDOW) || {}).bounds;
+    if (now !== sentBounds && now !== JSON.stringify(saved || null)) change({op: "bounds", window: WINDOW, bounds: b});
+    sentBounds = now;
+  }
+  function update(s) {
+    const layout = s.layout || L().default;
+    windowIds = layout.windows.map(w => w.id);
+    const mine = layout.windows.find(w => w.id === WINDOW);
+    syncWindows(layout);
+    if (s.layout) reportBounds(layout);
+    const names = JSON.stringify((s.viewers || []).map(v => [v.id, v.name]));
+    const now = JSON.stringify([mine ? mine.root : null, windowIds, names]);
+    const stale = Object.entries(shownWith).some(([id, e]) => element(id) !== e);
+    window.layoutShown = true;
+    if (dragging || (now === sig && !stale)) return;
+    sig = now;
+    const parked = $("parked"), root = $("tiles");
+    for (const [id, e] of Object.entries(shownWith)) if (element(id) === e) parked.append(e);   // not a removed Viewer's
+    shownWith = {};
+    root.textContent = "";
+    if (mine && mine.root) root.append(node(mine.root, [], s));
+    else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is in another window: move one back from its menu"
+                                                                     : "This window's panes have gone back to the main window"}));
+  }
+  // what the self-test reads: this window, the panes it shows, and the layout's other windows
+  window.paneReport = () => ({window: WINDOW, panes: Object.keys(shownWith),
+                              layout_windows: windowIds.filter(w => w !== "main")});
+  return {update};
+})();
+// ---------------------------------------------------------------- node graph (#77)
+// Instances as boxes and wires between their ports (node_graph.py: /api/state's "graph"). Each kind
+// has its colour on ports and wires, a field-driven parameter has its own small port, and the wire
+// that closes a feedback loop is dashed. Drag a module from the bar onto a wire to insert it (main
+// input to main output) or anywhere else to add it unwired (click it: added unwired, placed for
+// you). Drag from an output onto an input to wire them; drag a wired input off into space to
+// unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
+// head to move it. Every change is a live edit (POST /api/edit). Clicking a box makes its instance
+// the last Preview. Boxes show static thumbnails (thumbs.py), dimmed while idle.
+// window.graphReport() and window.graphExercise() are for the self-test (window.py).
+const graphPane = (() => {
+  const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
+  const NS = "http://www.w3.org/2000/svg";
+  const W = 168, HEAD = 20, THUMB_H = 54, ROW = 15, GAP_X = 70, GAP_Y = 24, PAD = 20;
+  let root = null, view, svg, wiresG, boxesG, bar, palette, msg, removeBtn;
+  let graph = null, state = null, sig = "", paletteSig = "", places = {}, ports = {}, thumbs = {};
+  let selected = null, busy = false, clicked = null;
+  const node = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const colour = kind => KIND_COLOURS[kind] || "#8a919c";
+  async function edit(edits) {
+    msg.textContent = "";
+    const r = await api("/api/edit", {edits});
+    if (!r.ok) msg.textContent = r.error || "That edit can't apply";
+    return r;
+  }
+  function point(e) {                       // a mouse event in the graph's coordinates
+    const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+    return p.matrixTransform(svg.getScreenCTM().inverse());
+  }
+  function make() {
+    root = el("div", {id: "graph"});
+    bar = el("div", {className: "graph-bar"});
+    palette = el("span");
+    removeBtn = el("button", {className: "small", textContent: "Remove", title: "Remove the selected box or wire (Delete)"});
+    removeBtn.onclick = removeSelected;
+    const legend = el("span", {className: "legend"});
+    for (const [kind, c] of Object.entries(KIND_COLOURS)) {
+      const dot = el("i"); dot.style.background = c;
+      legend.append(dot, kind[0].toUpperCase() + kind.slice(1));
+    }
+    msg = el("span", {className: "msg"});
+    bar.append(palette, removeBtn, legend, msg);
+    view = el("div", {className: "graph-view"});
+    svg = node("svg", {width: 400, height: 300});
+    wiresG = node("g", {}); boxesG = node("g", {});
+    svg.append(wiresG, boxesG);
+    view.append(svg);
+    root.append(bar, view);
+    view.ondragover = e => {
+      if (!e.dataTransfer.types.includes("text/x-module")) return;
+      e.preventDefault();
+      target(document.elementFromPoint(e.clientX, e.clientY));
+    };
+    view.ondragleave = e => { if (!view.contains(e.relatedTarget)) target(null); };
+    view.ondrop = e => {
+      const module = e.dataTransfer.getData("text/x-module");
+      if (!module) return;
+      e.preventDefault();
+      target(null);
+      const p = point(e), hit = document.elementFromPoint(e.clientX, e.clientY);
+      const instance = {module, position: [Math.round(p.x), Math.round(p.y)]};
+      if (hit && hit.classList.contains("hit")) edit([{op: "insert_instance", instance, on: hit.dataset.to.split("/")}]);
+      else edit([{op: "add_instance", instance}]);
+    };
+    svg.addEventListener("mousedown", e => { if (e.target === svg) select(null); });
+    document.addEventListener("keydown", e => {
+      if ((e.key === "Delete" || e.key === "Backspace") && selected && root.closest("#tiles")
+          && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
+    });
+    $("parked").append(root);               // a pane: tiles places it
+  }
+  function target(hit) {                    // the wire a dragged module would go onto
+    wiresG.querySelectorAll(".wire.target").forEach(w => w.classList.remove("target"));
+    if (hit && hit.classList.contains("hit")) hit.previousSibling.classList.add("target");
+  }
+  function fillPalette(modules) {
+    palette.textContent = "";
+    for (const m of modules) {
+      const chip = el("button", {className: "chip", textContent: m.name, draggable: true,
+        title: `${m.name} (${m.id} ${m.version}): drag onto a wire to insert it, or anywhere to add it`});
+      chip.ondragstart = e => { e.dataTransfer.setData("text/x-module", m.id); e.dataTransfer.effectAllowed = "copy"; };
+      chip.onclick = () => edit([{op: "add_instance", instance: {module: m.id}}]);
+      palette.append(chip);
+    }
+  }
+  function height(b) { return HEAD + THUMB_H + 8 + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
+  function autoPlace(g) {                   // boxes without a position: a column per step from the sources
+    const into = {}, depth = {}, out = {}, columns = {};
+    for (const w of g.wires) if (!w.feedback) (into[w.to[0]] = into[w.to[0]] || []).push(w.from[0]);
+    const deep = (id, seen) => {
+      if (id in depth) return depth[id];
+      if (seen.has(id)) return 0;
+      seen.add(id);
+      return (depth[id] = Math.max(0, ...(into[id] || []).map(s => deep(s, seen) + 1)));
+    };
+    for (const b of g.instances) {
+      if (b.position) { out[b.id] = {x: b.position[0], y: b.position[1]}; continue; }
+      const c = deep(b.id, new Set()), y = columns[c] || PAD;
+      out[b.id] = {x: PAD + c * (W + GAP_X), y};
+      columns[c] = y + height(b) + GAP_Y;
+    }
+    return out;
+  }
+  const key = (id, port, dir) => `${id}/${port}/${dir}`;
+  function at(k) { const p = ports[k]; return p ? {x: places[p.id].x + p.dx, y: places[p.id].y + p.dy} : null; }
+  function curve(a, b) {
+    const d = Math.max(40, Math.abs(b.x - a.x) / 2);
+    return `M${a.x},${a.y} C${a.x + d},${a.y} ${b.x - d},${b.y} ${b.x},${b.y}`;
+  }
+  function drawWires() {
+    wiresG.textContent = "";
+    for (const w of graph.wires) {
+      const a = at(key(w.from[0], w.from[1], "out")), b = at(key(w.to[0], w.to[1], "in"));
+      if (!a || !b) continue;
+      const to = w.to.join("/"), d = curve(a, b);
+      const path = node("path", {d, class: "wire" + (w.feedback ? " feedback" : ""), stroke: colour(w.kind)});
+      if (w.feedback) path.setAttribute("stroke-dasharray", "6 4");
+      path.dataset.kind = w.kind; path.dataset.to = to;
+      if (selected && selected.wire === to) path.classList.add("selected");
+      const hit = node("path", {d, class: "hit"});
+      hit.dataset.to = to;
+      hit.onmousedown = e => { e.stopPropagation(); select({wire: to}); };
+      wiresG.append(path, hit);
+    }
+    const fields = new Set(graph.wires.map(w => key(w.to[0], w.to[1], "in")));
+    boxesG.querySelectorAll(".port.field").forEach(c => {
+      const w = graph.wires.find(w => key(w.to[0], w.to[1], "in") === c.dataset.key);
+      c.setAttribute("fill", fields.has(c.dataset.key) && w ? colour(w.kind) : "none");
+    });
+  }
+  function addPort(g, b, dir, p, x, y, field) {
+    const k = key(b.id, p.id, dir);
+    ports[k] = {id: b.id, dx: x, dy: y, kind: p.kind};
+    const c = node("circle", {cx: x, cy: y, r: field ? 3.5 : 5, class: "port" + (field ? " field" : ""),
+                              fill: field ? "none" : colour(p.kind)});
+    c.dataset.key = k; c.dataset.dir = dir;
+    const t = node("title", {}); t.textContent = `${p.name || p.id}${field ? " (field-driven)" : " · " + p.kind}`;
+    c.append(t);
+    const label = node("text", {x: dir === "in" ? x + 8 : x - 8, y: y + 3.5, class: "port-name",
+                                "text-anchor": dir === "in" ? "start" : "end"});
+    label.textContent = (p.name || p.id).replace(/_/g, " ");
+    c.onmousedown = e => { e.stopPropagation(); e.preventDefault(); dragWire(k, dir); };
+    g.append(c, label);
+  }
+  function drawBox(b) {
+    const p = places[b.id], h = height(b);
+    const g = node("g", {class: "node", transform: `translate(${p.x},${p.y})`});
+    g.dataset.id = b.id;
+    if (selected && selected.box === b.id) g.classList.add("selected");
+    g.append(node("rect", {class: "frame", width: W, height: h, rx: 5}));
+    const head = node("rect", {class: "head", width: W, height: HEAD, fill: "transparent"});
+    const title = node("text", {x: 7, y: 14}); title.textContent = b.name;
+    const module = node("text", {x: W - 7, y: 14, class: "module", "text-anchor": "end"}); module.textContent = b.module;
+    const tw = THUMB_H * 16 / 9;
+    const img = node("image", {x: (W - tw) / 2, y: HEAD, width: tw, height: THUMB_H, preserveAspectRatio: "xMidYMid meet"});
+    g.append(head, title, module, img);
+    let y = HEAD + THUMB_H + 8 + ROW / 2;
+    for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
+    for (const port of b.fields) { addPort(g, b, "in", port, 0, y, true); y += ROW; }
+    y = HEAD + THUMB_H + 8 + ROW / 2;
+    for (const port of b.outputs) { addPort(g, b, "out", port, W, y, false); y += ROW; }
+    g.onmousedown = e => { if (e.button === 0) moveBox(e, b, g); };
+    g.addEventListener("click", () => {
+      if (g.dataset.moved) { delete g.dataset.moved; return; }
+      choose(b.id);
+    });
+    boxesG.append(g);
+  }
+  function fit() {
+    let w = 0, h = 0;
+    for (const b of graph.instances) { const p = places[b.id]; w = Math.max(w, p.x + W); h = Math.max(h, p.y + height(b)); }
+    svg.setAttribute("width", Math.max(w + PAD + 120, view.clientWidth));
+    svg.setAttribute("height", Math.max(h + PAD + 80, view.clientHeight));
+  }
+  function build() {
+    places = autoPlace(graph); ports = {}; thumbs = {};
+    boxesG.textContent = "";
+    for (const b of graph.instances) drawBox(b);
+    drawWires();
+    fit();
+    if (selected && selected.box && !places[selected.box]) selected = null;
+    if (selected && selected.wire && !graph.wires.some(w => w.to.join("/") === selected.wire)) selected = null;
+  }
+  function select(what) {
+    selected = what;
+    boxesG.querySelectorAll(".node").forEach(g => g.classList.toggle("selected", !!what && what.box === g.dataset.id));
+    wiresG.querySelectorAll(".wire").forEach(p => p.classList.toggle("selected", !!what && what.wire === p.dataset.to));
+    removeBtn.disabled = !what;
+  }
+  function choose(id) {                     // a clicked box: the last Preview
+    select({box: id});
+    clicked = id;
+    api("/api/last_preview", {instance: id});
+  }
+  function removeSelected() {
+    if (!selected) return;
+    if (selected.box) edit([{op: "remove_instance", id: selected.box}]);
+    else edit([{op: "remove_wire", to: selected.wire.split("/")}]);
+    select(null);
+  }
+  function moveBox(e, b, g) {
+    const start = point(e), from = {...places[b.id]};
+    let moved = false;
+    busy = true;
+    const move = m => {
+      const p = point(m), dx = p.x - start.x, dy = p.y - start.y;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      moved = true;
+      places[b.id] = {x: Math.max(0, from.x + dx), y: Math.max(0, from.y + dy)};
+      g.setAttribute("transform", `translate(${places[b.id].x},${places[b.id].y})`);
+      drawWires();
+    };
+    const up = () => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+      busy = false;
+      if (!moved) return;
+      g.dataset.moved = "1";
+      const p = places[b.id];
+      edit([{op: "place", id: b.id, position: [Math.round(p.x), Math.round(p.y)]}]);
+      fit();
+    };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  }
+  function dragWire(k, dir) {               // from an output: wire it; from a wired input: rewire or unwire
+    const [id, port] = k.split("/");
+    let source = dir === "out" ? [id, port] : null;
+    if (dir === "in") {
+      const w = graph.wires.find(w => w.to[0] === id && w.to[1] === port);
+      if (!w) return;
+      source = w.from;
+    }
+    const s = ports[key(source[0], source[1], "out")];
+    const a = at(key(source[0], source[1], "out"));
+    const line = node("path", {class: "wire", stroke: colour(s && s.kind), "stroke-dasharray": "3 3"});
+    wiresG.append(line);
+    busy = true;
+    const move = m => line.setAttribute("d", curve(a, point(m)));
+    const up = m => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+      line.remove();
+      busy = false;
+      const over = m.target && m.target.dataset ? m.target : null;
+      const into = over && over.dataset.dir === "in" ? over.dataset.key.split("/") : null;
+      const edits = [];
+      if (dir === "in" && !(into && into[0] === id && into[1] === port)) edits.push({op: "remove_wire", to: [id, port]});
+      if (into && !(dir === "in" && into[0] === id && into[1] === port))
+        edits.push({op: "add_wire", from: source, to: into.slice(0, 2)});
+      if (edits.length) edit(edits);
+    };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  }
+  function update(s) {
+    if (!root) make();
+    state = s;
+    if (!s.graph) return;
+    graph = s.graph;
+    const modules = JSON.stringify(graph.modules);
+    if (modules !== paletteSig) { paletteSig = modules; fillPalette(graph.modules); }
+    const now = JSON.stringify([graph.instances, graph.wires]);
+    if (now !== sig && !busy) { sig = now; build(); }
+    removeBtn.disabled = !selected;
+    const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
+    for (const g of boxesG.children) {
+      const id = g.dataset.id, inst = byId[id];
+      if (!inst) continue;
+      g.classList.toggle("idle", !!inst.idle);
+      g.classList.toggle("error", !!inst.error);
+      g.classList.toggle("last-preview", id === s.last_preview);
+      if (inst.thumb_frame >= 0 && thumbs[id] !== inst.thumb_frame) {     // static: fetched only when it changes
+        thumbs[id] = inst.thumb_frame;
+        g.querySelector("image").setAttribute("href", `/api/preview/${encodeURIComponent(id)}.png?f=${inst.thumb_frame}`);
+      }
+    }
+  }
+  // what the self-test reads: the boxes and wires drawn against the patch, and the box it clicked
+  window.graphReport = () => !graph ? null : {
+    boxes: boxesG.querySelectorAll(".node").length, instances: state.instances.length,
+    wires: wiresG.querySelectorAll("path.wire").length, expected_wires: graph.wires.length,
+    dashed: wiresG.querySelectorAll("path.wire.feedback[stroke-dasharray]").length,
+    expected_dashed: graph.wires.filter(w => w.feedback).length,
+    coloured: [...wiresG.querySelectorAll("path.wire")].every(p => p.getAttribute("stroke") === colour(p.dataset.kind))
+      && [...boxesG.querySelectorAll(".port:not(.field)")].every(c => c.getAttribute("fill") === colour(ports[c.dataset.key].kind)),
+    clicked, last_preview: state.last_preview};
+  window.graphExercise = () => {            // click the first box with an output, as a performer would
+    const b = graph && graph.instances.find(b => b.outputs.length);
+    const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);
+    if (g) g.dispatchEvent(new MouseEvent("click", {bubbles: true}));
+    return b ? b.id : null;
+  };
+  return {update};
+})();
 </script>
 </body>
 </html>

@@ -20,12 +20,12 @@ python -m pip install --upgrade pip >/dev/null
 python -m pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]==0.2.0" pywebview python-rtmidi pyinstaller
 python -c 'import moderngl, syphon, webview, rtmidi; print("moderngl, syphon, webview and rtmidi import OK")'
 
-# The page, the modules' manifests and GLSL, the shared MoireField.glsl and the third-party
-# notices travel inside the app, where lumensynth/ finds them beside its code.
+# The page, the modules' manifests and GLSL, the shared MoireField.glsl, the TouchOSC layout and
+# the third-party notices travel inside the app, where lumensynth/ finds them beside its code.
 echo "==> Building Magic LumenSynth.app"
 pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --osx-bundle-identifier com.magiclumensynth.app --icon icon.icns \
-  --add-data "lumensynth/page.html:lumensynth" --add-data "lumensynth/modules:lumensynth/modules" \
+  --add-data "lumensynth/page.html:lumensynth" --add-data "lumensynth/modules:lumensynth/modules" --add-data "lumensynth/touchosc:lumensynth/touchosc" \
   --add-data "shaders/MoireField.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." \
   --collect-submodules lumensynth \
   --collect-all syphon --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi \
