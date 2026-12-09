@@ -107,7 +107,8 @@ def test_a_change_over_udp_on_9010_comes_back_as_feedback_on_9011(host):
         fb.close()
         listener.close()
     assert got["/lumensynth/pattern1/spacing"] == [pytest.approx(0.05)]
-    assert server.log[0]["ok"] and server.log[0]["msg"] == "/lumensynth/pattern1/spacing 0.050"
+    # among whatever else arrives on 9010 here (a tablet on this network sending to it, say)
+    assert any(e["ok"] and e["msg"] == "/lumensynth/pattern1/spacing 0.050" for e in server.log), list(server.log)
 
 
 def test_feedback_sends_only_what_changed_with_its_norm(rig, host, ctl):
