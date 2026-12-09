@@ -21,6 +21,7 @@ import faulthandler
 import functools
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -193,6 +194,7 @@ FRAMES_WAIT = 30            # seconds the self-test waits for the host's frames 
 VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
 TIMED_FPS = 10              # below this host frame rate (a software renderer) Viewers aren't timed
 MAIN_MENU = ["File", "Edit", "View", "Window", "Help"]     # the main window's menu bar (menu.py)
+SOFTWARE_RENDERER = re.compile(r"software|llvmpipe|softpipe|swiftshader", re.I)
 EVAL_WAIT = 10              # seconds the self-test waits for a window to answer a script: pywebview's
                             # evaluate_js waits for ever on macOS (WKWebView) if the page never answers
 
@@ -231,13 +233,25 @@ def viewers_covered(report):
     return set(want) <= {v.get("id") for v in report.get("viewers") or []}
 
 
+def stuck_on_first_frame(report):
+    """Whether the page didn't start because the host, drawing on the CPU (a software renderer,
+    "renderer"), was still on its first frame ("host_frames_by_then" 0, when the self-test gave
+    up): each draw holds Python's lock, so the window's callbacks wait (GitHub's Intel Mac runner,
+    where the first frame takes minutes). That machine can't draw, rather than a broken window."""
+    return (not report.get("ready") and report.get("host_frames_by_then") == 0
+            and bool(SOFTWARE_RENDERER.search(report.get("renderer") or "")))
+
+
 def check(report):
     """The self-test's verdict: 0 the window works, the host draws ("host_frames": frames it
     drew while the self-test watched), every pane window the layout has opened, every Viewer the
     patch has has a pane, in any window, receiving frames at its refresh cap (none only for a
     patch the page says has no Viewers), the node graph pane shows the patch (graph_ok) and the
     main window's menu bar is MAIN_MENU; 2 the page works but the host draws nothing (it can't:
-    no GPU); 1 it doesn't work."""
+    no GPU), or the page never started as the host, drawing in software, never finished its first
+    frame (stuck_on_first_frame); 1 it doesn't work."""
+    if stuck_on_first_frame(report):
+        return 2
     if not report.get("ready") or report.get("title") != TITLE or report.get("menu") != MAIN_MENU:
         return 1
     if not (report.get("instances") and (report.get("host_frames") or 0) > 0):
@@ -288,11 +302,12 @@ def merge(main, others):
     return out
 
 
-def self_test(window, report, timeout=60, pane_windows=dict):
+def self_test(window, report, timeout=60, pane_windows=dict, drawn=None):
     """Waits for the page to start in the window (and in the pane windows its layout opens:
     pane_windows() gives them), the host to draw and its Viewer panes to get frames, reads PROBE into
     report (merge), closes the window. Once the page is up it clicks a box in the node graph pane
-    (GRAPH_EXERCISE), and waits for the host to make it the last Preview."""
+    (GRAPH_EXERCISE), and waits for the host to make it the last Preview. If the page never
+    starts, drawn() (the frames the host has drawn) goes in the report as "host_frames_by_then"."""
     t0 = time.monotonic()
     end = t0 + timeout
     started, clicked, first = None, False, None
@@ -324,6 +339,8 @@ def self_test(window, report, timeout=60, pane_windows=dict):
         time.sleep(0.5)
     else:
         report["error"] = report.get("error") or "the page didn't start in time"
+        if drawn is not None:
+            report["host_frames_by_then"] = drawn()
         try:                                     # say where the app is stuck (stderr, if it has one)
             faulthandler.dump_traceback(all_threads=True)
         except (RuntimeError, ValueError, AttributeError):
@@ -331,11 +348,12 @@ def self_test(window, report, timeout=60, pane_windows=dict):
     print(f"Self-test: done after {time.monotonic() - t0:.1f} s, closing the window", flush=True)
     window.destroy()
 
-def run(url, stopped, stop, storage, report=None, closed=None, patches=None, page_wait=None):
+def run(url, stopped, stop, storage, report=None, closed=None, patches=None, page_wait=None, drawn=None):
     """Shows url in a window until it's closed (then calls stop()) or stopped is set, with the
     pane windows its layout has (WindowApi.sync_windows; closed(window id) when the performer
     closes one). With a report dict (--self-test) it reads the started page into report and
-    closes (self_test), waiting up to page_wait seconds (PAGE_WAIT) for the page to start. patches opens and saves patch files from the File menu's dialogs
+    closes (self_test), waiting up to page_wait seconds (PAGE_WAIT) for the page to start (drawn:
+    the frames the host has drawn, for the report if it doesn't). patches opens and saves patch files from the File menu's dialogs
     (WindowApi). Returns False if no window could be made; the caller then opens the browser."""
     try:
         import webview
@@ -357,7 +375,7 @@ def run(url, stopped, stop, storage, report=None, closed=None, patches=None, pag
 
     threading.Thread(target=close_when_stopped, daemon=True).start()
     if report is not None:
-        threading.Thread(target=self_test, args=(window, report, page_wait or PAGE_WAIT, api._pane_windows), daemon=True).start()
+        threading.Thread(target=self_test, args=(window, report, page_wait or PAGE_WAIT, api._pane_windows, drawn), daemon=True).start()
     window.events.closed += stop
     try:
         # private_mode off + a storage folder: the page's localStorage survives restarts.

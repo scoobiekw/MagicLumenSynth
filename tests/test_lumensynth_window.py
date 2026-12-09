@@ -68,6 +68,11 @@ VIEWER1_OK = {"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}
     ({"instances": 0, "host_frames": 0}, 2),
     ({"host_frames": None}, 2),         # the page never had the host's frame count
     ({"ready": False}, 1),              # the page never started
+    # ... as the host, drawing on the CPU, was still on its first frame: this machine can't draw
+    ({"ready": False, "renderer": "Apple Software Renderer", "host_frames_by_then": 0}, 2),
+    ({"ready": False, "renderer": "Apple M1", "host_frames_by_then": 0}, 1),    # a GPU stuck: broken
+    ({"ready": False, "renderer": "Apple Software Renderer", "host_frames_by_then": 5}, 1),  # it drew
+    ({"ready": False, "renderer": "Apple Software Renderer"}, 1),   # no count: it gave up for another reason
     ({"title": "Magic Moire Studio"}, 1),
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}]}, 0),     # at its refresh cap
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 0, "seconds": 0}]}, 1),       # a pane got nothing
