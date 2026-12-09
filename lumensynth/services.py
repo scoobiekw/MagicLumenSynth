@@ -31,11 +31,18 @@ router  A Router's buses (router.py): binds the wires into the inputs its `progr
           int bus_<b>_plug       1 when the selected input is wired
           int bus_<b>_kind       the wire's KIND_*
 
+matrix  A Matrix router's crosspoints (matrix.py): for each output port's run of its per-port
+        pass (graph.py), binds the wire into the input that port's output<n> selects, at unit.
+        Sets, per port:
+          sampler2D source       the selected input's wire (1x1 black when there is none)
+          int source_plug        1 when an input is selected and wired
+          int source_kind        the wire's KIND_*
+
 viewer  A Viewer (viewers.py): a module with no pass. Sets nothing.
 """
 import moderngl
 
-from . import router, spectral
+from . import matrix, router, spectral
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
@@ -159,6 +166,20 @@ class RouterService(Service):
         return out
 
 
+class MatrixService(Service):
+    """Binds the input each of a Matrix's output ports shows (matrix.py), port by port."""
+
+    def __init__(self, graph):
+        self.graph = graph
+
+    def port_uniforms(self, inst, params, unit, index):
+        port = matrix.selected(inst, params)[f"{matrix.OUTPUT}{index}"]
+        wire = self.graph.wire_texture(inst, port) if port else None
+        texture, kind = wire if wire else (self.graph.empty, 0)
+        texture.use(unit)
+        return {"source": unit, "source_plug": int(wire is not None), "source_kind": kind}
+
+
 class ViewerService(Service):
     """Marks a Viewer (viewers.py): it has no pass; what it shows is read by what runs
     (on_air.py) and by the Viewer feed (viewer_feed.py), not by a shader."""
@@ -167,4 +188,5 @@ class ViewerService(Service):
         pass
 
 
-SERVICES = {"light": LightService, "video": SendService, "router": RouterService, "viewer": ViewerService}
+SERVICES = {"light": LightService, "video": SendService, "router": RouterService, "matrix": MatrixService,
+            "viewer": ViewerService}

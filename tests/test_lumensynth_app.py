@@ -746,7 +746,7 @@ def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it
             {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["viewer1", "picture"]}]})
         assert done["ok"], done
         state = a.json("/api/state")
-        assert [v for v in state["viewers"] if v["id"] == "viewer1"] == [{"id": "viewer1", "name": "viewer1", "follows": "its_wire", "refresh_cap": 10.0,
+        assert [v for v in state["viewers"] if v["id"] == "viewer1"] == [{"id": "viewer1", "name": "Viewer 1", "follows": "its_wire", "refresh_cap": 10.0,
                                      "shows": "pattern9", "offered": 0, "sent": 0, "dropped": 0}]
         assert instance(state, "pattern9")["idle"]                  # no page shows viewer1 yet
         sock = viewer_socket(a)

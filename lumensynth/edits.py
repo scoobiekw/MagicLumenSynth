@@ -25,6 +25,7 @@ Instance ids are matched ignoring case, as control addresses are. There are no c
 an edit that applies, applies, also to what is on air.
 """
 import copy
+import re
 
 from .manifest import ManifestError
 from .messages import PREFIX
@@ -64,6 +65,14 @@ def free_id(patch, module):
     return f"{module}{n}"
 
 
+def readable(iid):
+    """A new instance's display name from its id: "matrix2" -> "Matrix 2", "video_out1" ->
+    "Video Out 1"."""
+    m = re.match(r"^(.*?)(\d*)$", iid)
+    words = " ".join(w.capitalize() for w in m.group(1).split("_") if w)
+    return f"{words} {m.group(2)}".strip() if words else iid
+
+
 def renumber(instances, taken):
     """{id: new id} for instances joining a patch (a Look's): <module><n>, the first n free of
     the instances `taken` and of those numbered before them."""
@@ -86,6 +95,7 @@ def _add(patch, inst):
     if not isinstance(inst, dict) or not isinstance(inst.get("module"), str):
         raise ManifestError(f"{ADD} needs an instance with a module")
     inst.setdefault("id", free_id(patch, inst["module"]))
+    inst.setdefault("name", readable(str(inst["id"])))
     if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
     patch["instances"].append(inst)

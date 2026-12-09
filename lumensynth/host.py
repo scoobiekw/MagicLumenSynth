@@ -94,6 +94,9 @@ A parameter whose manifest gives it a quantize (a Router's program) changes the 
 order with them, and a Trigger that swaps two parameters (a Router's Take) swaps them as it lands.
 A Router's inputs grow with its wires (inputs(): up to the highest wired, plus one spare), so a
 patch needs no more than its wires to reopen with the same inputs.
+A Matrix router's (matrix.py) inputs and outputs grow the same way; each output is a quantized
+parameter, /lumensynth/<matrix>/output<n> <input n> (0: nothing), and matrix() is its grid.
+New instances added by a live edit without a name get a readable one ("Matrix 2": edits.readable).
 A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
 control message setting that float stops the fade (fades.py).
 Only what is on air or watched runs (on_air.py): an instance whose picture reaches an Output, an
@@ -132,6 +135,7 @@ from . import layout as layout_module
 from . import looks as looks_module
 from . import node_graph
 from .looks import Looks
+from . import matrix as matrix_module
 from .router import INPUT as ROUTER_INPUT, is_router
 from . import patch as patch_file
 from . import rig
@@ -941,6 +945,35 @@ class Host:
             if inst is None:
                 raise KeyError(f"no instance {instance_id!r} in the patch")
             return [p.id for p in inst.manifest.inputs]
+
+    def matrix(self, instance_id):
+        """A Matrix router's grid (matrix.py), as the Parameters pane draws it:
+        {"inputs":  [{"id", "number", "source": the name of the instance wired in or None, "wired"}],
+         "outputs": [{"id", "number", "feeds": the names of the instances it is wired into, in
+                      patch order, "wired", "live": the input number it shows now (0: none),
+                      "pending": the input number waiting for the quantize point, or None}]}
+        Raises KeyError for an instance that isn't a Matrix."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None or not matrix_module.is_matrix(inst):
+                raise KeyError(f"no Matrix router {instance_id!r} in the patch")
+            others = self.graph.instances.values()
+            inputs = []
+            for p in inst.manifest.inputs:
+                src = inst.wires.get(p.id)
+                inputs.append({"id": p.id, "number": matrix_module.number(p.id, matrix_module.INPUT),
+                               "source": self.graph.instances[src[0]].name if src else None,
+                               "wired": src is not None})
+            pending = {pid: value for _, q, pid, value in self._queued if q is inst}     # the last one wins
+            outputs = []
+            for p in inst.manifest.outputs:
+                feeds = [o.name for o in others for source in o.wires.values() if source == (inst.id, p.id)]
+                waiting = pending.get(p.id)
+                outputs.append({"id": p.id, "number": matrix_module.number(p.id, matrix_module.OUTPUT),
+                                "feeds": feeds, "wired": bool(feeds),
+                                "live": int(round(inst.values.targets[p.id])),
+                                "pending": None if waiting is None else int(round(waiting))})
+            return {"inputs": inputs, "outputs": outputs}
 
     def watch(self, instance_ids):
         """Set the instances the window shows (Viewers; an Output's full preview): from the next frame they

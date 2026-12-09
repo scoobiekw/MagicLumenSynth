@@ -1,0 +1,216 @@
+"""The Matrix router through the headless Host (MagicLumenSynth, #86): a growing row of picture
+inputs and a growing row of picture outputs, each output showing one input or none. Each output
+is a whole-number parameter, output<n>, holding its input's number (0: nothing), and changes wait
+for the Matrix's quantize point as a Bus router's cuts do.
+
+Time is the Host's own (set_time): the master clock runs on tap tempo's default 120 BPM, so beat
+b falls at b / 2 seconds. Inputs are the flat test module, input n a grey n / 8; outputs are
+wired into Viewers (view<n>), so reading output n says which input it shows."""
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host, node_graph  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+
+TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def rig(inputs=3, outputs=3, params=None):
+    """flat1 .. flat<inputs> into matrix1's inputs; its outputs 1 .. <outputs> into view<n>."""
+    flats = [{"id": f"flat{n}", "module": "flat", "name": f"Flat {n}", "params": {"level": n / 8}}
+             for n in range(1, inputs + 1)]
+    views = [{"id": f"view{n}", "module": "viewer", "name": f"View {n}"} for n in range(1, outputs + 1)]
+    return {"format": 3,
+            "instances": [{"id": "matrix1", "module": "matrix", "name": "Matrix 1", "params": params or {}},
+                          *flats, *views],
+            "wires": [{"from": [f"flat{n}", "picture"], "to": ["matrix1", f"input{n}"]} for n in range(1, inputs + 1)]
+            + [{"from": ["matrix1", f"output{n}"], "to": [f"view{n}", "picture"]} for n in range(1, outputs + 1)]}
+
+
+@pytest.fixture
+def host(ctx):
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as h:
+        h.load_patch(rig(params={"output1": 1, "output2": 2, "output3": 3}))
+        yield h
+
+
+def shown(host, beat=None, outputs=3):
+    """Run a frame (at `beat`, if given): the input each output shows, by its grey (0: none,
+    transparent black)."""
+    if beat is not None:
+        host.set_time(beat / 2)
+    host.run_frame()
+    out = []
+    for n in range(1, outputs + 1):
+        r, g, b, a = host.read_output("matrix1", f"output{n}")[0, 0].tolist()
+        out.append(round(r * 8) if a else 0)
+        if not a:
+            assert (r, g, b) == (0, 0, 0)
+    return out
+
+
+def ports(host, side):
+    box = next(b for b in node_graph.describe(host)["instances"] if b["id"] == "matrix1")
+    return [p["id"] for p in box[side]]
+
+
+def cut(host, output, input_):
+    assert host.apply_control_message(f"/lumensynth/matrix1/output{output}", [input_])
+
+
+def test_each_output_shows_its_selected_inputs_picture(host):
+    assert shown(host) == [1, 2, 3]
+
+
+def test_one_input_feeds_several_outputs(host):
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    cut(host, 1, 2)
+    cut(host, 3, 2)
+    assert shown(host) == [2, 2, 2]
+
+
+def test_nothing_and_an_unwired_input_both_show_transparent_black(host):
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    cut(host, 1, 0)
+    cut(host, 2, 4)                                     # the spare input: unwired
+    cut(host, 3, 9)                                     # past the last input
+    assert shown(host) == [0, 0, 0]
+
+
+def test_inputs_and_outputs_each_keep_one_spare(host):
+    assert ports(host, "inputs") == ["input1", "input2", "input3", "input4"]
+    assert ports(host, "outputs") == ["output1", "output2", "output3", "output4"]
+
+
+def test_changes_wait_for_the_next_beat_by_default(host):
+    shown(host, 1.25)
+    cut(host, 1, 3)
+    assert shown(host, 1.9) == [1, 2, 3]
+    assert shown(host, 2.05) == [3, 2, 3]
+
+
+def test_quantize_next_bar_and_immediate(host):
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["next_bar"])
+    shown(host, 1.25)
+    cut(host, 1, 3)
+    assert shown(host, 3.9) == [1, 2, 3]
+    assert shown(host, 4.1) == [3, 2, 3]
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    cut(host, 2, 1)
+    assert shown(host, 4.15) == [3, 1, 3]
+
+
+def test_changes_on_one_beat_land_together_in_the_order_made(host):
+    shown(host, 1.25)
+    cut(host, 1, 3)
+    cut(host, 2, 3)
+    cut(host, 1, 2)                                     # the later change to output 1 wins
+    assert shown(host, 1.9) == [1, 2, 3]
+    assert shown(host, 2.05) == [2, 3, 3]
+
+
+def test_a_queued_change_survives_wiring_a_spare_input_and_output(host):
+    shown(host, 1.25)
+    cut(host, 4, 2)                                     # the spare output, queued
+    host.add_instance({"id": "flat4", "module": "flat", "params": {"level": 4 / 8}})
+    host.add_wire(("flat4", "picture"), ("matrix1", "input4"))
+    host.add_instance({"id": "view4", "module": "viewer"})
+    host.add_wire(("matrix1", "output4"), ("view4", "picture"))
+    cut(host, 1, 4)
+    assert shown(host, 2.05, outputs=4) == [4, 2, 3, 2]
+
+
+def test_unwiring_an_input_keeps_the_crosspoints_that_point_at_it(host):
+    host.remove_wire(("matrix1", "input2"))
+    assert shown(host) == [1, 0, 3]
+    host.add_wire(("flat2", "picture"), ("matrix1", "input2"))
+    assert shown(host) == [1, 2, 3]
+
+
+def test_outputs_are_set_over_osc_and_reported_back(host):
+    shown(host, 1.25)
+    cut(host, 2, 1)
+    assert dict(host.controls())["/lumensynth/matrix1/output2"] == [2.0]     # not landed yet
+    shown(host, 2.05)
+    controls = dict(host.controls())
+    assert controls["/lumensynth/matrix1/output2"] == [1.0]
+    assert controls["/lumensynth/matrix1/quantize"] == ["next_beat"]
+
+
+def test_a_modulated_output_stays_a_whole_input(host):
+    host.apply_control_message("/lumensynth/matrix1/output1/mod/shape", ["sine"])
+    host.apply_control_message("/lumensynth/matrix1/output1/mod/depth", [0.04])
+    for beat in (0.3, 0.9, 1.6, 2.2):
+        host.set_time(beat / 2)
+        host.run_frame()
+        r = host.read_output("matrix1", "output1")[0, 0, 0] * 8
+        assert abs(r - round(r)) < 1e-4
+
+
+def test_a_saved_patch_reopens_with_the_same_ports_and_crosspoints(host, ctx):
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    cut(host, 1, 3)
+    cut(host, 4, 2)
+    shown(host)
+    saved = host.patch()
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as again:
+        again.load_patch(saved)
+        assert ports(again, "outputs") == ["output1", "output2", "output3", "output4"]
+        assert shown(again, outputs=4) == [3, 2, 3, 2]
+
+
+def test_the_host_reports_the_grid(host):
+    shown(host, 1.25)
+    cut(host, 2, 3)
+    grid = host.matrix("matrix1")
+    assert grid["inputs"][:2] == [{"id": "input1", "number": 1, "source": "Flat 1", "wired": True},
+                                  {"id": "input2", "number": 2, "source": "Flat 2", "wired": True}]
+    assert grid["inputs"][3] == {"id": "input4", "number": 4, "source": None, "wired": False}
+    assert grid["outputs"][1] == {"id": "output2", "number": 2, "feeds": ["View 2"], "wired": True,
+                                  "live": 2, "pending": 3}
+    assert grid["outputs"][3] == {"id": "output4", "number": 4, "feeds": [], "wired": False,
+                                  "live": 0, "pending": None}
+    shown(host, 2.05)
+    assert host.matrix("matrix1")["outputs"][1]["pending"] is None
+
+
+def test_an_output_feeding_several_instances_names_them_all(host):
+    host.add_instance({"id": "view9", "module": "viewer", "name": "Projector"})
+    host.add_wire(("matrix1", "output1"), ("view9", "picture"))
+    assert host.matrix("matrix1")["outputs"][0]["feeds"] == ["View 1", "Projector"]
+
+
+def test_the_matrix_runs_only_the_inputs_it_shows(ctx):
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(rig(params={"output1": 2}))
+        host.watch(["view1"])
+        host.run_frame()
+        assert "flat2" in host.status()["ran"]
+        assert "flat1" not in host.status()["ran"]
+
+
+def test_the_matrix_and_the_bus_router_are_in_the_module_list(host):
+    names = {m["id"]: m["name"] for m in node_graph.describe(host)["modules"]}
+    assert names["matrix"] == "Matrix Router"
+    assert names["router"] == "Bus Router"
+
+
+def test_a_new_instance_gets_a_readable_name(host):
+    iid = host.add_instance({"module": "matrix"})
+    assert iid == "matrix2"
+    assert next(i for i in host.patch()["instances"] if i["id"] == iid)["name"] == "Matrix 2"
