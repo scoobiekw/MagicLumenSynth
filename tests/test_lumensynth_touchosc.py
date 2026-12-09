@@ -75,14 +75,28 @@ def controls():
 
 
 def rows():
-    """The rows of choices: (address, kind, choices)."""
+    """The rows of choices: (address, kind, choices). A row of a Router's inputs ("inputs") also
+    names the address that gives their count, and grows and shrinks to it."""
     out = []
     for type_, name, _, tag, script in controls():
         if type_ == "RADIO":
             kind, address, *choices = tag.split()
-            assert kind in ("names", "numbers") and "onReceiveOSC" in script, name
+            assert kind in ("names", "numbers", "inputs") and "onReceiveOSC" in script, name
+            if kind == "inputs":
+                choices = choices[1:]
             assert len(choices) == int(prop_of(name, "steps")), name
             out.append((address, kind, choices))
+    return out
+
+
+def input_rows():
+    """The rows of a Router's inputs: (row name, address, count address, its step labels' names)."""
+    names = [n for _, n, _, _, _ in controls()]
+    out = []
+    for type_, name, _, tag, _ in controls():
+        if type_ == "RADIO" and tag.split()[0] == "inputs":
+            _, address, count, *_ = tag.split()
+            out.append((name, address, count, [n for n in names if n.startswith(name + "_") and n[len(name) + 1:].isdigit()]))
     return out
 
 
@@ -92,7 +106,7 @@ def prop_of(name, key):
 
 
 def sent(kind, choice):
-    return float(choice) if kind == "numbers" else choice
+    return float(choice) if kind in ("numbers", "inputs") else choice
 
 
 # --- What the layout has
@@ -132,6 +146,26 @@ def test_router_input_rows_choose_the_rigs_wired_inputs(host):
         for param in ("program", "preview"):
             row = next(c for a, k, c in rows() if a == f"/lumensynth/{router}/{param}")
             assert row == ["1", "2"]
+
+
+def test_router_input_rows_grow_with_the_routers_inputs_up_to_16_labels(host):
+    found = input_rows()
+    assert {a for _, a, _, _ in found} == {f"/lumensynth/{r}/{p}" for r in ("routera", "routerb")
+                                            for p in ("program", "preview")}
+    fed = dict(host.controls())
+    for name, address, count, labels in found:
+        assert count == address.rsplit("/", 1)[0] + "/inputs"
+        assert fed[count] == [2]                                    # the rig wires two Looks
+        assert labels == [f"{name}_{i}" for i in range(1, 17)]
+        assert [prop_of(n, "visible") for n in labels] == ["1", "1"] + ["0"] * 14
+        script = prop_of(name, "script")
+        assert "self.steps" in script and "findByName" in script, name
+
+
+def test_wiring_another_input_into_a_router_is_fed_back_as_its_count(host):
+    src, out = next(w["from"] for w in host.patch()["wires"] if w["to"][0] == "routera")
+    assert host.apply_control_message("/lumensynth/wire/add", [src, out, "routera", "input3"])
+    assert dict(host.controls())["/lumensynth/routera/inputs"] == [3]
 
 
 # --- Controls follow the host through feedback
@@ -196,9 +230,10 @@ def test_every_row_of_choices_runs_left_to_right_under_its_labels():
 def test_every_row_of_choices_receives_its_address_so_feedback_reaches_its_script():
     """TouchOSC only hands a control the messages one of its OSC messages receives: without a
     receive-only message for its address, a row's onReceiveOSC never hears the host (a Take's
-    swapped Program and Preview didn't show)."""
+    swapped Program and Preview didn't show). A row of a Router's inputs also hears their count."""
     for node_type, name, msgs, tag, _ in controls():
         if node_type != "RADIO":
             continue
-        address = tag.split()[1]
-        assert [(m["path"], m["send"], m["receive"]) for m in msgs] == [(address, False, True)], name
+        kind, address, *rest = tag.split()
+        heard = [address] + ([rest[0]] if kind == "inputs" else [])      # and a Router's input count
+        assert [(m["path"], m["send"], m["receive"]) for m in msgs] == [(a, False, True) for a in heard], name
