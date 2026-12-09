@@ -274,6 +274,28 @@ def camera_names():
 RESOLUTIONS = {"auto": None, "720p": (1280, 720), "1080p": (1920, 1080), "2160p": (3840, 2160)}
 
 
+def fourcc_of(cap):
+    """The four characters of the format `cap` is set to ("YUY2", "UYVY", "MJPG"...)."""
+    import cv2
+    return (int(cap.get(cv2.CAP_PROP_FOURCC)) & 0xFFFFFFFF).to_bytes(4, "little").decode("latin-1")
+
+
+def choose_format(cap, size, platform=None):
+    """Set `cap` to `size` (a RESOLUTIONS key) in a format the camera sends itself.
+
+    HD sizes ask for MJPG first (HD over USB 2). Otherwise, on Windows, UYVY: some cameras only
+    send that (NDI Webcam, many capture cards), and asked for the YUY2 OpenCV picks they hand
+    every app a black placeholder, about once a second, for as long as it reads them. A camera
+    without UYVY keeps the format it had."""
+    import cv2
+    if RESOLUTIONS[size]:
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, RESOLUTIONS[size][0])
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTIONS[size][1])
+    if (platform or sys.platform) == "win32" and fourcc_of(cap) not in ("MJPG", "UYVY"):
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"UYVY"))
+
+
 class CameraReceiver(CpuReceiver):
     """Reads a camera on a thread of its own, keeping only the newest frame (BGR, opaque)."""
     swizzle = "BGR1"
@@ -288,10 +310,7 @@ class CameraReceiver(CpuReceiver):
         self.cap = cv2.VideoCapture(names.index(found), camera_api())
         if not self.cap.isOpened():
             raise RuntimeError(f"couldn't open camera {found!r} (in use by another app?)")
-        if RESOLUTIONS[size]:
-            self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))     # HD over USB 2
-            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, RESOLUTIONS[size][0])
-            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTIONS[size][1])
+        choose_format(self.cap, size)
         if fps != "auto":
             self.cap.set(cv2.CAP_PROP_FPS, int(fps))
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)

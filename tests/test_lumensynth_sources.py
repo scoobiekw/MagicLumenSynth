@@ -20,6 +20,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import receives  # noqa: E402
 from lumensynth.receives import CpuReceiver, Unavailable, pick  # noqa: E402
 
 
@@ -309,3 +310,46 @@ def test_ndi_receives_a_source_on_this_computer(ctx):
     assert status["source"].endswith("(LumenSynth test source)") and status["size"] == [w, h]
     assert np.allclose(out[2, 2], (1, 0, 0, 1), atol=0.05)
     assert np.allclose(out[h - 3, w - 3], (0, 0, 0, 1), atol=0.05)
+
+
+class FakeCamera:
+    """A DirectShow camera as OpenCV sees it: a format it doesn't send leaves the one it had."""
+
+    def __init__(self, sends, starts="YUY2"):
+        self.sends, self.fourcc = set(sends), starts
+
+    def set(self, prop, value):
+        import cv2
+        if prop == cv2.CAP_PROP_FOURCC:
+            asked = int(value).to_bytes(4, "little").decode("latin-1")
+            if asked in self.sends:
+                self.fourcc = asked
+        return True
+
+    def get(self, prop):
+        import cv2
+        assert prop == cv2.CAP_PROP_FOURCC
+        return float(int.from_bytes(self.fourcc.encode("latin-1"), "little"))
+
+
+def test_a_camera_that_only_sends_uyvy_is_asked_for_it_not_black_yuy2():
+    pytest.importorskip("cv2")
+    ndi_webcam = FakeCamera(sends={"UYVY"})
+    receives.choose_format(ndi_webcam, "auto", platform="win32")
+    assert ndi_webcam.fourcc == "UYVY"
+    hd = FakeCamera(sends={"UYVY"})
+    receives.choose_format(hd, "1080p", platform="win32")       # MJPG first, which it hasn't
+    assert hd.fourcc == "UYVY"
+
+
+def test_a_usb_webcam_keeps_mjpg_for_hd_and_its_own_format_otherwise():
+    pytest.importorskip("cv2")
+    webcam = FakeCamera(sends={"YUY2", "MJPG"})
+    receives.choose_format(webcam, "1080p", platform="win32")
+    assert webcam.fourcc == "MJPG"
+    webcam = FakeCamera(sends={"YUY2", "MJPG"})
+    receives.choose_format(webcam, "auto", platform="win32")
+    assert webcam.fourcc == "YUY2"
+    mac = FakeCamera(sends={"UYVY", "YUY2"})
+    receives.choose_format(mac, "auto", platform="darwin")      # AVFoundation picks for itself
+    assert mac.fourcc == "YUY2"
