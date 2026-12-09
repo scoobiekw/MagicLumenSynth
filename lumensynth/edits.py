@@ -18,6 +18,9 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
     {"op": "place", "id": "pattern3", "position": [x, y]}
         where the node graph draws the instance's box (its "position" in the patch); edits that
         only place compile nothing (Host.apply_edits)
+    {"op": "rename", "id": "pattern3", "name": "Deck A"}
+        the instance's display name (what the page shows; its id, so its control addresses,
+        stays); empty or blank: none, so it shows its id. /lumensynth/<instance>/name <text> too
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
 an edit that applies, applies, also to what is on air.
 """
@@ -26,8 +29,9 @@ import copy
 from .manifest import ManifestError
 from .messages import PREFIX
 
-ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE = (
-    "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place")   # edit ops
+ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME = (
+    "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename")   # edit ops
+IN_PLACE = (PLACE, NAME)                        # edits that change no picture: nothing compiles
 ADD_INSTANCE = PREFIX + "/instance/add"         # <module> [<id>]
 REMOVE_INSTANCE = PREFIX + "/instance/remove"   # <id>
 ADD_WIRE = PREFIX + "/wire/add"                 # <from instance> <output> <to instance> <input>
@@ -121,6 +125,13 @@ def apply(patch, edits, main_ports=None):
             iid = _find(patch, edit.get("id"))
             position = _position(edit.get("position"))
             next(i for i in patch["instances"] if i["id"] == iid)["position"] = position
+        elif op == NAME:
+            iid = _find(patch, edit.get("id"))
+            name = edit.get("name")
+            if not isinstance(name, str):
+                raise ManifestError(f"a name is text, not {name!r}")
+            inst = next(i for i in patch["instances"] if i["id"] == iid)
+            inst["name"] = name.strip() or iid
         elif op == REMOVE:
             iid = _find(patch, edit.get("id"))
             patch["instances"] = [i for i in patch["instances"] if i["id"] != iid]

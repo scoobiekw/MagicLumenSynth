@@ -48,7 +48,7 @@ HTTP API (JSON in and out):
                               the Looks in the library ("looks") and a Router's inputs ("inputs"),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
-                              Host.layout), the node graph ("graph": node_graph.describe: boxes,
+                              Host.layout), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be)
                               and each instance's "thumb_frame" (the frame its thumbnail is from)
   GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
@@ -84,6 +84,10 @@ HTTP API (JSON in and out):
   POST /api/midi/clear        {"address", "args"?, "value"?}: remove the mapping to it; {"ok"}
   POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
+  POST /api/select            {"instance"}: a box selected in a node graph (App.select): the last
+                              Preview too, and the Parameters pane's tab shows; state's
+                              "selection" ({"instance", "n"}) tells every window, which scrolls its
+                              Parameters pane to it
   GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
                               messages); the panes a page shows go in Host.watch, so they run
   POST /api/quit              stop the app (the window closes)
@@ -242,7 +246,8 @@ class App:
         self.thumbs = Thumbnails()              # which thumbnails to read back (they are static)
         self.patches = store.Library(os.path.join(folder, PATCHES))
         self.patch_name = None                  # the running patch's name in the library, if it has one
-        self.screens = list                     # () -> [(width, height)] of the screens (window.screens)
+        self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
+        self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
         self.viewer_feed = ViewerFeed(fps)      # Viewer panes' pictures (viewer_feed.py)
         self._threads = []
         self.server = None
@@ -504,7 +509,7 @@ class App:
                 "frame": self.frame, "looks": host.look_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
-                "layout": host.layout(), "graph": node_graph.describe(host),
+                "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
                 "osc": self.osc.status() if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
@@ -534,6 +539,19 @@ class App:
         except KeyError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
+
+    @needs_host
+    def select(self, host, instance_id):
+        """A box selected in a node graph: it becomes the last Preview, the Parameters pane's tab
+        shows if it is in a tab group (a hidden pane stays hidden), and every window's page sees
+        the selection ("selection" in state: n counts them) and scrolls its Parameters pane to it."""
+        answer = self.choose_preview(instance_id)
+        if not answer["ok"]:
+            return answer
+        if "parameters" not in layout.hidden(host.layout()):
+            host.edit_layout({"op": "activate", "pane": "parameters"})
+        self.selection = {"instance": str(instance_id), "n": self.selection["n"] + 1}
+        return answer
 
     @needs_host
     def control(self, host, address, args):
@@ -766,6 +784,8 @@ def _handler(app):
                 return self._json(app.set_canvas(body.get("width"), body.get("height")))
             if path == "/api/last_preview":
                 return self._json(app.choose_preview(body.get("instance", "")))
+            if path == "/api/select":
+                return self._json(app.select(body.get("instance", "")))
             if path == "/api/patch/save":
                 return self._json(app.save_patch(body.get("name"), bool(body.get("overwrite"))))
             if path == "/api/patch/open":

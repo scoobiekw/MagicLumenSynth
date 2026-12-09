@@ -111,7 +111,17 @@
   .tile-body > .box { border: 0; border-radius: 0; background: none; }
   .tile-body > .box > h2 { display: none; }
   .tile-body > #instances { padding-top: 12px; }
-  .drop { position: absolute; pointer-events: none; background: var(--accent); opacity: .25; }
+  .tile-bar .tabs { flex: 1; display: flex; gap: 2px; min-width: 0; overflow: hidden; }
+  .tile-bar .tab { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 8px; color: var(--dim);
+                   background: none; border: 1px solid transparent; border-radius: 4px 4px 0 0; white-space: nowrap; cursor: grab; }
+  .tile-bar .tab.active { color: var(--text); background: #22262d; border-color: #343a43; }
+  .tile-bar .hide { color: var(--dim); }
+  .drop { position: absolute; pointer-events: none; display: flex; align-items: center; justify-content: center;
+          font-size: 12px; font-weight: 600; }
+  .drop span { background: var(--accent); color: #000; padding: 2px 8px; border-radius: 3px; }
+  .drop.as-split { background: #7fb4ff55; border: 2px solid var(--accent); }
+  .drop.as-tab { background: #7fb4ff22; border: 2px dashed var(--accent); }
+  .drop[hidden] { display: none; }
   #parked { display: none; }
   /* the node graph (#77) */
   #graph { display: flex; flex-direction: column; height: 100%; }
@@ -124,7 +134,10 @@
   #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
   #graph .graph-bar .legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   #graph .graph-bar .msg { color: var(--bad); font-size: 12px; }
-  #graph .graph-view { flex: 1; min-height: 0; overflow: auto; background: #0e1013; }
+  #graph .graph-view { flex: 1; min-height: 0; overflow: hidden; position: relative; background: #0e1013; outline: none; }
+  #graph .graph-view.panning { cursor: grabbing; }
+  #graph .graph-view:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+  #graph .rename { position: absolute; z-index: 2; font-size: 11px; padding: 0 6px; border-color: var(--accent); }
   #graph svg { display: block; user-select: none; }
   #graph .node .frame { fill: #1b1e23; stroke: #343a43; }
   #graph .node.selected .frame { stroke: var(--text); }
@@ -436,7 +449,7 @@ function buildInstances(state) {
       groups[g].append(row);
       rows[p.id] = update;
     }
-    updaters[inst.id] = {rows, err, sends, presets};
+    updaters[inst.id] = {rows, err, sends, presets, title: names.firstChild};
     root.append(box);
   }
 }
@@ -491,7 +504,8 @@ function render(s) {
   if (sig !== structure) { structure = sig; buildInstances(s); }
   for (const inst of s.instances) {
     const u = updaters[inst.id];
-    u.err.textContent = inst.error || (inst.output && inst.output.error ? inst.output.error : "");
+    if (u.title.textContent !== inst.name) u.title.textContent = inst.name;     // renamed in the node graph
+    u.err.textContent = inst.error ||(inst.output && inst.output.error ? inst.output.error : "");
     if (inst.sends_over) {
       const o = inst.output;
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "");
@@ -516,6 +530,16 @@ function render(s) {
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);
+  followSelection(s.selection);
+}
+
+// A box selected in the node graph (in any window: App.select) scrolls this window's Parameters
+// pane, if it shows it, so that instance's parameters are at the top.
+let selectionSeen = null;
+function followSelection(sel) {
+  if (!sel) return;
+  if (selectionSeen !== null && sel.n !== selectionSeen && sel.instance) tiles.reveal(sel.instance);
+  selectionSeen = sel.n;
 }
 
 async function poll() {
@@ -719,6 +743,8 @@ const menubar = (() => {
     download: a => { location.href = a.url; },
     quit: () => api("/api/quit", {}),
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },
+    rename_selected: () => { if (window.graphRename) window.graphRename(); },
+    graph_fit: () => { if (window.graphFit) window.graphFit(); },
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
     full_preview: a => {
@@ -731,10 +757,14 @@ const menubar = (() => {
       if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen();
     },
     pane_to_window: a => api("/api/layout", {op: "window", pane: a.pane, window: a.window}).then(done),
+    show_pane: a => api("/api/layout", {op: a.show ? "show" : "hide", pane: a.pane}).then(done),
+    show_window: a => api("/api/layout", {op: "show_window", window: a.window}).then(done),
+    hide_window: a => api("/api/layout", {op: "hide_window", window: a.window}).then(r => { if (r.ok && !inApp()) window.close(); return done(r); }),
     layout_reset: () => api("/api/layout", {op: "reset"}).then(done),
     focus_window: a => winApi() && winApi().focus_window(a.window),
     close_window: a => api("/api/layout", {op: "close_window", window: a.window}).then(r => { if (r.ok && !inApp()) window.close(); }),
-    osc_help: () => dialog("OSC addresses", (CFG.addresses || []).join("\n")),
+    osc_help: () => dialog("OSC addresses", (CFG.addresses || []).concat(["", "<instance> is the id (the name is only shown):"],
+      ((STATE && STATE.instances) || []).map(i => `  ${i.id.padEnd(16)} ${i.name}`)).join("\n")),
     shortcuts: () => {
       const t = document.createElement("table");
       for (const [k, what] of model.shortcuts) {
@@ -755,7 +785,8 @@ const menubar = (() => {
     addEventListener("blur", closeAll);
   }
   window.menuReport = () => tops.map(t => t.textContent);
-  return {start};
+  const refresh = () => { if (model && !open.length) load().then(drawTops).catch(() => {}); };   // the layout changed
+  return {start, refresh};
 })();
 // ---------------------------------------------------------------- Looks
 // The Looks library (looks.py): load a Look onto a Router input (replacing the chain there), save
@@ -993,9 +1024,11 @@ const viewerPanes = (() => {
 // ---------------------------------------------------------------- tiles (#76)
 // Every pane tiled by the patch's layout (layout.py, in /api/state): splits of panes with shared
 // gutters. This page shows one window's panes (?window=<id>; the host's own is "main"); the rest
-// wait in #parked, where a Viewer counts as not shown. Drag a pane's bar onto another pane's edge
-// to put it there (its middle: they swap), drag a gutter to resize, or send a pane to another
-// window from its menu. The host keeps the layout (POST /api/layout), so every window follows it;
+// wait in #parked, where a Viewer counts as not shown (so it isn't sent frames): hidden panes and
+// the tabs a group isn't showing. Drag a pane's bar (or a tab) onto another pane's edge to split
+// there, or onto its middle or bar to make them a tab group; click a tab to show it; "–" hides a
+// pane (Window shows it again); drag a gutter to resize, or send a pane to another window from its
+// menu. The host keeps the layout (POST /api/layout), so every window follows it;
 // the main window opens and closes the pane windows (window.py) to match.
 const tiles = (() => {
   const L = () => CFG.layout;               // pane ids, names, a Viewer pane's prefix, the default layout (layout.py)
@@ -1018,12 +1051,30 @@ const tiles = (() => {
     const edges = [["left", x], ["right", 1 - x], ["top", y], ["bottom", 1 - y]].sort((a, b) => a[1] - b[1]);
     return edges[0][1] < 0.3 ? edges[0][0] : "center";
   }
-  function tile(id, s) {
+  let dragged = null;                       // the pane being dragged (dragover can't read the data)
+  function tile(leaf, s) {                  // a pane, or a tab group showing its active pane
+    const members = leaf.tabs || [leaf.pane], id = leaf.tabs ? leaf.active : leaf.pane;
     const box = el("div", "tile"), bar = el("div", "tile-bar"), body = el("div", "tile-body");
     box.dataset.pane = id;
     bar.draggable = true;
-    bar.title = "Drag onto another pane to move it there";
-    bar.append(Object.assign(el("span", "name"), {textContent: name(id, s)}));
+    bar.title = "Drag onto another pane: its middle makes tabs, an edge splits";
+    const start = (e, pane) => {
+      e.stopPropagation();
+      dragged = pane;
+      e.dataTransfer.setData("text/x-pane", pane); e.dataTransfer.effectAllowed = "move";
+    };
+    if (leaf.tabs) {
+      const tabs = el("span", "tabs");
+      for (const p of members) {
+        const t = Object.assign(el("button", "tab" + (p === id ? " active" : "")), {textContent: name(p, s), draggable: true,
+          title: "Click to show; drag out onto an edge to split, or onto another pane to join it"});
+        t.dataset.pane = p;
+        t.onclick = () => { if (p !== id) change({op: "activate", pane: p}); };
+        t.ondragstart = e => start(e, p);
+        tabs.append(t);
+      }
+      bar.append(tabs);
+    } else bar.append(Object.assign(el("span", "name"), {textContent: name(id, s)}));
     const to = el("select");
     to.title = "Move this pane to another window";
     to.append(new Option("Move to…", ""));
@@ -1031,29 +1082,50 @@ const tiles = (() => {
     to.append(new Option("New window", "new"));
     to.onchange = () => { if (to.value) change({op: "window", pane: id, window: to.value === "new" ? null : to.value}); };
     to.onmousedown = e => e.stopPropagation();
-    bar.append(to);
-    bar.ondragstart = e => { e.dataTransfer.setData("text/x-pane", id); e.dataTransfer.effectAllowed = "move"; };
+    const hide = Object.assign(el("button", "small hide"), {textContent: "–", title: "Hide this pane (Window shows it again)"});
+    hide.onclick = () => change({op: "hide", pane: id});
+    hide.onmousedown = e => e.stopPropagation();
+    bar.append(to, hide);
+    bar.ondragstart = e => start(e, id);
+    bar.ondragend = () => { dragged = null; };
     const mark = el("div", "drop"); mark.hidden = true;
+    const where = e => e.target.closest(".tile-bar") ? "center" : side(e, box.getBoundingClientRect());
+    const own = () => members.includes(dragged);
     box.ondragover = e => {
       if (!e.dataTransfer.types.includes("text/x-pane")) return;
+      const at = where(e);
+      if (own() && (members.length === 1 || at === "center")) { mark.hidden = true; return; }    // nowhere new
       e.preventDefault();
-      const r = box.getBoundingClientRect(), where = side(e, r);
       const half = {left: [0, 0, 50, 100], right: [50, 0, 50, 100], top: [0, 0, 100, 50],
-                    bottom: [0, 50, 100, 50], center: [25, 25, 50, 50]}[where];
+                    bottom: [0, 50, 100, 50], center: [0, 0, 100, 100]}[at];
       Object.assign(mark.style, {left: half[0] + "%", top: half[1] + "%", width: half[2] + "%", height: half[3] + "%"});
+      mark.className = "drop " + (at === "center" ? "as-tab" : "as-split");
+      mark.replaceChildren(Object.assign(el("span"), {textContent: at === "center" ? "Add as a tab" : "Split " + at}));
       mark.hidden = false;
     };
     box.ondragleave = e => { if (!box.contains(e.relatedTarget)) mark.hidden = true; };
     box.ondrop = e => {
       e.preventDefault();
       mark.hidden = true;
-      const pane = e.dataTransfer.getData("text/x-pane");
-      if (pane && pane !== id) change({op: "move", pane, to: id, side: side(e, box.getBoundingClientRect())});
+      const pane = e.dataTransfer.getData("text/x-pane"), at = where(e);
+      dragged = null;
+      if (!pane) return;
+      if (at === "center") { if (!members.includes(pane)) change({op: "tab", pane, to: id}); return; }
+      const target = members.find(p => p !== pane);      // dragged out of its own group: beside the rest
+      if (target) change({op: "move", pane, to: target, side: at});
     };
     const content = element(id);
     if (content) { body.append(content); shownWith[id] = content; }
     box.append(bar, body, mark);
     return box;
+  }
+  function reveal(instance) {               // scroll the Parameters pane (if this window shows it) to an instance
+    const params = shownWith.parameters, body = params && params.closest(".tile-body");
+    const box = body && params.querySelector(`.instance[data-id="${CSS.escape(instance)}"]`);
+    if (!box) return false;
+    const top = box.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 6;
+    body.scrollTo({top: Math.max(0, top), behavior: "smooth"});
+    return true;
   }
   function gutter(split, path, i, node) {
     const g = el("div", "gutter");
@@ -1080,7 +1152,7 @@ const tiles = (() => {
     return g;
   }
   function node(n, path, s) {
-    if (n.pane !== undefined) return tile(n.pane, s);
+    if (n.pane !== undefined || n.tabs) return tile(n, s);
     const split = el("div", "split " + n.split);
     n.children.forEach((c, i) => {
       if (i) split.append(gutter(split, path, i - 1, n));
@@ -1122,19 +1194,20 @@ const tiles = (() => {
     const stale = Object.entries(shownWith).some(([id, e]) => element(id) !== e);
     window.layoutShown = true;
     if (dragging || (now === sig && !stale)) return;
+    if (sig) menubar.refresh();              // Window's checks follow at once
     sig = now;
     const parked = $("parked"), root = $("tiles");
     for (const [id, e] of Object.entries(shownWith)) if (element(id) === e) parked.append(e);   // not a removed Viewer's
     shownWith = {};
     root.textContent = "";
     if (mine && mine.root) root.append(node(mine.root, [], s));
-    else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is in another window: move one back from its menu"
+    else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is hidden or in another window: Window shows them"
                                                                      : "This window's panes have gone back to the main window"}));
   }
   // what the self-test reads: this window, the panes it shows, and the layout's other windows
   window.paneReport = () => ({window: WINDOW, panes: Object.keys(shownWith),
                               layout_windows: windowIds.filter(w => w !== "main")});
-  return {update};
+  return {update, reveal};
 })();
 // ---------------------------------------------------------------- node graph (#77)
 // Instances as boxes and wires between their ports (node_graph.py: /api/state's "graph"). Each kind
@@ -1144,7 +1217,10 @@ const tiles = (() => {
 // you). Drag from an output onto an input to wire them; drag a wired input off into space to
 // unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
 // head to move it. Every change is a live edit (POST /api/edit). Clicking a box makes its instance
-// the last Preview. Boxes show static thumbnails (thumbs.py), dimmed while idle.
+// the last Preview and brings its parameters into view (POST /api/select). Double-click a box's
+// title (or Edit > Rename selected) to name it: Enter keeps the name, Esc doesn't; its id stays its
+// address. Drag the background to pan, the wheel zooms about the pointer, Fit (F) shows every box;
+// that view is this window's own. Boxes show static thumbnails (thumbs.py), dimmed while idle.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
@@ -1162,9 +1238,72 @@ const graphPane = (() => {
     if (!r.ok) msg.textContent = r.error || "That edit can't apply";
     return r;
   }
-  function point(e) {                       // a mouse event in the graph's coordinates
+  // the view (this window's own, not saved): the graph's coordinates shown at zoom k, shifted by (tx, ty)
+  const ZOOM = [0.25, 3];
+  let world, cam = {k: 1, tx: 0, ty: 0}, renaming = null;
+  function point(e, of) {                   // a mouse event in the graph's coordinates (of: the svg's own)
     const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
-    return p.matrixTransform(svg.getScreenCTM().inverse());
+    return p.matrixTransform((of || world).getScreenCTM().inverse());
+  }
+  function look(k, tx, ty) {
+    cam = {k: Math.min(ZOOM[1], Math.max(ZOOM[0], k)), tx, ty};
+    world.setAttribute("transform", `translate(${cam.tx},${cam.ty}) scale(${cam.k})`);
+    if (renaming) renaming.place();
+  }
+  function zoomAt(e, factor) {              // zoom about the pointer: what is under it stays there
+    const at = point(e), on = point(e, svg), k = Math.min(ZOOM[1], Math.max(ZOOM[0], cam.k * factor));
+    look(k, on.x - at.x * k, on.y - at.y * k);
+  }
+  function fitAll() {                       // every box in view (no closer than 1:1)
+    if (!graph || !graph.instances.length) return look(1, 0, 0);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const b of graph.instances) {
+      const p = places[b.id];
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + W); y1 = Math.max(y1, p.y + height(b));
+    }
+    const vw = view.clientWidth, vh = view.clientHeight;
+    const k = Math.min(1, (vw - 2 * PAD) / (x1 - x0), (vh - 2 * PAD) / (y1 - y0));
+    const kk = Math.min(ZOOM[1], Math.max(ZOOM[0], k));
+    look(kk, (vw - (x1 - x0) * kk) / 2 - x0 * kk, (vh - (y1 - y0) * kk) / 2 - y0 * kk);
+  }
+  function pan(e) {                         // a drag on the background pans; a click there selects nothing
+    const start = {x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty};
+    let moved = false;
+    const move = m => {
+      const dx = m.clientX - start.x, dy = m.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      moved = true; view.classList.add("panning");
+      look(cam.k, start.tx + dx, start.ty + dy);
+    };
+    const up = () => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+      view.classList.remove("panning");
+      if (!moved) select(null);
+    };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  }
+  function rename(id) {                     // edit a box's name over its title: Enter keeps it, Esc doesn't
+    const b = graph && graph.instances.find(b => b.id === id);
+    const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(id)}"]`);
+    if (!g) return;
+    if (renaming) renaming.close();
+    const input = el("input", {type: "text", className: "rename", value: b.name, title: `Its id, ${id}, stays its OSC address`});
+    const place = () => {
+      const r = g.querySelector(".head").getBoundingClientRect(), v = view.getBoundingClientRect();
+      Object.assign(input.style, {left: r.left - v.left + "px", top: r.top - v.top + "px", width: r.width + "px", height: r.height + "px"});
+    };
+    const close = () => { input.remove(); renaming = null; };
+    input.onkeydown = e => {
+      e.stopPropagation();
+      if (e.key === "Enter") { const name = input.value; close(); edit([{op: "rename", id, name}]); }
+      else if (e.key === "Escape") close();
+    };
+    input.onblur = close;
+    input.onmousedown = e => e.stopPropagation();
+    renaming = {close, place};
+    view.append(input);
+    place();
+    input.focus(); input.select();
   }
   function make() {
     root = el("div", {id: "graph"});
@@ -1178,12 +1317,23 @@ const graphPane = (() => {
       legend.append(dot, kind[0].toUpperCase() + kind.slice(1));
     }
     msg = el("span", {className: "msg"});
-    bar.append(palette, removeBtn, legend, msg);
-    view = el("div", {className: "graph-view"});
-    svg = node("svg", {width: 400, height: 300});
+    const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); drag the background to pan, the wheel zooms"});
+    fitBtn.onclick = fitAll;
+    bar.append(palette, removeBtn, fitBtn, legend, msg);
+    view = el("div", {className: "graph-view", tabIndex: 0});
+    svg = node("svg", {width: "100%", height: "100%"});
+    world = node("g", {});
     wiresG = node("g", {}); boxesG = node("g", {});
-    svg.append(wiresG, boxesG);
+    world.append(wiresG, boxesG);
+    svg.append(world);
     view.append(svg);
+    view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
+    view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
+    view.addEventListener("keydown", e => {
+      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+        e.preventDefault(); e.stopPropagation(); fitAll();
+      }
+    });
     root.append(bar, view);
     view.ondragover = e => {
       if (!e.dataTransfer.types.includes("text/x-module")) return;
@@ -1201,7 +1351,7 @@ const graphPane = (() => {
       if (hit && hit.classList.contains("hit")) edit([{op: "insert_instance", instance, on: hit.dataset.to.split("/")}]);
       else edit([{op: "add_instance", instance}]);
     };
-    svg.addEventListener("mousedown", e => { if (e.target === svg) select(null); });
+    svg.addEventListener("mousedown", e => { if (e.target === svg && e.button === 0) { e.preventDefault(); pan(e); } });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && selected && root.closest("#tiles")
           && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
@@ -1292,6 +1442,9 @@ const graphPane = (() => {
     const module = node("text", {x: W - 7, y: 14, class: "module", "text-anchor": "end"}); module.textContent = b.module;
     const tw = THUMB_H * 16 / 9;
     const img = node("image", {x: (W - tw) / 2, y: HEAD, width: tw, height: THUMB_H, preserveAspectRatio: "xMidYMid meet"});
+    const tip = node("title", {}); tip.textContent = `${b.name} (id ${b.id}): double-click to rename`;
+    head.append(tip);
+    head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
     g.append(head, title, module, img);
     let y = HEAD + THUMB_H + 8 + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
@@ -1305,18 +1458,11 @@ const graphPane = (() => {
     });
     boxesG.append(g);
   }
-  function fit() {
-    let w = 0, h = 0;
-    for (const b of graph.instances) { const p = places[b.id]; w = Math.max(w, p.x + W); h = Math.max(h, p.y + height(b)); }
-    svg.setAttribute("width", Math.max(w + PAD + 120, view.clientWidth));
-    svg.setAttribute("height", Math.max(h + PAD + 80, view.clientHeight));
-  }
   function build() {
     places = autoPlace(graph); ports = {}; thumbs = {};
     boxesG.textContent = "";
     for (const b of graph.instances) drawBox(b);
     drawWires();
-    fit();
     if (selected && selected.box && !places[selected.box]) selected = null;
     if (selected && selected.wire && !graph.wires.some(w => w.to.join("/") === selected.wire)) selected = null;
   }
@@ -1326,10 +1472,10 @@ const graphPane = (() => {
     wiresG.querySelectorAll(".wire").forEach(p => p.classList.toggle("selected", !!what && what.wire === p.dataset.to));
     removeBtn.disabled = !what;
   }
-  function choose(id) {                     // a clicked box: the last Preview
+  function choose(id) {                     // a clicked box: the last Preview, its parameters brought into view
     select({box: id});
     clicked = id;
-    api("/api/last_preview", {instance: id});
+    api("/api/select", {instance: id});
   }
   function removeSelected() {
     if (!selected) return;
@@ -1356,7 +1502,6 @@ const graphPane = (() => {
       g.dataset.moved = "1";
       const p = places[b.id];
       edit([{op: "place", id: b.id, position: [Math.round(p.x), Math.round(p.y)]}]);
-      fit();
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
@@ -1421,6 +1566,8 @@ const graphPane = (() => {
       && [...boxesG.querySelectorAll(".port:not(.field)")].every(c => c.getAttribute("fill") === colour(ports[c.dataset.key].kind)),
     clicked, last_preview: state.last_preview};
   window.graphRemoveSelected = () => removeSelected();
+  window.graphRename = () => { if (selected && selected.box) rename(selected.box); };
+  window.graphFit = () => fitAll();
   window.graphExercise = () => {            // click the first box with an output, as a performer would
     const b = graph && graph.instances.find(b => b.outputs.length);
     const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);

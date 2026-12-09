@@ -233,3 +233,38 @@ def test_an_edit_from_another_thread_is_checked_at_once_and_applied_at_the_next_
         assert {i["id"] for i in h.patch()["instances"]} == {"fringes", "left"}     # not yet
         h.run_frame()
         assert {i["id"] for i in h.patch()["instances"]} == {"fringes", "left", "right"}
+
+
+# --- Display names: what the page calls an instance; its id (its control addresses) stays
+
+def names(h):
+    return {i["id"]: i.get("name") for i in h.patch()["instances"]}
+
+
+def test_renaming_gives_an_instance_a_display_name_its_addresses_keep_their_id(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(one_pattern())
+        render(h, 0.0)
+        compiles = h.status()["compiles"]
+        h.apply_edits([{"op": "rename", "id": "left", "name": "Deck A"}])
+        assert h.status()["compiles"] == compiles                      # a name compiles nothing
+        assert names(h)["left"] == "Deck A"
+        assert h.apply_control_message("/lumensynth/left/spacing", [0.2])     # still its id
+        assert h.apply_control_message("/lumensynth/left/name", ["Main mix"])  # OSC names it too
+        assert names(h)["left"] == "Main mix"
+        saved = h.patch()
+        h.apply_edits([{"op": "rename", "id": "left", "name": "  "}])
+        assert names(h)["left"] == "left"                              # empty: the id
+    with make_host(ctx) as reopened:
+        reopened.load_patch(saved)
+        assert names(reopened)["left"] == "Main mix"
+
+
+@pytest.mark.parametrize("edit", [{"op": "rename", "id": "nope", "name": "X"},
+                                  {"op": "rename", "id": "left", "name": 7}])
+def test_a_rename_that_cant_apply_is_refused(ctx, edit):
+    with make_host(ctx) as h:
+        h.load_patch(one_pattern())
+        with pytest.raises(ManifestError):
+            h.apply_edits([edit])
+        assert names(h)["left"] == "left"

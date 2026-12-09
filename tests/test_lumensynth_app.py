@@ -234,6 +234,32 @@ def test_the_pane_layout_the_page_changes_is_saved_and_reopens_with_the_app(tmp_
         b.close()
 
 
+def test_selecting_a_box_brings_the_parameters_tab_forward_and_tells_every_window(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        a.post("/api/layout", {"op": "tab", "pane": "parameters", "to": "looks"})
+        a.post("/api/layout", {"op": "activate", "pane": "looks"})
+        first = a.json("/api/state")["selection"]
+        picked = a.post("/api/select", {"instance": "pattern1"})
+        state = a.json("/api/state")
+        a.post("/api/layout", {"op": "hide", "pane": "parameters"})
+        again = a.post("/api/select", {"instance": "pattern2"})
+        hidden = a.json("/api/state")
+        refused = a.post("/api/select", {"instance": "nope"})
+    finally:
+        a.close()
+    assert picked["ok"] and state["last_preview"] == "pattern1"
+    def groups(node):
+        return [node] if "tabs" in node else [g for c in node.get("children", []) for g in groups(c)]
+    assert groups(state["layout"]["windows"][0]["root"]) == [
+        {"tabs": ["looks", "parameters"], "active": "parameters"}]                # Parameters shows
+    assert state["selection"]["instance"] == "pattern1" and state["selection"]["n"] > first["n"]
+    assert again["ok"] and hidden["selection"] == {"instance": "pattern2", "n": state["selection"]["n"] + 1}
+    assert "parameters" in [h["pane"] for h in hidden["layout"]["hidden"]]        # selecting doesn't unhide it
+    assert refused["ok"] is False and refused["error"]
+
+
 def full_preview(app, output=None, after=-1, timeout=5.0):
     """The full preview (PNG bytes) of an Output (None: the first), from a frame after `after`."""
     query = "" if output is None else "?output=" + urllib.parse.quote(output)
@@ -261,7 +287,7 @@ def test_every_instance_has_a_thumbnail_and_there_is_no_main_view(app):
 
 
 def test_the_full_preview_shows_the_chosen_output_at_full_resolution(app):
-    assert app.json("/api/state")["outputs"] == [{"id": "output1", "name": "Output"}]   # the rig's one Output
+    assert app.json("/api/state")["outputs"] == [{"id": "output1", "name": "Video Out"}]   # the rig's one Output
     body, _ = full_preview(app, "output1")
     image = Image.open(io.BytesIO(body))
     assert image.size == (320, 180)                                   # the canvas, not a thumbnail
@@ -869,7 +895,7 @@ def test_the_page_takes_its_menu_bar_from_the_host(app):
     assert [m["label"] for m in bar["menus"]] == ["File", "Edit", "View", "Window", "Help"]
     view = next(m["items"] for m in bar["menus"] if m["label"] == "View")
     full = next(i for i in view if i.get("label") == "Full preview")
-    assert [o["label"] for o in full["items"] if "items" in o] == ["Output"]          # the rig's one Output
+    assert [o["label"] for o in full["items"] if "items" in o] == ["Video Out"]       # the rig's one Output
     edit = next(m["items"] for m in bar["menus"] if m["label"] == "Edit")
     sizes = next(i for i in edit if i.get("label") == "Canvas size")["items"]
     assert [i["args"] for i in sizes] == [{"width": w, "height": h} for w, h in lumen_app.CANVAS_SIZES]

@@ -152,6 +152,7 @@ INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses a
 log = logging.getLogger("lumensynth.control")
 NOT_A_VALUE = "not a value it takes"
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
+NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
@@ -515,6 +516,15 @@ class Host:
             return look
         if name in edits_module.ADDRESSES:
             return self._edit_message(name, args)
+        if name.startswith(PREFIX + "/") and name.endswith(NAME_SUFFIX) and name.count("/") == PREFIX.count("/") + 2:   # /lumensynth/<instance>/name
+            if len(args) != 1 or not isinstance(args[0], str):
+                return False, "not a name"
+            iid = name[len(PREFIX) + 1:-len(NAME_SUFFIX)]
+            try:
+                self.apply_edits([{"op": edits_module.NAME, "id": iid, "name": args[0]}])
+            except ValueError as e:
+                return False, str(e)
+            return True, ""
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -784,16 +794,18 @@ class Host:
         feedback loops their memory. Raises ManifestError (a ValueError) for an edit that can't
         apply; the running patch is unchanged. From a thread other than the one that made the
         host, the edits are checked now and applied at the next frame (run_frame). Edits that only
-        place boxes (the node graph's) apply at once, in place, compiling nothing."""
+        place or name boxes (the node graph's) apply at once, in place, compiling nothing."""
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
             edited = edits_module.apply(before, edits, self._main_ports)
-            if edits and all(isinstance(e, dict) and e.get("op") == edits_module.PLACE for e in edits):
-                for raw in edited["instances"]:         # boxes moved in the node graph: in place,
-                    if "position" in raw:               # nothing compiles (any thread)
-                        self.graph.instances[raw["id"]].extra["position"] = raw["position"]
+            if edits and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits):
+                for raw in edited["instances"]:         # boxes moved or named in the node graph:
+                    inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
+                    inst.name = str(raw.get("name", raw["id"]))
+                    if "position" in raw:
+                        inst.extra["position"] = raw["position"]
             elif not self._swap_in(before, edited, edits):
                 return
         self._changed()
