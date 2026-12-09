@@ -125,8 +125,8 @@ from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
 from .manifest import QUANTIZE_LABELS
+from .bus_router import BUS_NAMES, BUSES, is_bus_router
 from .matrix import is_matrix
-from .router import BUS_NAMES, BUSES, is_router
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
 from .services import SourceService
@@ -514,7 +514,7 @@ class App:
                                          for p in (inst.manifest if inst else m).parameters],   # rows grown
                               "presets": host.presets.names(m.id),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
-                              **({"inputs": host.inputs(raw["id"])} if inst and is_router(inst) else {}),
+                              **({"inputs": host.inputs(raw["id"])} if inst and is_bus_router(inst) else {}),
                               **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {})})
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,

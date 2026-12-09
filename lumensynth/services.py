@@ -25,13 +25,13 @@ video   An Output's send (sends.py): after the pass, the instance's main output 
         Syphon on macOS (Sends.system, from the platform the host runs on; a patch never says
         which). Sets nothing.
 
-router  A Router's buses (router.py): binds the wires into the inputs its `program` and
+router  A Bus router's buses (bus_router.py, routers.py): binds the wires into the inputs its `program` and
         `preview` select, from unit on. Sets, for each bus <b> in program, preview:
           sampler2D bus_<b>      the selected input's wire (1x1 black when it is empty)
           int bus_<b>_plug       1 when the selected input is wired
           int bus_<b>_kind       the wire's KIND_*
 
-matrix  A Matrix router's crosspoints (matrix.py): for each output port's run of its per-port
+matrix  A Matrix router's crosspoints (matrix.py, routers.py): for each output port's run of its per-port
         pass (graph.py), binds the wire into the input that port's output<n> selects, at unit.
         Sets, per port:
           sampler2D source       the selected input's wire (1x1 black when there is none)
@@ -53,7 +53,7 @@ texture_in, ndi, camera
 """
 import moderngl
 
-from . import matrix, router, spectral
+from . import routers, spectral
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
@@ -159,8 +159,17 @@ class SendService(Service):
             obj.release()
 
 
+def _bind(graph, inst, port, unit):
+    """Bind the wire into a Router's input `port` (None: nothing selected) at texture `unit`, or
+    1x1 black where there is none. (plug, kind): 1 when it is wired, and the wire's KIND_*."""
+    wire = graph.wire_texture(inst, port) if port else None
+    texture, kind = wire if wire else (graph.empty, 0)
+    texture.use(unit)
+    return int(wire is not None), kind
+
+
 class RouterService(Service):
-    """Binds a Router's selected inputs (router.py) for its pass."""
+    """Binds a Bus router's selected inputs (routers.py) for its pass."""
 
     def __init__(self, graph):
         self.graph = graph
@@ -168,27 +177,22 @@ class RouterService(Service):
     def uniforms(self, params, unit):
         inst = next(i for i in self.graph.instances.values() if self in i.services)
         out = {}
-        for i, (bus, port) in enumerate(router.selected(inst, params).items()):
-            wire = self.graph.wire_texture(inst, port) if port else None
-            texture, kind = wire if wire else (self.graph.empty, 0)
-            texture.use(unit + i)
-            out.update({f"bus_{bus}": unit + i, f"bus_{bus}_plug": int(wire is not None),
-                        f"bus_{bus}_kind": kind})
+        for i, (bus, port) in enumerate(routers.selected(inst, params).items()):
+            plug, kind = _bind(self.graph, inst, port, unit + i)
+            out.update({f"bus_{bus}": unit + i, f"bus_{bus}_plug": plug, f"bus_{bus}_kind": kind})
         return out
 
 
 class MatrixService(Service):
-    """Binds the input each of a Matrix's output ports shows (matrix.py), port by port."""
+    """Binds the input each of a Matrix's output ports shows (routers.py), port by port."""
 
     def __init__(self, graph):
         self.graph = graph
 
     def port_uniforms(self, inst, params, unit, index):
-        port = matrix.selected(inst, params)[f"{matrix.OUTPUT}{index}"]
-        wire = self.graph.wire_texture(inst, port) if port else None
-        texture, kind = wire if wire else (self.graph.empty, 0)
-        texture.use(unit)
-        return {"source": unit, "source_plug": int(wire is not None), "source_kind": kind}
+        port = routers.selected(inst, params)[inst.manifest.outputs[index - 1].id]
+        plug, kind = _bind(self.graph, inst, port, unit)
+        return {"source": unit, "source_plug": plug, "source_kind": kind}
 
 
 class ViewerService(Service):
