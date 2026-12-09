@@ -116,6 +116,12 @@ def test_edit_renames_the_selected_box_and_view_fits_the_graph():
     assert (fit["action"], fit["shortcut"]) == ("graph_fit", "F")
 
 
+def test_view_shows_or_hides_the_midi_learn_buttons_in_every_window():
+    for window in ("main", "window2"):
+        learn = item(menu_of(menu.build(window, CTX), "View"), "MIDI Learn buttons")
+        assert learn["action"] == "midi_learn" and "checked" in learn      # the page keeps the setting
+
+
 def test_a_pane_window_can_hide_itself():
     hide = item(menu_of(menu.build("window2", CTX), "Window"), "Hide this window")
     assert (hide["action"], hide["args"]) == ("hide_window", {"window": "window2"})

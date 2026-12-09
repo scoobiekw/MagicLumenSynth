@@ -75,6 +75,7 @@
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
   .param.learnable { grid-template-columns: 92px 1fr 88px auto; }
   .midi { display: inline-flex; gap: 2px; } .midi .learning { color: var(--accent); }
+  body.no-midi-learn .midi, body.no-midi-learn .midi-buttons { display: none !important; }
   /* a Matrix router's grid (#87): inputs down the side, outputs across the top */
   .matrix { overflow: auto; max-height: 360px; margin: 4px 0; }
   .matrix table { border-collapse: separate; border-spacing: 2px; }
@@ -393,6 +394,15 @@ function presetRow(inst) {
 // Buttons beside a parameter or Trigger: learn a MIDI control for it (the next CC that moves, or
 // note or button pressed), see the control it has, clear it. Mappings are the host's (midimap.py).
 let midiButtons = [];
+// View > MIDI Learn buttons: shown or not, kept in this browser's storage (the app window keeps it
+// between runs) and the same in every window, which follow each other through the storage event.
+const MIDI_LEARN_KEY = "lumensynth.midi_learn";
+const midiLearnShown = () => localStorage.getItem(MIDI_LEARN_KEY) !== "off";
+function showMidiLearn(on) {
+  if (on !== undefined) localStorage.setItem(MIDI_LEARN_KEY, on ? "on" : "off");
+  document.body.classList.toggle("no-midi-learn", !midiLearnShown());
+}
+addEventListener("storage", e => { if (e.key === MIDI_LEARN_KEY) showMidiLearn(); });
 function midiLearn(addr, value = null, label = "MIDI") {
   const key = addr.toLowerCase();
   const wrap = Object.assign(document.createElement("span"), {className: "midi"});
@@ -418,6 +428,7 @@ function midiLearn(addr, value = null, label = "MIDI") {
 // input to Program (or puts it on Preview), and its LED shows whether the input is on the bus.
 function routerButtons(inst) {
   const group = Object.assign(document.createElement("div"), {className: "group"});
+  group.classList.add("midi-buttons");
   group.append(Object.assign(document.createElement("h3"), {textContent: "MIDI buttons"}));
   for (const bus of CFG.router.buses) {
     const row = Object.assign(document.createElement("div"), {className: "param"});
@@ -464,7 +475,7 @@ function matrixGrid(inst) {
     th.append(b);
   }
   const scroll = Object.assign(document.createElement("div"), {className: "matrix"});
-  const midi = Object.assign(document.createElement("div"), {className: "matrix-midi"});
+  const midi = Object.assign(document.createElement("div"), {className: "matrix-midi midi-buttons"});
   el.append(scroll, midi);
   const addr = id => CFG.control.param.replace("{instance}", inst.id).replace("{param}", id);
   let seen = "", midiSeen = "";
@@ -700,6 +711,7 @@ async function boot() {
   $("tap").after(midiLearn(CFG.control.tap));
   document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "t" && !/INPUT|SELECT/.test(e.target.tagName)) send(CFG.control.tap); });
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };
+  showMidiLearn();
   menubar.start();
   $("hostError").textContent = CFG.host_error || "";
   poll();
@@ -747,7 +759,8 @@ const menubar = (() => {
       const li = document.createElement("li");
       if (it.separator) { li.setAttribute("role", "separator"); ul.append(li); return; }
       li.setAttribute("role", "menuitem");
-      if (it.checked !== undefined) li.setAttribute("aria-checked", String(!!it.checked));
+      const checked = it.action === "midi_learn" ? midiLearnShown() : it.checked;     // the page's own setting
+      if (checked !== undefined) li.setAttribute("aria-checked", String(!!checked));
       if (it.enabled === false) li.setAttribute("aria-disabled", "true");
       if (it.title) li.title = it.title;
       if (it.items) li.classList.add("sub");
@@ -793,6 +806,7 @@ const menubar = (() => {
   }
   async function run(it) {
     if (it.confirm && !confirm(it.confirm)) return;
+    if (it.fn) return it.fn();              // a popup's own item (popup())
     const f = ACTIONS[it.action];
     if (f) await f(it.args || {});
   }
@@ -823,11 +837,11 @@ const menubar = (() => {
       e.preventDefault();
       const it = level.items[level.index];
       if (it && it.items) choose(level, level.index);
-      else openTop((top + 1) % tops.length);
+      else if (top != null) openTop((top + 1) % tops.length);
     } else if (key === "ArrowLeft") {
       e.preventDefault();
       if (open.length > 1) open.pop().ul.remove();
-      else openTop((top - 1 + tops.length) % tops.length);
+      else if (top != null) openTop((top - 1 + tops.length) % tops.length);
     } else if (key === "Enter" || key === " ") { e.preventDefault(); choose(level, level.index); }
   }
   // the menu's shortcuts (menu.py shows them); Delete is the node graph pane's own key
@@ -885,6 +899,7 @@ const menubar = (() => {
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },
     rename_selected: () => { if (window.graphRename) window.graphRename(); },
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
+    midi_learn: () => showMidiLearn(!midiLearnShown()),
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
     full_preview: a => {
@@ -928,7 +943,10 @@ const menubar = (() => {
   }
   window.menuReport = () => tops.map(t => t.textContent);
   const refresh = () => { if (model && !open.length) load().then(drawTops).catch(() => {}); };   // the layout changed
-  return {start, refresh};
+  // A menu at (x, y) that isn't the menu bar's (the node graph's right-click): items as the
+  // menu bar's, {label, items} for a submenu, {label, fn} for one that runs fn.
+  function popup(items, x, y) { closeMenus(); show(items, x, y, null); }
+  return {start, refresh, popup};
 })();
 // ---------------------------------------------------------------- Looks
 // The Looks library (looks.py): load a Look onto a Router input (replacing the chain there), save
@@ -1368,8 +1386,8 @@ const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
   const W = 168, HEAD = 20, THUMB_H = 54, ROW = 15, GAP_X = 70, GAP_Y = 24, PAD = 20;
-  let root = null, view, svg, wiresG, boxesG, bar, palette, msg, removeBtn;
-  let graph = null, state = null, sig = "", paletteSig = "", places = {}, ports = {}, thumbs = {};
+  let root = null, view, svg, wiresG, boxesG, bar, msg, removeBtn;
+  let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   let selected = null, busy = false, clicked = null;
   const node = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
@@ -1450,7 +1468,6 @@ const graphPane = (() => {
   function make() {
     root = el("div", {id: "graph"});
     bar = el("div", {className: "graph-bar"});
-    palette = el("span");
     removeBtn = el("button", {className: "small", textContent: "Remove", title: "Remove the selected box or wire (Delete)"});
     removeBtn.onclick = removeSelected;
     const legend = el("span", {className: "legend"});
@@ -1461,7 +1478,8 @@ const graphPane = (() => {
     msg = el("span", {className: "msg"});
     const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); drag the background to pan, the wheel zooms"});
     fitBtn.onclick = fitAll;
-    bar.append(palette, removeBtn, fitBtn, legend, msg);
+    const hint = el("span", {className: "legend", textContent: "Right-click to add a module"});
+    bar.append(removeBtn, fitBtn, hint, legend, msg);
     view = el("div", {className: "graph-view", tabIndex: 0});
     svg = node("svg", {width: "100%", height: "100%"});
     world = node("g", {});
@@ -1477,22 +1495,11 @@ const graphPane = (() => {
       }
     });
     root.append(bar, view);
-    view.ondragover = e => {
-      if (!e.dataTransfer.types.includes("text/x-module")) return;
+    view.addEventListener("contextmenu", e => {
+      if (!graph || !(e.target === svg || e.target.classList.contains("hit"))) return;
       e.preventDefault();
-      target(document.elementFromPoint(e.clientX, e.clientY));
-    };
-    view.ondragleave = e => { if (!view.contains(e.relatedTarget)) target(null); };
-    view.ondrop = e => {
-      const module = e.dataTransfer.getData("text/x-module");
-      if (!module) return;
-      e.preventDefault();
-      target(null);
-      const p = point(e), hit = document.elementFromPoint(e.clientX, e.clientY);
-      const instance = {module, position: [Math.round(p.x), Math.round(p.y)]};
-      if (hit && hit.classList.contains("hit")) edit([{op: "insert_instance", instance, on: hit.dataset.to.split("/")}]);
-      else edit([{op: "add_instance", instance}]);
-    };
+      addMenu(e);
+    });
     svg.addEventListener("mousedown", e => { if (e.target === svg && e.button === 0) { e.preventDefault(); pan(e); } });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && selected && root.closest("#tiles")
@@ -1500,19 +1507,21 @@ const graphPane = (() => {
     });
     $("parked").append(root);               // a pane: tiles places it
   }
-  function target(hit) {                    // the wire a dragged module would go onto
-    wiresG.querySelectorAll(".wire.target").forEach(w => w.classList.remove("target"));
-    if (hit && hit.classList.contains("hit")) hit.previousSibling.classList.add("target");
-  }
-  function fillPalette(modules) {
-    palette.textContent = "";
-    for (const m of modules) {
-      const chip = el("button", {className: "chip", textContent: m.name, draggable: true,
-        title: `${m.name} (${m.id} ${m.version}): drag onto a wire to insert it, or anywhere to add it`});
-      chip.ondragstart = e => { e.dataTransfer.setData("text/x-module", m.id); e.dataTransfer.effectAllowed = "copy"; };
-      chip.onclick = () => edit([{op: "add_instance", instance: {module: m.id}}]);
-      palette.append(chip);
+  // Right-click on the canvas: the modules by group (node_graph.GROUPS); the one picked is added
+  // where the click was, or onto the wire clicked (main input to main output).
+  function addMenu(e) {
+    const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
+    const add = module => {
+      const instance = {module, position: [Math.round(p.x), Math.round(p.y)]};
+      edit([wire ? {op: "insert_instance", instance, on: wire} : {op: "add_instance", instance}]);
+    };
+    const groups = [];
+    for (const m of graph.modules) {
+      let g = groups.find(g => g.label === m.group);
+      if (!g) groups.push(g = {label: m.group, items: []});
+      g.items.push({label: m.name, title: `${m.name} (${m.id} ${m.version})`, fn: () => add(m.id)});
     }
+    menubar.popup(groups, e.clientX, e.clientY);
   }
   function height(b) { return HEAD + THUMB_H + 8 + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   function autoPlace(g) {                   // boxes without a position: a column per step from the sources
@@ -1680,8 +1689,6 @@ const graphPane = (() => {
     state = s;
     if (!s.graph) return;
     graph = s.graph;
-    const modules = JSON.stringify(graph.modules);
-    if (modules !== paletteSig) { paletteSig = modules; fillPalette(graph.modules); }
     const now = JSON.stringify([graph.instances, graph.wires]);
     if (now !== sig && !busy) { sig = now; build(); }
     removeBtn.disabled = !selected;
