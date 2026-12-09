@@ -68,6 +68,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            counts when it arrives, not at the next frame)
     /lumensynth/beats_per_bar <n>          1-16
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
+    /lumensynth/link <1|0>                 Ableton Link on or off (link_clock.py), kept in the
+                                           settings folder
     /lumensynth/resolume_address <host>    Resolume's OSC input, where the status check asks
     /lumensynth/resolume_port <n>          for its tempo (osc_clock.py; 127.0.0.1:7000)
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
@@ -115,6 +117,7 @@ of range clamp; an address or value the host doesn't know changes nothing and is
 import copy
 import logging
 import math
+import os
 import re
 import secrets
 import threading
@@ -124,6 +127,7 @@ import moderngl
 import numpy as np
 
 from .clock import MasterClock
+from .link_clock import LinkSource, open_session
 from .fades import Fades
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
@@ -145,6 +149,7 @@ from .patch import PATCH_FORMAT
 from .presets import Presets
 from .receives import Receives, list_sources, open_receiver
 from .sends import Sends, open_sender
+from .store import read_json, write_json
 from .viewers import LastPreview, is_viewer, shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
@@ -161,6 +166,8 @@ NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <t
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
+LINK_ADDRESS = PREFIX + "/link"                 # Ableton Link on (1) or off (0)
+LINK_FILE = "link.json"                         # the settings folder's: {"enabled": bool}
 RESOLUME_ADDRESS = PREFIX + "/resolume_address"
 RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
@@ -231,7 +238,8 @@ def _wired(wires):
 
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None,
-                 platform=None, folder=None, receivers=open_receiver, sources=list_sources):
+                 platform=None, folder=None, receivers=open_receiver, sources=list_sources,
+                 link_session=open_session):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
         module_dirs: folders of modules to use instead of the host's own (tests).
@@ -245,8 +253,10 @@ class Host:
         resolume_sender: what Resolume's status check sends through (osc_clock.ResolumePoll),
         UDP by default; tests give a fake. The check runs only once the shell calls
         resolume_poll.start() (and release() stops it).
-        folder: the settings folder (settings.config_dir), where Presets and MIDI mappings are
-        kept; None keeps none (tests that don't need them)."""
+        folder: the settings folder (settings.config_dir), where Presets, MIDI mappings and
+        whether Link is on are kept; None keeps none (tests that don't need them).
+        link_session(): opens Ableton Link's session the first time Link is switched on
+        (link_clock.open_session by default; the App gives its clock; tests give a fake)."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
@@ -260,6 +270,8 @@ class Host:
         self.resolume = ResolumeSource()
         for source in (PulseSource(), self.resolume):       # network sources on the OSC port (osc_clock.py)
             self.clock.add_source(source)
+        self.link = LinkSource(link_session)                 # Ableton Link (link_clock.py), off until switched on
+        self.clock.add_source(self.link)
         self.clock.update(self.time)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
@@ -281,6 +293,8 @@ class Host:
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.looks = Looks(folder)          # the Looks library, in the settings folder (looks.py)
+        if self._link_saved():
+            self.link.set_enabled(True)
         self.watching = set()               # instance ids the window shows (watch)
         self.last_preview = LastPreview()   # what Viewers following the last Preview show (viewers.py)
 
@@ -316,6 +330,7 @@ class Host:
                      (on_air.py); the others were idle
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
+        link         Ableton Link: {"enabled", "peers", and "error" if it couldn't be switched on}
         sources      {instance id: {system, source, receiving, size, error}} for the source
                      modules (Texture In, NDI In, Camera In), as of the last frame: the system
                      ("spout", "syphon", "ndi", "camera"), the source found (None before one
@@ -334,6 +349,7 @@ class Host:
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
                     "clock": self.clock.status(self.time),
+                    "link": self.link.status(),
                     "outputs": {k: dict(v) for k, v in self.sends.status.items()},
                     "sources": {k: dict(v) for k, v in self.receives.status.items()},
                     "resolume": self.resolume_poll.status()}
@@ -552,6 +568,9 @@ class Host:
         if name == BEATS_PER_BAR:
             n = whole(args[0]) if args else None
             return n is not None and self.clock.set_beats_per_bar(n), NOT_A_VALUE
+        if name == LINK_ADDRESS:
+            n = whole(args[0]) if args else None
+            return n in (0, 1) and self.set_link(bool(n)), NOT_A_VALUE
         if name == CLOCK_PRIORITY:
             ok = bool(args) and all(isinstance(a, str) for a in args)
             if ok:
@@ -946,7 +965,33 @@ class Host:
                                 for k, v in lfo.settings().items()]
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
+            out.append((LINK_ADDRESS, [int(self.link.enabled)]))
         return out
+
+    # ------------------------------------------------------------ Ableton Link (link_clock.py)
+    def _link_path(self):
+        return None if self.folder is None else os.path.join(self.folder, LINK_FILE)
+
+    def _link_saved(self):
+        """Whether Link was on when the host last ran (the settings folder's link.json)."""
+        path = self._link_path()
+        try:
+            return path is not None and read_json(path, {}).get("enabled") is True
+        except (OSError, ValueError):
+            return False
+
+    def set_link(self, on):
+        """Switch Ableton Link on or off, and keep it in the settings folder. False if it
+        couldn't be switched on (no Link here: Host.status's link error says why)."""
+        with self.lock:
+            ok = self.link.set_enabled(on)
+        if ok and self._link_path() is not None:
+            try:
+                write_json(self._link_path(), {"enabled": self.link.enabled})
+            except OSError:
+                pass
+        self._changed()
+        return ok
 
     def _changed(self):
         for fn in list(self.listeners):
@@ -1085,6 +1130,7 @@ class Host:
 
     def release(self):
         self.resolume_poll.stop()
+        self.link.release()
         self.midi_map.close()
         if self.graph is not None:
             self.graph.release()

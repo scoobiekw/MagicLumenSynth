@@ -458,7 +458,7 @@ def test_the_clock_shows_its_leader_bpm_and_beat_and_tap_sets_the_tempo(app):
     assert clock["leader"] == "tap" and clock["bpm"] == pytest.approx(120.0)
     assert clock["beat"] > first["beat"]                            # it runs
     ids = [s["id"] for s in clock["sources"]]
-    assert ids[:3] == ["pulse", "resolume", "rtpmidi"] and ids[-1] == "tap"
+    assert ids[:2] == ["pulse", "resolume"] and "link" in ids and ids[-1] == "tap"
     for _ in range(4):                                               # 0.3 s apart: 200 BPM
         app.control("/lumensynth/tap")
         time.sleep(0.3)
