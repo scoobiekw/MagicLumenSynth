@@ -109,8 +109,8 @@ def partial(type_, conversion, v, lo=0, hi=1):
             f"<scaleMin>{lo}</scaleMin><scaleMax>{hi}</scaleMax></partial>")
 
 
-def osc(address, condition, args="", receive=False):
-    return ("<osc><enabled>1</enabled><send>1</send>"
+def osc(address, condition, args="", receive=False, send=True):
+    return (f"<osc><enabled>1</enabled><send>{int(send)}</send>"
             f"<receive>{int(receive)}</receive><feedback>0</feedback><connections>00001</connections>"
             f"<triggers><trigger><var>{cdata('x')}</var><condition>{condition}</condition></trigger></triggers>"
             f"<path>{partial('CONSTANT', 'STRING', address)}</path><arguments>{args}</arguments></osc>")
@@ -125,9 +125,10 @@ def node(type_, name, frame, props=(), values="", messages="", children=()):
 
 
 def label(name, text, frame, size=18):
-    return node("LABEL", name, frame, [prop("text", "s", text), prop("textSize", "i", size),
+    """A label: TouchOSC shows its "text" value (the property alone shows "Label")."""
+    return node("LABEL", name, frame, [prop("textSize", "i", size),
                                        prop("interactive", "b", False), prop("background", "b", False),
-                                       prop("color", "c", COLOURS["text"])])
+                                       prop("color", "c", COLOURS["text"])], values=value("text", text))
 
 
 def button(name, text, address, frame, colour):
@@ -149,9 +150,11 @@ def row(name, kind, address, steps, frame, colour):
     x, y, w, h = frame
     tag = " ".join([kind, address] + [c for c, _ in steps])
     out = [node("RADIO", name, frame, [prop("color", "c", colour), prop("steps", "i", len(steps)),
-                                       prop("orientation", "i", 0), prop("tag", "s", tag),
+                                       prop("orientation", "i", 1), prop("tag", "s", tag),
                                        prop("script", "s", CHOICE_SCRIPT)],
-                values=value("x", 0) + value("touch", "false"))]
+                values=value("x", 0) + value("touch", "false"),
+                # receive only: TouchOSC hands the script (onReceiveOSC) only what a message receives
+                messages=osc(address, "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False))]
     step = w / len(steps)
     out += [label(f"{name}_{c}", text, (round(x + i * step), y, round(step), h), 16)
             for i, (c, text) in enumerate(steps)]
