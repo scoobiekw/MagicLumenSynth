@@ -93,7 +93,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/st"
           LUMENSYNTH_CONFIG_DIR="$RUNNER_TEMP/st" "$APP/Contents/MacOS/Magic LumenSynth" --self-test --size 320x180 --self-test-wait 420 &
           pid=$!
-          for i in $(seq 1 600); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          for i in $(seq 1 600); do
+            kill -0 $pid 2>/dev/null || break
+            if [ $i -eq 240 ]; then      # still going: what every thread is doing, native code included
+              sample $pid 3 -file "$RUNNER_TEMP/self-test-sample.txt" >/dev/null 2>&1 || true
+            fi
+            sleep 1
+          done
           if kill -0 $pid 2>/dev/null; then
             kill -USR1 $pid; sleep 3
             screencapture -x "$RUNNER_TEMP/self-test-screen.png" || true
@@ -104,12 +110,14 @@ jobs:
           if [ $code -eq 2 ]; then echo "::warning::The app window works, but this runner can't draw"; exit 0; fi
           exit $code
 
-      - name: Keep the screen of a self-test that stuck
+      - name: Keep the screen and a sample of a self-test that stuck
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: self-test-screen-${{ matrix.arch }}
-          path: ${{ runner.temp }}/self-test-screen.png
+          name: self-test-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/self-test-screen.png
+            ${{ runner.temp }}/self-test-sample.txt
           if-no-files-found: ignore
 
   windows:
