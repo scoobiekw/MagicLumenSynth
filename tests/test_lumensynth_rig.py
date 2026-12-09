@@ -124,6 +124,14 @@ def test_viewers_show_mixer_inputs_a_and_b_the_composition_and_the_last_preview(
     assert sorted(panes) == sorted("viewer:" + v for v in viewers)
 
 
+def test_the_rigs_instances_have_names_a_performer_reads(host):
+    names = {i["id"]: i["name"] for i in host.patch()["instances"]}
+    assert {k: names[k] for k in ("routera", "routerb", "mixer", "output1", "viewer_a", "viewer_b",
+                                  "composition", "last_preview")} == {
+        "routera": "Router A", "routerb": "Router B", "mixer": "Mixer", "output1": "Video Out",
+        "viewer_a": "Viewer A", "viewer_b": "Viewer B", "composition": "Composition", "last_preview": "Last preview"}
+
+
 def test_the_rigs_own_layout_names_only_panes_the_page_has(host):
     # the main view pane is gone (Viewers replaced it): the rig's layout, as saved, doesn't name it
     saved = json.dumps(host.patch()["layout"])

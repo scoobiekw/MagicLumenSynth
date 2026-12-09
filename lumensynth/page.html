@@ -134,7 +134,10 @@
   #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
   #graph .graph-bar .legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   #graph .graph-bar .msg { color: var(--bad); font-size: 12px; }
-  #graph .graph-view { flex: 1; min-height: 0; overflow: auto; background: #0e1013; }
+  #graph .graph-view { flex: 1; min-height: 0; overflow: hidden; position: relative; background: #0e1013; outline: none; }
+  #graph .graph-view.panning { cursor: grabbing; }
+  #graph .graph-view:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+  #graph .rename { position: absolute; z-index: 2; font-size: 11px; padding: 0 6px; border-color: var(--accent); }
   #graph svg { display: block; user-select: none; }
   #graph .node .frame { fill: #1b1e23; stroke: #343a43; }
   #graph .node.selected .frame { stroke: var(--text); }
@@ -446,7 +449,7 @@ function buildInstances(state) {
       groups[g].append(row);
       rows[p.id] = update;
     }
-    updaters[inst.id] = {rows, err, sends, presets};
+    updaters[inst.id] = {rows, err, sends, presets, title: names.firstChild};
     root.append(box);
   }
 }
@@ -501,7 +504,8 @@ function render(s) {
   if (sig !== structure) { structure = sig; buildInstances(s); }
   for (const inst of s.instances) {
     const u = updaters[inst.id];
-    u.err.textContent = inst.error || (inst.output && inst.output.error ? inst.output.error : "");
+    if (u.title.textContent !== inst.name) u.title.textContent = inst.name;     // renamed in the node graph
+    u.err.textContent = inst.error ||(inst.output && inst.output.error ? inst.output.error : "");
     if (inst.sends_over) {
       const o = inst.output;
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "");
@@ -739,6 +743,8 @@ const menubar = (() => {
     download: a => { location.href = a.url; },
     quit: () => api("/api/quit", {}),
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },
+    rename_selected: () => { if (window.graphRename) window.graphRename(); },
+    graph_fit: () => { if (window.graphFit) window.graphFit(); },
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
     full_preview: a => {
@@ -757,7 +763,8 @@ const menubar = (() => {
     layout_reset: () => api("/api/layout", {op: "reset"}).then(done),
     focus_window: a => winApi() && winApi().focus_window(a.window),
     close_window: a => api("/api/layout", {op: "close_window", window: a.window}).then(r => { if (r.ok && !inApp()) window.close(); }),
-    osc_help: () => dialog("OSC addresses", (CFG.addresses || []).join("\n")),
+    osc_help: () => dialog("OSC addresses", (CFG.addresses || []).concat(["", "<instance> is the id (the name is only shown):"],
+      ((STATE && STATE.instances) || []).map(i => `  ${i.id.padEnd(16)} ${i.name}`)).join("\n")),
     shortcuts: () => {
       const t = document.createElement("table");
       for (const [k, what] of model.shortcuts) {
@@ -1210,7 +1217,10 @@ const tiles = (() => {
 // you). Drag from an output onto an input to wire them; drag a wired input off into space to
 // unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
 // head to move it. Every change is a live edit (POST /api/edit). Clicking a box makes its instance
-// the last Preview. Boxes show static thumbnails (thumbs.py), dimmed while idle.
+// the last Preview and brings its parameters into view (POST /api/select). Double-click a box's
+// title (or Edit > Rename selected) to name it: Enter keeps the name, Esc doesn't; its id stays its
+// address. Drag the background to pan, the wheel zooms about the pointer, Fit (F) shows every box;
+// that view is this window's own. Boxes show static thumbnails (thumbs.py), dimmed while idle.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
@@ -1228,9 +1238,72 @@ const graphPane = (() => {
     if (!r.ok) msg.textContent = r.error || "That edit can't apply";
     return r;
   }
-  function point(e) {                       // a mouse event in the graph's coordinates
+  // the view (this window's own, not saved): the graph's coordinates shown at zoom k, shifted by (tx, ty)
+  const ZOOM = [0.25, 3];
+  let world, cam = {k: 1, tx: 0, ty: 0}, renaming = null;
+  function point(e, of) {                   // a mouse event in the graph's coordinates (of: the svg's own)
     const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
-    return p.matrixTransform(svg.getScreenCTM().inverse());
+    return p.matrixTransform((of || world).getScreenCTM().inverse());
+  }
+  function look(k, tx, ty) {
+    cam = {k: Math.min(ZOOM[1], Math.max(ZOOM[0], k)), tx, ty};
+    world.setAttribute("transform", `translate(${cam.tx},${cam.ty}) scale(${cam.k})`);
+    if (renaming) renaming.place();
+  }
+  function zoomAt(e, factor) {              // zoom about the pointer: what is under it stays there
+    const at = point(e), on = point(e, svg), k = Math.min(ZOOM[1], Math.max(ZOOM[0], cam.k * factor));
+    look(k, on.x - at.x * k, on.y - at.y * k);
+  }
+  function fitAll() {                       // every box in view (no closer than 1:1)
+    if (!graph || !graph.instances.length) return look(1, 0, 0);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const b of graph.instances) {
+      const p = places[b.id];
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + W); y1 = Math.max(y1, p.y + height(b));
+    }
+    const vw = view.clientWidth, vh = view.clientHeight;
+    const k = Math.min(1, (vw - 2 * PAD) / (x1 - x0), (vh - 2 * PAD) / (y1 - y0));
+    const kk = Math.min(ZOOM[1], Math.max(ZOOM[0], k));
+    look(kk, (vw - (x1 - x0) * kk) / 2 - x0 * kk, (vh - (y1 - y0) * kk) / 2 - y0 * kk);
+  }
+  function pan(e) {                         // a drag on the background pans; a click there selects nothing
+    const start = {x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty};
+    let moved = false;
+    const move = m => {
+      const dx = m.clientX - start.x, dy = m.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      moved = true; view.classList.add("panning");
+      look(cam.k, start.tx + dx, start.ty + dy);
+    };
+    const up = () => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+      view.classList.remove("panning");
+      if (!moved) select(null);
+    };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  }
+  function rename(id) {                     // edit a box's name over its title: Enter keeps it, Esc doesn't
+    const b = graph && graph.instances.find(b => b.id === id);
+    const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(id)}"]`);
+    if (!g) return;
+    if (renaming) renaming.close();
+    const input = el("input", {type: "text", className: "rename", value: b.name, title: `Its id, ${id}, stays its OSC address`});
+    const place = () => {
+      const r = g.querySelector(".head").getBoundingClientRect(), v = view.getBoundingClientRect();
+      Object.assign(input.style, {left: r.left - v.left + "px", top: r.top - v.top + "px", width: r.width + "px", height: r.height + "px"});
+    };
+    const close = () => { input.remove(); renaming = null; };
+    input.onkeydown = e => {
+      e.stopPropagation();
+      if (e.key === "Enter") { const name = input.value; close(); edit([{op: "rename", id, name}]); }
+      else if (e.key === "Escape") close();
+    };
+    input.onblur = close;
+    input.onmousedown = e => e.stopPropagation();
+    renaming = {close, place};
+    view.append(input);
+    place();
+    input.focus(); input.select();
   }
   function make() {
     root = el("div", {id: "graph"});
@@ -1244,12 +1317,23 @@ const graphPane = (() => {
       legend.append(dot, kind[0].toUpperCase() + kind.slice(1));
     }
     msg = el("span", {className: "msg"});
-    bar.append(palette, removeBtn, legend, msg);
-    view = el("div", {className: "graph-view"});
-    svg = node("svg", {width: 400, height: 300});
+    const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); drag the background to pan, the wheel zooms"});
+    fitBtn.onclick = fitAll;
+    bar.append(palette, removeBtn, fitBtn, legend, msg);
+    view = el("div", {className: "graph-view", tabIndex: 0});
+    svg = node("svg", {width: "100%", height: "100%"});
+    world = node("g", {});
     wiresG = node("g", {}); boxesG = node("g", {});
-    svg.append(wiresG, boxesG);
+    world.append(wiresG, boxesG);
+    svg.append(world);
     view.append(svg);
+    view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
+    view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
+    view.addEventListener("keydown", e => {
+      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+        e.preventDefault(); e.stopPropagation(); fitAll();
+      }
+    });
     root.append(bar, view);
     view.ondragover = e => {
       if (!e.dataTransfer.types.includes("text/x-module")) return;
@@ -1267,7 +1351,7 @@ const graphPane = (() => {
       if (hit && hit.classList.contains("hit")) edit([{op: "insert_instance", instance, on: hit.dataset.to.split("/")}]);
       else edit([{op: "add_instance", instance}]);
     };
-    svg.addEventListener("mousedown", e => { if (e.target === svg) select(null); });
+    svg.addEventListener("mousedown", e => { if (e.target === svg && e.button === 0) { e.preventDefault(); pan(e); } });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && selected && root.closest("#tiles")
           && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
@@ -1358,6 +1442,9 @@ const graphPane = (() => {
     const module = node("text", {x: W - 7, y: 14, class: "module", "text-anchor": "end"}); module.textContent = b.module;
     const tw = THUMB_H * 16 / 9;
     const img = node("image", {x: (W - tw) / 2, y: HEAD, width: tw, height: THUMB_H, preserveAspectRatio: "xMidYMid meet"});
+    const tip = node("title", {}); tip.textContent = `${b.name} (id ${b.id}): double-click to rename`;
+    head.append(tip);
+    head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
     g.append(head, title, module, img);
     let y = HEAD + THUMB_H + 8 + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
@@ -1371,18 +1458,11 @@ const graphPane = (() => {
     });
     boxesG.append(g);
   }
-  function fit() {
-    let w = 0, h = 0;
-    for (const b of graph.instances) { const p = places[b.id]; w = Math.max(w, p.x + W); h = Math.max(h, p.y + height(b)); }
-    svg.setAttribute("width", Math.max(w + PAD + 120, view.clientWidth));
-    svg.setAttribute("height", Math.max(h + PAD + 80, view.clientHeight));
-  }
   function build() {
     places = autoPlace(graph); ports = {}; thumbs = {};
     boxesG.textContent = "";
     for (const b of graph.instances) drawBox(b);
     drawWires();
-    fit();
     if (selected && selected.box && !places[selected.box]) selected = null;
     if (selected && selected.wire && !graph.wires.some(w => w.to.join("/") === selected.wire)) selected = null;
   }
@@ -1422,7 +1502,6 @@ const graphPane = (() => {
       g.dataset.moved = "1";
       const p = places[b.id];
       edit([{op: "place", id: b.id, position: [Math.round(p.x), Math.round(p.y)]}]);
-      fit();
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
@@ -1487,6 +1566,8 @@ const graphPane = (() => {
       && [...boxesG.querySelectorAll(".port:not(.field)")].every(c => c.getAttribute("fill") === colour(ports[c.dataset.key].kind)),
     clicked, last_preview: state.last_preview};
   window.graphRemoveSelected = () => removeSelected();
+  window.graphRename = () => { if (selected && selected.box) rename(selected.box); };
+  window.graphFit = () => fitAll();
   window.graphExercise = () => {            // click the first box with an output, as a performer would
     const b = graph && graph.instances.find(b => b.outputs.length);
     const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);

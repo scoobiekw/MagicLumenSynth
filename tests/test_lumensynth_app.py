@@ -287,7 +287,7 @@ def test_every_instance_has_a_thumbnail_and_there_is_no_main_view(app):
 
 
 def test_the_full_preview_shows_the_chosen_output_at_full_resolution(app):
-    assert app.json("/api/state")["outputs"] == [{"id": "output1", "name": "Output"}]   # the rig's one Output
+    assert app.json("/api/state")["outputs"] == [{"id": "output1", "name": "Video Out"}]   # the rig's one Output
     body, _ = full_preview(app, "output1")
     image = Image.open(io.BytesIO(body))
     assert image.size == (320, 180)                                   # the canvas, not a thumbnail
@@ -895,7 +895,7 @@ def test_the_page_takes_its_menu_bar_from_the_host(app):
     assert [m["label"] for m in bar["menus"]] == ["File", "Edit", "View", "Window", "Help"]
     view = next(m["items"] for m in bar["menus"] if m["label"] == "View")
     full = next(i for i in view if i.get("label") == "Full preview")
-    assert [o["label"] for o in full["items"] if "items" in o] == ["Output"]          # the rig's one Output
+    assert [o["label"] for o in full["items"] if "items" in o] == ["Video Out"]       # the rig's one Output
     edit = next(m["items"] for m in bar["menus"] if m["label"] == "Edit")
     sizes = next(i for i in edit if i.get("label") == "Canvas size")["items"]
     assert [i["args"] for i in sizes] == [{"width": w, "height": h} for w, h in lumen_app.CANVAS_SIZES]

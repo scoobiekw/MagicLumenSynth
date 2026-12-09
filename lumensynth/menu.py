@@ -20,12 +20,13 @@ from . import layout as layout_module
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "quit",
-           "delete_selected", "canvas", "stage_white",
+           "delete_selected", "rename_selected", "canvas", "stage_white", "graph_fit",
            "full_preview", "full_preview_close", "fullscreen", "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
-             "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen")}
+             "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen"),
+             "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
 OTHER_KEYS = [("T", "Tap tempo"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)")]
 NEW_PATCH_CONFIRM = "Start a new patch (the starter rig)? It replaces the patch running now."
 SEPARATOR = {"separator": True}
@@ -90,6 +91,8 @@ def _edit(ctx):
     sizes = [_item(f"{w} × {h}", "canvas", {"width": w, "height": h}, checked=[w, h] == canvas)
              for w, h in ctx.get("canvas_sizes") or []]
     return [_item("Delete selected", "delete_selected", title="The box or wire selected in the node graph"),
+            _item("Rename selected…", "rename_selected",
+                  title="The selected box's name (or double-click its title); its id stays its OSC address"),
             SEPARATOR,
             _item("Canvas size", items=sizes),
             _item("Stage white…", "stage_white")]
@@ -114,6 +117,7 @@ def _view(window, ctx):
                   title=None if ctx.get("outputs") else "The patch has no Outputs"),
             _item("Fullscreen", "fullscreen", app_window=True),
             SEPARATOR,
+            _item("Fit node graph", "graph_fit", title="Every box in view"),
             _item("Panes", items=panes),
             _item("Reset layout", "layout_reset")]
 

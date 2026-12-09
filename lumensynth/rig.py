@@ -44,7 +44,7 @@ LOOKS = {
 }
 
 ROUTERS = {"routera": ("Router A", ["Fringes", "Rings"]), "routerb": ("Router B", ["Spirals", "Grid"])}
-VIEWERS = [("viewer_a", "A", ["routera", "program"]), ("viewer_b", "B", ["routerb", "program"]),
+VIEWERS = [("viewer_a", "Viewer A", ["routera", "program"]), ("viewer_b", "Viewer B", ["routerb", "program"]),
            ("composition", "Composition", ["mixer", "picture"]), ("last_preview", "Last preview", None)]
 
 # The Viewers along the top, then the node graph beside the parameters (#77), and the clock over the Looks.
@@ -78,7 +78,7 @@ def starter():
                           "params": {"program": 1, "preview": 2, "quantize": "next_beat"}})
     instances.append({"id": "mixer", "module": "mixer", "name": "Mixer",
                       "params": {"mode": "alpha", "crossfade": 0.0, "auto_length": "4"}})
-    instances.append({"id": "output1", "module": "video_out", "name": "Output", "seed": 4,
+    instances.append({"id": "output1", "module": "video_out", "name": "Video Out", "seed": 4,
                       "params": {"sender": "Magic LumenSynth"}})
     for iid, name, source in VIEWERS:
         instances.append({"id": iid, "module": "viewer", "name": name,

@@ -109,6 +109,13 @@ def test_window_lists_every_pane_checked_when_shown_so_a_hidden_one_comes_back()
     assert (shows["action"], shows["args"], shows["checked"]) == ("show_window", {"window": "window3"}, False)
 
 
+def test_edit_renames_the_selected_box_and_view_fits_the_graph():
+    edit = menu_of(menu.build("main", CTX), "Edit")
+    assert item(edit, "Rename selected…")["action"] == "rename_selected"
+    fit = item(menu_of(menu.build("main", CTX), "View"), "Fit node graph")
+    assert (fit["action"], fit["shortcut"]) == ("graph_fit", "F")
+
+
 def test_a_pane_window_can_hide_itself():
     hide = item(menu_of(menu.build("window2", CTX), "Window"), "Hide this window")
     assert (hide["action"], hide["args"]) == ("hide_window", {"window": "window2"})
