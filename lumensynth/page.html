@@ -436,20 +436,19 @@ function updateMidiLearn(midi) {
 function matrixGrid(inst) {
   const el = Object.assign(document.createElement("div"), {className: "group"});
   const top = Object.assign(document.createElement("div"), {className: "matrix-head"});
-  const all = Object.assign(document.createElement("input"), {type: "checkbox"});
+  const showAll = Object.assign(document.createElement("input"), {type: "checkbox"});
   const allLabel = document.createElement("label");
-  allLabel.append(all, " show all");
+  allLabel.append(showAll, " show all");
   const warn = Object.assign(document.createElement("span"), {className: "warn"});
   top.append(Object.assign(document.createElement("h3"), {textContent: "Crosspoints"}), warn, allLabel);
   el.append(top);
   let last = null;
-  all.onchange = () => { seen = ""; if (last) update(last); };
+  showAll.onchange = () => { seen = ""; if (last) update(last); };
   const view = (port, hidden) => api("/api/edit", {edits: [{op: "view", id: inst.id, port, hidden}]});
-  function label(th, text, title, p, spare) {
+  function label(th, text, title, p) {
     th.append(text);
     th.title = title;
     if (p.hidden) th.classList.add("hidden");
-    if (spare) return;                          // the spare is always shown
     const b = Object.assign(document.createElement("button"), {className: "small"});
     b.textContent = p.hidden ? "show" : "×";
     b.title = p.hidden ? "Show it in the grid again" : "Hide it from the grid (it keeps routing)";
@@ -472,14 +471,14 @@ function matrixGrid(inst) {
     const inName = i => i.source || `input ${i.number}`;
     const outName = o => o.feeds.length ? o.feeds.join(", ") : `output ${o.number}`;
     const lastIn = m.inputs.length - 1, lastOut = m.outputs.length - 1;
-    const shownIn = m.inputs.map((i, k) => [i, k]).filter(([i]) => all.checked || !i.hidden);
-    const shownOut = m.outputs.map((o, j) => [o, j]).filter(([o]) => all.checked || !o.hidden);
+    const shownIn = m.inputs.map((i, k) => [i, k]).filter(([i]) => showAll.checked || !i.hidden);
+    const shownOut = m.outputs.map((o, j) => [o, j]).filter(([o]) => showAll.checked || !o.hidden);
     const table = document.createElement("table");
     const head = table.createTHead().insertRow();
     head.append(Object.assign(document.createElement("th"), {className: "corner", textContent: "in ↓ out →"}));
     shownOut.forEach(([o, j]) => {
       const th = document.createElement("th");
-      label(th, o.feeds.length ? short(o.feeds) : `out ${o.number}`, `${outName(o)} (output ${o.number})`, o, j === lastOut && !o.wired);
+      label(th, o.feeds.length ? short(o.feeds) : `out ${o.number}`, `${outName(o)} (output ${o.number})`, o);
       th.classList.toggle("unwired", !o.wired);
       th.classList.toggle("spare", j === lastOut && !o.wired);
       head.append(th);
@@ -488,7 +487,7 @@ function matrixGrid(inst) {
     shownIn.forEach(([i, k]) => {
       const tr = body.insertRow();
       const th = document.createElement("th");
-      label(th, i.source || `in ${i.number}`, `${inName(i)} (input ${i.number})`, i, k === lastIn && !i.wired);
+      label(th, i.source || `in ${i.number}`, `${inName(i)} (input ${i.number})`, i);
       th.classList.toggle("unwired", !i.wired);
       th.classList.toggle("spare", k === lastIn && !i.wired);
       tr.append(th);

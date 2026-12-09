@@ -166,3 +166,15 @@ def test_a_growing_output_must_be_a_picture_and_a_per_port_parameter_names_a_gro
         load_manifest(module([{"id": "out", "kind": "picture", "grows": True}, {"id": "x", "kind": "picture"}], []))
     load_manifest(module([{"id": "out", "kind": "picture", "grows": True}],
                          [{"id": "level", "type": "float", "range": [0, 1], "default": 0, "per_port": "out"}]))
+
+
+def test_a_look_keeps_the_per_port_values(ctx, tmp_path):
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=str(tmp_path)) as host:
+        patch = rig(wired=(), params={"level1": 6})
+        patch["instances"].append({"id": "router1", "module": "router"})
+        patch["wires"].append({"from": ["fan1", "out1"], "to": ["router1", "input1"]})
+        host.load_patch(patch)
+        host.save_look("router1", 1, "Fan")
+        host.load_look("router1", 2, "Fan")
+        fans = [i for i in host.patch()["instances"] if i["module"] == "fan" and i["id"] != "fan1"]
+        assert fans and fans[0]["params"]["level1"] == 6

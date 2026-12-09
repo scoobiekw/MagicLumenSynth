@@ -198,6 +198,14 @@ def test_an_output_feeding_several_instances_names_them_all(host):
     assert host.matrix("matrix1")["outputs"][0]["feeds"] == ["View 1", "Projector"]
 
 
+def test_an_8_by_8_matrix_routes_every_output(ctx):
+    order = [3, 8, 1, 6, 2, 7, 4, 5]                               # past any GPU's 8 colour attachments with the spare
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(rig(8, 8, {f"output{n}": i for n, i in enumerate(order, 1)}))
+        assert ports(host, "outputs")[-1] == "output9"
+        assert shown(host, outputs=8) == order
+
+
 def test_the_matrix_runs_only_the_inputs_it_shows(ctx):
     with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
         host.load_patch(rig(params={"output1": 2}))
@@ -250,7 +258,7 @@ def test_hiding_a_point_changes_the_grid_but_not_routing_osc_or_the_node_graph(h
 
 def test_the_grid_counts_hidden_outputs_that_are_live(host):
     view(host, "output2")
-    view(host, "output4")                                          # the spare: can't be hidden
+    view(host, "output4")                                          # the spare: shows nothing
     assert host.matrix("matrix1")["hidden_live"] == 1
     host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
     cut(host, 2, 0)
@@ -258,9 +266,12 @@ def test_the_grid_counts_hidden_outputs_that_are_live(host):
     assert host.matrix("matrix1")["hidden_live"] == 0
 
 
-def test_spares_and_newly_wired_points_are_visible(host):
+def test_spares_and_newly_wired_points_are_visible_until_hidden(host):
+    assert hidden(host) == []                                      # the spares start shown
     view(host, "input4")
-    assert hidden(host) == []                                      # the spare stays shown
+    assert hidden(host) == ["input4"]                              # and can be hidden
+    host.add_wire(("flat1", "picture"), ("matrix1", "input4"))     # wiring it shows it again,
+    assert hidden(host) == []                                      # and the new spare is shown
     view(host, "input3")
     host.remove_wire(("matrix1", "input3"))
     host.add_wire(("flat3", "picture"), ("matrix1", "input3"))     # newly wired: shown again
@@ -281,7 +292,8 @@ def test_hidden_points_are_saved_per_matrix_and_reopen(host, ctx):
 # --- The grid in the Parameters pane (#87): what the page reads and what its clicks send.
 # Last in the file: starting the app leaves this module's GL context not current.
 
-def test_the_page_gets_the_grid_and_a_click_routes_after_the_beat(tmp_path):
+def test_the_page_gets_the_grid_and_a_click_routes(tmp_path):
+    # (that a click waits for the quantize point is the Host's: test_changes_wait_for_the_next_beat_by_default)
     needs_gl()
     patch = rig(params={"output1": 1, "output2": 2, "output3": 3, "quantize": "immediate"})
     for inst in patch["instances"]:             # the app has only its own modules: Patterns for the flats

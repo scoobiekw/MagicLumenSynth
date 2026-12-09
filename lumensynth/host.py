@@ -958,15 +958,14 @@ class Host:
                       patch order, "wired", "hidden", "live": the input number it shows now (0:
                       none), "pending": the input number waiting for the quantize point, or None}],
          "hidden_live": how many hidden outputs show an input}
-        "hidden": a visible point hidden in the grid (edits.py's view edit); a row's spare is
-        never hidden. Raises KeyError for an instance that isn't a Matrix."""
+        "hidden": a visible point hidden in the grid (edits.py's view edit); wiring a port shows it
+        again, and a row's new spare starts shown. Raises KeyError for an instance that isn't a Matrix."""
         with self.lock:
             inst = self._instance(instance_id)
             if inst is None or not matrix_module.is_matrix(inst):
                 raise KeyError(f"no Matrix router {instance_id!r} in the patch")
             others = self.graph.instances.values()
-            hide = set(inst.extra.get(edits_module.HIDDEN, [])) - {      # the spares are always shown
-                inst.manifest.inputs[-1].id, inst.manifest.outputs[-1].id}
+            hide = set(inst.extra.get(edits_module.HIDDEN, []))
             inputs = []
             for p in inst.manifest.inputs:
                 src = inst.wires.get(p.id)

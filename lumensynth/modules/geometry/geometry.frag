@@ -2,9 +2,10 @@
 // mapping), in this order:
 //   position -> rotate (rotate + spin) -> scale (uniform x per axis), about the pivot;
 //   the mirror fold; tiling; flips; then the edge mode for what falls outside the source.
-// Positions and the pivot are frame-relative (the pivot 0..1 from the bottom-left, centre by
-// default; positive positions move right and up), angles turn counter-clockwise, and spin is
-// the host's accumulated turns (a rate per bar of the master clock). Turning is done in pixels,
+// As every renderer here (CODING_STANDARDS.md, the shared contract): +x moves right, +y moves
+// down and a positive angle turns clockwise. Positions and the pivot are frame-relative (the
+// pivot 0..1 from the top-left, centre by default), and spin is the host's accumulated turns (a
+// rate per bar of the master clock). Turning is done in pixels,
 // so it keeps the frame's aspect. The source is read bilinearly, each tap through the edge
 // mode. At the defaults every output pixel reads its own source pixel. Any kind reads as its
 // picture.
@@ -51,10 +52,11 @@ void main()
     vec2 res = resolution;
     ivec2 size = ivec2(res);
     // position -> rotate -> scale about the pivot, undone for this output pixel
-    vec2 pivot = vec2(pivot_x, pivot_y) * res;
+    // (GL's y runs up: the contract's y is flipped into it)
+    vec2 pivot = vec2(pivot_x, 1.0 - pivot_y) * res;
     vec2 d = (gl_FragCoord.xy - pivot) / (scale * vec2(scale_x, scale_y));
-    d = turn(d, -(rotate / 360.0 + spin) * TAU);
-    vec2 s = (d + pivot - vec2(position_x, position_y) * res) / res;     // 0..1 across the source
+    d = turn(d, (rotate / 360.0 + spin) * TAU);      // undoing a clockwise turn: counter-clockwise in GL
+    vec2 s = (d + pivot - vec2(position_x, -position_y) * res) / res;    // 0..1 across the source
     // the mirror fold
     if (mirror == 1 && s.x > 0.5) s.x = 1.0 - s.x;
     else if (mirror == 2 && s.x < 0.5) s.x = 1.0 - s.x;

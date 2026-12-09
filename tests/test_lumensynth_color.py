@@ -66,6 +66,21 @@ def test_the_defaults_pass_the_picture_through(host):
     assert close(graded(host, (0.2, 0.5, 0.8), 0.5), (0.2, 0.5, 0.8, 0.5))
 
 
+def test_the_defaults_pass_light_brighter_than_1_through(ctx):
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch({"format": 3,
+                         "instances": [{"id": "flat1", "module": "flat", "params": {"level": 2.0}},
+                                       {"id": "color1", "module": "color"}],
+                         "wires": [{"from": ["flat1", "picture"], "to": ["color1", "picture"]}]})
+        host.run_frame()
+        assert np.allclose(host.read_output("color1")[0, 0], (2.0, 2.0, 2.0, 1.0), atol=1e-3)
+        host.apply_control_message("/lumensynth/color1/invert", [1])
+        host.apply_control_message("/lumensynth/color1/amount", [0])
+        host.set_time(10)
+        host.run_frame()
+        assert np.allclose(host.read_output("color1")[0, 0], (2.0, 2.0, 2.0, 1.0), atol=1e-3)
+
+
 def test_levels_stretch_and_gamma(host):
     assert close(graded(host, (0.25, 0.5, 0.75), in_black=0.25, in_white=0.75)[:3], (0, 0.5, 1))
     assert close(graded(host, (0.25, 0.25, 0.25), in_black=0, in_white=1, levels_gamma=2.0)[:3], [0.5] * 3)
@@ -143,3 +158,21 @@ def test_its_controls_take_modulators_presets_and_midi_learn(ctx, tmp_path):
         host.apply_control_message("/lumensynth/color1/posterize", [0])
         host.recall_preset("color1", "Bands")
         assert host.patch()["instances"][0]["params"]["posterize"] == 4
+
+
+def test_a_look_keeps_a_grade_and_a_move(ctx, tmp_path):
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=str(tmp_path)) as host:
+        host.load_patch({"format": 3,
+                         "instances": [{"id": "router1", "module": "router"},
+                                       {"id": "swatch1", "module": "swatch"},
+                                       {"id": "color1", "module": "color", "params": {"hue_shift": 90, "posterize": 3}},
+                                       {"id": "geometry1", "module": "geometry", "params": {"mirror": "quad", "spin": 0.5}}],
+                         "wires": [{"from": ["swatch1", "picture"], "to": ["color1", "picture"]},
+                                   {"from": ["color1", "picture"], "to": ["geometry1", "picture"]},
+                                   {"from": ["geometry1", "picture"], "to": ["router1", "input1"]}]})
+        host.save_look("router1", 1, "Graded")
+        host.load_look("router1", 2, "Graded")
+        loaded = {i["module"]: i["params"] for i in host.patch()["instances"]
+                  if i["id"] not in ("color1", "geometry1") and i["module"] in ("color", "geometry")}
+        assert loaded["color"]["hue_shift"] == 90 and loaded["color"]["posterize"] == 3
+        assert loaded["geometry"]["mirror"] == "quad" and loaded["geometry"]["spin"] == 0.5

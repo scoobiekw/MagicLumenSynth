@@ -2,8 +2,9 @@
 // un-premultiplied), leaving alpha alone:
 //   levels -> RGB gain/offset -> HSV -> brightness/contrast/gamma -> tint -> posterize ->
 //   threshold -> invert -> channel swap -> amount (the grade mixed over the original).
-// Every parameter's default is the identity. The result is clamped to 0..1, then decoded to
-// linear light and premultiplied again, as every Picture wire carries it. Any kind reads as
+// Every parameter's default is the identity, also for values brighter than 1 (wires are float):
+// nothing clips them but the stages that must (posterize, threshold). The result is decoded to
+// linear light (negatives to 0) and premultiplied again, as every Picture wire carries it. Any kind reads as
 // its picture.
 uniform sampler2D in_picture;
 uniform int plug_picture;
@@ -68,7 +69,7 @@ vec3 swap(vec3 c, int order)
 vec3 grade(vec3 c)
 {
     // levels
-    c = clamp((c - in_black) / max(in_white - in_black, 1e-5), 0.0, 1.0);
+    c = max((c - in_black) / max(in_white - in_black, 1e-5), 0.0);
     c = pow(c, vec3(1.0 / levels_gamma));
     c = mix(vec3(out_black), vec3(out_white), c);
     // RGB gain and offset
@@ -106,5 +107,5 @@ void main()
     float a = v.a;
     vec3 original = a > 0.0 ? encode(v.rgb / a) : vec3(0.0);
     vec3 c = mix(original, grade(original), amount);
-    picture = vec4(decode(clamp(c, 0.0, 1.0)) * a, a);
+    picture = vec4(decode(max(c, 0.0)) * a, a);
 }

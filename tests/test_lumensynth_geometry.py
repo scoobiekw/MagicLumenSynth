@@ -6,8 +6,9 @@ through.
 
 The input is the swatch test module, split: the left half an opaque colour, the right half
 transparent black, with a 2x2 white marker in the top-left corner. The frame is 8x8 px and is
-read top row first, so the marker starts at rows 0-1, columns 0-1. Positive angles turn
-counter-clockwise, positive positions move right and up."""
+read top row first, so the marker starts at rows 0-1, columns 0-1. As the shared contract
+(CODING_STANDARDS.md) says, positive angles turn clockwise and positive positions move right and
+down; the pivot is measured from the top-left."""
 import os
 import sys
 
@@ -88,10 +89,10 @@ def test_flip_h_moves_the_left_edge_marker_to_the_right_edge(host):
 
 
 def test_rotate_90_turns_the_marker_a_quarter_about_the_pivot(host):
-    assert marker(frame(host, rotate=90)) == [(6, 0)]           # top-left to bottom-left
-    assert marker(frame(host, rotate=-90)) == [(0, 6)]
-    # about the bottom-left corner instead: top-left goes off the frame to the left
-    out = frame(host, rotate=90, pivot_x=0, pivot_y=0)
+    assert marker(frame(host, rotate=90)) == [(0, 6)]           # clockwise: top-left to top-right
+    assert marker(frame(host, rotate=-90)) == [(6, 0)]
+    # anticlockwise about the bottom-left corner instead: top-left goes off the frame to the left
+    out = frame(host, rotate=-90, pivot_x=0, pivot_y=1)
     assert marker(out) == [] and out[6, 0, 3] == 0
 
 
@@ -109,7 +110,7 @@ def test_scale_x_and_y_stretch_separately(host):
 
 def test_position_moves_the_marker(host):
     assert marker(frame(host, position_x=0.25)) == [(0, 2)]
-    assert marker(frame(host, position_x=0, position_y=-0.25)) == [(2, 0)]
+    assert marker(frame(host, position_x=0, position_y=0.25)) == [(2, 0)]     # +y: down
 
 
 def test_each_mirror_mode_makes_its_symmetry(host):
@@ -153,7 +154,7 @@ def test_spin_at_one_turn_per_bar_has_turned_90_degrees_after_one_beat(ctx):
         host.load_patch(patch(spin=1))                          # 120 BPM, 4/4: a beat is 0.5 s
         host.set_time(0.5)
         host.run_frame()
-        assert marker(host.read_output("geometry1")) == [(6, 0)]
+        assert marker(host.read_output("geometry1")) == [(0, 6)]       # a quarter turn clockwise
 
 
 def test_changing_spin_never_jumps_the_angle(ctx):
