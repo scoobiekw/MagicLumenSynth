@@ -55,8 +55,8 @@ python -m ruff check .
 python -m pytest
 ```
 
-CI (`.github/workflows/tests.yml`) runs them on Windows and on Linux with Mesa's software OpenGL
-(where the GL tests that skip on the Windows runner run for real). macOS runs only by hand
+CI (`.github/workflows/tests.yml`) runs them on Windows, on a self-hosted runner (the maintainer's PC,
+where the GL tests run on its GPU), and on Linux with Mesa's software OpenGL. macOS runs only by hand
 (`.github/workflows/host-macos.yml`: `gh workflow run host-macos.yml --ref <branch>`), since its
 minutes cost about six times as much.
 
