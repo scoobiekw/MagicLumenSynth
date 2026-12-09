@@ -150,7 +150,7 @@ def row(name, kind, address, steps, frame, colour):
     x, y, w, h = frame
     tag = " ".join([kind, address] + [c for c, _ in steps])
     out = [node("RADIO", name, frame, [prop("color", "c", colour), prop("steps", "i", len(steps)),
-                                       prop("orientation", "i", 0), prop("tag", "s", tag),
+                                       prop("orientation", "i", 1), prop("tag", "s", tag),
                                        prop("script", "s", CHOICE_SCRIPT)],
                 values=value("x", 0) + value("touch", "false"))]
     step = w / len(steps)

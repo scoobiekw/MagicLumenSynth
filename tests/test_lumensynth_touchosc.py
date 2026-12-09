@@ -182,3 +182,12 @@ def test_every_label_shows_its_text_not_touchoscs_default():
     assert labels and all(v.get("text") for v in labels.values()), labels
     assert labels["routera_program_label"]["text"] == "Program"
     assert labels["mixer_mode_intersect"]["text"] != "Label"
+
+
+def test_every_row_of_choices_runs_left_to_right_under_its_labels():
+    """A RADIO's orientation 0 (north) stacks its steps top to bottom; 1 (east) runs them left to
+    right, the way the labels over them are laid out."""
+    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
+    radios = {n.findtext("properties/property[key='name']/value"): prop(n, "orientation")
+              for n in root.iter("node") if n.get("type") == "RADIO"}
+    assert radios and set(radios.values()) == {"1"}, radios
