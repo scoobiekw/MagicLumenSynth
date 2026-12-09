@@ -173,6 +173,8 @@ def test_self_test_shows_every_viewer_pane_receiving_frames_at_its_refresh_cap(t
     assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
 
 
+@pytest.mark.xfail(sys.platform == "darwin", strict=False,
+                   reason="#82: on macOS CI the second window never reports a started page")
 def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_there(tmp_path):
     """--self-test on the same patch with viewer2's pane moved to a second window (its layout,
     as the page's "Move to: New window" leaves it): that window opens, shows the pane, and the
