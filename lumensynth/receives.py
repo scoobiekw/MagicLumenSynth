@@ -9,7 +9,8 @@ a texture shared on the GPU), and `swizzle` maps its channels to RGBA.
 
   spout    Texture In on Windows: SpoutGL, shared on the GPU (no copy through the CPU)
   syphon   Texture In on macOS: syphon-python, read back through the CPU
-  ndi      NDI In: cyndilib (the NDI runtime ships inside it). Full NDI and NDI|HX alike: the
+  ndi      NDI In: cyndilib, over the NDI runtime installed on the computer (ndi_runtime.py;
+           the app doesn't ship one). Full NDI and NDI|HX alike: the
            NDI SDK decodes HX (H.264 and H.265) when it receives. The SDK converts to RGBA
            (picking the YUV matrix), and its frame sync gives the newest frame on demand, so
            receiving never waits on the network
@@ -39,6 +40,7 @@ import time
 
 import numpy as np
 
+from . import ndi_runtime
 from .sends import video_system
 
 GL_TEXTURE_2D = 0x0DE1
@@ -208,11 +210,12 @@ class NdiReceiver(CpuReceiver):
 
     def __init__(self, name, finder, bandwidth="highest"):
         try:
+            ndi_runtime.prepare()
             from cyndilib.receiver import Receiver as NdiRecv
             from cyndilib.video_frame import VideoFrameSync
             from cyndilib.wrapper.ndi_recv import RecvBandwidth, RecvColorFormat
-        except ImportError as e:
-            raise Unavailable(f"NDI needs cyndilib ({e})") from e
+        except (ImportError, OSError) as e:
+            raise Unavailable(ndi_runtime.missing(e)) from e
         super().__init__()
         self.finder, self.wanted = finder, name
         self.receiver = NdiRecv(color_format=RecvColorFormat.RGBX_RGBA,
@@ -381,9 +384,10 @@ class Receives:
         """The NDI finder, opened on first use and shared by NDI In's receivers and lists."""
         if self._finder is None:
             try:
+                ndi_runtime.prepare()
                 from cyndilib.finder import Finder
-            except ImportError as e:
-                raise Unavailable(f"NDI needs cyndilib ({e})") from e
+            except (ImportError, OSError) as e:
+                raise Unavailable(ndi_runtime.missing(e)) from e
             self._finder = Finder()
             self._finder.open()
         return self._finder

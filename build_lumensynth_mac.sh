@@ -1,5 +1,7 @@
 #!/bin/bash
 # Build "Magic LumenSynth.app" for macOS (Video Out over Syphon, the window, USB MIDI).
+# No NDI In yet: cyndilib's macOS modules link to the NDI runtime in its wheel, which the app may
+# not ship (lumensynth/ndi_runtime.py), so cyndilib is left out.
 # Magic Moire Studio's app is build_mac.sh's; the two products share nothing here.
 #
 #   ./build_lumensynth_mac.sh
@@ -17,7 +19,7 @@ echo "==> Setting up build environment (.venv-lumensynth-mac)"
 source .venv-lumensynth-mac/bin/activate
 python -m pip install --upgrade pip >/dev/null
 # moderngl 6 is a different API; syphon-python 0.2.0 is the one Video Out's Syphon send is written against.
-python -m pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]==0.2.0" cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0" pyinstaller
+python -m pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]==0.2.0" opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0" pyinstaller
 python -c 'import moderngl, syphon, webview, rtmidi; print("moderngl, syphon, webview and rtmidi import OK")'
 
 # The page, the modules' manifests and GLSL, the shared MoireField.glsl (vendor/MagicMoireStudio), the TouchOSC layout and
@@ -28,8 +30,8 @@ pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --add-data "lumensynth/page.html:lumensynth" --add-data "lumensynth/modules:lumensynth/modules" --add-data "lumensynth/touchosc:lumensynth/touchosc" \
   --add-data "vendor/MagicMoireStudio/shaders/MoireField.glsl:shaders" --add-data "shaders/LumenSource.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." \
   --collect-submodules lumensynth \
-  --collect-all syphon --collect-all cyndilib --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all link --hidden-import _link \
-  --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
+  --collect-all syphon --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all link --hidden-import _link \
+  --exclude-module cyndilib --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
   lumensynth_app.py
 
 echo
