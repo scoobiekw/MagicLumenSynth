@@ -187,8 +187,7 @@ PROBE = """(() => {
 })()"""
 # --self-test clicks a box in the node graph pane once (#77): it becomes the last Preview
 GRAPH_EXERCISE = "typeof window.graphExercise === 'function' ? window.graphExercise() : null"
-PAGE_WAIT = 120             # seconds the self-test waits for the page to start (GitHub's Intel Mac
-                            # runner, drawing in software, takes over a minute)
+PAGE_WAIT = 120             # seconds the self-test waits for the page to start (--self-test-wait)
 FRAMES_WAIT = 30            # seconds the self-test waits for the host's frames once the page is up
                             # (and the pane windows: a software renderer opens them slowly)
 VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
@@ -332,11 +331,11 @@ def self_test(window, report, timeout=60, pane_windows=dict):
     print(f"Self-test: done after {time.monotonic() - t0:.1f} s, closing the window", flush=True)
     window.destroy()
 
-def run(url, stopped, stop, storage, report=None, closed=None, patches=None):
+def run(url, stopped, stop, storage, report=None, closed=None, patches=None, page_wait=None):
     """Shows url in a window until it's closed (then calls stop()) or stopped is set, with the
     pane windows its layout has (WindowApi.sync_windows; closed(window id) when the performer
     closes one). With a report dict (--self-test) it reads the started page into report and
-    closes (self_test). patches opens and saves patch files from the File menu's dialogs
+    closes (self_test), waiting up to page_wait seconds (PAGE_WAIT) for the page to start. patches opens and saves patch files from the File menu's dialogs
     (WindowApi). Returns False if no window could be made; the caller then opens the browser."""
     try:
         import webview
@@ -358,7 +357,7 @@ def run(url, stopped, stop, storage, report=None, closed=None, patches=None):
 
     threading.Thread(target=close_when_stopped, daemon=True).start()
     if report is not None:
-        threading.Thread(target=self_test, args=(window, report, PAGE_WAIT, api._pane_windows), daemon=True).start()
+        threading.Thread(target=self_test, args=(window, report, page_wait or PAGE_WAIT, api._pane_windows), daemon=True).start()
     window.events.closed += stop
     try:
         # private_mode off + a storage folder: the page's localStorage survives restarts.

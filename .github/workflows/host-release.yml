@@ -85,17 +85,19 @@ jobs:
         # The runner draws with Apple's software renderer, so the canvas is small, as in the tests
         # (host-macos.yml): at the app's 1920x1080 it draws a frame every few seconds, each render
         # holding Python's lock, and the window's scripts never get an answer back to Python.
-        # If it hasn't finished in 300 s, the app prints every thread's stack (SIGUSR1) and a
+        # Even so its first frame, which builds every module's shaders, holds the page back for
+        # half a minute (arm64) or over two (Intel), so the self-test waits up to 420 s for the page.
+        # If it hasn't finished in 600 s, the app prints every thread's stack (SIGUSR1) and a
         # screenshot of the runner's screen is kept with the run, to show where it stuck.
         run: |
           mkdir -p "$RUNNER_TEMP/st"
-          LUMENSYNTH_CONFIG_DIR="$RUNNER_TEMP/st" "$APP/Contents/MacOS/Magic LumenSynth" --self-test --size 320x180 &
+          LUMENSYNTH_CONFIG_DIR="$RUNNER_TEMP/st" "$APP/Contents/MacOS/Magic LumenSynth" --self-test --size 320x180 --self-test-wait 420 &
           pid=$!
-          for i in $(seq 1 300); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          for i in $(seq 1 600); do kill -0 $pid 2>/dev/null || break; sleep 1; done
           if kill -0 $pid 2>/dev/null; then
             kill -USR1 $pid; sleep 3
             screencapture -x "$RUNNER_TEMP/self-test-screen.png" || true
-            kill $pid; echo "::error::The self-test didn't finish in 300 s: its threads' stacks are above"; exit 1
+            kill $pid; echo "::error::The self-test didn't finish in 600 s: its threads' stacks are above"; exit 1
           fi
           set +e; wait $pid; code=$?; set -e
           cat "$RUNNER_TEMP/st/self-test.json" || echo "no self-test.json"

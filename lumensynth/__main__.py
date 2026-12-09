@@ -5,6 +5,7 @@ current patch live at 60 fps, sending its Outputs over Spout or Syphon.
         --browser       the page in the browser instead;  --no-window  no window (tests, dev)
         --self-test     open the window, check the page started and its preview gets frames,
                         write self-test.json in the settings folder and exit 0, 1 or 2
+        --self-test-wait S   how long it waits for the page to start (default 120 s)
         --port, --osc-port, --feedback-port, --rtpmidi-port   other ports than 8775 (or the
                         next free), 9010, 9011 and 5004
     python -m lumensynth --headless [--patch patch.json] [--size WxH] [--seconds S]
@@ -54,6 +55,8 @@ def main(argv=None):
     ap.add_argument("--browser", action="store_true", help="show the page in the browser, not a window")
     ap.add_argument("--no-window", action="store_true", help="show nothing; serve the page over HTTP")
     ap.add_argument("--self-test", action="store_true", help="check the window works, then exit")
+    ap.add_argument("--self-test-wait", type=float, default=window.PAGE_WAIT,
+                    help="seconds --self-test waits for the page to start")
     ap.add_argument("--port", type=int, default=HTTP_PORT, help="HTTP port (the next free of 20)")
     ap.add_argument("--osc-port", type=int, default=OSC_PORT)
     ap.add_argument("--feedback-port", type=int, default=FEEDBACK_PORT)
@@ -70,15 +73,15 @@ def main(argv=None):
     return run_app(args, argv, size)
 
 
-SELF_TEST_STACKS = 200      # seconds into a --self-test to print every thread's stack, if it's still running
+SELF_TEST_STACKS = 80       # seconds after its page wait to print a --self-test's stacks, if it's still running
 
 
-def show_stacks_if_stuck():
-    """For --self-test: print every thread's stack (to stderr) if it is still running after
-    SELF_TEST_STACKS seconds, or when sent SIGUSR1 (CI does, before it gives up), so a self-test
-    that hangs says where."""
+def show_stacks_if_stuck(wait):
+    """For --self-test (waiting up to wait seconds for the page): print every thread's stack (to
+    stderr) if it is still running SELF_TEST_STACKS seconds after that, or when sent SIGUSR1 (CI
+    does, before it gives up), so a self-test that hangs says where."""
     try:
-        faulthandler.dump_traceback_later(SELF_TEST_STACKS, exit=False)
+        faulthandler.dump_traceback_later(wait + SELF_TEST_STACKS, exit=False)
         if hasattr(signal, "SIGUSR1"):
             faulthandler.register(signal.SIGUSR1, all_threads=True)
     except (RuntimeError, ValueError, AttributeError):   # no stderr (a windowed build on Windows)
@@ -88,7 +91,7 @@ def show_stacks_if_stuck():
 def run_app(args, argv, size):
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
     if args.self_test:
-        show_stacks_if_stuck()
+        show_stacks_if_stuck(args.self_test_wait)
     folder = settings.config_dir()
     app = App(folder, size, port=args.port, osc_port=args.osc_port, feedback_port=args.feedback_port,
               rtpmidi_port=args.rtpmidi_port, patch=args.patch)
@@ -100,7 +103,8 @@ def run_app(args, argv, size):
             app.edit_layout({"op": "close_window", "window": wid})
         if mode == "window":
             app.screens = window.screens        # the View menu's "Fullscreen on screen n"
-        if mode == "window" and not window.run(app.url, app.stopped, app.stop, folder, report, closed, app):
+        if mode == "window" and not window.run(app.url, app.stopped, app.stop, folder, report, closed, app,
+                                                     page_wait=args.self_test_wait):
             if report is not None:
                 report["error"] = "no app window"
             else:
