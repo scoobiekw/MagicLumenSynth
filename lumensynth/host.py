@@ -813,6 +813,10 @@ class Host:
                     inst.name = str(raw.get("name", raw["id"]))
                     if "position" in raw:
                         inst.extra["position"] = raw["position"]
+                    if edits_module.HIDDEN in raw:          # a Matrix's visible points
+                        inst.extra[edits_module.HIDDEN] = list(raw[edits_module.HIDDEN])
+                    else:
+                        inst.extra.pop(edits_module.HIDDEN, None)
             elif not self._swap_in(before, edited, edits):
                 return
         self._changed()
@@ -948,32 +952,38 @@ class Host:
 
     def matrix(self, instance_id):
         """A Matrix router's grid (matrix.py), as the Parameters pane draws it:
-        {"inputs":  [{"id", "number", "source": the name of the instance wired in or None, "wired"}],
+        {"inputs":  [{"id", "number", "source": the name of the instance wired in or None, "wired",
+                      "hidden"}],
          "outputs": [{"id", "number", "feeds": the names of the instances it is wired into, in
-                      patch order, "wired", "live": the input number it shows now (0: none),
-                      "pending": the input number waiting for the quantize point, or None}]}
-        Raises KeyError for an instance that isn't a Matrix."""
+                      patch order, "wired", "hidden", "live": the input number it shows now (0:
+                      none), "pending": the input number waiting for the quantize point, or None}],
+         "hidden_live": how many hidden outputs show an input}
+        "hidden": a visible point hidden in the grid (edits.py's view edit); a row's spare is
+        never hidden. Raises KeyError for an instance that isn't a Matrix."""
         with self.lock:
             inst = self._instance(instance_id)
             if inst is None or not matrix_module.is_matrix(inst):
                 raise KeyError(f"no Matrix router {instance_id!r} in the patch")
             others = self.graph.instances.values()
+            hide = set(inst.extra.get(edits_module.HIDDEN, [])) - {      # the spares are always shown
+                inst.manifest.inputs[-1].id, inst.manifest.outputs[-1].id}
             inputs = []
             for p in inst.manifest.inputs:
                 src = inst.wires.get(p.id)
                 inputs.append({"id": p.id, "number": matrix_module.number(p.id, matrix_module.INPUT),
                                "source": self.graph.instances[src[0]].name if src else None,
-                               "wired": src is not None})
+                               "wired": src is not None, "hidden": p.id in hide})
             pending = {pid: value for _, q, pid, value in self._queued if q is inst}     # the last one wins
             outputs = []
             for p in inst.manifest.outputs:
                 feeds = [o.name for o in others for source in o.wires.values() if source == (inst.id, p.id)]
                 waiting = pending.get(p.id)
                 outputs.append({"id": p.id, "number": matrix_module.number(p.id, matrix_module.OUTPUT),
-                                "feeds": feeds, "wired": bool(feeds),
+                                "feeds": feeds, "wired": bool(feeds), "hidden": p.id in hide,
                                 "live": int(round(inst.values.targets[p.id])),
                                 "pending": None if waiting is None else int(round(waiting))})
-            return {"inputs": inputs, "outputs": outputs}
+            return {"inputs": inputs, "outputs": outputs,
+                    "hidden_live": sum(1 for o in outputs if o["hidden"] and o["live"])}
 
     def watch(self, instance_ids):
         """Set the instances the window shows (Viewers; an Output's full preview): from the next frame they

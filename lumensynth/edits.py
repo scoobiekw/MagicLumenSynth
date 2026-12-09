@@ -21,6 +21,11 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
     {"op": "rename", "id": "pattern3", "name": "Deck A"}
         the instance's display name (what the page shows; its id, so its control addresses,
         stays); empty or blank: none, so it shows its id. /lumensynth/<instance>/name <text> too
+    {"op": "view", "id": "matrix1", "port": "output3", "hidden": true}
+        a Matrix router's visible points (#88): hide or show one of its ports in its grid. Hidden
+        ports are kept in the instance's "hidden" list (omitted when empty); they still route,
+        and the node graph shows them. Wiring a port shows it again (a newly wired point is
+        visible). Compiles nothing.
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
 an edit that applies, applies, also to what is on air.
 """
@@ -30,9 +35,11 @@ import re
 from .manifest import ManifestError
 from .messages import PREFIX
 
-ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME = (
-    "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename")   # edit ops
-IN_PLACE = (PLACE, NAME)                        # edits that change no picture: nothing compiles
+ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW = (
+    "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
+    "view")                                     # edit ops
+IN_PLACE = (PLACE, NAME, VIEW)                  # edits that change no picture: nothing compiles
+HIDDEN = "hidden"                               # an instance's hidden ports (a Matrix's grid)
 ADD_INSTANCE = PREFIX + "/instance/add"         # <module> [<id>]
 REMOVE_INSTANCE = PREFIX + "/instance/remove"   # <id>
 ADD_WIRE = PREFIX + "/wire/add"                 # <from instance> <output> <to instance> <input>
@@ -151,6 +158,17 @@ def apply(patch, edits, main_ports=None):
             src, dst = _find(patch, src), _find(patch, dst)
             patch["wires"] = [w for w in patch["wires"] if w["to"] != [dst, inp]]
             patch["wires"].append({"from": [src, out], "to": [dst, inp]})
+            _show(patch, dst, inp)                  # a newly wired point is visible
+            _show(patch, src, out)
+        elif op == VIEW:
+            iid, port, hide = _find(patch, edit.get("id")), edit.get("port"), edit.get("hidden")
+            if not isinstance(port, str) or not isinstance(hide, bool):
+                raise ManifestError(f"a view edit names a port and hidden true/false, not {edit!r}")
+            if hide:
+                inst = next(i for i in patch["instances"] if i["id"] == iid)
+                inst[HIDDEN] = sorted({*inst.get(HIDDEN, []), port})
+            else:
+                _show(patch, iid, port)
         elif op == REMOVE_WIRE_OP:
             dst, inp = _port(edit.get("to"), "to")
             dst = _find(patch, dst)
@@ -161,6 +179,15 @@ def apply(patch, edits, main_ports=None):
         else:
             raise ManifestError(f"not an edit: {edit!r}")
     return patch
+
+
+def _show(patch, iid, port):
+    """Take `port` off instance iid's hidden ports (the key goes when none are left)."""
+    inst = next(i for i in patch["instances"] if i["id"] == iid)
+    if port in inst.get(HIDDEN, []):
+        inst[HIDDEN] = [p for p in inst[HIDDEN] if p != port]
+        if not inst[HIDDEN]:
+            del inst[HIDDEN]
 
 
 def message(name, args):

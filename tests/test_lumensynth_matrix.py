@@ -181,13 +181,13 @@ def test_the_host_reports_the_grid(host):
     shown(host, 1.25)
     cut(host, 2, 3)
     grid = host.matrix("matrix1")
-    assert grid["inputs"][:2] == [{"id": "input1", "number": 1, "source": "Flat 1", "wired": True},
-                                  {"id": "input2", "number": 2, "source": "Flat 2", "wired": True}]
-    assert grid["inputs"][3] == {"id": "input4", "number": 4, "source": None, "wired": False}
+    assert grid["inputs"][:2] == [{"id": "input1", "number": 1, "source": "Flat 1", "wired": True, "hidden": False},
+                                  {"id": "input2", "number": 2, "source": "Flat 2", "wired": True, "hidden": False}]
+    assert grid["inputs"][3] == {"id": "input4", "number": 4, "source": None, "wired": False, "hidden": False}
     assert grid["outputs"][1] == {"id": "output2", "number": 2, "feeds": ["View 2"], "wired": True,
-                                  "live": 2, "pending": 3}
+                                  "hidden": False, "live": 2, "pending": 3}
     assert grid["outputs"][3] == {"id": "output4", "number": 4, "feeds": [], "wired": False,
-                                  "live": 0, "pending": None}
+                                  "hidden": False, "live": 0, "pending": None}
     shown(host, 2.05)
     assert host.matrix("matrix1")["outputs"][1]["pending"] is None
 
@@ -219,7 +219,67 @@ def test_a_new_instance_gets_a_readable_name(host):
     assert next(i for i in host.patch()["instances"] if i["id"] == iid)["name"] == "Matrix 2"
 
 
-# --- The grid in the Parameters pane (#87): what the page reads and what its clicks send
+# --- Visible points (#88): which of a Matrix's inputs and outputs its grid shows
+
+def view(host, port, hidden=True, matrix="matrix1"):
+    host.apply_edits([{"op": "view", "id": matrix, "port": port, "hidden": hidden}])
+
+
+def hidden(host, matrix="matrix1"):
+    grid = host.matrix(matrix)
+    return [p["id"] for side in ("inputs", "outputs") for p in grid[side] if p["hidden"]]
+
+
+def test_everything_is_visible_until_hidden(host):
+    assert hidden(host) == []
+    assert "hidden" not in host.patch()["instances"][0]           # omitted when nothing is hidden
+
+
+def test_hiding_a_point_changes_the_grid_but_not_routing_osc_or_the_node_graph(host):
+    view(host, "input2")
+    view(host, "output3")
+    assert hidden(host) == ["input2", "output3"]
+    assert shown(host) == [1, 2, 3]                                # still routing
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    cut(host, 3, 2)                                                # OSC reaches a hidden output
+    assert shown(host) == [1, 2, 2]
+    assert "input2" in ports(host, "inputs") and "output3" in ports(host, "outputs")
+    view(host, "input2", hidden=False)
+    assert hidden(host) == ["output3"]
+
+
+def test_the_grid_counts_hidden_outputs_that_are_live(host):
+    view(host, "output2")
+    view(host, "output4")                                          # the spare: can't be hidden
+    assert host.matrix("matrix1")["hidden_live"] == 1
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    cut(host, 2, 0)
+    shown(host)
+    assert host.matrix("matrix1")["hidden_live"] == 0
+
+
+def test_spares_and_newly_wired_points_are_visible(host):
+    view(host, "input4")
+    assert hidden(host) == []                                      # the spare stays shown
+    view(host, "input3")
+    host.remove_wire(("matrix1", "input3"))
+    host.add_wire(("flat3", "picture"), ("matrix1", "input3"))     # newly wired: shown again
+    assert hidden(host) == []
+
+
+def test_hidden_points_are_saved_per_matrix_and_reopen(host, ctx):
+    host.add_instance({"id": "matrix2", "module": "matrix"})
+    host.add_wire(("flat1", "picture"), ("matrix2", "input1"))
+    view(host, "output1")
+    view(host, "input1", matrix="matrix2")
+    saved = host.patch()
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as again:
+        again.load_patch(saved)
+        assert hidden(again) == ["output1"]
+        assert hidden(again, "matrix2") == ["input1"]
+
+# --- The grid in the Parameters pane (#87): what the page reads and what its clicks send.
+# Last in the file: starting the app leaves this module's GL context not current.
 
 def test_the_page_gets_the_grid_and_a_click_routes_after_the_beat(tmp_path):
     needs_gl()
@@ -248,3 +308,4 @@ def test_the_page_gets_the_grid_and_a_click_routes_after_the_beat(tmp_path):
         assert "output4" in params and "quantize" in params               # OSC, MIDI learn: still parameters
     finally:
         a.close()
+
