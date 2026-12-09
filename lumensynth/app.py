@@ -37,7 +37,11 @@ HTTP API (JSON in and out):
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
-                              (sends_over: "Spout" or "Syphon"), the clock (Host.status), Stage
+                              (sends_over: "Spout" or "Syphon"), for a source module (Texture In, NDI In, Camera In) its
+                              receive status ("source": Host.status's), what it receives over
+                              (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
+                              found ("sources", names) and the parameter that names one
+                              ("names_source"), the clock (Host.status), Stage
                               white, canvas, GPU warning, (a parameter with a modulator: its
                               settings "mod" and its value as modulated now, "live"),
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
@@ -122,7 +126,9 @@ from .params import to_norm
 from .preview import Previews
 from .manifest import QUANTIZE_LABELS
 from .router import BUS_NAMES, BUSES, is_router
+from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
+from .services import SourceService
 from .thumbs import Thumbnails
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
 from .viewers import FOLLOWS_LABELS
@@ -492,11 +498,17 @@ class App:
             m = host.registry.get(raw["module"], raw["version"])
             inst = host.graph.instances.get(raw["id"])      # None if a patch loaded since patch()
             is_output = inst is not None and inst.send is not None
+            source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
+            system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[host.sends.system] if is_output else None,
+                              **({"source": status["sources"].get(raw["id"]),
+                                  "receives_over": RECEIVE_SYSTEMS[system],
+                                  "sources": host.receives.sources(system),
+                                  "names_source": source.name} if source else {}),
                               "params": [parameter(p, raw["params"].get(p.id), inst.values if inst else None)
                                          for p in m.parameters],
                               "presets": host.presets.names(m.id),

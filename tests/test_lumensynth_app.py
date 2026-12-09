@@ -904,3 +904,20 @@ def test_the_page_takes_its_menu_bar_from_the_host(app):
     assert config["version"] and config["settings_folder"]                          # for Help > About
     page, _ = app.get("/")
     assert b'"File"' not in page and b"Full preview" not in page                   # no copy in the page
+
+
+def test_a_source_module_shows_what_it_receives_over_and_the_sources_found(app):
+    assert app.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "ndi_in", "id": "ndi9"}}]})["ok"]
+    try:
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            inst = instance(app.json("/api/state"), "ndi9")
+            if inst.get("source") and (inst["source"]["source"] or inst["source"]["error"]):
+                break
+            time.sleep(0.1)
+        assert inst["receives_over"] == "NDI" and inst["names_source"] == "source"
+        assert isinstance(inst["sources"], list)            # what this network has: none in CI
+        assert inst["source"]["system"] == "ndi"            # waiting, or no NDI here: it says which
+        assert inst["source"]["source"] or inst["source"]["error"]      # the source it found, or why none
+    finally:
+        app.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "ndi9"}]})

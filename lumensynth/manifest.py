@@ -58,6 +58,7 @@ from .services import SERVICES
 
 KINDS = ("picture", "phase", "coordinates", "polarization")
 PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color", "text")
+HOST_UNIFORMS = ("resolution", "time", "seed", "beat", "bpm", "beats_per_bar")   # graph.py sets these
 QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
 QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
@@ -189,6 +190,8 @@ def _parameter(raw, where):
     pid, ptype = raw.get("id", ""), raw.get("type")
     if not _ID.match(str(pid)):
         raise ManifestError(f"{where}: bad parameter id {pid!r}")
+    if pid in HOST_UNIFORMS:
+        raise ManifestError(f"{where}: parameter id {pid!r} is a uniform the host sets (graph.py)")
     if ptype not in PARAM_TYPES:
         raise ManifestError(f"{where}: parameter {pid} has unknown type {ptype!r}")
     default = raw.get("default")
