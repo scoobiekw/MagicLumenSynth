@@ -198,6 +198,8 @@
       <ul class="sources" id="sources"></ul>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <button id="tap" title="Tap tempo (T)">Tap</button>
+      <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
+        <input type="checkbox" id="link"> Ableton Link</label> <span id="linkPeers"></span></div>
     </div>
   <section id="instances"></section>
 </div>
@@ -602,6 +604,13 @@ function renderClock(c) {
   });
 }
 
+// Ableton Link: on or off, and how many Link apps are in its session.
+function renderLink(l) {
+  if (!l) return;
+  if (document.activeElement !== $("link")) $("link").checked = l.enabled;
+  $("linkPeers").textContent = l.error ? l.error : !l.enabled ? "" : l.peers === 1 ? "1 peer" : `${l.peers} peers`;
+}
+
 // ---------------------------------------------------------------- state
 // An idle instance (nothing on air or watched reads it, so it doesn't run) shows its thumbnail dimmed.
 function dimIdle(inst) {
@@ -644,6 +653,7 @@ function render(s) {
     dimIdle(inst);
   }
   renderClock(s.clock);
+  renderLink(s.link);
   $("patchName").textContent = s.patch_name ? `Patch: ${s.patch_name}` : "Patch: not saved";
   const sw = $("stageWhite");
   if (document.activeElement !== sw) sw.value = s.stage_white;
@@ -686,6 +696,7 @@ async function boot() {
   for (let n = 1; n <= CFG.max_beats_per_bar; n++) $("beatsPerBar").append(new Option(n, n));
   $("beatsPerBar").onchange = e => send(CFG.control.beats_per_bar, Number(e.target.value));
   $("tap").onclick = () => send(CFG.control.tap);
+  $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
   document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "t" && !/INPUT|SELECT/.test(e.target.tagName)) send(CFG.control.tap); });
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };

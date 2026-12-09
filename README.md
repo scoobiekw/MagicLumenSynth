@@ -36,8 +36,8 @@ git add vendor/MagicMoireStudio && git commit -m "Magic Moire Studio <version>"
 You need Python 3.12 or newer.
 
 ```bash
-pip install numpy pillow "moderngl<6" glcontext SpoutGL cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi   # Windows
-pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]" cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi   # macOS
+pip install numpy pillow "moderngl<6" glcontext SpoutGL cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0"   # Windows
+pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]" cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0"   # macOS
 python -m lumensynth                 # the window
 python -m lumensynth --browser       # the page in the browser instead
 python -m lumensynth --help          # headless runs, one-frame renders, ports
@@ -68,7 +68,7 @@ new patch is). One landscape page has:
 - **Router A** and **Router B**: Program and Preview buttons for inputs 1 and 2 (the rig's
   Looks), **Take**, and Quantize (Now, Beat, Bar).
 - **Mixer**: the A–B crossfade, **Auto** with its length in beats, and the blend Mode.
-- **Clock**: **Tap** (tap tempo) and the clock source (Pulse, Resolume, rtpMIDI, USB MIDI): the
+- **Clock**: **Tap** (tap tempo) and the clock source (Link, Pulse, Resolume, rtpMIDI, USB MIDI): the
   one picked leads the master clock when it is there. Tap tempo always comes last, so it isn't one
   to pick.
 
