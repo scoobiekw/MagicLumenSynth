@@ -7,3 +7,17 @@
 - **App window** (pywebview, `lumensynth/window.py`): `--self-test` opens it, checks the page started and its preview gets frames, and exits 0/1/2 with `self-test.json` in the settings folder. To look at it, start your own copy (throwaway `LUMENSYNTH_CONFIG_DIR`) and capture it with `tools/window_shot.ps1 -ProcessId <its pid>`, never the screen: the user's own copy shares the title.
 - **Releasing**: `release.ps1 -Version X -Notes notes.md -MacOS checked|unchecked` (try `-DryRun` first). It waits for CI, builds, self-tests and publishes; see "Building and releasing" in README.md.
 - **Review standards**: CODING_STANDARDS.md. **Vocabulary**: GLOSSARY.md.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues in scoobiekw/MagicLumenSynth, via `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
