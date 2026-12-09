@@ -17,3 +17,7 @@ Tests drive the public seams: the headless `Host` (`tests/test_lumensynth_host.p
 ## Old saved data keeps loading
 
 Patches, module presets, Looks and OSC addresses outlive releases. A renamed module or setting still loads in its old form (a patch's `spout_out` or `syphon_out` opens as Video Out: `RENAMED` in `lumensynth/manifest.py`), and TouchOSC layouts built for an older version keep working.
+
+## Issue references name their repo
+
+Issues here were renumbered when they moved from scoobiekw/MagicMoireStudio (2026-12-08; `docs/ISSUE_MAP.md`). In code comments, docs and commit messages, a bare `#N` means an issue or PR in this repo; one in Magic Moire Studio is written `scoobiekw/MagicMoireStudio#N`. Older bare `#N` from before the split are Magic Moire Studio's: rewrite one to its new number when you touch the line.
