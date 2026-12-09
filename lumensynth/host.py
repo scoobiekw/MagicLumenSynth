@@ -166,6 +166,7 @@ NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <t
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
+ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
 LINK_ADDRESS = PREFIX + "/link"                 # Ableton Link on (1) or off (0)
 LINK_FILE = "link.json"                         # the settings folder's: {"enabled": bool}
 RESOLUME_ADDRESS = PREFIX + "/resolume_address"
@@ -941,7 +942,8 @@ class Host:
         modulated now (a rate: its speed), and its modulator's settings (/mod/<setting>): these
         change every frame, so feedback sends them at its capped rate (OscFeedback.tick). Last,
         the master clock's priority order (/lumensynth/clock_priority), whose first source is the
-        one a controller's clock source shows."""
+        one a controller's clock source shows. Each Router also reports how many inputs it offers
+        (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only."""
         out = []
         with self.lock:
             for inst in (self.graph.instances.values() if self.graph else ()):
@@ -963,6 +965,8 @@ class Host:
                     if lfo is not None:
                         out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
                                 for k, v in lfo.settings().items()]
+                if routers.of(inst) is not None:    # how many inputs a controller's row offers
+                    out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))

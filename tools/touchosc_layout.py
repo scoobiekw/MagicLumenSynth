@@ -21,20 +21,62 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODULES = os.path.join(ROOT, "lumensynth", "modules")
 OUT = os.path.join(ROOT, "lumensynth", "touchosc", "MagicLumenSynth.tosc")
 SIZE = (1024, 768)                      # landscape tablet
+MAX_INPUTS = 16                         # the most inputs a Router's row grows to (labels made up front)
 CLOCK_SOURCES = [("link", "Link"), ("pulse", "Pulse"), ("resolume", "Resolume"), ("rtpmidi", "rtpMIDI"), ("usb_midi", "USB MIDI")]
 
 CHOICE_SCRIPT = """\
 -- A row of choices for MagicLumenSynth. The tag is "<names|numbers> <address> <choice> ...",
 -- one choice per step: picking a step sends its choice to the address, and the host's
 -- feedback for the address selects the step whose choice it names.
-local kind, address, choices = nil, nil, {}
+-- A Router's inputs: "inputs <address> <count address> 1 2 ...": the host's feedback on the
+-- count address (how many inputs the Router offers) gives the row that many steps, 1 to n
+-- (up to MAX), and shows and spreads its step labels, named <row>_1 .. <row>_<MAX>, to match.
+local MAX = %(max)d
+local kind, address, count, choices = nil, nil, nil, {}
 local quiet = false
+local current = nil
 
 local function parse()
   local words = {}
-  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
-  kind, address, choices = words[1], words[2], {}
-  for i = 3, #words do choices[#choices + 1] = words[i] end
+  for w in string.gmatch(self.tag, "%%S+") do words[#words + 1] = w end
+  kind, address, count, choices = words[1], words[2], nil, {}
+  local first = 3
+  if kind == "inputs" then count, first = words[3], 4 end
+  for i = first, #words do choices[#choices + 1] = words[i] end
+end
+
+local function select(value)
+  for i, choice in ipairs(choices) do
+    local same
+    if kind == "names" then same = string.lower(choice) == string.lower(tostring(value))
+    else same = tonumber(choice) == tonumber(value) end
+    if same then
+      quiet = true
+      self.values.x = i - 1
+      quiet = false
+    end
+  end
+end
+
+local function resize(n)
+  n = math.max(1, math.min(MAX, math.floor(n)))
+  choices = {}
+  for i = 1, n do choices[i] = tostring(i) end
+  quiet = true
+  self.steps = n
+  quiet = false
+  local x, w = self.frame.x, self.frame.w / n
+  for i = 1, MAX do
+    local label = self.parent:findByName(self.name .. "_" .. i)
+    if label ~= nil then
+      label.visible = i <= n
+      if i <= n then
+        label.frame.x = math.floor(x + (i - 1) * w + 0.5)
+        label.frame.w = math.floor(w + 0.5)
+      end
+    end
+  end
+  if current ~= nil then select(current) end
 end
 
 function init()
@@ -46,24 +88,21 @@ function onValueChanged(key)
   if address == nil then parse() end
   local choice = choices[math.floor(self.values.x) + 1]
   if choice == nil then return end
-  if kind == "numbers" then sendOSC(address, tonumber(choice)) else sendOSC(address, choice) end
+  if kind == "names" then sendOSC(address, choice) else sendOSC(address, tonumber(choice)) end
 end
 
 function onReceiveOSC(message, connections)
   if address == nil then parse() end
-  if string.lower(message[1]) ~= string.lower(address) then return false end
+  local path = string.lower(message[1])
   local arg = message[2][1]
-  if arg == nil then return true end
-  for i, choice in ipairs(choices) do
-    local same
-    if kind == "numbers" then same = tonumber(choice) == tonumber(arg.value)
-    else same = string.lower(choice) == string.lower(tostring(arg.value)) end
-    if same then
-      quiet = true
-      self.values.x = i - 1
-      quiet = false
-    end
+  if count ~= nil and path == string.lower(count) then
+    if arg ~= nil then resize(tonumber(arg.value)) end
+    return true
   end
+  if path ~= string.lower(address) then return false end
+  if arg == nil then return true end
+  current = arg.value
+  select(current)
   return true
 end
 """
@@ -124,9 +163,9 @@ def node(type_, name, frame, props=(), values="", messages="", children=()):
             f"<messages>{messages}</messages>{kids}</node>")
 
 
-def label(name, text, frame, size=18):
+def label(name, text, frame, size=18, visible=True):
     """A label: TouchOSC shows its "text" value (the property alone shows "Label")."""
-    return node("LABEL", name, frame, [prop("textSize", "i", size),
+    return node("LABEL", name, frame, [prop("textSize", "i", size), prop("visible", "b", visible),
                                        prop("interactive", "b", False), prop("background", "b", False),
                                        prop("color", "c", COLOURS["text"])], values=value("text", text))
 
@@ -145,30 +184,39 @@ def fader(name, address, frame, colour):
                 messages=osc(address, "ANY", partial("VALUE", "FLOAT", "x", 0, 1), receive=True))
 
 
-def row(name, kind, address, steps, frame, colour):
-    """A RADIO of choices, `steps` [(choice, text)], left to right, with their names over it."""
+def row(name, kind, address, steps, frame, colour, count=None):
+    """A RADIO of choices, `steps` [(choice, text)], left to right, with their names over it.
+    `count`: for a Router's inputs ("numbers" 1..n), the address whose feedback gives how many it
+    offers; the row then grows and shrinks to it, with MAX_INPUTS labels made, the rest hidden."""
     x, y, w, h = frame
-    tag = " ".join([kind, address] + [c for c, _ in steps])
+    tag = " ".join(([kind, address] if count is None else ["inputs", address, count]) + [c for c, _ in steps])
+    # receive only: TouchOSC hands the script (onReceiveOSC) only what a message receives
+    messages = osc(address, "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False)
+    if count is not None:
+        messages += osc(count, "ANY", receive=True, send=False)
     out = [node("RADIO", name, frame, [prop("color", "c", colour), prop("steps", "i", len(steps)),
                                        prop("orientation", "i", 1), prop("tag", "s", tag),
-                                       prop("script", "s", CHOICE_SCRIPT)],
-                values=value("x", 0) + value("touch", "false"),
-                # receive only: TouchOSC hands the script (onReceiveOSC) only what a message receives
-                messages=osc(address, "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False))]
+                                       prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})],
+                values=value("x", 0) + value("touch", "false"), messages=messages)]
     step = w / len(steps)
     out += [label(f"{name}_{c}", text, (round(x + i * step), y, round(step), h), 16)
             for i, (c, text) in enumerate(steps)]
+    if count is not None:
+        out += [label(f"{name}_{i}", str(i), (round(x + w - step), y, round(step), h), 16, visible=False)
+                for i in range(len(steps) + 1, MAX_INPUTS + 1)]
     return out
 
 
 def router(rid, title, top, colour):
     names = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}
-    inputs = [("1", "1"), ("2", "2")]               # the rig's Looks; the third is its spare
+    inputs = [("1", "1"), ("2", "2")]   # the rig's Looks, to start; the rows follow the Router's inputs
     return [label(rid + "_title", title, (10, top, 300, 36), 24),
             label(rid + "_program_label", "Program", (10, top + 44, 110, 64)),
-            *row(rid + "_program", "numbers", f"/lumensynth/{rid}/program", inputs, (120, top + 44, 250, 64), colour),
+            *row(rid + "_program", "numbers", f"/lumensynth/{rid}/program", inputs, (120, top + 44, 250, 64), colour,
+                 count=f"/lumensynth/{rid}/inputs"),
             label(rid + "_preview_label", "Preview", (10, top + 116, 110, 64)),
-            *row(rid + "_preview", "numbers", f"/lumensynth/{rid}/preview", inputs, (120, top + 116, 250, 64), colour),
+            *row(rid + "_preview", "numbers", f"/lumensynth/{rid}/preview", inputs, (120, top + 116, 250, 64), colour,
+                 count=f"/lumensynth/{rid}/inputs"),
             *button(rid + "_take", "Take", f"/lumensynth/{rid}/take", (390, top + 44, 150, 136), colour),
             label(rid + "_quantize_label", "Quantize", (560, top + 44, 454, 36)),
             *row(rid + "_quantize", "names", f"/lumensynth/{rid}/quantize",

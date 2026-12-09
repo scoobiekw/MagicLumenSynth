@@ -58,6 +58,14 @@ def test_input_n_is_port_input_n():
     assert routers.input_port(12) == "input12"
 
 
+@pytest.mark.parametrize("module", ["router", "matrix"])
+def test_the_inputs_in_use_run_to_the_highest_wired_not_counting_the_spare(module):
+    assert routers.inputs_in_use(instance("r", module)) == 0
+    assert routers.inputs_in_use(instance("r", module, sources(3))) == 3
+    gap = {"input1": ("src1", "picture"), "input4": ("src4", "picture")}
+    assert routers.inputs_in_use(instance("r", module, gap)) == 4           # 2 and 3 are choices too
+
+
 def test_a_grown_port_knows_its_number_in_its_row():
     mx = instance("mx", "matrix", sources(2), wired_outputs={"output1"})
     assert [(p.id, p.number) for p in mx.manifest.inputs] == [("input1", 1), ("input2", 2), ("input3", 3)]

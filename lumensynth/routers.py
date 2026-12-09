@@ -28,6 +28,14 @@ def input_port(n):
     return f"{INPUT}{n}"
 
 
+def inputs_in_use(inst):
+    """How many inputs a Router instance offers to choose from: up to its highest wired one (an
+    unwired input below it is a choice too), not counting the spare; 0 when none is wired.
+    Feedback sends it (Host.controls, /lumensynth/<router>/inputs), so a controller's row of
+    inputs can grow and shrink with it."""
+    return max((p.number for p in inst.manifest.inputs if p.row == INPUT and p.id in inst.wires), default=0)
+
+
 def selected(inst, values=None):
     """{output port id: the input port id it shows, or None} for a Router instance
     (graph.Instance). `values`: its parameter values now (else its targets)."""
