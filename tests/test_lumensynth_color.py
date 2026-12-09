@@ -1,0 +1,145 @@
+"""The Color module through the headless Host (MagicLumenSynth, #89): an Effect that grades a
+picture in one fixed order, levels -> RGB gain/offset -> HSV -> brightness/contrast/gamma ->
+tint -> posterize/threshold -> invert -> channel swap -> amount, on the picture's colour as
+displayed (sRGB), leaving alpha alone. At its defaults it passes the picture through.
+
+The input is the swatch test module: one colour given in sRGB at an alpha. Outputs are read back
+the same way: un-premultiplied and encoded to sRGB, so the numbers here are what a performer sees."""
+import os
+import sys
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+
+TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+@pytest.fixture
+def host(ctx):
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=None) as h:
+        h.load_patch({"format": 3,
+                      "instances": [{"id": "swatch1", "module": "swatch"}, {"id": "color1", "module": "color"}],
+                      "wires": [{"from": ["swatch1", "picture"], "to": ["color1", "picture"]}]})
+        yield h
+
+
+def srgb(linear):
+    c = np.clip(np.asarray(linear, dtype=float), 0, None)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+def graded(host, rgb, a=1.0, **params):
+    """The Color module's output for an input of sRGB `rgb` at alpha `a`, with `params` set (all
+    else at its defaults): (sRGB r, g, b, alpha)."""
+    for k, v in zip("rgba", (*rgb, a)):
+        host.apply_control_message(f"/lumensynth/swatch1/{k}", [v])
+    for k, v in params.items():
+        host.apply_control_message(f"/lumensynth/color1/{k}", v if isinstance(v, list) else [v])
+    host.set_time(host.time + 10)           # every glide done
+    host.run_frame()
+    out = host.read_output("color1")[0, 0]
+    alpha = float(out[3])
+    return (*srgb(out[:3] / alpha).tolist(), alpha)
+
+
+def close(got, want, tol=2e-3):
+    return np.allclose(got, want, atol=tol)
+
+
+def test_the_defaults_pass_the_picture_through(host):
+    assert close(graded(host, (0.2, 0.5, 0.8), 0.5), (0.2, 0.5, 0.8, 0.5))
+
+
+def test_levels_stretch_and_gamma(host):
+    assert close(graded(host, (0.25, 0.5, 0.75), in_black=0.25, in_white=0.75)[:3], (0, 0.5, 1))
+    assert close(graded(host, (0.25, 0.25, 0.25), in_black=0, in_white=1, levels_gamma=2.0)[:3], [0.5] * 3)
+    assert close(graded(host, (0.5, 0.5, 0.5), levels_gamma=1, out_black=0.2, out_white=0.6)[:3], [0.4] * 3)
+
+
+def test_gain_doubles_red_and_offset_lifts(host):
+    assert close(graded(host, (0.25, 0.5, 0.5), gain_r=2.0)[:3], (0.5, 0.5, 0.5))
+    assert close(graded(host, (0.25, 0.5, 0.5), gain_r=1.0, offset_b=0.25)[:3], (0.25, 0.5, 0.75))
+
+
+def test_a_hue_shift_of_120_degrees_maps_red_to_green(host):
+    assert close(graded(host, (1, 0, 0), hue_shift=120)[:3], (0, 1, 0))
+
+
+def test_saturation_0_is_grey_and_value_scales(host):
+    r, g, b, _ = graded(host, (1, 0.5, 0), saturation=0)
+    assert close((r, g, b), [1.0] * 3)                 # HSV: grey at the colour's value
+    assert close(graded(host, (0.5, 0.25, 0), saturation=1, value=0.5)[:3], (0.25, 0.125, 0))
+
+
+def test_brightness_contrast_and_gamma(host):
+    assert close(graded(host, (0.5, 0.5, 0.5), brightness=0.1)[:3], [0.6] * 3)
+    assert close(graded(host, (0.75, 0.75, 0.75), brightness=0, contrast=2)[:3], [1.0] * 3)
+    assert close(graded(host, (0.25, 0.25, 0.25), contrast=1, gamma=2.0)[:3], [0.5] * 3)
+
+
+def test_tint_makes_a_duotone(host):
+    assert close(graded(host, (0, 0, 0), tint_a=["#ff0000"], tint_b=["#0000ff"], tint_amount=1)[:3], (1, 0, 0))
+    assert close(graded(host, (1, 1, 1))[:3], (0, 0, 1))
+
+
+def test_posterize_2_gives_two_levels(host):
+    assert close(graded(host, (0.3, 0.3, 0.3), posterize=2)[:3], [0.0] * 3)
+    assert close(graded(host, (0.7, 0.7, 0.7))[:3], [1.0] * 3)
+
+
+def test_threshold_gives_black_or_white(host):
+    assert close(graded(host, (0.6, 0.6, 0.6), threshold=1, threshold_level=0.5)[:3], [1.0] * 3)
+    assert close(graded(host, (0.4, 0.4, 0.4))[:3], [0.0] * 3)
+
+
+def test_invert(host):
+    assert close(graded(host, (0.25, 0.5, 1.0), invert=1)[:3], (0.75, 0.5, 0.0))
+
+
+def test_channel_swap(host):
+    assert close(graded(host, (0.1, 0.5, 0.9), channel_swap="bgr")[:3], (0.9, 0.5, 0.1))
+    assert close(graded(host, (0.1, 0.5, 0.9), channel_swap="gbr")[:3], (0.5, 0.9, 0.1))
+
+
+def test_amount_0_is_the_original(host):
+    assert close(graded(host, (0.25, 0.5, 1.0), invert=1, amount=0)[:3], (0.25, 0.5, 1.0))
+    assert close(graded(host, (0.25, 0.5, 1.0), amount=0.5)[:3], (0.5, 0.5, 0.5))
+
+
+def test_threshold_comes_after_hsv(host):
+    # value 2 lifts 0.4 to 0.8 first, so the threshold at 0.5 sees white (before HSV it would be black)
+    assert close(graded(host, (0.4, 0.4, 0.4), value=2, threshold=1, threshold_level=0.5)[:3], [1.0] * 3)
+
+
+def test_alpha_is_untouched(host):
+    r, g, b, a = graded(host, (0.25, 0.5, 1.0), 0.4, invert=1, gain_g=3)
+    assert a == pytest.approx(0.4, abs=1e-6)
+    assert close((r, g, b), (0.75, 0.0, 0.0))        # green: 1.5 inverted, clamped
+
+
+def test_its_controls_take_modulators_presets_and_midi_learn(ctx, tmp_path):
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=tmp_path) as host:
+        host.load_patch({"format": 3, "instances": [{"id": "color1", "module": "color"}], "wires": []})
+        assert host.apply_control_message("/lumensynth/color1/hue_shift/mod/shape", ["sine"])
+        assert host.resolve("/lumensynth/color1/saturation/norm") is not None
+        host.apply_control_message("/lumensynth/color1/posterize", [4])
+        host.save_preset("color1", "Bands")
+        host.apply_control_message("/lumensynth/color1/posterize", [0])
+        host.recall_preset("color1", "Bands")
+        assert host.patch()["instances"][0]["params"]["posterize"] == 4

@@ -1,0 +1,42 @@
+{
+  "id": "color",
+  "version": "0.1.0",
+  "name": "Color",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "in_black", "type": "float", "range": [0, 1], "default": 0, "group": "Levels"},
+    {"id": "in_white", "type": "float", "range": [0, 1], "default": 1, "group": "Levels"},
+    {"id": "levels_gamma", "type": "float", "range": [0.1, 10], "curve": "log", "default": 1, "group": "Levels"},
+    {"id": "out_black", "type": "float", "range": [0, 1], "default": 0, "group": "Levels"},
+    {"id": "out_white", "type": "float", "range": [0, 1], "default": 1, "group": "Levels"},
+    {"id": "gain_r", "type": "float", "range": [0, 4], "default": 1, "group": "RGB"},
+    {"id": "gain_g", "type": "float", "range": [0, 4], "default": 1, "group": "RGB"},
+    {"id": "gain_b", "type": "float", "range": [0, 4], "default": 1, "group": "RGB"},
+    {"id": "offset_r", "type": "float", "range": [-1, 1], "default": 0, "group": "RGB"},
+    {"id": "offset_g", "type": "float", "range": [-1, 1], "default": 0, "group": "RGB"},
+    {"id": "offset_b", "type": "float", "range": [-1, 1], "default": 0, "group": "RGB"},
+    {"id": "hue_shift", "type": "float", "unit": "°", "range": [-180, 180], "default": 0, "group": "HSV"},
+    {"id": "saturation", "type": "float", "range": [0, 4], "default": 1, "group": "HSV"},
+    {"id": "value", "type": "float", "range": [0, 4], "default": 1, "group": "HSV"},
+    {"id": "brightness", "type": "float", "range": [-1, 1], "default": 0, "group": "Tone"},
+    {"id": "contrast", "type": "float", "range": [0, 4], "default": 1, "group": "Tone"},
+    {"id": "gamma", "type": "float", "range": [0.1, 10], "curve": "log", "default": 1, "group": "Tone"},
+    {"id": "tint_a", "type": "color", "default": "#000000", "group": "Tint"},
+    {"id": "tint_b", "type": "color", "default": "#ffffff", "group": "Tint"},
+    {"id": "tint_amount", "type": "float", "range": [0, 1], "default": 0, "group": "Tint"},
+    {"id": "posterize", "type": "float", "unit": "steps", "whole": true, "range": [0, 32], "default": 0, "group": "Posterize"},
+    {"id": "threshold", "type": "toggle", "default": false, "group": "Threshold"},
+    {"id": "threshold_level", "type": "float", "range": [0, 1], "default": 0.5, "group": "Threshold"},
+    {"id": "invert", "type": "toggle", "default": false, "group": "Invert"},
+    {"id": "channel_swap", "type": "choice", "choices": ["rgb", "rbg", "grb", "gbr", "brg", "bgr"], "default": "rgb", "group": "Channels"},
+    {"id": "amount", "type": "float", "range": [0, 1], "default": 1, "group": "Mix"}
+  ],
+  "passes": [
+    {"fragment": "color.frag"}
+  ]
+}
