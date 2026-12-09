@@ -112,6 +112,8 @@ PROBE = """(() => {
            frames: window.previewFrames || 0,
            viewers: typeof window.viewerReport === "function" ? window.viewerReport() : [],
            host_frame: ready && typeof STATE !== "undefined" && STATE ? STATE.frame : null,
+           outputs: ready && typeof STATE !== "undefined" && STATE
+             ? Object.fromEntries((STATE.instances || []).filter(i => i.output).map(i => [i.id, i.output])) : null,
            patch_viewers: ready && typeof STATE !== "undefined" && STATE ? (STATE.viewers || []).map(v => v.id) : null,
            window: panes.window || null, panes: panes.panes || [], layout_windows: panes.layout_windows || [],
            graph: typeof window.graphReport === "function" ? window.graphReport() : null,

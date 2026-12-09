@@ -437,7 +437,7 @@ class App:
 
     def state(self):
         host = self.host
-        if host is None:
+        if host is None or host.graph is None:          # no GL, or the app is stopping
             return {"host_error": self.host_error, "instances": [], "frame": self.frame}
         status, patch = host.status(), host.patch()
         instances = []
