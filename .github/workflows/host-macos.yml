@@ -1,14 +1,19 @@
-# The suite on macOS, run by hand: gh workflow run host-macos.yml [--ref <branch>]
-#
-# Not on every push (tests.yml runs Windows and Linux): a macOS minute costs about six times a
-# Windows one in a private repo. Run it when a change touches the Mac: Syphon, the window, the
-# build. Its GL tests skip if the runner has no GL 3.3; syphon-python is installed, where
+# The suite on macOS: on pushes to main and on pull requests, and by hand
+# (gh workflow run host-macos.yml [--ref <branch>]). GitHub's runners are free in a public repo;
+# if the repo goes private again, a macOS minute costs about six times a Windows one, so take the
+# push and pull_request triggers out and run it by hand. Its GL tests skip if the runner has no GL 3.3; syphon-python is installed, where
 # REQUIRE_SYPHON makes the Syphon send's test fail rather than skip; pywebview is installed, so
 # --self-test opens the real window.
 name: Host tests (macOS)
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   host-macos:
