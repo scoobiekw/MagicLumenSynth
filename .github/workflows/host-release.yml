@@ -84,9 +84,9 @@ jobs:
         # holding back the zip. Exit 2: the window works but this runner can't draw (no GL 3.3).
         # The runner draws with Apple's software renderer, on the CPU, and each draw holds Python's
         # lock, so while the host draws the window's callbacks wait: the canvas is small, as in the
-        # tests (host-macos.yml), or the page never starts. On the Intel runner even that first
-        # frame takes many minutes: the self-test then exits 2 ("the host never finished its first
-        # frame, on a software renderer") once it has waited 180 s for the page.
+        # tests (host-macos.yml), or the page never starts. On the Intel runner it draws so slowly
+        # (about 2 frames a second) that the page still never gets a turn: the self-test then
+        # exits 2 (too slow to start, on a software renderer) once it has waited 180 s for it.
         # If it hasn't finished in 360 s, the app prints every thread's stack (SIGUSR1) and a
         # screenshot of the runner's screen is kept with the run, to show where it stuck.
         run: |

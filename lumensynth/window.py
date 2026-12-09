@@ -233,12 +233,14 @@ def viewers_covered(report):
     return set(want) <= {v.get("id") for v in report.get("viewers") or []}
 
 
-def stuck_on_first_frame(report):
-    """Whether the page didn't start because the host, drawing on the CPU (a software renderer,
-    "renderer"), was still on its first frame ("host_frames_by_then" 0, when the self-test gave
-    up): each draw holds Python's lock, so the window's callbacks wait (GitHub's Intel Mac runner,
-    where the first frame takes minutes). That machine can't draw, rather than a broken window."""
-    return (not report.get("ready") and report.get("host_frames_by_then") == 0
+def too_slow_to_start(report):
+    """Whether the page didn't start because the host draws on the CPU (a software renderer,
+    "renderer") at under TIMED_FPS ("host_fps_by_then", while the self-test waited): each draw
+    holds Python's lock, so the window's callbacks and the page's requests wait (GitHub's Intel Mac
+    runner: a native sample shows the main thread waiting for the lock all along). That machine
+    can't draw well enough to test the window, rather than the window being broken."""
+    fps = report.get("host_fps_by_then")
+    return (not report.get("ready") and fps is not None and fps < TIMED_FPS
             and bool(SOFTWARE_RENDERER.search(report.get("renderer") or "")))
 
 
@@ -248,9 +250,9 @@ def check(report):
     patch has has a pane, in any window, receiving frames at its refresh cap (none only for a
     patch the page says has no Viewers), the node graph pane shows the patch (graph_ok) and the
     main window's menu bar is MAIN_MENU; 2 the page works but the host draws nothing (it can't:
-    no GPU), or the page never started as the host, drawing in software, never finished its first
-    frame (stuck_on_first_frame); 1 it doesn't work."""
-    if stuck_on_first_frame(report):
+    no GPU), or the page never started as the host draws too slowly, in software (too_slow_to_start);
+    1 it doesn't work."""
+    if too_slow_to_start(report):
         return 2
     if not report.get("ready") or report.get("title") != TITLE or report.get("menu") != MAIN_MENU:
         return 1
@@ -307,10 +309,12 @@ def self_test(window, report, timeout=60, pane_windows=dict, drawn=None):
     pane_windows() gives them), the host to draw and its Viewer panes to get frames, reads PROBE into
     report (merge), closes the window. Once the page is up it clicks a box in the node graph pane
     (GRAPH_EXERCISE), and waits for the host to make it the last Preview. If the page never
-    starts, drawn() (the frames the host has drawn) goes in the report as "host_frames_by_then"."""
+    starts, the host's frame rate while it waited (from drawn(), the frames the host has drawn)
+    goes in the report as "host_fps_by_then"."""
     t0 = time.monotonic()
     end = t0 + timeout
     started, clicked, first = None, False, None
+    drawn_before = drawn() if drawn is not None else None
     print("Self-test: waiting for the page", flush=True)
     while time.monotonic() < end:
         r = _probe(window)
@@ -340,7 +344,7 @@ def self_test(window, report, timeout=60, pane_windows=dict, drawn=None):
     else:
         report["error"] = report.get("error") or "the page didn't start in time"
         if drawn is not None:
-            report["host_frames_by_then"] = drawn()
+            report["host_fps_by_then"] = round((drawn() - drawn_before) / (time.monotonic() - t0), 2)
         try:                                     # say where the app is stuck (stderr, if it has one)
             faulthandler.dump_traceback(all_threads=True)
         except (RuntimeError, ValueError, AttributeError):
