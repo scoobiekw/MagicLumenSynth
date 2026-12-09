@@ -12,8 +12,7 @@
 # isn't installed either. Linux runs the suite on GitHub's runner with Mesa's llvmpipe (software
 # rendering), also with REQUIRE_GL.
 #
-# macOS isn't run here: a macOS minute costs about six times a Windows one in a private repo, so its
-# tests are host-macos.yml, run by hand (gh workflow run host-macos.yml) when a change needs them.
+# macOS runs in host-macos.yml, on the same events (and by hand).
 name: Tests
 
 on:
