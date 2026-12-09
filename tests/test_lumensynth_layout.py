@@ -1,4 +1,4 @@
-"""The pane layout (MagicLumenSynth, #76): the page's panes (the main view, the clock, the Looks,
+"""The pane layout (MagicLumenSynth, #76): the page's panes (the clock, the Looks,
 the parameters, the node graph and one per Viewer) tiled with shared gutters, in the host's window or in other
 windows, saved in the patch.
 
@@ -39,7 +39,7 @@ OLD = {"format": 2,
                      {"id": "viewer1", "module": "viewer"},
                      {"id": "viewer2", "module": "viewer", "params": {"follows": "last_preview"}}],
        "wires": [{"from": ["flat1", "picture"], "to": ["viewer1", "picture"]}]}
-FIXED = ["view", "clock", "looks", "parameters", "graph"]
+FIXED = ["clock", "looks", "parameters", "graph"]
 
 
 def panes(node):
@@ -91,7 +91,7 @@ def test_panes_rearranged_and_moved_to_a_second_window_reopen_where_they_were_le
         host.edit_layout({"op": "bounds", "window": "window2", "bounds": [1920, 0, 1280, 720]})
         arranged = host.layout()
         saved = host.patch()
-    assert windows(arranged) == {"main": ["view", "viewer:viewer2", "clock", "looks", "graph", "parameters"],
+    assert windows(arranged) == {"main": ["viewer:viewer2", "clock", "looks", "graph", "parameters"],
                                  "window2": ["viewer:viewer1"]}
     main = arranged["windows"][0]["root"]
     assert main["split"] == "column" and main["sizes"] == [0.75, 0.25]
@@ -129,9 +129,9 @@ def test_a_removed_viewer_leaves_the_layout_and_an_added_one_joins_the_other_vie
         host.load_patch(OLD)
         host.edit_layout({"op": "window", "pane": "viewer:viewer1", "window": None})
         host.remove_instance("viewer1")
-        assert windows(host.layout()) == {"main": ["view", "clock", "looks", "viewer:viewer2", "graph", "parameters"]}
+        assert windows(host.layout()) == {"main": ["viewer:viewer2", "clock", "looks", "graph", "parameters"]}
         host.add_instance({"id": "viewer3", "module": "viewer"})
-        assert windows(host.layout()) == {"main": ["view", "clock", "looks", "viewer:viewer2", "viewer:viewer3",
+        assert windows(host.layout()) == {"main": ["viewer:viewer2", "clock", "looks", "viewer:viewer3",
                                                    "graph", "parameters"]}
 
 
@@ -177,8 +177,21 @@ def test_the_node_graph_sits_beside_the_parameters_and_joins_a_layout_saved_befo
         bottom = host.layout()["windows"][0]["root"]["children"][-1]
         assert bottom["split"] == "row" and panes(bottom) == ["graph", "parameters"]
         before = {"windows": [{"id": "main", "root": {"split": "column", "sizes": [0.5, 0.5], "children": [
-            {"pane": "view"}, {"pane": "parameters"}]}}, {"id": "window2", "root": {"pane": "clock"}}]}
+            {"pane": "looks"}, {"pane": "parameters"}]}}, {"id": "window2", "root": {"pane": "clock"}}]}
         host.load_patch({**OLD, "format": 3, "layout": before})
         found = windows(host.layout())
-    assert found["main"][:2] == ["view", "parameters"] and "graph" in found["main"]
+    assert found["main"][:2] == ["looks", "parameters"] and "graph" in found["main"]
     assert found["window2"] == ["clock"]
+
+
+def test_a_layout_saved_with_the_main_view_opens_without_it(ctx):
+    # the main view pane is gone (Viewers show pictures now): a layout naming it still opens
+    saved = {"windows": [{"id": "main", "root": {"split": "row", "sizes": [0.7, 0.3], "children": [
+        {"pane": "view"}, {"split": "column", "sizes": [0.5, 0.5], "children": [{"pane": "clock"}, {"pane": "looks"}]}]}},
+        {"id": "window2", "root": {"pane": "view"}}]}
+    with make_host(ctx) as host:
+        host.load_patch({**OLD, "format": 3, "layout": saved})
+        found = windows(host.layout())
+    assert list(found) == ["main"]                      # window2 had only the main view: it closes
+    assert sorted(found["main"]) == sorted(FIXED + ["viewer:viewer1", "viewer:viewer2"])
+    assert found["main"][:2] == ["clock", "looks"]

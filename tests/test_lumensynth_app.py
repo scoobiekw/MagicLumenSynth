@@ -234,11 +234,85 @@ def test_the_pane_layout_the_page_changes_is_saved_and_reopens_with_the_app(tmp_
         b.close()
 
 
-def test_every_instance_and_the_main_view_have_previews(app):
-    for iid in ("main", "interference1", "pattern1", "pattern2", "output1"):
+def full_preview(app, output=None, after=-1, timeout=5.0):
+    """The full preview (PNG bytes) of an Output (None: the first), from a frame after `after`."""
+    query = "" if output is None else "?output=" + urllib.parse.quote(output)
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            body, headers = app.get("/api/preview/full.png" + query)
+        except urllib.error.HTTPError:          # no preview yet: the first ask starts it
+            body, headers = None, {"X-Frame": "-1"}
+        if int(headers["X-Frame"]) > after:
+            return body, int(headers["X-Frame"])
+        time.sleep(0.05)
+    raise AssertionError(f"no full preview of {output} after frame {after}")
+
+
+def test_every_instance_has_a_thumbnail_and_there_is_no_main_view(app):
+    for iid in ("interference1", "pattern1", "pattern2", "output1"):
         body, _ = preview(app, iid)
-        image = Image.open(io.BytesIO(body))
-        assert image.size == ((320, 180) if iid == "main" else (240, 135))
+        assert Image.open(io.BytesIO(body)).size == (240, 135)
+    with pytest.raises(urllib.error.HTTPError) as e:        # Viewers replaced the main view
+        app.get("/api/preview/main.png")
+    assert e.value.code == 404
+    state = app.json("/api/state")
+    assert "main" not in state and "preview_frame" not in state
+
+
+def test_the_full_preview_shows_the_chosen_output_at_full_resolution(app):
+    assert app.json("/api/state")["outputs"] == [{"id": "output1", "name": "Output"}]   # the rig's one Output
+    body, _ = full_preview(app, "output1")
+    image = Image.open(io.BytesIO(body))
+    assert image.size == (320, 180)                                   # the canvas, not a thumbnail
+    assert image.convert("L").getextrema()[1] > 0                     # the Composition: fringes, not black
+    body, _ = full_preview(app)                                       # no choice: the first Output
+    assert Image.open(io.BytesIO(body)).size == (320, 180)
+    for nobody in ("pattern1", "nobody"):                             # not an Output
+        with pytest.raises(urllib.error.HTTPError) as e:
+            app.get("/api/preview/full.png?output=" + nobody)
+        assert e.value.code == 404
+    page, _ = app.get("/full?output=output1")
+    assert b"full preview" in page
+
+
+TWO_OUTPUTS = {"format": 3, "canvas": [64, 48],
+               "instances": [{"id": "pattern1", "module": "pattern", "params": {"spacing": 0.1}},
+                             {"id": "lit", "module": "video_out", "name": "Lit", "params": {"sender": "LS test lit"}},
+                             {"id": "dark", "module": "video_out", "name": "Dark",
+                              "params": {"sender": "LS test dark"}}],
+               "wires": [{"from": ["pattern1", "phase"], "to": ["lit", "picture"]}]}
+
+
+def test_with_several_outputs_the_full_preview_shows_the_one_chosen(tmp_path):
+    needs_gl()
+    patch = tmp_path / "two.json"
+    patch.write_text(json.dumps(TWO_OUTPUTS), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        assert a.json("/api/state")["outputs"] == [{"id": "lit", "name": "Lit"}, {"id": "dark", "name": "Dark"}]
+        lit = Image.open(io.BytesIO(full_preview(a, "lit")[0])).convert("L")
+        dark = Image.open(io.BytesIO(full_preview(a, "dark")[0])).convert("L")
+        first = Image.open(io.BytesIO(full_preview(a)[0])).convert("L")
+    finally:
+        a.close()
+    assert lit.size == dark.size == (64, 48)
+    assert lit.getextrema()[1] > 0 and dark.getextrema()[1] == 0      # dark has nothing wired into it
+    assert first.getextrema()[1] > 0                                 # the first Output: lit
+
+
+def test_without_outputs_there_is_no_full_preview(tmp_path):
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(
+        {"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}], "wires": []}), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        assert a.json("/api/state")["outputs"] == []
+        with pytest.raises(urllib.error.HTTPError) as e:
+            a.get("/api/preview/full.png")
+        assert e.value.code == 404
+    finally:
+        a.close()
 
 
 # --- Parameters: the panel's change reaches the next frame and OSC feedback
@@ -314,7 +388,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     # (layout.py), the Router's buses and the labels of quantize and follows choices
     config = app.json("/api/config")
     panes = config["layout"]
-    assert panes["fixed"] == ["view", "clock", "looks", "parameters", "graph"]
+    assert panes["fixed"] == ["clock", "looks", "parameters", "graph"]          # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
     assert set(panes["names"]) == set(panes["fixed"])
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
@@ -449,8 +523,8 @@ def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
     needs_real_time(app)
     done = app.post("/api/canvas", {"width": 1280, "height": 960})
     assert done["ok"], done
-    body, _ = preview(app, "main", after=done["frame"])
-    assert Image.open(io.BytesIO(body)).size == (720, 540)          # the main view fits 960 x 540
+    body, _ = full_preview(app, "output1", after=done["frame"])
+    assert Image.open(io.BytesIO(body)).size == (1280, 960)         # the full preview: the whole canvas
     body, _ = preview(app, "pattern1", after=done["frame"])
     assert Image.open(io.BytesIO(body)).size == (180, 135)          # thumbnails fit 240 x 135
     assert app.json("/api/state")["canvas"] == [1280, 960]
@@ -729,3 +803,78 @@ def test_each_instance_says_which_frame_its_static_thumbnail_is_from(tmp_path):
         assert instance(a.json("/api/state"), iid)["thumb_frame"] >= frame
     finally:
         a.close()
+
+
+# --- Patches: the page opens, saves and starts patches (the Patches library in the settings folder)
+
+MINE = {"format": 3, "canvas": [64, 48],
+        "instances": [{"id": "pattern1", "module": "pattern", "params": {"spacing": 0.07}},
+                      {"id": "output1", "module": "video_out", "params": {"sender": "LS test patches"}}],
+        "wires": [{"from": ["pattern1", "phase"], "to": ["output1", "picture"]}]}
+
+
+def instance_ids(app):
+    return [i["id"] for i in app.json("/api/state")["instances"]]
+
+
+def test_the_page_saves_lists_and_opens_patches_and_starts_a_new_one(tmp_path):
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(MINE), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        state = a.json("/api/state")
+        assert state["patches"] == [] and state["patch_name"] is None      # nothing saved yet
+        saved = a.post("/api/patch/save", {"name": "Gig one"})
+        assert saved["ok"] and saved["name"] == "Gig one"
+        assert (tmp_path / "patches" / "Gig one.json").exists()
+        mine = json.loads((tmp_path / "patches" / "Gig one.json").read_text(encoding="utf-8"))
+        assert [i["id"] for i in mine["instances"]] == ["pattern1", "output1"]
+        state = a.json("/api/state")
+        assert state["patches"] == ["Gig one"] and state["patch_name"] == "Gig one"
+
+        again = a.post("/api/patch/save", {"name": "gig ONE"})                 # over it: the page asks first
+        assert again["ok"] is False and again["exists"] == "Gig one"
+        assert a.post("/api/patch/save", {"name": "gig ONE", "overwrite": True})["ok"]
+        for bad in ("", "a/b", "con", "x" * 65, None):
+            refused = a.post("/api/patch/save", {"name": bad})
+            assert refused["ok"] is False and refused["error"], bad
+
+        new = a.post("/api/patch/new", {})
+        assert new["ok"]
+        ids = instance_ids(a)
+        assert ids[:4] == ["routera", "routerb", "mixer", "output1"]           # the rig (rig.py)
+        assert a.json("/api/state")["patch_name"] is None
+
+        opened = a.post("/api/patch/open", {"name": "GIG one"})
+        assert opened["ok"] and opened["name"] == "gig ONE"
+        state = a.json("/api/state")
+        assert [i["id"] for i in state["instances"]] == ["pattern1", "output1"]
+        spacing = next(p for p in instance(state, "pattern1")["params"] if p["id"] == "spacing")
+        assert spacing["value"] == pytest.approx(0.07) and state["canvas"] == [64, 48]
+        assert state["patch_name"] == "gig ONE"
+        missing = a.post("/api/patch/open", {"name": "nobody"})
+        assert missing["ok"] is False and missing["error"]
+        assert instance_ids(a) == ["pattern1", "output1"]                      # nothing changed
+        time.sleep(1.5)                                 # the session saves the running patch a second after
+    finally:
+        a.close()
+    last = json.loads((tmp_path / "last_patch.json").read_text(encoding="utf-8"))
+    assert [i["id"] for i in last["instances"]] == ["pattern1", "output1"]     # last_patch.json still follows
+
+
+# --- The menu bar (menu.py): built from what the host knows, drawn by the page
+
+def test_the_page_takes_its_menu_bar_from_the_host(app):
+    bar = app.json("/api/menu?window=main")
+    assert [m["label"] for m in bar["menus"]] == ["File", "Edit", "View", "Window", "Help"]
+    view = next(m["items"] for m in bar["menus"] if m["label"] == "View")
+    full = next(i for i in view if i.get("label") == "Full preview")
+    assert [o["label"] for o in full["items"] if "items" in o] == ["Output"]          # the rig's one Output
+    edit = next(m["items"] for m in bar["menus"] if m["label"] == "Edit")
+    sizes = next(i for i in edit if i.get("label") == "Canvas size")["items"]
+    assert [i["args"] for i in sizes] == [{"width": w, "height": h} for w, h in lumen_app.CANVAS_SIZES]
+    assert [m["label"] for m in app.json("/api/menu?window=window2")["menus"]] == ["View", "Window"]
+    config = app.json("/api/config")
+    assert config["version"] and config["settings_folder"]                          # for Help > About
+    page, _ = app.get("/")
+    assert b'"File"' not in page and b"Full preview" not in page                   # no copy in the page

@@ -1,0 +1,93 @@
+"""MagicLumenSynth's menu bar (menu.build): File | Edit | View | Window | Help, built in Python from
+what the host knows (its Outputs, the screens, the Patches library, the layout's panes) and drawn
+by the page, which keeps no copy of them. The App serves it at GET /api/menu (test_lumensynth_app.py)."""
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from lumensynth import menu  # noqa: E402
+
+LAYOUT = {"windows": [{"id": "main", "root": {"split": "row", "sizes": [0.5, 0.5],
+                                              "children": [{"pane": "clock"}, {"pane": "viewer:viewer1"}]}},
+                      {"id": "window2", "root": {"pane": "graph"}}]}
+CTX = {"outputs": [("output1", "Output"), ("stage", "Stage LED")], "screens": [(1920, 1080)],
+       "canvas_sizes": [[1280, 720], [1920, 1080]], "canvas": [1920, 1080],
+       "patches": ["Gig one", "Rehearsal"], "patch_name": "Rehearsal", "layout": LAYOUT,
+       "pane_names": {"clock": "Master clock", "graph": "Node graph", "viewer:viewer1": "Stage"}}
+
+
+def top(bar):
+    return [m["label"] for m in bar["menus"]]
+
+
+def menu_of(bar, label):
+    return next(m["items"] for m in bar["menus"] if m["label"] == label)
+
+
+def item(items, label):
+    return next(i for i in items if i.get("label") == label)
+
+
+def test_the_main_window_has_file_edit_view_window_help_and_a_pane_window_only_view_and_window():
+    assert top(menu.build("main", CTX)) == ["File", "Edit", "View", "Window", "Help"]
+    assert top(menu.build("window2", CTX)) == ["View", "Window"]
+
+
+def test_full_preview_offers_each_output_in_a_window_or_fullscreen():
+    full = item(menu_of(menu.build("main", CTX), "View"), "Full preview")
+    assert full.get("enabled", True)
+    outputs = [i for i in full["items"] if "items" in i]
+    assert [o["label"] for o in outputs] == ["Output", "Stage LED"]          # every Output, in the patch's order
+    stage = outputs[1]["items"]
+    assert [(i["label"], i["args"]) for i in stage] == [
+        ("In a window", {"output": "stage", "mode": "window"}),
+        ("Fullscreen", {"output": "stage", "mode": "fullscreen"})]          # one screen: no choice of screen
+    assert item(full["items"], "Close full preview")["action"] == "full_preview_close"
+
+
+def test_with_more_than_one_screen_fullscreen_picks_the_screen_for_each_output():
+    ctx = {**CTX, "screens": [(1920, 1080), (1280, 800)]}                    # a laptop and a projector
+    full = item(menu_of(menu.build("main", ctx), "View"), "Full preview")
+    got = {o["label"]: [(i["label"], i["args"]) for i in o["items"]] for o in full["items"] if "items" in o}
+    assert got["Stage LED"] == [
+        ("In a window", {"output": "stage", "mode": "window"}),
+        ("Fullscreen on screen 1 (1920 × 1080)", {"output": "stage", "mode": "fullscreen", "screen": 0}),
+        ("Fullscreen on screen 2 (1280 × 800)", {"output": "stage", "mode": "fullscreen", "screen": 1})]
+    assert len(got["Output"]) == 3                                           # 2 Outputs x (window + 2 screens)
+
+
+def test_without_outputs_full_preview_is_disabled_and_says_why():
+    full = item(menu_of(menu.build("main", {**CTX, "outputs": []}), "View"), "Full preview")
+    assert full["enabled"] is False and "Output" in full["title"]
+
+
+def test_file_opens_the_saved_patches_and_new_asks_first():
+    file = menu_of(menu.build("main", CTX), "File")
+    opens = item(file, "Open patch")["items"]
+    assert [(i["label"], i["args"], i["checked"]) for i in opens] == [
+        ("Gig one", {"name": "Gig one"}, False), ("Rehearsal", {"name": "Rehearsal"}, True)]
+    new = item(file, "New patch")
+    assert new["shortcut"] == "Ctrl+N" and new["confirm"]
+    assert item(file, "Save")["shortcut"] == "Ctrl+S"
+    assert all(item(file, label)["app_window"] for label in ("Open file…", "Save as file…", "Quit"))
+    empty = item(menu_of(menu.build("main", {**CTX, "patches": []}), "File"), "Open patch")["items"]
+    assert empty[0]["enabled"] is False
+
+
+def test_edit_offers_the_canvas_sizes_with_the_current_one_checked():
+    sizes = item(menu_of(menu.build("main", CTX), "Edit"), "Canvas size")["items"]
+    assert [(i["label"], i["checked"]) for i in sizes] == [("1280 × 720", False), ("1920 × 1080", True)]
+
+
+def test_panes_move_between_windows_and_a_pane_window_can_close_itself():
+    view = menu_of(menu.build("main", CTX), "View")
+    panes = item(view, "Panes")["items"]
+    assert [p["label"] for p in panes] == ["Master clock", "Stage", "Node graph"]
+    graph = item(panes, "Node graph")["items"]
+    assert [(i["label"], i.get("checked")) for i in graph] == [
+        ("Main window", False), ("Window 2", True), ("New window", None)]
+    assert "Close this window" not in [i.get("label") for i in menu_of(menu.build("main", CTX), "Window")]
+    close = item(menu_of(menu.build("window2", CTX), "Window"), "Close this window")
+    assert close["args"] == {"window": "window2"}

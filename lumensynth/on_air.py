@@ -2,7 +2,7 @@
 
 An instance runs on a frame only if its picture reaches
   an Output (Video Out: an instance with a send),
-  an instance the window shows (Host.watch: the main view, and the Viewers that are shown, which
+  an instance the window shows (Host.watch: an Output in a full preview, and the Viewers that are shown, which
   read what they show: their wire, or the last Preview, a clicked idle instance included), or
   a Router's selected Program or Preview input (router.selected),
 following wires upstream, feedback wires included (a loop's memory is part of the picture). A

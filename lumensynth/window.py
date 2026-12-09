@@ -10,9 +10,10 @@ WindowApi.sync_windows to open and close them as the layout has them; each shows
 ?window=<id>. Closing one sends its panes back to the main window.
 
 --self-test opens the window (and the pane windows its patch's layout has), waits for the page
-to start, its preview to receive frames and its Viewer panes, in any window, to receive them for
-two seconds and a box it clicks in the node graph pane to become the last Preview, writes what it read to self-test.json in the settings folder and exits with
-check()'s verdict.
+to start, the host to draw (its frame count, as the page reads it, moving on) and its Viewer
+panes, in any window, to receive frames for two seconds and a box it clicks in the node graph
+pane to become the last Preview, writes what it read to self-test.json in the settings folder
+and exits with check()'s verdict.
 
 Adapted from Magic Moire Studio's app_window.py (copied, not imported).
 """
@@ -21,8 +22,10 @@ import json
 import os
 import threading
 import time
+import urllib.parse
 
 TITLE = "Magic LumenSynth"
+PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
 NO_WINDOW_ENV = "LUMENSYNTH_NO_WINDOW"
 
 
@@ -39,10 +42,12 @@ class WindowApi:
     """What the page can ask of its window, as window.pywebview.api.*. pywebview shows the page
     every public attribute, so the windows themselves stay private."""
 
-    def __init__(self, url, closed=None, stopped=None):
+    def __init__(self, url, closed=None, stopped=None, patches=None):
         """closed(window id): a pane window the performer closed (not one the layout closed, nor
-        one closing because the app stops: stopped is set)."""
+        one closing because the app stops: stopped is set). patches: what opens and saves patch
+        files (the App: open_patch_file(path), save_patch_file(path))."""
         self._url = url
+        self._patches = patches
         self._window = None
         self._full = None
         self._panes = {}                # pane window id -> its pywebview window
@@ -67,7 +72,8 @@ class WindowApi:
                 x, y, width, height = w.get("bounds") or (None, None, 960, 640)
                 self._panes[wid] = webview.create_window(
                     f"{TITLE} - {wid.replace('window', 'window ')}", f"{self._url}/?window={wid}",
-                    x=x, y=y, width=width, height=height, min_size=(240, 160), background_color="#0b0c0e")
+                    x=x, y=y, width=width, height=height, min_size=(240, 160), background_color="#0b0c0e",
+                    js_api=self)
                 self._panes[wid].events.closed += functools.partial(self._pane_closed, wid)
         for _, w in gone:
             w.destroy()
@@ -85,22 +91,81 @@ class WindowApi:
         with self._lock:
             return dict(self._panes)
 
-    def fullscreen(self):
-        self._window.toggle_fullscreen()
+    def _window_of(self, wid):
+        if wid in (None, "main"):
+            return self._window
+        with self._lock:
+            return self._panes.get(str(wid))
 
-    def full_preview(self):
-        """Open (or close) the full-resolution preview window, for a second screen."""
+    def fullscreen(self, wid=None):
+        """Toggle a window fullscreen: the main one, or a pane window (its id)."""
+        w = self._window_of(wid)
+        if w is not None:
+            w.toggle_fullscreen()
+
+    def focus_window(self, wid):
+        """Bring a pane window to the front."""
+        w = self._window_of(wid)
+        if w is not None:
+            w.restore()
+            w.show()
+
+    def screens(self):
+        """[[width, height]] of the screens, in pywebview's order (the menu's "screen n")."""
+        return screens()
+
+    def full_preview(self, output=None, mode="window", screen=None):
+        """Show an Output's full-resolution preview (what it sends: /full?output=<id>) in its own
+        window, or fullscreen (on screen `screen`, an index into screens(): a projector), replacing
+        the one open."""
         import webview
-        if self._full is not None:
-            full, self._full = self._full, None
-            full.destroy()
-            return
-        self._full = webview.create_window(f"{TITLE} - full preview", self._url + "/full",
-                                           background_color="#000000")
+        self.full_preview_close()
+        url = self._url + "/full" + (f"?output={urllib.parse.quote(str(output))}" if output else "")
+        where = {}
+        if mode == "fullscreen":
+            where["fullscreen"] = True
+            try:
+                where["screen"] = webview.screens[int(screen)] if screen is not None else None
+            except (IndexError, TypeError, ValueError):
+                pass
+        full = self._full = webview.create_window(f"{TITLE} - full preview", url,
+                                                  background_color="#000000", **where)
 
         def closed():
-            self._full = None
-        self._full.events.closed += closed
+            if self._full is full:
+                self._full = None
+        full.events.closed += closed
+
+    def full_preview_close(self):
+        full, self._full = self._full, None
+        if full is not None:
+            full.destroy()
+
+    def open_patch_file(self):
+        """Choose a patch file in the system's dialog and open it; {"ok"...} (None: cancelled)."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=PATCH_FILE_TYPES)
+        if not chosen:
+            return None
+        return self._patches.open_patch_file(chosen[0] if isinstance(chosen, (list, tuple)) else chosen)
+
+    def save_patch_file(self, name=None):
+        """Choose where to save the running patch in the system's dialog; {"ok"...} (None: cancelled)."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=(name or "patch") + ".json",
+                                                 file_types=PATCH_FILE_TYPES)
+        if not chosen:
+            return None
+        return self._patches.save_patch_file(chosen if isinstance(chosen, str) else chosen[0])
+
+
+def screens():
+    """[[width, height]] of the screens pywebview knows ([] without it)."""
+    try:
+        import webview
+        return [[int(s.width), int(s.height)] for s in webview.screens]
+    except Exception:
+        return []
 
 
 # --self-test: the page as it is once it has started, read from inside each window.
@@ -109,7 +174,6 @@ PROBE = """(() => {
   const panes = typeof window.paneReport === "function" ? window.paneReport() : {};
   return { ready, title: document.title,
            instances: document.querySelectorAll(".instance").length,
-           frames: window.previewFrames || 0,
            viewers: typeof window.viewerReport === "function" ? window.viewerReport() : [],
            host_frame: ready && typeof STATE !== "undefined" && STATE ? STATE.frame : null,
            outputs: ready && typeof STATE !== "undefined" && STATE
@@ -117,14 +181,16 @@ PROBE = """(() => {
            patch_viewers: ready && typeof STATE !== "undefined" && STATE ? (STATE.viewers || []).map(v => v.id) : null,
            window: panes.window || null, panes: panes.panes || [], layout_windows: panes.layout_windows || [],
            graph: typeof window.graphReport === "function" ? window.graphReport() : null,
+           menu: typeof window.menuReport === "function" ? window.menuReport() : [],
            host_error: ready ? CFG.host_error : null };
 })()"""
 # --self-test clicks a box in the node graph pane once (#77): it becomes the last Preview
 GRAPH_EXERCISE = "typeof window.graphExercise === 'function' ? window.graphExercise() : null"
-FRAMES_WAIT = 30            # seconds the self-test waits for the preview's frames once the page is up
+FRAMES_WAIT = 30            # seconds the self-test waits for the host's frames once the page is up
                             # (and the pane windows: a software renderer opens them slowly)
 VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
 TIMED_FPS = 10              # below this host frame rate (a software renderer) Viewers aren't timed
+MAIN_MENU = ["File", "Edit", "View", "Window", "Help"]     # the main window's menu bar (menu.py)
 
 
 def viewer_ok(viewer, host_fps=None):
@@ -162,14 +228,15 @@ def viewers_covered(report):
 
 
 def check(report):
-    """The self-test's verdict: 0 the window works, its preview gets frames, every pane window
-    the layout has opened, every Viewer the patch has has a pane, in any window, receiving
-    frames at its refresh cap (none only for a patch the page says has no Viewers) and the node
-    graph pane shows the patch (graph_ok); 2 the page works but no frames come (the host can't
-    draw: no GPU); 1 it doesn't work."""
-    if not report.get("ready") or report.get("title") != TITLE:
+    """The self-test's verdict: 0 the window works, the host draws ("host_frames": frames it
+    drew while the self-test watched), every pane window the layout has opened, every Viewer the
+    patch has has a pane, in any window, receiving frames at its refresh cap (none only for a
+    patch the page says has no Viewers), the node graph pane shows the patch (graph_ok) and the
+    main window's menu bar is MAIN_MENU; 2 the page works but the host draws nothing (it can't:
+    no GPU); 1 it doesn't work."""
+    if not report.get("ready") or report.get("title") != TITLE or report.get("menu") != MAIN_MENU:
         return 1
-    if not (report.get("instances") and report.get("frames")):
+    if not (report.get("instances") and (report.get("host_frames") or 0) > 0):
         return 2
     if report.get("missing_windows"):
         return 1
@@ -208,7 +275,7 @@ def merge(main, others):
 
 def self_test(window, report, timeout=60, pane_windows=dict):
     """Waits for the page to start in the window (and in the pane windows its layout opens:
-    pane_windows() gives them) and its preview and Viewer panes to get frames, reads PROBE into
+    pane_windows() gives them), the host to draw and its Viewer panes to get frames, reads PROBE into
     report (merge), closes the window. Once the page is up it clicks a box in the node graph pane
     (GRAPH_EXERCISE), and waits for the host to make it the last Preview."""
     end = time.monotonic() + timeout
@@ -220,8 +287,9 @@ def self_test(window, report, timeout=60, pane_windows=dict):
         if isinstance(r.get("host_frame"), int):        # the host's own frame rate (viewer_ok)
             first = first or (time.monotonic(), r["host_frame"])
             seconds = time.monotonic() - first[0]
+            r["host_frames"] = r["host_frame"] - first[1]
             if seconds >= 1:
-                r["host_fps"] = (r["host_frame"] - first[1]) / seconds
+                r["host_fps"] = r["host_frames"] / seconds
         report.clear()
         report.update(r)
         if r.get("ready"):
@@ -230,27 +298,27 @@ def self_test(window, report, timeout=60, pane_windows=dict):
                 clicked = True
                 _evaluate(window, GRAPH_EXERCISE)
             measured = all(v.get("seconds", 0) >= 2 for v in r["viewers"]) and not r["missing_windows"]
-            measured = measured and viewers_covered(r)
+            measured = measured and viewers_covered(r) and r.get("menu") == MAIN_MENU
             measured = measured and (clicked or r.get("graph") is None) and graph_ok(r.get("graph"))
-            if (r.get("frames", 0) >= 3 and measured) or time.monotonic() - started > FRAMES_WAIT:
+            if (r.get("host_frames", 0) >= 3 and measured) or time.monotonic() - started > FRAMES_WAIT:
                 break
         time.sleep(0.5)
     else:
         report["error"] = report.get("error") or "the page didn't start in time"
     window.destroy()
 
-def run(url, stopped, stop, storage, report=None, closed=None):
+def run(url, stopped, stop, storage, report=None, closed=None, patches=None):
     """Shows url in a window until it's closed (then calls stop()) or stopped is set, with the
     pane windows its layout has (WindowApi.sync_windows; closed(window id) when the performer
     closes one). With a report dict (--self-test) it reads the started page into report and
-    closes (self_test). Returns False if no window could be made; the caller then opens the
-    browser."""
+    closes (self_test). patches opens and saves patch files from the File menu's dialogs
+    (WindowApi). Returns False if no window could be made; the caller then opens the browser."""
     try:
         import webview
     except Exception as e:                       # not installed / no web view backend
         print(f"App window unavailable ({e}); opening the browser instead.", flush=True)
         return False
-    api = WindowApi(url, closed, stopped)
+    api = WindowApi(url, closed, stopped, patches)
     window = webview.create_window(TITLE, url, width=1400, height=900, min_size=(720, 480),
                                    background_color="#0b0c0e", js_api=api)
     api._window = window

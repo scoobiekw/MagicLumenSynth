@@ -124,6 +124,14 @@ def test_viewers_show_mixer_inputs_a_and_b_the_composition_and_the_last_preview(
     assert sorted(panes) == sorted("viewer:" + v for v in viewers)
 
 
+def test_the_rigs_own_layout_names_only_panes_the_page_has(host):
+    # the main view pane is gone (Viewers replaced it): the rig's layout, as saved, doesn't name it
+    saved = json.dumps(host.patch()["layout"])
+    assert '"view"' not in saved
+    assert sorted(p for w in host.layout()["windows"] for p in json.dumps(w["root"]).split('"')
+                  if p in ("clock", "looks", "parameters", "graph", "view")) == ["clock", "graph", "looks", "parameters"]
+
+
 def test_the_rig_sends_its_composition_over_video_out(host, senders):
     frame(host, 0)
     frame(host, 1)

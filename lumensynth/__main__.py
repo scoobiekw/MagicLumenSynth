@@ -79,7 +79,9 @@ def run_app(args, argv, size):
     try:
         def closed(wid):                        # a pane window the performer closed: its panes come home
             app.edit_layout({"op": "close_window", "window": wid})
-        if mode == "window" and not window.run(app.url, app.stopped, app.stop, folder, report, closed):
+        if mode == "window":
+            app.screens = window.screens        # the View menu's "Fullscreen on screen n"
+        if mode == "window" and not window.run(app.url, app.stopped, app.stop, folder, report, closed, app):
             if report is not None:
                 report["error"] = "no app window"
             else:

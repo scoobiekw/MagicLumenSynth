@@ -637,7 +637,7 @@ powershell -File release.ps1 -Product MagicLumenSynth -Version 0.1.0 -Notes note
 ```
 
 It sets `APP_VERSION` in `lumensynth/version.py`, builds `MagicLumenSynth.exe` with
-`build_lumensynth.bat`, self-tests it (the window opens and its preview gets frames) and publishes
+`build_lumensynth.bat`, self-tests it (the window opens, its menu bar is there and the host draws) and publishes
 it tagged `magiclumensynth-vX.Y.Z`, always as a **prerelease** (until Magic Moire Studio retires),
 so Magic Moire Studio copies never see it as an update. The notes get a macOS line: `-MacOS
 checked` ("checked by a Mac tester") or `-MacOS unchecked` ("not yet checked on a Mac"); without

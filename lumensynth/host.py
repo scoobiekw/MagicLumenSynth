@@ -927,7 +927,7 @@ class Host:
             return [p.id for p in inst.manifest.inputs]
 
     def watch(self, instance_ids):
-        """Set the instances the window shows (its main view; Viewers): from the next frame they
+        """Set the instances the window shows (Viewers; an Output's full preview): from the next frame they
         run, with what feeds them, even where nothing on air reads them (on_air.py)."""
         with self.lock:
             self.watching = set(instance_ids)

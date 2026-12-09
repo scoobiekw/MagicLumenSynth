@@ -1,0 +1,146 @@
+"""The page's menu bar: File | Edit | View | Window | Help, built here from what the host knows
+(its Outputs, the screens, canvas sizes, the Patches library, the panes and windows of the layout,
+the version) and drawn by the page (page.html: GET /api/menu?window=<id>), so the page keeps no
+copy of them. A pane window (?window=<id> other than "main") has only View and Window.
+
+    build(window, context) -> {"menus": [{"id", "label", "items": [item, ...]}, ...]}
+
+An item is {"separator": true} or
+    {"label", "action"?, "args"?, "items"? (a submenu), "shortcut"?, "enabled"? (default true),
+     "title"? (a tooltip: why it is disabled), "checked"?, "confirm"? (the page asks this first),
+     "app_window"? (only in the app window: pywebview's file dialogs, its windows, Quit)}
+The page carries out the actions (see ACTIONS); the menu only names them.
+
+context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes": [[w, h]],
+          "canvas": [w, h], "patches": [names], "patch_name": str | None,
+          "layout": layout.py's layout, "pane_names": {pane id: name}}
+"""
+from . import layout as layout_module
+
+TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
+PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
+ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "quit",
+           "delete_selected", "canvas", "stage_white",
+           "full_preview", "full_preview_close", "fullscreen", "pane_to_window", "layout_reset",
+           "close_window", "focus_window",
+           "osc_help", "shortcuts", "about")
+SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
+             "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen")}
+OTHER_KEYS = [("T", "Tap tempo"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)")]
+NEW_PATCH_CONFIRM = "Start a new patch (the starter rig)? It replaces the patch running now."
+SEPARATOR = {"separator": True}
+TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"
+
+
+def _item(label, action=None, args=None, **more):
+    out = {"label": label}
+    if action is not None:
+        out["action"] = action
+        if action in SHORTCUTS:
+            out["shortcut"] = SHORTCUTS[action][0]
+    if args is not None:
+        out["args"] = args
+    out.update(more)
+    return out
+
+
+def window_name(wid):
+    return "Main window" if wid == layout_module.MAIN else wid.replace("window", "Window ")
+
+
+def full_preview_items(outputs, screens):
+    """Full preview's submenu: per Output, its full preview in a window or fullscreen (on each
+    screen, where there is more than one), then closing it. Disabled with a tooltip where the
+    patch has no Outputs."""
+    if not outputs:
+        return [_item("No Outputs in this patch", enabled=False,
+                      title="Add an Output (such as Video Out) to preview what it sends")]
+    items = []
+    for oid, name in outputs:
+        sub = [_item("In a window", "full_preview", {"output": oid, "mode": "window"})]
+        if len(screens) > 1:
+            sub += [_item(f"Fullscreen on screen {n} ({w} × {h})", "full_preview",
+                          {"output": oid, "mode": "fullscreen", "screen": n - 1}, app_window=True)
+                    for n, (w, h) in enumerate(screens, 1)]
+        else:
+            sub.append(_item("Fullscreen", "full_preview", {"output": oid, "mode": "fullscreen"}, app_window=True))
+        items.append(_item(name, items=sub))
+    items += [SEPARATOR, _item("Close full preview", "full_preview_close", app_window=True)]
+    return items
+
+
+def _file(ctx):
+    patches = ctx.get("patches") or []
+    opens = ([_item(n, "patch_open", {"name": n}, checked=n == ctx.get("patch_name")) for n in patches]
+             or [_item("No saved patches", enabled=False, title="Save a patch to find it here")])
+    return [_item("New patch", "patch_new", confirm=NEW_PATCH_CONFIRM),
+            _item("Open patch", items=opens),
+            _item("Open file…", "open_file", app_window=True),
+            _item("Save", "save", {"name": ctx.get("patch_name")}),
+            _item("Save as…", "save_as"),
+            _item("Save as file…", "save_file", app_window=True),
+            SEPARATOR,
+            _item("Download TouchOSC layout", "download", {"url": TOUCHOSC_URL}),
+            SEPARATOR,
+            _item("Quit", "quit", app_window=True)]
+
+
+def _edit(ctx):
+    canvas = list(ctx.get("canvas") or [])
+    sizes = [_item(f"{w} × {h}", "canvas", {"width": w, "height": h}, checked=[w, h] == canvas)
+             for w, h in ctx.get("canvas_sizes") or []]
+    return [_item("Delete selected", "delete_selected", title="The box or wire selected in the node graph"),
+            SEPARATOR,
+            _item("Canvas size", items=sizes),
+            _item("Stage white…", "stage_white")]
+
+
+def _panes(ctx):
+    """(pane id, its window) of every pane, in the layout's order."""
+    found = layout_module.windows(ctx["layout"]) if ctx.get("layout") else {}
+    return [(p, wid) for wid, panes in found.items() for p in panes]
+
+
+def _view(window, ctx):
+    names = ctx.get("pane_names") or {}
+    wids = [w["id"] for w in (ctx.get("layout") or {}).get("windows", [])]
+    panes = []
+    for pane, at in _panes(ctx):
+        to = [_item(window_name(w), "pane_to_window", {"pane": pane, "window": w}, checked=w == at) for w in wids]
+        to.append(_item("New window", "pane_to_window", {"pane": pane, "window": None}))
+        panes.append(_item(names.get(pane, pane), items=to))
+    return [_item("Full preview", items=full_preview_items(ctx.get("outputs") or [], ctx.get("screens") or []),
+                  enabled=bool(ctx.get("outputs")),
+                  title=None if ctx.get("outputs") else "The patch has no Outputs"),
+            _item("Fullscreen", "fullscreen", app_window=True),
+            SEPARATOR,
+            _item("Panes", items=panes),
+            _item("Reset layout", "layout_reset")]
+
+
+def _window(window, ctx):
+    names = ctx.get("pane_names") or {}
+    new = [_item(names.get(p, p), "pane_to_window", {"pane": p, "window": None}) for p, _ in _panes(ctx)]
+    items = [_item("New window", items=new)]
+    others = [w["id"] for w in (ctx.get("layout") or {}).get("windows", []) if w["id"] != layout_module.MAIN]
+    if others:
+        items.append(SEPARATOR)
+        items += [_item(window_name(w), "focus_window", {"window": w}, checked=w == window, app_window=True)
+                  for w in others]
+    if window != layout_module.MAIN:
+        items += [SEPARATOR, _item("Close this window", "close_window", {"window": window})]
+    return items
+
+
+def _help(ctx):
+    return [_item("OSC addresses", "osc_help"), _item("Keyboard shortcuts", "shortcuts"),
+            SEPARATOR, _item("About MagicLumenSynth", "about")]
+
+
+def build(window, ctx):
+    """The menu bar of the page showing `window` (see the module docstring)."""
+    makers = {"file": _file, "edit": _edit, "view": lambda c: _view(window, c),
+              "window": lambda c: _window(window, c), "help": _help}
+    tops = TOP if window == layout_module.MAIN else [t for t in TOP if t[0] in PANE_WINDOW_MENUS]
+    return {"menus": [{"id": mid, "label": label, "items": makers[mid](ctx)} for mid, label in tops],
+            "shortcuts": [list(k) for k in SHORTCUTS.values()] + [list(k) for k in OTHER_KEYS]}
