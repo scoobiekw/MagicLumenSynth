@@ -165,6 +165,16 @@ def test_the_modules_offered_for_a_new_box_say_their_main_ports(ctx):
     assert offered["interference"]["version"] == "0.2.0"            # the newest, not the frozen 0.1.0
 
 
+def test_the_modules_offered_come_in_groups_for_the_add_menu(ctx):
+    with make_host(ctx) as h:
+        offered = {m["id"]: m["group"] for m in node_graph.describe(h)["modules"]}
+    assert {m: offered[m] for m in ("pattern", "interference", "texture_in", "ndi_in", "camera_in")} ==         dict.fromkeys(("pattern", "interference", "texture_in", "ndi_in", "camera_in"), "Sources")
+    assert offered["color"] == offered["geometry"] == "Process"
+    assert offered["router"] == offered["matrix"] == offered["mixer"] == "Mix and route"
+    assert offered["video_out"] == offered["viewer"] == "Outputs"
+    assert set(offered.values()) == set(node_graph.GROUPS)
+
+
 # --- Placing boxes
 
 def test_a_moved_box_keeps_its_place_in_the_saved_patch_and_nothing_compiles(ctx):

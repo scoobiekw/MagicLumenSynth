@@ -8,7 +8,8 @@ Instances are boxes, wires join their ports. describe(host) gives the pane every
                                                             its own small input port
      "wires": [{"from", "to", "kind", "feedback"}],         kind: the output's it comes from;
                                                             feedback: it closes a loop (dashed)
-     "modules": [{"id", "name", "version", "main_input", "main_output"}],   for a new box
+     "modules": [{"id", "name", "version", "main_input", "main_output", "group"}],   for a new box:
+                                                            the canvas's right-click menu, by group
      "kinds": manifest.KINDS}
 The page draws each kind in its own colour, on ports and wires alike.
 
@@ -20,6 +21,28 @@ main output), add_wire and remove_wire, remove_instance, and place for a moved b
 page. Clicking a box makes its instance the last Preview (Host.choose_preview).
 """
 from .manifest import KINDS
+
+GROUPS = ("Sources", "Process", "Mix and route", "Outputs")     # the add menu's, in its order
+SERVICE_GROUPS = {"light": "Sources",                            # Interference makes light from its beams
+                  "router": "Mix and route", "matrix": "Mix and route",
+                  "video": "Outputs", "viewer": "Outputs"}
+
+
+def group(m):
+    """Which of GROUPS a module (manifest.Manifest) is listed under: by its services where one
+    says (SERVICE_GROUPS), else by its ports: Sources make pictures (no picture input), Outputs end
+    a chain (no outputs), Mix and route take several pictures (the Mixer); the rest Process one."""
+    for s in m.services:
+        if s in SERVICE_GROUPS:
+            return SERVICE_GROUPS[s]
+    pictures = [p for p in m.inputs if p.kind == "picture"]
+    if not m.outputs:
+        return "Outputs"
+    if not pictures:
+        return "Sources"
+    if len(pictures) > 1:
+        return "Mix and route"
+    return "Process"
 
 
 def _ports(ports):
@@ -61,5 +84,5 @@ def modules(registry):
         m = registry.get(mid)
         main_input, main_output = main_ports(m)
         out.append({"id": m.id, "name": m.name, "version": m.version,
-                    "main_input": main_input, "main_output": main_output})
-    return out
+                    "main_input": main_input, "main_output": main_output, "group": group(m)})
+    return sorted(out, key=lambda m: GROUPS.index(m["group"]))      # the add menu's order

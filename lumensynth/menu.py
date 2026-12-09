@@ -20,7 +20,7 @@ from . import layout as layout_module
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "quit",
-           "delete_selected", "rename_selected", "canvas", "stage_white", "graph_fit",
+           "delete_selected", "rename_selected", "canvas", "stage_white", "graph_fit", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "about")
@@ -118,6 +118,9 @@ def _view(window, ctx):
             _item("Fullscreen", "fullscreen", app_window=True),
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),
+            # checked: the page's own setting (each window's page sets the check as it shows the menu)
+            _item("MIDI Learn buttons", "midi_learn", checked=True,
+                  title="Show the MIDI Learn buttons beside parameters, the clock and the Routers"),
             _item("Panes", items=panes),
             _item("Reset layout", "layout_reset")]
 
