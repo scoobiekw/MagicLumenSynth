@@ -17,6 +17,7 @@ and exits with check()'s verdict.
 
 Adapted from Magic Moire Studio's app_window.py (copied, not imported).
 """
+import faulthandler
 import functools
 import json
 import os
@@ -324,6 +325,10 @@ def self_test(window, report, timeout=60, pane_windows=dict):
         time.sleep(0.5)
     else:
         report["error"] = report.get("error") or "the page didn't start in time"
+        try:                                     # say where the app is stuck (stderr, if it has one)
+            faulthandler.dump_traceback(all_threads=True)
+        except (RuntimeError, ValueError, AttributeError):
+            pass
     print(f"Self-test: done after {time.monotonic() - t0:.1f} s, closing the window", flush=True)
     window.destroy()
 
