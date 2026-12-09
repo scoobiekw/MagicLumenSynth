@@ -191,6 +191,8 @@ FRAMES_WAIT = 30            # seconds the self-test waits for the host's frames 
 VIEWER_TOLERANCE = 0.5      # a Viewer pane's frames a second may be this much off its refresh cap
 TIMED_FPS = 10              # below this host frame rate (a software renderer) Viewers aren't timed
 MAIN_MENU = ["File", "Edit", "View", "Window", "Help"]     # the main window's menu bar (menu.py)
+EVAL_WAIT = 10              # seconds the self-test waits for a window to answer a script: pywebview's
+                            # evaluate_js waits for ever on macOS (WKWebView) if the page never answers
 
 
 def viewer_ok(viewer, host_fps=None):
@@ -245,11 +247,22 @@ def check(report):
     return 0 if all(viewer_ok(v, report.get("host_fps")) for v in report.get("viewers") or []) else 1
 
 
-def _evaluate(window, js):
-    try:
-        return window.evaluate_js(js)
-    except Exception as e:                       # not loaded yet
-        return {"error": str(e)}
+def _evaluate(window, js, wait=EVAL_WAIT):
+    """window.evaluate_js(js), or {"error": ...} if it raises (not loaded yet) or doesn't answer in
+    wait seconds (it's left running on its daemon thread)."""
+    answer = {"error": f"the window didn't answer a script in {wait} s"}
+
+    def ask():
+        nonlocal answer
+        try:
+            answer = window.evaluate_js(js)
+        except Exception as e:                   # not loaded yet
+            answer = {"error": str(e)}
+
+    t = threading.Thread(target=ask, daemon=True)
+    t.start()
+    t.join(wait)
+    return answer
 
 
 def _probe(window):
@@ -278,8 +291,10 @@ def self_test(window, report, timeout=60, pane_windows=dict):
     pane_windows() gives them), the host to draw and its Viewer panes to get frames, reads PROBE into
     report (merge), closes the window. Once the page is up it clicks a box in the node graph pane
     (GRAPH_EXERCISE), and waits for the host to make it the last Preview."""
-    end = time.monotonic() + timeout
+    t0 = time.monotonic()
+    end = t0 + timeout
     started, clicked, first = None, False, None
+    print("Self-test: waiting for the page", flush=True)
     while time.monotonic() < end:
         r = _probe(window)
         others = {wid: _probe(w) for wid, w in pane_windows().items()} if r.get("ready") else {}
@@ -293,7 +308,9 @@ def self_test(window, report, timeout=60, pane_windows=dict):
         report.clear()
         report.update(r)
         if r.get("ready"):
-            started = started or time.monotonic()
+            if not started:
+                started = time.monotonic()
+                print(f"Self-test: the page started after {started - t0:.1f} s", flush=True)
             if not clicked and r.get("graph") is not None:
                 clicked = True
                 _evaluate(window, GRAPH_EXERCISE)
@@ -305,6 +322,7 @@ def self_test(window, report, timeout=60, pane_windows=dict):
         time.sleep(0.5)
     else:
         report["error"] = report.get("error") or "the page didn't start in time"
+    print(f"Self-test: done after {time.monotonic() - t0:.1f} s, closing the window", flush=True)
     window.destroy()
 
 def run(url, stopped, stop, storage, report=None, closed=None, patches=None):

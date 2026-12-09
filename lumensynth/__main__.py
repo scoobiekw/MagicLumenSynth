@@ -18,9 +18,11 @@ instance's main output as an sRGB PNG (straight alpha); without --patch that fra
 Pattern (lines).
 """
 import argparse
+import faulthandler
 import json
 import logging
 import os
+import signal
 import sys
 import webbrowser
 
@@ -68,8 +70,25 @@ def main(argv=None):
     return run_app(args, argv, size)
 
 
+SELF_TEST_STACKS = 200      # seconds into a --self-test to print every thread's stack, if it's still running
+
+
+def show_stacks_if_stuck():
+    """For --self-test: print every thread's stack (to stderr) if it is still running after
+    SELF_TEST_STACKS seconds, or when sent SIGUSR1 (CI does, before it gives up), so a self-test
+    that hangs says where."""
+    try:
+        faulthandler.dump_traceback_later(SELF_TEST_STACKS, exit=False)
+        if hasattr(signal, "SIGUSR1"):
+            faulthandler.register(signal.SIGUSR1, all_threads=True)
+    except (RuntimeError, ValueError, AttributeError):   # no stderr (a windowed build on Windows)
+        pass
+
+
 def run_app(args, argv, size):
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    if args.self_test:
+        show_stacks_if_stuck()
     folder = settings.config_dir()
     app = App(folder, size, port=args.port, osc_port=args.osc_port, feedback_port=args.feedback_port,
               rtpmidi_port=args.rtpmidi_port, patch=args.patch)
@@ -94,6 +113,7 @@ def run_app(args, argv, size):
         app.stop()
         app.join()
     if report is not None:
+        faulthandler.cancel_dump_traceback_later()
         report["version"] = APP_VERSION          # release.ps1 checks the built app's version
         return window.write_report(report, os.path.join(folder, "self-test.json"))
     return 0

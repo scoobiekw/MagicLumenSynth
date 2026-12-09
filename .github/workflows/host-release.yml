@@ -7,7 +7,9 @@
 # Windows machine before publishing; the Windows job here checks the exe also builds on a clean
 # machine and starts there, and keeps it as a workflow artifact.
 # To add the Mac zips to an existing release, run it by hand: Actions -> MagicLumenSynth release
-# builds -> Run workflow, and give the tag.
+# builds -> Run workflow, and give the tag. To try a change to the builds or the self-test without
+# touching the release, give a ref (a branch or commit) too: it builds that and attaches nothing.
+#   gh workflow run host-release.yml --ref <branch> -f tag=magiclumensynth-v0.2.0 -f ref=<branch>
 name: MagicLumenSynth release builds
 
 on:
@@ -18,6 +20,10 @@ on:
       tag:
         description: Release tag to build and attach to (e.g. magiclumensynth-v0.1.0)
         required: true
+      ref:
+        description: Build this branch or commit instead of the tag, and attach nothing (a trial run)
+        required: false
+        default: ""
 
 permissions:
   contents: write          # upload release assets
@@ -37,12 +43,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      REF: ${{ inputs.ref || github.event.release.tag_name || inputs.tag }}
       ZIP: MagicLumenSynth-mac-${{ matrix.arch }}.zip
       APP: dist/Magic LumenSynth.app
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
           submodules: true           # vendor/MagicMoireStudio: the shared MoireField.glsl
 
       - uses: actions/setup-python@v5
@@ -66,6 +73,7 @@ jobs:
         run: ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
       - name: Attach to the release
+        if: ${{ !inputs.ref }}       # a trial run (a ref given) attaches nothing
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "$ZIP" --clobber --repo "$GITHUB_REPOSITORY"
@@ -74,26 +82,42 @@ jobs:
         # Opens the real window (WKWebView): the only test of the Mac window before a Mac tester
         # opens the app. It runs after the upload, so a broken window turns this run red without
         # holding back the zip. Exit 2: the window works but this runner can't draw (no GL 3.3).
+        # The runner draws with Apple's software renderer: the app takes a minute or more to open
+        # its patch before it serves the page, and the self-test then waits up to a minute more.
+        # If it hasn't finished in 300 s, the app prints every thread's stack (SIGUSR1) and a
+        # screenshot of the runner's screen is kept with the run, to show where it stuck.
         run: |
           mkdir -p "$RUNNER_TEMP/st"
           LUMENSYNTH_CONFIG_DIR="$RUNNER_TEMP/st" "$APP/Contents/MacOS/Magic LumenSynth" --self-test &
           pid=$!
-          for i in $(seq 1 120); do kill -0 $pid 2>/dev/null || break; sleep 1; done
-          if kill -0 $pid 2>/dev/null; then kill $pid; echo "::error::The self-test didn't finish in 120 s"; exit 1; fi
+          for i in $(seq 1 300); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          if kill -0 $pid 2>/dev/null; then
+            kill -USR1 $pid; sleep 3
+            screencapture -x "$RUNNER_TEMP/self-test-screen.png" || true
+            kill $pid; echo "::error::The self-test didn't finish in 300 s: its threads' stacks are above"; exit 1
+          fi
           set +e; wait $pid; code=$?; set -e
           cat "$RUNNER_TEMP/st/self-test.json" || echo "no self-test.json"
           if [ $code -eq 2 ]; then echo "::warning::The app window works, but this runner can't draw"; exit 0; fi
           exit $code
 
+      - name: Keep the screen of a self-test that stuck
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: self-test-screen-${{ matrix.arch }}
+          path: ${{ runner.temp }}/self-test-screen.png
+          if-no-files-found: ignore
+
   windows:
     if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'magiclumensynth-v')
     runs-on: windows-latest
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      REF: ${{ inputs.ref || github.event.release.tag_name || inputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
           submodules: true           # vendor/MagicMoireStudio: the shared MoireField.glsl
 
       - uses: actions/setup-python@v5
