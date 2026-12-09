@@ -3,8 +3,10 @@
 # Every checkout fetches the vendor/MagicMoireStudio submodule: the Pattern and Mixer include its
 # shaders/MoireField.glsl, and the tests compare them with its moire_studio.py and blend.py.
 #
-# Windows runs on a self-hosted runner (the maintainer's PC, label "lumensynth": its minutes are
-# free in a private repo), in a venv kept beside the runner's work folder. It has a GPU, so the GL
+# Windows runs on a self-hosted runner (the maintainer's PC, label "lumensynth"), in a venv kept
+# beside the runner's work folder, for this repo's own pushes and branches only: a pull request
+# from a fork runs on GitHub's Windows runner (test-fork, where the GL tests skip: no GL 3.3), so
+# nobody else's code runs on that PC. It has a GPU, so the GL
 # tests run there too (REQUIRE_GL makes a missing context a failure). pywebview isn't installed, so
 # the window's --self-test tests skip rather than open windows on that desktop; Video out (Spout)
 # isn't installed either. Linux runs the suite on GitHub's runner with Mesa's llvmpipe (software
@@ -19,9 +21,15 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read            # the token can read this repo and nothing more
+
 jobs:
   test:
     name: Lint and tests (Windows, self-hosted)
+    # Only this repo's own pushes and branches run on the maintainer's PC. A pull request from a
+    # fork could run any code it likes there, so it runs on GitHub's runner instead (test-fork).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Windows, lumensynth]
     defaults:
       run:
@@ -50,6 +58,30 @@ jobs:
         run: |
           & $env:PY -m pytest -rs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  test-fork:
+    name: Lint and tests (Windows, fork pull requests)
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: python -m pip install numpy pillow "moderngl<6" pyyaml pytest ruff
+
+      - name: Lint
+        run: python -m ruff check .
+
+      - name: Test
+        run: python -m pytest -rs
 
   gl-linux:
     name: GL tests (Linux, Mesa llvmpipe)
