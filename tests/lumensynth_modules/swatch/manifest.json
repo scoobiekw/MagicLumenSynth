@@ -1,0 +1,19 @@
+{
+  "id": "swatch",
+  "version": "1.0.0",
+  "name": "Swatch (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "r", "type": "float", "range": [0, 1], "default": 0},
+    {"id": "g", "type": "float", "range": [0, 1], "default": 0},
+    {"id": "b", "type": "float", "range": [0, 1], "default": 0},
+    {"id": "a", "type": "float", "range": [0, 1], "default": 1},
+    {"id": "split", "type": "toggle", "default": false}
+  ],
+  "passes": [
+    {"fragment": "swatch.frag"}
+  ]
+}

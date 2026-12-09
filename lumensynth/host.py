@@ -94,6 +94,9 @@ A parameter whose manifest gives it a quantize (a Router's program) changes the 
 order with them, and a Trigger that swaps two parameters (a Router's Take) swaps them as it lands.
 A Router's inputs grow with its wires (inputs(): up to the highest wired, plus one spare), so a
 patch needs no more than its wires to reopen with the same inputs.
+A Matrix router's (matrix.py) inputs and outputs grow the same way; each output is a quantized
+parameter, /lumensynth/<matrix>/output<n> <input n> (0: nothing), and matrix() is its grid.
+New instances added by a live edit without a name get a readable one ("Matrix 2": edits.readable).
 A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
 control message setting that float stops the fade (fades.py).
 Only what is on air or watched runs (on_air.py): an instance whose picture reaches an Output, an
@@ -132,6 +135,7 @@ from . import layout as layout_module
 from . import looks as looks_module
 from . import node_graph
 from .looks import Looks
+from . import matrix as matrix_module
 from .router import INPUT as ROUTER_INPUT, is_router
 from . import patch as patch_file
 from . import rig
@@ -213,16 +217,16 @@ def _seed(seed, iid):
     return seed
 
 
-def _grow(instances, wires):
-    """Give each instance with growing inputs (a Router's) the inputs its wires call for:
-    up to the highest one wired, plus a spare (Manifest.grown)."""
-    wired = {}
+def _wired(wires):
+    """({instance id: its input ports wired}, {instance id: its output ports wired}) of a patch's
+    wires: what growing rows (a Router's inputs, a Matrix's outputs) grow to (Manifest.grown)."""
+    ins, outs = {}, {}
     for wire in wires:
-        to = wire.get("to") if isinstance(wire, dict) else None
-        if isinstance(to, (list, tuple)) and len(to) == 2 and isinstance(to[1], str):
-            wired.setdefault(to[0], set()).add(to[1])
-    for iid, inst in instances.items():
-        inst.manifest = inst.manifest.grown(wired.get(iid, ()))
+        for end, found in (("to", ins), ("from", outs)):
+            port = wire.get(end) if isinstance(wire, dict) else None
+            if isinstance(port, (list, tuple)) and len(port) == 2 and isinstance(port[1], str):
+                found.setdefault(port[0], set()).add(port[1])
+    return ins, outs
 
 
 class Host:
@@ -338,17 +342,18 @@ class Host:
         """The patch's instances, wired, as {id: Instance}, with no GL work yet. Raises
         ManifestError for an unknown module or a bad wire."""
         instances = {}
+        wired_in, wired_out = _wired(patch.get("wires", []))
         for raw in patch.get("instances", []):
             iid = raw.get("id")
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
             m = self.registry.get(raw.get("module"), raw.get("version"))
+            m = m.grown(wired_in.get(iid, ()), wired_out.get(iid, ()))    # growing rows, as wired
             seed = _seed(raw.get("seed"), iid)
             instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
                                                      _per_beat(raw), raw.get("mods"), seed),
                                       name=str(raw.get("name", iid)), seed=seed,
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS})
-        _grow(instances, patch.get("wires", []))
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -644,6 +649,8 @@ class Host:
             if id(inst) not in live:        # gone with a patch that loaded since: dropped
                 continue
             p = inst.manifest.parameter(tid)
+            if p is None:                   # a per-port parameter whose port has gone since
+                continue
             if p.type != "trigger":
                 changed = inst.values.set(tid, [value]) or changed
                 continue
@@ -817,6 +824,10 @@ class Host:
                     inst.name = str(raw.get("name", raw["id"]))
                     if "position" in raw:
                         inst.extra["position"] = raw["position"]
+                    if edits_module.HIDDEN in raw:          # a Matrix's visible points
+                        inst.extra[edits_module.HIDDEN] = list(raw[edits_module.HIDDEN])
+                    else:
+                        inst.extra.pop(edits_module.HIDDEN, None)
             elif not self._swap_in(before, edited, edits):
                 return
         self._changed()
@@ -835,6 +846,7 @@ class Host:
         for iid, inst in instances.items():
             if iid in old.instances:
                 inst.values = old.instances[iid].values     # where it is: glides, rate positions
+                inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
             else:
                 inst.values.advance(self.time, clock=self.clock.reading())     # as load_patch
         graph = Graph(self.ctx, self.size, instances.values(), self.sends, self.receives)
@@ -948,6 +960,40 @@ class Host:
             if inst is None:
                 raise KeyError(f"no instance {instance_id!r} in the patch")
             return [p.id for p in inst.manifest.inputs]
+
+    def matrix(self, instance_id):
+        """A Matrix router's grid (matrix.py), as the Parameters pane draws it:
+        {"inputs":  [{"id", "number", "source": the name of the instance wired in or None, "wired",
+                      "hidden"}],
+         "outputs": [{"id", "number", "feeds": the names of the instances it is wired into, in
+                      patch order, "wired", "hidden", "live": the input number it shows now (0:
+                      none), "pending": the input number waiting for the quantize point, or None}],
+         "hidden_live": how many hidden outputs show an input}
+        "hidden": a visible point hidden in the grid (edits.py's view edit); wiring a port shows it
+        again, and a row's new spare starts shown. Raises KeyError for an instance that isn't a Matrix."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None or not matrix_module.is_matrix(inst):
+                raise KeyError(f"no Matrix router {instance_id!r} in the patch")
+            others = self.graph.instances.values()
+            hide = set(inst.extra.get(edits_module.HIDDEN, []))
+            inputs = []
+            for p in inst.manifest.inputs:
+                src = inst.wires.get(p.id)
+                inputs.append({"id": p.id, "number": matrix_module.number(p.id, matrix_module.INPUT),
+                               "source": self.graph.instances[src[0]].name if src else None,
+                               "wired": src is not None, "hidden": p.id in hide})
+            pending = {pid: value for _, q, pid, value in self._queued if q is inst}     # the last one wins
+            outputs = []
+            for p in inst.manifest.outputs:
+                feeds = [o.name for o in others for source in o.wires.values() if source == (inst.id, p.id)]
+                waiting = pending.get(p.id)
+                outputs.append({"id": p.id, "number": matrix_module.number(p.id, matrix_module.OUTPUT),
+                                "feeds": feeds, "wired": bool(feeds), "hidden": p.id in hide,
+                                "live": int(round(inst.values.targets[p.id])),
+                                "pending": None if waiting is None else int(round(waiting))})
+            return {"inputs": inputs, "outputs": outputs,
+                    "hidden_live": sum(1 for o in outputs if o["hidden"] and o["live"])}
 
     def watch(self, instance_ids):
         """Set the instances the window shows (Viewers; an Output's full preview): from the next frame they

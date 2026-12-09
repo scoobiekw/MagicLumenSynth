@@ -6,7 +6,8 @@ straight line over its glide time (the manifest's suggestion, or the patch's ove
 instance), starting from wherever it is when the change arrives, so nothing jumps. Choices,
 toggles and triggers step. A rate parameter is a speed: the host integrates it, gliding speed
 and all, into an accumulated position, which is what the shader sees. A rate that runs per beat
-(listed in the patch's "per_beat") is a speed per beat of the master clock.
+(listed in the patch's "per_beat") is a speed per beat of the master clock; one its manifest
+makes per bar ("rate": "per_bar") is a speed per bar of it.
 
 A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
 either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
@@ -123,6 +124,21 @@ class Values:
         self.clock = ClockReading()     # the master clock as of the last advance
         self.mods = {}                  # parameter id -> its modulator (an Lfo)
         self.set_mods(mods or {})
+
+    def adopt(self, manifest):
+        """Carry on with `manifest`, the same module with its growing rows grown or shrunk (a
+        live edit): parameters it adds take their defaults, those it drops go, and the rest keep
+        where they are (glides, rate positions, modulators)."""
+        if manifest is self.manifest:
+            return
+        fresh = Values(manifest, seed=self.seed)
+        ids = {p.id for p in manifest.parameters}
+        for store in ("targets", "glides", "positions", "depths"):
+            mine, theirs = getattr(self, store), getattr(fresh, store)
+            setattr(self, store, {k: mine.get(k, v) for k, v in theirs.items()})
+        self.mods = {k: v for k, v in self.mods.items() if k in ids}
+        self.overrides &= ids
+        self.manifest = manifest
 
     def set_mods(self, mods):
         """Replace every modulator with `mods`, {parameter id: settings} as a patch keeps them
@@ -251,7 +267,8 @@ class Values:
         """Move glides, rate positions and modulators on by dt seconds, over which the master
         clock moved on `beats` beats to `clock` (a ClockReading). A rate that runs per beat is a
         speed per beat: its position moves on by its mean value over the step times the beats.
-        A modulated rate moves on by the mean of its modulated speed at the step's two ends."""
+        A modulated rate moves on by the mean of its modulated speed at the step's two ends. A
+        rate per bar moves on as one per beat does, over the bar's length in beats."""
         p_of = self.manifest.parameter
         start = {pid: self.modulated(p_of(pid)) for pid in self.mods if pid in self.positions}
         if clock is not None:
@@ -264,8 +281,11 @@ class Values:
             if pid in start:
                 value = start[pid]
                 area = (value + self.modulated(p_of(pid))) / 2 * dt
-            if pid in self.per_beat:
+            per_bar = p_of(pid).per_bar
+            if pid in self.per_beat or per_bar:
                 area = area / dt * beats if dt > 0 else value * beats
+                if per_bar:
+                    area /= self.clock.beats_per_bar
             if pid in self.positions:
                 self.positions[pid] += area
 

@@ -1,7 +1,7 @@
 {
   "id": "router",
   "version": "0.1.0",
-  "name": "Router",
+  "name": "Bus Router",
   "inputs": [
     {"id": "input", "kind": "picture", "name": "Input", "grows": true}
   ],
