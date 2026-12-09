@@ -12,11 +12,11 @@ if not defined PYTHON set PYTHON=py -3.12
 %PYTHON% -m pip install numpy pillow "moderngl<6" glcontext SpoutGL cyndilib==0.1.4 opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0" pyinstaller || exit /b 1
 
 rem --windowed: no console. The page, the modules' manifests and GLSL, the shared MoireField.glsl,
-rem the TouchOSC layout and the third-party notices travel inside the exe, where lumensynth/ finds them beside its code.
+rem the TouchOSC layout, the licence and the third-party notices travel inside the exe, where lumensynth/ finds them beside its code.
 rem The spec is written first, so tools/leave_out_ndi_runtime.py can take the NDI runtime out of it.
 %PYTHON% -m PyInstaller.utils.cliutils.makespec --onefile --windowed --name MagicLumenSynth --icon icon.ico ^
  --add-data "lumensynth/page.html;lumensynth" --add-data "lumensynth/modules;lumensynth/modules" --add-data "lumensynth/touchosc;lumensynth/touchosc" ^
- --add-data "vendor/MagicMoireStudio/shaders/MoireField.glsl;shaders" --add-data "shaders/LumenSource.glsl;shaders" --add-data "THIRD_PARTY_NOTICES.md;." ^
+ --add-data "vendor/MagicMoireStudio/shaders/MoireField.glsl;shaders" --add-data "shaders/LumenSource.glsl;shaders" --add-data "THIRD_PARTY_NOTICES.md;." --add-data "LICENSE;." ^
  --collect-submodules lumensynth ^
  --collect-all SpoutGL --collect-all cyndilib --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all webview --collect-all glcontext --collect-all moderngl --collect-all rtmidi --collect-all link --hidden-import _link ^
  --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas ^

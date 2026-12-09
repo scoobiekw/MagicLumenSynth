@@ -143,6 +143,19 @@ included, and finds them by these file names.
 | `lumensynth/touchosc/MagicLumenSynth.tosc` / `tools/touchosc_layout.py` | The TouchOSC layout for the starter rig, and the script that writes it |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
+| `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's licence |
 | `THIRD_PARTY_NOTICES.md` | The licences of the libraries the builds bundle |
 | `docs/ISSUE_MAP.md` | Which issue here each `#N` from the Magic Moire Studio days became |
 | `icon.ico` / `icon.icns` | App icons |
+
+## Licences
+
+MagicLumenSynth is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See [`LICENSE`](LICENSE) for the full text.
+
+Copyright (C) 2026 scoobiekw. The libraries the builds include keep their own licences, listed in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The NDI runtime isn't one of them: NDI In uses
+the runtime installed on the computer.

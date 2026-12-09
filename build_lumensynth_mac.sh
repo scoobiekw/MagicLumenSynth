@@ -28,7 +28,7 @@ echo "==> Building Magic LumenSynth.app"
 pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --osx-bundle-identifier com.magiclumensynth.app --icon icon.icns \
   --add-data "lumensynth/page.html:lumensynth" --add-data "lumensynth/modules:lumensynth/modules" --add-data "lumensynth/touchosc:lumensynth/touchosc" \
-  --add-data "vendor/MagicMoireStudio/shaders/MoireField.glsl:shaders" --add-data "shaders/LumenSource.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." \
+  --add-data "vendor/MagicMoireStudio/shaders/MoireField.glsl:shaders" --add-data "shaders/LumenSource.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." --add-data "LICENSE:." \
   --collect-submodules lumensynth \
   --collect-all syphon --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all link --hidden-import _link \
   --exclude-module cyndilib --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
