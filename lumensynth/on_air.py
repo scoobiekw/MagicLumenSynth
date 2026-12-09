@@ -4,17 +4,17 @@ An instance runs on a frame only if its picture reaches
   an Output (Video Out: an instance with a send),
   an instance the window shows (Host.watch: an Output in a full preview, and the Viewers that are shown, which
   read what they show: their wire, or the last Preview, a clicked idle instance included), or
-  a Router's selected Program or Preview input (router.selected),
+  a Bus router's selected Program or Preview input (routers.kept_on_air),
 following wires upstream, feedback wires included (a loop's memory is part of the picture). A
 Router passes on only its selected inputs, so the chains on its other inputs stay idle even
-when the Router itself runs. A Matrix router (matrix.py) reads only the inputs its outputs show.
+when the Router itself runs; a Matrix router, too, reads only the inputs its outputs show.
 
 Everything else is idle: its pass doesn't run, its outputs keep the last frame it ran, and a
 feedback loop's memory freezes. Host-side time doesn't stop: Graph.advance moves every
 instance's glides, rate parameters and modulators on, idle or not, so a chain that comes back
 on air is where it would have been had it kept running.
 """
-from . import matrix, router, viewers
+from . import routers, viewers
 
 
 def _reads(graph, inst):
@@ -23,15 +23,9 @@ def _reads(graph, inst):
     if viewers.is_viewer(inst):
         shown = viewers.shows(inst, graph.chosen)
         return {shown[0]} if shown else set()
-    if matrix.is_matrix(inst):
-        shown = set(matrix.selected(inst, graph.values(inst)).values())
-        inputs = {p.id for p in inst.manifest.inputs}
-        return {src for port, (src, _) in inst.wires.items() if port in shown or port not in inputs}
-    if not router.is_router(inst):
-        return {src for src, _ in inst.wires.values()}
-    selected = set(router.selected(inst, graph.values(inst)).values())
-    inputs = {p.id for p in inst.manifest.inputs}
-    return {src for port, (src, _) in inst.wires.items() if port in selected or port not in inputs}
+    if routers.of(inst) is not None:
+        return routers.reads(inst, graph.values(inst))
+    return {src for src, _ in inst.wires.values()}
 
 
 def reach(starts, sources):
@@ -58,7 +52,6 @@ def running(graph, watching=()):
     for inst in graph.instances.values():
         if inst.send is not None:
             roots.add(inst.id)
-        if router.is_router(inst):
-            selected = {p for p in router.selected(inst, graph.values(inst)).values() if p}
-            roots |= {src for port, (src, _) in inst.wires.items() if port in selected}
+        if routers.of(inst) is not None:
+            roots |= routers.kept_on_air(inst, graph.values(inst))
     return upstream(graph, roots)

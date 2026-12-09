@@ -117,6 +117,11 @@ class Port:
             return params[self.pair[0]] in self.pair[1]
         return self.pair
 
+    @property
+    def number(self):
+        """A grown port's number in its row ("input3": 3), or None for a port that didn't grow."""
+        return int(self.id[len(self.row):]) if self.row else None
+
 
 @dataclass(frozen=True)
 class Parameter:
