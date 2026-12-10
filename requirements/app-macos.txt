@@ -1,0 +1,13 @@
+# What the macOS app needs: the build installs this (build_lumensynth_mac.sh). Running from source
+# can add cyndilib for NDI In; the app leaves it out. Each package here must have its section in
+# THIRD_PARTY_NOTICES.md (a test checks).
+numpy
+pillow
+moderngl<6                  # moderngl 6 is a different API
+glcontext
+syphon-python[numpy]==0.2.0 # the one Video Out's Syphon send is written against
+opencv-python-headless      # Camera In
+cv2-enumerate-cameras
+pywebview
+python-rtmidi
+LinkPython-extern==1.3.0

@@ -2526,12 +2526,12 @@ See <http://creativecommons.org/publicdomain/zero/1.0/>.
 ```
 The Python Imaging Library (PIL) is
 
-    Copyright © 1997-2011 by Secret Labs AB
-    Copyright © 1995-2011 by Fredrik Lundh and contributors
+    Copyright Â© 1997-2011 by Secret Labs AB
+    Copyright Â© 1995-2011 by Fredrik Lundh and contributors
 
 Pillow is the friendly PIL fork. It is
 
-    Copyright © 2010 by Jeffrey 'Alex' Clark and contributors
+    Copyright Â© 2010 by Jeffrey 'Alex' Clark and contributors
 
 Like PIL, Pillow is licensed under the open source MIT-CMU License:
 
@@ -2676,7 +2676,7 @@ Introduction
   encourage you to use the following text:
 
    """
-    Portions of this software are copyright © <year> The FreeType
+    Portions of this software are copyright Â© <year> The FreeType
     Project (https://freetype.org).  All rights reserved.
    """
 
@@ -3142,23 +3142,23 @@ HarfBuzz is licensed under the so-called "Old MIT" license.  Details follow.
 For parts of HarfBuzz that are licensed under different licenses see individual
 files names COPYING in subdirectories where applicable.
 
-Copyright © 2010-2022  Google, Inc.
-Copyright © 2015-2020  Ebrahim Byagowi
-Copyright © 2019,2020  Facebook, Inc.
-Copyright © 2012,2015  Mozilla Foundation
-Copyright © 2011  Codethink Limited
-Copyright © 2008,2010  Nokia Corporation and/or its subsidiary(-ies)
-Copyright © 2009  Keith Stribley
-Copyright © 2011  Martin Hosken and SIL International
-Copyright © 2007  Chris Wilson
-Copyright © 2005,2006,2020,2021,2022,2023  Behdad Esfahbod
-Copyright © 2004,2007,2008,2009,2010,2013,2021,2022,2023  Red Hat, Inc.
-Copyright © 1998-2005  David Turner and Werner Lemberg
-Copyright © 2016  Igalia S.L.
-Copyright © 2022  Matthias Clasen
-Copyright © 2018,2021  Khaled Hosny
-Copyright © 2018,2019,2020  Adobe, Inc
-Copyright © 2013-2015  Alexei Podtelezhnikov
+Copyright Â© 2010-2022  Google, Inc.
+Copyright Â© 2015-2020  Ebrahim Byagowi
+Copyright Â© 2019,2020  Facebook, Inc.
+Copyright Â© 2012,2015  Mozilla Foundation
+Copyright Â© 2011  Codethink Limited
+Copyright Â© 2008,2010  Nokia Corporation and/or its subsidiary(-ies)
+Copyright Â© 2009  Keith Stribley
+Copyright Â© 2011  Martin Hosken and SIL International
+Copyright Â© 2007  Chris Wilson
+Copyright Â© 2005,2006,2020,2021,2022,2023  Behdad Esfahbod
+Copyright Â© 2004,2007,2008,2009,2010,2013,2021,2022,2023  Red Hat, Inc.
+Copyright Â© 1998-2005  David Turner and Werner Lemberg
+Copyright Â© 2016  Igalia S.L.
+Copyright Â© 2022  Matthias Clasen
+Copyright Â© 2018,2021  Khaled Hosny
+Copyright Â© 2018,2019,2020  Adobe, Inc
+Copyright Â© 2013-2015  Alexei Podtelezhnikov
 
 For full copyright notices consult the individual files in the package.
 
@@ -3235,7 +3235,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Files: src/obu.c
 
-Copyright © 2018-2019, VideoLAN and dav1d authors
+Copyright Â© 2018-2019, VideoLAN and dav1d authors
 All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
@@ -4011,8 +4011,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # LibTIFF license
 
-Copyright © 1988-1997 Sam Leffler\
-Copyright © 1991-1997 Silicon Graphics, Inc.
+Copyright Â© 1988-1997 Sam Leffler\
+Copyright Â© 1991-1997 Silicon Graphics, Inc.
 
 Permission to use, copy, modify, distribute, and sell this software and
 its documentation for any purpose is hereby granted without fee, provided
@@ -4329,7 +4329,7 @@ THE SOFTWARE.
 -   Andrey Sant'Anna ([@andreydani](https://github.com/andreydani))
 -   Arvid JB ([@ArvidJB](https://github.com/ArvidJB))
 -   Avinash Maddikonda ([@SFM61319](https://github.com/SFM61319))
--   Benoît Hudson ([@benoithudson](https://github.com/benoithudson))
+-   BenoÃ®t Hudson ([@benoithudson](https://github.com/benoithudson))
 -   Bradley Friedman ([@leith-bartrich](https://github.com/leith-bartrich))
 -   Callum Noble ([@callumnoble](https://github.com/callumnoble))
 -   Christabella Irwanto([@christabella](https://github.com/christabella))
@@ -4344,7 +4344,7 @@ THE SOFTWARE.
 -   David Lassonde ([@lassond](https://github.com/lassond))
 -   David Lechner ([@dlech](https://github.com/dlech))
 -   Dmitriy Se ([@dmitriyse](https://github.com/dmitriyse))
--   Félix Bourbonnais ([@BadSingleton](https://github.com/BadSingleton))
+-   FÃ©lix Bourbonnais ([@BadSingleton](https://github.com/BadSingleton))
 -   Florian Treurniet ([@ftreurni](https://github.com/ftreurni))
 -   Frank Witscher ([@Frawak](https://github.com/Frawak))
 -   He-chien Tsai ([@t3476](https://github.com/t3476))
@@ -4378,7 +4378,7 @@ THE SOFTWARE.
 -   Virgil Dupras ([@hsoft](https://github.com/hsoft))
 -   Wenguang Yang ([@yagweb](https://github.com/yagweb))
 -   William Sardar ([@williamsardar](https://github.com/williamsardar))
--   Xavier Dupré ([@sdpython](https://github.com/sdpython))
+-   Xavier DuprÃ© ([@sdpython](https://github.com/sdpython))
 -   Zane Purvis ([@zanedp](https://github.com/zanedp))
 -   ([@amos402](https://github.com/amos402))
 -   ([@bltribble](https://github.com/bltribble))
