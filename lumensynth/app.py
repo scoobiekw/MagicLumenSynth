@@ -129,6 +129,7 @@ from .live import FPS, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
 from .modulators import DIVISIONS, FREE_HZ, SHAPES
+from .advertise import Advertiser
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
@@ -245,12 +246,14 @@ class _Server(ThreadingHTTPServer):
 
 class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
-                 rtpmidi_port=RTPMIDI_PORT, fps=FPS, patch=None, draw=True):
+                 rtpmidi_port=RTPMIDI_PORT, fps=FPS, patch=None, draw=True, advertise=True):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
-        all, as on a computer without GL 3.3, to check the window where drawing can't be."""
+        all, as on a computer without GL 3.3, to check the window where drawing can't be;
+        advertise False (--no-advertise): don't list the OSC port on the network (advertise.py)."""
         self.folder, self.size, self.fps, self.patch_path = folder, size, fps, patch
         self.draw = draw
+        self.advertiser = Advertiser() if advertise else None
         self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port}
         self.stopped = threading.Event()        # set: the app is stopping (the window closes)
         self._ready = threading.Event()
@@ -396,6 +399,8 @@ class App:
         self.osc = OscServer(host, self.feedback)
         if not self.osc.start(self.ports["osc"]):
             print(self.osc.error, flush=True)
+        elif self.advertiser is not None and not self.advertiser.start(self.ports["osc"]):
+            print(self.advertiser.error, flush=True)     # controllers can still be given the address
         source = rtpmidi_source()
         with host.lock:
             host.clock.add_source(source)
@@ -413,7 +418,7 @@ class App:
         host.resolume_poll.start()      # asks Resolume for its tempo, so a steady one stays fresh
 
     def _stop_inputs(self):
-        for part in (self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
+        for part in (self.advertiser, self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
             if part is not None:
                 part.stop()
         if self.usb_midi is not None:
@@ -549,7 +554,8 @@ class App:
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
-                "osc": self.osc.status() if self.osc else None, "resolume": status["resolume"],
+                "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None}
+                if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None,
