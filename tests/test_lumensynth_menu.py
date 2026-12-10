@@ -114,6 +114,8 @@ def test_edit_renames_the_selected_box_and_view_fits_the_graph():
     assert item(edit, "Rename selected…")["action"] == "rename_selected"
     fit = item(menu_of(menu.build("main", CTX), "View"), "Fit node graph")
     assert (fit["action"], fit["shortcut"]) == ("graph_fit", "F")
+    tidy = item(menu_of(menu.build("main", CTX), "View"), "Tidy node graph")
+    assert tidy["action"] == "graph_tidy" and not tidy.get("shortcut")      # T is tap tempo
 
 
 def test_view_shows_or_hides_the_midi_learn_buttons_in_every_window():

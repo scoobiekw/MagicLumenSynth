@@ -80,6 +80,10 @@ _Avoid_: mask, alpha (except in a picture)
 Wires that lead from a module back to itself; the wire that closes the loop carries the previous frame.
 _Avoid_: cycle, recursion
 
+**Tidy**:
+Lays out the node graph's boxes: wires left to right, fewest crossings, then shortest wires; one-step Undo Tidy puts every box back.
+_Avoid_: auto-layout, arrange
+
 ## Parameters
 
 **Parameter**:
