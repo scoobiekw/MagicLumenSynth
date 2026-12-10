@@ -1,0 +1,4 @@
+# Running the checks locally (CLAUDE.md, README "Tests"), on top of app-windows.txt or app-macos.txt.
+pyyaml
+pytest
+ruff

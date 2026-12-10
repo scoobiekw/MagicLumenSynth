@@ -107,16 +107,7 @@ gh run watch $run.databaseId --exit-status --interval 10
 if ($LASTEXITCODE) { Fail "Tests failed on $($sha.Substring(0, 7)): fix them, then run this again. Nothing was released." }
 
 Step "Building the Windows exe"
-foreach ($exe in $Exes) {   # a copy running from dist\ locks its file: move it aside (Windows allows renaming it)
-    $path = Join-Path $PSScriptRoot "dist\$exe"
-    # (a copy moved aside before still reports this path, so check the file is there too)
-    if ((Test-Path $path) -and (Get-Process | Where-Object { $_.Path -eq $path })) {
-        $aside = $exe -replace "\.exe$", "-running-$(Get-Date -Format yyyyMMddHHmmss).exe"
-        Rename-Item $path $aside
-        "Moved the running $exe aside as $aside; delete it once that copy has quit."
-    }
-}
-Native cmd /c "$PSScriptRoot\$BuildScript"   # its full path: cmd may not start in this folder
+Native cmd /c "$PSScriptRoot\$BuildScript"   # its full path: cmd may not start in this folder; it moves a copy running from dist\ aside
 
 Step "Self-testing the exe (it opens its window for a few seconds)"
 foreach ($exe in $Exes) {

@@ -9,7 +9,7 @@ rem Needs Python 3.12+. Uses the py launcher's 3.12 unless PYTHON is set.
 if not defined PYTHON set PYTHON=py -3.12
 %PYTHON% -c "import sys; assert sys.version_info >= (3, 12), 'Python 3.12+ needed'" || exit /b 1
 
-%PYTHON% -m pip install numpy pillow "moderngl<6" glcontext SpoutGL glfw cyndilib==0.1.4 opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0" pyinstaller || exit /b 1
+%PYTHON% -m pip install -r requirements\app-windows.txt pyinstaller || exit /b 1
 
 rem --windowed: no console. The page, the modules' manifests and GLSL, the shared MoireField.glsl,
 rem the TouchOSC layout, the licence and the third-party notices travel inside the exe, where lumensynth/ finds them beside its code.
@@ -22,5 +22,8 @@ rem The spec is written first, so tools/leave_out_ndi_runtime.py can take the ND
  --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas ^
  lumensynth_app.py || exit /b 1
 %PYTHON% tools\leave_out_ndi_runtime.py MagicLumenSynth.spec || exit /b 1
+rem A copy running from dist\ locks its exe, and PyInstaller would fail at its last step: move it
+rem aside (Windows allows renaming a running exe) and leave that copy running.
+powershell -NoProfile -Command "$p = Join-Path $PWD 'dist\MagicLumenSynth.exe'; if ((Test-Path $p) -and (Get-Process | Where-Object { $_.Path -eq $p })) { $a = 'MagicLumenSynth-running-' + (Get-Date -Format yyyyMMddHHmmss) + '.exe'; Rename-Item $p $a; 'Moved the running MagicLumenSynth.exe aside as dist\' + $a + '; delete it once that copy has quit.' }" || exit /b 1
 %PYTHON% -m PyInstaller --noconfirm MagicLumenSynth.spec || exit /b 1
 echo Built %~dp0dist\MagicLumenSynth.exe

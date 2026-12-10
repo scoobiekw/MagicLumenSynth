@@ -18,8 +18,7 @@ echo "==> Setting up build environment (.venv-lumensynth-mac)"
 "$PY" -m venv .venv-lumensynth-mac
 source .venv-lumensynth-mac/bin/activate
 python -m pip install --upgrade pip >/dev/null
-# moderngl 6 is a different API; syphon-python 0.2.0 is the one Video Out's Syphon send is written against.
-python -m pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]==0.2.0" opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0" pyinstaller
+python -m pip install -r requirements/app-macos.txt pyinstaller
 python -c 'import moderngl, syphon, webview, rtmidi; print("moderngl, syphon, webview and rtmidi import OK")'
 
 # The page, the modules' manifests and GLSL, the shared MoireField.glsl (vendor/MagicMoireStudio), the TouchOSC layout and

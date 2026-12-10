@@ -1,0 +1,9 @@
+# What CI's test jobs install: the GL and host tests' needs. Tests for Spout, NDI, cameras, MIDI and
+# the window skip without their libraries; host-macos.yml adds pywebview and syphon-python.
+numpy
+pillow
+moderngl<6
+pyyaml
+pytest
+ruff
+LinkPython-extern==1.3.0
