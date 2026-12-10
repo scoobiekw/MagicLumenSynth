@@ -403,5 +403,7 @@ def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
         host.set_time(t)
         host.run_frame()
         ours = host.read_output("blend")
-    assert np.abs(ours[..., 3] - studio).mean() < 0.01           # the same lines, edges aside
+    # the same lines: under 0.5% of pixels off by more than half (edges differ a little by driver:
+    # 0.03% here on NVIDIA; a reversed spin is 3.7%)
+    assert (np.abs(ours[..., 3] - studio) > 0.5).mean() < 0.005
     assert np.abs(ours[..., :3]).max() < 1e-3                     # black on transparent
