@@ -87,6 +87,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/fullscreen/toggle          every Full Screen that's on, off; with none on, the
+                                           ones it switched off back on (Ctrl+Shift+D, as
+                                           Resolume's "disable outputs")
     /lumensynth/measure/send <name> <1|0>  send a Measurement out over OSC, or stop; feedback
                                            then sends /lumensynth/measure/<name> <value>, at its
                                            capped rate (measure_address: spaces become _)
@@ -196,6 +199,7 @@ RESOLUME_ADDRESS = PREFIX + "/resolume_address"
 RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
+FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every Full Screen off; again: back on (Ctrl+Shift+D)
 MEASURE_SEND = PREFIX + "/measure/send"         # <name> <1|0>: send a Measurement out over OSC
 MEASURE_ADDRESS = PREFIX + "/measure/"          # feedback only: + the Measurement's name (measure_address)
 NOT_IN_OSC = re.compile(r"[ #*,?\[\]{}]")       # characters an OSC address can't hold
@@ -299,6 +303,8 @@ class Host:
         self.graph = None
         self.sends = Sends(senders, platform)   # the Outputs' senders (sends.py), kept across patches
         self.receives = Receives(receivers, sources, platform)  # the source modules' (receives.py), too
+        self.sends.screens.on_toggle = lambda: self.apply_control_message(FULL_SCREEN_TOGGLE, [])
+        self._screens_off = []              # the Full Screens the toggle switched off, to switch on again
         self.fields = {}                    # the running patch's fields the host doesn't read
         self.time = 0.0
         self.clock = MasterClock()          # the master clock (clock.py); sources: clock.add_source
@@ -611,6 +617,9 @@ class Host:
             return True, ""
         if name == MEASURE_SEND:
             return self._measure_send(args)
+        if name == FULL_SCREEN_TOGGLE:
+            self._toggle_full_screens()
+            return True, ""
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -645,6 +654,26 @@ class Host:
         if self.clock.handle(address, args, self.time):
             return True, ""
         return None
+
+    def _full_screens(self):
+        return [i for i in (self.graph.instances.values() if self.graph else ()) if "fullscreen" in i.manifest.services]
+
+    def _toggle_full_screens(self):
+        """Every Full Screen that is on, off; with none on, the ones it switched off back on
+        (host locked)."""
+        on = [i for i in self._full_screens() if i.values.targets["on"]]
+        if on:
+            self._screens_off = [i.id for i in on]
+        for inst in on or [i for i in self._full_screens() if i.id in self._screens_off]:
+            inst.values.set("on", [0 if on else 1])
+        if not on:
+            self._screens_off = []
+
+    def guard_full_screens(self):
+        """The app is starting with its own window: a Full Screen restored on the display that
+        window is on is switched off rather than opened (screens.Screens.guard_startup)."""
+        self.sends.screens.guard_startup(
+            lambda owner: self.apply_control_message(PARAM_ADDRESS.format(instance=owner, param="on"), [0]))
 
     def _load_message(self, args):
         """/lumensynth/patch/load <path>: open a patch file. The file is read now; the patch

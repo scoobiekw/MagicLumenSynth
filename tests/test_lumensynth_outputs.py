@@ -374,6 +374,40 @@ class FakeScreens:
         pass
 
 
+def two_full_screens_and_one_off():
+    patch = flat_into_output(0.2, module="fullscreen_out", display="Projector")
+    patch["instances"] += [{"id": "out2", "module": "fullscreen_out", "params": {"display": "2"}},
+                           {"id": "out3", "module": "fullscreen_out", "params": {"display": "3", "on": False}}]
+    patch["wires"] += [{"from": ["flat1", "picture"], "to": [o, "picture"]} for o in ("out2", "out3")]
+    return patch
+
+
+def ons(host):
+    return {i["id"]: i["params"]["on"] for i in host.patch()["instances"] if i["module"] == "fullscreen_out"}
+
+
+def test_the_full_screen_toggle_switches_them_off_and_back_on(ctx):
+    # Ctrl+Shift+D (Resolume's "disable outputs"), or /lumensynth/fullscreen/toggle from a controller
+    with make_host(ctx, Senders()) as host:
+        host.sends.screens = FakeScreens()
+        host.load_patch(two_full_screens_and_one_off())
+        assert host.apply_control_message("/lumensynth/fullscreen/toggle", [])
+        assert ons(host) == {"out1": False, "out2": False, "out3": False}     # kept in the patch
+        assert host.apply_control_message("/lumensynth/fullscreen/toggle", [])
+        assert ons(host) == {"out1": True, "out2": True, "out3": False}       # the ones it switched off
+
+
+def test_a_full_screen_window_key_and_the_startup_check_reach_the_host(ctx):
+    with make_host(ctx, Senders()) as host:
+        host.load_patch(two_full_screens_and_one_off())
+        host.sends.screens.on_toggle()                         # Ctrl+Shift+D on a Full Screen window
+        assert not any(ons(host).values())
+        host.sends.screens.on_toggle()
+        host.guard_full_screens()                              # the app starting with its window
+        host.sends.screens._guard[1]("out2")                   # out2 was on the app's display
+        assert ons(host) == {"out1": True, "out2": False, "out3": False}
+
+
 def test_a_full_screen_output_shares_its_frame_and_asks_for_its_window_while_on(ctx):
     senders, screens = Senders(), FakeScreens()
     with make_host(ctx, senders) as host:

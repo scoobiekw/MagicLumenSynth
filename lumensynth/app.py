@@ -78,6 +78,8 @@ HTTP API (JSON in and out):
                               "name", "frame"} or {"ok": false, "error"}: nothing changed
   POST /api/patch/new         {}: start a new patch, the starter rig (Host.new_patch); {"ok", "frame"}
                               The running patch is still kept as last_patch.json (settings.py)
+  POST /api/full_screen/check {"display"}: {"ok", "name", "ui"}: the display a Full Screen's
+                              display names, and whether the app's own window is on it
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
                               every frame after it) or {"ok": false, "error"}: nothing changed
@@ -141,7 +143,8 @@ from PIL import Image
 from . import layout, menu, node_graph, settings, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
-from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND, PARAM_ADDRESS, PICK_ADDRESS,
+from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
+                   PARAM_ADDRESS, PICK_ADDRESS,
                    PRESET_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
@@ -183,6 +186,7 @@ MAX_CANVAS = 8192
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
     "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
+    "fullscreen_toggle": FULL_SCREEN_TOGGLE,                          # Ctrl+Shift+D
     "stage_white": STAGE_WHITE_ADDRESS,
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
@@ -269,11 +273,13 @@ class _Server(ThreadingHTTPServer):
 class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
                  rtpmidi_port=RTPMIDI_PORT, fps=None, patch=None, draw=True, advertise=True,
-                 port_flags=()):
+                 port_flags=(), window=False):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
         all, as on a computer without GL 3.3, to check the window where drawing can't be;
         advertise False (--no-advertise): don't list the OSC port on the network (advertise.py);
+        window: the app will open its own window, so a Full Screen restored on that window's
+        display starts switched off (Host.guard_full_screens);
         fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate)."""
         self.folder, self.size, self.patch_path = folder, size, patch
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
@@ -282,6 +288,7 @@ class App:
         self._auto = False                      # whether Automatic chose the last frame's rate
         self.fps = fps or (FPS if kept["rate"] == AUTO else kept["rate"])     # the rate now
         self.draw = draw
+        self.window = window
         self.advertiser = Advertiser() if advertise else None
         self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port}
         self.port_flags = set(port_flags)       # the ports the command line gave (File > Settings' are the rest)
@@ -376,6 +383,8 @@ class App:
         previews = readback = None
         try:
             self.host = host
+            if self.window:                     # before the last patch opens: a Full Screen it
+                host.guard_full_screens()       # restores never covers the app's own window
             print(host.renderer, flush=True)
             if host.gpu_warning:
                 print(host.gpu_warning, flush=True)
@@ -685,6 +694,12 @@ class App:
         return {"ok": True}
 
     @needs_host
+    def check_full_screen(self, host, display):
+        """Which display a Full Screen's `display` names, and whether the app's own window is on
+        it (the page asks before covering it): {"ok", "name", "ui"}."""
+        return {"ok": True, **host.sends.screens.check(str(display or ""))}
+
+    @needs_host
     def select(self, host, instance_id):
         """A box selected in a node graph: it becomes the last Preview, the Parameters pane's tab
         shows if it is in a tab group (a hidden pane stays hidden), and every window's page sees
@@ -946,6 +961,8 @@ def _handler(app):
                 return self._json(app.choose_preview(body.get("instance", "")))
             if path == "/api/select":
                 return self._json(app.select(body.get("instance", "")))
+            if path == "/api/full_screen/check":
+                return self._json(app.check_full_screen(body.get("display", "")))
             if path == "/api/patch/save":
                 return self._json(app.save_patch(body.get("name"), bool(body.get("overwrite"))))
             if path == "/api/patch/open":

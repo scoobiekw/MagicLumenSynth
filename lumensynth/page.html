@@ -272,6 +272,19 @@ function renamePanel(title, id) {
   title.hidden = true; title.after(input);
   input.focus(); input.select();
 }
+// Before a Full Screen covers the display the app's own window is on: "are you sure?", naming
+// the way out (Ctrl+Shift+D). True to go ahead.
+async function coverOk(display) {
+  const r = await api("/api/full_screen/check", {display});
+  return !r.ui || confirm(`${r.name} is the display MagicLumenSynth's window is on: Full Screen will cover it.\n\n`
+                          + "Ctrl+Shift+D switches Full Screen off again.\n\nCover it?");
+}
+const fullScreenValue = (inst, id) => {             // a Full Screen's parameter as the page last saw it
+  const now = STATE && STATE.instances.find(i => i.id === inst.id);
+  const p = (now || inst).params.find(p => p.id === id);
+  return p && p.value;
+};
+
 function control(inst, p) {
   const addr = CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id);
   const row = document.createElement("div");
@@ -307,7 +320,13 @@ function control(inst, p) {
     update = q => { if (document.activeElement !== sel) sel.value = q.value; };
   } else if (p.type === "toggle") {
     const cb = Object.assign(document.createElement("input"), {type: "checkbox"});
-    cb.onchange = () => send(addr, cb.checked ? 1 : 0);
+    cb.onchange = async () => {
+      if (inst.full_screen && p.id === "on" && cb.checked && !(await coverOk(fullScreenValue(inst, "display")))) {
+        cb.checked = false;
+        return;
+      }
+      send(addr, cb.checked ? 1 : 0);
+    };
     cb.ondblclick = reset;
     row.append(cb, document.createElement("span"));
     update = q => { cb.checked = !!q.value; };
@@ -336,7 +355,13 @@ function control(inst, p) {
       t.title = "The display to fill: its name, or its number in the list";
       row.append(list);
     }
-    t.onchange = () => send(addr, t.value);
+    t.onchange = async () => {
+      if (p.id === inst.names_display && fullScreenValue(inst, "on") && !(await coverOk(t.value))) {
+        t.value = fullScreenValue(inst, p.id);          // not chosen: back to the display it had
+        return;
+      }
+      send(addr, t.value);
+    };
     row.append(t, document.createElement("span"));
     update = q => { if (document.activeElement !== t) t.value = q.value; };
   }
@@ -951,6 +976,12 @@ async function boot() {
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
   document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "t" && !/INPUT|SELECT/.test(e.target.tagName)) send(CFG.control.tap); });
+  document.addEventListener("keydown", e => {         // Full Screen off, and on again (Resolume's key)
+    if (e.key.toLowerCase() === "d" && e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey) {
+      e.preventDefault();
+      send(CFG.control.fullscreen_toggle);
+    }
+  }, true);
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };
   showMidiLearn();
   menubar.start();
