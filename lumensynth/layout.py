@@ -13,7 +13,8 @@ add up to 1), so dragging the gutter between two children moves share from one t
 "main" is the host's own window; the others are windows the page opened, with where they were on
 screen (bounds, in screen pixels) when there is one. The panes are the master clock ("clock"),
 the Looks ("looks"), the instances' parameters ("parameters"), the node graph ("graph", #77:
-node_graph.py) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
+node_graph.py), DMX in's settings and monitor ("dmx", #121: a layout without it gains it hidden,
+for the Window menu to show) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
 gets its pane at the bottom of the main window; one saved with the old main view ("view", which
 Viewers replaced) opens without it, as with any pane that is gone.
 
@@ -32,9 +33,10 @@ import copy
 import math
 
 MAIN = "main"
-FIXED = ("clock", "looks", "parameters", "graph")
+FIXED = ("clock", "looks", "parameters", "graph", "dmx")
 PANE_NAMES = {"clock": "Master clock", "looks": "Looks", "parameters": "Parameters",
-              "graph": "Node graph"}       # what the page calls FIXED's panes
+              "graph": "Node graph", "dmx": "DMX"}     # what the page calls FIXED's panes
+STARTS_HIDDEN = {"dmx": ("clock", "bottom")}    # a pane a layout gains hidden, shown beside this
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
@@ -211,7 +213,11 @@ def normalize(layout, panes):
             placed.add(h["pane"])
             hidden.append(h)
     for p in panes:
-        if p not in placed:
+        if p not in placed and p in STARTS_HIDDEN:     # a layout without it: shown from Window
+            near, side = STARTS_HIDDEN[p]
+            hidden.append({"pane": p, "window": MAIN, "near": near, "side": side})
+            placed.add(p)
+        elif p not in placed:
             windows[0]["root"] = _join(windows[0]["root"], p)
             placed.add(p)
     out = {"windows": [w for w in windows if w["id"] == MAIN or w["root"] is not None]}

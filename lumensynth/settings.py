@@ -11,6 +11,7 @@ host reopens where the performer left off; presets/<module>/<name>.json, the Pre
 frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate). store.py reads
 and writes what else is kept here.
 """
+import copy
 import os
 import sys
 import threading
@@ -29,9 +30,13 @@ PORTS = "ports.json"
 DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004}
 PORT_RANGE = (1024, 65535)
 FRAME_RATE = "frame_rate.json"
+DMX = "dmx.json"
 # The frame rate: one of live.RATES, or live.AUTO (the fastest whose frame the work fits in within
 # the headroom); headroom: the share of a frame the work may take (the status line's amber).
 DEFAULT_FRAME_RATE = {"rate": live.FPS, "headroom": live.HEADROOM}
+DEFAULT_DMX = {"protocol": "both", "interface": "", "universes": [], "answer_artpoll": False}
+DMX_PROTOCOLS = ("artnet", "sacn", "both")
+DMX_UNIVERSES = {"artnet": (0, 0x7FFF), "sacn": (1, 63999)}     # Art-Net's Port-Address; E1.31's
 HEADROOM_RANGE = (0.5, 1.0)
 
 
@@ -122,6 +127,59 @@ def check_frame_rate(doc):
     if not low <= headroom <= high:
         raise ValueError(f"the headroom must be from {low:.0%} to {high:.0%} of a frame, not {headroom:.0%}")
     return {"rate": rate, "headroom": headroom}
+
+
+def check_dmx(doc):
+    """The DMX settings as they will be kept (dmx.py's DmxIn): {"protocol": "artnet", "sacn" or
+    "both"; "interface": the IPv4 address of the network to listen on, "" for any; "universes":
+    the universes to watch (each in range for the protocols, duplicates dropped); "answer_artpoll":
+    reply to consoles looking for nodes}. A key left out keeps its default. Raises ValueError
+    saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_DMX):
+        raise ValueError(f"the DMX settings must have {sorted(DEFAULT_DMX)}")
+    doc = {**DEFAULT_DMX, **doc}
+    protocol = doc["protocol"]
+    if protocol not in DMX_PROTOCOLS:
+        raise ValueError(f"the DMX protocol must be one of {', '.join(DMX_PROTOCOLS)}, not {protocol!r}")
+    interface = str(doc["interface"]).strip()
+    if interface:
+        parts = interface.split(".")
+        if len(parts) != 4 or not all(p.isdigit() and int(p) <= 255 for p in parts):
+            raise ValueError(f"the network interface must be an IPv4 address such as 192.168.1.20, not {interface!r}")
+    if not isinstance(doc["universes"], list):
+        raise ValueError("the universes must be a list of numbers")
+    low = max(DMX_UNIVERSES[p][0] for p in DMX_UNIVERSES if protocol in (p, "both"))
+    high = min(DMX_UNIVERSES[p][1] for p in DMX_UNIVERSES if protocol in (p, "both"))
+    universes = []
+    for u in doc["universes"]:
+        try:
+            n = int(str(u).strip())
+        except ValueError:
+            raise ValueError(f"a universe must be a whole number, not {u!r}") from None
+        if isinstance(u, bool) or not low <= n <= high:
+            raise ValueError(f"a universe must be from {low} to {high} for {protocol}, not {u!r}")
+        if n not in universes:
+            universes.append(n)
+    if not isinstance(doc["answer_artpoll"], bool):
+        raise ValueError("Answer ArtPoll must be true or false")
+    return {"protocol": protocol, "interface": interface, "universes": universes,
+            "answer_artpoll": doc["answer_artpoll"]}
+
+
+def read_dmx(folder):
+    """The DMX settings kept in the settings folder (dmx.json), else DEFAULT_DMX (also for a file
+    that is damaged or holds settings that won't do)."""
+    try:
+        return check_dmx(read_json(os.path.join(folder, DMX), {}))
+    except (OSError, ValueError):
+        return copy.deepcopy(DEFAULT_DMX)
+
+
+def write_dmx(folder, doc):
+    """Keep the DMX settings (check_dmx's; raises ValueError for settings that won't do)."""
+    doc = check_dmx(doc)
+    write_json(os.path.join(folder, DMX), doc)
+    return doc
 
 
 def read_frame_rate(folder):

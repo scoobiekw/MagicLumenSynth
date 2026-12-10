@@ -18,7 +18,8 @@ $config = Join-Path $env:TEMP "lumensynth-own-copy-$Port"
 Remove-Item -Recurse -Force $config -ErrorAction SilentlyContinue
 $env:LUMENSYNTH_CONFIG_DIR = $config
 
-$argv = @("--port", $Port, "--osc-port", $OscPort, "--feedback-port", $FeedbackPort, "--rtpmidi-port", $RtpMidiPort)
+$argv = @("--port", $Port, "--osc-port", $OscPort, "--feedback-port", $FeedbackPort, "--rtpmidi-port", $RtpMidiPort,
+          "--artnet-port", 0, "--sacn-port", 0)     # DMX in on free ports: never the user's copy's
 if (-not $Window -and $Extra -notmatch "--self-test|--headless|--out") { $argv += "--no-window" }
 if ($Extra) { $argv += $Extra -split " " }
 if ($Exe) {

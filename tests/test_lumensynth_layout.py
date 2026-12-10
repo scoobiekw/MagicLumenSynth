@@ -264,13 +264,13 @@ def test_a_hidden_pane_leaves_the_layout_and_comes_back_where_it_was_after_reope
         host.edit_layout({"op": "hide", "pane": "clock"})
         hidden = host.layout()
         saved = host.patch()
-    assert "clock" not in shown(hidden) and hidden["hidden"][0]["pane"] == "clock"
+    assert "clock" not in shown(hidden) and [h["pane"] for h in hidden["hidden"]] == ["dmx", "clock"]
     with make_host(ctx) as reopened:
         reopened.load_patch(saved)
         assert reopened.layout() == hidden              # still hidden: not joined to the main window
         reopened.edit_layout({"op": "show", "pane": "clock"})
         back = reopened.layout()
-    assert windows(back) == windows(before) and "hidden" not in back
+    assert windows(back) == windows(before) and [h["pane"] for h in back["hidden"]] == ["dmx"]  # DMX starts hidden
     clock = node_at(back, "main", where(back["windows"][0]["root"], "clock")[:-1])
     assert panes(clock) == ["clock", "looks"]           # beside the Looks again, above them
 
@@ -298,7 +298,7 @@ def test_a_hidden_pane_window_closes_and_its_panes_come_back_to_it(ctx):
         host.edit_layout({"op": "hide_window", "window": "window2"})
         hidden = host.layout()
         assert list(windows(hidden)) == ["main"]
-        assert sorted(h["pane"] for h in hidden["hidden"]) == ["viewer:viewer1", "viewer:viewer2"]
+        assert sorted(h["pane"] for h in hidden["hidden"]) == ["dmx", "viewer:viewer1", "viewer:viewer2"]
         host.edit_layout({"op": "show_window", "window": "window2"})
         assert host.layout()["windows"][1] == before    # the same panes, split the same way, where it was
         host.edit_layout({"op": "hide_window", "window": "window2"})
@@ -323,7 +323,7 @@ def test_a_removed_viewer_that_was_hidden_is_forgotten(ctx):
         host.load_patch(OLD)
         host.edit_layout({"op": "hide", "pane": "viewer:viewer1"})
         host.remove_instance("viewer1")
-        assert "hidden" not in host.layout()
+        assert [h["pane"] for h in host.layout()["hidden"]] == ["dmx"]     # only DMX's, hidden from the start
 
 
 @pytest.mark.parametrize("op", [
