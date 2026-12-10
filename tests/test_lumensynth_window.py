@@ -160,6 +160,24 @@ def test_self_test_opens_the_window_and_the_host_draws(tmp_path):
             assert report["outputs"]["output1"]["sending"], report["outputs"]
 
 
+
+def test_self_test_with_no_gl_checks_the_window_alone(tmp_path):
+    """--self-test --no-gl (the Intel Mac release build: a runner too slow to draw): the window and
+    its page work, the host draws nothing on purpose, so it exits 2."""
+    pytest.importorskip("webview")
+    env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
+    env.pop("LUMENSYNTH_NO_WINDOW", None)
+    done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--no-gl",
+                           "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
+                           "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
+    assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
+    assert report["ready"] and report["title"] == "Magic LumenSynth"
+    assert report["menu"] == ["File", "Edit", "View", "Window", "Help"]
+    assert "--no-gl" in report["host_error"]
+
+
 VIEWER_PATCH = {"format": 2, "canvas": [320, 180],
                 "instances": [{"id": "pattern1", "module": "pattern", "params": {"spacing": 0.05}},
                               {"id": "pattern2", "module": "pattern", "params": {"spacing": 0.08}},

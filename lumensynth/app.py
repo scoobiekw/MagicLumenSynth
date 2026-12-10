@@ -142,6 +142,7 @@ TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"                  # the TouchOSC 
 TOUCHOSC_LAYOUT = os.path.join(HERE, "touchosc", "MagicLumenSynth.tosc")
 PATCHES = "patches"             # the Patches library, in the settings folder
 HTTP_PORT = 8775
+NO_GL_ERROR = "MagicLumenSynth isn't drawing: it was started with --no-gl"   # App(draw=False)
 PORT_TRIES = 20
 PREVIEW_FPS = 15
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
@@ -236,10 +237,12 @@ class _Server(ThreadingHTTPServer):
 
 class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
-                 rtpmidi_port=RTPMIDI_PORT, fps=FPS, patch=None):
+                 rtpmidi_port=RTPMIDI_PORT, fps=FPS, patch=None, draw=True):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
-        patch: a patch file to open instead of the last one."""
+        patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
+        all, as on a computer without GL 3.3, to check the window where drawing can't be."""
         self.folder, self.size, self.fps, self.patch_path = folder, size, fps, patch
+        self.draw = draw
         self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port}
         self.stopped = threading.Event()        # set: the app is stopping (the window closes)
         self._ready = threading.Event()
@@ -314,6 +317,11 @@ class App:
             self.server.server_close()
 
     def _frames(self):
+        if not self.draw:
+            self.host_error = NO_GL_ERROR
+            log.info(self.host_error)
+            self._ready.set()
+            return
         try:
             host = Host(self.size, folder=self.folder,
                         link_session=functools.partial(open_link_session, self.now))    # Link on the host's time

@@ -6,6 +6,8 @@ current patch live at 60 fps, sending its Outputs over Spout or Syphon.
         --self-test     open the window, check the page started and its preview gets frames,
                         write self-test.json in the settings folder and exit 0, 1 or 2
         --self-test-wait S   how long it waits for the page to start (default 120 s)
+        --no-gl         don't draw (no GL): with --self-test it checks the window alone, and
+                        exits 2 if it works (a computer without a GPU to test it with)
         --port, --osc-port, --feedback-port, --rtpmidi-port   other ports than 8775 (or the
                         next free), 9010, 9011 and 5004
     python -m lumensynth --headless [--patch patch.json] [--size WxH] [--seconds S]
@@ -57,6 +59,8 @@ def main(argv=None):
     ap.add_argument("--self-test", action="store_true", help="check the window works, then exit")
     ap.add_argument("--self-test-wait", type=float, default=window.PAGE_WAIT,
                     help="seconds --self-test waits for the page to start")
+    ap.add_argument("--no-gl", action="store_true",
+                    help="don't draw at all (no GL): the page says so; --self-test then checks the window alone")
     ap.add_argument("--port", type=int, default=HTTP_PORT, help="HTTP port (the next free of 20)")
     ap.add_argument("--osc-port", type=int, default=OSC_PORT)
     ap.add_argument("--feedback-port", type=int, default=FEEDBACK_PORT)
@@ -94,7 +98,7 @@ def run_app(args, argv, size):
         show_stacks_if_stuck(args.self_test_wait)
     folder = settings.config_dir()
     app = App(folder, size, port=args.port, osc_port=args.osc_port, feedback_port=args.feedback_port,
-              rtpmidi_port=args.rtpmidi_port, patch=args.patch)
+              rtpmidi_port=args.rtpmidi_port, patch=args.patch, draw=not args.no_gl)
     app.start()
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     report = {} if args.self_test else None
