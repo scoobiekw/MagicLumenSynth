@@ -45,6 +45,11 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
 The module declares its own uniforms and its outputs, each as
 `layout(location = i) out vec4 <name>;` with i its index in the manifest's outputs.
 
+A mixed module (manifest "mix", an Effect) doesn't see its Mix parameter: the host renames its
+main() and runs it from its own, which then blends the main output over the main input's picture
+(lumen_picture) by mix, on the premultiplied linear light the wires carry: input x (1 - mix) +
+result x mix. Unplugged, the input is transparent black.
+
 A module whose output grows (a Matrix router's) has a per-port pass: it declares one output,
 `layout(location = 0)`, and runs once for each of its output ports that is read, each into that
 port's wire. On each run it also sees
@@ -60,7 +65,7 @@ import numpy as np
 
 from .clock import ClockReading
 from . import on_air
-from .manifest import KINDS
+from .manifest import KINDS, MIX
 from .params import Values
 from .receives import Receives
 from .sends import Sends
@@ -138,6 +143,32 @@ def _variant(fragment, n_outputs, rendered):
         raise moderngl.Error(f"the shader must declare its {n_outputs} outputs, in the manifest's order, "
                              "as layout(location = i) out vec4 <name>;")
     return fragment
+
+
+_MAIN = re.compile(r"\bvoid\s+main\s*\(\s*(?:void\s*)?\)")
+
+MIXED = """
+uniform sampler2D lumen_dry;
+uniform int lumen_dry_plug;
+uniform int lumen_dry_kind;
+uniform float lumen_mix;
+void main()
+{{
+    lumen_effect();
+    vec4 dry = lumen_dry_plug == 1
+        ? lumen_picture(texelFetch(lumen_dry, ivec2(gl_FragCoord.xy), 0), lumen_dry_kind) : vec4(0.0);
+    {out} = mix(dry, {out}, lumen_mix);
+}}
+"""
+
+
+def _mixed(fragment):
+    """`fragment` (a mixed module's) with its main output blended over its main input by the Mix
+    parameter: its main() becomes lumen_effect(), run from the host's (MIXED)."""
+    out = next((m.group(2) for m in _OUTPUT.finditer(fragment) if int(m.group(1)) == 0), None)
+    if out is None or len(_MAIN.findall(fragment)) != 1:
+        raise moderngl.Error("a mixed module's shader declares its main output at location 0 and one main()")
+    return _MAIN.sub("void lumen_effect()", fragment) + MIXED.format(out=out)
 
 
 def _uniform(p, v):
@@ -292,7 +323,7 @@ class Graph:
             try:
                 drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
                 fragment = (_variant(m.fragment, 1, [0]) if m.per_port_pass
-                            else _variant(m.fragment, len(m.outputs), rendered))
+                            else _variant(_mixed(m.fragment) if m.mix else m.fragment, len(m.outputs), rendered))
                 self.compiles += 1
                 inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + fragment)
             except moderngl.Error as e:
@@ -314,6 +345,8 @@ class Graph:
             inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
         for unit, name in enumerate(self._samplers(m)):
             self._set(inst, name, unit)
+        if m.mix:
+            self._set(inst, "lumen_dry", 0)         # the main input's unit (in_<main input> is first)
 
     @staticmethod
     def _samplers(m):
@@ -418,6 +451,9 @@ class Graph:
             self._set(inst, "plug_" + port, int(wire is not None))
             self._set(inst, "kind_" + port, KINDS.index(kind))
             self._set(inst, "pair_" + port, int(pair))
+            if m.mix and port == m.inputs[0].id:
+                self._set(inst, "lumen_dry_plug", int(wire is not None))
+                self._set(inst, "lumen_dry_kind", KINDS.index(kind))
         self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
         self._set(inst, "time", float(time))
         values = self.values(inst)
@@ -431,7 +467,7 @@ class Graph:
                 self._set(inst, "depth_" + p.id, inst.values.depths[p.id])
             if p.type == "text":
                 continue
-            self._set(inst, p.id, _uniform(p, v))
+            self._set(inst, "lumen_mix" if m.mix and p.id == MIX.id else p.id, _uniform(p, v))
         unit = len(self._samplers(m))
         for service in inst.services:
             for name, v in service.uniforms(values, unit).items():

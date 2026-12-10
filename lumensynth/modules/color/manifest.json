@@ -33,9 +33,10 @@
     {"id": "threshold", "type": "toggle", "default": false, "group": "Threshold"},
     {"id": "threshold_level", "type": "float", "range": [0, 1], "default": 0.5, "group": "Threshold"},
     {"id": "invert", "type": "toggle", "default": false, "group": "Invert"},
-    {"id": "channel_swap", "type": "choice", "choices": ["rgb", "rbg", "grb", "gbr", "brg", "bgr"], "default": "rgb", "group": "Channels"},
-    {"id": "amount", "type": "float", "range": [0, 1], "default": 1, "group": "Mix"}
+    {"id": "channel_swap", "type": "choice", "choices": ["rgb", "rbg", "grb", "gbr", "brg", "bgr"], "default": "rgb", "group": "Channels"}
   ],
+  "mix": true,
+  "renamed": {"amount": "mix"},
   "passes": [
     {"fragment": "color.frag"}
   ]

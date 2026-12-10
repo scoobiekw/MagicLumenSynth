@@ -192,7 +192,7 @@ def parameter(p, value, values=None):
     with the instance's Values, whether it can take a modulator and, if it has one, its settings
     and its value as modulated now ("live"; a rate's speed)."""
     out = {"id": p.id, "type": p.type, "unit": p.unit, "group": p.group, "value": value,
-           "default": p.default, "rate": p.rate, "follows": p.follows}
+           "default": p.default, "rate": p.rate, "follows": p.follows, "tip": p.tip}
     if values is not None:
         out["modulatable"] = values.modulatable(p)
         lfo = values.mods.get(p.id)

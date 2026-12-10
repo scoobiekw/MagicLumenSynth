@@ -1,7 +1,7 @@
 // Color: grades a Picture in one fixed order, on its colour as displayed (sRGB-encoded,
 // un-premultiplied), leaving alpha alone:
 //   levels -> RGB gain/offset -> HSV -> brightness/contrast/gamma -> tint -> posterize ->
-//   threshold -> invert -> channel swap -> amount (the grade mixed over the original).
+//   threshold -> invert -> channel swap. The host mixes the result over the input (manifest "mix").
 // Every parameter's default is the identity, also for values brighter than 1 (wires are float):
 // nothing clips them but the stages that must (posterize, threshold). The result is decoded to
 // linear light (negatives to 0) and premultiplied again, as every Picture wire carries it. Any kind reads as
@@ -21,7 +21,6 @@ uniform int threshold;
 uniform float threshold_level;
 uniform int invert;
 uniform int channel_swap;               // rgb, rbg, grb, gbr, brg, bgr
-uniform float amount;
 
 layout(location = 0) out vec4 picture;
 
@@ -106,6 +105,6 @@ void main()
     vec4 v = lumen_picture(texelFetch(in_picture, ivec2(gl_FragCoord.xy), 0), kind_picture);
     float a = v.a;
     vec3 original = a > 0.0 ? encode(v.rgb / a) : vec3(0.0);
-    vec3 c = mix(original, grade(original), amount);
+    vec3 c = grade(original);
     picture = vec4(decode(max(c, 0.0)) * a, a);
 }

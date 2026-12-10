@@ -104,6 +104,7 @@ class Values:
         mods: {parameter id: modulator settings} (modulators.py; others are ignored).
         seed: the instance's, which makes its random LFOs repeatable."""
         self.manifest = manifest
+        params, glide, depth, mods = (manifest.current_ids(d) for d in (params, glide, depth, mods))   # old ids
         rates = {p.id for p in manifest.parameters if p.rate}
         self.per_beat = {k for k in (per_beat or ()) if isinstance(k, str) and k in rates}
         self.glide_override = {k: float(v) for k, v in (glide or {}).items() if self._float(k)}
@@ -146,6 +147,7 @@ class Values:
     def set_mods(self, mods):
         """Replace every modulator with `mods`, {parameter id: settings} as a patch keeps them
         (parameters that can't take one are skipped)."""
+        mods = self.manifest.current_ids(mods)
         self.mods = {pid: Lfo(settings, lfo_seed(self.seed, pid)) for pid, settings in mods.items()
                      if self.modulatable(self.manifest.parameter(pid)) and isinstance(settings, dict)}
 
@@ -202,6 +204,7 @@ class Values:
         p = self.manifest.parameter(pid)
         if p is None:
             return False
+        pid = p.id                          # an old id (manifest "renamed") as its id now
         if p.type == "trigger":
             self.targets[pid] += 1
             return True
@@ -235,6 +238,7 @@ class Values:
         p = self.manifest.parameter(pid)
         if p is None or not p.field:
             return False
+        pid = p.id
         v = self._depth(p, args[0] if args else None)
         if v is None:
             return False
@@ -251,6 +255,7 @@ class Values:
         p = self.manifest.parameter(pid)
         if not self.modulatable(p):
             return False
+        pid = p.id
         if setting == "shape" and args and isinstance(args[0], str) and args[0].lower() == OFF:
             self.mods.pop(pid, None)
             return True

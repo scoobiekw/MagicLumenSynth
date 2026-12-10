@@ -1,7 +1,7 @@
 """The Color module through the headless Host (MagicLumenSynth, #89): an Effect that grades a
 picture in one fixed order, levels -> RGB gain/offset -> HSV -> brightness/contrast/gamma ->
-tint -> posterize/threshold -> invert -> channel swap -> amount, on the picture's colour as
-displayed (sRGB), leaving alpha alone. At its defaults it passes the picture through.
+tint -> posterize/threshold -> invert -> channel swap, on the picture's colour as displayed
+(sRGB), leaving alpha alone; the host's Mix blends the grade over the input in linear light. At its defaults it passes the picture through.
 
 The input is the swatch test module: one colour given in sRGB at an alpha. Outputs are read back
 the same way: un-premultiplied and encoded to sRGB, so the numbers here are what a performer sees."""
@@ -75,7 +75,7 @@ def test_the_defaults_pass_light_brighter_than_1_through(ctx):
         host.run_frame()
         assert np.allclose(host.read_output("color1")[0, 0], (2.0, 2.0, 2.0, 1.0), atol=1e-3)
         host.apply_control_message("/lumensynth/color1/invert", [1])
-        host.apply_control_message("/lumensynth/color1/amount", [0])
+        host.apply_control_message("/lumensynth/color1/mix", [0])
         host.set_time(10)
         host.run_frame()
         assert np.allclose(host.read_output("color1")[0, 0], (2.0, 2.0, 2.0, 1.0), atol=1e-3)
@@ -132,9 +132,27 @@ def test_channel_swap(host):
     assert close(graded(host, (0.1, 0.5, 0.9), channel_swap="gbr")[:3], (0.5, 0.9, 0.1))
 
 
-def test_amount_0_is_the_original(host):
-    assert close(graded(host, (0.25, 0.5, 1.0), invert=1, amount=0)[:3], (0.25, 0.5, 1.0))
-    assert close(graded(host, (0.25, 0.5, 1.0), amount=0.5)[:3], (0.5, 0.5, 0.5))
+def test_mix_0_is_the_original_and_half_averages_the_light(host):
+    assert close(graded(host, (0.25, 0.5, 1.0), invert=1, mix=0)[:3], (0.25, 0.5, 1.0))
+    # inverted, (0.75, 0.5, 0.0); half way in light: sRGB 0.25 and 0.75 are 0.0508 and 0.5225
+    # linear, which average 0.2867, sRGB 0.572; 1.0 and 0.0 average 0.5, sRGB 0.735
+    assert close(graded(host, (0.25, 0.5, 1.0), mix=0.5)[:3], (0.572, 0.5, 0.735))
+
+
+def test_amount_is_mix_by_its_old_name(ctx):
+    """Color's amount became the host's Mix: old patches, OSC addresses and Presets still set it."""
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=None) as host:
+        host.load_patch({"format": 3,
+                         "instances": [{"id": "swatch1", "module": "swatch"},
+                                       {"id": "color1", "module": "color", "version": "0.1.0",
+                                        "params": {"invert": True, "amount": 0.25},
+                                        "mods": {"amount": {"shape": "sine", "depth": 0.1}}}],
+                         "wires": [{"from": ["swatch1", "picture"], "to": ["color1", "picture"]}]})
+        color = host.patch()["instances"][1]
+        assert color["params"]["mix"] == 0.25 and "amount" not in color["params"]
+        assert set(color["mods"]) == {"mix"}
+        assert host.apply_control_message("/lumensynth/color1/amount", [0.75])
+        assert host.patch()["instances"][1]["params"]["mix"] == 0.75
 
 
 def test_threshold_comes_after_hsv(host):

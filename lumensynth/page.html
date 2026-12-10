@@ -273,6 +273,7 @@ function control(inst, p) {
   // (a number or text box keeps double-click for selecting what's typed in it).
   const reset = p.type === "trigger" ? null : () => send(addr, p.type === "toggle" ? (p.default ? 1 : 0) : p.default);
   label.title = reset ? `${addr}: double-click for the default, ${p.type === "choice" ? choiceLabel(String(p.default)) : fmt(p.default)}` : addr;
+  if (p.tip) label.title = `${p.tip}\n${label.title}`;
   if (reset) label.ondblclick = reset;
   let update;
   if (p.type === "float") {
