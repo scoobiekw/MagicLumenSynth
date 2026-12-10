@@ -20,6 +20,8 @@ from lumensynth import Host, ManifestError, settings  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.patch import PATCH_FORMAT  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
+import moire_studio  # noqa: E402  (Magic Moire Studio, the submodule: conftest.py)
+from app_state import DEFAULT_LAYERS  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 96, 64
@@ -382,3 +384,24 @@ def test_a_patch_opens_at_its_own_canvas_size(ctx):
     with make_host(ctx, size=(W, H)) as host:
         host.load_patch(patch)
         assert frames(host, "fringes")[0].shape == (48, 64, 4)
+
+
+@pytest.mark.parametrize("t", [0.0, 1.3])          # 1.3 s: no layer has turned a whole symmetry
+def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
+    """patches/magic_moire_studio.json is Magic Moire Studio 1.6's default screen as a patch: its
+    two layers, blend and live output. Its spacing and offsets are relative to the canvas, so at
+    540 px it matches the Studio's default layers scaled to 540 px."""
+    size = 540
+    with open(os.path.join(ROOT, "patches", "magic_moire_studio.json"), encoding="utf-8") as f:
+        patch = json.load(f)
+    patch["canvas"] = [size, size]
+    layers = [dict(L, period=L["period"] * size / 2160, x=L["x"] * size / 2160) for L in DEFAULT_LAYERS]
+    canvases = [moire_studio.layer_canvas(L, size, size) for L in layers]
+    studio = moire_studio.render_frame(layers, canvases, size, size, t, "alpha")[..., 3] / 255
+    with Host((size, size), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(patch)
+        host.set_time(t)
+        host.run_frame()
+        ours = host.read_output("blend")
+    assert np.abs(ours[..., 3] - studio).mean() < 0.01           # the same lines, edges aside
+    assert np.abs(ours[..., :3]).max() < 1e-3                     # black on transparent

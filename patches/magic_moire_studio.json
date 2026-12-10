@@ -1,0 +1,21 @@
+{
+  "format": 4,
+  "canvas": [2160, 2160],
+  "instances": [
+    {"id": "layer_a", "name": "Layer A", "module": "pattern",
+     "params": {"pattern": "radial", "spacing": 0.03888889, "weight": 0.5, "count": 36, "curl": -1,
+                "zoom": 1, "angle": 0, "spin": 4, "offset_x": 0, "offset_y": 0,
+                "color": "#000000", "opacity": 1}},
+    {"id": "layer_b", "name": "Layer B", "module": "pattern",
+     "params": {"pattern": "radial", "spacing": 0.03888889, "weight": 0.5, "count": 36, "curl": 1,
+                "zoom": 1, "angle": 0, "spin": -6, "offset_x": 0.05555556, "offset_y": 0,
+                "color": "#000000", "opacity": 1}},
+    {"id": "blend", "name": "Blend", "module": "mixer", "params": {"mode": "alpha", "crossfade": 0.5}},
+    {"id": "live", "name": "Live output", "module": "video_out", "params": {"sender": "Magic Moire Studio"}}
+  ],
+  "wires": [
+    {"from": ["layer_a", "picture"], "to": ["blend", "a"]},
+    {"from": ["layer_b", "picture"], "to": ["blend", "b"]},
+    {"from": ["blend", "picture"], "to": ["live", "picture"]}
+  ]
+}
