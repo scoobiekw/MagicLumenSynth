@@ -880,6 +880,8 @@ class Host:
                     inst.name = str(raw.get("name", raw["id"]))
                     if "position" in raw:
                         inst.extra["position"] = raw["position"]
+                    else:
+                        inst.extra.pop("position", None)
                     if edits_module.HIDDEN in raw:          # a Matrix's visible points
                         inst.extra[edits_module.HIDDEN] = list(raw[edits_module.HIDDEN])
                     else:

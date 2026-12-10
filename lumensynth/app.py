@@ -81,6 +81,9 @@ HTTP API (JSON in and out):
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
                               every frame after it) or {"ok": false, "error"}: nothing changed
+  POST /api/graph/tidy        {}: lay out every box of the node graph (node_graph.tidy) as one
+                              live edit; {"ok", "frame", "positions", "undo": [place edits]}: posted to
+                              /api/edit, the undo puts every box back where it was (Undo Tidy)
   POST /api/layout            a change to the pane layout ({"op": ...}: layout.apply), saved in the
                               patch; {"ok", "layout"} or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
@@ -524,6 +527,7 @@ class App:
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS},
+                "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
 
     @property
@@ -778,6 +782,18 @@ class App:
         ok, result = self.on_frame_thread(apply)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
 
+    def tidy(self):
+        """Tidy the node graph (node_graph.tidy): {"ok", "frame", "positions": {box id: [x, y]},
+        "undo": the place edits that put every box back} or {"ok": false, "error"}."""
+        def run():
+            positions, undo = node_graph.tidy(self.host)
+            return self.frame, positions, undo
+        ok, result = self.on_frame_thread(run)
+        if not ok:
+            return {"ok": False, "error": result}
+        frame, positions, undo = result
+        return {"ok": True, "frame": frame, "positions": positions, "undo": undo}
+
     @needs_host
     def edit_layout(self, host, op):
         """A change to the pane layout (Host.edit_layout); {"ok", "layout"} or {"ok": false, "error"}."""
@@ -933,6 +949,8 @@ def _handler(app):
                 return self._json(app.new_patch())
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
+            if path == "/api/graph/tidy":
+                return self._json(app.tidy())
             if path == "/api/layout":
                 return self._json(app.edit_layout(body))
             if path == "/api/midi":

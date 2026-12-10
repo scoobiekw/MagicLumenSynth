@@ -1168,6 +1168,7 @@ const menubar = (() => {
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },
     rename_selected: () => { if (window.graphRename) window.graphRename(); },
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
+    graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
     midi_learn: () => showMidiLearn(!midiLearnShown()),
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
@@ -1706,19 +1707,26 @@ const tiles = (() => {
 // the last Preview and brings its parameters into view (POST /api/select). Double-click a box's
 // title (or Edit > Rename selected) to name it: Enter keeps the name, Esc doesn't; its id stays its
 // address. Drag the background to pan, the wheel zooms about the pointer, Fit (F) shows every box;
-// that view is this window's own. Boxes show static thumbnails (thumbs.py), dimmed while idle.
+// that view is this window's own. Boxes are drawn where node_graph.places puts them (a box without
+// a position: the layout's place, below the placed ones). Tidy (View > Tidy node graph) lays out
+// every box (POST /api/graph/tidy) and fits the view; the button then reads Undo Tidy, which puts
+// every box back, until the next edit of any kind. Boxes show static thumbnails (thumbs.py), dimmed while idle.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
-  const W = 168, HEAD = 20, THUMB_H = 54, ROW = 15, GAP_X = 70, GAP_Y = 24, PAD = 20;
-  let root = null, view, svg, wiresG, boxesG, bar, msg, removeBtn;
+  let W, HEAD, THUMB_H, PORTS, ROW, PAD;     // the boxes' geometry: CFG.graph_box (node_graph.BOX)
+  let root = null, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
+  // Undo Tidy (this window's): the place edits that put every box back, offered until the next
+  // edit of any kind; tidied: the positions the Tidy gave, tidySig: the graph it made
+  let undo = null, tidied = null, tidySig = null, fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   let selected = null, busy = false, clicked = null;
   const node = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const colour = kind => KIND_COLOURS[kind] || "#8a919c";
   async function edit(edits) {
+    dropUndo();
     msg.textContent = "";
     const r = await api("/api/edit", {edits});
     if (!r.ok) msg.textContent = r.error || "That edit can't apply";
@@ -1793,7 +1801,26 @@ const graphPane = (() => {
     place();
     input.focus(); input.select();
   }
+  function dropUndo() {
+    undo = tidied = tidySig = null;
+    if (tidyBtn) { tidyBtn.textContent = "Tidy"; tidyBtn.title = CFG.graph_tidy_tip; }
+  }
+  const samePlace = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  async function tidy() {
+    if (undo) {                             // Undo Tidy: every box back where it was
+      const back = undo;
+      return edit(back);
+    }
+    msg.textContent = "";
+    const r = await api("/api/graph/tidy", {});
+    if (!r.ok) { msg.textContent = r.error || "Can't tidy"; return; }
+    if (r.undo.every(e => samePlace(e.position, r.positions[e.id]))) return fitAll();     // already tidy: nothing moves
+    fitNext = true;                         // when the tidied graph arrives
+    undo = r.undo; tidied = r.positions; tidySig = null;
+    tidyBtn.textContent = "Undo Tidy"; tidyBtn.title = "Put every box back where it was before Tidy";
+  }
   function make() {
+    ({width: W, head: HEAD, thumb: THUMB_H, ports: PORTS, row: ROW, pad: PAD} = CFG.graph_box);
     root = el("div", {id: "graph"});
     bar = el("div", {className: "graph-bar"});
     removeBtn = el("button", {className: "small", textContent: "Remove", title: "Remove the selected box or wire (Delete)"});
@@ -1807,7 +1834,9 @@ const graphPane = (() => {
     const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); drag the background to pan, the wheel zooms"});
     fitBtn.onclick = fitAll;
     const hint = el("span", {className: "legend", textContent: "Right-click to add a module"});
-    bar.append(removeBtn, fitBtn, hint, legend, msg);
+    tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
+    tidyBtn.onclick = tidy;
+    bar.append(removeBtn, fitBtn, tidyBtn, hint, legend, msg);
     view = el("div", {className: "graph-view", tabIndex: 0});
     svg = node("svg", {width: "100%", height: "100%"});
     world = node("g", {});
@@ -1851,24 +1880,7 @@ const graphPane = (() => {
     }
     menubar.popup(groups, e.clientX, e.clientY);
   }
-  function height(b) { return HEAD + THUMB_H + 8 + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
-  function autoPlace(g) {                   // boxes without a position: a column per step from the sources
-    const into = {}, depth = {}, out = {}, columns = {};
-    for (const w of g.wires) if (!w.feedback) (into[w.to[0]] = into[w.to[0]] || []).push(w.from[0]);
-    const deep = (id, seen) => {
-      if (id in depth) return depth[id];
-      if (seen.has(id)) return 0;
-      seen.add(id);
-      return (depth[id] = Math.max(0, ...(into[id] || []).map(s => deep(s, seen) + 1)));
-    };
-    for (const b of g.instances) {
-      if (b.position) { out[b.id] = {x: b.position[0], y: b.position[1]}; continue; }
-      const c = deep(b.id, new Set()), y = columns[c] || PAD;
-      out[b.id] = {x: PAD + c * (W + GAP_X), y};
-      columns[c] = y + height(b) + GAP_Y;
-    }
-    return out;
-  }
+  function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;
   function at(k) { const p = ports[k]; return p ? {x: places[p.id].x + p.dx, y: places[p.id].y + p.dy} : null; }
   function curve(a, b) {
@@ -1925,10 +1937,10 @@ const graphPane = (() => {
     head.append(tip);
     head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
     g.append(head, title, module, img);
-    let y = HEAD + THUMB_H + 8 + ROW / 2;
+    let y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
     for (const port of b.fields) { addPort(g, b, "in", port, 0, y, true); y += ROW; }
-    y = HEAD + THUMB_H + 8 + ROW / 2;
+    y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.outputs) { addPort(g, b, "out", port, W, y, false); y += ROW; }
     g.onmousedown = e => { if (e.button === 0) moveBox(e, b, g); };
     g.addEventListener("click", () => {
@@ -1938,7 +1950,8 @@ const graphPane = (() => {
     boxesG.append(g);
   }
   function build() {
-    places = autoPlace(graph); ports = {}; thumbs = {};
+    places = Object.fromEntries(graph.instances.map(b => [b.id, {x: b.place[0], y: b.place[1]}]));   // node_graph.places
+    ports = {}; thumbs = {};
     boxesG.textContent = "";
     for (const b of graph.instances) drawBox(b);
     drawWires();
@@ -2018,7 +2031,15 @@ const graphPane = (() => {
     if (!s.graph) return;
     graph = s.graph;
     const now = JSON.stringify([graph.instances, graph.wires]);
-    if (now !== sig && !busy) { sig = now; build(); }
+    if (now !== sig && !busy) {
+      sig = now; build();
+      if (undo) {                           // the Tidy's own graph, or the next edit (anyone's)
+        const same = graph.instances.every(b => samePlace(b.position, tidied[b.id]));
+        if (tidySig === null && same) tidySig = now;
+        else if (now !== tidySig) dropUndo();
+      }
+      if (fitNext) { fitNext = false; fitAll(); }
+    }
     removeBtn.disabled = !selected;
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {
@@ -2045,6 +2066,7 @@ const graphPane = (() => {
   window.graphRemoveSelected = () => removeSelected();
   window.graphRename = () => { if (selected && selected.box) rename(selected.box); };
   window.graphFit = () => fitAll();
+  window.graphTidy = () => tidy();
   window.graphExercise = () => {            // click the first box with an output, as a performer would
     const b = graph && graph.instances.find(b => b.outputs.length);
     const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);
