@@ -6,19 +6,27 @@ $XDG_CONFIG_HOME (or ~/.config)/MagicLumenSynth elsewhere. LUMENSYNTH_CONFIG_DIR
 and dev); Magic Moire Studio's MOIRE_CONFIG_DIR doesn't, so each app can have its own.
 
 It holds last_patch.json: the running patch, written a moment after every change, so the
-host reopens where the performer left off; and presets/<module>/<name>.json, the Presets
-(presets.py). store.py reads and writes what else is kept here.
+host reopens where the performer left off; presets/<module>/<name>.json, the Presets
+(presets.py); and ports.json, the ports set in File > Settings (read_ports, write_ports). store.py
+reads and writes what else is kept here.
 """
 import os
 import sys
 import threading
 
 from . import patch as patch_file
+from .store import read_json, write_json
 
 ENV = "LUMENSYNTH_CONFIG_DIR"
 FOLDER = "MagicLumenSynth"
 LAST_PATCH = "last_patch.json"
 UNOPENED = "last_patch.unopened.json"        # a last patch that wouldn't open, kept for later
+PORTS = "ports.json"
+# The ports, as they come: the page's HTTP server (app.HTTP_PORT: the next free of 20 if it's
+# taken), OSC in (osc.OSC_PORT), OSC feedback out (feedback.FEEDBACK_PORT) and rtpMIDI's control
+# port (midi.RTPMIDI_PORT; its data port is the one after it).
+DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004}
+PORT_RANGE = (1024, 65535)
 
 
 def config_dir(env=None, platform=None, create=True):
@@ -39,6 +47,46 @@ def config_dir(env=None, platform=None, create=True):
     if create:
         os.makedirs(path, exist_ok=True)
     return path
+
+
+def check_ports(ports):
+    """The ports as they will be kept: DEFAULT_PORTS' keys, each a whole number in PORT_RANGE, the
+    UDP ones (OSC in, feedback, rtpMIDI's two) all different. Raises ValueError saying what's wrong."""
+    if not isinstance(ports, dict) or set(ports) != set(DEFAULT_PORTS):
+        raise ValueError(f"ports must be {sorted(DEFAULT_PORTS)}")
+    out = {}
+    for key in DEFAULT_PORTS:
+        v = ports[key]
+        if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+            raise ValueError(f"the {key} port must be a whole number")
+        try:
+            n = int(str(v).strip())
+        except ValueError:
+            raise ValueError(f"the {key} port must be a whole number, not {v!r}") from None
+        top = PORT_RANGE[1] - (1 if key == "rtpmidi" else 0)        # rtpMIDI's data port is the next
+        if not PORT_RANGE[0] <= n <= top:
+            raise ValueError(f"the {key} port must be from {PORT_RANGE[0]} to {top}, not {n}")
+        out[key] = n
+    udp = [out["osc"], out["feedback"], out["rtpmidi"], out["rtpmidi"] + 1]
+    if len(set(udp)) != len(udp):
+        raise ValueError("OSC in, OSC feedback and rtpMIDI (its port and the one after it) need different ports")
+    return out
+
+
+def read_ports(folder):
+    """The ports kept in the settings folder (ports.json), else DEFAULT_PORTS (also for a file
+    that is damaged or holds ports that won't do)."""
+    try:
+        return check_ports({**DEFAULT_PORTS, **read_json(os.path.join(folder, PORTS), {})})
+    except (OSError, ValueError):
+        return dict(DEFAULT_PORTS)
+
+
+def write_ports(folder, ports):
+    """Keep the ports (check_ports'; raises ValueError for ports that won't do) for the next start."""
+    ports = check_ports(ports)
+    write_json(os.path.join(folder, PORTS), ports)
+    return ports
 
 
 class Session:

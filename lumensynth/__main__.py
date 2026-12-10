@@ -62,10 +62,11 @@ def main(argv=None):
                     help="seconds --self-test waits for the page to start")
     ap.add_argument("--no-gl", action="store_true",
                     help="don't draw at all (no GL): the page says so; --self-test then checks the window alone")
-    ap.add_argument("--port", type=int, default=HTTP_PORT, help="HTTP port (the next free of 20)")
-    ap.add_argument("--osc-port", type=int, default=OSC_PORT)
-    ap.add_argument("--feedback-port", type=int, default=FEEDBACK_PORT)
-    ap.add_argument("--rtpmidi-port", type=int, default=RTPMIDI_PORT)
+    # The ports: File > Settings keeps them (settings.read_ports); a flag here wins for this run.
+    ap.add_argument("--port", type=int, help=f"HTTP port (the next free of 20; default {HTTP_PORT})")
+    ap.add_argument("--osc-port", type=int, help=f"OSC in (default {OSC_PORT})")
+    ap.add_argument("--feedback-port", type=int, help=f"OSC feedback out (default {FEEDBACK_PORT})")
+    ap.add_argument("--rtpmidi-port", type=int, help=f"rtpMIDI's control port (default {RTPMIDI_PORT})")
     ap.add_argument("--no-advertise", action="store_true",
                     help="don't list the OSC port on the network (Bonjour/Zeroconf, as TouchOSC browses)")
     args = ap.parse_args(argv)
@@ -95,14 +96,25 @@ def show_stacks_if_stuck(wait):
         pass
 
 
+def launch_ports(args, folder):
+    """The ports this run uses: those kept in File > Settings (settings.read_ports), with any given
+    on the command line instead; and which keys the command line gave."""
+    given = {"http": args.port, "osc": args.osc_port, "feedback": args.feedback_port, "rtpmidi": args.rtpmidi_port}
+    ports = settings.read_ports(folder)
+    ports.update({k: v for k, v in given.items() if v is not None})
+    return ports, {k for k, v in given.items() if v is not None}
+
+
 def run_app(args, argv, size):
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
     if args.self_test:
         show_stacks_if_stuck(args.self_test_wait)
     folder = settings.config_dir()
-    app = App(folder, size, port=args.port, osc_port=args.osc_port, feedback_port=args.feedback_port,
-              rtpmidi_port=args.rtpmidi_port, patch=args.patch, draw=not args.no_gl,
+    ports, flags = launch_ports(args, folder)
+    app = App(folder, size, port=ports["http"], osc_port=ports["osc"], feedback_port=ports["feedback"],
+              rtpmidi_port=ports["rtpmidi"], patch=args.patch, draw=not args.no_gl, port_flags=flags,
               advertise=not (args.no_advertise or args.self_test))     # a self-test isn't a show
+    app.updater.cleanup_old()                   # the exe the last update replaced
     app.start()
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     # The update check, on its own thread (the window doesn't wait for GitHub): not in a self-test,
@@ -129,6 +141,7 @@ def run_app(args, argv, size):
     finally:
         app.stop()
         app.join()
+        app.updater.restart(argv)               # an update was installed: start the new exe, as this one was
     if report is not None:
         faulthandler.cancel_dump_traceback_later()
         report["renderer"] = renderer            # window.too_slow_to_start
