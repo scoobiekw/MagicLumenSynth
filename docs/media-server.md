@@ -1,8 +1,9 @@
 # Media server: a canvas, a timeline and media, on top of the patch
 
-Status: **exploration, nothing decided** (2026-12-10). This is for a later major version.
-What it asks of the next few releases is small: see "Plumbing worth laying soon". The open
-questions at the end are with the user. Decisions go into `docs/adr/` as they are made.
+Status: **direction agreed, nothing built** (2026-12-10). This is for a later major version.
+The user settled the direction question by question; the decisions are ADRs 0001-0004 in
+`docs/adr/`, and section 7 lists them. What it asks of the next few releases is small: see
+"Plumbing worth laying soon".
 
 Today MagicLumenSynth is a modular live instrument. A **Patch** of **Instances** joined by
 **Wires** makes the **Composition**, which goes out through **Outputs** in time with the **Master
@@ -210,9 +211,9 @@ Two questions remain:
 - how much a big canvas costs. A 5760×1080 RGBA32F wire is 95 MiB, so the cheaper wire format
   comes up again.
 
-## 4. Recommendation
+## 4. Direction (agreed)
 
-**Space B with Time T2, on a Transport.** In short, the media server is a *view* of a patch:
+**Space B with Time T2, on a Transport** (ADRs 0001 and 0002). In short, the media server is a *view* of a patch:
 - a Compositor module holds the layers;
 - a Show section in the patch holds a timeline that drives them;
 - Media modules are sources whose position follows the Transport;
@@ -230,9 +231,9 @@ Each of these is small and useful on its own, and each keeps a door open.
 | **Keep `time` as host time.** Document in `graph.py`'s shader contract that `time` never jumps or stops, and that a show position, when it comes, is a separate uniform. | Stops a future module from using `time` as a playhead, which would break on the first locate. | XS |
 | **A Transport object beside `MasterClock`**: position (s), playing, rate, and `locate`. Free-running by default, not yet in shaders or the UI. OSC under `/lumensynth/transport/…`. | Media modules and cue points need it. Building it first lets it be tested headless and gives the clock pane a home for a TRT readout. | S |
 | **Patch room for a `"show"` section.** Unknown top-level fields already survive a save, so this is only reserving the name, and a load test that a `show` section round-trips. | So no one claims the name for something else. | XS |
-| **#65's input region as a shared idea.** Spell the region (`from`, frame-relative 0..1, +y down) once, in a form Video Out and Full Screen can adopt as an optional instance field. Make `SendService`'s texture size per Output, not `graph.size`. | #65 is being built. If its region is Mapping-only, idea 2 later means a second, different region. | S, inside #65 |
+| **#65's input region as a shared idea** (ADR 0004). Spell the region (`from`, frame-relative 0..1, +y down) once, and give Video Out and Full Screen it as an optional instance field. Make `SendService`'s texture size per Output, not `graph.size`. | #65 is being built. If its region is Mapping-only, idea 2 later means a second, different region. | S, inside #65 |
 | **Per-port parameters on growing inputs**, not only outputs. | The Compositor needs it; so might a Mapping's per-input settings. It is generic graph work, best done when the first module asks for it. | M, when needed |
-| **Pick step H's audio library (#123) with output in mind.** `sounddevice` does both; a loopback-only choice would not. | Avoids a second audio library later. | XS (a note on #123) |
+| **Pick step H's audio library (#123) with output in mind** (ADR 0003). `sounddevice` does both; a loopback-only choice would not. | Avoids a second audio library later. | XS (a note on #123) |
 | **Media position and duration as host-owned state, published as Measurements.** Design the Media module's state this way from the first spike, even before a timeline exists. | A free-running clip module is useful live, and it needs no timeline to ship. | M (the module) |
 
 Not now: the Compositor itself, the timeline, the canvas editor, audio output and a cheaper
@@ -253,20 +254,22 @@ wire format. Each is its own spec when the major version starts.
 | 8 | Spike: RGBA16F wires (memory and precision against the Pattern and Mixer tests) | S–M |
 | 9 | Timecode chase (LTC/MTC) and following the Master clock in bars | S–M |
 
-## 7. Open questions (for the user)
+## 7. Decisions (2026-12-10)
 
-1. **Space:** layers as a Compositor module in the graph (B), or a Stage outside it (A)?
-2. **Time:** does the timeline drive a fixed patch (T2), or own the clips and build the patch
-   as it plays (T1)?
-3. **Time base:** is the timeline laid out in seconds and timecode, in bars on the Master
-   clock, or either one per show?
-4. **Playback style:** a free-running timeline (Watchout), a cue list with Go and waits (QLab),
-   or a timeline with cue points that can hold?
-5. **Audio:** does the host play media audio itself, or does audio stay in other software (QLab,
-   Ableton, the desk) with the host following timecode?
-6. **Outputs:** do Video Out and Full Screen get an input region of their own, or is the Mapping
-   the one way to send part of the canvas?
-7. **Scenes:** #15 said no scenes. Does a show's cue or timeline mode reopen that, or should
-   it only ever fire existing Triggers (Take, Looks)?
-8. **Names:** Compositor, Show, Transport, Media, Clip, Cue. Which go into GLOSSARY.md, and
-   does "Layer" (today Magic Moire Studio's word) get a second sense here?
+Put to the user as questions and answered:
+
+| question | decision | ADR |
+|----------|----------|-----|
+| Layers: a Compositor in the graph, or a Stage outside it? | Compositor in the graph | 0001 |
+| Does the timeline drive a fixed patch, or own the clips? | It drives a fixed patch | 0001 |
+| Scenes (#15 said no)? | Still no: Cues fire existing Triggers, keyframes set values | 0001 |
+| Time base | Seconds by default; a Show can lay out in bars on the Master clock instead | 0002 |
+| Playback style | A free-running timeline whose Cues can hold until Go | 0002 |
+| Audio | The host plays Media audio to one device, through `sounddevice` | 0003 |
+| Outputs smaller than the canvas | One input region, shared by Mapping, Video Out and Full Screen | 0004 |
+| Glossary | Compositor, Transport, Show, Cue, Media and Clip are added | - |
+
+Still open:
+- whether a Compositor's inputs are called "layers" in the UI. The glossary's **Layer** is Magic
+  Moire Studio's word for one pattern drawn in the app, so a second sense needs a decision;
+- the video decoder (spike, step 1).

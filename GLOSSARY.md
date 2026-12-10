@@ -120,7 +120,7 @@ _Avoid_: detector, blob tracker
 
 **Trigger**:
 A one-shot action rather than a value, such as Take, loading a Look or tapping the tempo, fired by a button, a MIDI note or OSC.
-_Avoid_: event, cue, bang
+_Avoid_: event, cue (a point on a Show that fires Triggers), bang
 
 **Preset**:
 One instance's saved parameter values, recalled onto that instance or another of the same module. Every module also has the built-in Default Preset: its starting values.
@@ -140,17 +140,37 @@ _Avoid_: white point, white balance
 
 **Master clock**:
 The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo.
-_Avoid_: sync, transport
+_Avoid_: sync, transport (the show position)
 
 **Link**:
 Ableton Link: a network clock source that shares tempo and bars with other Link apps. It leads only while another Link app is in the session, and the host's bars line up with Link's.
 _Avoid_: Ableton sync, network clock (Pulse, Resolume and rtpMIDI are network sources too)
+
+**Transport**:
+The show position, in seconds, that a Show and Media follow: it plays, pauses, locates, loops and runs at a rate. It is separate from the host's own time, which never jumps, and from the Master clock.
+_Avoid_: playhead (the Transport's position as drawn), timecode (one way to show or follow it), master clock
+
+**Show**:
+A patch's timeline: tracks that match a Compositor's inputs in Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport.
+_Avoid_: scene, sequence, project, cue list
+
+**Clip**:
+A span of a Show's track during which one chain feeds that track's Compositor input; off its span, the chain is idle.
+_Avoid_: look (a saved chain), media (the module that plays a file), cue
+
+**Cue**:
+A point on a Show that fires Triggers, such as a Take, loading a Look or playing Media, and can hold the Transport there until Go.
+_Avoid_: scene (a cue recalls no saved state), trigger (what a cue fires), marker
 
 ## Inputs and outputs
 
 **Live input**:
 A picture arriving in real time from outside, over NDI, Spout, Syphon or a webcam, brought into a patch by one of the host's input modules.
 _Avoid_: camera feed, source (ambiguous with Resolume's sources)
+
+**Media**:
+A source module that plays a video, still or audio file. The host owns its position, which follows the Transport or runs free, and its duration (its run time); it plays the file's audio to the host's audio device.
+_Avoid_: clip (a span on a Show), player, movie
 
 **Output**:
 One of the host's modules that sends a picture from a patch to other visual software over Spout, Syphon or NDI; a patch can have several.
@@ -196,11 +216,15 @@ _Avoid_: deck, side, channel
 
 **Look**:
 A saved chain of instances ending in one picture, loaded onto a Bus router input to replace the chain there.
-_Avoid_: preset (one module's settings), patch (the whole graph), scene, clip
+_Avoid_: preset (one module's settings), patch (the whole graph), scene, clip (a span on a Show)
 
 **Take**:
 Swapping a Bus router's Program and Preview, as a hard cut.
 _Avoid_: cut (a direct cut to Program skips Preview), transition
+
+**Compositor**:
+A module that draws its picture inputs over each other in order, the highest input nearest the front, each placed on the canvas with its own position, size, rotation, opacity and blend mode.
+_Avoid_: layer stack, mixer (two pictures, crossfaded), stage
 
 **Mixer**:
 A module that combines two pictures, A and B, by a blend mode and a crossfade.
