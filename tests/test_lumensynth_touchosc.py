@@ -280,3 +280,14 @@ def test_every_row_of_choices_receives_its_address_so_feedback_reaches_its_scrip
         kind, address, *rest = tag.split()
         heard = [address] + ([rest[0]] if kind == "inputs" else [])      # and a Router's input count
         assert [(m["path"], m["send"], m["receive"]) for m in msgs] == [(a, False, True) for a in heard], name
+
+
+def test_the_layout_asks_for_every_value_as_it_opens():
+    """Opened, the layout sends /lumensynth/sync (and again a second later), so the host's feedback
+    sets every row and fader before anything is touched; the host answers it even when it has
+    already synced that controller (test_lumensynth_osc.py)."""
+    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read())).find("node")
+    script = prop(root, "script")
+    init = script[script.index("function init()"):]
+    assert 'sendOSC("/lumensynth/sync")' in init[:init.index("\nend")]
+    assert "function update()" in script and script.count('sendOSC("/lumensynth/sync")') == 2

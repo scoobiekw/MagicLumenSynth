@@ -107,6 +107,26 @@ function onReceiveOSC(message, connections)
 end
 """
 
+ROOT_SCRIPT = """\
+-- MagicLumenSynth's layout: ask the host for every value as it opens (/lumensynth/sync), so the
+-- Routers, the Mixer and the clock show where they are before anything is touched; then once
+-- more a second later, in case the connection wasn't up yet.
+local opened = 0
+local asked = false
+
+function init()
+  opened = getMillis()
+  sendOSC("/lumensynth/sync")
+end
+
+function update()
+  if not asked and getMillis() - opened > 1000 then
+    asked = true
+    sendOSC("/lumensynth/sync")
+  end
+end
+"""
+
 COLOURS = {"a": (0.10, 0.55, 0.60), "b": (0.50, 0.30, 0.70), "mixer": (0.85, 0.50, 0.15),
            "clock": (0.45, 0.45, 0.50), "text": (1.0, 1.0, 1.0)}
 
@@ -248,7 +268,8 @@ def layout():
     children = [*router("routera", "Router A", 4, COLOURS["a"]), *router("routerb", "Router B", 196, COLOURS["b"]),
                 *mixer(392), *clock(640)]
     root = node("GROUP", "MagicLumenSynth", (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)),
-                                                              prop("background", "b", True)], children=children)
+                                                              prop("background", "b", True),
+                                                              prop("script", "s", ROOT_SCRIPT)], children=children)
     return "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
 
 
