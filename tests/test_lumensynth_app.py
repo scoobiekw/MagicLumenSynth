@@ -73,7 +73,8 @@ class App:
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "lumensynth", "--no-window", "--size", "320x180",
              "--port", str(port or free_tcp_port()), "--osc-port", str(self.osc_port),
-             "--feedback-port", str(self.feedback_port), "--rtpmidi-port", str(self.rtpmidi_port), *extra],
+             "--feedback-port", str(self.feedback_port), "--rtpmidi-port", str(self.rtpmidi_port),
+             "--no-advertise", *extra],
             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.lines = queue.Queue()
         threading.Thread(target=lambda: [self.lines.put(line) for line in self.proc.stdout], daemon=True).start()

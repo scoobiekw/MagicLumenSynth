@@ -154,6 +154,10 @@ _Avoid_: master, final output
 Any module with a Picture input and a Picture output; it can sit anywhere in a chain, including after a Mixer.
 _Avoid_: filter, FX
 
+**Mix**:
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Geometry).
+_Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
+
 **Router**:
 The family of modules that send pictures from their inputs to their outputs: the Bus router and the Matrix router.
 _Avoid_: switcher, bank, layer (a Resolume layer is the nearest thing)

@@ -93,6 +93,10 @@ and send it to the tablet with TouchOSC's editor sync, or copy the file to the t
 
 **Ports.** In TouchOSC, under **Connections → OSC**, set connection 1 to **UDP**, Host = the IP
 address of the computer running MagicLumenSynth, Send Port = **9010**, Receive Port = **9011**.
+Or press **Browse** beside Host: MagicLumenSynth lists itself on the network (Bonjour/Zeroconf,
+`_osc._udp`, as Resolume does) as **MagicLumenSynth on <computer>**, and picking it fills in Host
+and Send Port; then set Receive Port to **9011**. `--no-advertise` turns the listing off; the
+status line at the bottom of the page says what it is listed as.
 MagicLumenSynth sends feedback to whichever device last sent it OSC, and a device gets every value
 the first time it does, so press anything once (or send `/lumensynth/sync`) and the layout
 catches up.
