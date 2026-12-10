@@ -1429,7 +1429,7 @@ const tiles = (() => {
 // input to main output) or anywhere else to add it unwired (click it: added unwired, placed for
 // you). Drag from an output onto an input to wire them; drag a wired input off into space to
 // unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
-// head to move it. Every change is a live edit (POST /api/edit). Clicking a box makes its instance
+// head to move it, anywhere (above or left of the others too). Every change is a live edit (POST /api/edit). Clicking a box makes its instance
 // the last Preview and brings its parameters into view (POST /api/select). Double-click a box's
 // title (or Edit > Rename selected) to name it: Enter keeps the name, Esc doesn't; its id stays its
 // address. Drag the background to pan, the wheel zooms about the pointer, Fit (F) shows every box;
@@ -1697,7 +1697,7 @@ const graphPane = (() => {
       const p = point(m), dx = p.x - start.x, dy = p.y - start.y;
       if (!moved && Math.hypot(dx, dy) < 3) return;
       moved = true;
-      places[b.id] = {x: Math.max(0, from.x + dx), y: Math.max(0, from.y + dy)};
+      places[b.id] = {x: from.x + dx, y: from.y + dy};     // anywhere: the canvas pans every way
       g.setAttribute("transform", `translate(${places[b.id].x},${places[b.id].y})`);
       drawWires();
     };
