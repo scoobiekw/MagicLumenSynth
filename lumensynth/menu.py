@@ -28,7 +28,8 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
              "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen"),
              "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
-OTHER_KEYS = [("T", "Tap tempo"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)")]
+OTHER_KEYS = [("T", "Tap tempo"),
+              ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)")]
 NEW_PATCH_CONFIRM = "Start a new patch (the starter rig)? It replaces the patch running now."
 SEPARATOR = {"separator": True}
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"

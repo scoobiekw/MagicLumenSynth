@@ -45,8 +45,9 @@ def test_a_display_is_found_by_name_number_or_part_of_its_name():
 
 
 class FakeWindow:
-    def __init__(self, log, display, sender):
+    def __init__(self, log, display, sender, on_toggle=None):
         self.log, self.sender, self.handle, self.scaling = log, sender, id(self), None
+        self.on_toggle = on_toggle                  # what Ctrl+Shift+D on the window calls
         self.display = display.name
         log.append(("open", display.name, sender))
 
@@ -73,8 +74,9 @@ class FakeGlfw:
     def app_display_devices(self, exclude=()):
         return self.ours
 
-    def window(self, display, sender):
-        return FakeWindow(self.log, display, sender)
+    def window(self, display, sender, on_toggle=None):
+        self.last = FakeWindow(self.log, display, sender, on_toggle)
+        return self.last
 
     def terminate(self):
         self.log.append(("terminate",))
@@ -150,3 +152,75 @@ def test_off_windows_full_screen_says_it_is_windows_only():
     s.show("fs1", "1", "fit", "x")
     assert s.status["fs1"]["error"] == "Full Screen is Windows only for now"
     assert s.display_list() == []
+
+
+def test_check_says_which_display_a_choice_names_and_whether_the_app_is_on_it(monkeypatch):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()
+    g.ours = {r"\\.\DISPLAY1"}
+    s = Screens(backend=g)
+    try:
+        s.display_list()                                        # starts looking
+        end = time.monotonic() + 3
+        while not s.displays and time.monotonic() < end:
+            time.sleep(0.02)
+        assert s.check("1") == {"name": "DELL U2720Q", "ui": True}
+        assert s.check("generic")["ui"] is False
+        assert s.check("none") == {"name": None, "ui": False}
+        assert [d["ui"] for d in s.display_list()] == [True, False, False]
+    finally:
+        s.release()
+
+
+def test_ctrl_shift_d_on_a_full_screen_window_asks_for_the_toggle(monkeypatch):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()
+    asked = []
+    s = Screens(backend=g)
+    s.on_toggle = lambda: asked.append(1)
+    try:
+        frame(s, {"fs1": "DELL"})
+        settle(s, "fs1", lambda st: st["showing"])
+        g.last.on_toggle()                                      # the key, on the window
+        assert asked == [1]
+    finally:
+        s.release()
+
+
+def test_at_startup_a_full_screen_on_the_apps_display_is_switched_off_not_opened(monkeypatch):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()
+    blocked = []
+    s = Screens(backend=g)
+    s.guard_startup(blocked.append, seconds=5)
+    try:
+        frame(s, {"fs1": "1", "fs2": "2"})
+        time.sleep(0.2)
+        assert g.log == []                                      # nothing opens before the app's window is seen
+        g.ours = {r"\\.\DISPLAY1"}                           # the app's window appears, on display 1
+        frame(s, {"fs1": "1", "fs2": "2"})
+        st = settle(s, "fs1", lambda st: "switched off" in (st["error"] or ""))
+        assert "switched off" in st["error"] and not st["showing"] and blocked == ["fs1"]
+        assert settle(s, "fs2", lambda st: st["showing"])["display"] == "Generic PnP Monitor"
+        assert all(entry[1] != "DELL U2720Q" for entry in g.log)
+        frame(s, {"fs1": "1", "fs2": "2"})                      # until the host has switched it off,
+        time.sleep(0.2)                                         # it stays closed
+        assert all(entry[1] != "DELL U2720Q" for entry in g.log)
+        frame(s, {"fs2": "2"})                                  # switched off
+        time.sleep(0.1)
+        frame(s, {"fs1": "1", "fs2": "2"})                      # switched on again: it opens
+        assert settle(s, "fs1", lambda st: st["showing"])["warning"]
+    finally:
+        s.release()
+
+
+def test_with_no_app_window_the_startup_check_gives_up_and_opens(monkeypatch):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()                                              # --no-window, --browser: never ours
+    s = Screens(backend=g)
+    s.guard_startup(lambda owner: None, seconds=0.3)
+    try:
+        frame(s, {"fs1": "1"})
+        assert settle(s, "fs1", lambda st: st["showing"])
+    finally:
+        s.release()

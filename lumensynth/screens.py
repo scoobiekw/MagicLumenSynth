@@ -13,6 +13,13 @@ bars), fill (cropped to cover), stretch, or 1:1 (pixel for pixel, centred).
 
 Displays are named by their own names (the monitor's), so a patch finds its display again
 after they are rearranged; two of the same name are told apart by a number after it.
+
+A way out: Ctrl+Shift+D on a Full Screen window calls on_toggle (the host switches every
+Full Screen off, and the next press back on; the page has the same key). check() says whether a
+display is the one MagicLumenSynth's own window is on, so the page can ask before covering it.
+At startup (guard_startup) nothing opens until the app's own window has been seen, or `seconds`
+pass with none (--no-window, --browser), and a Full Screen asked for on the app's display is not
+opened: on_blocked(owner) is called (the host switches its On off) and its status says why.
 """
 import os
 import sys
@@ -23,6 +30,7 @@ from collections import namedtuple
 SCALINGS = ("fit", "fill", "stretch", "one_to_one")
 SENDER = "Magic LumenSynth Full Screen {owner}"     # the Spout name a Full Screen shares its frame as
 LIST_EVERY = 1.0        # s between looks at the displays (plugged in, unplugged, moved)
+STARTUP_GUARD = 10.0    # s at most that startup waits to see the app's own window
 
 Display = namedtuple("Display", "name label device x y width height")
 Want = namedtuple("Want", "display scaling sender")
@@ -94,6 +102,9 @@ class Screens:
         self._shown, self._wants = {}, {}
         self.status = {}
         self.displays = []
+        self.ui_devices = set()         # the displays (devices) the app's own windows are on
+        self.on_toggle = lambda: None   # Ctrl+Shift+D on a Full Screen window
+        self._guard = None              # (until, on_blocked) while startup is checking
         self._thread, self._running, self._error = None, False, None
 
     def available(self):
@@ -116,11 +127,23 @@ class Screens:
             self.status = {k: v for k, v in self.status.items() if k in owners}
 
     def display_list(self):
-        """The displays, for the page: [{name, label}]. Starts looking for them."""
+        """The displays, for the page: [{name, label, ui}], ui: the app's own window is on it.
+        Starts looking for them."""
         if not self.available():
             return []
         self._start()
-        return [{"name": d.name, "label": d.label} for d in self.displays]
+        return [{"name": d.name, "label": d.label, "ui": d.device in self.ui_devices} for d in self.displays]
+
+    def check(self, wanted):
+        """{"name": the display `wanted` names (None if none), "ui": whether the app's own window
+        is on it}, for the page to ask before a Full Screen covers it."""
+        d = find(self.displays, wanted)
+        return {"name": d.name if d else None, "ui": bool(d and d.device in self.ui_devices)}
+
+    def guard_startup(self, on_blocked, seconds=STARTUP_GUARD):
+        """From now (the app starting), open nothing until the app's own window is seen (or
+        `seconds` pass), and switch off rather than open a Full Screen on its display."""
+        self._guard = (time.monotonic() + seconds, on_blocked)
 
     def statuses(self):
         with self._lock:
@@ -156,6 +179,7 @@ class Screens:
                 time.sleep(0.2)
             return
         windows, listed, ours = {}, 0.0, set()
+        blocked = set()                 # switched off at startup, until they stop asking
         try:
             while self._running:
                 glfw.poll()
@@ -163,11 +187,21 @@ class Screens:
                 if now - listed >= LIST_EVERY:
                     self.displays, listed = named(glfw.displays()), now
                     ours = glfw.app_display_devices(exclude=[w.handle for w in windows.values()])
+                    self.ui_devices = set(ours)
                 with self._lock:
                     wants = dict(self._wants)
+                blocked &= set(wants)                   # the host has switched them off
                 for owner in [o for o in windows if o not in wants or windows[o].sender != wants[o].sender]:
                     windows.pop(owner).close()
+                guard = self._guard
+                if guard is not None and not ours and now < guard[0]:
+                    for owner, want in wants.items():
+                        self._set(owner, want.display, False, "Waiting for MagicLumenSynth's window")
+                    time.sleep(0.05)
+                    continue                            # startup: open nothing until it's seen
                 for owner, want in wants.items():
+                    if owner in blocked:
+                        continue
                     d = find(self.displays, want.display)
                     if d is None:
                         if owner in windows:
@@ -176,9 +210,16 @@ class Screens:
                                   "Choose a display" if not chosen(want.display)
                                   else f"No display called {want.display!r} is connected")
                         continue
+                    if guard is not None and d.device in ours:
+                        guard[1](owner)                 # the host switches its On off
+                        blocked.add(owner)
+                        self._set(owner, d.name, False, (
+                            f"switched off at startup: {d.name} is the display MagicLumenSynth's own "
+                            "window is on. Switch On to cover it anyway (Ctrl+Shift+D ends it)"))
+                        continue
                     try:
                         if owner not in windows:
-                            windows[owner] = glfw.window(d, want.sender)
+                            windows[owner] = glfw.window(d, want.sender, lambda: self.on_toggle())
                         windows[owner].place(d)
                         windows[owner].scaling = want.scaling
                     except Exception as e:
@@ -186,8 +227,10 @@ class Screens:
                         self._set(owner, d.name, False, f"couldn't open a window on {d.name}: {e}")
                         continue
                     self._set(owner, d.name, True, warning=(
-                        f"{d.name} is the display MagicLumenSynth's own window is on: switch On off "
-                        "to see it again") if d.device in ours else None)
+                        f"{d.name} is the display MagicLumenSynth's own window is on: Ctrl+Shift+D "
+                        "switches Full Screen off") if d.device in ours else None)
+                if guard is not None:
+                    self._guard = None                  # startup's check is done
                 for i, w in enumerate(windows.values()):
                     try:
                         w.draw(vsync=i == 0)        # one window waits for the refresh, the rest don't
@@ -249,15 +292,15 @@ class _Glfw:
         other than the windows `exclude`."""
         return _app_display_devices(set(exclude))
 
-    def window(self, display, sender):
-        return _Window(self.glfw, display, sender)
+    def window(self, display, sender, on_toggle=None):
+        return _Window(self.glfw, display, sender, on_toggle)
 
     def terminate(self):
         self.glfw.terminate()
 
 
 class _Window:
-    def __init__(self, glfw, display, sender):
+    def __init__(self, glfw, display, sender, on_toggle=None):
         import moderngl
         import SpoutGL
         g = self.glfw = glfw
@@ -273,6 +316,8 @@ class _Window:
         self.handle = g.get_win32_window(self.win)
         _hide_from_taskbar(self.handle)
         g.set_input_mode(self.win, g.CURSOR, g.CURSOR_HIDDEN)
+        self._on_key = _toggle_key(g, on_toggle or (lambda: None))     # kept: GLFW holds no reference
+        g.set_key_callback(self.win, self._on_key)
         self.display, self.sender, self.scaling, self._at = display.name, sender, "fit", None
         self.place(display)
         g.show_window(self.win)
@@ -329,6 +374,15 @@ class _Window:
             self.ctx.release()
         finally:
             self.glfw.destroy_window(self.win)         # which leaves no context current
+
+
+def _toggle_key(glfw, on_toggle):
+    """A GLFW key callback: Ctrl+Shift+D (Resolume's "disable outputs") calls on_toggle."""
+    def on_key(window, key, scancode, action, mods):
+        wanted = glfw.MOD_CONTROL | glfw.MOD_SHIFT
+        if key == glfw.KEY_D and action == glfw.PRESS and mods & wanted == wanted:
+            on_toggle()
+    return on_key
 
 
 def _hide_from_taskbar(hwnd):

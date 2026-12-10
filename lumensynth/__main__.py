@@ -111,12 +111,13 @@ def run_app(args, argv, size):
         show_stacks_if_stuck(args.self_test_wait)
     folder = settings.config_dir()
     ports, flags = launch_ports(args, folder)
+    mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     app = App(folder, size, port=ports["http"], osc_port=ports["osc"], feedback_port=ports["feedback"],
               rtpmidi_port=ports["rtpmidi"], patch=args.patch, draw=not args.no_gl, port_flags=flags,
-              advertise=not (args.no_advertise or args.self_test))     # a self-test isn't a show
+              advertise=not (args.no_advertise or args.self_test),     # a self-test isn't a show
+              window=mode == "window")
     app.updater.cleanup_old()                   # the exe the last update replaced
     app.start()
-    mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     # The update check, on its own thread (the window doesn't wait for GitHub): not in a self-test,
     # nor with no window (tests, dev), nor once the performer has turned it off (Help menu).
     if not args.self_test and mode != "none" and app.updater.check_on_start:

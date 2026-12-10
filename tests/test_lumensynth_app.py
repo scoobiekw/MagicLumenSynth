@@ -504,6 +504,7 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     assert app.control(control["stage_white"], 5200.0)["ok"]
     assert app.control(control["clock_priority"], "pulse", "resolume")["ok"]
     assert app.control(control["tap"])["ok"]
+    assert app.control(control["fullscreen_toggle"])["ok"]
     assert app.control(control["measure_send"], "Tracker 1/x", 1)["ok"]
     page, _ = app.get("/")
     assert b"/lumensynth/" not in page
@@ -511,6 +512,11 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     assert learn == {"types": ["float", "choice", "toggle", "trigger"], "mod": ["depth", "rate", "gain", "attack", "release"]}
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/angle/mod/depth"})["ok"]
     assert app.post("/api/midi/learn", {"address": None})["ok"]
+
+
+def test_the_page_can_ask_whether_a_display_is_the_one_its_window_is_on(app):
+    # before a Full Screen covers it, the page asks "are you sure?"
+    assert app.post("/api/full_screen/check", {"display": "none"}) == {"ok": True, "name": None, "ui": False}
 
 
 def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
