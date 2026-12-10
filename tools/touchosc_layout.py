@@ -22,6 +22,7 @@ MODULES = os.path.join(ROOT, "lumensynth", "modules")
 OUT = os.path.join(ROOT, "lumensynth", "touchosc", "MagicLumenSynth.tosc")
 SIZE = (1024, 768)                      # landscape tablet
 MAX_INPUTS = 16                         # the most inputs a Router's row grows to (labels made up front)
+FRAME_RATES = [("60", "60"), ("50", "50"), ("30", "30"), ("25", "25"), ("auto", "Auto")]   # live.RATES, live.AUTO
 CLOCK_SOURCES = [("link", "Link"), ("pulse", "Pulse"), ("resolume", "Resolume"), ("rtpmidi", "rtpMIDI"), ("usb_midi", "USB MIDI")]
 
 CHOICE_SCRIPT = """\
@@ -197,6 +198,14 @@ def button(name, text, address, frame, colour):
             label(name + "_label", text, frame, 22)]
 
 
+def readout(name, address, frame, text, size=18):
+    """A label whose text is the host's feedback on `address` (a string); `text` until it comes."""
+    return node("LABEL", name, frame, [prop("textSize", "i", size), prop("interactive", "b", False),
+                                       prop("background", "b", False), prop("color", "c", COLOURS["text"])],
+                values=value("text", text),
+                messages=osc(address, "ANY", partial("VALUE", "STRING", "text"), receive=True, send=False))
+
+
 def fader(name, address, frame, colour):
     """A horizontal fader 0..1 that sends and follows `address`."""
     return node("FADER", name, frame, [prop("color", "c", colour), prop("orientation", "i", 1)],
@@ -259,14 +268,22 @@ def mixer(top):
 
 def clock(top):
     c = COLOURS["clock"]
-    return [*button("clock_tap", "Tap", "/lumensynth/tap", (10, top, 200, 90), c),
-            label("clock_source_label", "Clock", (220, top, 90, 90)),
-            *row("clock_source", "names", "/lumensynth/clock_priority", CLOCK_SOURCES, (310, top, 704, 90), c)]
+    return [*button("clock_tap", "Tap", "/lumensynth/tap", (10, top, 200, 56), c),
+            label("clock_source_label", "Clock", (220, top, 90, 56)),
+            *row("clock_source", "names", "/lumensynth/clock_priority", CLOCK_SOURCES, (310, top, 704, 56), c)]
+
+
+def frame_rate(top):
+    """The frame rate (File > Settings) and what the host says it runs at."""
+    c = COLOURS["clock"]
+    return [label("frame_rate_label", "FPS", (10, top, 90, 56)),
+            *row("frame_rate", "names", "/lumensynth/frame_rate", FRAME_RATES, (100, top, 500, 56), c),
+            readout("fps_readout", "/lumensynth/fps", (610, top, 404, 56), "fps")]
 
 
 def layout():
     children = [*router("routera", "Router A", 4, COLOURS["a"]), *router("routerb", "Router B", 196, COLOURS["b"]),
-                *mixer(392), *clock(640)]
+                *mixer(392), *clock(640), *frame_rate(704)]
     root = node("GROUP", "MagicLumenSynth", (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)),
                                                               prop("background", "b", True),
                                                               prop("script", "s", ROOT_SCRIPT)], children=children)

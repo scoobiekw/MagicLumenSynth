@@ -70,6 +70,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/link <1|0>                 Ableton Link on or off (link_clock.py), kept in the
                                            settings folder
+    /lumensynth/frame_rate <60|50|30|25|auto>   the frame rate (File > Settings; live.RATES,
+                                           live.AUTO), kept in the settings folder; feedback also
+                                           sends /lumensynth/fps, a readout ("60 / 60 fps  6 ms")
     /lumensynth/resolume_address <host>    Resolume's OSC input, where the status check asks
     /lumensynth/resolume_port <n>          for its tempo (osc_clock.py; 127.0.0.1:7000)
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
@@ -143,6 +146,7 @@ from . import matrix as matrix_module, routers
 from .bus_router import is_bus_router
 from . import patch as patch_file
 from . import rig
+from . import settings as settings_module
 from .midimap import MidiMap
 from .params import Values, to_norm
 from .patch import PATCH_FORMAT
@@ -169,6 +173,8 @@ CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
 LINK_ADDRESS = PREFIX + "/link"                 # Ableton Link on (1) or off (0)
 LINK_FILE = "link.json"                         # the settings folder's: {"enabled": bool}
+FRAME_RATE_ADDRESS = PREFIX + "/frame_rate"     # 60, 50, 30, 25 or auto (settings.check_frame_rate)
+FPS_ADDRESS = PREFIX + "/fps"                   # feedback only: the frame rate readout (fps_readout)
 RESOLUME_ADDRESS = PREFIX + "/resolume_address"
 RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
@@ -291,6 +297,11 @@ class Host:
             gpu_log.warning(self.gpu_warning)
         self._stage_white = STAGE_WHITE
         self.folder = folder
+        # File > Settings' frame rate, {"rate", "headroom"} (settings.read_frame_rate): the app
+        # runs at it; fps_readout is what it says it runs at, for controllers (the app sets it)
+        self.frame_rate = (settings_module.read_frame_rate(folder) if folder is not None
+                           else dict(settings_module.DEFAULT_FRAME_RATE))
+        self.fps_readout = ""
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.looks = Looks(folder)          # the Looks library, in the settings folder (looks.py)
@@ -575,6 +586,14 @@ class Host:
         if name == LINK_ADDRESS:
             n = whole(args[0]) if args else None
             return n in (0, 1) and self.set_link(bool(n)), NOT_A_VALUE
+        if name == FRAME_RATE_ADDRESS:
+            if len(args) != 1:
+                return False, NOT_A_VALUE
+            try:
+                self.set_frame_rate({"rate": args[0]})
+            except ValueError as e:
+                return False, str(e)
+            return True, ""
         if name == CLOCK_PRIORITY:
             ok = bool(args) and all(isinstance(a, str) for a in args)
             if ok:
@@ -945,7 +964,8 @@ class Host:
         modulated now (a rate: its speed), and its modulator's settings (/mod/<setting>): these
         change every frame, so feedback sends them at its capped rate (OscFeedback.tick). Last,
         the master clock's priority order (/lumensynth/clock_priority), whose first source is the
-        one a controller's clock source shows. Each Router also reports how many inputs it offers
+        one a controller's clock source shows; Link; the frame rate setting and its readout
+        (/lumensynth/frame_rate, /lumensynth/fps, feedback only). Each Router also reports how many inputs it offers
         (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only."""
         out = []
         with self.lock:
@@ -973,6 +993,7 @@ class Host:
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
+            out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout])]
         return out
 
     # ------------------------------------------------------------ Ableton Link (link_clock.py)
@@ -999,6 +1020,20 @@ class Host:
                 pass
         self._changed()
         return ok
+
+    def set_frame_rate(self, doc):
+        """Set the frame rate and/or headroom ({"rate"?, "headroom"?}; the rest stays) and keep
+        them in the settings folder. Returns the setting; raises ValueError for one that won't do."""
+        with self.lock:
+            doc = settings_module.check_frame_rate({**self.frame_rate, **doc})
+            self.frame_rate = doc
+        if self.folder is not None:
+            try:
+                settings_module.write_frame_rate(self.folder, doc)
+            except OSError:
+                pass
+        self._changed()
+        return doc
 
     def _changed(self):
         for fn in list(self.listeners):

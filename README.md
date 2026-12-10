@@ -57,6 +57,12 @@ ports for the next start (kept in the settings folder's `ports.json`); `--port`,
 `--feedback-port` and `--rtpmidi-port` override them for one run. When an update installs itself
 and restarts, the new copy is started with the same command line, so it uses the same ports.
 
+**Frame rate.** File > Settings… also sets the frame rate, 60, 50, 30 or 25 fps or **Automatic**
+(the fastest whose frame the render fits in within the **headroom**, 90% of a frame as it comes),
+at once; it is kept in `frame_rate.json`. The status line shows the fps it runs at against its
+target and each frame's render time against the frame's: amber over the headroom, red when a
+frame takes longer than a frame and the fps drops. `/lumensynth/frame_rate` sets it over OSC.
+
 **Tests:**
 
 ```bash
@@ -81,6 +87,8 @@ new patch is). One landscape page has:
 - **Clock**: **Tap** (tap tempo) and the clock source (Link, Pulse, Resolume, rtpMIDI, USB MIDI): the
   one picked leads the master clock when it is there. Tap tempo always comes last, so it isn't one
   to pick.
+- **FPS**: the frame rate (60, 50, 30, 25, Auto; as File > Settings), and what MagicLumenSynth
+  runs at: "60 / 60 fps  6 ms", the fps against its target and each frame's render time.
 
 Buttons and faders follow MagicLumenSynth through OSC feedback, so a Take made on the page, a
 quantized cut landing or an Auto fading shows on the tablet too.

@@ -251,6 +251,35 @@ def test_file_settings_sets_the_frame_rate_and_headroom_at_once(app):
     assert wait_for_target(app, 60)["target"] == 60
 
 
+def test_a_controller_sets_the_frame_rate_and_is_sent_what_it_runs_at(app):
+    """The TouchOSC layout's FPS row: /lumensynth/frame_rate sets File > Settings' frame rate,
+    and feedback sends it back with /lumensynth/fps, the readout."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    listener.bind(("127.0.0.1", app.feedback_port))
+    listener.settimeout(1.0)
+    controller = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        assert app.control("/lumensynth/frame_rate", "50")["ok"]
+        assert wait_for_target(app, 50)["setting"] == 50
+        assert app.json("/api/settings")["frame_rate"]["rate"] == 50
+        assert not app.control("/lumensynth/frame_rate", "48")["ok"]
+        deadline, got = time.monotonic() + 10, {}
+        while not got.get("/lumensynth/fps", [""])[0].startswith("50 / 50 fps") and time.monotonic() < deadline:
+            controller.sendto(build_message("/lumensynth/sync"), ("127.0.0.1", app.osc_port))
+            try:
+                for addr, args in parse_packet(listener.recvfrom(65536)[0]):
+                    got[addr] = args
+            except socket.timeout:
+                pass
+        assert got["/lumensynth/frame_rate"] == ["50"]
+        assert re.fullmatch(r"50 / 50 fps  \d+ ms", got["/lumensynth/fps"][0])
+    finally:
+        controller.close()
+        listener.close()
+        app.post("/api/settings", {"frame_rate": {"rate": 60, "headroom": 0.9}})
+    assert wait_for_target(app, 60)["target"] == 60
+
+
 def test_it_reopens_the_last_patch_at_start(tmp_path):
     needs_gl()
     (tmp_path / "last_patch.json").write_text(json.dumps(

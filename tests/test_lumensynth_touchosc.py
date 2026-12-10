@@ -182,6 +182,19 @@ def test_every_control_that_follows_the_host_finds_its_address_in_feedback(host)
         assert fed[address][0] in [sent(kind, c) for c in choices], (address, fed[address])
 
 
+def test_the_layout_sets_the_frame_rate_and_shows_what_the_app_runs_at(host, tmp_path):
+    assert ("/lumensynth/frame_rate", "names", ["60", "50", "30", "25", "auto"]) in rows()
+    readout = next(m for _, name, msgs, _, _ in controls() if name == "fps_readout" for m in msgs)
+    assert (readout["path"], readout["send"], readout["receive"]) == ("/lumensynth/fps", False, True)
+    assert host.apply_control_message("/lumensynth/frame_rate", ["auto"])
+    assert dict(host.controls())["/lumensynth/frame_rate"] == ["auto"]
+    assert host.frame_rate == {"rate": "auto", "headroom": 0.9}
+    assert (tmp_path / "frame_rate.json").exists()                          # kept, as File > Settings
+    assert not host.apply_control_message("/lumensynth/frame_rate", ["48"])
+    host.fps_readout = "59 / 60 fps  7 ms"                                  # the app's (App._rate)
+    assert dict(host.controls())["/lumensynth/fps"] == ["59 / 60 fps  7 ms"]
+
+
 def test_a_row_follows_a_change_made_elsewhere(host):
     host.apply_control_message("/lumensynth/mixer/mode", ["difference"])
     host.apply_control_message("/lumensynth/clock_priority", ["resolume"])

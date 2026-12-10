@@ -103,3 +103,10 @@ def test_run_live_follows_a_changing_rate(monkeypatch):
     gaps = np.diff(host.starts)
     assert gaps[:2] == pytest.approx([0.01, 0.01], abs=1e-3)
     assert gaps[2:] == pytest.approx([0.02] * len(gaps[2:]), abs=1e-3) and len(gaps) >= 4
+
+
+def test_the_readout_a_controller_shows():
+    assert live.fps_readout({"actual": None}) == ""
+    status = {"target": 50, "actual": 49.6, "render_ms": 6.4}
+    assert live.fps_readout(status) == "50 / 50 fps  6 ms"
+    assert live.fps_readout(status, auto=True) == "50 / 50 auto fps  6 ms"
