@@ -130,7 +130,7 @@ Its **key** says what counts as active:
 | key | active pixels | for |
 |-----|---------------|-----|
 | `brightness` | over (or, with `invert`, under) the `threshold`; `auto` uses Otsu's threshold | a backlit dish; dark ferrofluid on a light table |
-| `colour` | within `tolerance` of a hue picked by clicking the dye in the overlay | one Tracker per dye |
+| `colour` | within `tolerance` of a hue picked by clicking the dye in a Viewer showing the Tracker's picture; pixels with too little colour (the white backlight, greys) never match | one Tracker per dye |
 | `motion` | what changed from the last frame | the PTZ on the artist or the audience |
 
 ### Measurements
@@ -155,7 +155,8 @@ which keeps #15's rule that modules see only time, the beat, BPM and the bar.
   overlay with the keyed area, the dish's circle and a crosshair at the centroid, which is what
   the performer tunes against.
 - `mask` (Picture, step C): **the dye's own colour, with the keyed area as alpha** (edges
-  softened by `soften`). It works as a matte in the Mixer, laying the liquid over a pattern. Its
+  feathered by `soften`: the key averaged over a disc of that radius, so the fringe takes the
+  dye's colour, not the backlight's). It works as a matte in the Mixer, laying the liquid over a pattern. Its
   scalar reading also drives a **Field-driven parameter**, so the liquid pushes Interference's
   `path_offset` pixel by pixel.
 - `around` (Coordinates, step C): each pixel's position relative to the centroid. Its scalar
@@ -163,7 +164,10 @@ which keeps #15's rule that modules see only time, the beat, BPM and the bar.
   rings that follow the blob around the dish.
 
 Inside its own pass the Tracker's service sets `vec2 track_centre`, `float track_area`,
-`float track_luminance`, `float track_spread` and `sampler2D track_mask`.
+`float track_luminance`, `float track_spread`, `float track_threshold` (the threshold in use:
+Otsu's, with `auto`), `sampler2D track_plate` and `int track_plated` (the clean plate). The pass
+keys the mask itself, at full resolution, with the same key the analysis uses: sharper than a
+mask uploaded from the 320 px analysis, and nothing to hand back but numbers.
 
 ### Threading and hand-off
 
@@ -175,9 +179,9 @@ Inside its own pass the Tracker's service sets `vec2 track_centre`, `float track
 2. **Analysis runs on a thread per Tracker.** The frame thread hands over the newest small frame
    (latest only, behind a `threading.Condition`). The analysis thread measures it with
    `tracking.measure`. A slow analysis skips frames; it never queues them.
-3. **Hand-off back.** The analysis thread publishes its Measurements to the store and swaps in a
-   small mask behind the service's lock. The frame thread uploads the mask only when it is new.
-   The Tracker's settings are a frozen `Settings`, replaced whole by the frame thread when a
+3. **Hand-off back.** The analysis thread publishes its Measurements to the store, and the
+   frame thread reads the latest (with Otsu's threshold, for the shader) behind the Tracker's
+   condition. The Tracker's settings are a frozen `Settings`, replaced whole by the frame thread when a
    parameter changes. Neither thread holds a lock across I/O, and the analysis thread never
    takes `Host.lock`.
 
@@ -197,19 +201,21 @@ smooth the jitter.
 | `key` | brightness, colour or motion |
 | `threshold`, `auto` | the brightness level, or Otsu's automatic threshold |
 | `invert` | active pixels are the dark ones |
-| `hue`, `tolerance` | the colour key (set by clicking the overlay, or by hand) |
+| `hue`, `tolerance` | the colour key (set by clicking the dye in a Viewer showing the Tracker's picture, which sends `/lumensynth/<tracker>/pick x y`, or by hand) |
 | `dish_x`, `dish_y`, `dish_radius` | leave out the rim and its glare |
-| `soften` | softens the mask's edge |
+| `soften` | feathers the mask's edge, a radius in half the picture's height (Measurements stay hard-keyed) |
+| `most` | the blob count that reads 1 on `blobs` |
 | `lost` | when nothing is active, x and y hold, or drift back to the centre |
 | `view` | what the `picture` output shows |
-| **clean plate** | a Trigger: keep the current frame as the background and measure the difference from it (dry-ice fog, uneven light) |
+| `clean_plate`, `clear_plate` | Triggers: keep the current frame as the background, so the brightness key measures the difference from it (dry-ice fog, uneven light), and forget it. The colour key ignores the plate: hue already ignores how bright the light is, and a dye that stays still is still there. The plate isn't kept in the patch |
 
 ### How a performer sets it up
 
 1. **Add a Tracker.** In the node graph, wire a Camera In (or the PTZ's NDI In) into a new
    **Tracker** box. Add one Tracker per dye, all on the same wire.
 2. **Tune it against the overlay.** Set `view` to overlay. Raise `threshold` until only the
-   liquid lights up, or set `key` to colour and click the dye. Drag `dish_radius` in until the
+   liquid lights up (or turn on `auto`), or set `key` to colour and click the dye in a Viewer
+   showing the Tracker. Drag `dish_radius` in until the
    rim's glare is gone; the crosshair then follows the blob.
 3. **Drive parameters.** On any parameter, click `~` and set Source to **Tracker 1 · x**; give it
    depth and a lazy release. Or wire the Tracker's `mask` or `around` output into the Mixer or a

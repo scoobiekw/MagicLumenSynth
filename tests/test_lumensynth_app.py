@@ -839,6 +839,23 @@ def ws_frames(sock, seconds):
     return out
 
 
+def test_a_viewer_showing_a_trackers_picture_picks_its_dye(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        done = a.post("/api/edit", {"edits": [
+            {"op": "add_instance", "instance": {"module": "tracker", "id": "tracker1"}},
+            {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer1"}},
+            {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer2"}},
+            {"op": "add_wire", "from": ["tracker1", "picture"], "to": ["viewer1", "picture"]},
+            {"op": "add_wire", "from": ["tracker1", "mask"], "to": ["viewer2", "picture"]}]})
+        assert done["ok"], done
+        picks = {v["id"]: v["picks"] for v in a.json("/api/state")["viewers"]}
+        assert picks["viewer1"] and not picks["viewer2"]
+    finally:
+        a.close()
+
+
 def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it_shows(tmp_path):
     needs_gl()
     a = App(tmp_path)
@@ -851,7 +868,7 @@ def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it
         assert done["ok"], done
         state = a.json("/api/state")
         assert [v for v in state["viewers"] if v["id"] == "viewer1"] == [{"id": "viewer1", "name": "Viewer 1", "follows": "its_wire", "refresh_cap": 10.0,
-                                     "shows": "pattern9", "offered": 0, "sent": 0, "dropped": 0}]
+                                     "shows": "pattern9", "picks": False, "offered": 0, "sent": 0, "dropped": 0}]
         assert instance(state, "pattern9")["idle"]                  # no page shows viewer1 yet
         sock = viewer_socket(a)
         ws_text(sock, {"show": {"viewer1": [64, 64]}})

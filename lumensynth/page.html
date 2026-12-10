@@ -119,6 +119,7 @@
   .modnow { color: var(--accent); font-variant-numeric: tabular-nums; }
   .viewer { position: relative; background: #000; height: 100%; overflow: hidden; }
   .viewer canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .viewer canvas.picks { cursor: crosshair; }
   .viewer .label { position: absolute; left: 6px; top: 4px; background: #000a; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
   .viewer .label .unit { margin-left: 6px; }
   .instance .head { cursor: pointer; }
@@ -1441,10 +1442,19 @@ function autoButton(b, fade) {
 // A plain pane per Viewer. Its pictures come over a WebSocket (viewer_feed.py) as raw RGB, bottom
 // row first, and are drawn with WebGL. The page tells the host which panes it shows and at what
 // size: those run (Host.watch); a hidden page shows none. Clicking an instance's head makes it the
-// last Preview. window.viewerReport() is what the self-test reads.
+// last Preview. Clicking a pane that shows a Tracker's picture picks the dye's hue there
+// (/lumensynth/<tracker>/pick x y, -1..+1 across the picture, +y down; the picture is drawn
+// whole, letterboxed by object-fit: contain). window.viewerReport() is what the self-test reads.
 const viewerPanes = (() => {
-  const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap}
+  const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap, tracker}
   let ws = null, root = null, sig = "", sentShow = "";
+  function pick(p, e) {                     // a click on a pane: the point of the picture, to its Tracker
+    if (!p.tracker || !p.canvas.width) return;
+    const r = p.canvas.getBoundingClientRect(), cw = p.canvas.width, ch = p.canvas.height;
+    const k = Math.min(r.width / cw, r.height / ch), w = cw * k, h = ch * k;
+    const x = ((e.clientX - r.left - (r.width - w) / 2) / w) * 2 - 1, y = ((e.clientY - r.top - (r.height - h) / 2) / h) * 2 - 1;
+    if (Math.abs(x) <= 1 && Math.abs(y) <= 1) send(`/lumensynth/${p.tracker}/pick`, x, y);
+  }
   const VS = "attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
   const FS = "precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }";
   function glFor(canvas) {
@@ -1505,7 +1515,8 @@ const viewerPanes = (() => {
       const label = Object.assign(document.createElement("div"), {className: "label"});
       box.append(canvas, label);
       root.append(box);
-      panes[v.id] = {box, canvas, gl: glFor(canvas), label, draws: [], count: 0, cap: v.refresh_cap};
+      panes[v.id] = {box, canvas, gl: glFor(canvas), label, draws: [], count: 0, cap: v.refresh_cap, tracker: null};
+      canvas.addEventListener("click", e => pick(panes[v.id], e));
       resized.observe(box);
     }
     tell(false);
@@ -1525,6 +1536,9 @@ const viewerPanes = (() => {
     for (const v of viewers) {
       const p = panes[v.id];
       p.cap = v.refresh_cap;
+      p.tracker = v.picks ? v.shows : null;
+      p.canvas.classList.toggle("picks", !!p.tracker);
+      p.canvas.title = p.tracker ? "Click the dye to set this Tracker's hue" : "";
       const what = choiceLabel(v.follows);
       p.label.textContent = v.name;
       p.label.append(Object.assign(document.createElement("span"), {className: "unit",

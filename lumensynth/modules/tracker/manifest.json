@@ -6,16 +6,33 @@
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],
   "outputs": [
-    {"id": "picture", "kind": "picture", "name": "Picture"}
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "mask", "kind": "picture", "name": "Mask"},
+    {"id": "around", "kind": "coordinates", "name": "Around"}
   ],
   "parameters": [
     {"id": "view", "type": "choice", "choices": ["overlay", "input"], "default": "overlay", "group": "View"},
+    {"id": "key", "type": "choice", "choices": ["brightness", "colour"], "default": "brightness", "group": "Key",
+     "tip": "What counts as active: brightness over the threshold, or a colour near the hue (click the dye in a Viewer showing this Tracker)"},
     {"id": "threshold", "type": "float", "range": [0, 1], "default": 0.5, "group": "Key"},
+    {"id": "auto", "type": "toggle", "default": false, "group": "Key",
+     "tip": "Otsu's threshold: the level that best splits the dish in two, instead of threshold"},
     {"id": "invert", "type": "toggle", "default": false, "group": "Key"},
+    {"id": "hue", "type": "float", "range": [0, 1], "default": 0, "glide": 0, "group": "Key",
+     "tip": "The colour key's hue, round the colour wheel from red; clicking the dye in a Viewer sets it"},
+    {"id": "tolerance", "type": "float", "range": [0, 0.5], "default": 0.08, "group": "Key",
+     "tip": "How far round the colour wheel from hue still counts as the dye"},
+    {"id": "clean_plate", "type": "trigger", "group": "Key",
+     "tip": "Keep the current frame as the background: the brightness key then measures what changed from it"},
+    {"id": "clear_plate", "type": "trigger", "group": "Key", "tip": "Forget the clean plate"},
     {"id": "dish_x", "type": "float", "range": [-1, 1], "default": 0, "group": "Dish"},
     {"id": "dish_y", "type": "float", "range": [-1, 1], "default": 0, "group": "Dish"},
     {"id": "dish_radius", "type": "float", "range": [0.05, 2], "default": 1, "group": "Dish"},
-    {"id": "lost", "type": "choice", "choices": ["hold", "centre"], "default": "hold", "group": "Measure"}
+    {"id": "soften", "type": "float", "range": [0, 0.25], "default": 0.02, "group": "Mask",
+     "tip": "Feathers the mask's edge over this radius, in half the picture's height (the Measurements stay hard-keyed)"},
+    {"id": "lost", "type": "choice", "choices": ["hold", "centre"], "default": "hold", "group": "Measure"},
+    {"id": "most", "type": "float", "range": [1, 64], "default": 8, "whole": true, "group": "Measure",
+     "tip": "The number of blobs that reads 1 on the blobs Measurement"}
   ],
   "passes": [
     {"fragment": "tracker.frag"}
