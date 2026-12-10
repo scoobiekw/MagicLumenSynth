@@ -105,6 +105,7 @@
   .matrix-head label { color: var(--dim); font-size: 11px; } .matrix-head .warn { color: var(--warn); font-size: 11px; }
   .matrix-midi { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
+  #fps.amber { color: var(--warn); } #fps.red { color: var(--bad); }
   .param button.mod { margin-left: auto; color: var(--dim); }
   .param button.mod.on { color: var(--accent); border-color: var(--accent); }
   .modpanel { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 4px 0 6px 12px; border-left: 2px solid var(--line); }
@@ -201,7 +202,7 @@
 <div class="banner warn" id="sessionError"></div>
 <div class="banner" id="updateBanner"></div>
 <div id="tiles"></div>
-<footer id="status"></footer>
+<footer><span id="status"></span><span id="fps"></span></footer>
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
     <div class="box" id="clock">
       <h2>Master clock</h2>
@@ -795,6 +796,7 @@ function render(s) {
   }
   renderClock(s.clock);
   renderLink(s.link);
+  renderFps(s.fps);
   $("patchName").textContent = s.patch_name ? `Patch: ${s.patch_name}` : "Patch: not saved";
   const sw = $("stageWhite");
   if (document.activeElement !== sw) sw.value = s.stage_white;
@@ -813,6 +815,15 @@ function render(s) {
   graphPane.update(s);
   tiles.update(s);
   followSelection(s.selection);
+}
+
+// The FPS at the end of the status line, coloured as the host says (live.fps_level): amber when
+// a frame's work takes over 90% of a frame, red when it takes longer and the fps drops.
+function renderFps(f) {
+  const el = $("fps");
+  el.className = f ? f.level : "";
+  el.textContent = !f ? "" : f.actual === null ? `  ·  ${f.target} fps target`
+    : `  ·  ${f.actual.toFixed(1)} / ${f.target} fps  ·  render ${f.render_ms.toFixed(1)} ms`;
 }
 
 // A box selected in the node graph (in any window: App.select) scrolls this window's Parameters
