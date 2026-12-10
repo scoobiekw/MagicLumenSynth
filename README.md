@@ -124,8 +124,12 @@ checked on a Mac"); without one the script asks, and refuses to go on without an
 Publishing starts the **MagicLumenSynth release builds** workflow
 (`.github/workflows/host-release.yml`), which attaches `MagicLumenSynth-mac-arm64.zip` and
 `MagicLumenSynth-mac-x86_64.zip`; the script waits for it and checks all three files are there.
-The updater (`lumensynth/updater.py`) looks only at `magiclumensynth-v*` releases, prereleases
-included, and finds them by these file names.
+The update check (`lumensynth/updater.py`) looks only at `magiclumensynth-v*` releases and
+finds them by these file names. It runs when the app starts (in the background; not with
+`--no-window` or `--self-test`) and offers a newer release in a banner in the window, with a link
+to its release page. Below 1.0 it offers test builds (prereleases) too; from 1.0 on, only official
+releases. Drafts are never offered. **Help > Check for updates at start** turns it off (kept in the
+settings folder's `updates.json`); **Help > Check for updates…** checks now.
 
 ### Files
 
