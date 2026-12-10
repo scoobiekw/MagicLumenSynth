@@ -504,6 +504,7 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     assert app.control(control["stage_white"], 5200.0)["ok"]
     assert app.control(control["clock_priority"], "pulse", "resolume")["ok"]
     assert app.control(control["tap"])["ok"]
+    assert app.control(control["measure_send"], "Tracker 1/x", 1)["ok"]
     assert config["graph_box"] == node_graph.BOX        # the node graph's boxes: Tidy lays them out
     page, _ = app.get("/")
     assert b"/lumensynth/" not in page

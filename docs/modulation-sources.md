@@ -84,6 +84,13 @@ Any Measurement can be switched on to be **sent out over OSC** on the existing f
 most 30 times a second, as `/lumensynth/measure/<name> <value>`. Resolume, TouchOSC or anything
 else listening can then follow the liquid as well.
 
+Built (#117): each Measurement on an input's panel has an **OSC out** switch, which sends
+`/lumensynth/measure/send <name> <1|0>`. The patch keeps the switches by name in `measures_out`,
+and an input's rename takes them with it. An OSC address can't hold a space, so a space (or any
+of `#*,?[]{}`) in the name goes out as `_`: "Tracker 1/x" is sent as
+`/lumensynth/measure/Tracker_1/x`. Values go out as of the last frame, through the feedback
+sender's per-target cap, to the same targets as the parameter feedback.
+
 ### Triggers from Measurements
 
 A Measurement crossing a level can **fire a Trigger**, such as a Take, a Look or an Auto. It
