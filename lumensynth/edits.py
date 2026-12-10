@@ -15,7 +15,7 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         an instance dropped on the wire into that input (the node graph, #77): added as
         add_instance adds one, with the wire's source into its main input (its module's first)
         and its main output (first) into that input in place of the wire
-    {"op": "place", "id": "pattern3", "position": [x, y]}
+    {"op": "place", "id": "pattern3", "position": [x, y]}   (null: no position, the layout places it)
         where the node graph draws the instance's box (its "position" in the patch); edits that
         only place compile nothing (Host.apply_edits)
     {"op": "rename", "id": "pattern3", "name": "Deck A"}
@@ -140,8 +140,11 @@ def apply(patch, edits, main_ports=None):
                                {"from": [inst["id"], main_out], "to": [dst, inp]}]
         elif op == PLACE:
             iid = _find(patch, edit.get("id"))
-            position = _position(edit.get("position"))
-            next(i for i in patch["instances"] if i["id"] == iid)["position"] = position
+            inst = next(i for i in patch["instances"] if i["id"] == iid)
+            if edit.get("position") is None:            # no position: the layout places it
+                inst.pop("position", None)
+            else:
+                inst["position"] = _position(edit.get("position"))
         elif op == NAME:
             iid = _find(patch, edit.get("id"))
             name = edit.get("name")

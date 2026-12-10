@@ -1,11 +1,13 @@
 """The node graph (#77): what the page's graph pane shows of the running patch.
 
 Instances are boxes, wires join their ports. describe(host) gives the pane everything it draws:
-    {"instances": [{"id", "name", "module", "version", "group", "position": [x, y] or None,
+    {"instances": [{"id", "name", "module", "version", "group" (GROUPS), "position": [x, y] or None,
                     "inputs": [{"id", "kind", "name"}],     a Router's as it has them now
                     "outputs": [{"id", "kind", "name"}],    the first is the main output
-                    "fields": [{"id", "name"}]}],           field-driven parameters: each has
+                    "fields": [{"id", "name"}],             field-driven parameters: each has
                                                             its own small input port
+                    "place": [x, y]}],                      where it's drawn: its position, or
+                                                            the layout's (places)
      "wires": [{"from", "to", "kind", "feedback"}],         kind: the output's it comes from;
                                                             feedback: it closes a loop (dashed)
      "modules": [{"id", "name", "version", "main_input", "main_output", "group"}],   for a new box:
@@ -19,8 +21,25 @@ Every change the pane makes is a live edit (edits.py, through Host.apply_edits a
 /api/edit), so editing while the show runs never glitches: add_instance for a module dropped
 clear of the wires (it starts unwired), insert_instance for one dropped on a wire (main input to
 main output), add_wire and remove_wire, remove_instance, and place for a moved box (its
-"position" in the patch, which compiles nothing). A box without a position is placed by the
-page. Clicking a box makes its instance the last Preview (Host.choose_preview).
+"position" in the patch, which compiles nothing; null takes it away). Clicking a box makes its
+instance the last Preview (Host.choose_preview).
+
+The layout (Tidy, #131): layout(boxes, wires) gives every box a place, wires left to right, with
+the fewest crossings, then the shortest wires. A box without a position is drawn at the layout's
+place among the boxes without one, below every placed box (places); Tidy (tidy) gives every box
+its layout place, as one live edit, and returns the place edits that undo it. The layout:
+- Bands: each connected chain is a band, stacked top to bottom in the patch order of its first
+  box; boxes with no wires go side by side in a last band. Only wires count (not Followers),
+  and a feedback wire (graph.feedback) runs right to left and is otherwise left out.
+- Columns: a box's column is its longest path from a source; then every box but a sink moves
+  right to just before its leftmost consumer (shorter wires), and the sinks (Outputs nothing is
+  wired from) line up in the band's last column.
+- Order: a wire spanning columns is a point in each column it crosses; barycentre sweeps on
+  where wires meet their ports (rank plus how far down the box) order each column, keeping the
+  order with the fewest crossings (patch order breaks ties, so a layout is always the same).
+- Settling: each column is stacked in its order, gap_y apart, every box pulled towards the port
+  heights of the boxes it's wired to, so wires run as straight as they can.
+BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_box").
 """
 from .manifest import KINDS
 
@@ -72,6 +91,8 @@ def describe(host):
                 kind = next((p.kind for p in graph.instances[src].manifest.outputs if p.id == out), None)
                 wires.append({"from": [src, out], "to": [inst.id, port], "kind": kind,
                               "feedback": (inst.id, port) in graph.feedback})
+        for b, place in zip(boxes, places(boxes, wires)):
+            b["place"] = place
         return {"instances": boxes, "wires": wires, "modules": modules(host.registry), "kinds": list(KINDS),
                 "groups": dict(GROUP_COLOURS)}
 
@@ -92,3 +113,214 @@ def modules(registry):
         out.append({"id": m.id, "name": m.name, "version": m.version,
                     "main_input": main_input, "main_output": main_output, "group": group(m)})
     return sorted(out, key=lambda m: GROUPS.index(m["group"]))      # the add menu's order
+
+
+# ---------------------------------------------------------------- layout (Tidy, #131)
+BOX = {"width": 168, "head": 20, "thumb": 54, "ports": 8, "row": 15, "gap_x": 70, "gap_y": 24, "pad": 20}
+# px: a box's head, its thumbnail, the space above its first port row, a port row; the gaps
+# between columns and between boxes in one, and the margin
+TIDY_TIP = "Lay out every box: wires left to right, fewest crossings, then shortest wires"
+
+
+def box_height(b):
+    """A box's height on the pane: its head, thumbnail and a row per port on its taller side."""
+    rows = max(len(b["inputs"]) + len(b["fields"]), len(b["outputs"]), 1)
+    return BOX["head"] + BOX["thumb"] + BOX["ports"] + rows * BOX["row"]
+
+
+def _bands(ids, links):
+    """The connected chains (lists of ids, patch order), in the patch order of each one's first box."""
+    near = {i: set() for i in ids}
+    for a, b in links:
+        near[a].add(b)
+        near[b].add(a)
+    seen, bands = set(), []
+    for i in ids:
+        if i in seen:
+            continue
+        band, todo = set(), [i]
+        while todo:
+            j = todo.pop()
+            if j not in band:
+                band.add(j)
+                todo += near[j] - band
+        seen |= band
+        bands.append([j for j in ids if j in band])
+    return bands
+
+
+def _columns(band, into, sinks):
+    """{id: column} in one band: the longest path from a source, then each box but a sink moved
+    right to just before its leftmost consumer, and the sinks in the band's last column."""
+    col = {}
+
+    def deep(i, seen=()):
+        if i not in col:
+            col[i] = 0 if i in seen else max([deep(s, (*seen, i)) + 1 for s in into[i]], default=0)
+        return col[i]
+
+    for i in band:
+        deep(i)
+    last = max(col.values())
+    out_of = {i: [] for i in band}
+    for i in band:
+        for s in into[i]:
+            out_of[s].append(i)
+    for i in band:
+        if i in sinks:
+            col[i] = last
+    for i in sorted(band, key=lambda i: -col[i]):           # consumers first: they're placed
+        if i not in sinks and out_of[i]:
+            col[i] = max(col[i], min(col[j] for j in out_of[i]) - 1)
+    return col
+
+
+SWEEPS = 8                  # barycentre sweeps when ordering the columns
+SETTLES = 6                 # passes pulling boxes towards the boxes they're wired to
+
+
+def _port_y(b, port, side):
+    """How far below a box's top one of its ports is (inputs then field ports, or outputs)."""
+    rows = b["outputs"] if side == "out" else b["inputs"] + b["fields"]
+    n = next((k for k, p in enumerate(rows) if p["id"] == port), 0)
+    return BOX["head"] + BOX["thumb"] + BOX["ports"] + BOX["row"] / 2 + n * BOX["row"]
+
+
+def _order(layers, edges):
+    """Each column's order, for the fewest crossings: barycentre sweeps on where each wire meets
+    its neighbour column (its rank there plus how far down the box its port is), keeping the best
+    order found (patch order breaks ties). edges: (a, b, a's port fraction, b's port fraction)
+    between neighbour columns."""
+    def ranks():
+        return {v: k for layer in layers for k, v in enumerate(layer)}
+
+    def crossed():
+        r, n = ranks(), 0
+        for c in range(len(layers) - 1):
+            es = [(r[a] + fa, r[b] + fb) for a, b, fa, fb in edges if a in layer_of[c]]
+            n += sum((p[0] - q[0]) * (p[1] - q[1]) < 0 for k, p in enumerate(es) for q in es[k + 1:])
+        return n
+
+    layer_of = [set(layer) for layer in layers]
+    best, fewest = [list(layer) for layer in layers], crossed()
+    for sweep in range(SWEEPS):
+        down = sweep % 2 == 0
+        for c in (range(1, len(layers)) if down else range(len(layers) - 2, -1, -1)):
+            r = ranks()
+            near = {v: [] for v in layers[c]}
+            for a, b, fa, fb in edges:
+                if down and b in near:
+                    near[b].append(r[a] + fa)
+                elif not down and a in near:
+                    near[a].append(r[b] + fb)
+            key = {v: sum(near[v]) / len(near[v]) if near[v] else r[v] for v in layers[c]}
+            layers[c].sort(key=lambda v: key[v])            # stable: ties keep their order
+        n = crossed()
+        if n < fewest:
+            best, fewest = [list(layer) for layer in layers], n
+    return best
+
+
+def _settle(layers, edges, height):
+    """{node: top} in one band: each column stacked in its order with gap_y between, every box
+    pulled towards the port heights of the boxes it's wired to (straighter, shorter wires).
+    edges: (a, b, a's port y, b's port y)."""
+    top = {}
+    for layer in layers:
+        y = 0.0
+        for v in layer:
+            top[v] = y
+            y += height(v) + BOX["gap_y"]
+    for sweep in range(SETTLES):
+        down = sweep % 2 == 0
+        for c in (range(1, len(layers)) if down else range(len(layers) - 2, -1, -1)):
+            want = {v: [] for v in layers[c]}
+            for a, b, ya, yb in edges:
+                if down and b in want:
+                    want[b].append(top[a] + ya - yb)
+                elif not down and a in want:
+                    want[a].append(top[b] + yb - ya)
+            floor = None
+            for v in layers[c]:
+                y = sum(want[v]) / len(want[v]) if want[v] else top[v]
+                top[v] = y if floor is None else max(y, floor)
+                floor = top[v] + height(v) + BOX["gap_y"]
+    low = min(top.values())
+    return {v: y - low for v, y in top.items()}
+
+
+def layout(boxes, wires):
+    """{box id: [x, y]} for every box (describe()'s boxes, with their "group", and wires; see the
+    layout notes in the module docstring)."""
+    ids = [b["id"] for b in boxes]
+    by_id = {b["id"]: b for b in boxes}
+    inside = [w for w in wires if w["from"][0] in by_id and w["to"][0] in by_id]
+    joined = [(w["from"][0], w["to"][0]) for w in inside]           # what makes a band
+    links = [(w["from"][0], w["to"][0]) for w in inside if not w.get("feedback")]   # what orders columns
+
+    def size(v):                                        # a box's height; a spanning wire's point: a row
+        return box_height(by_id[v]) if v in by_id else BOX["row"]
+
+    into = {i: [] for i in ids}
+    for a, b in links:
+        into[b].append(a)
+    feeds = {a for a, _ in links}
+    sinks = {i for i in ids if by_id[i].get("group") == "Outputs" and i not in feeds}
+    wired = {i for link in joined for i in link}
+    bands = [band for band in _bands(ids, joined) if band[0] in wired]
+    loose = [i for i in ids if i not in wired]
+    ports = {}                                          # (a, b) -> [(out port, in port)]
+    for w in wires:
+        if (w["from"][0], w["to"][0]) in set(links):
+            ports.setdefault((w["from"][0], w["to"][0]), []).append((w["from"][1], w["to"][1]))
+    out, top = {}, BOX["pad"]
+    for band in bands + ([loose] if loose else []):
+        col = _columns(band, into, sinks) if band is not loose else {i: n for n, i in enumerate(loose)}
+        layers = [[] for _ in range(max(col.values()) + 1)]
+        for i in band:
+            layers[col[i]].append(i)
+        ranked, placed = [], []                         # edges between neighbour columns
+        for (a, b), pairs in (ports.items() if band is not loose else ()):
+            if a not in col or col[b] <= col[a]:
+                continue
+            for po, pi in pairs:
+                ya, yb = _port_y(by_id[a], po, "out"), _port_y(by_id[b], pi, "in")
+                chain = [a] + [("~", a, po, b, pi, c) for c in range(col[a] + 1, col[b])] + [b]
+                for c, v in zip(range(col[a] + 1, col[b]), chain[1:-1]):
+                    layers[c].append(v)
+                for u, v in zip(chain, chain[1:]):
+                    yu = ya if u == a else BOX["row"] / 2
+                    yv = yb if v == b else BOX["row"] / 2
+                    ranked.append((u, v, yu / size(u), yv / size(v)))
+                    placed.append((u, v, yu, yv))
+        layers = _order(layers, ranked)
+        tops = _settle(layers, placed, size)
+        for i in band:
+            out[i] = [BOX["pad"] + col[i] * (BOX["width"] + BOX["gap_x"]), top + tops[i]]
+        top += max(tops[v] + size(v) for v in tops) + 2 * BOX["gap_y"]
+    return out
+
+
+def places(boxes, wires):
+    """Where each box is drawn, in `boxes`' order: its own position, or for a box without one the
+    layout's place among the boxes without one, below every placed box (only Tidy moves a box
+    that has a position)."""
+    unplaced = [b for b in boxes if b["position"] is None]
+    laid = layout(unplaced, wires)
+    placed = [b for b in boxes if b["position"] is not None]
+    below = max((b["position"][1] + box_height(b) + BOX["gap_y"] for b in placed), default=BOX["pad"])
+    shift = below - BOX["pad"] if placed else 0
+    return [list(b["position"]) if b["position"] is not None else [laid[b["id"]][0], laid[b["id"]][1] + shift]
+            for b in boxes]
+
+
+def tidy(host):
+    """Tidy: lay out every box (layout) as one live edit of place ops. Returns ({box id: its new
+    position}, the edits that put every box back where it was, a box without a position back to
+    none: Undo Tidy)."""
+    with host.lock:
+        shown = describe(host)
+        laid = layout(shown["instances"], shown["wires"])
+        undo = [{"op": "place", "id": b["id"], "position": b["position"]} for b in shown["instances"]]
+        host.apply_edits([{"op": "place", "id": i, "position": p} for i, p in laid.items()])
+    return laid, undo

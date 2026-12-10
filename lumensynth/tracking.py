@@ -2,19 +2,31 @@
 thread it measures on. The Tracker module's service (services.py) reads its picture back from the
 GPU and hands frames to a Tracker here.
 
-What a Tracker measures in one camera frame, in NumPy only, so it runs and is tested without
-OpenCV: the frame is shrunk to at most WORK_WIDTH px wide, turned to luminance (0..1), limited
-to the dish (a circle, in the frame's normalised coordinates), and thresholded; the pixels over
-the threshold (under it, inverted: dark ferrofluid on a light table) are the active ones. Their
-image moments give:
+What a Tracker measures in one camera frame, in NumPy (blob counts use OpenCV, and read 0
+without it): the frame is shrunk to at most WORK_WIDTH px wide, limited to the dish (a circle,
+in the frame's normalised coordinates), and keyed. The key says which pixels are active:
+
+    brightness  luminance (0..1) over the threshold (under it, inverted: dark ferrofluid on a
+                light table). `auto` uses Otsu's threshold (otsu) on the dish's luminance
+                instead. With a clean plate (the luminance of a frame kept as the background:
+                plate()), it is the luminance's difference from the plate that is over the
+                threshold: brighter than the plate, or with invert darker.
+    colour      the hue within `tolerance` of `hue` (0..1 round the HSV circle, on the encoded
+                values), for pixels with at least MIN_CHROMA of colour, so the white backlight,
+                greys and black never match. The colour key doesn't use the clean plate: hue
+                already ignores how bright the light is, and a dye that stays still is still
+                there.
+
+The active pixels' image moments give:
 
     cx, cy      the active pixels' centroid, -1 .. +1 across the frame's width and height (+x
                 right, +y down, as Magic Moire Studio's shared contract), 0 with none active
     area        the active share of the dish, 0..1
     luminance   the mean luminance inside the dish, 0..1
     spread      the active pixels' RMS distance from their centroid, over the dish's radius, 0..1
-
-Contour counts need OpenCV (cv2.findContours); the proposal puts them behind it.
+    blobs       separate blobs (8-connected, of at least MIN_BLOB_PX), over `most`, 0..1
+    threshold   the brightness threshold it used (Otsu's, with auto), so the overlay and the mask
+                key with the same one
 
 A Tracker measures on a thread of its own: the frame thread hands it the newest frame (hand), and
 it measures the newest it has when it is free, so a slow analysis skips frames and never queues
@@ -26,18 +38,32 @@ an analysis to finish, and a Measurement finished after it is not published.
 import math
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+try:
+    import cv2
+except ImportError:         # blob counts read 0
+    cv2 = None
+
 WORK_WIDTH = 320            # px: frames are shrunk to this before measuring (by whole steps)
 LOST_HALF_LIFE = 0.25       # s: with lost "centre" and nothing active, x and y halve this often
+MIN_CHROMA = 0.15           # the colour (max - min of the encoded R, G, B, 0..1) a pixel needs to have a hue
+MIN_BLOB_PX = 4             # px at WORK_WIDTH: a smaller blob is a speck, not counted
+PICK_REACH = 2              # px at WORK_WIDTH: hue_at averages the hues this far round the point
 
 
 @dataclass(frozen=True)
 class Settings:
-    threshold: float = 0.5          # luminance 0..1
+    key: str = "brightness"         # "brightness" or "colour"
+    threshold: float = 0.5          # luminance 0..1 (with a plate, its difference from the plate)
+    auto: bool = False              # True: Otsu's threshold instead of `threshold`
     invert: bool = False            # True: the active pixels are the dark ones
+    hue: float = 0.0                # the colour key's hue, 0..1 round the HSV circle (0 red)
+    tolerance: float = 0.08         # how far round the circle from `hue` still matches
+    most: float = 8.0               # the blob count that reads 1
+    plate: np.ndarray = field(default=None, compare=False)     # the clean plate (plate()), or None
     dish: tuple = (0.0, 0.0, 1.0)   # centre x, y (-1..+1) and radius (in half the frame's height)
     lost: str = "hold"              # with nothing active, x and y "hold" or go to the "centre"
 
@@ -49,6 +75,8 @@ class Measurement:
     area: float = 0.0
     luminance: float = 0.0
     spread: float = 0.0
+    blobs: float = 0.0
+    threshold: float = 0.5
 
 
 def luminance(frame):
@@ -66,9 +94,92 @@ def shrink(frame, width=WORK_WIDTH):
     return frame[::step, ::step]
 
 
+def plate(frame):
+    """A clean plate (Settings.plate) from a frame: its luminance, shrunk as measure shrinks."""
+    return luminance(shrink(frame))
+
+
+def hue_chroma(frame):
+    """An 8-bit BGR frame -> its hue (0..1 round the HSV circle, 0 red, 1/3 green, 2/3 blue; 0
+    where it has no colour) and chroma (max - min of R, G, B, 0..1), on the encoded values."""
+    f = frame.astype(np.float32) * (1 / 255)
+    k = f.argmax(axis=-1)[..., None]                    # the largest: 0 B, 1 G, 2 R
+    mx = np.take_along_axis(f, k, -1)[..., 0]
+    c = mx - f.min(axis=-1)
+    # R largest: (G - B) / c, G: 2 + (B - R) / c, B: 4 + (R - G) / c; in BGR order, channel
+    # (k + 2) % 3 minus channel (k + 1) % 3, plus 4 - 2k
+    up = np.take_along_axis(f, (k + 2) % 3, -1)[..., 0] - np.take_along_axis(f, (k + 1) % 3, -1)[..., 0]
+    h = (4.0 - 2.0 * k[..., 0] + up / np.maximum(c, 1e-6)) * (1 / 6)
+    return np.where(c > 0, h % 1.0, 0.0), c
+
+
+def colour_key(frame, hue, tolerance):
+    """The pixels of a BGR frame whose hue is within `tolerance` of `hue`, round the circle,
+    and which have at least MIN_CHROMA of colour."""
+    h, c = hue_chroma(frame)
+    d = np.abs(h - hue % 1.0)
+    return (np.minimum(d, 1.0 - d) <= tolerance) & (c >= MIN_CHROMA)
+
+
+def _circular_mean(hues):
+    a = hues * 2 * np.pi
+    return float(np.arctan2(np.sin(a).mean(), np.cos(a).mean()) / (2 * np.pi) % 1.0)
+
+
+def hue_of(bgr):
+    """The hue (0..1) of one 8-bit BGR colour, or None if it has too little colour to have one."""
+    h, c = hue_chroma(np.array([[bgr]], np.uint8))
+    return float(h[0, 0]) if c[0, 0] >= MIN_CHROMA else None
+
+
+def hue_at(frame, x, y):
+    """The hue (0..1) of a BGR frame at (x, y), -1..+1 across its width and height (+y down):
+    the mean, round the circle, of the coloured pixels within PICK_REACH px of it (shrunk as
+    measure shrinks), or None if none of them has MIN_CHROMA of colour (the backlight)."""
+    small = shrink(frame)
+    h, w = small.shape[:2]
+    col = min(w - 1, max(0, int((x + 1) / 2 * w)))
+    row = min(h - 1, max(0, int((y + 1) / 2 * h)))
+    near = small[max(0, row - PICK_REACH):row + PICK_REACH + 1, max(0, col - PICK_REACH):col + PICK_REACH + 1]
+    hues, c = hue_chroma(near)
+    coloured = hues[c >= MIN_CHROMA]
+    return _circular_mean(coloured) if coloured.size else None
+
+
+def otsu(values, fallback=0.5, bins=256):
+    """Otsu's threshold (0..1) for values in 0..1: the level that best splits them in two (the
+    most variance between the two classes; the middle of the levels that tie). `fallback` when
+    they don't split (none, or all one level)."""
+    hist = np.histogram(np.clip(values, 0.0, 1.0), bins=bins, range=(0.0, 1.0))[0].astype(np.float64)
+    total = hist.sum()
+    if total == 0:
+        return fallback
+    p = hist / total
+    omega = np.cumsum(p)
+    mu = np.cumsum(p * np.arange(bins))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        between = (mu[-1] * omega - mu) ** 2 / (omega * (1.0 - omega))
+    between[~((omega > 0) & (omega < 1))] = np.nan
+    if np.isnan(between).all():
+        return fallback
+    best = np.flatnonzero(np.isclose(between, np.nanmax(between), rtol=1e-9))
+    return float((best.mean() + 1) / bins)
+
+
+def count_blobs(active, most):
+    """Separate blobs in a boolean mask (8-connected, at least MIN_BLOB_PX), over `most` (at
+    least 1), 0..1; 0 without OpenCV."""
+    if cv2 is None:
+        return 0.0
+    _, _, stats, _ = cv2.connectedComponentsWithStats(active.astype(np.uint8), connectivity=8)
+    count = int((stats[1:, cv2.CC_STAT_AREA] >= MIN_BLOB_PX).sum())
+    return min(count / max(1.0, round(most)), 1.0)
+
+
 def measure(frame, settings=Settings()):
     """The Measurement of one frame (an (h, w) or (h, w, 3) uint8 array)."""
-    y = luminance(shrink(frame))
+    small = shrink(frame)
+    y = luminance(small)
     h, w = y.shape
     # pixel centres in -1..+1 across each axis; the dish's radius is in half the height
     xs = (np.arange(w, dtype=np.float32) + 0.5) / w * 2 - 1
@@ -77,19 +188,29 @@ def measure(frame, settings=Settings()):
     aspect = w / h
     in_dish = ((xs[None, :] - dx) * aspect) ** 2 + (ys[:, None] - dy) ** 2 <= r * r
     dish_px = int(in_dish.sum())
+    threshold = settings.threshold
     if dish_px == 0:
-        return Measurement()
-    active = (y < settings.threshold) if settings.invert else (y > settings.threshold)
+        return Measurement(threshold=threshold)
+    if settings.key == "colour":
+        active = colour_key(small if small.ndim == 3 else np.repeat(small[..., None], 3, -1),
+                            settings.hue, settings.tolerance)
+    else:
+        plate_y = settings.plate if settings.plate is not None and settings.plate.shape == y.shape else None
+        level = y if plate_y is None else np.clip(plate_y - y if settings.invert else y - plate_y, 0.0, 1.0)
+        if settings.auto:
+            threshold = otsu(level[in_dish], threshold)
+        active = (level < threshold) if settings.invert and plate_y is None else (level > threshold)
     active &= in_dish
     m00 = int(active.sum())
     lum = float(y[in_dish].mean())
     if m00 == 0:
-        return Measurement(luminance=lum)
+        return Measurement(luminance=lum, threshold=threshold)
     rows, cols = np.nonzero(active)
     px, py = xs[cols], ys[rows]
     cx, cy = float(px.mean()), float(py.mean())
     spread = float(np.sqrt((((px - cx) * aspect) ** 2 + (py - cy) ** 2).mean())) / r
-    return Measurement(cx=cx, cy=cy, area=m00 / dish_px, luminance=lum, spread=min(spread, 1.0))
+    return Measurement(cx=cx, cy=cy, area=m00 / dish_px, luminance=lum, spread=min(spread, 1.0),
+                       blobs=count_blobs(active, settings.most), threshold=threshold)
 
 
 class Tracker:

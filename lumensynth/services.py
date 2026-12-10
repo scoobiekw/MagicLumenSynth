@@ -56,12 +56,24 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
         pixel, over black, sRGB-encoded) into an RGBA8 texture and read into a pixel buffer
         without waiting; the next frame maps it and hands it to the instance's Tracker, whose
         thread measures it (so its Measurements are a frame behind, and run_frame never stalls
-        on the GPU or the analysis). The Tracker publishes them to the host's Measurements as
-        "<instance name>/x", "y" (bipolar), "area", "luminance" and "spread" (unipolar), offered
-        under the instance's name (and offered again under a new one when it is renamed). A
-        Tracker is watched (on_air.py): its chain runs even when nothing on air shows it. Sets:
+        on the GPU or the analysis) with the instance's key (brightness or colour), threshold,
+        auto, invert, hue, tolerance, most, dish and lost. The Tracker publishes them to the
+        host's Measurements as "<instance name>/x", "y" (bipolar), "area", "luminance",
+        "spread" and "blobs" (unipolar), offered under the instance's name (and offered again
+        under a new one when it is renamed). A Tracker is watched (on_air.py): its chain runs
+        even when nothing on air shows it.
+        Its clean_plate Trigger keeps the frame as the background: the GPU copies the input
+        (sRGB-encoded) into a plate texture at once, and the small frame read back that frame
+        becomes the analysis's plate (tracking.plate) when it is mapped; clear_plate forgets
+        both. The plate lives as long as the service and isn't kept in the patch. pick(x, y)
+        is the hue (tracking.hue_at) of the last small frame at a point (-1..+1, +y down), for
+        the host's /lumensynth/<tracker>/pick. Sets:
           vec2 track_centre        the centroid last measured, -1..+1, +y down
           float track_area, track_luminance, track_spread
+          float track_threshold    the brightness threshold in use: Otsu's, last measured,
+                                   with auto, else the threshold parameter
+          sampler2D track_plate    the clean plate (1x1 black without one)
+          int track_plated         1 with a clean plate
 """
 import moderngl
 import numpy as np
@@ -297,29 +309,36 @@ class TrackerService(Service):
     """A Tracker's readback, its analysis thread and its Measurements (see the docstring)."""
     watched = True
     MEASURES = (("x", BIPOLAR), ("y", BIPOLAR), ("area", UNIPOLAR), ("luminance", UNIPOLAR),
-                ("spread", UNIPOLAR))
+                ("spread", UNIPOLAR), ("blobs", UNIPOLAR))
+    PLATE_TRIGGERS = ("clean_plate", "clear_plate")
 
     def __init__(self, graph):
         self.graph = graph
         ctx = graph.ctx
         w, h = graph.size
-        step = max(1, -(-w // tracking.WORK_WIDTH))     # tracking.shrink's whole steps
-        self.small_size = (max(1, w // step), max(1, h // step))
+        self.step = max(1, -(-w // tracking.WORK_WIDTH))     # tracking.shrink's whole steps
+        self.small_size = (max(1, w // self.step), max(1, h // self.step))
         self.texture = ctx.texture(self.small_size, 4, dtype="f1")
         self.fbo = ctx.framebuffer(color_attachments=[self.texture])
         self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + SHRINK)
-        self.program["step_px"].value = (step, step)
         self.vao = ctx.vertex_array(self.program, [])
         size = self.small_size[0] * self.small_size[1] * 4
         self.buffers = [ctx.buffer(reserve=size) for _ in range(2)]
         self._next, self._pending = 0, None     # the buffer read into last frame, mapped this one
+        self.plate_texture = ctx.texture(graph.size, 4, dtype="f1")
+        self.plate_fbo = ctx.framebuffer(color_attachments=[self.plate_texture])
+        self.plated = False                     # the GPU's plate is kept
+        self.plate = None                       # the analysis's (tracking.plate), or None
+        self._plate_buffer = None               # the readback that becomes the analysis's plate
+        self._fired = None                      # the plate Triggers' counts, as last seen
+        self.last_frame = None                  # the last small frame mapped (BGR), for pick
         self.name = None                        # the instance name its Measurements are under
         self.tracker = tracking.Tracker(self._publish)
 
     def _publish(self, m):                      # the Tracker's thread
         name = self.name
         if name is not None:
-            values = (m.cx, m.cy, m.area, m.luminance, m.spread)
+            values = (m.cx, m.cy, m.area, m.luminance, m.spread, m.blobs)
             self.graph.measurements.publish({f"{name}/{k}": v for (k, _), v in zip(self.MEASURES, values)})
 
     def _offer(self, name):
@@ -335,40 +354,72 @@ class TrackerService(Service):
 
     def uniforms(self, params, unit):
         m = self.tracker.result()
+        (self.plate_texture if self.plated else self.graph.empty).use(unit)
         return {"track_centre": (m.cx, m.cy), "track_area": m.area, "track_luminance": m.luminance,
-                "track_spread": m.spread}
+                "track_spread": m.spread,
+                "track_threshold": m.threshold if params["auto"] else float(params["threshold"]),
+                "track_plate": unit, "track_plated": int(self.plated)}
+
+    def pick(self, x, y):
+        """The hue (0..1) of the last small frame at (x, y), -1..+1 with +y down, or None (no
+        frame yet, or no colour there: tracking.hue_at)."""
+        frame = self.last_frame
+        return None if frame is None else tracking.hue_at(frame, x, y)
+
+    def _settings(self, params):
+        return tracking.Settings(
+            key=params["key"], threshold=float(params["threshold"]), auto=bool(params["auto"]),
+            invert=bool(params["invert"]), hue=float(params["hue"]), tolerance=float(params["tolerance"]),
+            most=float(params["most"]), plate=self.plate, lost=params["lost"],
+            dish=(float(params["dish_x"]), float(params["dish_y"]), float(params["dish_radius"])))
+
+    def _draw(self, texture, kind, fbo, step):
+        """The wire drawn into fbo, every `step`-th pixel, sRGB-encoded over black."""
+        texture.use(0)
+        self.program["picture"].value = 0
+        self.program["plug"].value = 1
+        self.program["kind"].value = kind
+        self.program["step_px"].value = (step, step)
+        fbo.use()
+        self.vao.render(moderngl.TRIANGLES, vertices=3)
 
     def after(self, inst, params, on_air):
         if inst.name != self.name:
             self._offer(inst.name)
+        counts = tuple(params[t] for t in self.PLATE_TRIGGERS)
+        clean, clear = (self._fired is not None and a != b for a, b in zip(counts, self._fired or counts))
+        self._fired = counts
+        if clear:
+            self.plated, self.plate, self._plate_buffer = False, None, None
         if not on_air:                          # the warm-up, or an inspection: nothing to measure
             return
         if self._pending is not None:           # last frame's read: done by now
             w, h = self.small_size
             frame = np.frombuffer(self._pending.read(), np.uint8).reshape(h, w, 4)[::-1, :, 2::-1]   # top first, BGR
-            settings = tracking.Settings(threshold=float(params["threshold"]), invert=bool(params["invert"]),
-                                         dish=(float(params["dish_x"]), float(params["dish_y"]),
-                                               float(params["dish_radius"])), lost=params["lost"])
-            self.tracker.hand(frame, settings)
+            if self._pending is self._plate_buffer:
+                self.plate, self._plate_buffer = tracking.plate(frame), None
+            self.last_frame = frame
+            self.tracker.hand(frame, self._settings(params))
             self._pending = None
         wire = self.graph.wire_texture(inst, "picture")
         if wire is None:
             return
         texture, kind = wire
-        texture.use(0)
-        self.program["picture"].value = 0
-        self.program["plug"].value = 1
-        self.program["kind"].value = kind
-        self.fbo.use()
-        self.vao.render(moderngl.TRIANGLES, vertices=3)
+        if clean:
+            self._draw(texture, kind, self.plate_fbo, 1)
+            self.plated = True
+        self._draw(texture, kind, self.fbo, self.step)
         buffer = self.buffers[self._next]
         self.fbo.read_into(buffer, components=4, dtype="f1")   # into a pixel buffer: no wait
+        if clean:
+            self._plate_buffer = buffer
         self._pending, self._next = buffer, 1 - self._next
 
     def release(self):
         self.tracker.stop()
         self.graph.measurements.withdraw(self)
-        for obj in (self.vao, self.program, self.fbo, self.texture, *self.buffers):
+        for obj in (self.vao, self.program, self.fbo, self.texture, self.plate_fbo, self.plate_texture,
+                    *self.buffers):
             obj.release()
 
 

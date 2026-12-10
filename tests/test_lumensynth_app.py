@@ -24,7 +24,7 @@ MMS_ROOT = os.path.join(ROOT, "vendor", "MagicMoireStudio")    # the submodule (
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import app as lumen_app, feedback, live, osc, rig, settings, thumbs, window  # noqa: E402
+from lumensynth import app as lumen_app, feedback, live, node_graph, osc, rig, settings, thumbs, window  # noqa: E402
 from lumensynth.osc import build_message, parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
 
@@ -505,6 +505,7 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     assert app.control(control["clock_priority"], "pulse", "resolume")["ok"]
     assert app.control(control["tap"])["ok"]
     assert app.control(control["measure_send"], "Tracker 1/x", 1)["ok"]
+    assert config["graph_box"] == node_graph.BOX        # the node graph's boxes: Tidy lays them out
     page, _ = app.get("/")
     assert b"/lumensynth/" not in page
     learn = config["midi_learn"]                # what MIDI learn takes, for the page's MIDI buttons
@@ -686,6 +687,32 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
         a.close()
 
 
+def test_tidy_lays_out_every_box_and_its_undo_puts_back_exactly_what_was_there(tmp_path):
+    # #131: Tidy is one edit of place ops; its undo, posted as a live edit, restores every
+    # position, taking it away from the boxes that had none; Tidy on a tidy patch changes nothing
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        needs_real_time(a)
+        assert a.post("/api/edit", {"edits": [{"op": "place", "id": "pattern1", "position": [900, 700]}]})["ok"]
+        positions = lambda: {b["id"]: b["position"] for b in a.json("/api/state")["graph"]["instances"]}  # noqa: E731
+        before = positions()
+        assert before["pattern1"] == [900, 700] and None in before.values()      # the rig places none
+        done = a.post("/api/graph/tidy", {})
+        assert done["ok"], done
+        tidy = positions()
+        assert None not in tidy.values() and tidy["pattern1"] != [900, 700]
+        assert done["positions"] == tidy                        # so the page knows its Tidy's own change
+        assert {e["id"]: e["position"] for e in done["undo"]} == before
+        assert all(e["op"] == "place" for e in done["undo"])
+        again = a.post("/api/graph/tidy", {})
+        assert again["ok"] and positions() == tidy                               # already tidy
+        assert a.post("/api/edit", {"edits": done["undo"]})["ok"]
+        assert positions() == before
+    finally:
+        a.close()
+
+
 # --- What runs (#69): static thumbnails, dimmed while idle
 
 def test_thumbnails_are_static_refresh_after_an_edit_and_say_while_their_instance_is_idle(tmp_path):
@@ -839,6 +866,23 @@ def ws_frames(sock, seconds):
     return out
 
 
+def test_a_viewer_showing_a_trackers_picture_picks_its_dye(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        done = a.post("/api/edit", {"edits": [
+            {"op": "add_instance", "instance": {"module": "tracker", "id": "tracker1"}},
+            {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer1"}},
+            {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer2"}},
+            {"op": "add_wire", "from": ["tracker1", "picture"], "to": ["viewer1", "picture"]},
+            {"op": "add_wire", "from": ["tracker1", "mask"], "to": ["viewer2", "picture"]}]})
+        assert done["ok"], done
+        picks = {v["id"]: v["picks"] for v in a.json("/api/state")["viewers"]}
+        assert picks["viewer1"] and not picks["viewer2"]
+    finally:
+        a.close()
+
+
 def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it_shows(tmp_path):
     needs_gl()
     a = App(tmp_path)
@@ -851,7 +895,7 @@ def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it
         assert done["ok"], done
         state = a.json("/api/state")
         assert [v for v in state["viewers"] if v["id"] == "viewer1"] == [{"id": "viewer1", "name": "Viewer 1", "follows": "its_wire", "refresh_cap": 10.0,
-                                     "shows": "pattern9", "offered": 0, "sent": 0, "dropped": 0}]
+                                     "shows": "pattern9", "picks": False, "offered": 0, "sent": 0, "dropped": 0}]
         assert instance(state, "pattern9")["idle"]                  # no page shows viewer1 yet
         sock = viewer_socket(a)
         ws_text(sock, {"show": {"viewer1": [64, 64]}})
