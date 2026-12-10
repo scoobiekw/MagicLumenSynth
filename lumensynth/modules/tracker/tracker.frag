@@ -1,6 +1,6 @@
-// Tracker (docs/modulation-sources.md, section 1; #116, #118): measures the picture wired into it
-// on the host's tracker service (services.py), which publishes x, y, area, luminance, spread and
-// blobs as Measurements. This pass draws its three outputs:
+// Tracker (docs/modulation-sources.md, section 1; #116, #118, #119): measures the picture wired
+// into it on the host's tracker service (services.py), which publishes x, y, area, luminance,
+// spread, blobs, flow_x, flow_y and swirl as Measurements. This pass draws its three outputs:
 //   picture  what `view` shows: the input as it is, or an overlay to tune against: the keyed area
 //            tinted, outside the dish dimmed, the dish's circle and a crosshair at the centroid
 //            the service last measured (a frame or two behind the picture)
@@ -16,14 +16,16 @@
 // used: Otsu's with `auto`), or with invert under it; with a clean plate (track_plated), the
 // luminance's difference from the plate over it (brighter than the plate; with invert, darker).
 // `key` colour is the hue within `tolerance` of `hue` round the HSV circle, for pixels with at
-// least MIN_CHROMA of colour (tracking.MIN_CHROMA), and ignores the plate. Positions are -1..+1
+// least MIN_CHROMA of colour (tracking.MIN_CHROMA), and ignores the plate. `key` motion is
+// luminance that changed from the frame before (track_previous) by over track_threshold (with
+// invert, by under it: what stayed still), and ignores the plate. Positions are -1..+1
 // across the canvas's width and height, +x right and +y down (the shared contract); the dish's
 // radius is in half the canvas's height.
 uniform sampler2D in_picture;
 uniform int plug_picture;
 uniform int kind_picture;
 uniform int view;                   // 0 overlay, 1 input
-uniform int key;                    // 0 brightness, 1 colour
+uniform int key;                    // 0 brightness, 1 colour, 2 motion
 uniform int invert;
 uniform float hue;
 uniform float tolerance;
@@ -36,6 +38,8 @@ uniform float track_area;
 uniform float track_threshold;
 uniform sampler2D track_plate;      // the clean plate: sRGB-encoded, as the key reads the input
 uniform int track_plated;
+uniform sampler2D track_previous;   // the frame before (the motion key), sRGB-encoded
+uniform int track_has_previous;
 
 layout(location = 0) out vec4 picture;
 layout(location = 1) out vec4 mask;
@@ -69,6 +73,11 @@ bool keyed(ivec2 px, vec4 v)
         return min(d, 1.0 - d) <= tolerance;
     }
     float y = dot(c, REC709);
+    if (key == 2) {
+        if (track_has_previous == 0) return false;
+        float was = dot(texelFetch(track_previous, clamp(px, ivec2(0), ivec2(resolution) - 1), 0).rgb, REC709);
+        return invert == 1 ? abs(y - was) < track_threshold : abs(y - was) > track_threshold;
+    }
     if (track_plated == 1) {
         float was = dot(texelFetch(track_plate, clamp(px, ivec2(0), ivec2(resolution) - 1), 0).rgb, REC709);
         return clamp(invert == 1 ? was - y : y - was, 0.0, 1.0) > track_threshold;

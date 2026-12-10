@@ -131,7 +131,7 @@ Its **key** says what counts as active:
 |-----|---------------|-----|
 | `brightness` | over (or, with `invert`, under) the `threshold`; `auto` uses Otsu's threshold | a backlit dish; dark ferrofluid on a light table |
 | `colour` | within `tolerance` of a hue picked by clicking the dye in a Viewer showing the Tracker's picture; pixels with too little colour (the white backlight, greys) never match | one Tracker per dye |
-| `motion` | what changed from the last frame | the PTZ on the artist or the audience |
+| `motion` | luminance that changed from the frame before by over the `threshold` (`auto`: Otsu's; with `invert`, what stayed still); the analysis is always handed consecutive frames, so a slow analysis doesn't exaggerate it | the PTZ on the artist or the audience |
 
 ### Measurements
 
@@ -144,7 +144,7 @@ Each Tracker publishes these, named `<instance name>/<what>`:
 | `luminance` | 0..1 | the mean luminance inside the dish |
 | `spread` | 0..1 | the active pixels' RMS distance from their centroid, over the dish's radius |
 | `blobs` | 0..1 | separate blobs, over a "most" parameter (step C) |
-| `flow_x`, `flow_y`, `swirl` | -1..+1 | mean optical flow and its curl: which way and how fast the liquid moves and turns (step D) |
+| `flow_x`, `flow_y`, `swirl` | -1..+1 | mean optical flow over the dish (Farneback at 160 px) and its curl: which way and how fast the liquid moves and turns, whatever the key. 2% of the frame's width a frame reads 1 on `flow_x` and `flow_y` (+y down); 0.02 radians a frame, clockwise on screen, reads 1 on `swirl`. 0 without OpenCV |
 
 ### Outputs
 
@@ -165,7 +165,8 @@ which keeps #15's rule that modules see only time, the beat, BPM and the bar.
 
 Inside its own pass the Tracker's service sets `vec2 track_centre`, `float track_area`,
 `float track_luminance`, `float track_spread`, `float track_threshold` (the threshold in use:
-Otsu's, with `auto`), `sampler2D track_plate` and `int track_plated` (the clean plate). The pass
+Otsu's, with `auto`), `sampler2D track_plate` and `int track_plated` (the clean plate), and `sampler2D track_previous`
+and `int track_has_previous` (the frame before, copied after each pass while the key is motion). The pass
 keys the mask itself, at full resolution, with the same key the analysis uses: sharper than a
 mask uploaded from the 320 px analysis, and nothing to hand back but numbers.
 

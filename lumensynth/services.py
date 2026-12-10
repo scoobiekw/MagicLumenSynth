@@ -56,10 +56,11 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
         pixel, over black, sRGB-encoded) into an RGBA8 texture and read into a pixel buffer
         without waiting; the next frame maps it and hands it to the instance's Tracker, whose
         thread measures it (so its Measurements are a frame behind, and run_frame never stalls
-        on the GPU or the analysis) with the instance's key (brightness or colour), threshold,
-        auto, invert, hue, tolerance, most, dish and lost. The Tracker publishes them to the
+        on the GPU or the analysis) with the instance's key (brightness, colour or motion),
+        threshold, auto, invert, hue, tolerance, most, dish and lost, and the small frame
+        before it (for the motion key and optical flow). The Tracker publishes them to the
         host's Measurements as "<instance name>/x", "y" (bipolar), "area", "luminance",
-        "spread" and "blobs" (unipolar), offered under the instance's name (and offered again
+        "spread", "blobs" (unipolar), "flow_x", "flow_y" and "swirl" (bipolar), offered under the instance's name (and offered again
         under a new one when it is renamed). A Tracker is watched (on_air.py): its chain runs
         even when nothing on air shows it.
         Its clean_plate Trigger keeps the frame as the background: the GPU copies the input
@@ -74,6 +75,9 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
                                    with auto, else the threshold parameter
           sampler2D track_plate    the clean plate (1x1 black without one)
           int track_plated         1 with a clean plate
+          sampler2D track_previous the frame before, sRGB-encoded, copied after each pass while
+                                   the key is motion (1x1 black otherwise)
+          int track_has_previous   1 when track_previous holds the frame before
 """
 import moderngl
 import numpy as np
@@ -309,7 +313,8 @@ class TrackerService(Service):
     """A Tracker's readback, its analysis thread and its Measurements (see the docstring)."""
     watched = True
     MEASURES = (("x", BIPOLAR), ("y", BIPOLAR), ("area", UNIPOLAR), ("luminance", UNIPOLAR),
-                ("spread", UNIPOLAR), ("blobs", UNIPOLAR))
+                ("spread", UNIPOLAR), ("blobs", UNIPOLAR), ("flow_x", BIPOLAR),
+                ("flow_y", BIPOLAR), ("swirl", BIPOLAR))
     PLATE_TRIGGERS = ("clean_plate", "clear_plate")
 
     def __init__(self, graph):
@@ -328,6 +333,10 @@ class TrackerService(Service):
         self.plate_texture = ctx.texture(graph.size, 4, dtype="f1")
         self.plate_fbo = ctx.framebuffer(color_attachments=[self.plate_texture])
         self.plated = False                     # the GPU's plate is kept
+        self.previous_texture = ctx.texture(graph.size, 4, dtype="f1")
+        self.previous_fbo = ctx.framebuffer(color_attachments=[self.previous_texture])
+        self.has_previous = False               # the GPU keeps the frame before (the motion key)
+        self._previous_y = None                 # the analysis's frame before (tracking.plate)
         self.plate = None                       # the analysis's (tracking.plate), or None
         self._plate_buffer = None               # the readback that becomes the analysis's plate
         self._fired = None                      # the plate Triggers' counts, as last seen
@@ -338,7 +347,7 @@ class TrackerService(Service):
     def _publish(self, m):                      # the Tracker's thread
         name = self.name
         if name is not None:
-            values = (m.cx, m.cy, m.area, m.luminance, m.spread, m.blobs)
+            values = (m.cx, m.cy, m.area, m.luminance, m.spread, m.blobs, m.flow_x, m.flow_y, m.swirl)
             self.graph.measurements.publish({f"{name}/{k}": v for (k, _), v in zip(self.MEASURES, values)})
 
     def _offer(self, name):
@@ -355,10 +364,12 @@ class TrackerService(Service):
     def uniforms(self, params, unit):
         m = self.tracker.result()
         (self.plate_texture if self.plated else self.graph.empty).use(unit)
+        (self.previous_texture if self.has_previous else self.graph.empty).use(unit + 1)
         return {"track_centre": (m.cx, m.cy), "track_area": m.area, "track_luminance": m.luminance,
                 "track_spread": m.spread,
                 "track_threshold": m.threshold if params["auto"] else float(params["threshold"]),
-                "track_plate": unit, "track_plated": int(self.plated)}
+                "track_plate": unit, "track_plated": int(self.plated),
+                "track_previous": unit + 1, "track_has_previous": int(self.has_previous)}
 
     def pick(self, x, y):
         """The hue (0..1) of the last small frame at (x, y), -1..+1 with +y down, or None (no
@@ -366,11 +377,11 @@ class TrackerService(Service):
         frame = self.last_frame
         return None if frame is None else tracking.hue_at(frame, x, y)
 
-    def _settings(self, params):
+    def _settings(self, params, previous=None):
         return tracking.Settings(
             key=params["key"], threshold=float(params["threshold"]), auto=bool(params["auto"]),
             invert=bool(params["invert"]), hue=float(params["hue"]), tolerance=float(params["tolerance"]),
-            most=float(params["most"]), plate=self.plate, lost=params["lost"],
+            most=float(params["most"]), plate=self.plate, previous=previous, lost=params["lost"],
             dish=(float(params["dish_x"]), float(params["dish_y"]), float(params["dish_radius"])))
 
     def _draw(self, texture, kind, fbo, step):
@@ -398,8 +409,9 @@ class TrackerService(Service):
             frame = np.frombuffer(self._pending.read(), np.uint8).reshape(h, w, 4)[::-1, :, 2::-1]   # top first, BGR
             if self._pending is self._plate_buffer:
                 self.plate, self._plate_buffer = tracking.plate(frame), None
-            self.last_frame = frame
-            self.tracker.hand(frame, self._settings(params))
+            self.last_frame, before = frame, self._previous_y
+            self._previous_y = tracking.plate(frame)
+            self.tracker.hand(frame, self._settings(params, before))
             self._pending = None
         wire = self.graph.wire_texture(inst, "picture")
         if wire is None:
@@ -409,6 +421,10 @@ class TrackerService(Service):
             self._draw(texture, kind, self.plate_fbo, 1)
             self.plated = True
         self._draw(texture, kind, self.fbo, self.step)
+        motion = params["key"] == "motion"
+        if motion:                              # the frame before, for the next frame's pass
+            self._draw(texture, kind, self.previous_fbo, 1)
+        self.has_previous = motion
         buffer = self.buffers[self._next]
         self.fbo.read_into(buffer, components=4, dtype="f1")   # into a pixel buffer: no wait
         if clean:
@@ -419,6 +435,7 @@ class TrackerService(Service):
         self.tracker.stop()
         self.graph.measurements.withdraw(self)
         for obj in (self.vao, self.program, self.fbo, self.texture, self.plate_fbo, self.plate_texture,
+                    self.previous_fbo, self.previous_texture,
                     *self.buffers):
             obj.release()
 

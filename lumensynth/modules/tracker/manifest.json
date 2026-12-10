@@ -12,8 +12,8 @@
   ],
   "parameters": [
     {"id": "view", "type": "choice", "choices": ["overlay", "input"], "default": "overlay", "group": "View"},
-    {"id": "key", "type": "choice", "choices": ["brightness", "colour"], "default": "brightness", "group": "Key",
-     "tip": "What counts as active: brightness over the threshold, or a colour near the hue (click the dye in a Viewer showing this Tracker)"},
+    {"id": "key", "type": "choice", "choices": ["brightness", "colour", "motion"], "default": "brightness", "group": "Key",
+     "tip": "What counts as active: brightness over the threshold, a colour near the hue (click the dye in a Viewer showing this Tracker), or what changed from the frame before by over the threshold"},
     {"id": "threshold", "type": "float", "range": [0, 1], "default": 0.5, "group": "Key"},
     {"id": "auto", "type": "toggle", "default": false, "group": "Key",
      "tip": "Otsu's threshold: the level that best splits the dish in two, instead of threshold"},

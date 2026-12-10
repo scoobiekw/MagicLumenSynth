@@ -164,3 +164,57 @@ def test_blobs_counts_the_discs_over_most():
 def test_blobs_read_zero_without_opencv(monkeypatch):
     monkeypatch.setattr(tracking, "cv2", None)
     assert tracking.measure(frame(blob=(320, 360))).blobs == 0.0
+
+
+# ---------------------------------------------------------------- step D (#119)
+def texture(w=1280, h=720, seed=1):
+    """A smooth random grey texture (BGR), for optical flow to follow."""
+    cv2 = pytest.importorskip("cv2")
+    noise = np.random.default_rng(seed).integers(0, 255, (h, w), dtype=np.uint8)
+    t = cv2.GaussianBlur(noise, (0, 0), 6)
+    t = cv2.normalize(t, None, 0, 255, cv2.NORM_MINMAX)
+    return np.repeat(t[..., None], 3, -1)
+
+
+def test_motion_finds_a_moving_disc_and_ignores_a_still_one():
+    before = frame(blob=(500, 360))
+    yy, xx = np.mgrid[0:720, 0:1280]
+    still = (xx - 800) ** 2 + (yy - 360) ** 2 <= 60 ** 2
+    before[still] = 230
+    now = frame(blob=(560, 360))
+    now[still] = 230
+    m = tracking.measure(now, tracking.Settings(key="motion", threshold=0.2, previous=tracking.plate(before)))
+    assert m.cx == pytest.approx(530 / 1280 * 2 - 1, abs=0.01) and m.cy == pytest.approx(0.0, abs=0.01)
+    assert m.area > 0
+
+
+def test_motion_without_a_frame_before_finds_nothing():
+    m = tracking.measure(frame(blob=(560, 360)), tracking.Settings(key="motion", threshold=0.2))
+    assert m.area == 0
+
+
+def test_flow_on_a_shifted_texture_gives_its_direction():
+    before = texture()
+    right = tracking.measure(np.roll(before, 16, axis=1), tracking.Settings(previous=tracking.plate(before)))
+    assert right.flow_x > 0.3 and abs(right.flow_y) < 0.1 and abs(right.swirl) < 0.1
+    up = tracking.measure(np.roll(before, -16, axis=0), tracking.Settings(previous=tracking.plate(before)))
+    assert up.flow_y < -0.3 and abs(up.flow_x) < 0.1                    # +y down: up is negative
+
+
+def test_swirl_turns_with_the_texture():
+    cv2 = pytest.importorskip("cv2")
+    before = texture()
+    turn = cv2.getRotationMatrix2D((640, 360), -1.0, 1.0)     # OpenCV's positive turns anticlockwise
+    clockwise = cv2.warpAffine(before, turn, (1280, 720), borderMode=cv2.BORDER_REFLECT)
+    m = tracking.measure(clockwise, tracking.Settings(previous=tracking.plate(before)))
+    assert m.swirl > 0.3 and abs(m.flow_x) < 0.1 and abs(m.flow_y) < 0.1
+    back = tracking.measure(before, tracking.Settings(previous=tracking.plate(clockwise)))
+    assert back.swirl < -0.3
+
+
+def test_flow_reads_zero_without_opencv_or_a_frame_before(monkeypatch):
+    before = frame(blob=(500, 360))
+    assert tracking.measure(frame(blob=(520, 360))).flow_x == 0.0
+    monkeypatch.setattr(tracking, "cv2", None)
+    m = tracking.measure(frame(blob=(520, 360)), tracking.Settings(previous=tracking.plate(before)))
+    assert (m.flow_x, m.flow_y, m.swirl) == (0.0, 0.0, 0.0)
