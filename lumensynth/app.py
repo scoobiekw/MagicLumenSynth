@@ -99,6 +99,8 @@ HTTP API (JSON in and out):
   POST /api/update/check      {}: check again now (on a thread of its own); {"ok"}
   POST /api/update/settings   {"check_on_start"}: check when the app starts, or not; {"ok"}
   POST /api/update/open       {}: open the update's release page in the browser; {"ok"}
+  POST /api/update/install    {}: install the update in place (the Windows exe: Updater.install_async)
+                              and restart; {"ok"} or {"ok": false, "error"} (it can't be here)
   POST /api/quit              stop the app (the window closes)
 """
 import functools
@@ -269,7 +271,7 @@ class App:
         self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
         self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
         self.viewer_feed = ViewerFeed(fps)      # Viewer panes' pictures (viewer_feed.py)
-        self.updater = Updater(folder)          # the update check; __main__ starts it at launch
+        self.updater = Updater.for_this_app(folder)    # the update check; __main__ starts it at launch
         self._threads = []
         self.server = None
         self.url = None
@@ -848,6 +850,12 @@ def _handler(app):
                 return self._json({"ok": True})
             if path == "/api/update/settings":
                 app.updater.set_check_on_start(bool(body.get("check_on_start")))
+                return self._json({"ok": True})
+            if path == "/api/update/install":
+                try:
+                    app.updater.install_async(app.stop)     # stops once the new exe is in place
+                except RuntimeError as e:
+                    return self._json({"ok": False, "error": str(e)})
                 return self._json({"ok": True})
             if path == "/api/update/open":
                 page = app.updater.page()           # only the page GitHub named, never one sent here

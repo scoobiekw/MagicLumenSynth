@@ -987,7 +987,8 @@ const menubar = (() => {
       dialog("Updates", "Checking for updates…");
       const u = await updates.checkNow();
       $("dialog").close();
-      if (u.available) dialog("Updates", updates.describe(u), [["Release page", updates.openPage], ["Later", null]]);
+      if (u.available) dialog("Updates", updates.describe(u),
+        (u.can_install ? [["Install & restart", updates.install]] : []).concat([["Release page", updates.openPage], ["Later", null]]));
       else dialog("Updates", u.error || `You have the latest version (${u.current}).`);
     },
     check_updates_on_start: a => api("/api/update/settings", {check_on_start: a.on}).then(refresh),
@@ -1015,23 +1016,38 @@ const menubar = (() => {
 // ---------------------------------------------------------------- updates
 // The update check (updater.py) runs in the host when the app starts, on its own thread; the main
 // window asks what it found (GET /api/update) and offers a newer release in a banner, a test build
-// (GitHub prerelease) only while the app is below 1.0. Help > Check for updates asks again, and
-// Help > Check for updates at start turns the check at start off or on.
+// (GitHub prerelease) only while the app is below 1.0. The Windows exe can install it in place and
+// restart (can_install); elsewhere the banner links to the release page. Help > Check for updates
+// asks again, and Help > Check for updates at start turns the check at start off or on.
 const updates = (() => {
   let dismissed = null;
   const describe = u => `MagicLumenSynth ${u.version}${u.test_build ? " (test build)" : ""} is available; you have ${u.current}.`;
   const openPage = () => api("/api/update/open", {});
+  async function install() {
+    if (!confirm("Download and install the update now? MagicLumenSynth will restart: the picture and its outputs stop for a moment.")) return;
+    const r = await api("/api/update/install", {});
+    if (r.ok === false) alert(r.error);
+    poll();
+  }
+  const busy = u => u && u.progress && !["idle", "error"].includes(u.progress.state);
   function show(u) {
     const b = $("updateBanner");
     b.textContent = "";
-    if (!u || !u.available || u.version === dismissed) return;
+    if (!u) return;
+    if (busy(u)) return b.append(u.progress.message);
+    if (!u.available || u.version === dismissed) return;
     const btn = (label, fn) => Object.assign(document.createElement("button"), {textContent: label, onclick: fn});
-    b.append(describe(u), btn("Release page", openPage), btn("Later", () => { dismissed = u.version; show(u); }));
+    b.append(describe(u));
+    if (u.progress && u.progress.state === "error") b.append(" " + u.progress.message);
+    if (u.can_install) b.append(btn("Install & restart", install));
+    b.append(btn("Release page", openPage), btn("Later", () => { dismissed = u.version; show(u); }));
   }
+  let timer = null;
   async function poll() {
+    clearTimeout(timer);
     const u = await api("/api/update").catch(() => null);
     show(u);
-    setTimeout(poll, u && u.checking ? 2000 : 30000);
+    timer = setTimeout(poll, busy(u) ? 500 : u && u.checking ? 2000 : 30000);
   }
   async function checkNow() {
     await api("/api/update/check", {});
@@ -1042,7 +1058,7 @@ const updates = (() => {
     }
   }
   function start() { if (WINDOW === "main") poll(); }
-  return {start, checkNow, describe, openPage};
+  return {start, checkNow, describe, openPage, install};
 })();
 // ---------------------------------------------------------------- Looks
 // The Looks library (looks.py): load a Look onto a Router input (replacing the chain there), save

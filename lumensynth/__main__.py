@@ -99,6 +99,7 @@ def run_app(args, argv, size):
     folder = settings.config_dir()
     app = App(folder, size, port=args.port, osc_port=args.osc_port, feedback_port=args.feedback_port,
               rtpmidi_port=args.rtpmidi_port, patch=args.patch, draw=not args.no_gl)
+    app.updater.cleanup_old()                   # the exe the last update replaced
     app.start()
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     # The update check, on its own thread (the window doesn't wait for GitHub): not in a self-test,
@@ -125,6 +126,7 @@ def run_app(args, argv, size):
     finally:
         app.stop()
         app.join()
+        app.updater.restart()                   # an update was installed: start the new exe
     if report is not None:
         faulthandler.cancel_dump_traceback_later()
         report["renderer"] = renderer            # window.too_slow_to_start
