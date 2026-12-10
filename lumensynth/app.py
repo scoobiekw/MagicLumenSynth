@@ -138,7 +138,8 @@ from PIL import Image
 from . import layout, menu, node_graph, settings, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
-from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, PARAM_ADDRESS, PRESET_ADDRESS,
+from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND, PARAM_ADDRESS,
+                   PRESET_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
@@ -178,7 +179,7 @@ CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 19
 MAX_CANVAS = 8192
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
-    "link": LINK_ADDRESS,
+    "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
     "stage_white": STAGE_WHITE_ADDRESS,
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
