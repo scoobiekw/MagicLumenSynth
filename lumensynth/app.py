@@ -101,6 +101,12 @@ HTTP API (JSON in and out):
   POST /api/update/open       {}: open the update's release page in the browser; {"ok"}
   POST /api/update/install    {}: install the update in place (the Windows exe: Updater.install_async)
                               and restart; {"ok"} or {"ok": false, "error"} (it can't be here)
+  GET  /api/settings          File > Settings: {"ports": the ports kept for the next start
+                              (settings.read_ports), "running": those this run uses (the HTTP
+                              server's as it found one free), "from_flags": the ones the command
+                              line gave this run, "defaults"}
+  POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi"}}: keep them for the
+                              next start (settings.write_ports); {"ok", "ports"} or {"ok": false, "error"}
   POST /api/quit              stop the app (the window closes)
 """
 import functools
@@ -247,13 +253,14 @@ class _Server(ThreadingHTTPServer):
 
 class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
-                 rtpmidi_port=RTPMIDI_PORT, fps=FPS, patch=None, draw=True):
+                 rtpmidi_port=RTPMIDI_PORT, fps=FPS, patch=None, draw=True, port_flags=()):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
         all, as on a computer without GL 3.3, to check the window where drawing can't be."""
         self.folder, self.size, self.fps, self.patch_path = folder, size, fps, patch
         self.draw = draw
         self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port}
+        self.port_flags = set(port_flags)       # the ports the command line gave (File > Settings' are the rest)
         self.stopped = threading.Event()        # set: the app is stopping (the window closes)
         self._ready = threading.Event()
         self.host = None
@@ -494,6 +501,23 @@ class App:
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS},
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
+
+    def settings_state(self):
+        """File > Settings (GET /api/settings)."""
+        running = dict(self.ports)
+        if self.server is not None:
+            running["http"] = self.server.server_address[1]
+        return {"ports": settings.read_ports(self.folder), "running": running,
+                "from_flags": sorted(self.port_flags), "defaults": dict(settings.DEFAULT_PORTS)}
+
+    def save_settings(self, body):
+        """Keep File > Settings' ports for the next start (POST /api/settings)."""
+        try:
+            return {"ok": True, "ports": settings.write_ports(self.folder, body.get("ports"))}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            return {"ok": False, "error": f"couldn't keep the settings: {e}"}
 
     def menu(self, window):
         """The menu bar of the page showing `window` (menu.build)."""
@@ -803,6 +827,8 @@ def _handler(app):
                 return self._json(app.menu(urllib.parse.parse_qs(query).get("window", [None])[0]))
             if path == "/api/update":
                 return self._json(app.updater.status())
+            if path == "/api/settings":
+                return self._json(app.settings_state())
             if path.startswith("/api/preview/") and path.endswith(".png"):
                 output = urllib.parse.parse_qs(query).get("output", [None])[0]
                 found = app.preview_png(urllib.parse.unquote(path[len("/api/preview/"):-4]), output)
@@ -851,6 +877,8 @@ def _handler(app):
             if path == "/api/update/settings":
                 app.updater.set_check_on_start(bool(body.get("check_on_start")))
                 return self._json({"ok": True})
+            if path == "/api/settings":
+                return self._json(app.save_settings(body))
             if path == "/api/update/install":
                 try:
                     app.updater.install_async(app.stop)     # stops once the new exe is in place

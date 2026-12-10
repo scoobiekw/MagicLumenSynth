@@ -267,15 +267,17 @@ class Updater:
             except OSError:
                 pass
 
-    def restart(self, popen=subprocess.Popen):
-        """Start the new exe, once installed (the app has stopped). False if there is none."""
+    def restart(self, args=(), popen=subprocess.Popen):
+        """Start the new exe, once installed (the app has stopped), with `args`: the command line
+        this one was started with, so it keeps its ports and the rest (the ports set in File >
+        Settings it reads itself). False if there is none."""
         if not self.restart_exe:
             return False
         # A PyInstaller one-file app mustn't hand its own runtime variables to the new copy, or
         # the new copy tries to use our temporary folder.
         env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEI"))}
         env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-        popen([self.restart_exe], close_fds=True, env=env, cwd=os.path.dirname(self.restart_exe))
+        popen([self.restart_exe, *args], close_fds=True, env=env, cwd=os.path.dirname(self.restart_exe))
         return True
 
 

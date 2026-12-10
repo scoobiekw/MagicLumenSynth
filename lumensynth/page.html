@@ -40,6 +40,7 @@
   .banner.warn { color: var(--warn); } .banner.bad { color: var(--bad); }
   .banner:empty { display: none; }
   #updateBanner button { margin-left: 8px; }
+  dialog .bad { color: var(--bad); }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
   #clock .big { display: flex; gap: 14px; align-items: baseline; }
@@ -921,6 +922,40 @@ const menubar = (() => {
     }
     d.showModal();
   }
+  // File > Settings: the ports (settings.read_ports), kept for the next start. A port the command
+  // line gave this run says so: it wins over the one kept here while it is given.
+  async function settingsDialog() {
+    const st = await api("/api/settings");
+    const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI"};
+    const notes = {http: "the next free of 20 if it's taken", rtpmidi: "and the port after it"};
+    const box = document.createElement("div");
+    box.append(Object.assign(document.createElement("h3"), {textContent: "Ports"}));
+    const t = document.createElement("table"), inputs = {};
+    for (const key of Object.keys(labels)) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = labels[key];
+      inputs[key] = Object.assign(document.createElement("input"), {type: "number", min: 1024, max: 65535,
+        value: st.ports[key], id: `port_${key}`});
+      tr.insertCell().append(inputs[key]);
+      const now = st.running[key];
+      tr.insertCell().textContent = [notes[key], st.from_flags.includes(key) ? `${now} now, from the command line`
+        : now !== st.ports[key] ? `${now} now` : ""].filter(Boolean).join("; ");
+    }
+    const error = Object.assign(document.createElement("p"), {className: "bad", id: "settingsError"});
+    box.append(t, Object.assign(document.createElement("p"), {textContent:
+      "Changed ports take effect the next time MagicLumenSynth starts (an update's restart included). "
+      + `As they come: ${Object.keys(labels).map(k => `${labels[k]} ${st.defaults[k]}`).join(", ")}.`}), error);
+    const save = async () => {
+      const ports = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
+      const r = await api("/api/settings", {ports});
+      if (r.ok) return dialog("Settings", "Saved. The new ports take effect the next time MagicLumenSynth starts.");
+      error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
+      show();
+    };
+    const defaults = () => { for (const k in inputs) inputs[k].value = st.defaults[k]; show(); };
+    const show = () => dialog("Settings", box, [["Save", save], ["As they come", defaults], ["Cancel", null]]);
+    show();
+  }
   async function done(r) {
     if (r && r.ok === false) dialog("That didn't work", r.error || "It didn't work.");
     return r;
@@ -983,6 +1018,7 @@ const menubar = (() => {
       }
       dialog("Keyboard shortcuts", t);
     },
+    settings: () => settingsDialog(),
     check_updates: async () => {
       dialog("Updates", "Checking for updates…");
       const u = await updates.checkNow();
