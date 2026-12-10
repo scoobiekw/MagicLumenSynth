@@ -53,7 +53,7 @@ texture_in, ndi, camera
 """
 import moderngl
 
-from . import routers, spectral
+from . import routers, screens, spectral
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
@@ -159,6 +159,22 @@ class SendService(Service):
             obj.release()
 
 
+class FullScreenService(SendService):
+    """A Full Screen output (screens.py): encodes its picture as Video Out does, shares it over
+    Spout under a name of its own, and asks for its window on its display while On and on air."""
+
+    def after(self, inst, params, on_air):
+        inst.outputs[inst.manifest.outputs[0].id].texture.use(0)
+        self.program["picture"].value = 0
+        self.fbo.use()
+        self.vao.render(moderngl.TRIANGLES, vertices=3)
+        sends = self.graph.sends
+        if on_air and params["on"]:
+            name = screens.sender_name(inst.id)
+            sends.send("spout", name, self.texture, inst.id)
+            sends.screens.show(inst.id, params["display"], params["scaling"], name)
+
+
 def _bind(graph, inst, port, unit):
     """Bind the wire into a Router's input `port` (None: nothing selected) at texture `unit`, or
     1x1 black where there is none. (plug, kind): 1 when it is wired, and the wire's KIND_*."""
@@ -248,5 +264,5 @@ class CameraService(SourceService):
     name = "device"
 
 
-SERVICES = {"light": LightService, "video": SendService, "router": RouterService, "matrix": MatrixService,
+SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService}

@@ -346,12 +346,15 @@ class Host:
                      "running", "sent", "error", "listen_error"}"""
         with self.lock:
             g = self.graph
+            outputs = {k: dict(v) for k, v in self.sends.status.items()}
+            for k, v in self.sends.screens.statuses().items():      # a Full Screen's window
+                outputs.setdefault(k, {})["screen"] = v
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
                     "clock": self.clock.status(self.time),
                     "link": self.link.status(),
-                    "outputs": {k: dict(v) for k, v in self.sends.status.items()},
+                    "outputs": outputs,
                     "sources": {k: dict(v) for k, v in self.receives.status.items()},
                     "resolume": self.resolume_poll.status()}
 

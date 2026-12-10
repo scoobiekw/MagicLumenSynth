@@ -308,6 +308,11 @@ function control(inst, p) {
       t.setAttribute("list", list.id);
       t.title = `"any" takes the first ${inst.receives_over} source found; part of a name finds it too`;
       row.append(list);
+    } else if (p.id === inst.names_display) {     // a Full Screen's: offer the displays connected
+      const list = Object.assign(document.createElement("datalist"), {id: `displays-${inst.id}`});
+      t.setAttribute("list", list.id);
+      t.title = "The display to fill: its name, or its number in the list";
+      row.append(list);
     }
     t.onchange = () => send(addr, t.value);
     row.append(t, document.createElement("span"));
@@ -571,7 +576,7 @@ function buildInstances(state) {
     names.firstChild.ondblclick = () => renamePanel(names.firstChild, inst.id);
     names.lastChild.textContent = `${inst.module} - ${inst.id}`;
     const sends = Object.assign(document.createElement("div"), {className: "module"});
-    if (inst.sends_over || inst.receives_over) names.append(sends);
+    if (inst.sends_over || inst.receives_over || inst.full_screen) names.append(sends);
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, err);
@@ -665,7 +670,8 @@ function render(s) {
     if (u.title.textContent !== inst.name) {            // renamed here or in the node graph
       u.title.textContent = inst.name; u.title.title = `${inst.name}: double-click to rename`;
     }
-    u.err.textContent = inst.error ||(inst.output && inst.output.error ? inst.output.error : "");
+    const screen = inst.output && inst.output.screen;
+    u.err.textContent = inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning)) || "";
     if (inst.receives_over) {
       const r = inst.source;
       const size = r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "";
@@ -677,6 +683,15 @@ function render(s) {
       if (list && list.dataset.names !== want) {
         list.dataset.names = want;
         list.replaceChildren(...["any", ...inst.sources].map(n => new Option(n)));
+      }
+    }
+    if (inst.full_screen) {
+      u.sends.textContent = screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing";
+      const list = document.getElementById(`displays-${inst.id}`);
+      const want = JSON.stringify(inst.displays);
+      if (list && list.dataset.names !== want) {
+        list.dataset.names = want;
+        list.replaceChildren(...inst.displays.map(d => new Option(d.label, d.name)));
       }
     }
     if (inst.sends_over) {

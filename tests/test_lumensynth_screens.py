@@ -1,0 +1,152 @@
+"""Full Screen outputs (screens.py): where the picture goes on the display, naming and finding
+displays, and the windows' thread opening, moving and closing windows as the Outputs ask, with
+a stand-in for GLFW."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from lumensynth import screens  # noqa: E402
+from lumensynth.screens import Screens, find, named, placement  # noqa: E402
+
+
+def test_fit_keeps_all_of_the_picture_with_black_bars():
+    assert placement((1920, 1080), (1920, 1200), "fit") == (0, 60, 1920, 1080)
+    assert placement((1080, 1080), (1920, 1080), "fit") == (420, 0, 1080, 1080)
+
+
+def test_fill_covers_the_display_and_overhangs_it():
+    assert placement((1920, 1080), (1920, 1200), "fill") == (-107, 0, 2133, 1200)
+
+
+def test_stretch_and_one_to_one():
+    assert placement((1280, 720), (1920, 1200), "stretch") == (0, 0, 1920, 1200)
+    assert placement((1280, 720), (1920, 1200), "one_to_one") == (320, 240, 1280, 720)
+
+
+LISTED = [("DELL U2720Q", r"\\.\DISPLAY1", 0, 0, 3840, 2160, 60),
+          ("Generic PnP Monitor", r"\\.\DISPLAY2", 3840, 0, 1920, 1080, 60),
+          ("Generic PnP Monitor", r"\\.\DISPLAY3", 5760, 0, 1920, 1080, 30)]
+
+
+def test_displays_are_named_by_name_a_second_of_a_name_numbered():
+    shown = named(LISTED)
+    assert [d.name for d in shown] == ["DELL U2720Q", "Generic PnP Monitor", "Generic PnP Monitor 2"]
+    assert shown[0].label == "1: DELL U2720Q 3840×2160 60 Hz"
+
+
+def test_a_display_is_found_by_name_number_or_part_of_its_name():
+    shown = named(LISTED)
+    assert find(shown, "Generic PnP Monitor 2").device == r"\\.\DISPLAY3"
+    assert find(shown, "2").device == r"\\.\DISPLAY2"
+    assert find(shown, "dell").device == r"\\.\DISPLAY1"
+    assert find(shown, "") is None and find(shown, "Sony") is None
+
+
+class FakeWindow:
+    def __init__(self, log, display, sender):
+        self.log, self.sender, self.handle, self.scaling = log, sender, id(self), None
+        self.display = display.name
+        log.append(("open", display.name, sender))
+
+    def place(self, display):
+        self.display = display.name
+
+    def draw(self, vsync):
+        pass
+
+    def close(self):
+        self.log.append(("close", self.sender))
+
+
+class FakeGlfw:
+    def __init__(self):
+        self.listed, self.ours, self.log = list(LISTED), set(), []
+
+    def poll(self):
+        pass
+
+    def displays(self):
+        return self.listed
+
+    def app_display_devices(self, exclude=()):
+        return self.ours
+
+    def window(self, display, sender):
+        return FakeWindow(self.log, display, sender)
+
+    def terminate(self):
+        self.log.append(("terminate",))
+
+
+def settle(s, owner, check, timeout=3.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        st = s.statuses().get(owner)
+        if st is not None and check(st):
+            return st
+        time.sleep(0.02)
+    raise AssertionError(f"{owner}: {s.statuses().get(owner)}")
+
+
+def frame(s, shows, owners=("fs1", "fs2")):
+    for owner, display in shows.items():
+        s.show(owner, display, "fit", screens.sender_name(owner))
+    s.end_frame(set(owners))
+
+
+def test_a_window_opens_on_its_display_and_closes_when_no_longer_shown(monkeypatch):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()
+    s = Screens(backend=g)
+    try:
+        frame(s, {"fs1": "DELL"})
+        st = settle(s, "fs1", lambda st: st["showing"])
+        assert st["display"] == "DELL U2720Q" and st["error"] is None and st["warning"] is None
+        assert g.log[0] == ("open", "DELL U2720Q", "Magic LumenSynth Full Screen fs1")
+        frame(s, {})                                            # switched off, or off air
+        end = time.monotonic() + 3
+        while ("close", "Magic LumenSynth Full Screen fs1") not in g.log and time.monotonic() < end:
+            time.sleep(0.02)
+        assert ("close", "Magic LumenSynth Full Screen fs1") in g.log
+    finally:
+        s.release()
+    assert g.log[-1] == ("terminate",)
+
+
+def test_a_display_not_connected_says_so_and_shows_when_it_comes_back(monkeypatch):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()
+    g.listed = LISTED[:1]
+    s = Screens(backend=g)
+    try:
+        frame(s, {"fs1": "Generic PnP Monitor", "fs2": "none"})
+        st = settle(s, "fs1", lambda st: st["error"])
+        assert "No display called 'Generic PnP Monitor'" in st["error"] and not st["showing"]
+        assert settle(s, "fs2", lambda st: st["error"])["error"] == "Choose a display"
+        g.listed = list(LISTED)                                 # plugged in
+        frame(s, {"fs1": "Generic PnP Monitor"})
+        assert settle(s, "fs1", lambda st: st["showing"])["display"] == "Generic PnP Monitor"
+    finally:
+        s.release()
+
+
+def test_covering_the_display_the_app_is_on_warns(monkeypatch):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()
+    g.ours = {r"\\.\DISPLAY1"}
+    s = Screens(backend=g)
+    try:
+        frame(s, {"fs1": "1"})
+        st = settle(s, "fs1", lambda st: st["showing"])
+        assert "MagicLumenSynth's own window" in st["warning"]
+    finally:
+        s.release()
+
+
+def test_off_windows_full_screen_says_it_is_windows_only():
+    s = Screens(platform="darwin")
+    s.show("fs1", "1", "fit", "x")
+    assert s.status["fs1"]["error"] == "Full Screen is Windows only for now"
+    assert s.display_list() == []

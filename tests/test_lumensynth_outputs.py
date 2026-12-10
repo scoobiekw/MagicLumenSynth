@@ -348,3 +348,44 @@ def test_python_m_lumensynth_runs_the_patch_live(ctx, tmp_path):
     assert 1 <= frames <= 61                        # it ran live, and never faster than 60 a second
     kept = json.loads((tmp_path / "settings" / "last_patch.json").read_text(encoding="utf-8"))
     assert [i["module"] for i in kept["instances"]] == ["pattern"]      # what reopens next time
+
+
+# --- Full Screen (screens.py): its frame goes over Spout under its own name to its window
+
+class FakeScreens:
+    """Stands in for the Full Screen windows: records what the Outputs ask to show."""
+
+    def __init__(self):
+        self.shown = []
+
+    def show(self, owner, display, scaling, sender):
+        self.shown.append((owner, display, scaling, sender))
+
+    def end_frame(self, owners):
+        pass
+
+    def statuses(self):
+        return {"out1": {"display": "Projector", "showing": True, "error": None, "warning": None}}
+
+    def display_list(self):
+        return []
+
+    def release(self):
+        pass
+
+
+def test_a_full_screen_output_shares_its_frame_and_asks_for_its_window_while_on(ctx):
+    senders, screens = Senders(), FakeScreens()
+    with make_host(ctx, senders) as host:
+        host.sends.screens = screens
+        host.load_patch(flat_into_output(0.2, module="fullscreen_out", display="Projector", scaling="fill"))
+        host.run_frame()
+        assert screens.shown[-1] == ("out1", "Projector", "fill", "Magic LumenSynth Full Screen out1")
+        sender = senders.live()["Magic LumenSynth Full Screen out1"]
+        assert sender.system == "spout" and (sender.frames[-1] == [124, 124, 124, 255]).all()
+        assert host.status()["outputs"]["out1"]["screen"]["display"] == "Projector"
+        asked = len(screens.shown)
+        host.apply_control_message("/lumensynth/out1/on", [0])          # its window comes down
+        host.run_frame()
+        host.run_frame()
+        assert len(screens.shown) == asked
