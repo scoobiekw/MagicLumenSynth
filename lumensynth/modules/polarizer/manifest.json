@@ -1,0 +1,37 @@
+{
+  "id": "polarizer",
+  "version": "0.1.0",
+  "name": "Polarizer",
+  "inputs": [
+    {"id": "illumination", "kind": "picture", "name": "Light"},
+    {"id": "sample", "kind": "polarization", "name": "Sample"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "polarization", "kind": "polarization", "name": "Polarization"}
+  ],
+  "parameters": [
+    {"id": "light", "type": "choice", "choices": ["laser", "two_lines", "band", "white"], "default": "white", "group": "Light"},
+    {"id": "wavelength", "type": "float", "unit": "nm", "range": [380, 750], "curve": "linear", "default": 550, "group": "Light"},
+    {"id": "wavelength_2", "type": "float", "unit": "nm", "range": [380, 750], "curve": "linear", "default": 600, "group": "Light"},
+    {"id": "bandwidth", "type": "float", "unit": "nm", "range": [1, 300], "curve": "log", "default": 40, "group": "Light"},
+    {"id": "temperature", "type": "float", "unit": "K", "range": [1800, 10000], "curve": "linear", "default": 5200, "group": "Light", "follows": "stage_white"},
+    {"id": "polarizer_angle", "type": "float", "unit": "deg", "range": [0, 180], "curve": "linear", "default": 0, "group": "Polarizers", "field": true},
+    {"id": "analyser_angle", "type": "float", "unit": "deg", "range": [0, 180], "curve": "linear", "default": 90, "group": "Polarizers", "field": true},
+    {"id": "spin", "type": "float", "unit": "deg/s", "range": [-360, 360], "curve": "linear", "default": 0, "group": "Polarizers", "rate": true},
+    {"id": "extinction", "type": "float", "unit": "", "range": [0.0001, 0.1], "curve": "log", "default": 0.001, "group": "Polarizers"},
+    {"id": "reading", "type": "choice", "choices": ["thickness", "stress"], "default": "thickness", "group": "Sample"},
+    {"id": "retardance", "type": "float", "unit": "nm", "range": [0, 5000], "curve": "linear", "default": 0, "group": "Sample", "field": true},
+    {"id": "fast_axis", "type": "float", "unit": "deg", "range": [0, 180], "curve": "linear", "default": 45, "group": "Sample", "field": true},
+    {"id": "wedge", "type": "float", "unit": "nm", "range": [0, 5000], "curve": "linear", "default": 0, "group": "Sample"},
+    {"id": "wedge_angle", "type": "float", "unit": "deg", "range": [0, 360], "curve": "linear", "default": 0, "group": "Sample"},
+    {"id": "retardance_scale", "type": "float", "unit": "nm", "range": [0, 5000], "curve": "linear", "default": 1000, "group": "Sample"},
+    {"id": "stress_scale", "type": "float", "unit": "nm", "range": [0.01, 1000], "curve": "log", "default": 2, "group": "Sample"},
+    {"id": "nm_per_wave", "type": "float", "unit": "nm", "range": [50, 5000], "curve": "log", "default": 550, "group": "Sample"},
+    {"id": "exposure", "type": "float", "unit": "stops", "range": [-4, 4], "curve": "linear", "default": 0, "group": "Output"}
+  ],
+  "services": ["light"],
+  "passes": [
+    {"fragment": "polarizer.frag", "include": ["LumenLight.glsl"]}
+  ]
+}

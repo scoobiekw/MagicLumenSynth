@@ -41,7 +41,8 @@ may end at a field-driven parameter instead of an input port.
 `clock` is the master clock's priority order (source ids; sources it doesn't list follow,
 network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
 `seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
-id. `canvas` (absent: the host's size) sets the canvas the patch runs at. `layout` is where
+id. `measures_out` lists the Measurements sent out over OSC (by name; absent: none).
+`canvas` (absent: the host's size) sets the canvas the patch runs at. `layout` is where
 the window's panes are, in which windows (layout.py; format 3: older patches open with the
 default layout; layout() and edit_layout()). Any other
 field the host keeps as it was and writes back on save (patch()), as it does
@@ -83,6 +84,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/measure/send <name> <1|0>  send a Measurement out over OSC, or stop; feedback
+                                           then sends /lumensynth/measure/<name> <value>, at its
+                                           capped rate (measure_address: spaces become _)
     /lumensynth/patch/load <path>          open a patch file (as open_patch); from a thread other
                                            than the one that made the host, at the next frame
     /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its
@@ -167,7 +171,7 @@ from .store import read_json, write_json
 from .viewers import LastPreview, is_viewer, shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
-PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires")    # what load_patch reads
+PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires", "measures_out")    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
@@ -189,11 +193,20 @@ RESOLUME_ADDRESS = PREFIX + "/resolume_address"
 RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
+MEASURE_SEND = PREFIX + "/measure/send"         # <name> <1|0>: send a Measurement out over OSC
+MEASURE_ADDRESS = PREFIX + "/measure/"          # feedback only: + the Measurement's name (measure_address)
+NOT_IN_OSC = re.compile(r"[ #*,?\[\]{}]")       # characters an OSC address can't hold
 PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
 PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or recall; matched before
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name> (looks.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
+
+
+def measure_address(name):
+    """Where a Measurement goes out over OSC: "Tracker 1/x" -> /lumensynth/measure/Tracker_1/x
+    (a space, and the other characters an OSC address can't hold, become _)."""
+    return MEASURE_ADDRESS + NOT_IN_OSC.sub("_", name)
 
 gpu_log = logging.getLogger("lumensynth.gpu")
 
@@ -292,6 +305,7 @@ class Host:
         self.clock.update(self.time)
         self.measurements = Measurements()  # what inputs measure (measurements.py), any thread
         self.measured = self.measurements.take()    # as of the last set_time
+        self.measures_out = []              # the Measurements sent out over OSC, by name (controls)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
@@ -429,6 +443,7 @@ class Host:
             self.stage_white = patch.get("stage_white", self.stage_white)
             self.clock.load(patch.get("clock"))
             self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
+            self.measures_out = list(dict.fromkeys(str(n) for n in patch.get("measures_out", [])))
         self._changed()
 
     def patch(self):
@@ -452,7 +467,8 @@ class Host:
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
                     "stage_white": self.stage_white,
                     "clock": {"priority": list(self.clock.priority), "beats_per_bar": self.clock.beats_per_bar},
-                    "instances": instances, "wires": wires}
+                    "instances": instances, "wires": wires,
+                    **({"measures_out": list(self.measures_out)} if self.measures_out else {})}
 
     def new_patch(self):
         """Start a new patch: the starter patch (rig.py: the performer's rig), at the host's
@@ -585,6 +601,8 @@ class Host:
             except ValueError as e:
                 return False, str(e)
             return True, ""
+        if name == MEASURE_SEND:
+            return self._measure_send(args)
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -895,16 +913,31 @@ class Host:
             old, new = raw.get("name", raw["id"]), names.get(raw["id"])
             if new is not None and new != old:
                 self.measurements.rename(old, new)
+                self.measures_out = [new + n[len(old):] if n.startswith(old + "/") else n
+                                     for n in self.measures_out]
                 for inst in self.graph.instances.values():
                     inst.values.rename_source(old, new)
 
     def measures(self):
         """The Measurements as of the last frame, for the page: [{"name", "label", "group",
-        "polarity", "value"}] in the order offered."""
+        "polarity", "value", "send"}] in the order offered; send: whether it goes out over OSC."""
         with self.lock:
-            snap = self.measured
+            snap, out = self.measured, set(self.measures_out)
         return [{"name": o.name, "label": o.label, "group": o.group, "polarity": o.polarity,
-                 "value": snap.value(o.name)} for o in snap.offers()]
+                 "value": snap.value(o.name), "send": o.name in out} for o in snap.offers()]
+
+    def _measure_send(self, args):
+        """/lumensynth/measure/send <name> <1|0>: send a Measurement out over OSC, or stop. The
+        switch is kept by name, in the patch, even while nothing offers that Measurement."""
+        n = whole(args[1]) if len(args) == 2 else None
+        if not isinstance(args[0] if args else None, str) or n not in (0, 1):
+            return False, "not a Measurement's name and 1 or 0"
+        name = args[0]
+        if n and name not in self.measures_out:
+            self.measures_out.append(name)
+        elif not n and name in self.measures_out:
+            self.measures_out.remove(name)
+        return True, ""
 
     def _swap_in(self, before, edited, edits):
         """apply_edits' compile and swap (host locked); False if the edits wait for the next frame."""
@@ -998,7 +1031,9 @@ class Host:
         the master clock's priority order (/lumensynth/clock_priority), whose first source is the
         one a controller's clock source shows; Link; the frame rate setting and its readout
         (/lumensynth/frame_rate, /lumensynth/fps, feedback only). Each Router also reports how many inputs it offers
-        (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only."""
+        (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only. Then each
+        Measurement switched on to go out over OSC that something offers, as of the last frame
+        (/lumensynth/measure/<name> <value>, measure_address), feedback only."""
         out = []
         with self.lock:
             for inst in (self.graph.instances.values() if self.graph else ()):
@@ -1026,6 +1061,8 @@ class Host:
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
             out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout])]
+            out += [(measure_address(n), [float(self.measured.value(n))])
+                    for n in self.measures_out if n in self.measured]
         return out
 
     # ------------------------------------------------------------ Ableton Link (link_clock.py)

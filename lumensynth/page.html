@@ -702,6 +702,39 @@ function matrixGrid(inst) {
   return {el, update};
 }
 
+// An input's Measurements (a Tracker's x, y, area...), with their live values, and a switch on
+// each to send it out over OSC, on the feedback port (Host.measure_address says where).
+function measuresGroup() {
+  const el = Object.assign(document.createElement("div"), {className: "group", hidden: true});
+  let names = "";
+  const boxes = {}, readouts = {};
+  const update = list => {
+    const sig = JSON.stringify(list.map(m => m.name));
+    if (sig !== names) {
+      names = sig;
+      el.replaceChildren(Object.assign(document.createElement("h3"), {textContent: "Measurements"}));
+      for (const m of list) {
+        const row = Object.assign(document.createElement("div"), {className: "param"});
+        const label = Object.assign(document.createElement("span"), {className: "label", textContent: m.label, title: m.name});
+        readouts[m.name] = Object.assign(document.createElement("span"), {className: "val"});
+        const box = boxes[m.name] = Object.assign(document.createElement("input"), {type: "checkbox"});
+        box.onchange = () => send(CFG.control.measure_send, m.name, box.checked ? 1 : 0);
+        const out = document.createElement("label");
+        out.title = "Send it out over OSC, on the feedback port";
+        out.append(box, " OSC out");
+        row.append(label, readouts[m.name], out);
+        el.append(row);
+      }
+      el.hidden = !list.length;
+    }
+    for (const m of list) {
+      readouts[m.name].textContent = fmt(m.value);
+      if (document.activeElement !== boxes[m.name]) boxes[m.name].checked = m.send;
+    }
+  };
+  return {el, update};
+}
+
 let updaters = {};
 function buildInstances(state) {
   const root = $("instances");
@@ -752,7 +785,9 @@ function buildInstances(state) {
       groups[g].append(row);
       rows[p.id] = update;
     }
-    updaters[inst.id] = {rows, err, sends, presets, grid, buses, title: names.firstChild};
+    const measures = measuresGroup();
+    box.append(measures.el);
+    updaters[inst.id] = {rows, err, sends, presets, grid, buses, measures, title: names.firstChild};
     root.append(box);
   }
 }
@@ -850,6 +885,7 @@ function render(s) {
     if (u.buses) u.buses.update(routerSources(inst, s),
                                 Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])));
     u.presets.update(inst.presets || []);
+    u.measures.update((s.measures || []).filter(m => m.group === inst.name));
     dimIdle(inst);
   }
   renderClock(s.clock);

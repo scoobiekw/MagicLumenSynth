@@ -27,7 +27,7 @@ from .manifest import KINDS
 GROUPS = ("Sources", "Process", "Mix and route", "Outputs")     # the add menu's, in its order
 GROUP_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's outline: clear of the page's
                  "Mix and route": "#8c7ae6", "Outputs": "#8fa83a"}   # accent, text and error colours
-SERVICE_GROUPS = {"light": "Sources",                            # Interference makes light from its beams
+SERVICE_GROUPS = {"light": "Sources",                            # Interference, Polarizer: they make their light
                   "router": "Mix and route", "matrix": "Mix and route",
                   "video": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs"}
 

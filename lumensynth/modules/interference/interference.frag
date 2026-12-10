@@ -49,11 +49,6 @@ uniform int plug_beam_a, plug_beam_b, plug_path;
 uniform int kind_beam_a, kind_beam_b, kind_path;
 uniform int pair_beam_a, pair_beam_b;
 
-uniform sampler2D light_table;  // host service "light" (services.py)
-uniform vec3 light_color;       // the Light's white, luminance 1
-uniform float light_lambda;     // carrier: nm in one fringe
-uniform float light_extent;     // nm the table spans
-uniform int light_repeats;      // 1: the table repeats every light_extent; 0: no fringes past it
 uniform float coherence;
 uniform float balance;
 uniform float path_offset;
@@ -67,8 +62,7 @@ uniform float exposure;
 layout(location = 0) out vec4 o_picture;
 layout(location = 1) out vec4 o_phase;
 
-const float PI = 3.14159265358979;
-const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);     // Rec.709
+const vec3 LUMA = LUMEN_LUMA;
 
 struct Beam { vec3 intensity; vec2 phase; float cover; bool pair; };
 
@@ -81,36 +75,9 @@ Beam readBeam(sampler2D tex, int plugged, int kind, int pair)
     return Beam(vec3(1.0), vec2(v.r, 0.0), v.a, false);
 }
 
-// Trig by Taylor series (lumen_cos_cycles, and the series below), not the driver's sin/cos: some
-// drivers' (Apple's software renderer) are only good to ~1e-3, which tilts fringes off their
-// spacing and, in sin(x)/x near x = 0, loses a percent of fringe visibility.
-
-// sin(pi f) / (pi f), series to x^18 (under 1e-8 at f = 1); 0 past f = 1
-float fade(float f)
-{
-    if (f >= 1.0) return 0.0;
-    float x2 = PI * PI * f * f;
-    float s = 1.0;
-    for (int k = 9; k >= 1; k--) s = 1.0 - s * x2 / float((2 * k) * (2 * k + 1));
-    return s;
-}
-
-// The Light at path difference d nm: its interference colour T(d) (rgb) and luminance (a), and
-// |gamma(d)|. T is even in d. Texel centres, clamp to edge: no blend with the far end at d = 0.
-struct Fringe { vec4 colour; float gamma; };
-
-Fringe lightAt(float d)
-{
-    d = abs(d);
-    float u = light_repeats == 1 ? fract(d / light_extent) : d / light_extent;
-    if (u > 1.0) return Fringe(vec4(0.0), 0.0);
-    float n = float(textureSize(light_table, 0).x);
-    float x = (u * (n - 1.0) + 0.5) / n;
-    vec4 re = texture(light_table, vec2(x, 0.25));
-    vec4 im = texture(light_table, vec2(x, 0.75));
-    float carrier = fract(d / light_lambda);         // cycles
-    return Fringe(re * lumen_cos_cycles(carrier) - im * lumen_cos_cycles(carrier - 0.25), length(vec2(re.a, im.a)));
-}
+// The Light table, lumen_fade and lumen_in_range: shaders/LumenLight.glsl (shared with Polarizer).
+// Trig by Taylor series (lumen_cos_cycles), not the driver's sin/cos: some drivers' (Apple's
+// software renderer) are only good to ~1e-3, which tilts fringes off their spacing.
 
 vec2 wrapped(vec2 d) { return d - floor(d + 0.5); }
 
@@ -143,13 +110,13 @@ void main()
 
     vec2 gx = wrapped(dFdx(cycles)) * nm_per_cycle + vec2(dFdx(nm));
     vec2 gy = wrapped(dFdy(cycles)) * nm_per_cycle + vec2(dFdy(nm));
-    Fringe fx = lightAt(deltaNm.x);
-    float fades = clamp(drive_coherence(coherence), 0.0, 1.0) * fade(length(vec2(gx.x, gy.x)) / light_lambda);
+    LumenFringe fx = lumen_light_at(deltaNm.x);
+    float fades = clamp(drive_coherence(coherence), 0.0, 1.0) * lumen_fade(length(vec2(gx.x, gy.x)) / light_lambda);
     float gamma = fx.gamma;
     vec3 fringe = fx.colour.rgb;
     if (pair) {
-        Fringe fy = lightAt(deltaNm.y);
-        fades *= fade(length(vec2(gx.y, gy.y)) / light_lambda);
+        LumenFringe fy = lumen_light_at(deltaNm.y);
+        fades *= lumen_fade(length(vec2(gx.y, gy.y)) / light_lambda);
         gamma *= fy.gamma;
         fringe *= fy.colour.a;
     }
@@ -166,9 +133,7 @@ void main()
     vec3 rgb = (light_color * (i1 + i2) + cross * fades * fringe)
              * (covers > 0.0 ? alpha / covers : 0.0) * exp2(exposure);
 
-    float y = max(dot(rgb, LUMA), 0.0);             // outside the display: towards white, same luminance
-    float m = min(rgb.r, min(rgb.g, rgb.b));
-    if (m < 0.0) rgb = y > 0.0 ? mix(vec3(y), rgb, y / (y - m)) : vec3(0.0);
+    rgb = lumen_in_range(rgb);                      // outside the display: towards white, same luminance
 
     float mean = dot(i1 + i2, LUMA);
     o_picture = vec4(rgb, alpha);

@@ -1,4 +1,4 @@
-"""Colour of light, for the modules that model a Light (Interference): the spectral table.
+"""Colour of light, for the modules that model a Light (Interference, Polarizer): the spectral table.
 
 Colour matching uses the Wyman, Sloan & Shirley (2013) multi-lobe fits to CIE 1931 (within the
 variance of the CIE data, with no data file to ship or license); colours are linear Rec.709 on

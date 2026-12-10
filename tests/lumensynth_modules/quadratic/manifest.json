@@ -1,0 +1,18 @@
+{
+  "id": "quadratic",
+  "version": "1.0.0",
+  "name": "Quadratic field (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "a", "type": "float", "range": [-1000, 1000], "default": 0},
+    {"id": "b", "type": "float", "range": [-1000, 1000], "default": 0},
+    {"id": "c", "type": "float", "range": [-1000, 1000], "default": 0},
+    {"id": "offset", "type": "float", "range": [-1000, 1000], "default": 0}
+  ],
+  "passes": [
+    {"fragment": "quadratic.frag"}
+  ]
+}
