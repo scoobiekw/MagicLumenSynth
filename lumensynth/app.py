@@ -117,6 +117,7 @@ from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, PARAM_ADDRESS, PRESET_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
+from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
 from .live import FPS, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
@@ -184,7 +185,7 @@ def parameter(p, value, values=None):
     with the instance's Values, whether it can take a modulator and, if it has one, its settings
     and its value as modulated now ("live"; a rate's speed)."""
     out = {"id": p.id, "type": p.type, "unit": p.unit, "group": p.group, "value": value,
-           "rate": p.rate, "follows": p.follows}
+           "default": p.default, "rate": p.rate, "follows": p.follows}
     if values is not None:
         out["modulatable"] = values.modulatable(p)
         lfo = values.mods.get(p.id)
@@ -474,7 +475,7 @@ class App:
     # ------------------------------------------------------------ what the page asks
     def config(self):
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
-                "stage_white_range": list(STAGE_WHITE_RANGE), "max_beats_per_bar": MAX_BEATS_PER_BAR,
+                "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ)},
                 "midi_learn": learnable(),

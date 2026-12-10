@@ -265,14 +265,20 @@ function control(inst, p) {
   const row = document.createElement("div");
   row.className = "param";
   const label = document.createElement("span");
-  label.className = "label"; label.textContent = p.id.replace(/_/g, " "); label.title = addr;
+  label.className = "label"; label.textContent = p.id.replace(/_/g, " ");
   row.append(label);
+  // Double-click its label, or the slider, list or checkbox itself, to set it back to its default
+  // (a number or text box keeps double-click for selecting what's typed in it).
+  const reset = p.type === "trigger" ? null : () => send(addr, p.type === "toggle" ? (p.default ? 1 : 0) : p.default);
+  label.title = reset ? `${addr}: double-click for the default, ${p.type === "choice" ? choiceLabel(String(p.default)) : fmt(p.default)}` : addr;
+  if (reset) label.ondblclick = reset;
   let update;
   if (p.type === "float") {
     const slider = Object.assign(document.createElement("input"), {type: "range", min: 0, max: 1000, step: 1});
     const box = Object.assign(document.createElement("input"), {type: "number", step: "any"});
     const unit = Object.assign(document.createElement("span"), {className: "unit", textContent: p.unit});
     slider.oninput = () => send(addr + "/norm", slider.value / 1000);
+    slider.ondblclick = reset;
     box.onchange = () => send(addr, parseFloat(box.value));
     const val = document.createElement("span"); val.className = "val"; val.append(box, unit);
     row.append(slider, val);
@@ -282,11 +288,13 @@ function control(inst, p) {
     const sel = document.createElement("select");
     for (const c of p.choices) sel.append(new Option(choiceLabel(c), c));
     sel.onchange = () => send(addr, sel.value);
+    sel.ondblclick = reset;
     row.append(sel, document.createElement("span"));
     update = q => { if (document.activeElement !== sel) sel.value = q.value; };
   } else if (p.type === "toggle") {
     const cb = Object.assign(document.createElement("input"), {type: "checkbox"});
     cb.onchange = () => send(addr, cb.checked ? 1 : 0);
+    cb.ondblclick = reset;
     row.append(cb, document.createElement("span"));
     update = q => { cb.checked = !!q.value; };
   } else if (p.type === "trigger") {
@@ -729,6 +737,7 @@ async function boot() {
   document.body.classList.toggle("pane-window", WINDOW !== "main");
   Object.assign($("stageWhite"), {min: CFG.stage_white_range[0], max: CFG.stage_white_range[1]});
   $("stageWhite").oninput = e => send(CFG.control.stage_white, Number(e.target.value));
+  $("stageWhite").ondblclick = () => send(CFG.control.stage_white, CFG.stage_white_default);     // back to default
   for (let n = 1; n <= CFG.max_beats_per_bar; n++) $("beatsPerBar").append(new Option(n, n));
   $("beatsPerBar").onchange = e => send(CFG.control.beats_per_bar, Number(e.target.value));
   $("tap").onclick = () => send(CFG.control.tap);
