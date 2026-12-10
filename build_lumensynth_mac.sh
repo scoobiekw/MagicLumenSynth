@@ -33,5 +33,15 @@ pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --exclude-module cyndilib --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
   lumensynth_app.py
 
+# macOS stops a bundled app that opens a camera unless its Info.plist says why (Camera In, and the
+# Tracker module later). PyInstaller, run without a .spec, writes no such key, so it is added here,
+# and the app signed again (ad hoc, as PyInstaller signed it): the signature covers Info.plist.
+APP="dist/Magic LumenSynth.app"
+CAMERA_USAGE="Magic LumenSynth uses the camera for Camera In, to bring live video into your patch."
+echo "==> Adding the camera usage description and signing again"
+plutil -replace NSCameraUsageDescription -string "$CAMERA_USAGE" "$APP/Contents/Info.plist"
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP"
+
 echo
-echo "Done: $(pwd)/dist/Magic LumenSynth.app"
+echo "Done: $(pwd)/$APP"
