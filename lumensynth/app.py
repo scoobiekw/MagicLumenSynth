@@ -142,7 +142,7 @@ from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, PA
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
-from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, run_live
+from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, fps_readout, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
 from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES
@@ -272,9 +272,10 @@ class App:
         fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate)."""
         self.folder, self.size, self.patch_path = folder, size, patch
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
-        self.frame_rate = settings.read_frame_rate(folder)    # File > Settings: {"rate", "headroom"}
+        kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
-        self.fps = fps or (FPS if self.frame_rate["rate"] == AUTO else self.frame_rate["rate"])    # the rate now
+        self._auto = False                      # whether Automatic chose the last frame's rate
+        self.fps = fps or (FPS if kept["rate"] == AUTO else kept["rate"])     # the rate now
         self.draw = draw
         self.advertiser = Advertiser() if advertise else None
         self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port}
@@ -285,7 +286,7 @@ class App:
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = None
         self.frame = 0                          # frames run
-        self.meter = FrameMeter(self.fps, headroom=self.frame_rate["headroom"])   # the fps it runs at (live.py)
+        self.meter = FrameMeter(self.fps, headroom=kept["headroom"])   # the fps it runs at (live.py)
         self._epoch = time.perf_counter()
         self._jobs = queue.Queue()              # work for the frame thread: [(fn, answer queue)]
         self._images = {}                       # preview key -> (uint8 array, frame)
@@ -525,23 +526,35 @@ class App:
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS},
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
 
+    @property
+    def frame_rate(self):
+        """File > Settings' frame rate, {"rate", "headroom"}: the Host's (set from the page, OSC
+        or MIDI), or the settings folder's while there is no Host."""
+        host = self.host
+        return dict(host.frame_rate) if host is not None else settings.read_frame_rate(self.folder)
+
+    def setting(self):
+        """The frame rate this run follows: the one it was given, else File > Settings' (a rate
+        or AUTO)."""
+        return self.fps_pinned or self.frame_rate["rate"]
+
     def _rate(self):
-        """The frame rate to run the next frame at (run_live asks before each frame): this run's,
-        File > Settings', or Automatic's choice for the render time measured."""
-        rate = self.fps_pinned or self.frame_rate["rate"]
+        """The frame rate to run the next frame at (run_live asks before each frame, on the
+        frame thread): this run's, File > Settings', or Automatic's choice for the render time
+        measured. Also updates the Host's readout of it for controllers (/lumensynth/fps)."""
+        doc, rate = self.frame_rate, self.setting()
+        self.meter.headroom = doc["headroom"]
         if rate == AUTO:
-            rate = self.auto_rate.rate(self.now(), self.meter.render_ms(), self.frame_rate["headroom"])
+            if not self._auto:                  # just switched to Automatic: start from the top
+                self.auto_rate.reset()
+            rate = self.auto_rate.rate(self.now(), self.meter.render_ms(), doc["headroom"])
+        self._auto = self.setting() == AUTO
         if rate != self.fps:
             self.fps = self.viewer_feed.fps = rate
             self.meter.retarget(rate)
+        if self.host is not None:
+            self.host.fps_readout = fps_readout(self.meter.status(), self._auto)
         return rate
-
-    def set_frame_rate(self, doc):
-        """Run at File > Settings' frame rate and headroom from the next frame on."""
-        if doc["rate"] == AUTO and self.frame_rate["rate"] != AUTO:
-            self.auto_rate.reset()
-        self.frame_rate = doc
-        self.meter.headroom = doc["headroom"]
 
     def settings_state(self):
         """File > Settings (GET /api/settings)."""
@@ -564,8 +577,9 @@ class App:
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
             if rate is not None:
-                out["frame_rate"] = settings.write_frame_rate(self.folder, rate)
-                self.set_frame_rate(out["frame_rate"])
+                host = self.host
+                out["frame_rate"] = (host.set_frame_rate(rate) if host is not None
+                                     else settings.write_frame_rate(self.folder, rate))
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -625,7 +639,7 @@ class App:
                 "link": status["link"],
                 "instances": instances, "measures": host.measures(),
                 "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
-                "frame": self.frame, "fps": dict(self.meter.status(), setting=self.fps_pinned or self.frame_rate["rate"]),
+                "frame": self.frame, "fps": dict(self.meter.status(), setting=self.setting()),
                 "looks": host.look_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),

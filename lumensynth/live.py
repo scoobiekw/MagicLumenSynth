@@ -37,6 +37,16 @@ def auto_rate(render_ms, headroom=HEADROOM, rates=RATES):
     return max(fits) if fits else min(rates)
 
 
+def fps_readout(status, auto=False):
+    """A FrameMeter status as a controller shows it (/lumensynth/fps): "60 / 60 fps  6 ms",
+    in whole numbers so it changes only now and then; "auto" after the target when Automatic
+    chose it; "" until something is measured."""
+    if status["actual"] is None:
+        return ""
+    target = f"{status['target']}{' auto' if auto else ''}"
+    return f"{status['actual']:.0f} / {target} fps  {status['render_ms']:.0f} ms"
+
+
 class AutoRate:
     """Automatic, over time: starts at the fastest rate and moves to auto_rate's choice for the
     measured render time, keeping each rate at least `hold` seconds (and until a full meter
