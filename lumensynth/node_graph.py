@@ -23,7 +23,7 @@ page. Clicking a box makes its instance the last Preview (Host.choose_preview).
 from .manifest import KINDS
 
 GROUPS = ("Sources", "Process", "Mix and route", "Outputs")     # the add menu's, in its order
-SERVICE_GROUPS = {"light": "Sources",                            # Interference makes light from its beams
+SERVICE_GROUPS = {"light": "Sources",                            # Interference, Polarizer: they make their light
                   "router": "Mix and route", "matrix": "Mix and route",
                   "video": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs"}
 

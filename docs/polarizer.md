@@ -57,7 +57,10 @@ orders in Laser light go grey instead of moiré.
   per pixel. A second Polarizer reads the first's Polarization output as its own sample instead.
 - Circular polarizers (quarter-wave plates): a later choice of polarizer type.
 
-## Inputs (`light`, `sample`)
+## Inputs (`illumination`, `sample`)
+
+The Light input's id is `illumination` (shown as Light): `light` is the Light choice's.
+
 
 | Input | Picture | Phase | Polarization | Coordinates | Unplugged |
 |---|---|---|---|---|---|
@@ -84,7 +87,7 @@ Michel-Lévy chart. Coverage 0 on the Sample means no sample there: just the two
 
 - **Picture** (main): linear, premultiplied; alpha is the Light's coverage.
 - **Polarization**: the sample as it was used, R = Γ / nm per wave (waves), G = fast axis
-  (turns), alpha = the Sample's coverage (1 where the parameters make the sample). Another
+  (turns, 0..½: an axis repeats every half turn), alpha = the Sample's coverage (1 where the parameters make the sample). Another
   Polarizer reads it as its sample: a second analyser on the same stress, or the stress into
   Interference's Path (its standard scalar reading is the retardance).
 

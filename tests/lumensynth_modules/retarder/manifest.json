@@ -1,0 +1,17 @@
+{
+  "id": "retarder",
+  "version": "1.0.0",
+  "name": "Uniform retarder (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "polarization", "kind": "polarization"}
+  ],
+  "parameters": [
+    {"id": "waves", "type": "float", "range": [0, 20], "default": 1},
+    {"id": "axis", "type": "float", "range": [0, 1], "default": 0.125},
+    {"id": "coverage", "type": "float", "range": [0, 1], "default": 1}
+  ],
+  "passes": [
+    {"fragment": "retarder.frag"}
+  ]
+}
