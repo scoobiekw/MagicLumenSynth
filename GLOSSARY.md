@@ -106,6 +106,18 @@ _Avoid_: LOD, resolution
 A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
 
+**Measurement**:
+A number an input keeps up to date, such as a Tracker's x, an audio band or a DMX channel.
+_Avoid_: signal, reading, sensor value
+
+**Follower**:
+A Modulator that follows one Measurement, with gain, attack and release.
+_Avoid_: envelope follower (it follows more than audio), signal
+
+**Tracker**:
+A module that measures the picture wired into it, such as where the liquid in a dish is and how much of it there is, and publishes those Measurements.
+_Avoid_: detector, blob tracker
+
 **Trigger**:
 A one-shot action rather than a value, such as Take, loading a Look or tapping the tempo, fired by a button, a MIDI note or OSC.
 _Avoid_: event, cue, bang

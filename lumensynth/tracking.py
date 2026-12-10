@@ -1,4 +1,6 @@
-"""Optical tracking (a spike for docs/modulation-sources.md; nothing in the app uses it yet).
+"""Optical tracking: what a Tracker (docs/modulation-sources.md, section 1) measures, and the
+thread it measures on. The Tracker module's service (services.py) reads its picture back from the
+GPU and hands frames to a Tracker here.
 
 What a Tracker measures in one camera frame, in NumPy only, so it runs and is tested without
 OpenCV: the frame is shrunk to at most WORK_WIDTH px wide, turned to luminance (0..1), limited
@@ -13,12 +15,23 @@ image moments give:
     spread      the active pixels' RMS distance from their centroid, over the dish's radius, 0..1
 
 Contour counts need OpenCV (cv2.findContours); the proposal puts them behind it.
+
+A Tracker measures on a thread of its own: the frame thread hands it the newest frame (hand), and
+it measures the newest it has when it is free, so a slow analysis skips frames and never queues
+them; nobody waits for it. Each Measurement goes to `publish`, and result() is the latest. With
+nothing active, `lost` says what x and y do: "hold" where they were, or "centre" drift back to 0
+(halving every LOST_HALF_LIFE seconds). stop() only asks the thread to stop: it never waits for
+an analysis to finish, and a Measurement finished after it is not published.
 """
-from dataclasses import dataclass
+import math
+import threading
+import time
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 WORK_WIDTH = 320            # px: frames are shrunk to this before measuring (by whole steps)
+LOST_HALF_LIFE = 0.25       # s: with lost "centre" and nothing active, x and y halve this often
 
 
 @dataclass(frozen=True)
@@ -26,6 +39,7 @@ class Settings:
     threshold: float = 0.5          # luminance 0..1
     invert: bool = False            # True: the active pixels are the dark ones
     dish: tuple = (0.0, 0.0, 1.0)   # centre x, y (-1..+1) and radius (in half the frame's height)
+    lost: str = "hold"              # with nothing active, x and y "hold" or go to the "centre"
 
 
 @dataclass(frozen=True)
@@ -76,3 +90,54 @@ def measure(frame, settings=Settings()):
     cx, cy = float(px.mean()), float(py.mean())
     spread = float(np.sqrt((((px - cx) * aspect) ** 2 + (py - cy) ** 2).mean())) / r
     return Measurement(cx=cx, cy=cy, area=m00 / dish_px, luminance=lum, spread=min(spread, 1.0))
+
+
+class Tracker:
+    """Measures the frames it is handed on a thread of its own (see the module docstring)."""
+
+    def __init__(self, publish=lambda m: None):
+        self._publish = publish
+        self._cond = threading.Condition()
+        self._frame = self._settings = None
+        self._latest = Measurement()
+        self._stopping = False
+        self._thread = threading.Thread(target=self._run, name="tracker", daemon=True)
+        self._thread.start()
+
+    def hand(self, frame, settings=Settings()):
+        """The newest frame (an (h, w, 3) BGR or (h, w) uint8 array) and the settings to measure
+        it with; one handed earlier and not yet measured is dropped."""
+        with self._cond:
+            self._frame, self._settings = frame, settings
+            self._cond.notify()
+
+    def result(self):
+        """The latest Measurement."""
+        with self._cond:
+            return self._latest
+
+    def stop(self):
+        with self._cond:
+            self._stopping = True
+            self._cond.notify()
+
+    def _run(self):
+        before = time.monotonic()
+        while True:
+            with self._cond:
+                self._cond.wait_for(lambda: self._frame is not None or self._stopping)
+                if self._stopping:
+                    return
+                frame, settings, self._frame = self._frame, self._settings, None
+                last = self._latest
+            m = measure(frame, settings)
+            now = time.monotonic()
+            if m.area == 0:
+                keep = 1.0 if settings.lost == "hold" else math.exp2(-(now - before) / LOST_HALF_LIFE)
+                m = replace(m, cx=last.cx * keep, cy=last.cy * keep)
+            before = now
+            with self._cond:
+                if self._stopping:
+                    return
+                self._latest = m
+            self._publish(m)

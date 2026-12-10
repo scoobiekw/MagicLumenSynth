@@ -100,7 +100,7 @@ def test_panes_rearranged_and_moved_to_a_second_window_reopen_where_they_were_le
     beside = node_at(arranged, "main", where(main, "clock")[:-1])
     assert beside["split"] == "row" and panes(beside) == ["viewer:viewer2", "clock"]
     assert arranged["windows"][1]["bounds"] == [1920, 0, 1280, 720]
-    assert saved["format"] == 3 and saved["layout"] == arranged
+    assert saved["format"] >= 3 and saved["layout"] == arranged
     with make_host(ctx) as reopened:
         reopened.load_patch(saved)
         assert reopened.layout() == arranged

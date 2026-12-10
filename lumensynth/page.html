@@ -342,22 +342,53 @@ function control(inst, p) {
   return [row, q => { update(q); modUpdate(q); }];
 }
 
-// ---------------------------------------------------------------- modulators (LFOs)
-// A "~" button on each parameter that can take one opens its LFO's settings; the track shows the
-// base value (grey) and the value as modulated now (blue).
+// ---------------------------------------------------------------- modulators (LFOs, Followers)
+// A "~" button on each parameter that can take one opens its modulator's settings. Source picks
+// what it is: off, an LFO, or a Follower of one of the Measurements in STATE.measures (grouped by
+// input, with their live values; a source no input offers now shows as missing). The track shows
+// the base value (grey) and the value as modulated now (blue).
 function modulator(p, addr, row) {
   if (!p.modulatable) return () => {};
   const M = CFG.modulators, mod = addr + "/mod/";
-  const btn = Object.assign(document.createElement("button"), {className: "small mod", textContent: "~", title: "Modulator (LFO)"});
+  const btn = Object.assign(document.createElement("button"), {className: "small mod", textContent: "~", title: "Modulator (LFO or Follower)"});
   row.lastChild.append(btn);
   const panel = document.createElement("div");
   panel.className = "modpanel"; panel.hidden = true;
   btn.onclick = () => { panel.hidden = !panel.hidden; };
   const field = (label, el) => { const l = document.createElement("label"); l.append(label, el); panel.append(l); return el; };
+  const OFF = "\u0000off";              // Source's "Off": no Measurement can be called that
+  const source = field("Source", document.createElement("select"));
+  source.onchange = () => send(...(source.value === OFF ? [mod + "shape", "off"] : [mod + "source", source.value]));
+  let sources = "";                      // what the Source list was built from
+  const listSources = m => {
+    const measures = (STATE && STATE.measures) || [], chosen = m ? (m.source || M.lfo) : OFF;
+    const sig = JSON.stringify([measures.map(x => x.name), chosen]);
+    if (sig !== sources) {
+      sources = sig;
+      source.replaceChildren(new Option("Off", OFF), new Option("LFO", M.lfo));
+      const groups = new Map();
+      for (const x of measures) {
+        if (!groups.has(x.group)) groups.set(x.group, Object.assign(document.createElement("optgroup"), {label: x.group}));
+        groups.get(x.group).append(new Option(x.label, x.name));
+      }
+      source.append(...groups.values());
+      if (m && m.source !== undefined && !measures.some(x => x.name === m.source))
+        source.append(new Option(m.source ? `${m.source} (missing)` : "(choose a Measurement)", m.source));
+      source.value = chosen;
+    }
+    for (const o of source.querySelectorAll("optgroup option")) {      // live values
+      const x = measures.find(x => x.name === o.value);
+      if (x) o.textContent = `${x.label}  ${fmt(x.value)}`;
+    }
+    if (idle(source)) source.value = chosen;
+  };
+  const lfoOnly = [], followerOnly = [];
   const shape = field("Shape", document.createElement("select"));
-  for (const s of ["off", ...M.shapes]) shape.append(new Option(s.replace(/_/g, " "), s));
+  lfoOnly.push(shape.parentNode);
+  for (const s of M.shapes) shape.append(new Option(s.replace(/_/g, " "), s));
   shape.onchange = () => send(mod + "shape", shape.value);
   const sync = field("Sync", Object.assign(document.createElement("input"), {type: "checkbox"}));
+  lfoOnly.push(sync.parentNode);
   sync.onchange = () => send(mod + "sync", sync.checked ? 1 : 0);
   const division = document.createElement("select");
   for (const d of M.divisions) division.append(new Option(d, d));
@@ -366,10 +397,26 @@ function modulator(p, addr, row) {
   hz.onchange = () => send(mod + "rate", parseFloat(hz.value));
   const rate = document.createElement("label"); rate.append("Rate", division, hz); panel.append(rate);
   const phase = field("Phase", Object.assign(document.createElement("input"), {type: "number", step: 0.05, min: 0, max: 1}));
+  lfoOnly.push(rate, phase.parentNode);
   phase.onchange = () => send(mod + "phase", parseFloat(phase.value));
+  const number = (label, k, [min, max], step) => {
+    const input = field(label, Object.assign(document.createElement("input"), {type: "number", step, min, max}));
+    input.onchange = () => send(mod + k, parseFloat(input.value));
+    followerOnly.push(input.parentNode);
+    return input;
+  };
+  const gain = number("Gain", "gain", M.gain, 0.1);
+  const attack = number("Attack s", "attack", M.follow_range, 0.01);
+  const release = number("Release s", "release", M.follow_range, 0.01);
   const depth = field("Depth", Object.assign(document.createElement("input"), {type: "range", min: -1, max: 1, step: 0.01}));
   depth.oninput = () => send(mod + "depth", parseFloat(depth.value));
-  for (const k of CFG.midi_learn.mod) panel.append(midiLearn(mod + k, null, "MIDI " + k));
+  for (const k of CFG.midi_learn.mod) {
+    const learn = midiLearn(mod + k, null, "MIDI " + k);
+    panel.append(learn);
+    const lfo = M.lfo_settings.includes(k), follower = M.follower_settings.includes(k);
+    if (lfo && !follower) lfoOnly.push(learn);              // depth is both's
+    if (follower && !lfo) followerOnly.push(learn);
+  }
   const now = Object.assign(document.createElement("span"), {className: "modnow"});
   panel.append(now);
   const track = document.createElement("div"); track.className = "modtrack";
@@ -380,16 +427,26 @@ function modulator(p, addr, row) {
   row.append(panel);
   const idle = el => document.activeElement !== el;
   return q => {
-    const m = q.mod;
+    const m = q.mod, follower = !!m && m.source !== undefined;
     btn.classList.toggle("on", !!m);
-    if (idle(shape)) shape.value = m ? m.shape : "off";
+    listSources(m);
+    for (const e of lfoOnly) e.hidden = !m || follower;
+    for (const e of followerOnly) e.hidden = !follower;
+    depth.parentNode.hidden = !m;
     track.hidden = !m;
     if (!m) { now.textContent = ""; return; }
-    if (idle(sync)) sync.checked = m.sync;
-    division.hidden = !m.sync; hz.hidden = m.sync;
-    if (m.sync && idle(division)) division.value = m.rate;
-    if (!m.sync && idle(hz)) hz.value = fmt(m.rate);
-    if (idle(phase)) phase.value = m.phase;
+    if (follower) {
+      if (idle(gain)) gain.value = fmt(m.gain);
+      if (idle(attack)) attack.value = fmt(m.attack);
+      if (idle(release)) release.value = fmt(m.release);
+    } else {
+      if (idle(shape)) shape.value = m.shape;
+      if (idle(sync)) sync.checked = m.sync;
+      division.hidden = !m.sync; hz.hidden = m.sync;
+      if (m.sync && idle(division)) division.value = m.rate;
+      if (!m.sync && idle(hz)) hz.value = fmt(m.rate);
+      if (idle(phase)) phase.value = m.phase;
+    }
     if (idle(depth)) depth.value = m.depth;
     now.textContent = "now " + (typeof q.live === "boolean" ? (q.live ? "on" : "off") : fmt(q.live));
     if (q.live_norm !== undefined) {

@@ -1,8 +1,9 @@
 # Modulation sources: camera tracking, DMX in and audio
 
-Status: **agreed design, not built** (2026-12-09). The decisions were settled with the user,
-question by question, on PR #111. The only code is two spikes, `lumensynth/tracking.py` and
-`lumensynth/dmx.py`, and nothing in the app uses them yet.
+Status: **agreed design, partly built** (2026-12-09). The decisions were settled with the user,
+question by question, on PR #111; the build is tracked in #114, one issue a step. Steps A
+(Measurements and the Follower, #115) and B (the Tracker, #116) are built. `lumensynth/dmx.py`
+is still a spike that nothing in the app uses.
 
 Today the only **Modulator** is the LFO (`lumensynth/modulators.py`), following the **Master
 clock**. This adds three kinds of input that drive parameters, and pictures where that fits:

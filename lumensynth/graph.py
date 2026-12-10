@@ -66,53 +66,14 @@ import numpy as np
 from .clock import ClockReading
 from . import on_air
 from .manifest import KINDS, MIX
+from .measurements import Measurements
 from .params import Values
 from .receives import Receives
 from .sends import Sends
+from .prelude import PRELUDE
 from .services import SERVICES, VERTEX, SendService
 
 STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
-
-PRELUDE = "#version 330 core\n" + "".join(
-    f"const int KIND_{k.upper()} = {i};\n" for i, k in enumerate(KINDS)) + """uniform vec2 resolution;
-uniform float time;
-uniform int seed;
-uniform float beat;
-uniform float bpm;
-uniform int beats_per_bar;
-
-// cos(2 pi t), t in cycles, by Taylor series after reducing to [-pi, pi] (under 1e-8): some
-// drivers' cos/sin are only good to ~1e-3 (Apple's software renderer).
-float lumen_cos_cycles(float t)
-{
-    float x = 6.28318530718 * (t - floor(t + 0.5));
-    float x2 = x * x;
-    float c = 1.0;
-    for (int k = 10; k >= 1; k--) c = 1.0 - c * x2 / float((2 * k - 1) * (2 * k));
-    return c;
-}
-
-// The kinds' standard readings, for ports that don't special-case a kind. v is the wire's
-// texel; a field's alpha is its coverage, and both readings are weighted by it.
-vec4 lumen_picture(vec4 v, int kind)
-{
-    if (kind == KIND_PHASE)              // the fringes: amplitude x (1 + cos 2 pi phase) / 2
-        return vec4(vec3(v.b * (0.5 + 0.5 * lumen_cos_cycles(v.r)) * v.a), v.a);
-    if (kind == KIND_COORDINATES)        // x, y (-0.5..0.5) as red, green (0..1)
-        return vec4((v.rg + 0.5) * v.a, 0.0, v.a);
-    if (kind == KIND_POLARIZATION)       // between crossed polarizers: sin^2(pi retardance)
-        return vec4(vec3((0.5 - 0.5 * lumen_cos_cycles(v.r)) * v.a), v.a);
-    return v;                            // a picture is itself
-}
-
-float lumen_scalar(vec4 v, int kind)
-{
-    if (kind == KIND_PHASE) return v.r * v.a;                    // its first phase in cycles
-    if (kind == KIND_COORDINATES) return length(v.rg) * v.a;     // distance from the centre
-    if (kind == KIND_POLARIZATION) return v.r * v.a;             // retardance in waves
-    return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));             // luminance (Rec.709)
-}
-"""
 
 DRIVE = """uniform sampler2D field_{p};
 uniform int plug_{p};
@@ -275,8 +236,9 @@ class Graph:
     (the host's senders, sends.py) and its source modules receive through `receives` (the
     host's receivers, receives.py)."""
 
-    def __init__(self, ctx, size, instances, sends=None, receives=None):
+    def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None):
         self.ctx, self.size = ctx, tuple(size)
+        self.measurements = Measurements() if measurements is None else measurements   # the host's
         self.sends = Sends() if sends is None else sends
         self.receives = Receives() if receives is None else receives
         self.on_air = True      # False in the warm-up: Outputs open their senders but don't send
@@ -376,11 +338,12 @@ class Graph:
         if name in inst.program:
             inst.program[name].value = value
 
-    def advance(self, dt, beats=0.0, clock=None):
+    def advance(self, dt, beats=0.0, clock=None, measures=None):
         """Move every glide, rate parameter and modulator on by dt seconds, over which the master
-        clock moved on `beats` beats to `clock` (a ClockReading)."""
+        clock moved on `beats` beats to `clock` (a ClockReading), with the frame's Measurements
+        `measures` (a measurements.Snapshot)."""
         for inst in self.instances.values():
-            inst.values.advance(dt, beats, clock)
+            inst.values.advance(dt, beats, clock, measures)
 
     def warm_up(self, time):
         """Run every pass once off air, so the first live frame pays no compile or first-draw

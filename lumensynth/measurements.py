@@ -1,0 +1,120 @@
+"""Measurements: numbers inputs keep up to date between frames (docs/modulation-sources.md,
+section 0), such as a Tracker's x, an audio band or a DMX channel. Followers (modulators.py)
+follow them.
+
+Input threads offer what they can measure, then publish values as they arrive; the frame thread
+takes one frozen snapshot a frame (Host.set_time), so every modulator in a frame sees the same
+values and the frame thread never waits on an input. The store has a lock of its own and never
+takes Host.lock.
+
+    store.offer("Tracker 1/x", "x", BIPOLAR, group="Tracker 1", owner=service)
+    store.publish({"Tracker 1/x": 0.25})                # any thread
+    snap = store.take()                                 # the frame thread, once a frame
+    snap.value("Tracker 1/x")                           # 0.25; a name nobody offers reads 0
+
+A Measurement's name is "<input>/<what>"; its group (what the page lists it under) defaults to
+the part before the first "/". Its polarity says its range: UNIPOLAR 0..1, BIPOLAR -1..+1.
+Offered with peak=True (audio), take() gives the largest value published since the last take, so
+a hit that falls between two frames is not lost; once taken, it starts again from the latest.
+An owner withdraws what it offered (withdraw), and only what it still owns: a Tracker's service
+rebuilt by a live edit offers the same names before the old one is released.
+"""
+import threading
+from dataclasses import dataclass
+from types import MappingProxyType
+
+UNIPOLAR, BIPOLAR = "unipolar", "bipolar"
+POLARITIES = (UNIPOLAR, BIPOLAR)
+RANGES = {UNIPOLAR: (0.0, 1.0), BIPOLAR: (-1.0, 1.0)}
+
+
+@dataclass(frozen=True)
+class Offer:
+    name: str
+    label: str
+    polarity: str
+    group: str
+    peak: bool = False
+
+
+class Snapshot:
+    """The Measurements as one frame sees them: frozen."""
+
+    def __init__(self, values=None, offers=None):
+        self._values = MappingProxyType(dict(values or {}))
+        self._offers = MappingProxyType(dict(offers or {}))
+
+    def value(self, name):
+        """The Measurement's value, 0 if nothing offers it (a deleted Tracker, no audio device)."""
+        return self._values.get(name, 0.0) if name in self._offers else 0.0
+
+    def polarity(self, name):
+        """UNIPOLAR or BIPOLAR; None if nothing offers it."""
+        offer = self._offers.get(name)
+        return offer.polarity if offer else None
+
+    def __contains__(self, name):
+        return name in self._offers
+
+    def offers(self):
+        """Every offered Measurement, as Offer, in the order offered."""
+        return list(self._offers.values())
+
+
+EMPTY = Snapshot()
+
+
+class Measurements:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._offers = {}           # name -> Offer
+        self._owners = {}           # name -> who offered it
+        self._latest = {}           # name -> the last value published
+        self._peaks = {}            # name -> the largest since the last take (peak offers only)
+
+    def offer(self, name, label, polarity, group=None, peak=False, owner=None):
+        if polarity not in POLARITIES:
+            raise ValueError(f"a Measurement's polarity is one of {POLARITIES}, not {polarity!r}")
+        offer = Offer(name, label, polarity, name.split("/")[0] if group is None else group, peak)
+        with self._lock:
+            self._offers[name] = offer
+            self._owners[name] = owner
+            self._latest.setdefault(name, 0.0)
+
+    def withdraw(self, owner, names=None):
+        """Withdraw what `owner` offered (only `names`, if given) and still owns."""
+        with self._lock:
+            for name in [n for n, o in self._owners.items() if o is owner and (names is None or n in names)]:
+                for d in (self._offers, self._owners, self._latest, self._peaks):
+                    d.pop(name, None)
+
+    def rename(self, old, new):
+        """An input named `old` is now `new`: its Measurements "<old>/<what>" become "<new>/<what>"
+        (with their values, so a Follower moved to the new name finds them on the next frame)."""
+        with self._lock:
+            for name in [n for n in self._offers if n.startswith(old + "/")]:
+                moved = new + name[len(old):]
+                o = self._offers.pop(name)
+                self._offers[moved] = Offer(moved, o.label, o.polarity, new if o.group == old else o.group, o.peak)
+                for d in (self._owners, self._latest, self._peaks):
+                    if name in d:
+                        d[moved] = d.pop(name)
+
+    def publish(self, values):
+        """New values, {name: value}; names nobody offers are ignored."""
+        with self._lock:
+            for name, v in values.items():
+                offer = self._offers.get(name)
+                if offer is None:
+                    continue
+                v = float(v)
+                self._latest[name] = v
+                if offer.peak:
+                    self._peaks[name] = max(self._peaks.get(name, v), v)
+
+    def take(self):
+        """A frozen Snapshot of every Measurement now (peak offers: the peak since the last take)."""
+        with self._lock:
+            values = {**self._latest, **self._peaks}
+            self._peaks = {}
+            return Snapshot(values, self._offers)

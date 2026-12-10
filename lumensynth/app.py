@@ -43,7 +43,8 @@ HTTP API (JSON in and out):
                               found ("sources", names) and the parameter that names one
                               ("names_source"), the clock (Host.status), Stage
                               white, canvas, GPU warning, (a parameter with a modulator: its
-                              settings "mod" and its value as modulated now, "live"),
+                              settings "mod" and its value as modulated now, "live"), the
+                              Measurements a Follower can follow ("measures": Host.measures),
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
                               waiting to bind, and why the mappings can't be kept), the frame count,
                               the fps it runs at ("fps": FrameMeter.status, live.py: target, actual,
@@ -130,7 +131,7 @@ from .link_clock import open_session as open_link_session
 from .live import FPS, FrameMeter, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
-from .modulators import DIVISIONS, FREE_HZ, SHAPES
+from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES
 from .advertise import Advertiser
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
@@ -198,10 +199,10 @@ def parameter(p, value, values=None):
            "default": p.default, "rate": p.rate, "follows": p.follows, "tip": p.tip}
     if values is not None:
         out["modulatable"] = values.modulatable(p)
-        lfo = values.mods.get(p.id)
-        if lfo is not None:
+        mod = values.mods.get(p.id)
+        if mod is not None:
             live = values.modulated(p)
-            out.update(mod=lfo.settings(), live=live)
+            out.update(mod=mod.settings(), live=live)
             if p.type == "float":
                 out["live_norm"] = float(to_norm(p, live))
     if p.type == "float":
@@ -494,7 +495,9 @@ class App:
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
-                "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ)},
+                "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
+                               "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
+                               "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS)},
                 "midi_learn": learnable(),
                 "layout": {"fixed": list(layout.FIXED), "viewer_prefix": layout.VIEWER_PANE_PREFIX,
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
@@ -553,7 +556,8 @@ class App:
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
                 "link": status["link"],
-                "instances": instances, "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
+                "instances": instances, "measures": host.measures(),
+                "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
                 "frame": self.frame, "fps": self.meter.status(), "looks": host.look_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
