@@ -32,6 +32,13 @@
   .popover { position: fixed; z-index: 40; top: 34px; left: 120px; background: var(--panel); border: 1px solid var(--line);
              border-radius: 6px; padding: 10px; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 24px #000a; }
   .popover[hidden] { display: none; }
+  .bus-picks { display: flex; flex-wrap: wrap; gap: 3px; flex: 1; }
+  .bus-pick { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bus-pick.empty { opacity: .55; border-style: dashed; }
+  .bus-pick.program.on { background: #b3262b; border-color: #e04a4f; color: #fff; }
+  .bus-pick.preview.on { background: #2b8a3e; border-color: #4cc364; color: #fff; }
+  .bus-popout { top: 80px; left: auto; right: 24px; flex-direction: column; align-items: stretch; max-width: 70vw; }
+  .bus-popout .bus-row { min-width: 420px; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; max-width: 760px; }
   dialog::backdrop { background: #0008; }
   dialog pre { max-height: 60vh; overflow: auto; font-size: 12px; white-space: pre-wrap; }
@@ -271,7 +278,8 @@ function control(inst, p) {
   row.append(label);
   // Double-click its label, or the slider, list or checkbox itself, to set it back to its default
   // (a number or text box keeps double-click for selecting what's typed in it).
-  const reset = p.type === "trigger" ? null : () => send(addr, p.type === "toggle" ? (p.default ? 1 : 0) : p.default);
+  // (a double-click leaves its control focused, and a focused control isn't moved by updates: blur it)
+  const reset = p.type === "trigger" ? null : () => { document.activeElement.blur(); send(addr, p.type === "toggle" ? (p.default ? 1 : 0) : p.default); };
   label.title = reset ? `${addr}: double-click for the default, ${p.type === "choice" ? choiceLabel(String(p.default)) : fmt(p.default)}` : addr;
   if (reset) label.ondblclick = reset;
   let update;
@@ -475,6 +483,73 @@ function routerButtons(inst) {
   }
   return group;
 }
+// A Router's buses: a button for each input on Program and on Preview, named for what's wired to
+// it, lit while that input is on the bus; a click cuts it to Program (at the quantize point) or puts
+// it on Preview. Past ROUTER_INLINE inputs the rows show the selected input and a Pop out button,
+// which opens a panel with every input's buttons.
+const ROUTER_INLINE = 8;
+function routerBuses(inst) {
+  const group = Object.assign(document.createElement("div"), {className: "group buses"});
+  group.append(Object.assign(document.createElement("h3"), {textContent: "Buses"}));
+  const pop = Object.assign(document.createElement("div"), {className: "popover bus-popout", hidden: true});
+  const popRows = document.createElement("div");
+  const close = Object.assign(document.createElement("button"), {textContent: "Done"});
+  close.onclick = () => { pop.hidden = true; };
+  pop.append(Object.assign(document.createElement("h3"), {textContent: inst.name}), popRows, close);
+  const many = inst.inputs.length > ROUTER_INLINE;
+  const rows = [];
+  for (const bus of CFG.router.buses) {
+    const addr = CFG.control.param.replace("{instance}", inst.id).replace("{param}", bus);
+    const make = () => {
+      const row = Object.assign(document.createElement("div"), {className: "param bus-row"});
+      row.append(Object.assign(document.createElement("span"), {className: "label", textContent: CFG.router.names[bus] || bus}));
+      const picks = Object.assign(document.createElement("span"), {className: "bus-picks"});
+      const buttons = inst.inputs.map((_, i) => {
+        const b = Object.assign(document.createElement("button"), {className: `small bus-pick ${bus}`});
+        b.onclick = () => send(addr, i + 1);
+        picks.append(b);
+        return b;
+      });
+      row.append(picks);
+      return {row, buttons};
+    };
+    const inline = make(), popped = many ? make() : null;
+    if (many) {
+      const open = Object.assign(document.createElement("button"), {className: "small", textContent: "Pop out", title: "Every input's buttons"});
+      open.onclick = () => { pop.hidden = false; };
+      inline.row.append(open);
+      popRows.append(popped.row);
+    }
+    group.append(inline.row);
+    rows.push({bus, inline, popped});
+  }
+  group.append(pop);
+  // names: what's wired to each input ("" for nothing); selected: each bus's input number.
+  const update = (names, selected) => {
+    for (const {bus, inline, popped} of rows) {
+      for (const [k, set] of [[0, inline], [1, popped]]) {
+        if (!set) continue;
+        set.buttons.forEach((b, i) => {
+          const on = selected[bus] === i + 1;
+          b.textContent = `${i + 1}${names[i] ? " " + names[i] : ""}`;
+          b.title = names[i] ? `Input ${i + 1}: ${names[i]}` : `Input ${i + 1}: nothing wired`;
+          b.classList.toggle("on", on);
+          b.classList.toggle("empty", !names[i]);
+          b.hidden = many && k === 0 && !on;       // inline, past ROUTER_INLINE: only the selected one
+        });
+      }
+    }
+  };
+  return {el: group, update};
+}
+function routerSources(inst, state) {
+  const named = Object.fromEntries(state.instances.map(i => [i.id, i.name]));
+  const wires = (state.graph && state.graph.wires) || [];
+  return inst.inputs.map(port => {
+    const w = wires.find(w => w.to[0] === inst.id && w.to[1] === port);
+    return w ? named[w.from[0]] || w.from[0] : "";
+  });
+}
 function updateMidiLearn(midi) {
   midiButtons = midiButtons.filter(b => b.wrap.isConnected);
   for (const b of midiButtons) b.update(midi);
@@ -592,8 +667,10 @@ function buildInstances(state) {
     box.append(head, err);
     const presets = presetRow(inst);
     box.append(presets.row);
-    if ((inst.inputs || []).length && CFG.router.buses.every(b => inst.params.some(p => p.id === b)))
-      box.append(routerButtons(inst));
+    const isRouter = (inst.inputs || []).length && CFG.router.buses.every(b => inst.params.some(p => p.id === b));
+    const buses = isRouter ? routerBuses(inst) : null;
+    if (buses) box.append(buses.el);
+    if (isRouter) box.append(routerButtons(inst));
     const rows = {};
     const groups = {};
     const grid = inst.matrix ? matrixGrid(inst) : null;
@@ -615,7 +692,7 @@ function buildInstances(state) {
       groups[g].append(row);
       rows[p.id] = update;
     }
-    updaters[inst.id] = {rows, err, sends, presets, grid, title: names.firstChild};
+    updaters[inst.id] = {rows, err, sends, presets, grid, buses, title: names.firstChild};
     root.append(box);
   }
 }
@@ -673,7 +750,7 @@ function render(s) {
   if (s.host_error) return tiles.update(s);
   $("gpuWarning").textContent = s.gpu_warning ? "GPU: " + s.gpu_warning : "";
   $("sessionError").textContent = s.session_error || "";
-  const sig = s.instances.map(i => i.id + ":" + i.module).join(",");
+  const sig = s.instances.map(i => i.id + ":" + i.module + ":" + (i.inputs || []).length).join(",");     // a Router's inputs grow
   if (sig !== structure) { structure = sig; buildInstances(s); }
   for (const inst of s.instances) {
     const u = updaters[inst.id];
@@ -710,6 +787,8 @@ function render(s) {
     }
     for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
     if (u.grid && inst.matrix) u.grid.update(inst.matrix);
+    if (u.buses) u.buses.update(routerSources(inst, s),
+                                Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])));
     u.presets.update(inst.presets || []);
     dimIdle(inst);
   }
