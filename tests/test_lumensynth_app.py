@@ -922,3 +922,15 @@ def test_a_source_module_shows_what_it_receives_over_and_the_sources_found(app):
         assert inst["source"]["source"] or inst["source"]["error"]      # the source it found, or why none
     finally:
         app.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "ndi9"}]})
+
+
+def test_no_gl_serves_the_page_without_drawing(tmp_path):
+    """--no-gl: no Host, as on a computer without GL 3.3 (needs no GL itself); the page says why."""
+    a = App(tmp_path, None, "--no-gl")
+    try:
+        assert a.json("/api/config")["host_error"] == lumen_app.NO_GL_ERROR
+        state = a.json("/api/state")
+        assert state["host_error"] == lumen_app.NO_GL_ERROR and state["instances"] == []
+        assert b"<html" in a.get("/")[0].lower()
+    finally:
+        a.close()

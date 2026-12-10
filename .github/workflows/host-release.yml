@@ -38,8 +38,10 @@ jobs:
         include:
           - runner: macos-15         # Apple Silicon
             arch: arm64
+            self_test: --size 320x180 --self-test-wait 180     # the window, and the host drawing
           - runner: macos-15-intel   # Intel
             arch: x86_64
+            self_test: --no-gl       # the window alone: this runner draws too slowly (below)
     runs-on: ${{ matrix.runner }}
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -85,13 +87,14 @@ jobs:
         # The runner draws with Apple's software renderer, on the CPU, and each draw holds Python's
         # lock, so while the host draws the window's callbacks wait: the canvas is small, as in the
         # tests (host-macos.yml), or the page never starts. On the Intel runner it draws so slowly
-        # (about 2 frames a second) that the page still never gets a turn: the self-test then
-        # exits 2 (too slow to start, on a software renderer) once it has waited 180 s for it.
+        # (about 2 frames a second) that the page still never gets a turn, so there the app runs
+        # with --no-gl: no drawing at all, and the self-test checks the window alone (the page
+        # starts, its title and menu bar), exiting 2 if it works, 1 if it doesn't.
         # If it hasn't finished in 360 s, the app prints every thread's stack (SIGUSR1) and a
         # screenshot of the runner's screen is kept with the run, to show where it stuck.
         run: |
           mkdir -p "$RUNNER_TEMP/st"
-          LUMENSYNTH_CONFIG_DIR="$RUNNER_TEMP/st" "$APP/Contents/MacOS/Magic LumenSynth" --self-test --size 320x180 --self-test-wait 180 &
+          LUMENSYNTH_CONFIG_DIR="$RUNNER_TEMP/st" "$APP/Contents/MacOS/Magic LumenSynth" --self-test ${{ matrix.self_test }} &
           pid=$!
           for i in $(seq 1 360); do
             kill -0 $pid 2>/dev/null || break
@@ -107,7 +110,13 @@ jobs:
           fi
           set +e; wait $pid; code=$?; set -e
           cat "$RUNNER_TEMP/st/self-test.json" && echo || echo "no self-test.json"
-          if [ $code -eq 2 ]; then echo "::warning::This runner can't draw (self-test.json above says why): the window is untested"; exit 0; fi
+          if [ $code -eq 2 ]; then
+            case "${{ matrix.self_test }}" in
+              *--no-gl*) echo "::notice::The app window works; drawing isn't tested on this runner (--no-gl)" ;;
+              *) echo "::warning::This runner can't draw (self-test.json above says why): the window is untested" ;;
+            esac
+            exit 0
+          fi
           exit $code
 
       - name: Keep the screen and a sample of a self-test that stuck
