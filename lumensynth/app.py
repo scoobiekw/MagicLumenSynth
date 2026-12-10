@@ -94,6 +94,11 @@ HTTP API (JSON in and out):
                               Parameters pane to it
   GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
                               messages); the panes a page shows go in Host.watch, so they run
+  GET  /api/update            the update check (updater.Updater.status): what it found, whether
+                              one has finished ("checked") and "check_on_start"
+  POST /api/update/check      {}: check again now (on a thread of its own); {"ok"}
+  POST /api/update/settings   {"check_on_start"}: check when the app starts, or not; {"ok"}
+  POST /api/update/open       {}: open the update's release page in the browser; {"ok"}
   POST /api/quit              stop the app (the window closes)
 """
 import functools
@@ -108,6 +113,7 @@ import socketserver
 import threading
 import time
 import urllib.parse
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
@@ -133,6 +139,7 @@ from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
 from .services import FullScreenService, SourceService
 from .thumbs import Thumbnails
+from .updater import Updater
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
 from .viewers import FOLLOWS_LABELS
 from .version import APP_VERSION
@@ -262,6 +269,7 @@ class App:
         self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
         self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
         self.viewer_feed = ViewerFeed(fps)      # Viewer panes' pictures (viewer_feed.py)
+        self.updater = Updater(folder)          # the update check; __main__ starts it at launch
         self._threads = []
         self.server = None
         self.url = None
@@ -494,7 +502,8 @@ class App:
         except Exception:                       # no window, or it can't say
             screens = []
         ctx = {"outputs": self.outputs(host), "screens": screens, "canvas_sizes": CANVAS_SIZES,
-               "patches": self.patches.names(), "patch_name": self.patch_name}
+               "patches": self.patches.names(), "patch_name": self.patch_name,
+               "check_updates_on_start": self.updater.check_on_start}
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
             ctx.update(canvas=list(host.size), layout=host.layout())
@@ -790,6 +799,8 @@ def _handler(app):
                 return self._json(app.state())
             if path == "/api/menu":
                 return self._json(app.menu(urllib.parse.parse_qs(query).get("window", [None])[0]))
+            if path == "/api/update":
+                return self._json(app.updater.status())
             if path.startswith("/api/preview/") and path.endswith(".png"):
                 output = urllib.parse.parse_qs(query).get("output", [None])[0]
                 found = app.preview_png(urllib.parse.unquote(path[len("/api/preview/"):-4]), output)
@@ -832,6 +843,17 @@ def _handler(app):
                 return self._json(app.midi_learn(body.get("address"), body.get("args"), body.get("value")))
             if path == "/api/midi/clear":
                 return self._json(app.midi_clear(body.get("address", ""), body.get("args"), body.get("value")))
+            if path == "/api/update/check":
+                app.updater.check_async()
+                return self._json({"ok": True})
+            if path == "/api/update/settings":
+                app.updater.set_check_on_start(bool(body.get("check_on_start")))
+                return self._json({"ok": True})
+            if path == "/api/update/open":
+                page = app.updater.page()           # only the page GitHub named, never one sent here
+                if page:
+                    webbrowser.open(page)
+                return self._json({"ok": bool(page)})
             if path == "/api/quit":
                 self._json({"ok": True})
                 return app.stop()

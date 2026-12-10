@@ -179,6 +179,19 @@ def test_the_app_serves_its_page_and_the_starter_patch(app):
     assert output["sends_over"] == ("Syphon" if sys.platform == "darwin" else "Spout")   # this computer's system
 
 
+def test_with_no_window_it_doesnt_check_for_updates_and_the_page_can_turn_the_check_off(app):
+    status = app.json("/api/update")                    # --no-window (tests, dev): no check at start
+    assert (status["checked"], status["checking"], status["check_on_start"]) == (False, False, True)
+    assert app.post("/api/update/open", {}) == {"ok": False}            # nothing found, nothing to open
+    try:
+        assert app.post("/api/update/settings", {"check_on_start": False}) == {"ok": True}
+        assert app.json("/api/update")["check_on_start"] is False
+        help_menu = next(m for m in app.json("/api/menu")["menus"] if m["id"] == "help")
+        assert next(i for i in help_menu["items"] if i.get("action") == "check_updates_on_start")["checked"] is False
+    finally:
+        app.post("/api/update/settings", {"check_on_start": True})
+
+
 def test_it_reopens_the_last_patch_at_start(tmp_path):
     needs_gl()
     (tmp_path / "last_patch.json").write_text(json.dumps(

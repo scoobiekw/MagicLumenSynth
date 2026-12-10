@@ -13,7 +13,8 @@ The page carries out the actions (see ACTIONS); the menu only names them.
 
 context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes": [[w, h]],
           "canvas": [w, h], "patches": [names], "patch_name": str | None,
-          "layout": layout.py's layout, "pane_names": {pane id: name}}
+          "layout": layout.py's layout, "pane_names": {pane id: name},
+          "check_updates_on_start": bool}
 """
 from . import layout as layout_module
 
@@ -23,7 +24,7 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "delete_selected", "rename_selected", "canvas", "stage_white", "graph_fit", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
-           "osc_help", "shortcuts", "about")
+           "osc_help", "shortcuts", "check_updates", "check_updates_on_start", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
              "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen"),
              "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
@@ -151,7 +152,10 @@ def _window(window, ctx):
 
 
 def _help(ctx):
+    on = ctx.get("check_updates_on_start", True)
     return [_item("OSC addresses", "osc_help"), _item("Keyboard shortcuts", "shortcuts"),
+            SEPARATOR, _item("Check for updates…", "check_updates"),
+            _item("Check for updates at start", "check_updates_on_start", {"on": not on}, checked=on),
             SEPARATOR, _item("About MagicLumenSynth", "about")]
 
 

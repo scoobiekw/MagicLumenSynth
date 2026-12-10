@@ -1,13 +1,19 @@
-"""MagicLumenSynth's update check seam: lumensynth.updater.check against GitHub's release list.
+"""MagicLumenSynth's update check seam: lumensynth.updater.check against GitHub's release list,
+and Updater, which the app runs it through at launch.
 
-The repo holds two products. The host's releases are tagged magiclumensynth-v* and are all
-prereleases until Magic Moire Studio retires (spec #47, stories 91 and 93), so the host picks
-the newest of its own tags, prereleases included, and never a Magic Moire Studio v* release.
+The releases are tagged magiclumensynth-v* (the old repo also holds Magic Moire Studio's v*
+releases, never offered). Below 1.0 the test builds (GitHub prereleases) are offered too; from
+1.0 on only official releases are. A draft is never offered. No test asks the network: GitHub
+is a stand-in.
 """
 import json
 import platform
+import threading
 
-from lumensynth.updater import check
+import pytest
+
+from lumensynth import menu
+from lumensynth.updater import Updater, check, offers_test_builds
 
 
 def _release(tag, prerelease=False, draft=False):
@@ -71,3 +77,128 @@ def test_without_a_host_release_reports_it():
 
     assert got["available"] is False
     assert "no MagicLumenSynth release" in got["error"]
+
+
+@pytest.mark.parametrize("current, offered", [
+    ("0.2.1", True), ("0.9.9", True), ("0.10.0", True),
+    ("1.0.0-rc.1", True),                       # a 1.0 release candidate is still below 1.0
+    ("1.0.0", False), ("1.0.1", False), ("1.2.0-rc.1", False), ("2.0.0", False),
+])
+def test_test_builds_are_offered_only_below_1_0(current, offered):
+    assert offers_test_builds(current) is offered
+
+
+def test_below_1_0_a_newer_test_build_is_offered_and_says_so():
+    github = GitHub([_release("magiclumensynth-v0.3.0", prerelease=True),
+                     _release("magiclumensynth-v0.2.1")])
+
+    got = check("github:o/r", "0.2.1", "windows", "test", fetch=github)
+
+    assert (got["error"], got["available"], got["version"], got["test_build"]) == ("", True, "0.3.0", True)
+
+
+def test_from_1_0_test_builds_are_passed_over_for_the_newest_official_release():
+    github = GitHub([_release("magiclumensynth-v1.2.0-rc.1", prerelease=True),
+                     _release("magiclumensynth-v1.1.0"),
+                     _release("magiclumensynth-v1.0.0")])
+
+    got = check("github:o/r", "1.0.0", "windows", "test", fetch=github)
+
+    assert (got["error"], got["available"], got["version"], got["test_build"]) == ("", True, "1.1.0", False)
+
+
+def test_from_1_0_only_a_newer_test_build_is_not_an_update():
+    github = GitHub([_release("magiclumensynth-v1.1.0-rc.1", prerelease=True),
+                     _release("magiclumensynth-v1.0.0")])
+
+    got = check("github:o/r", "1.0.0", "windows", "test", fetch=github)
+
+    assert (got["error"], got["available"], got["version"]) == ("", False, "1.0.0")
+
+
+@pytest.mark.parametrize("current", ["0.2.1", "1.0.0"])
+def test_a_draft_is_never_offered(current):
+    github = GitHub([_release("magiclumensynth-v9.0.0", draft=True),
+                     _release("magiclumensynth-v8.0.0", prerelease=True, draft=True),
+                     _release(f"magiclumensynth-v{current}")])
+
+    got = check("github:o/r", current, "windows", "test", fetch=github)
+
+    assert (got["available"], got["version"]) == (False, current)
+
+
+class SlowGitHub:
+    """Stands in for check: holds each check until `go` is set, so a test can see the app doesn't
+    wait for it."""
+
+    def __init__(self, found):
+        self.found, self.go, self.calls = found, threading.Event(), []
+
+    def __call__(self, current):
+        self.calls.append(current)
+        self.go.wait(5)
+        return {"current": current, "available": True, "version": "0.3.0", "page": "https://example.test/rel",
+                "url": None, "test_build": True, "error": "", **self.found}
+
+
+def wait_checked(updater):
+    for _ in range(500):
+        if updater.status()["checked"]:
+            return updater.status()
+        threading.Event().wait(0.01)
+    raise AssertionError("the check never finished")
+
+
+def test_the_check_runs_without_holding_up_the_app(tmp_path):
+    github = SlowGitHub({})
+    updater = Updater(tmp_path, "0.2.1", check=github)
+
+    updater.check_async()                       # returns while GitHub hasn't answered
+    during = updater.status()
+    updater.check_async()                       # one check at a time
+    github.go.set()
+    after = wait_checked(updater)
+
+    assert (during["checked"], during["checking"], during["available"]) == (False, True, False)
+    assert updater.page() is not None and after["available"] and not after["checking"]
+    assert (after["version"], after["test_build"]) == ("0.3.0", True)
+    assert github.calls == ["0.2.1"]
+
+
+def test_no_release_page_is_offered_without_a_newer_release(tmp_path):
+    github = SlowGitHub({"available": False})
+    github.go.set()
+    updater = Updater(tmp_path, "0.3.0", check=github)
+
+    updater.check_async()
+
+    assert wait_checked(updater)["available"] is False
+    assert updater.page() is None
+
+
+def test_checking_at_start_is_on_until_turned_off_and_is_kept_in_the_settings_folder(tmp_path):
+    assert Updater(tmp_path).check_on_start is True
+
+    Updater(tmp_path).set_check_on_start(False)
+
+    assert Updater(tmp_path).check_on_start is False            # the next start reads it
+    assert Updater(tmp_path).status()["check_on_start"] is False
+    assert (tmp_path / "updates.json").exists()
+    Updater(tmp_path).set_check_on_start(True)
+    assert Updater(tmp_path).check_on_start is True
+
+
+def test_a_damaged_settings_file_leaves_the_check_on(tmp_path):
+    (tmp_path / "updates.json").write_text("not json", encoding="utf-8")
+
+    assert Updater(tmp_path).check_on_start is True
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_help_menu_offers_a_check_and_shows_whether_it_checks_at_start(on):
+    help_menu = next(m for m in menu.build("main", {"check_updates_on_start": on})["menus"] if m["id"] == "help")
+    items = {i.get("action"): i for i in help_menu["items"] if "action" in i}
+
+    assert "check_updates" in items
+    toggle = items["check_updates_on_start"]
+    assert (toggle["checked"], toggle["args"]) == (on, {"on": not on})

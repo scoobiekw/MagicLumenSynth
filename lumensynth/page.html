@@ -39,6 +39,7 @@
   .banner { padding: 6px 14px; border-bottom: 1px solid var(--line); }
   .banner.warn { color: var(--warn); } .banner.bad { color: var(--bad); }
   .banner:empty { display: none; }
+  #updateBanner button { margin-left: 8px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
   #clock .big { display: flex; gap: 14px; align-items: baseline; }
@@ -191,6 +192,7 @@
 <div class="banner bad" id="hostError"></div>
 <div class="banner warn" id="gpuWarning"></div>
 <div class="banner warn" id="sessionError"></div>
+<div class="banner" id="updateBanner"></div>
 <div id="tiles"></div>
 <footer id="status"></footer>
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
@@ -762,6 +764,7 @@ async function boot() {
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };
   showMidiLearn();
   menubar.start();
+  updates.start();
   $("hostError").textContent = CFG.host_error || "";
   poll();
 }
@@ -980,6 +983,14 @@ const menubar = (() => {
       }
       dialog("Keyboard shortcuts", t);
     },
+    check_updates: async () => {
+      dialog("Updates", "Checking for updates…");
+      const u = await updates.checkNow();
+      $("dialog").close();
+      if (u.available) dialog("Updates", updates.describe(u), [["Release page", updates.openPage], ["Later", null]]);
+      else dialog("Updates", u.error || `You have the latest version (${u.current}).`);
+    },
+    check_updates_on_start: a => api("/api/update/settings", {check_on_start: a.on}).then(refresh),
     about: () => dialog("About MagicLumenSynth", [`MagicLumenSynth ${CFG.version}`,
       `Renderer: ${(STATE && STATE.renderer) || CFG.host_error || "none"}`, `Settings folder: ${CFG.settings_folder}`,
       "", "NDI In uses the NDI runtime installed on this computer (https://ndi.link/NDIRedistV6).",
@@ -1000,6 +1011,38 @@ const menubar = (() => {
   // menu bar's, {label, items} for a submenu, {label, fn} for one that runs fn.
   function popup(items, x, y) { closeMenus(); show(items, x, y, null); }
   return {start, refresh, popup};
+})();
+// ---------------------------------------------------------------- updates
+// The update check (updater.py) runs in the host when the app starts, on its own thread; the main
+// window asks what it found (GET /api/update) and offers a newer release in a banner, a test build
+// (GitHub prerelease) only while the app is below 1.0. Help > Check for updates asks again, and
+// Help > Check for updates at start turns the check at start off or on.
+const updates = (() => {
+  let dismissed = null;
+  const describe = u => `MagicLumenSynth ${u.version}${u.test_build ? " (test build)" : ""} is available; you have ${u.current}.`;
+  const openPage = () => api("/api/update/open", {});
+  function show(u) {
+    const b = $("updateBanner");
+    b.textContent = "";
+    if (!u || !u.available || u.version === dismissed) return;
+    const btn = (label, fn) => Object.assign(document.createElement("button"), {textContent: label, onclick: fn});
+    b.append(describe(u), btn("Release page", openPage), btn("Later", () => { dismissed = u.version; show(u); }));
+  }
+  async function poll() {
+    const u = await api("/api/update").catch(() => null);
+    show(u);
+    setTimeout(poll, u && u.checking ? 2000 : 30000);
+  }
+  async function checkNow() {
+    await api("/api/update/check", {});
+    for (;;) {
+      await new Promise(r => setTimeout(r, 500));
+      const u = await api("/api/update");
+      if (!u.checking) { dismissed = null; show(u); return u; }
+    }
+  }
+  function start() { if (WINDOW === "main") poll(); }
+  return {start, checkNow, describe, openPage};
 })();
 // ---------------------------------------------------------------- Looks
 // The Looks library (looks.py): load a Look onto a Router input (replacing the chain there), save

@@ -101,6 +101,10 @@ def run_app(args, argv, size):
               rtpmidi_port=args.rtpmidi_port, patch=args.patch, draw=not args.no_gl)
     app.start()
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
+    # The update check, on its own thread (the window doesn't wait for GitHub): not in a self-test,
+    # nor with no window (tests, dev), nor once the performer has turned it off (Help menu).
+    if not args.self_test and mode != "none" and app.updater.check_on_start:
+        app.updater.check_async()
     report = {} if args.self_test else None
     try:
         def closed(wid):                        # a pane window the performer closed: its panes come home
