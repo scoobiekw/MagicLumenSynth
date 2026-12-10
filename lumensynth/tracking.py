@@ -16,6 +16,10 @@ in the frame's normalised coordinates), and keyed. The key says which pixels are
                 greys and black never match. The colour key doesn't use the clean plate: hue
                 already ignores how bright the light is, and a dye that stays still is still
                 there.
+    motion      luminance that changed from the frame before (Settings.previous) by more than
+                the threshold (`auto`: Otsu's; inverted, what stayed still). The frame thread
+                hands each frame with the one before it, so motion is always between consecutive
+                frames, whether or not the analysis skipped some. It ignores the clean plate.
 
 The active pixels' image moments give:
 
@@ -25,6 +29,11 @@ The active pixels' image moments give:
     luminance   the mean luminance inside the dish, 0..1
     spread      the active pixels' RMS distance from their centroid, over the dish's radius, 0..1
     blobs       separate blobs (8-connected, of at least MIN_BLOB_PX), over `most`, 0..1
+    flow_x, flow_y   the dish's mean optical flow from the frame before (OpenCV's Farneback, at
+                FLOW_WIDTH px), whatever the key: FLOW_FULL of the frame's width a frame reads 1
+                (+x right, +y down); 0 without OpenCV or a frame before
+    swirl       the flow's mean curl over the dish, as a turn rate: SWIRL_FULL radians a frame
+                reads 1, clockwise on screen positive; 0 likewise
     threshold   the brightness threshold it used (Otsu's, with auto), so the overlay and the mask
                 key with the same one
 
@@ -51,12 +60,15 @@ WORK_WIDTH = 320            # px: frames are shrunk to this before measuring (by
 LOST_HALF_LIFE = 0.25       # s: with lost "centre" and nothing active, x and y halve this often
 MIN_CHROMA = 0.15           # the colour (max - min of the encoded R, G, B, 0..1) a pixel needs to have a hue
 MIN_BLOB_PX = 4             # px at WORK_WIDTH: a smaller blob is a speck, not counted
+FLOW_WIDTH = 160            # px: optical flow runs on frames shrunk to this
+FLOW_FULL = 0.02            # of the frame's width a frame: flow_x, flow_y read 1
+SWIRL_FULL = 0.02           # radians a frame (about 0.2 turns a second at 60 fps): swirl reads 1
 PICK_REACH = 2              # px at WORK_WIDTH: hue_at averages the hues this far round the point
 
 
 @dataclass(frozen=True)
 class Settings:
-    key: str = "brightness"         # "brightness" or "colour"
+    key: str = "brightness"         # "brightness", "colour" or "motion"
     threshold: float = 0.5          # luminance 0..1 (with a plate, its difference from the plate)
     auto: bool = False              # True: Otsu's threshold instead of `threshold`
     invert: bool = False            # True: the active pixels are the dark ones
@@ -64,6 +76,7 @@ class Settings:
     tolerance: float = 0.08         # how far round the circle from `hue` still matches
     most: float = 8.0               # the blob count that reads 1
     plate: np.ndarray = field(default=None, compare=False)     # the clean plate (plate()), or None
+    previous: np.ndarray = field(default=None, compare=False)  # the frame before, as plate() makes it
     dish: tuple = (0.0, 0.0, 1.0)   # centre x, y (-1..+1) and radius (in half the frame's height)
     lost: str = "hold"              # with nothing active, x and y "hold" or go to the "centre"
 
@@ -76,6 +89,9 @@ class Measurement:
     luminance: float = 0.0
     spread: float = 0.0
     blobs: float = 0.0
+    flow_x: float = 0.0
+    flow_y: float = 0.0
+    swirl: float = 0.0
     threshold: float = 0.5
 
 
@@ -176,27 +192,59 @@ def count_blobs(active, most):
     return min(count / max(1.0, round(most)), 1.0)
 
 
+def _dish_grid(w, h, dish):
+    """Pixel centres (-1..+1 across each axis) of a w x h frame, and which are in the dish."""
+    xs = (np.arange(w, dtype=np.float32) + 0.5) / w * 2 - 1
+    ys = (np.arange(h, dtype=np.float32) + 0.5) / h * 2 - 1
+    dx, dy, r = dish
+    return xs, ys, ((xs[None, :] - dx) * w / h) ** 2 + (ys[:, None] - dy) ** 2 <= r * r
+
+
+def flow(previous, y, dish):
+    """(flow_x, flow_y, swirl) from luminance `previous` to `y` (0..1, the same shape), over
+    the dish (see the module docstring); zeros without OpenCV."""
+    if cv2 is None:
+        return 0.0, 0.0, 0.0
+    h, w = y.shape
+    size = (FLOW_WIDTH, max(1, round(h * FLOW_WIDTH / w))) if w > FLOW_WIDTH else (w, h)
+    a, b = (cv2.resize((f * 255).astype(np.uint8), size, interpolation=cv2.INTER_AREA) for f in (previous, y))
+    f = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    u, v = f[..., 0], f[..., 1]
+    _, _, in_dish = _dish_grid(size[0], size[1], dish)
+    if not in_dish.any():
+        return 0.0, 0.0, 0.0
+    curl = np.gradient(v, axis=1) - np.gradient(u, axis=0)      # y down: clockwise is positive
+    full = FLOW_FULL * size[0]
+    return tuple(float(np.clip(x, -1.0, 1.0)) for x in (
+        u[in_dish].mean() / full, v[in_dish].mean() / full, curl[in_dish].mean() / 2 / SWIRL_FULL))
+
+
 def measure(frame, settings=Settings()):
     """The Measurement of one frame (an (h, w) or (h, w, 3) uint8 array)."""
     small = shrink(frame)
     y = luminance(small)
     h, w = y.shape
     # pixel centres in -1..+1 across each axis; the dish's radius is in half the height
-    xs = (np.arange(w, dtype=np.float32) + 0.5) / w * 2 - 1
-    ys = (np.arange(h, dtype=np.float32) + 0.5) / h * 2 - 1
-    dx, dy, r = settings.dish
-    aspect = w / h
-    in_dish = ((xs[None, :] - dx) * aspect) ** 2 + (ys[:, None] - dy) ** 2 <= r * r
+    xs, ys, in_dish = _dish_grid(w, h, settings.dish)
+    r, aspect = settings.dish[2], w / h
+    previous = settings.previous if settings.previous is not None and settings.previous.shape == y.shape else None
+    moved = flow(previous, y, settings.dish) if previous is not None else (0.0, 0.0, 0.0)
+    moved = dict(zip(("flow_x", "flow_y", "swirl"), moved))
     dish_px = int(in_dish.sum())
     threshold = settings.threshold
     if dish_px == 0:
         return Measurement(threshold=threshold)
-    if settings.key == "colour":
+    if settings.key == "motion" and previous is None:
+        active = np.zeros_like(in_dish)
+    elif settings.key == "colour":
         active = colour_key(small if small.ndim == 3 else np.repeat(small[..., None], 3, -1),
                             settings.hue, settings.tolerance)
     else:
         plate_y = settings.plate if settings.plate is not None and settings.plate.shape == y.shape else None
-        level = y if plate_y is None else np.clip(plate_y - y if settings.invert else y - plate_y, 0.0, 1.0)
+        if settings.key == "motion":
+            level, plate_y = np.abs(y - previous), None
+        else:
+            level = y if plate_y is None else np.clip(plate_y - y if settings.invert else y - plate_y, 0.0, 1.0)
         if settings.auto:
             threshold = otsu(level[in_dish], threshold)
         active = (level < threshold) if settings.invert and plate_y is None else (level > threshold)
@@ -204,13 +252,13 @@ def measure(frame, settings=Settings()):
     m00 = int(active.sum())
     lum = float(y[in_dish].mean())
     if m00 == 0:
-        return Measurement(luminance=lum, threshold=threshold)
+        return Measurement(luminance=lum, threshold=threshold, **moved)
     rows, cols = np.nonzero(active)
     px, py = xs[cols], ys[rows]
     cx, cy = float(px.mean()), float(py.mean())
     spread = float(np.sqrt((((px - cx) * aspect) ** 2 + (py - cy) ** 2).mean())) / r
     return Measurement(cx=cx, cy=cy, area=m00 / dish_px, luminance=lum, spread=min(spread, 1.0),
-                       blobs=count_blobs(active, settings.most), threshold=threshold)
+                       blobs=count_blobs(active, settings.most), threshold=threshold, **moved)
 
 
 class Tracker:

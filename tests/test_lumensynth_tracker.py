@@ -168,3 +168,40 @@ def test_clicking_the_dye_picks_its_hue(ctx):
         assert not r.host.apply_control_message("/lumensynth/tracker1/pick", [0.9, -0.9])   # backlight
         assert not r.host.apply_control_message("/lumensynth/in1/pick", [x, y])            # no Tracker
         assert r.settle().cx == pytest.approx(x, abs=0.02)
+
+
+def test_the_motion_mask_is_what_moved_since_the_frame_before(ctx):
+    dark = (20, 20, 20)
+    first = picture((WHITE, (40, 36)), (WHITE, (98, 36)), background=dark)
+    with Rig(ctx, first, key="motion", threshold=0.3, soften=0.0) as r:
+        r.settle(until=lambda m: True)
+        r.host.read_output("tracker1", "mask")              # rendered from now on, before it moves
+        r.send(picture((WHITE, (52, 36)), (WHITE, (98, 36)), background=dark))
+        r.host.run_frame()
+        mask = r.host.read_output("tracker1", "mask")
+        assert mask[36, 30 + 1, 3] == 1 and mask[36, 60, 3] == 1       # where it left, where it came
+        assert mask[36, 46, 3] == 0                                     # under it both times
+        assert mask[36, 98, 3] == 0                                     # the still disc
+        r.host.run_frame()                                              # it has stopped
+        assert not r.host.read_output("tracker1", "mask")[..., 3].any()
+
+
+def test_flow_follows_a_texture_moving_right(ctx):
+    cv2 = pytest.importorskip("cv2")
+    noise = np.random.default_rng(3).integers(0, 255, (H, W * 2), dtype=np.uint8)
+    t = cv2.normalize(cv2.GaussianBlur(noise, (0, 0), 3), None, 0, 255, cv2.NORM_MINMAX)
+
+    def at(x):                                          # the texture, x px further right
+        f = np.empty((H, W, 4), np.uint8)
+        f[..., :3] = t[:, W - x:2 * W - x, None]
+        f[..., 3] = 255
+        return f
+
+    with Rig(ctx, at(0)) as r:
+        for x in range(1, 60):
+            r.send(at(x))
+        m = r.settle(until=lambda m: m.flow_x > 0.2, frames=0)
+        assert abs(m.flow_y) < 0.1
+        name = r.host.graph.instances["tracker1"].name
+        snap = r.host.measurements.take()
+        assert all(f"{name}/{k}" in snap for k in ("flow_x", "flow_y", "swirl"))
