@@ -170,10 +170,10 @@
   #graph .graph-view:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
   #graph .rename { position: absolute; z-index: 2; font-size: 11px; padding: 0 6px; border-color: var(--accent); }
   #graph svg { display: block; user-select: none; }
-  #graph .node .frame { fill: #1b1e23; stroke: #343a43; }
-  #graph .node.selected .frame { stroke: var(--text); }
+  #graph .node .frame { fill: #1b1e23; stroke: var(--group, #343a43); }    /* its module's group's colour */
+  #graph .node.selected .frame { stroke: var(--text); stroke-width: 2; }
   #graph .node.last-preview .frame { stroke: var(--accent); stroke-width: 2; }
-  #graph .node.error .frame { stroke: var(--bad); }
+  #graph .node.error .frame { stroke: var(--bad); stroke-width: 2; }
   #graph .node .head { cursor: move; }
   #graph .node text { fill: var(--text); font-size: 11px; pointer-events: none; }
   #graph .node text.module, #graph .node text.port-name { fill: var(--dim); font-size: 10px; }
@@ -1915,6 +1915,7 @@ const graphPane = (() => {
     const g = node("g", {class: "node", transform: `translate(${p.x},${p.y})`});
     g.dataset.id = b.id;
     if (selected && selected.box === b.id) g.classList.add("selected");
+    if (graph.groups && graph.groups[b.group]) g.style.setProperty("--group", graph.groups[b.group]);
     g.append(node("rect", {class: "frame", width: W, height: h, rx: 5}));
     const head = node("rect", {class: "head", width: W, height: HEAD, fill: "transparent"});
     const title = node("text", {x: 7, y: 14}); title.textContent = b.name;
@@ -2040,7 +2041,11 @@ const graphPane = (() => {
     dashed: wiresG.querySelectorAll("path.wire.feedback[stroke-dasharray]").length,
     expected_dashed: graph.wires.filter(w => w.feedback).length,
     coloured: [...wiresG.querySelectorAll("path.wire")].every(p => p.getAttribute("stroke") === colour(p.dataset.kind))
-      && [...boxesG.querySelectorAll(".port:not(.field)")].every(c => c.getAttribute("fill") === colour(ports[c.dataset.key].kind)),
+      && [...boxesG.querySelectorAll(".port:not(.field)")].every(c => c.getAttribute("fill") === colour(ports[c.dataset.key].kind))
+      && graph.instances.every(b => {                // each box outlined in its module's group's colour
+        const g = boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);
+        return !!g && g.style.getPropertyValue("--group") === ((graph.groups || {})[b.group] || "");
+      }),
     clicked, last_preview: state.last_preview};
   window.graphRemoveSelected = () => removeSelected();
   window.graphRename = () => { if (selected && selected.box) rename(selected.box); };

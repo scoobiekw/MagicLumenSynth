@@ -1,7 +1,7 @@
 """The node graph (#77): what the page's graph pane shows of the running patch.
 
 Instances are boxes, wires join their ports. describe(host) gives the pane everything it draws:
-    {"instances": [{"id", "name", "module", "version", "position": [x, y] or None,
+    {"instances": [{"id", "name", "module", "version", "group", "position": [x, y] or None,
                     "inputs": [{"id", "kind", "name"}],     a Router's as it has them now
                     "outputs": [{"id", "kind", "name"}],    the first is the main output
                     "fields": [{"id", "name"}]}],           field-driven parameters: each has
@@ -10,8 +10,10 @@ Instances are boxes, wires join their ports. describe(host) gives the pane every
                                                             feedback: it closes a loop (dashed)
      "modules": [{"id", "name", "version", "main_input", "main_output", "group"}],   for a new box:
                                                             the canvas's right-click menu, by group
-     "kinds": manifest.KINDS}
-The page draws each kind in its own colour, on ports and wires alike.
+     "kinds": manifest.KINDS,
+     "groups": GROUP_COLOURS}                               {group: colour}
+The page draws each kind in its own colour, on ports and wires alike, and outlines each box in its
+module's group's colour (GROUP_COLOURS); selection, the last Preview and an error draw over it.
 
 Every change the pane makes is a live edit (edits.py, through Host.apply_edits and POST
 /api/edit), so editing while the show runs never glitches: add_instance for a module dropped
@@ -23,6 +25,8 @@ page. Clicking a box makes its instance the last Preview (Host.choose_preview).
 from .manifest import KINDS
 
 GROUPS = ("Sources", "Process", "Mix and route", "Outputs")     # the add menu's, in its order
+GROUP_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's outline: clear of the page's
+                 "Mix and route": "#8c7ae6", "Outputs": "#8fa83a"}   # accent, text and error colours
 SERVICE_GROUPS = {"light": "Sources",                            # Interference makes light from its beams
                   "router": "Mix and route", "matrix": "Mix and route",
                   "video": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs"}
@@ -54,12 +58,13 @@ def describe(host):
     with host.lock:
         graph = host.graph
         if graph is None:
-            return {"instances": [], "wires": [], "modules": modules(host.registry), "kinds": list(KINDS)}
+            return {"instances": [], "wires": [], "modules": modules(host.registry), "kinds": list(KINDS),
+                    "groups": dict(GROUP_COLOURS)}
         boxes, wires = [], []
         for inst in graph.instances.values():
             m = inst.manifest
             position = inst.extra.get("position")
-            boxes.append({"id": inst.id, "name": inst.name, "module": m.id, "version": m.version,
+            boxes.append({"id": inst.id, "name": inst.name, "module": m.id, "version": m.version, "group": group(m),
                           "position": list(position) if isinstance(position, list) else None,
                           "inputs": _ports(m.inputs), "outputs": _ports(m.outputs),
                           "fields": [{"id": p.id, "name": p.id.replace("_", " ")} for p in m.parameters if p.field]})
@@ -67,7 +72,8 @@ def describe(host):
                 kind = next((p.kind for p in graph.instances[src].manifest.outputs if p.id == out), None)
                 wires.append({"from": [src, out], "to": [inst.id, port], "kind": kind,
                               "feedback": (inst.id, port) in graph.feedback})
-        return {"instances": boxes, "wires": wires, "modules": modules(host.registry), "kinds": list(KINDS)}
+        return {"instances": boxes, "wires": wires, "modules": modules(host.registry), "kinds": list(KINDS),
+                "groups": dict(GROUP_COLOURS)}
 
 
 def main_ports(manifest):
