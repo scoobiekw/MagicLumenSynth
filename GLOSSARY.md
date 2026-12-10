@@ -87,7 +87,7 @@ One setting of a module, held in real units (degrees, cycles, nanometres) with a
 _Avoid_: control, knob, uniform
 
 **Rate parameter**:
-A parameter that sets a speed, such as Spin; the host accumulates it into a position so changing it never jumps.
+A parameter that sets a speed, such as Spin; the host accumulates it into a position so changing it never jumps. Setting Rotate folds Spin's position into it, so Rotate is always against the canvas (0 is upright).
 _Avoid_: speed control
 
 **Field-driven parameter**:
@@ -111,7 +111,7 @@ A one-shot action rather than a value, such as Take, loading a Look or tapping t
 _Avoid_: event, cue, bang
 
 **Preset**:
-One instance's saved parameter values, recalled onto that instance or another of the same module.
+One instance's saved parameter values, recalled onto that instance or another of the same module. Every module also has the built-in Default Preset: its starting values.
 _Avoid_: look (a whole chain), patch, scene
 
 ## Light

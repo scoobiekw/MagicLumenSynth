@@ -38,6 +38,11 @@ the host reads the manifest and runs the passes. A manifest says:
                     "rate": "per_bar" is a rate in unit per bar of the master clock (Geometry's
                     spin, in turns per bar): it moves on with the beats, so it stays in phase
                     with the bar, and a change of speed never jumps its position.
+                    "absorbs": {"rate": "<rate id>", "per_turn": n} on a float makes its value
+                    absolute (Geometry's rotate, against the canvas): setting it folds the
+                    rate's accumulated position, in turns, into where the float is now (n of
+                    its units a turn, the nearest way round) and starts the rate again from 0,
+                    so nothing jumps and the value set is where it goes.
                     "field": true marks a field-driven float: it also takes a wire (to the
                     parameter's id) and a depth, and the shader reads it per pixel through
                     drive_<id>(<id>) (graph.py).
@@ -144,6 +149,7 @@ class Parameter:
     per_port: str = None        # declared once for a growing output row (manifests only)
     port: tuple = None          # one port's copy of a per_port parameter: (its declaration's id, n)
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
+    absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
 
 
 @dataclass(frozen=True)
@@ -294,13 +300,20 @@ def _parameter(raw, where):
     rate = raw.get("rate", False)
     if rate not in (True, False, "per_bar") or (rate and ptype != "float"):
         raise ManifestError(f"{where}: a rate is a float, with rate true or \"per_bar\" ({pid})")
+    absorbs = raw.get("absorbs")
+    if absorbs is not None:
+        if ptype != "float" or rate or not isinstance(absorbs, dict) or not isinstance(absorbs.get("rate"), str)                 or not isinstance(absorbs.get("per_turn"), (int, float)) or absorbs["per_turn"] <= 0:
+            raise ManifestError(f"{where}: only a float that isn't a rate absorbs a rate, with "
+                                f"{{rate, per_turn}} ({pid})")
+        absorbs = (absorbs["rate"], float(absorbs["per_turn"]))
     per_port = raw.get("per_port")
     if per_port is not None and (not isinstance(per_port, str) or ptype in ("trigger", "text") or field):
         raise ManifestError(f"{where}: per_port names a growing output, on a value parameter ({pid})")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
-                     whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_bar=rate == "per_bar")
+                     whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_bar=rate == "per_bar",
+                     absorbs=absorbs)
 
 
 def _beats(choice):
@@ -322,6 +335,13 @@ def _check_fades(params, where):
         if target is None or length is None or _beats(length) is None:
             raise ManifestError(f"{where}: trigger {p.id}'s fade needs a float parameter and a choice "
                                 f"parameter of numbers of beats, not {p.fade!r}")
+
+
+def _check_absorbs(params, where):
+    """What a float absorbs is a rate parameter of the module."""
+    for p in params:
+        if p.absorbs and not any(c.id == p.absorbs[0] and c.rate for c in params):
+            raise ManifestError(f"{where}: parameter {p.id} absorbs a rate parameter, not {p.absorbs[0]!r}")
 
 
 def _check_quantize(params, where):
@@ -375,6 +395,7 @@ def load_manifest(folder):
     _check_pairs(outputs, params, where)
     _check_quantize(params, where)
     _check_fades(params, where)
+    _check_absorbs(params, where)
     _check_growing_outputs(outputs, params, where)
     ids = [p.get("id") for p in raw.get("inputs", []) + raw.get("parameters", [])]
     if len(set(ids)) != len(ids):
