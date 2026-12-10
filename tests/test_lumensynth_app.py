@@ -435,9 +435,9 @@ def test_the_page_lists_saves_and_recalls_presets(app):
     assert app.control("/lumensynth/pattern1/spacing", 0.05)["ok"]
     assert app.control(save, "Wide")["ok"]
     state = app.json("/api/state")
-    assert instance(state, "pattern1")["presets"] == ["Wide"]
-    assert instance(state, "pattern2")["presets"] == ["Wide"]             # the same module's
-    assert instance(state, "interference1")["presets"] == []
+    assert instance(state, "pattern1")["presets"] == ["Default", "Wide"]
+    assert instance(state, "pattern2")["presets"] == ["Default", "Wide"]             # the same module's
+    assert instance(state, "interference1")["presets"] == ["Default"]
     assert app.control(recall.replace("pattern1", "pattern2"), "Wide")["ok"]
     spacing = next(p for p in instance(app.json("/api/state"), "pattern2")["params"] if p["id"] == "spacing")
     assert spacing["value"] == 0.05

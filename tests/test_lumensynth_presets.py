@@ -94,8 +94,8 @@ def test_recalling_a_preset_onto_a_different_module_is_refused(ctx, tmp_path):
         with pytest.raises(ValueError):
             host.recall_preset("flat1", "Big hit")
         assert params(host, "flat1") == before
-        assert host.preset_names("flat1") == []
-        assert host.preset_names("dial2") == ["Big hit"]
+        assert host.preset_names("flat1") == ["Default"]
+        assert host.preset_names("dial2") == ["Default", "Big hit"]
 
 
 def test_presets_persist_across_restarts_in_the_settings_folder(ctx, tmp_path):
@@ -104,7 +104,7 @@ def test_presets_persist_across_restarts_in_the_settings_folder(ctx, tmp_path):
         host.save_preset("dial1", "Loud")
         host.save_preset("dial1", "Another")
     with make_host(ctx, tmp_path) as host:
-        assert host.preset_names("dial1") == ["Another", "Loud"]
+        assert host.preset_names("dial1") == ["Default", "Another", "Loud"]
         host.recall_preset("dial2", "loud")                                 # names match ignoring case
         assert params(host, "dial2")["gain"] == 20.0
 
@@ -125,7 +125,7 @@ def test_saving_under_an_existing_name_replaces_that_preset(ctx, tmp_path):
         host.save_preset("dial1", "Big hit")
         host.apply_control_message("/lumensynth/dial1/gain", [3.0])
         assert host.save_preset("dial1", " big HIT ") == "big HIT"
-        assert host.preset_names("dial1") == ["big HIT"]
+        assert host.preset_names("dial1") == ["Default", "big HIT"]
         host.recall_preset("dial2", "Big hit")
         assert params(host, "dial2")["gain"] == 3.0
 
@@ -134,10 +134,31 @@ def test_saving_under_an_existing_name_replaces_that_preset(ctx, tmp_path):
 def test_a_preset_name_that_cant_be_a_file_name_is_refused(ctx, tmp_path, name):
     with make_host(ctx, tmp_path) as host:
         assert not host.apply_control_message("/lumensynth/dial1/preset/save", [name])
-        assert host.preset_names("dial1") == []
+        assert host.preset_names("dial1") == ["Default"]
 
 
 def test_a_host_without_a_settings_folder_keeps_no_presets(ctx):
     with make_host(ctx, None) as host:
-        assert host.preset_names("dial1") == []
+        assert host.preset_names("dial1") == ["Default"]
         assert not host.apply_control_message("/lumensynth/dial1/preset/save", ["Big hit"])
+
+
+def test_every_module_has_a_built_in_default_preset_of_its_defaults(ctx, tmp_path):
+    with make_host(ctx, tmp_path) as host:
+        fresh = params(host, "dial2")
+        assert host.apply_control_message("/lumensynth/dial1/level", [0.9])
+        assert host.apply_control_message("/lumensynth/dial1/level/mod/shape", ["sine"])
+        assert host.apply_control_message("/lumensynth/dial1/preset/recall", ["default"])   # any case
+        assert params(host, "dial1") == fresh
+        assert not next(i for i in host.patch()["instances"] if i["id"] == "dial1").get("mods")
+
+
+def test_the_default_preset_cant_be_saved_over_and_works_without_a_settings_folder(ctx, tmp_path):
+    with make_host(ctx, tmp_path) as host:
+        assert not host.apply_control_message("/lumensynth/dial1/preset/save", ["Default"])
+        assert not (tmp_path / "presets").exists()
+    with make_host(ctx, None) as host:
+        fresh = params(host, "dial1")
+        host.apply_control_message("/lumensynth/dial1/level", [0.9])
+        host.recall_preset("dial1", "Default")
+        assert params(host, "dial1") == fresh

@@ -178,3 +178,29 @@ def test_its_controls_take_modulators_presets_and_midi_learn(ctx, tmp_path):
         host.apply_control_message("/lumensynth/geometry1/mirror", ["off"])
         host.recall_preset("geometry1", "Quad")
         assert host.patch()["instances"][1]["params"]["mirror"] == "quad"
+
+
+def test_rotate_is_against_the_canvas_so_0_is_upright_after_a_spin(ctx):
+    with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch(spin=1))
+        host.set_time(0.5)                                      # a quarter turn in
+        host.run_frame()
+        before = host.read_output("geometry1")
+        host.apply_control_message("/lumensynth/geometry1/rotate", [45])
+        host.run_frame()                                        # spin folds in: nothing jumps
+        assert np.allclose(host.read_output("geometry1"), before)
+        frame(host, spin=0)                                     # stopped (once its glide is done)
+        upright = frame(host, rotate=0)
+        assert marker(upright) == [(0, 0)]                      # back where it started
+        assert np.allclose(upright, frame(host))                # and it stays there
+
+
+def test_the_default_preset_brings_geometry_back_to_how_it_starts(ctx):
+    with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch())
+        start = frame(host)
+        fresh = host.patch()["instances"][1]["params"]
+        frame(host, spin=1, rotate=30, scale=0.5, mirror="quad", flip_h=1)
+        host.recall_preset("geometry1", "Default")
+        assert host.patch()["instances"][1]["params"] == fresh
+        assert np.allclose(frame(host), start)

@@ -5,7 +5,8 @@
 // As every renderer here (CODING_STANDARDS.md, the shared contract): +x moves right, +y moves
 // down and a positive angle turns clockwise. Positions and the pivot are frame-relative (the
 // pivot 0..1 from the top-left, centre by default), and spin is the host's accumulated turns (a
-// rate per bar of the master clock). Turning is done in pixels,
+// rate per bar of the master clock). Rotate is against the canvas: setting it folds spin's turns
+// into it and starts spin again from 0 (manifest "absorbs"), so rotate 0 is upright. Turning is done in pixels,
 // so it keeps the frame's aspect. The source is read bilinearly, each tap through the edge
 // mode. At the defaults every output pixel reads its own source pixel. Any kind reads as its
 // picture.

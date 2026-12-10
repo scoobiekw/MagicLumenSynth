@@ -7,7 +7,10 @@ instance), starting from wherever it is when the change arrives, so nothing jump
 toggles and triggers step. A rate parameter is a speed: the host integrates it, gliding speed
 and all, into an accumulated position, which is what the shader sees. A rate that runs per beat
 (listed in the patch's "per_beat") is a speed per beat of the master clock; one its manifest
-makes per bar ("rate": "per_bar") is a speed per bar of it.
+makes per bar ("rate": "per_bar") is a speed per bar of it. A float that "absorbs" a rate
+(Geometry's rotate absorbs spin) is absolute: setting it folds the rate's position into it and
+starts the rate again from 0, so its value is where it goes whatever the rate has done (and a
+rate that is stopping stops at once).
 
 A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
 either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
@@ -209,9 +212,24 @@ class Values:
             return False
         self.targets[pid] = v
         self.overrides.add(pid)
+        if p.absorbs:
+            self._absorb(pid, *p.absorbs)
         if pid in self.glides:
             self.glides[pid].set(v, self.glide_time(p))
         return True
+
+    def _absorb(self, pid, rate, per_turn):
+        """Fold a rate's accumulated turns into float pid (the nearest way round) and start the
+        rate again from 0: pid's value is then absolute (Geometry's rotate against the canvas)
+        and what the shader sees, pid plus the rate, doesn't jump. A rate that is stopping (set
+        to 0) stops now, so pid is where the shape stays."""
+        turns = self.positions.get(rate, 0.0)
+        self.positions[rate] = 0.0
+        if self.targets.get(rate) == 0:
+            self.glides[rate] = Glide(0.0)
+        g = self.glides[pid]
+        g.start = g.value + (turns - round(turns)) * per_turn
+        g.target, g.elapsed, g.duration = g.start, 0.0, 0.0
 
     def set_depth(self, pid, args):
         p = self.manifest.parameter(pid)
