@@ -29,6 +29,6 @@
   ],
   "services": ["light"],
   "passes": [
-    {"fragment": "interference.frag"}
+    {"fragment": "interference.frag", "include": ["LumenLight.glsl"]}
   ]
 }

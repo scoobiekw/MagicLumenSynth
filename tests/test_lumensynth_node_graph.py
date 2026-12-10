@@ -168,7 +168,8 @@ def test_the_modules_offered_for_a_new_box_say_their_main_ports(ctx):
 def test_the_modules_offered_come_in_groups_for_the_add_menu(ctx):
     with make_host(ctx) as h:
         offered = {m["id"]: m["group"] for m in node_graph.describe(h)["modules"]}
-    assert {m: offered[m] for m in ("pattern", "interference", "texture_in", "ndi_in", "camera_in")} ==         dict.fromkeys(("pattern", "interference", "texture_in", "ndi_in", "camera_in"), "Sources")
+    sources = ("pattern", "interference", "polarizer", "texture_in", "ndi_in", "camera_in")
+    assert {m: offered[m] for m in sources} == dict.fromkeys(sources, "Sources")
     assert offered["color"] == offered["geometry"] == "Process"
     assert offered["router"] == offered["matrix"] == offered["mixer"] == "Mix and route"
     assert offered["video_out"] == offered["viewer"] == "Outputs"

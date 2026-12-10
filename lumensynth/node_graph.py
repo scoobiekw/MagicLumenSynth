@@ -42,7 +42,7 @@ BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_
 from .manifest import KINDS
 
 GROUPS = ("Sources", "Process", "Mix and route", "Outputs")     # the add menu's, in its order
-SERVICE_GROUPS = {"light": "Sources",                            # Interference makes light from its beams
+SERVICE_GROUPS = {"light": "Sources",                            # Interference, Polarizer: they make their light
                   "router": "Mix and route", "matrix": "Mix and route",
                   "video": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs"}
 
