@@ -51,8 +51,11 @@ Running from source falls back to the copy inside cyndilib. The macOS app has no
 is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)).
 
 Its settings live in its own folder (`LUMENSYNTH_CONFIG_DIR` overrides it, for tests and
-development). The page is on http://127.0.0.1:8775 (or the next free port); OSC comes in on 9010
-and feedback goes out on 9011.
+development). The page is on http://127.0.0.1:8775 (or the next free port); OSC comes in on 9010,
+feedback goes out on 9011 and rtpMIDI listens on 5004 and 5005. **File > Settings…** changes these
+ports for the next start (kept in the settings folder's `ports.json`); `--port`, `--osc-port`,
+`--feedback-port` and `--rtpmidi-port` override them for one run. When an update installs itself
+and restarts, the new copy is started with the same command line, so it uses the same ports.
 
 **Tests:**
 

@@ -63,12 +63,14 @@ jobs:
           chmod +x build_lumensynth_mac.sh
           PYTHON=python ./build_lumensynth_mac.sh
 
-      - name: Check it is built for ${{ matrix.arch }}, with its notices
+      - name: Check it is built for ${{ matrix.arch }}, with its notices and camera description, and signed
         run: |
           exe="$APP/Contents/MacOS/Magic LumenSynth"
           file "$exe"
           file "$exe" | grep -q "${{ matrix.arch }}"
           find "$APP" -name THIRD_PARTY_NOTICES.md | grep -q .
+          plutil -extract NSCameraUsageDescription raw "$APP/Contents/Info.plist"   # Camera In needs it
+          codesign --verify --deep --strict "$APP"
 
       - name: Zip
         # ditto keeps the bundle's symlinks and permissions, which plain zip can break

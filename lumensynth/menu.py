@@ -24,7 +24,7 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "delete_selected", "rename_selected", "canvas", "stage_white", "graph_fit", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
-           "osc_help", "shortcuts", "check_updates", "check_updates_on_start", "about")
+           "osc_help", "shortcuts", "settings", "check_updates", "check_updates_on_start", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
              "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen"),
              "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
@@ -83,6 +83,8 @@ def _file(ctx):
             _item("Save as file…", "save_file", app_window=True),
             SEPARATOR,
             _item("Download TouchOSC layout", "download", {"url": TOUCHOSC_URL}),
+            SEPARATOR,
+            _item("Settings…", "settings"),
             SEPARATOR,
             _item("Quit", "quit", app_window=True)]
 

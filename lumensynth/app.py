@@ -5,7 +5,7 @@
     window.run(app.url, app.stopped, app.stop, folder)
     app.join()
 
-One thread runs the frames (run_live at 60 fps) and owns the GL context: the Host is made
+One thread runs the frames (run_live at File > Settings' frame rate) and owns the GL context: the Host is made
 there, and the patch is reopened there (settings.Session). Around it:
   OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py)
   the MIDI clock sources (midi.py): rtpMIDI on 5004/5005, and USB MIDI (its first port) when
@@ -48,6 +48,7 @@ HTTP API (JSON in and out):
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
                               waiting to bind, and why the mappings can't be kept), the frame count,
                               the fps it runs at ("fps": FrameMeter.status, live.py: target, actual,
+                              headroom, "setting" (a rate or "auto"),
                               render_ms and the status line's colour, level),
                               the patch's Outputs ("outputs": [{"id", "name"}], what Full preview offers),
                               the Patches library's names ("patches") and the running patch's
@@ -102,6 +103,19 @@ HTTP API (JSON in and out):
   POST /api/update/check      {}: check again now (on a thread of its own); {"ok"}
   POST /api/update/settings   {"check_on_start"}: check when the app starts, or not; {"ok"}
   POST /api/update/open       {}: open the update's release page in the browser; {"ok"}
+  POST /api/update/install    {}: install the update in place (the Windows exe: Updater.install_async)
+                              and restart; {"ok"} or {"ok": false, "error"} (it can't be here)
+  GET  /api/settings          File > Settings: {"ports": the ports kept for the next start
+                              (settings.read_ports), "running": those this run uses (the HTTP
+                              server's as it found one free), "from_flags": the ones the command
+                              line gave this run, "defaults"; "frame_rate": {"rate", "headroom"}
+                              (settings.read_frame_rate), "frame_rate_defaults", "rates", "auto",
+                              "headroom_range", "fps_pinned" (a rate this run was given)}
+  POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi"}, "frame_rate": {"rate",
+                              "headroom"}} (either or both): keep the ports for the next start
+                              (settings.write_ports) and run at the frame rate from the next frame
+                              (settings.write_frame_rate); {"ok", "ports", "frame_rate"} or
+                              {"ok": false, "error"}, keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
 import functools
@@ -128,7 +142,7 @@ from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, PA
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
-from .live import FPS, FrameMeter, run_live
+from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
 from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES
@@ -249,22 +263,29 @@ class _Server(ThreadingHTTPServer):
 
 class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
-                 rtpmidi_port=RTPMIDI_PORT, fps=FPS, patch=None, draw=True, advertise=True):
+                 rtpmidi_port=RTPMIDI_PORT, fps=None, patch=None, draw=True, advertise=True,
+                 port_flags=()):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
         all, as on a computer without GL 3.3, to check the window where drawing can't be;
-        advertise False (--no-advertise): don't list the OSC port on the network (advertise.py)."""
-        self.folder, self.size, self.fps, self.patch_path = folder, size, fps, patch
+        advertise False (--no-advertise): don't list the OSC port on the network (advertise.py);
+        fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate)."""
+        self.folder, self.size, self.patch_path = folder, size, patch
+        self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
+        self.frame_rate = settings.read_frame_rate(folder)    # File > Settings: {"rate", "headroom"}
+        self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
+        self.fps = fps or (FPS if self.frame_rate["rate"] == AUTO else self.frame_rate["rate"])    # the rate now
         self.draw = draw
         self.advertiser = Advertiser() if advertise else None
         self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port}
+        self.port_flags = set(port_flags)       # the ports the command line gave (File > Settings' are the rest)
         self.stopped = threading.Event()        # set: the app is stopping (the window closes)
         self._ready = threading.Event()
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = None
         self.frame = 0                          # frames run
-        self.meter = FrameMeter(fps)            # the fps it runs at and each frame's work (live.py)
+        self.meter = FrameMeter(self.fps, headroom=self.frame_rate["headroom"])   # the fps it runs at (live.py)
         self._epoch = time.perf_counter()
         self._jobs = queue.Queue()              # work for the frame thread: [(fn, answer queue)]
         self._images = {}                       # preview key -> (uint8 array, frame)
@@ -275,8 +296,8 @@ class App:
         self.patch_name = None                  # the running patch's name in the library, if it has one
         self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
         self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
-        self.viewer_feed = ViewerFeed(fps)      # Viewer panes' pictures (viewer_feed.py)
-        self.updater = Updater(folder)          # the update check; __main__ starts it at launch
+        self.viewer_feed = ViewerFeed(self.fps)     # Viewer panes' pictures (viewer_feed.py)
+        self.updater = Updater.for_this_app(folder)    # the update check; __main__ starts it at launch
         self._threads = []
         self.server = None
         self.url = None
@@ -366,7 +387,6 @@ class App:
             previews = Previews(host.ctx)
             readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
             self._ready.set()
-            every = max(1, round(self.fps / PREVIEW_FPS))
 
             def each_frame(n):
                 self.frame = n
@@ -374,11 +394,11 @@ class App:
                 if self.feedback is not None:
                     self.feedback.tick()        # modulated values move every frame
                 self._viewers(host, readback, n)
-                if n % every == 0:
+                if n % max(1, round(self.fps / PREVIEW_FPS)) == 0:
                     self._images.update(previews.collect())
                     previews.request(host.graph, self._preview_sizes(host), n)
 
-            run_live(host, fps=self.fps, stop=self.stopped, clock=self.now, each_frame=each_frame,
+            run_live(host, fps=self._rate, stop=self.stopped, clock=self.now, each_frame=each_frame,
                      meter=self.meter)
         except Exception:
             log.exception("the frames stopped")
@@ -505,6 +525,53 @@ class App:
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS},
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
 
+    def _rate(self):
+        """The frame rate to run the next frame at (run_live asks before each frame): this run's,
+        File > Settings', or Automatic's choice for the render time measured."""
+        rate = self.fps_pinned or self.frame_rate["rate"]
+        if rate == AUTO:
+            rate = self.auto_rate.rate(self.now(), self.meter.render_ms(), self.frame_rate["headroom"])
+        if rate != self.fps:
+            self.fps = self.viewer_feed.fps = rate
+            self.meter.retarget(rate)
+        return rate
+
+    def set_frame_rate(self, doc):
+        """Run at File > Settings' frame rate and headroom from the next frame on."""
+        if doc["rate"] == AUTO and self.frame_rate["rate"] != AUTO:
+            self.auto_rate.reset()
+        self.frame_rate = doc
+        self.meter.headroom = doc["headroom"]
+
+    def settings_state(self):
+        """File > Settings (GET /api/settings)."""
+        running = dict(self.ports)
+        if self.server is not None:
+            running["http"] = self.server.server_address[1]
+        return {"ports": settings.read_ports(self.folder), "running": running,
+                "from_flags": sorted(self.port_flags), "defaults": dict(settings.DEFAULT_PORTS),
+                "frame_rate": dict(self.frame_rate), "frame_rate_defaults": dict(settings.DEFAULT_FRAME_RATE),
+                "rates": list(RATES), "auto": AUTO, "headroom_range": list(settings.HEADROOM_RANGE),
+                "fps_pinned": self.fps_pinned}
+
+    def save_settings(self, body):
+        """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
+        from now on. Nothing is kept unless all of it will do."""
+        try:
+            ports = settings.check_ports(body.get("ports")) if "ports" in body else None
+            rate = settings.check_frame_rate(body.get("frame_rate")) if "frame_rate" in body else None
+            out = {"ok": True}
+            if ports is not None:
+                out["ports"] = settings.write_ports(self.folder, ports)
+            if rate is not None:
+                out["frame_rate"] = settings.write_frame_rate(self.folder, rate)
+                self.set_frame_rate(out["frame_rate"])
+            return out
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            return {"ok": False, "error": f"couldn't keep the settings: {e}"}
+
     def menu(self, window):
         """The menu bar of the page showing `window` (menu.build)."""
         host = self.host
@@ -558,7 +625,8 @@ class App:
                 "link": status["link"],
                 "instances": instances, "measures": host.measures(),
                 "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
-                "frame": self.frame, "fps": self.meter.status(), "looks": host.look_names(),
+                "frame": self.frame, "fps": dict(self.meter.status(), setting=self.fps_pinned or self.frame_rate["rate"]),
+                "looks": host.look_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
@@ -815,6 +883,8 @@ def _handler(app):
                 return self._json(app.menu(urllib.parse.parse_qs(query).get("window", [None])[0]))
             if path == "/api/update":
                 return self._json(app.updater.status())
+            if path == "/api/settings":
+                return self._json(app.settings_state())
             if path.startswith("/api/preview/") and path.endswith(".png"):
                 output = urllib.parse.parse_qs(query).get("output", [None])[0]
                 found = app.preview_png(urllib.parse.unquote(path[len("/api/preview/"):-4]), output)
@@ -862,6 +932,14 @@ def _handler(app):
                 return self._json({"ok": True})
             if path == "/api/update/settings":
                 app.updater.set_check_on_start(bool(body.get("check_on_start")))
+                return self._json({"ok": True})
+            if path == "/api/settings":
+                return self._json(app.save_settings(body))
+            if path == "/api/update/install":
+                try:
+                    app.updater.install_async(app.stop)     # stops once the new exe is in place
+                except RuntimeError as e:
+                    return self._json({"ok": False, "error": str(e)})
                 return self._json({"ok": True})
             if path == "/api/update/open":
                 page = app.updater.page()           # only the page GitHub named, never one sent here

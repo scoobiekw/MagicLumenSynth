@@ -194,6 +194,7 @@ def test_with_no_window_it_doesnt_check_for_updates_and_the_page_can_turn_the_ch
     status = app.json("/api/update")                    # --no-window (tests, dev): no check at start
     assert (status["checked"], status["checking"], status["check_on_start"]) == (False, False, True)
     assert app.post("/api/update/open", {}) == {"ok": False}            # nothing found, nothing to open
+    assert app.post("/api/update/install", {})["ok"] is False           # nothing found, nothing to install
     try:
         assert app.post("/api/update/settings", {"check_on_start": False}) == {"ok": True}
         assert app.json("/api/update")["check_on_start"] is False
@@ -201,6 +202,53 @@ def test_with_no_window_it_doesnt_check_for_updates_and_the_page_can_turn_the_ch
         assert next(i for i in help_menu["items"] if i.get("action") == "check_updates_on_start")["checked"] is False
     finally:
         app.post("/api/update/settings", {"check_on_start": True})
+
+
+def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_command_line_gave(app):
+    got = app.json("/api/settings")
+    assert got["ports"] == got["defaults"] == {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004}
+    assert got["from_flags"] == ["feedback", "http", "osc", "rtpmidi"]           # the test gives them all
+    assert got["running"]["osc"] == app.osc_port and app.url.endswith(f":{got['running']['http']}")
+    wanted = {"http": 8800, "osc": 9100, "feedback": 9101, "rtpmidi": 5104}
+    try:
+        assert app.post("/api/settings", {"ports": wanted}) == {"ok": True, "ports": wanted}
+        assert app.json("/api/settings")["ports"] == wanted
+        refused = app.post("/api/settings", {"ports": {**wanted, "feedback": 9100}})
+        assert refused["ok"] is False and "different ports" in refused["error"]
+        assert app.json("/api/settings")["ports"] == wanted                         # nothing changed
+        assert app.json("/api/settings")["running"]["osc"] == app.osc_port           # until the next start
+    finally:
+        app.post("/api/settings", {"ports": got["defaults"]})
+
+
+def wait_for_target(app, target, seconds=10):
+    deadline = time.monotonic() + seconds
+    while (fps := app.json("/api/state")["fps"])["target"] != target and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return fps
+
+
+def test_file_settings_sets_the_frame_rate_and_headroom_at_once(app):
+    got = app.json("/api/settings")
+    assert got["frame_rate"] == got["frame_rate_defaults"] == {"rate": 60, "headroom": 0.9}
+    assert got["rates"] == [60, 50, 30, 25] and got["auto"] == "auto" and got["fps_pinned"] is None
+    try:
+        wanted = {"rate": 30, "headroom": 0.8}
+        assert app.post("/api/settings", {"frame_rate": wanted}) == {"ok": True, "frame_rate": wanted}
+        fps = wait_for_target(app, 30)
+        assert (fps["target"], fps["setting"], fps["headroom"]) == (30, 30, 0.8)
+        assert app.json("/api/settings")["frame_rate"] == wanted                    # kept
+        refused = app.post("/api/settings", {"frame_rate": {"rate": 48}})
+        assert refused["ok"] is False and "60, 50, 30, 25" in refused["error"]
+        refused = app.post("/api/settings", {"frame_rate": {"rate": 25, "headroom": 0.9},
+                                             "ports": {**got["ports"], "feedback": got["ports"]["osc"]}})
+        assert refused["ok"] is False                                               # bad ports: neither kept
+        assert app.json("/api/settings")["frame_rate"] == wanted
+        assert app.post("/api/settings", {"frame_rate": {"rate": "auto"}})["ok"]
+        assert app.json("/api/state")["fps"]["setting"] == "auto"
+    finally:
+        app.post("/api/settings", {"frame_rate": got["frame_rate_defaults"]})
+    assert wait_for_target(app, 60)["target"] == 60
 
 
 def test_it_reopens_the_last_patch_at_start(tmp_path):
