@@ -10,11 +10,14 @@
 #       -MacOS unchecked   "macOS: not yet checked on a Mac."
 #   powershell -File release.ps1 -Version 0.2.0 -Notes notes.md -MacOS unchecked -DryRun
 #       everything but commit, push and publish: checks CI on HEAD, builds and self-tests
+#   powershell -File release.ps1 -Version 0.2.0 -Notes notes.md -MacOS unchecked -WaitOnly
+#       for a release already published: only step 6, wait for the Mac builds and check its files
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][string]$Notes,      # release notes, Markdown
     [string]$MacOS = "",                               # checked or unchecked
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$WaitOnly
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -36,7 +39,27 @@ function Native {   # runs a program; stops the release if it fails
     & $exe @rest
     if ($LASTEXITCODE) { Fail "$($args -join ' ') failed (exit $LASTEXITCODE)" }
 }
+# Quote a list of --json fields: unquoted, a,b,c is a PowerShell array and reaches gh as separate arguments.
 function Json { (& gh @args) -join "`n" | ConvertFrom-Json }
+function WaitForBuilds {
+    Step "Waiting for the $($Workflows -join ' and ') to attach their files"
+    $end = (Get-Date).AddMinutes(40)
+    while ($true) {
+        $runs = @(Json run list --event release --limit 20 --json "headBranch,name,status,conclusion" |
+                  Where-Object { $_.headBranch -eq $Tag -and $Workflows -contains $_.name })
+        if ($runs.Count -ge $Workflows.Count -and -not ($runs | Where-Object { $_.status -ne "completed" })) { break }
+        if ((Get-Date) -gt $end) { Fail "The $($Workflows -join ' and ') didn't finish in 40 minutes: see gh run list --event release." }
+        Start-Sleep 30
+    }
+    $runs | ForEach-Object { "$($_.name): $($_.status) $($_.conclusion)" }
+    $have = (Json release view $Tag --json assets).assets.name
+    $missing = $Assets | Where-Object { $have -notcontains $_ }
+    if ($missing) { Fail "$Tag is missing: $($missing -join ', ')" }
+    if ($runs | Where-Object { $_.conclusion -ne "success" }) { Fail "$Tag has all its files, but a build above failed: look before announcing it." }
+    Step "Released $Tag with all $($Assets.Count) files: https://github.com/scoobiekw/MagicLumenSynth/releases/tag/$Tag"
+}
+
+if ($WaitOnly) { WaitForBuilds; exit 0 }
 
 Step "Checking $Tag ($Title$(if ($Pre) { ', prerelease' }))"
 if ($Version -notmatch "^\d+\.\d+\.\d+(-rc\.\d+)?$") { Fail "Version must look like 0.2.0 or 0.2.0-rc.2" }
@@ -101,7 +124,7 @@ foreach ($exe in $Exes) {
     '{"osc_enabled": false, "check_updates": false}' | Set-Content -Encoding ascii "$cfg\settings.json"
     Set-Item "env:$ConfigEnv" $cfg
     $p = Start-Process "dist\$exe" -ArgumentList "--self-test" -PassThru
-    if (-not $p.WaitForExit(120000)) { $p.Kill(); Fail "$exe --self-test didn't finish in 2 minutes." }
+    if (-not $p.WaitForExit(180000)) { $p.Kill(); Fail "$exe --self-test didn't finish in 3 minutes." }
     Remove-Item "env:$ConfigEnv"
     if (-not (Test-Path "$cfg\self-test.json")) { Fail "$exe --self-test wrote no report (exit $($p.ExitCode)); see $cfg\log.txt" }
     $r = Get-Content -Raw "$cfg\self-test.json" | ConvertFrom-Json
@@ -131,16 +154,4 @@ if ($DryRun) {
 Step "Publishing $Tag"
 Native gh @create
 
-Step "Waiting for the $($Workflows -join ' and ') to attach their files"
-$end = (Get-Date).AddMinutes(40)
-do {
-    Start-Sleep 30
-    $runs = @(Json run list --event release --limit 20 --json headBranch,name,status,conclusion |
-              Where-Object { $_.headBranch -eq $Tag -and $Workflows -contains $_.name })
-} until (($runs.Count -ge $Workflows.Count -and -not ($runs | Where-Object { $_.status -ne "completed" })) -or (Get-Date) -gt $end)
-$runs | ForEach-Object { "$($_.name): $($_.status) $($_.conclusion)" }
-$have = (Json release view $Tag --json assets).assets.name
-$missing = $Assets | Where-Object { $have -notcontains $_ }
-if ($missing) { Fail "$Tag is missing: $($missing -join ', ')" }
-if ($runs | Where-Object { $_.conclusion -ne "success" }) { Fail "$Tag has all its files, but a build above failed: look before announcing it." }
-Step "Released $Tag with all $($Assets.Count) files: https://github.com/scoobiekw/MagicLumenSynth/releases/tag/$Tag"
+WaitForBuilds

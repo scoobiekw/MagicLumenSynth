@@ -68,6 +68,12 @@ VIEWER1_OK = {"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}
     ({"instances": 0, "host_frames": 0}, 2),
     ({"host_frames": None}, 2),         # the page never had the host's frame count
     ({"ready": False}, 1),              # the page never started
+    # ... as the host, drawing on the CPU, drew too slowly for the window to get a turn: can't draw
+    ({"ready": False, "renderer": "Apple Software Renderer", "host_fps_by_then": 2.5}, 2),
+    ({"ready": False, "renderer": "llvmpipe (LLVM 15.0.7, 256 bits)", "host_fps_by_then": 0}, 2),
+    ({"ready": False, "renderer": "Apple M1", "host_fps_by_then": 0}, 1),    # on a GPU: broken
+    ({"ready": False, "renderer": "Apple Software Renderer", "host_fps_by_then": 30}, 1),   # fast enough
+    ({"ready": False, "renderer": "Apple Software Renderer"}, 1),   # no rate: it gave up for another reason
     ({"title": "Magic Moire Studio"}, 1),
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 9.5, "seconds": 2}]}, 0),     # at its refresh cap
     ({"viewers": [{"id": "viewer1", "cap": 10, "fps": 0, "seconds": 0}]}, 1),       # a pane got nothing
