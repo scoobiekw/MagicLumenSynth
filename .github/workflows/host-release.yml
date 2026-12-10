@@ -106,7 +106,7 @@ jobs:
             kill $pid; echo "::error::The self-test didn't finish in 360 s: its threads' stacks are above"; exit 1
           fi
           set +e; wait $pid; code=$?; set -e
-          cat "$RUNNER_TEMP/st/self-test.json" || echo "no self-test.json"
+          cat "$RUNNER_TEMP/st/self-test.json" && echo || echo "no self-test.json"
           if [ $code -eq 2 ]; then echo "::warning::This runner can't draw (self-test.json above says why): the window is untested"; exit 0; fi
           exit $code
 
