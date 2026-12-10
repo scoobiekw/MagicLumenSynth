@@ -40,7 +40,9 @@ function Native {   # runs a program; stops the release if it fails
     if ($LASTEXITCODE) { Fail "$($args -join ' ') failed (exit $LASTEXITCODE)" }
 }
 # Quote a list of --json fields: unquoted, a,b,c is a PowerShell array and reaches gh as separate arguments.
-function Json { (& gh @args) -join "`n" | ConvertFrom-Json }
+# Windows PowerShell 5.1's ConvertFrom-Json passes a JSON array on as ONE object, so a Where-Object
+# after it would test the whole list at once and match nothing; ForEach-Object unrolls it.
+function Json { (& gh @args) -join "`n" | ConvertFrom-Json | ForEach-Object { $_ } }
 function WaitForBuilds {
     Step "Waiting for the $($Workflows -join ' and ') to attach their files"
     $end = (Get-Date).AddMinutes(40)
