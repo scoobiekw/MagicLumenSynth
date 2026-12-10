@@ -83,6 +83,7 @@
   .param .val input[type=number] { width: 60px; }
   .param .unit { color: var(--dim); font-size: 11px; }
   .presets { display: flex; gap: 4px; align-items: center; margin: 4px 0; }
+  select.pick { width: 1.9em; padding: 2px 0; }      /* every source or display found, beside its text field */
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
   .param.learnable { grid-template-columns: 92px 1fr 88px auto; }
   .midi { display: inline-flex; gap: 2px; } .midi .learning { color: var(--accent); }
@@ -279,6 +280,12 @@ async function coverOk(display) {
   return !r.ui || confirm(`${r.name} is the display MagicLumenSynth's window is on: Full Screen will cover it.\n\n`
                           + "Ctrl+Shift+D switches Full Screen off again.\n\nCover it?");
 }
+// A pick (select.pick) beside a text field: a blank first entry, then `options`.
+function fillPick(id, options) {
+  const pick = document.getElementById(id);
+  if (pick) pick.replaceChildren(new Option("", ""), ...options);
+}
+
 const fullScreenValue = (inst, id) => {             // a Full Screen's parameter as the page last saw it
   const now = STATE && STATE.instances.find(i => i.id === inst.id);
   const p = (now || inst).params.find(p => p.id === id);
@@ -344,15 +351,24 @@ function control(inst, p) {
     update = q => { if (document.activeElement !== c) c.value = q.value; };
   } else {
     const t = Object.assign(document.createElement("input"), {type: "text"});
-    if (p.id === inst.names_source) {             // a source module's: offer the sources found
-      const list = Object.assign(document.createElement("datalist"), {id: `sources-${inst.id}`});
+    // A source module's sources found, or a Full Screen's displays connected: a datalist suggests
+    // them while typing (it shows only those matching what the field holds), and the pick beside
+    // it always lists them all; picking one sets the field as typing it would.
+    const offer = p.id === inst.names_source ? "sources" : p.id === inst.names_display ? "displays" : null;
+    let pick = null;
+    if (offer) {
+      const list = Object.assign(document.createElement("datalist"), {id: `${offer}-${inst.id}`});
       t.setAttribute("list", list.id);
-      t.title = `"any" takes the first ${inst.receives_over} source found; part of a name finds it too`;
-      row.append(list);
-    } else if (p.id === inst.names_display) {     // a Full Screen's: offer the displays connected
-      const list = Object.assign(document.createElement("datalist"), {id: `displays-${inst.id}`});
-      t.setAttribute("list", list.id);
-      t.title = "The display to fill: its name, or its number in the list";
+      t.title = offer === "sources" ? `"any" takes the first ${inst.receives_over} source found; part of a name finds it too`
+                                    : "The display to fill: its name, or its number in the list";
+      pick = Object.assign(document.createElement("select"),
+                                 {id: `pick-${offer}-${inst.id}`, className: "pick", title: `Every ${offer === "sources" ? "source found" : "display connected"}`});
+      pick.onchange = () => {
+        if (!pick.value) return;
+        t.value = pick.value;
+        pick.selectedIndex = 0;
+        t.onchange();
+      };
       row.append(list);
     }
     t.onchange = async () => {
@@ -362,7 +378,7 @@ function control(inst, p) {
       }
       send(addr, t.value);
     };
-    row.append(t, document.createElement("span"));
+    row.append(t, ...(pick ? [pick] : []), document.createElement("span"));
     update = q => { if (document.activeElement !== t) t.value = q.value; };
   }
   const modUpdate = modulator(p, addr, row);
@@ -955,6 +971,7 @@ function render(s) {
       if (list && list.dataset.names !== want) {
         list.dataset.names = want;
         list.replaceChildren(...["any", ...inst.sources].map(n => new Option(n)));
+        fillPick(`pick-sources-${inst.id}`, ["any", ...inst.sources].map(n => new Option(n)));
       }
     }
     if (inst.full_screen) {
@@ -964,6 +981,7 @@ function render(s) {
       if (list && list.dataset.names !== want) {
         list.dataset.names = want;
         list.replaceChildren(...inst.displays.map(d => new Option(d.label, d.name)));
+        fillPick(`pick-displays-${inst.id}`, inst.displays.map(d => new Option(d.label, d.name)));
       }
     }
     if (inst.sends_over) {
