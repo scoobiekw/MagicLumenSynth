@@ -731,13 +731,38 @@ function matrixGrid(inst) {
 // An input's Measurements (a Tracker's x, y, area...), with their live values, and a switch on
 // each to send it out over OSC, on the feedback port (Host.measure_address says where).
 function measuresGroup() {
+  // Each Measurement: its value, OSC out (#117), and the Triggers it fires crossing a level (#120)
   const el = Object.assign(document.createElement("div"), {className: "group", hidden: true});
   let names = "";
-  const boxes = {}, readouts = {};
+  const boxes = {}, readouts = {}, levels = [];
+  const triggerLabel = t => {
+    const inst = t.instance && STATE.instances.find(i => i.id === t.instance);
+    const who = inst ? inst.name : "Host";
+    return t.trigger === "look" ? `${who}: Look "${t.args[1]}" on ${t.args[0]}` : `${who}: ${t.trigger}`;
+  };
+  const choices = () => {                     // every Trigger, a Router's look once per input and Look
+    const out = [];
+    for (const t of STATE.triggers || []) {
+      if (!t.args) { out.push({target: t.address, args: [], label: triggerLabel(t)}); continue; }
+      const inst = STATE.instances.find(i => i.id === t.instance);
+      for (const input of (inst && inst.inputs) || [])
+        for (const look of STATE.looks || [])
+          out.push({target: t.address, args: [input, look], label: triggerLabel({...t, args: [input, look]})});
+    }
+    return out;
+  };
+  const number = (value, title, onset) => {
+    const n = Object.assign(document.createElement("input"), {type: "number", step: 0.01, value, title});
+    n.style.width = "4.5em";
+    n.onchange = () => onset(parseFloat(n.value));
+    return n;
+  };
   const update = list => {
-    const sig = JSON.stringify(list.map(m => m.name));
+    const sig = JSON.stringify([list.map(m => [m.name, m.triggers.map(t => [t.index, t.target, t.args])]),
+                                (STATE.triggers || []).map(t => t.address), STATE.looks]);
     if (sig !== names) {
       names = sig;
+      levels.length = 0;
       el.replaceChildren(Object.assign(document.createElement("h3"), {textContent: "Measurements"}));
       for (const m of list) {
         const row = Object.assign(document.createElement("div"), {className: "param"});
@@ -748,10 +773,49 @@ function measuresGroup() {
         const out = document.createElement("label");
         out.title = "Send it out over OSC, on the feedback port";
         out.append(box, " OSC out");
+        const add = document.createElement("select");
+        add.title = "Fire a Trigger when this Measurement rises past a level";
+        const options = choices();
+        add.append(new Option("+ Trigger…", ""), ...options.map((c, n) => new Option(c.label, n)));
+        add.onchange = () => {
+          const c = options[add.value];
+          if (c) send(CFG.control.measure_trigger + "add", m.name, c.target, ...c.args);
+          add.value = "";
+        };
         row.append(label, readouts[m.name], out);
         el.append(row);
+        const line = () => {                  // a line under the row: its mappings, then the picker
+          const d = document.createElement("div");
+          Object.assign(d.style, {display: "flex", alignItems: "center", gap: "6px", margin: "0 0 4px 12px"});
+          return d;
+        };
+        for (const t of m.triggers) {
+          const fires = line();
+          const what = Object.assign(document.createElement("span"), {className: "label",
+            textContent: "↳ " + triggerLabel({...(STATE.triggers || []).find(x => x.address === t.target) || {trigger: t.target}, args: t.args}),
+            title: `Fires ${t.target} once as ${m.label} rises past the level; again only after it falls below level − gap`});
+          const level = number(t.level, "Fires as it rises past this", v => send(CFG.control.measure_trigger + "set", t.index, v, gap.valueAsNumber));
+          const gap = number(t.gap, "Re-arms once it falls this far below the level", v => send(CFG.control.measure_trigger + "set", t.index, level.valueAsNumber, v));
+          levels.push([t, level, gap]);
+          const remove = Object.assign(document.createElement("button"), {textContent: "✕", title: "Stop firing this Trigger"});
+          remove.onclick = () => send(CFG.control.measure_trigger + "remove", t.index);
+          Object.assign(what.style, {flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis",
+                                     whiteSpace: "nowrap", color: "var(--dim)"});
+          fires.append(what, "level", level, "gap", gap, remove);
+          el.append(fires);
+        }
+        const adding = line();
+        adding.append(add);
+        el.append(adding);
       }
       el.hidden = !list.length;
+    }
+    const now = Object.fromEntries(list.flatMap(m => m.triggers.map(t => [t.index, t])));
+    for (const [t, level, gap] of levels) {
+      const live = now[t.index];
+      if (!live) continue;
+      if (document.activeElement !== level) level.value = live.level;
+      if (document.activeElement !== gap) gap.value = live.gap;
     }
     for (const m of list) {
       readouts[m.name].textContent = fmt(m.value);

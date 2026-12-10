@@ -506,6 +506,10 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     assert app.control(control["tap"])["ok"]
     assert app.control(control["fullscreen_toggle"])["ok"]
     assert app.control(control["measure_send"], "Tracker 1/x", 1)["ok"]
+    tap = next(t["address"] for t in app.json("/api/state")["triggers"] if t["trigger"] == "tap")
+    assert app.control(control["measure_trigger"] + "add", "Tracker 1/x", tap)["ok"]  # Triggers from Measurements
+    assert app.control(control["measure_trigger"] + "remove", 0)["ok"]       # it was there to remove
+    assert not app.control(control["measure_trigger"] + "remove", 0)["ok"]   # and is gone
     assert config["graph_box"] == node_graph.BOX        # the node graph's boxes: Tidy lays them out
     page, _ = app.get("/")
     assert b"/lumensynth/" not in page
