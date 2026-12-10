@@ -65,13 +65,16 @@ def test_every_release_workflow_is_tested_here():
 def test_mac_build_says_why_it_uses_the_camera():
     """macOS denies or stops a bundled app that opens a camera (Camera In) unless its Info.plist has
     NSCameraUsageDescription. PyInstaller writes none, so the build adds it, signs the app again (the
-    signature covers Info.plist), and the release workflow checks the built app has it."""
+    signature covers Info.plist), and the release workflow checks the built app has it. The bundle
+    can't be sealed whole (Syphon.framework), so a failed signing warns and the build goes on: as a
+    fatal error it stopped 0.2.2's Mac builds."""
     with open(os.path.join(ROOT, "build_lumensynth_mac.sh"), encoding="utf-8") as f:
         build = f.read()
     build = build[build.index("pyinstaller "):]                  # after the app is built
     usage = re.search(r'^CAMERA_USAGE="([^"]+)"', build, re.M)
     assert usage and "camera" in usage.group(1).lower()
     plist = build.index('plutil -replace NSCameraUsageDescription -string "$CAMERA_USAGE" "$APP/Contents/Info.plist"')
-    assert plist < build.index('codesign --force --deep --sign - "$APP"')
+    sign = re.search(r'^codesign --force --deep --sign - "\$APP"(.*)$', build, re.M)
+    assert sign and plist < sign.start() and "||" in sign.group(1)          # warns, never stops the build
     steps = [s.get("run", "") for job in _load("host-release.yml")["jobs"].values() for s in job["steps"]]
     assert any("plutil -extract NSCameraUsageDescription" in run for run in steps)

@@ -80,9 +80,9 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .prelude import KINDS
 from .services import SERVICES
 
-KINDS = ("picture", "phase", "coordinates", "polarization")
 PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color", "text")
 HOST_UNIFORMS = ("resolution", "time", "seed", "beat", "bpm", "beats_per_bar")   # graph.py sets these
 QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock

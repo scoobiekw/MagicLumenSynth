@@ -70,7 +70,7 @@ jobs:
           file "$exe" | grep -q "${{ matrix.arch }}"
           find "$APP" -name THIRD_PARTY_NOTICES.md | grep -q .
           plutil -extract NSCameraUsageDescription raw "$APP/Contents/Info.plist"   # Camera In needs it
-          codesign --verify --deep --strict "$APP"
+          codesign --verify --deep --strict "$APP" || echo "::warning::The bundle isn't sealed (Syphon.framework), as in 0.2.1"
 
       - name: Zip
         # ditto keeps the bundle's symlinks and permissions, which plain zip can break

@@ -50,16 +50,33 @@ texture_in, ndi, camera
           vec2 source_size         its width, height in px
           int source_live          1 once a frame has come
           int source_top_first     1 when its first row is the picture's top
+
+tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 1). After the
+        pass, its Picture input is drawn small (at most tracking.WORK_WIDTH px wide: every n-th
+        pixel, over black, sRGB-encoded) into an RGBA8 texture and read into a pixel buffer
+        without waiting; the next frame maps it and hands it to the instance's Tracker, whose
+        thread measures it (so its Measurements are a frame behind, and run_frame never stalls
+        on the GPU or the analysis). The Tracker publishes them to the host's Measurements as
+        "<instance name>/x", "y" (bipolar), "area", "luminance" and "spread" (unipolar), offered
+        under the instance's name (and offered again under a new one when it is renamed). A
+        Tracker is watched (on_air.py): its chain runs even when nothing on air shows it. Sets:
+          vec2 track_centre        the centroid last measured, -1..+1, +y down
+          float track_area, track_luminance, track_spread
 """
 import moderngl
+import numpy as np
 
-from . import routers, screens, spectral
+from . import routers, screens, spectral, tracking
+from .measurements import BIPOLAR, UNIPOLAR
+from .prelude import PRELUDE
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
 
 
 class Service:
+    watched = False         # True: the instance runs every frame, on air or not (on_air.py)
+
     def uniforms(self, params, unit):
         return {}
 
@@ -264,5 +281,97 @@ class CameraService(SourceService):
     name = "device"
 
 
+SHRINK = """uniform sampler2D picture;
+uniform int plug;
+uniform int kind;
+uniform ivec2 step_px;
+out vec4 small;
+void main() {
+    vec4 v = plug == 1 ? lumen_picture(texelFetch(picture, ivec2(gl_FragCoord.xy) * step_px, 0), kind) : vec4(0.0);
+    small = vec4(lumen_encode_srgb(v.rgb), 1.0);
+}
+"""
+
+
+class TrackerService(Service):
+    """A Tracker's readback, its analysis thread and its Measurements (see the docstring)."""
+    watched = True
+    MEASURES = (("x", BIPOLAR), ("y", BIPOLAR), ("area", UNIPOLAR), ("luminance", UNIPOLAR),
+                ("spread", UNIPOLAR))
+
+    def __init__(self, graph):
+        self.graph = graph
+        ctx = graph.ctx
+        w, h = graph.size
+        step = max(1, -(-w // tracking.WORK_WIDTH))     # tracking.shrink's whole steps
+        self.small_size = (max(1, w // step), max(1, h // step))
+        self.texture = ctx.texture(self.small_size, 4, dtype="f1")
+        self.fbo = ctx.framebuffer(color_attachments=[self.texture])
+        self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + SHRINK)
+        self.program["step_px"].value = (step, step)
+        self.vao = ctx.vertex_array(self.program, [])
+        size = self.small_size[0] * self.small_size[1] * 4
+        self.buffers = [ctx.buffer(reserve=size) for _ in range(2)]
+        self._next, self._pending = 0, None     # the buffer read into last frame, mapped this one
+        self.name = None                        # the instance name its Measurements are under
+        self.tracker = tracking.Tracker(self._publish)
+
+    def _publish(self, m):                      # the Tracker's thread
+        name = self.name
+        if name is not None:
+            values = (m.cx, m.cy, m.area, m.luminance, m.spread)
+            self.graph.measurements.publish({f"{name}/{k}": v for (k, _), v in zip(self.MEASURES, values)})
+
+    def _offer(self, name):
+        """Offer its Measurements under `name` (new names first, so a Follower never finds them
+        missing; the host has usually renamed them already), then withdraw any under the old one."""
+        store = self.graph.measurements
+        for k, polarity in self.MEASURES:
+            store.offer(f"{name}/{k}", k, polarity, group=name, owner=self)
+        if self.name is not None and self.name != name:
+            store.withdraw(self, [f"{self.name}/{k}" for k, _ in self.MEASURES])
+        self.name = name
+        self._publish(self.tracker.result())
+
+    def uniforms(self, params, unit):
+        m = self.tracker.result()
+        return {"track_centre": (m.cx, m.cy), "track_area": m.area, "track_luminance": m.luminance,
+                "track_spread": m.spread}
+
+    def after(self, inst, params, on_air):
+        if inst.name != self.name:
+            self._offer(inst.name)
+        if not on_air:                          # the warm-up, or an inspection: nothing to measure
+            return
+        if self._pending is not None:           # last frame's read: done by now
+            w, h = self.small_size
+            frame = np.frombuffer(self._pending.read(), np.uint8).reshape(h, w, 4)[::-1, :, 2::-1]   # top first, BGR
+            settings = tracking.Settings(threshold=float(params["threshold"]), invert=bool(params["invert"]),
+                                         dish=(float(params["dish_x"]), float(params["dish_y"]),
+                                               float(params["dish_radius"])), lost=params["lost"])
+            self.tracker.hand(frame, settings)
+            self._pending = None
+        wire = self.graph.wire_texture(inst, "picture")
+        if wire is None:
+            return
+        texture, kind = wire
+        texture.use(0)
+        self.program["picture"].value = 0
+        self.program["plug"].value = 1
+        self.program["kind"].value = kind
+        self.fbo.use()
+        self.vao.render(moderngl.TRIANGLES, vertices=3)
+        buffer = self.buffers[self._next]
+        self.fbo.read_into(buffer, components=4, dtype="f1")   # into a pixel buffer: no wait
+        self._pending, self._next = buffer, 1 - self._next
+
+    def release(self):
+        self.tracker.stop()
+        self.graph.measurements.withdraw(self)
+        for obj in (self.vao, self.program, self.fbo, self.texture, *self.buffers):
+            obj.release()
+
+
 SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
-            "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService}
+            "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
+            "tracker": TrackerService}

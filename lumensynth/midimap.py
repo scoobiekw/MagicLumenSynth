@@ -3,7 +3,8 @@
 Learn mode maps by moving the control once: learn(address) waits for the next message that fits
 the target, binds it, and stops learning (cancel() stops it without binding).
   a parameter (/lumensynth/<instance>/<param>, a float or a choice), or a modulator's depth or
-      rate (/lumensynth/<instance>/<param>/mod/depth|rate): the next CC that moves. Its values
+      rate, or a Follower's gain, attack or release (/lumensynth/<instance>/<param>/mod/<setting>):
+      the next CC that moves. Its values
       0-127 then set the target's /norm (0..1 through its curve), so they glide as any change
       does.
   a toggle (/lumensynth/<instance>/<param>): the next note or CC press. A note on then flips
@@ -35,8 +36,8 @@ changed it (OSC, the page, a Preset, a Take landing). After every control change
 (Host.listeners) each mapped control's state is compared with what it was last sent, and only
 what changed goes out:
   a CC mapped to a parameter: its value, 0-127 along the parameter's curve (its /norm), as set
-      (where a glide goes, without a Modulator's swing); to a modulator's depth or rate: that,
-      0-127 along its /norm (nothing while the parameter has no modulator)
+      (where a glide goes, without a Modulator's swing); to a modulator's setting: that, 0-127
+      along its /norm (nothing while the parameter has no modulator with that setting)
   a toggle's note or CC: 127 (lit) while it is on, else 0
   a value's note or CC (a Router's input buttons): 127 (lit) while the parameter has that value,
       else 0; a note as a note on with that velocity
@@ -63,7 +64,7 @@ MAPPINGS_FORMAT = 1
 CC, NOTE_ON, NOTE_OFF = 0xB0, 0x90, 0x80
 NORM_TYPES = ("float", "choice")      # parameter types a CC maps to (through /norm)
 LEARNABLE_TYPES = (*NORM_TYPES, "toggle", "trigger")
-LEARNABLE_MOD = tuple(k for k in ("depth", "rate") if k in NORM_SETTINGS)   # learned at <param>/mod/<k>
+LEARNABLE_MOD = tuple(k for k in ("depth", "rate", "gain", "attack", "release") if k in NORM_SETTINGS)   # learned at <param>/mod/<k>
 
 
 def learnable():
@@ -260,10 +261,10 @@ class MidiMap:
         if kind != "norm":
             return None
         if suffix:
-            lfo = inst.values.mods.get(p.id)
-            if lfo is None:
+            mod = inst.values.mods.get(p.id)
+            norm = mod.norm(suffix.split("/")[1]) if mod is not None else None
+            if norm is None:            # no modulator, or not one with that setting
                 return None
-            norm = lfo.norm(suffix.split("/")[1])
         else:
             norm = to_norm(p, v)
         return min(max(round(norm * 127), 0), 127)

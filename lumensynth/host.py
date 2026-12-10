@@ -34,7 +34,9 @@ manifest's suggested glide times (seconds) for this instance; `depth` sets field
 parameters' depths; `per_beat` lists the rate parameters that are a speed per beat of the
 master clock instead of per second (patches before it said "sync": {"flow": "beat"}, which
 still loads; the host writes per_beat). `mods` attaches modulators (modulators.py: LFOs) to
-parameters, at most one each, with their settings (format 2; older patches have none). A wire
+parameters, at most one each, with their settings (format 2; older patches have none): an LFO,
+or a Follower of a Measurement, {"source": "Tracker 1/x", "gain": 1, "attack": 0.02, "release":
+0.3, "depth": 0.5} (format 4; older patches' mods are all LFOs). A wire
 may end at a field-driven parameter instead of an input port.
 `clock` is the master clock's priority order (source ids; sources it doesn't list follow,
 network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
@@ -53,8 +55,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/mod/<setting>[/norm]
-                                           its modulator's shape, sync, rate, phase or depth
-                                           (modulators.py), attaching one; shape "off" removes it
+                                           its modulator's shape, sync, rate, phase or depth,
+                                           or a Follower's source, gain, attack, release or
+                                           depth (modulators.py), attaching one; shape "off"
+                                           removes it, source "lfo" makes it an LFO
     /lumensynth/<router>/program <n>       a Bus router's (bus_router.py) direct cut of input n to Program,
                                            at its quantize point
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
@@ -111,6 +115,10 @@ what ran.
 A Viewer (viewers.py) shows its wire or the last Preview (the last Router Preview change, or the
 instance last clicked: choose_preview); viewers() says what each shows. A Viewer in watch (a
 shown one) runs what it shows; an unshown one keeps nothing running.
+Measurements (measurements.py) are numbers inputs keep up to date on threads of their own, in
+the host's `measurements` store: set_time takes one snapshot a frame, which every Follower sees.
+measures() lists them for the page. Renaming an instance (its display name) moves the Followers
+of its Measurements, "<name>/<what>", to the new name.
 MIDI controllers reach the same paths through midi_map (midimap.py): a learned CC sets a
 parameter's /norm, a learned note or button fires a Trigger or sets one value (a Router's
 input buttons), and the host sends their LEDs and rings back their state (feedback, #73).
@@ -135,6 +143,7 @@ from .fades import Fades
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import QUANTIZE, ManifestError, Registry
+from .measurements import Measurements
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import PREFIX, address_key, first_number, whole
 from . import edits as edits_module
@@ -280,6 +289,8 @@ class Host:
         self.link = LinkSource(link_session)                 # Ableton Link (link_clock.py), off until switched on
         self.clock.add_source(self.link)
         self.clock.update(self.time)
+        self.measurements = Measurements()  # what inputs measure (measurements.py), any thread
+        self.measured = self.measurements.take()    # as of the last set_time
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
@@ -406,8 +417,8 @@ class Host:
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
         instances = self._instances(patch)
-        graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives)
-        graph.advance(self.time, clock=self.clock.reading())     # rates where they'd be had it run from 0 s: the same
+        graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements)
+        graph.advance(self.time, clock=self.clock.reading(), measures=self.measured)     # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
         graph.warm_up(self.time)            # off air: the running patch stays live until now
         with self.lock:
@@ -461,8 +472,9 @@ class Host:
         with self.lock:
             beat = self.clock.beat
             self.clock.update(seconds)
+            self.measured = self.measurements.take()
             if self.graph is not None:
-                self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading())
+                self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading(), self.measured)
             self.time = seconds
 
     def run_frame(self):
@@ -860,6 +872,7 @@ class Host:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
             edited = edits_module.apply(before, edits, self._main_ports)
+            self._rename_sources(before, edited)
             if edits and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits):
                 for raw in edited["instances"]:         # boxes moved or named in the node graph:
                     inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
@@ -873,6 +886,24 @@ class Host:
             elif not self._swap_in(before, edited, edits):
                 return
         self._changed()
+
+    def _rename_sources(self, before, edited):
+        """Followers of a renamed instance's Measurements follow its new name (host locked)."""
+        names = {raw["id"]: raw.get("name", raw["id"]) for raw in edited["instances"]}
+        for raw in before["instances"]:
+            old, new = raw.get("name", raw["id"]), names.get(raw["id"])
+            if new is not None and new != old:
+                self.measurements.rename(old, new)
+                for inst in self.graph.instances.values():
+                    inst.values.rename_source(old, new)
+
+    def measures(self):
+        """The Measurements as of the last frame, for the page: [{"name", "label", "group",
+        "polarity", "value"}] in the order offered."""
+        with self.lock:
+            snap = self.measured
+        return [{"name": o.name, "label": o.label, "group": o.group, "polarity": o.polarity,
+                 "value": snap.value(o.name)} for o in snap.offers()]
 
     def _swap_in(self, before, edited, edits):
         """apply_edits' compile and swap (host locked); False if the edits wait for the next frame."""
@@ -890,8 +921,8 @@ class Host:
                 inst.values = old.instances[iid].values     # where it is: glides, rate positions
                 inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
             else:
-                inst.values.advance(self.time, clock=self.clock.reading())     # as load_patch
-        graph = Graph(self.ctx, self.size, instances.values(), self.sends, self.receives)
+                inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)   # as load_patch
+        graph = Graph(self.ctx, self.size, instances.values(), self.sends, self.receives, self.measurements)
         graph.stage_white = self.stage_white
         try:
             graph.warm_up(self.time)                        # off air: compiles and runs once
@@ -974,8 +1005,8 @@ class Host:
                     if p.type == "trigger":
                         continue
                     addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
-                    lfo = inst.values.mods.get(p.id)
-                    if lfo is not None:
+                    mod = inst.values.mods.get(p.id)
+                    if mod is not None:
                         v = inst.values.modulated(p)
                     if p.type == "float":
                         out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v))])]
@@ -985,9 +1016,9 @@ class Host:
                         out.append((addr, [v]))
                     if p.field:
                         out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
-                    if lfo is not None:
+                    if mod is not None:
                         out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
-                                for k, v in lfo.settings().items()]
+                                for k, v in mod.settings().items()]
                 if routers.of(inst) is not None:    # how many inputs a controller's row offers
                     out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
             if self.clock.priority:             # the clock source a controller picked (#79)
