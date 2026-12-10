@@ -1,15 +1,15 @@
 """The FPS on the status line (live.py): FrameMeter's rolling average and fps_level's colours."""
 import os
 import sys
-import threading
-import time
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from lumensynth import live, settings  # noqa: E402
 from lumensynth.live import AutoRate, FrameMeter, auto_rate, fps_level  # noqa: E402
+from test_lumensynth_outputs import FakeHost, FakeTime  # noqa: E402
 
 
 @pytest.mark.parametrize("actual, render_ms, level", [
@@ -94,24 +94,12 @@ def test_the_frame_rate_setting_is_checked_kept_and_read_back(tmp_path):
 
 def test_run_live_follows_a_changing_rate(monkeypatch):
     """run_live asks for the rate before each frame: frames 0.01 s apart at 100 fps, then 0.02 s
-    apart at 50 fps."""
-
-    class Host:
-        lock = threading.Lock()
-        time = 0.0
-
-        def set_time(self, t):
-            pass
-
-        def run_frame(self):
-            pass
-
-    monkeypatch.setattr(live, "report", lambda host: None)
-    starts = []
-    rates = iter([100, 100, 100, 50, 50, 50, 50])
-    t0 = time.perf_counter()
-    live.run_live(Host(), seconds=0.09, fps=lambda: next(rates, 50),
-                  each_frame=lambda n: starts.append(time.perf_counter() - t0))
-    gaps = [b - a for a, b in zip(starts, starts[1:])]
-    assert gaps[0] == pytest.approx(0.01, abs=0.007)
-    assert gaps[-1] == pytest.approx(0.02, abs=0.007)
+    apart at 50 fps (on a fake clock, as test_lumensynth_outputs' pacing tests)."""
+    clock = FakeTime()
+    monkeypatch.setattr(live, "time", clock)
+    host = FakeHost(clock, lambda n: 0.002)
+    rates = iter([100, 100, 100])
+    live.run_live(host, seconds=0.1, fps=lambda: next(rates, 50))
+    gaps = np.diff(host.starts)
+    assert gaps[:2] == pytest.approx([0.01, 0.01], abs=1e-3)
+    assert gaps[2:] == pytest.approx([0.02] * len(gaps[2:]), abs=1e-3) and len(gaps) >= 4
