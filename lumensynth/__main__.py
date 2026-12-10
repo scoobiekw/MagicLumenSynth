@@ -10,6 +10,7 @@ current patch live at 60 fps, sending its Outputs over Spout or Syphon.
                         exits 2 if it works (a computer without a GPU to test it with)
         --port, --osc-port, --feedback-port, --rtpmidi-port   other ports than 8775 (or the
                         next free), 9010, 9011 and 5004
+        --no-advertise  don't list the OSC port on the network (TouchOSC's Browse finds it)
     python -m lumensynth --headless [--patch patch.json] [--size WxH] [--seconds S]
         the live run without a window or HTTP, until Ctrl+C (or S seconds)
     python -m lumensynth --out frame.png [--patch patch.json] [--size WxH] [--time T]
@@ -65,6 +66,8 @@ def main(argv=None):
     ap.add_argument("--osc-port", type=int, default=OSC_PORT)
     ap.add_argument("--feedback-port", type=int, default=FEEDBACK_PORT)
     ap.add_argument("--rtpmidi-port", type=int, default=RTPMIDI_PORT)
+    ap.add_argument("--no-advertise", action="store_true",
+                    help="don't list the OSC port on the network (Bonjour/Zeroconf, as TouchOSC browses)")
     args = ap.parse_args(argv)
     try:
         size = tuple(int(v) for v in args.size.lower().split("x"))
@@ -98,7 +101,8 @@ def run_app(args, argv, size):
         show_stacks_if_stuck(args.self_test_wait)
     folder = settings.config_dir()
     app = App(folder, size, port=args.port, osc_port=args.osc_port, feedback_port=args.feedback_port,
-              rtpmidi_port=args.rtpmidi_port, patch=args.patch, draw=not args.no_gl)
+              rtpmidi_port=args.rtpmidi_port, patch=args.patch, draw=not args.no_gl,
+              advertise=not (args.no_advertise or args.self_test))     # a self-test isn't a show
     app.start()
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     # The update check, on its own thread (the window doesn't wait for GitHub): not in a self-test,

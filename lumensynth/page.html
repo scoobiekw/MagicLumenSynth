@@ -800,11 +800,13 @@ function render(s) {
   if (document.activeElement !== sw) sw.value = s.stage_white;
   $("stageWhiteVal").textContent = Math.round(s.stage_white) + " K";
   const osc = s.osc ? (s.osc.running ? `OSC in on ${s.osc.port}` : s.osc.error) : "";
+  const ad = s.osc && s.osc.advertised;
+  const listed = !ad ? "" : ad.name ? ` (listed as ${ad.name})` : ad.error ? ` (${ad.error})` : "";
   const fb = s.osc && s.osc.feedback ? `, feedback to ${s.osc.feedback.targets.join(", ") || "the next controller"}` : "";
   const rtp = s.midi.rtpmidi ? (s.midi.rtpmidi.running ? `rtpMIDI on ${s.midi.rtpmidi.port}` : s.midi.rtpmidi.error) : "";
   const usb = s.midi.usb_midi ? (s.midi.usb_midi.port ? `USB MIDI: ${s.midi.usb_midi.port}` : (s.midi.usb_midi.error || "USB MIDI: no port"))
                               : "USB MIDI needs python-rtmidi";
-  $("status").textContent = [s.renderer, osc + fb, rtp, usb, `frame ${s.frame}`].filter(Boolean).join("  ·  ");
+  $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi);
   looksPanel.update(s);
   viewerPanes.update(s);
