@@ -24,6 +24,8 @@ Optionally:
              `quantum`, which the master keeps at its beats per bar.
     on_master(now, bpm, leading)   called after every update with the master's tempo and
              whether it follows this source (how Link offers the host's tempo to its peers)
+    take_tempo(bpm, now)   a tempo tapped while this source leads (MasterClock.tap_tempo): a
+             source whose tempo is shared (Link) takes it, so tapping moves its peers too
 A source fed from elsewhere (a MIDI port's thread, #58) calls its own methods with the host's
 time (Host.time) under Host.lock. BeatSource is a base for sources that send beats and tempo.
 """
@@ -193,16 +195,19 @@ class TapTempo(ClockSource):
         self.taps = []
 
     def tap(self, now):
+        """A tap; returns the tempo it makes (from the second tap in a run), else None."""
         if self.taps and now - self.taps[-1] > TAP_WINDOW:
             self.taps = []
         if self.taps and now - self.taps[-1] <= TAP_DEBOUNCE:
-            return
+            return None
         self.clock.tap(now, self.tempo)
         self.taps = (self.taps + [now])[-TAP_HISTORY:]
         if len(self.taps) >= 2:
             bpm = 60.0 * (len(self.taps) - 1) / (self.taps[-1] - self.taps[0])
             if valid_bpm(bpm):
                 self.tempo = bpm
+                return bpm
+        return None
 
     def alive(self, now):
         return True
@@ -281,6 +286,18 @@ class MasterClock:
             self.set_beats_per_bar(DEFAULT_BEATS_PER_BAR)
 
     # ------------------------------------------------------------ running
+    def tap_tempo(self, now):
+        """A tap on tap tempo (/lumensynth/tap). Once the taps make a tempo, a leading source that
+        takes one (take_tempo: Link) is given it, so the session's peers follow the tap; while
+        tap tempo leads, on_master offers it as for any tempo."""
+        bpm = self.tap.tap(now)
+        leader = self.sources.get(self.leader)
+        if bpm is not None and leader is not None and leader is not self.tap:
+            take = getattr(leader, "take_tempo", None)
+            if take is not None:
+                take(bpm, now)
+        return bpm
+
     def handle(self, address, args, now):
         """Offer a control message to the sources; True if one took it."""
         return any(s.handle(address, args, now) for s in self.order())

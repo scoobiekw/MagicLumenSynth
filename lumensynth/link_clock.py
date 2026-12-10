@@ -13,6 +13,8 @@ priority order:
   on_master while another source leads, the host's tempo goes into the session (only when it
             changes), so Link peers follow a tap, MIDI clock or Resolume. It never moves the
             session's beat, and start/stop sync stays off: the host has no transport.
+  take_tempo while Link leads, a tempo tapped on tap tempo (MasterClock.tap_tempo) goes into the
+            session, as Live's Tap does: every peer, and the host following it, takes it.
 
 It is off until switched on (Host.set_link, /lumensynth/link 1|0); the Host keeps whether it is
 on in the settings folder. Switching it on the first time opens the session, which on Windows
@@ -147,6 +149,11 @@ class LinkSource(ClockSource):
         """The master moved on to `now` at `bpm`; `leading`: whether it follows this source. While
         it doesn't, its tempo goes into the session."""
         if self.enabled and not leading and valid_bpm(bpm) and abs(self._session.tempo(now) - bpm) >= TEMPO_STEP:
+            self._session.set_tempo(bpm, now)
+
+    def take_tempo(self, bpm, now):
+        """A tempo tapped while Link leads: the session (and so every peer) takes it."""
+        if self.enabled and valid_bpm(bpm):
             self._session.set_tempo(bpm, now)
 
     def status(self):

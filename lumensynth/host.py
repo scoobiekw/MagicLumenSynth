@@ -69,7 +69,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            fired with arguments; triggers() lists it)
     /lumensynth/<router>/look/save <n> <name>   save the chain on input n as a Look
     /lumensynth/tap                        a tap on tap tempo (the host's own Trigger; it
-                                           counts when it arrives, not at the next frame)
+                                           counts when it arrives, not at the next frame); while
+                                           Ableton Link leads, the tapped tempo goes to its peers
     /lumensynth/beats_per_bar <n>          1-16
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/link <1|0>                 Ableton Link on or off (link_clock.py), kept in the
@@ -590,7 +591,7 @@ class Host:
                 self.stage_white = v
             return v is not None, NOT_A_VALUE
         if name == TAP:
-            self.clock.tap.tap(self.time)
+            self.clock.tap_tempo(self.time)      # Link, leading, takes the tempo to its peers
             return True, ""
         if name == BEATS_PER_BAR:
             n = whole(args[0]) if args else None

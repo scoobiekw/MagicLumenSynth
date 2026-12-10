@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from lumensynth.clock import DEFAULT_PRIORITY, MasterClock, TEMPO_GLIDE  # noqa: E402
+from lumensynth.clock import DEFAULT_PRIORITY, ClockSource, MasterClock, TEMPO_GLIDE  # noqa: E402
 from lumensynth.link_clock import LINK, LinkSource  # noqa: E402
 
 FRAME = 1 / 60
@@ -58,6 +58,20 @@ class FakeSession:
     def peer_sets(self, bpm, now):
         """A peer changes the session's tempo (not the host: nothing is proposed)."""
         self.b0, self.t0, self.bpm = self.beat(now, None), now, bpm
+
+
+class Leader(ClockSource):
+    """A local source that is always there at a fixed tempo (as Pulse would be), named pulse."""
+    id, reach = "pulse", "local"
+
+    def __init__(self, bpm):
+        self.tempo = bpm
+
+    def alive(self, now):
+        return True
+
+    def bpm(self, now):
+        return self.tempo
 
 
 def source(session):
@@ -195,6 +209,34 @@ def test_while_another_source_leads_the_host_offers_its_tempo_to_the_session():
     assert session.proposed and len(session.proposed) == 1  # once, not every frame
 
 
+def test_tapping_while_link_leads_sets_the_sessions_tempo_for_every_peer():
+    clock = MasterClock()
+    session = FakeSession(bpm=120.0, peers=1)
+    clock.add_source(source(session))
+    run(clock, 0.0, 1.0)
+    assert clock.leader == LINK
+    assert clock.tap_tempo(1.0) is None and session.proposed == []          # one tap: no tempo yet
+    for t in (1.6, 2.2, 2.8):                                               # 100 BPM
+        clock.tap_tempo(t)
+    assert session.bpm == pytest.approx(100.0) and session.proposed[-1] == (pytest.approx(100.0), 2.8)
+    run(clock, 2.8, 4.0)
+    assert clock.leader == LINK and clock.bpm == pytest.approx(100.0)       # the host follows it too
+
+
+def test_a_tap_doesnt_move_link_while_another_source_leads():
+    clock = MasterClock()
+    session, pulse = FakeSession(bpm=120.0, peers=0), Leader(140.0)
+    clock.add_source(source(session))
+    clock.add_source(pulse)
+    clock.set_priority(["pulse", "link"])
+    run(clock, 0.0, 1.0)
+    assert clock.leader == "pulse"
+    before = list(session.proposed)
+    for t in (1.0, 1.6, 2.2):
+        clock.tap_tempo(t)
+    assert session.proposed == before and session.bpm == pytest.approx(140.0)
+
+
 def test_switched_off_link_offers_nothing():
     clock = MasterClock()
     session = FakeSession(bpm=120.0, peers=0)
@@ -257,6 +299,22 @@ def test_link_is_switched_on_and_off_over_osc_and_reported(ctx, sessions):
         host.apply_control_message(LINK_ADDRESS, [0])
         assert host.status()["link"]["enabled"] is False
         assert (LINK_ADDRESS, [0]) in host.controls()
+
+
+def test_a_tap_over_osc_reaches_links_peers(ctx, sessions):
+    with make_host(ctx, sessions) as host:
+        host.apply_control_message(LINK_ADDRESS, [1])
+        host.set_time(1.0)                                                  # the clock moves on
+        assert host.status()["clock"]["leader"] == LINK
+        for t in (2.0, 2.5, 3.0):                                           # 120 -> taps at 120
+            host.set_time(t)
+            assert host.apply_control_message("/lumensynth/tap", [])
+        for t in (3.75, 4.5):                                               # ...then at 80
+            host.set_time(t)
+            host.apply_control_message("/lumensynth/tap", [])
+        assert sessions[0].bpm == pytest.approx(90.0)                       # the last 4 taps: 3 beats in 2 s
+        host.set_time(5.0)
+        assert host.status()["clock"]["bpm"] == pytest.approx(sessions[0].bpm)
 
 
 def test_link_being_on_is_kept_in_the_settings_folder_not_the_patch(ctx, sessions, tmp_path):
