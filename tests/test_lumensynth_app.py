@@ -221,6 +221,36 @@ def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_com
         app.post("/api/settings", {"ports": got["defaults"]})
 
 
+def wait_for_target(app, target, seconds=10):
+    deadline = time.monotonic() + seconds
+    while (fps := app.json("/api/state")["fps"])["target"] != target and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return fps
+
+
+def test_file_settings_sets_the_frame_rate_and_headroom_at_once(app):
+    got = app.json("/api/settings")
+    assert got["frame_rate"] == got["frame_rate_defaults"] == {"rate": 60, "headroom": 0.9}
+    assert got["rates"] == [60, 50, 30, 25] and got["auto"] == "auto" and got["fps_pinned"] is None
+    try:
+        wanted = {"rate": 30, "headroom": 0.8}
+        assert app.post("/api/settings", {"frame_rate": wanted}) == {"ok": True, "frame_rate": wanted}
+        fps = wait_for_target(app, 30)
+        assert (fps["target"], fps["setting"], fps["headroom"]) == (30, 30, 0.8)
+        assert app.json("/api/settings")["frame_rate"] == wanted                    # kept
+        refused = app.post("/api/settings", {"frame_rate": {"rate": 48}})
+        assert refused["ok"] is False and "60, 50, 30, 25" in refused["error"]
+        refused = app.post("/api/settings", {"frame_rate": {"rate": 25, "headroom": 0.9},
+                                             "ports": {**got["ports"], "feedback": got["ports"]["osc"]}})
+        assert refused["ok"] is False                                               # bad ports: neither kept
+        assert app.json("/api/settings")["frame_rate"] == wanted
+        assert app.post("/api/settings", {"frame_rate": {"rate": "auto"}})["ok"]
+        assert app.json("/api/state")["fps"]["setting"] == "auto"
+    finally:
+        app.post("/api/settings", {"frame_rate": got["frame_rate_defaults"]})
+    assert wait_for_target(app, 60)["target"] == 60
+
+
 def test_it_reopens_the_last_patch_at_start(tmp_path):
     needs_gl()
     (tmp_path / "last_patch.json").write_text(json.dumps(

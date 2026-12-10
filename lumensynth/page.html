@@ -819,12 +819,14 @@ function render(s) {
 }
 
 // The FPS at the end of the status line, coloured as the host says (live.fps_level): amber when
-// a frame's work takes over 90% of a frame, red when it takes longer and the fps drops.
+// a frame's work takes over the headroom (File > Settings, 90% as it comes) of a frame, red when it
+// takes longer than a frame and the fps drops. "(auto)": Automatic chose the target. "render a / b
+// ms": a frame's full render cycle (live.FrameMeter) against the time a frame has at the target.
 function renderFps(f) {
   const el = $("fps");
   el.className = f ? f.level : "";
   el.textContent = !f ? "" : f.actual === null ? `  ·  ${f.target} fps target`
-    : `  ·  ${f.actual.toFixed(1)} / ${f.target} fps  ·  render ${f.render_ms.toFixed(1)} ms`;
+    : `  ·  ${f.actual.toFixed(1)} / ${f.target} fps${f.setting === "auto" ? " (auto)" : ""}  ·  render ${f.render_ms.toFixed(1)} / ${(1000 / f.target).toFixed(1)} ms`;
 }
 
 // A box selected in the node graph (in any window: App.select) scrolls this window's Parameters
@@ -1016,7 +1018,8 @@ const menubar = (() => {
     d.showModal();
   }
   // File > Settings: the ports (settings.read_ports), kept for the next start. A port the command
-  // line gave this run says so: it wins over the one kept here while it is given.
+  // line gave this run says so: it wins over the one kept here while it is given. Then the frame
+  // rate and its headroom (settings.read_frame_rate), which take effect at once.
   async function settingsDialog() {
     const st = await api("/api/settings");
     const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI"};
@@ -1037,15 +1040,40 @@ const menubar = (() => {
     const error = Object.assign(document.createElement("p"), {className: "bad", id: "settingsError"});
     box.append(t, Object.assign(document.createElement("p"), {textContent:
       "Changed ports take effect the next time MagicLumenSynth starts (an update's restart included). "
-      + `As they come: ${Object.keys(labels).map(k => `${labels[k]} ${st.defaults[k]}`).join(", ")}.`}), error);
+      + `As they come: ${Object.keys(labels).map(k => `${labels[k]} ${st.defaults[k]}`).join(", ")}.`}));
+    box.append(Object.assign(document.createElement("h3"), {textContent: "Frame rate"}));
+    const ft = document.createElement("table");
+    const rate = Object.assign(document.createElement("select"), {id: "frameRate"});
+    for (const r of st.rates.concat([st.auto]))
+      rate.append(new Option(r === st.auto ? "Automatic" : `${r} fps`, String(r)));
+    rate.value = String(st.frame_rate.rate);
+    const [lo, hi] = st.headroom_range.map(h => Math.round(h * 100));
+    const headroom = Object.assign(document.createElement("input"), {type: "number", min: lo, max: hi, step: 1,
+      value: Math.round(st.frame_rate.headroom * 100), id: "headroom"});
+    let tr = ft.insertRow();
+    tr.insertCell().textContent = "Frame rate";
+    tr.insertCell().append(rate);
+    tr.insertCell().textContent = st.fps_pinned ? `${st.fps_pinned} fps now, given this run` : "Automatic: the fastest that renders within the headroom";
+    tr = ft.insertRow();
+    tr.insertCell().textContent = "Headroom";
+    tr.insertCell().append(headroom, " %");
+    tr.insertCell().textContent = "of a frame the render may take; over it the status line's fps turns amber";
+    box.append(ft, Object.assign(document.createElement("p"), {textContent:
+      `The frame rate changes at once. As it comes: ${st.frame_rate_defaults.rate} fps, ${Math.round(st.frame_rate_defaults.headroom * 100)} % headroom.`}), error);
     const save = async () => {
       const ports = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
-      const r = await api("/api/settings", {ports});
-      if (r.ok) return dialog("Settings", "Saved. The new ports take effect the next time MagicLumenSynth starts.");
+      const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100};
+      const r = await api("/api/settings", {ports, frame_rate});
+      if (r.ok) return dialog("Settings", "Saved. The frame rate is in use now; changed ports take effect the next time MagicLumenSynth starts.");
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
       show();
     };
-    const defaults = () => { for (const k in inputs) inputs[k].value = st.defaults[k]; show(); };
+    const defaults = () => {
+      for (const k in inputs) inputs[k].value = st.defaults[k];
+      rate.value = String(st.frame_rate_defaults.rate);
+      headroom.value = Math.round(st.frame_rate_defaults.headroom * 100);
+      show();
+    };
     const show = () => dialog("Settings", box, [["Save", save], ["As they come", defaults], ["Cancel", null]]);
     show();
   }

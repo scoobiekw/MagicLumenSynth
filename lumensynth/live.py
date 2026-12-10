@@ -11,27 +11,60 @@ import numpy as np
 FPS = 60
 YIELD = 0.001           # seconds a late frame waits for control messages before it takes Host.lock
 METER_FRAMES = 30       # frames the FrameMeter averages over (half a second at 60 fps)
-AMBER = 0.9             # render time over this share of a frame: the status line's FPS is amber
+RATES = (60, 50, 30, 25)    # the frame rates offered (Resolume's), fastest first
+AUTO = "auto"               # the frame rate setting that picks one of RATES (auto_rate)
+HEADROOM = 0.9              # default share of a frame the work may take before it counts as tight
+HEADROOMS = (0.7, 0.75, 0.8, 0.85, 0.9, 0.95)   # the headrooms the Settings menu offers
+AUTO_HOLD = 2.0             # seconds Automatic keeps a rate before it may change it again
 
 
-def fps_level(target, actual, render_ms):
+def fps_level(target, actual, render_ms, headroom=HEADROOM):
     """How the status line colours the FPS: "red" when a frame's work takes longer than a frame
-    (1/target) and the fps is below target, "amber" when it takes over AMBER of a frame, "ok"
-    otherwise (and while nothing is measured yet)."""
+    (1/target) and the fps is below target, "amber" when it takes over `headroom` of a frame,
+    "ok" otherwise (and while nothing is measured yet)."""
     if not target or actual is None or render_ms is None:
         return "ok"
     frame_ms = 1000.0 / target
     if render_ms > frame_ms and actual < target:
         return "red"
-    return "amber" if render_ms > AMBER * frame_ms else "ok"
+    return "amber" if render_ms > headroom * frame_ms else "ok"
+
+
+def auto_rate(render_ms, headroom=HEADROOM, rates=RATES):
+    """Automatic's choice: the fastest of `rates` whose frame the work fits in within
+    `headroom`, or the slowest when none does."""
+    fits = [r for r in rates if render_ms <= headroom * 1000.0 / r]
+    return max(fits) if fits else min(rates)
+
+
+class AutoRate:
+    """Automatic, over time: starts at the fastest rate and moves to auto_rate's choice for the
+    measured render time, keeping each rate at least `hold` seconds (and until a full meter
+    window was measured at it) so it doesn't flap. rate(now, render_ms) -> the rate to run at."""
+
+    def __init__(self, rates=RATES, hold=AUTO_HOLD):
+        self.rates, self.hold = rates, hold
+        self.current, self._since = max(rates), None
+
+    def reset(self):
+        self.current, self._since = max(self.rates), None
+
+    def rate(self, now, render_ms, headroom=HEADROOM):
+        if self._since is None:
+            self._since = now
+        if render_ms is not None and now - self._since >= self.hold:
+            chosen = auto_rate(render_ms, headroom, self.rates)
+            if chosen != self.current:
+                self.current, self._since = chosen, now
+        return self.current
 
 
 class FrameMeter:
     """A rolling average of the frames run_live runs: when each started and how long its work
     took (the frame and each_frame, under Host.lock). Read from any thread."""
 
-    def __init__(self, target, frames=METER_FRAMES):
-        self.target = target
+    def __init__(self, target, frames=METER_FRAMES, headroom=HEADROOM):
+        self.target, self.headroom = target, headroom
         self._frames = collections.deque(maxlen=frames)     # (start, seconds of work)
         self._lock = threading.Lock()
 
@@ -39,17 +72,32 @@ class FrameMeter:
         with self._lock:
             self._frames.append((start, end - start))
 
-    def status(self):
-        """{"target", "actual" (fps), "render_ms", "level" (fps_level)}; actual and render_ms are
-        None until two frames have run."""
+    def retarget(self, target):
+        """Run at another rate from now: the frames timed at the old one are dropped."""
+        with self._lock:
+            if target != self.target:
+                self.target = target
+                self._frames.clear()
+
+    def render_ms(self):
+        """The mean work per frame in ms once the window is full, else None."""
         with self._lock:
             frames = list(self._frames)
+        if len(frames) < self._frames.maxlen:
+            return None
+        return 1000.0 * sum(work for _, work in frames) / len(frames)
+
+    def status(self):
+        """{"target", "actual" (fps), "render_ms", "headroom", "level" (fps_level)}; actual and
+        render_ms are None until two frames have run."""
+        with self._lock:
+            frames, target = list(self._frames), self.target
         actual = render_ms = None
         if len(frames) >= 2 and frames[-1][0] > frames[0][0]:
             actual = (len(frames) - 1) / (frames[-1][0] - frames[0][0])
             render_ms = 1000.0 * sum(work for _, work in frames) / len(frames)
-        return {"target": self.target, "actual": actual, "render_ms": render_ms,
-                "level": fps_level(self.target, actual, render_ms)}
+        return {"target": target, "actual": actual, "render_ms": render_ms, "headroom": self.headroom,
+                "level": fps_level(target, actual, render_ms, self.headroom)}
 
 
 def to_srgb8(picture):
@@ -74,26 +122,27 @@ def report(host):
 
 
 def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None, meter=None):
-    """Run frames paced at `fps`, the clock following the wall clock, for `seconds` (None:
+    """Run frames paced at `fps` (a number, or a function asked for it before each frame), the clock following the wall clock, for `seconds` (None:
     until Ctrl+C or `stop`, a threading.Event, is set). A frame that starts more than half a
     frame late counts as late, and the frames after it keep their pace from there rather than
     rushing to catch up. clock(): the host's time in seconds (default: from where it is now, on
     the wall clock). each_frame(n) runs right after frame n (from 1), still under Host.lock, so
     no control message lands between the two. meter: a FrameMeter told each frame's start and
     how long its work took (the frame and each_frame). Returns (frames run, frames late)."""
-    period, frames, late = 1.0 / fps, 0, 0
+    rate = fps if callable(fps) else (lambda: fps)
+    frames, late = 0, 0
     fine_timer = sys.platform == "win32"
     if fine_timer:
         ctypes.windll.winmm.timeBeginPeriod(1)          # 1 ms sleeps, not 15.6 ms
     try:
-        start = paced = time.perf_counter()
+        start = due = time.perf_counter()
+        period = 1.0 / rate()
         if clock is None:
             start_clock = host.time
             clock = lambda: start_clock + time.perf_counter() - start     # noqa: E731
         while seconds is None or (now := time.perf_counter()) - start < seconds - period / 2:
             if stop is not None and stop.is_set():
                 break
-            due = paced + frames * period
             if frames and time.perf_counter() >= due:
                 # Due already (running late): let a control message waiting for Host.lock take it
                 # first. The lock isn't fair, and without a pause this thread takes it straight
@@ -104,7 +153,7 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                     time.sleep(due - now - 0.0015)
             if now - due > period / 2:
                 late += 1
-                paced += now - due
+                due = now                   # keep the pace from here rather than rushing
             with host.lock:
                 began = time.perf_counter()
                 host.set_time(clock())
@@ -114,6 +163,8 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                     each_frame(frames)
                 if meter is not None:
                     meter.add(began, time.perf_counter())
+            period = 1.0 / rate()
+            due += period
             if frames == 1:
                 report(host)
     except KeyboardInterrupt:

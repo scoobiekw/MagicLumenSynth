@@ -7,14 +7,15 @@ and dev); Magic Moire Studio's MOIRE_CONFIG_DIR doesn't, so each app can have it
 
 It holds last_patch.json: the running patch, written a moment after every change, so the
 host reopens where the performer left off; presets/<module>/<name>.json, the Presets
-(presets.py); and ports.json, the ports set in File > Settings (read_ports, write_ports). store.py
-reads and writes what else is kept here.
+(presets.py); ports.json, the ports set in File > Settings (read_ports, write_ports); and
+frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate). store.py reads
+and writes what else is kept here.
 """
 import os
 import sys
 import threading
 
-from . import patch as patch_file
+from . import live, patch as patch_file
 from .store import read_json, write_json
 
 ENV = "LUMENSYNTH_CONFIG_DIR"
@@ -27,6 +28,11 @@ PORTS = "ports.json"
 # port (midi.RTPMIDI_PORT; its data port is the one after it).
 DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004}
 PORT_RANGE = (1024, 65535)
+FRAME_RATE = "frame_rate.json"
+# The frame rate: one of live.RATES, or live.AUTO (the fastest whose frame the work fits in within
+# the headroom); headroom: the share of a frame the work may take (the status line's amber).
+DEFAULT_FRAME_RATE = {"rate": live.FPS, "headroom": live.HEADROOM}
+HEADROOM_RANGE = (0.5, 1.0)
 
 
 def config_dir(env=None, platform=None, create=True):
@@ -87,6 +93,51 @@ def write_ports(folder, ports):
     ports = check_ports(ports)
     write_json(os.path.join(folder, PORTS), ports)
     return ports
+
+
+def check_frame_rate(doc):
+    """The frame rate setting as it will be kept: {"rate": one of live.RATES or live.AUTO,
+    "headroom": a share of a frame in HEADROOM_RANGE}; a key left out keeps its default. Raises
+    ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_FRAME_RATE):
+        raise ValueError(f"the frame rate setting must have {sorted(DEFAULT_FRAME_RATE)}")
+    doc = {**DEFAULT_FRAME_RATE, **doc}
+    rate = doc["rate"]
+    if rate != live.AUTO:
+        try:
+            rate = int(str(rate).strip())
+        except ValueError:
+            rate = None
+        if rate not in live.RATES:
+            raise ValueError(f"the frame rate must be one of {', '.join(map(str, live.RATES))} or {live.AUTO!r}, "
+                             f"not {doc['rate']!r}")
+    headroom = doc["headroom"]
+    if isinstance(headroom, bool) or not isinstance(headroom, (int, float, str)):
+        raise ValueError("the headroom must be a number")
+    try:
+        headroom = float(str(headroom).strip())
+    except ValueError:
+        raise ValueError(f"the headroom must be a number, not {doc['headroom']!r}") from None
+    low, high = HEADROOM_RANGE
+    if not low <= headroom <= high:
+        raise ValueError(f"the headroom must be from {low:.0%} to {high:.0%} of a frame, not {headroom:.0%}")
+    return {"rate": rate, "headroom": headroom}
+
+
+def read_frame_rate(folder):
+    """The frame rate setting kept in the settings folder (frame_rate.json), else
+    DEFAULT_FRAME_RATE (also for a file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_frame_rate(read_json(os.path.join(folder, FRAME_RATE), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_FRAME_RATE)
+
+
+def write_frame_rate(folder, doc):
+    """Keep the frame rate setting (check_frame_rate's; raises ValueError for one that won't do)."""
+    doc = check_frame_rate(doc)
+    write_json(os.path.join(folder, FRAME_RATE), doc)
+    return doc
 
 
 class Session:
