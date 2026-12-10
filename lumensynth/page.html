@@ -943,7 +943,11 @@ const menubar = (() => {
     },
     save_as: () => saveAs(),
     save_file: async () => { if (winApi()) done(await winApi().save_patch_file(STATE && STATE.patch_name)); },
-    download: a => { location.href = a.url; },
+    download: async a => {        // the app window has no downloads folder: ask where to save it
+      if (!winApi()) { location.href = a.url; return; }
+      const r = await done(await winApi().save_touchosc_layout());
+      if (r && r.ok) dialog("TouchOSC layout saved", r.path);
+    },
     quit: () => api("/api/quit", {}),
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },
     rename_selected: () => { if (window.graphRename) window.graphRename(); },

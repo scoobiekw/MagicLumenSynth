@@ -28,6 +28,7 @@ import urllib.parse
 
 TITLE = "Magic LumenSynth"
 PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
+TOUCHOSC_FILE_TYPES = ("TouchOSC layouts (*.tosc)", "All files (*.*)")
 NO_WINDOW_ENV = "LUMENSYNTH_NO_WINDOW"
 
 
@@ -159,6 +160,28 @@ class WindowApi:
         if not chosen:
             return None
         return self._patches.save_patch_file(chosen if isinstance(chosen, str) else chosen[0])
+
+    def save_touchosc_layout(self):
+        """Choose where to save the TouchOSC layout in the system's dialog and copy it there:
+        {"ok", "path"} (None: cancelled). The window has no downloads folder to send it to."""
+        import shutil
+        import webview
+        from .app import TOUCHOSC_LAYOUT
+        chosen = self._window.create_file_dialog(webview.FileDialog.SAVE,
+                                                 save_filename=os.path.basename(TOUCHOSC_LAYOUT),
+                                                 file_types=TOUCHOSC_FILE_TYPES)
+        if not chosen:
+            return None
+        return copy_file(TOUCHOSC_LAYOUT, chosen if isinstance(chosen, str) else chosen[0], shutil.copyfile)
+
+
+def copy_file(source, path, copy):
+    """copy(source, path): {"ok": True, "path"}, or {"ok": False, "error"}."""
+    try:
+        copy(source, path)
+    except OSError as e:
+        return {"ok": False, "error": f"can't save the TouchOSC layout: {e}"}
+    return {"ok": True, "path": path}
 
 
 def screens():

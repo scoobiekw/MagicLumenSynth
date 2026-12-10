@@ -10,6 +10,7 @@ Every message a control can send must be one the rig answers (apply_control_mess
 every control that follows the host must find its address in what feedback sends (controls()).
 The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
 import os
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 import zlib
@@ -25,6 +26,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from test_lumensynth_app import App, needs_gl  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
+from lumensynth.window import WindowApi, copy_file  # noqa: E402
 
 LAYOUT = os.path.join(ROOT, "lumensynth", "touchosc", "MagicLumenSynth.tosc")
 W, H = 32, 24
@@ -206,6 +208,47 @@ def test_the_app_serves_the_layout_to_download(tmp_path):
     assert body == open(LAYOUT, "rb").read()
     assert "attachment" in headers["Content-Disposition"]
 
+
+class FileDialogWindow:
+    """A pywebview window whose save dialog answers `chosen` (None: cancelled)."""
+
+    def __init__(self, chosen):
+        self.chosen, self.asked = chosen, []
+
+    def create_file_dialog(self, kind, **options):
+        self.asked.append((kind, options))
+        return self.chosen
+
+
+def test_the_app_window_asks_where_to_save_the_layout(tmp_path):
+    """The app window has no downloads folder: following the download link saved it nowhere."""
+    webview = pytest.importorskip("webview")
+    api = WindowApi("http://127.0.0.1:1")
+    path = str(tmp_path / "mine.tosc")
+    api._window = FileDialogWindow((path,))
+    assert api.save_touchosc_layout() == {"ok": True, "path": path}
+    assert open(path, "rb").read() == open(LAYOUT, "rb").read()
+    kind, options = api._window.asked[0]
+    assert kind == webview.FileDialog.SAVE and options["save_filename"] == "MagicLumenSynth.tosc"
+
+
+def test_cancelling_the_save_dialog_saves_nothing(tmp_path):
+    pytest.importorskip("webview")
+    api = WindowApi("http://127.0.0.1:1")
+    api._window = FileDialogWindow(None)
+    assert api.save_touchosc_layout() is None
+    assert os.listdir(tmp_path) == []
+
+
+def test_a_layout_that_cant_be_saved_says_why(tmp_path):
+    r = copy_file(LAYOUT, str(tmp_path / "no-such-folder" / "x.tosc"), shutil.copyfile)
+    assert r["ok"] is False and "can't save the TouchOSC layout" in r["error"]
+
+
+def test_the_page_saves_the_layout_through_the_window_when_it_has_one():
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert "winApi().save_touchosc_layout()" in page
 
 def test_every_label_shows_its_text_not_touchoscs_default():
     """TouchOSC shows a label's "text" value; with only the property set every label reads "Label"."""
