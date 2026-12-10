@@ -138,7 +138,7 @@ from PIL import Image
 from . import layout, menu, node_graph, settings, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
-from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND, PARAM_ADDRESS,
+from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND, PARAM_ADDRESS, PICK_ADDRESS,
                    PRESET_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
@@ -183,7 +183,8 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "stage_white": STAGE_WHITE_ADDRESS,
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
-    "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save"}             # <input> <name>
+    "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # <input> <name>
+    "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
 log = logging.getLogger("lumensynth.app")
 
 
@@ -655,16 +656,19 @@ class App:
 
     def viewer_state(self, host):
         """The patch's Viewers as the page shows them: [{"id", "name", "follows", "refresh_cap"
-        (fps, capped at the Output rate), "shows" (an instance id or None), "offered", "sent",
-        "dropped" (viewer_feed.py)}]."""
-        stats, names = self.viewer_feed.status(), {}
+        (fps, capped at the Output rate), "shows" (an instance id or None), "picks" (it shows a
+        Tracker's picture: a click on its pane picks the dye, /lumensynth/<tracker>/pick),
+        "offered", "sent", "dropped" (viewer_feed.py)}]."""
+        stats, names, trackers = self.viewer_feed.status(), {}, set()
         if host.graph is not None:
             names = {i.id: i.name for i in host.graph.instances.values()}
+            trackers = {i.id for i in host.graph.instances.values() if "tracker" in i.manifest.services}
         out = []
         for vid, v in host.viewers().items():
             out.append({"id": vid, "name": names.get(vid, vid), "follows": v["follows"],
                         "refresh_cap": min(float(v["refresh_cap"]), float(self.fps)),
                         "shows": v["shows"][0] if v["shows"] else None,
+                        "picks": bool(v["shows"]) and v["shows"][0] in trackers and v["shows"][1] == "picture",
                         **stats.get(vid, {"offered": 0, "sent": 0, "dropped": 0})})
         return out
 
