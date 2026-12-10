@@ -24,6 +24,7 @@ ignore = [
 # still starts when they're missing (Spout/Syphon/NDI/cameras, pywebview, USB MIDI).
 "lumensynth/sends.py" = ["PLC0415"]
 "lumensynth/receives.py" = ["PLC0415"]   # SpoutGL, syphon-python, cyndilib, OpenCV are optional
+"lumensynth/screens.py" = ["PLC0415"]    # GLFW, SpoutGL and moderngl, on the Full Screen windows' thread only
 "tests/test_lumensynth_sources.py" = ["PLC0415"]   # the real NDI test needs cyndilib, skipped without it
 "lumensynth/midi.py" = ["PLC0415"]   # python-rtmidi (USB MIDI) is optional
 "lumensynth/window.py" = ["PLC0415"]

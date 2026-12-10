@@ -25,7 +25,7 @@ from .manifest import KINDS
 GROUPS = ("Sources", "Process", "Mix and route", "Outputs")     # the add menu's, in its order
 SERVICE_GROUPS = {"light": "Sources",                            # Interference makes light from its beams
                   "router": "Mix and route", "matrix": "Mix and route",
-                  "video": "Outputs", "viewer": "Outputs"}
+                  "video": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs"}
 
 
 def group(m):

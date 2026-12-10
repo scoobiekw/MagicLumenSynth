@@ -131,7 +131,7 @@ from .bus_router import BUS_NAMES, BUSES, is_bus_router
 from .matrix import is_matrix
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
-from .services import SourceService
+from .services import FullScreenService, SourceService
 from .thumbs import Thumbnails
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
 from .viewers import FOLLOWS_LABELS
@@ -511,13 +511,16 @@ class App:
             m = host.registry.get(raw["module"], raw["version"])
             inst = host.graph.instances.get(raw["id"])      # None if a patch loaded since patch()
             is_output = inst is not None and inst.send is not None
+            full_screen = is_output and isinstance(inst.send, FullScreenService)
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
             system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
                               "output": status["outputs"].get(raw["id"]),
-                              "sends_over": SYSTEMS[host.sends.system] if is_output else None,
+                              "sends_over": SYSTEMS[host.sends.system] if is_output and not full_screen else None,
+                              **({"full_screen": True, "names_display": "display",
+                                  "displays": host.sends.screens.display_list()} if full_screen else {}),
                               **({"source": status["sources"].get(raw["id"]),
                                   "receives_over": RECEIVE_SYSTEMS[system],
                                   "sources": host.receives.sources(system),

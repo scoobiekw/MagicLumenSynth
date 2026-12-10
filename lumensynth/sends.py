@@ -20,6 +20,8 @@ import sys
 
 import numpy as np
 
+from .screens import Screens
+
 GL_TEXTURE_2D = 0x0DE1
 SYSTEMS = {"spout": "Spout", "syphon": "Syphon"}
 
@@ -109,9 +111,10 @@ class Sends:
     `platform` (video_system). Within a frame a name is one Output's: another Output asking for
     it sends nothing and says why. end_frame() releases the senders no Output used that frame."""
 
-    def __init__(self, open_sender=open_sender, platform=None):
+    def __init__(self, open_sender=open_sender, platform=None, screens=None):
         self.open_sender = open_sender
         self.system = video_system(platform)
+        self.screens = Screens(platform) if screens is None else screens   # the Full Screen windows
         self.senders = {}           # (system, name) -> sender
         self.unavailable = {}       # system -> why (asked once)
         self.status = {}            # Output's instance id -> {system, sender, sending, error}
@@ -161,6 +164,7 @@ class Sends:
             self._release(key)
         self._used = {}
         self.status = {k: v for k, v in self.status.items() if k in owners}
+        self.screens.end_frame(owners)
 
     def _release(self, key):
         sender = self.senders.pop(key)
@@ -170,6 +174,7 @@ class Sends:
             pass
 
     def release(self):
+        self.screens.release()
         for key in list(self.senders):
             self._release(key)
         self._used, self.status = {}, {}

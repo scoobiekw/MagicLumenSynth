@@ -1,0 +1,367 @@
+"""Full Screen outputs: each draws its picture over the whole of a display, with no title bar,
+edges or cursor, and no taskbar entry (Windows only for now).
+
+The host renders in a GL context of its own with no window, so a Full Screen output's frame
+reaches its window over Spout, on the GPU: its service (services.py) sends it under a name of its
+own (sender_name), and the window receives it in a GL context of the window's own. All the windows
+belong to one thread, which GLFW needs: it opens, moves and closes them as the Outputs ask
+(Screens.show, once a frame), lists the displays, and draws each window at the display's refresh
+with vsync, the newest frame each time, so the output never tears.
+
+A window shows the picture placed by its Output's Scaling (placement): fit (all of it, black
+bars), fill (cropped to cover), stretch, or 1:1 (pixel for pixel, centred).
+
+Displays are named by their own names (the monitor's), so a patch finds its display again
+after they are rearranged; two of the same name are told apart by a number after it.
+"""
+import os
+import sys
+import threading
+import time
+from collections import namedtuple
+
+SCALINGS = ("fit", "fill", "stretch", "one_to_one")
+SENDER = "Magic LumenSynth Full Screen {owner}"     # the Spout name a Full Screen shares its frame as
+LIST_EVERY = 1.0        # s between looks at the displays (plugged in, unplugged, moved)
+
+Display = namedtuple("Display", "name label device x y width height")
+Want = namedtuple("Want", "display scaling sender")
+
+
+def sender_name(owner):
+    return SENDER.format(owner=owner)
+
+
+def placement(src, dst, scaling):
+    """Where a `src` (width, height) picture goes on a `dst` (width, height) display: (x, y,
+    width, height) in the display's pixels, centred. fit keeps all of it, fill covers the display
+    (overhanging it), stretch covers it exactly, one_to_one keeps its pixels."""
+    sw, sh = src
+    dw, dh = dst
+    if scaling == "stretch" or not sw or not sh:
+        return 0, 0, dw, dh
+    if scaling == "one_to_one":
+        w, h = sw, sh
+    else:
+        k = (min if scaling == "fit" else max)(dw / sw, dh / sh)
+        w, h = round(sw * k), round(sh * k)
+    return (dw - w) // 2, (dh - h) // 2, w, h
+
+
+def named(displays):
+    """The displays (name, label, device, x, y, width, height) as listed by the system, each
+    given its name (a second of the same name gets " 2") and a label for the page."""
+    out, seen = [], {}
+    for i, (name, device, x, y, w, h, hz) in enumerate(displays, 1):
+        seen[name] = seen.get(name, 0) + 1
+        key = name if seen[name] == 1 else f"{name} {seen[name]}"
+        out.append(Display(key, f"{i}: {key} {w}×{h}" + (f" {hz} Hz" if hz else ""), device, x, y, w, h))
+    return out
+
+
+NONE = "none"           # the Display a new Full Screen starts with: none chosen yet
+
+
+def chosen(wanted):
+    """Whether `wanted` names a display at all (not empty, not "none")."""
+    return (wanted or "").strip().lower() not in ("", NONE)
+
+
+def find(displays, wanted):
+    """The display `wanted` names: its name exactly, else (ignoring case) its number in the
+    list, or a part of its name. None if there's none, or none is chosen."""
+    wanted = (wanted or "").strip()
+    if not chosen(wanted):
+        return None
+    for d in displays:
+        if d.name == wanted:
+            return d
+    if wanted.isdigit() and 1 <= int(wanted) <= len(displays):
+        return displays[int(wanted) - 1]
+    low = wanted.lower()
+    return next((d for d in displays if low in d.name.lower()), None)
+
+
+class Screens:
+    """The host's Full Screen windows, kept across patches. The frame thread says each frame
+    which Outputs show where (show), then end_frame(); the windows' thread (started when first
+    needed) does the rest. status: per Output, {display, showing, error, warning}."""
+
+    def __init__(self, platform=None, backend=None):
+        self.platform = platform or sys.platform
+        self.backend = backend          # tests: a stand-in for GLFW and the windows (see _Glfw)
+        self._lock = threading.Lock()
+        self._shown, self._wants = {}, {}
+        self.status = {}
+        self.displays = []
+        self._thread, self._running, self._error = None, False, None
+
+    def available(self):
+        return self.platform == "win32" or self.backend is not None
+
+    def show(self, owner, display, scaling, sender):
+        """This frame, `owner` shows the frame it shares as `sender` on `display` (a name)."""
+        if not self.available():
+            self.status[owner] = {"display": display, "showing": False, "warning": None,
+                                  "error": "Full Screen is Windows only for now"}
+            return
+        self._shown[owner] = Want(display, scaling if scaling in SCALINGS else "fit", sender)
+        self._start()
+
+    def end_frame(self, owners):
+        """The windows are what was shown since the last end_frame; forget Outputs not in
+        `owners` (the running patch's)."""
+        with self._lock:
+            self._wants, self._shown = self._shown, {}
+            self.status = {k: v for k, v in self.status.items() if k in owners}
+
+    def display_list(self):
+        """The displays, for the page: [{name, label}]. Starts looking for them."""
+        if not self.available():
+            return []
+        self._start()
+        return [{"name": d.name, "label": d.label} for d in self.displays]
+
+    def statuses(self):
+        with self._lock:
+            return {k: dict(v) for k, v in self.status.items()}
+
+    def _start(self):
+        if self._thread is None:
+            self._running = True
+            self._thread = threading.Thread(target=self._run, name="full screen", daemon=True)
+            self._thread.start()
+
+    def release(self):
+        self._running = False
+        if self._thread is not None:
+            self._thread.join(timeout=3)
+            self._thread = None
+
+    # ---------------------------------------------------------------- the windows' thread
+    def _set(self, owner, display, showing, error=None, warning=None):
+        with self._lock:
+            self.status[owner] = {"display": display, "showing": showing, "error": error, "warning": warning}
+
+    def _run(self):
+        try:
+            glfw = self.backend or _Glfw()
+        except Exception as e:                  # no GLFW, or it won't start: say so on every Output
+            self._error = f"Full Screen can't start: {e}"
+            while self._running:
+                with self._lock:
+                    wants = dict(self._wants)
+                for owner, want in wants.items():
+                    self._set(owner, want.display, False, self._error)
+                time.sleep(0.2)
+            return
+        windows, listed, ours = {}, 0.0, set()
+        try:
+            while self._running:
+                glfw.poll()
+                now = time.monotonic()
+                if now - listed >= LIST_EVERY:
+                    self.displays, listed = named(glfw.displays()), now
+                    ours = glfw.app_display_devices(exclude=[w.handle for w in windows.values()])
+                with self._lock:
+                    wants = dict(self._wants)
+                for owner in [o for o in windows if o not in wants or windows[o].sender != wants[o].sender]:
+                    windows.pop(owner).close()
+                for owner, want in wants.items():
+                    d = find(self.displays, want.display)
+                    if d is None:
+                        if owner in windows:
+                            windows.pop(owner).close()
+                        self._set(owner, want.display, False,
+                                  "Choose a display" if not chosen(want.display)
+                                  else f"No display called {want.display!r} is connected")
+                        continue
+                    try:
+                        if owner not in windows:
+                            windows[owner] = glfw.window(d, want.sender)
+                        windows[owner].place(d)
+                        windows[owner].scaling = want.scaling
+                    except Exception as e:
+                        windows.pop(owner, None)
+                        self._set(owner, d.name, False, f"couldn't open a window on {d.name}: {e}")
+                        continue
+                    self._set(owner, d.name, True, warning=(
+                        f"{d.name} is the display MagicLumenSynth's own window is on: switch On off "
+                        "to see it again") if d.device in ours else None)
+                for i, w in enumerate(windows.values()):
+                    try:
+                        w.draw(vsync=i == 0)        # one window waits for the refresh, the rest don't
+                    except Exception as e:
+                        owner = next(o for o, x in windows.items() if x is w)
+                        self._set(owner, w.display, False, f"drawing failed: {e}")
+                if not windows:
+                    time.sleep(0.05)
+        finally:
+            for w in windows.values():
+                w.close()
+            glfw.terminate()
+
+
+# ---------------------------------------------------------------- GLFW and Spout (Windows)
+VERTEX = """#version 330 core
+out vec2 uv;
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    uv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+FRAGMENT = """#version 330 core
+uniform sampler2D picture;
+in vec2 uv;
+out vec4 colour;
+void main() { colour = vec4(texture(picture, uv).rgb, 1.0); }
+"""
+GL_TEXTURE_2D = 0x0DE1
+
+
+class _Glfw:
+    """GLFW on this (the windows') thread: the displays, the app's own windows, and windows."""
+
+    def __init__(self):
+        import glfw
+        if not glfw.init():
+            raise RuntimeError("GLFW didn't start")
+        self.glfw = glfw
+
+    def poll(self):
+        self.glfw.poll_events()
+
+    def displays(self):
+        g, out = self.glfw, []
+        for m in g.get_monitors() or []:
+            name = g.get_monitor_name(m)
+            name = name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name)
+            mode = g.get_video_mode(m)
+            x, y = g.get_monitor_pos(m)
+            device = g.get_win32_adapter(m)        # \\.\DISPLAY1, as Windows names a window's display
+            device = device.decode() if isinstance(device, bytes) else device
+            out.append((name, device, x, y, mode.size.width, mode.size.height, mode.refresh_rate))
+        return out
+
+    def app_display_devices(self, exclude=()):
+        """The displays (devices, as \\\\.\\DISPLAY1) this process's own visible windows are on,
+        other than the windows `exclude`."""
+        return _app_display_devices(set(exclude))
+
+    def window(self, display, sender):
+        return _Window(self.glfw, display, sender)
+
+    def terminate(self):
+        self.glfw.terminate()
+
+
+class _Window:
+    def __init__(self, glfw, display, sender):
+        import moderngl
+        import SpoutGL
+        g = self.glfw = glfw
+        g.default_window_hints()
+        for hint, value in ((g.DECORATED, False), (g.FLOATING, True), (g.AUTO_ICONIFY, False),
+                            (g.FOCUS_ON_SHOW, False), (g.VISIBLE, False), (g.RESIZABLE, False),
+                            (g.CONTEXT_VERSION_MAJOR, 3), (g.CONTEXT_VERSION_MINOR, 3),
+                            (g.OPENGL_PROFILE, g.OPENGL_CORE_PROFILE)):
+            g.window_hint(hint, value)
+        self.win = g.create_window(display.width, display.height, f"MagicLumenSynth Full Screen ({sender})", None, None)
+        if not self.win:
+            raise RuntimeError("GLFW couldn't make the window")
+        self.handle = g.get_win32_window(self.win)
+        _hide_from_taskbar(self.handle)
+        g.set_input_mode(self.win, g.CURSOR, g.CURSOR_HIDDEN)
+        self.display, self.sender, self.scaling, self._at = display.name, sender, "fit", None
+        self.place(display)
+        g.show_window(self.win)
+        g.make_context_current(self.win)
+        self.ctx = moderngl.create_context()
+        self.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)
+        self.vao = self.ctx.vertex_array(self.program, [])
+        self.texture, self._vsync = None, None
+        self.receiver = SpoutGL.SpoutReceiver()
+        self.receiver.setReceiverName(sender)
+
+    def place(self, display):
+        at = (display.x, display.y, display.width, display.height)
+        if at != self._at:
+            self.glfw.set_window_pos(self.win, display.x, display.y)
+            self.glfw.set_window_size(self.win, display.width, display.height)
+            self.display, self._at = display.name, at
+
+    def _receive(self):
+        glo = self.texture.glo if self.texture is not None else 0
+        return self.receiver.receiveTexture(glo, GL_TEXTURE_2D, True, 0)
+
+    def draw(self, vsync):
+        g = self.glfw
+        g.make_context_current(self.win)
+        if vsync != self._vsync:
+            g.swap_interval(1 if vsync else 0)
+            self._vsync = vsync
+        g.set_window_should_close(self.win, False)          # Alt+F4 doesn't take a show down
+        self._receive()
+        if self.receiver.isUpdated():                       # connected, or the frame's size changed
+            if self.texture is not None:
+                self.texture.release()
+            self.texture = self.ctx.texture((self.receiver.getSenderWidth(), self.receiver.getSenderHeight()), 4)
+            self.texture.filter = (self.ctx.LINEAR, self.ctx.LINEAR)
+            self._receive()
+        w, h = g.get_framebuffer_size(self.win)
+        self.ctx.screen.use()
+        self.ctx.viewport = (0, 0, w, h)
+        self.ctx.clear(0.0, 0.0, 0.0, 1.0)
+        if self.texture is not None:
+            self.ctx.viewport = placement(self.texture.size, (w, h), self.scaling)
+            self.texture.use(0)
+            self.vao.render(vertices=3)
+        g.swap_buffers(self.win)
+
+    def close(self):
+        try:
+            self.glfw.make_context_current(self.win)
+            self.receiver.releaseReceiver()
+            for obj in (self.texture, self.vao, self.program):
+                if obj is not None:
+                    obj.release()
+            self.ctx.release()
+        finally:
+            self.glfw.destroy_window(self.win)         # which leaves no context current
+
+
+def _hide_from_taskbar(hwnd):
+    """A tool window: not in the taskbar or Alt+Tab."""
+    import ctypes
+    GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x80, 0x40000
+    user32 = ctypes.windll.user32
+    style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    user32.SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW)
+
+
+def _app_display_devices(exclude):
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+
+    class MONITORINFOEXW(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD), ("szDevice", wintypes.WCHAR * 32)]
+
+    pid, found = os.getpid(), set()
+    MONITOR_DEFAULTTONEAREST = 2
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd) and hwnd not in exclude:
+            info = MONITORINFOEXW()
+            info.cbSize = ctypes.sizeof(info)
+            if user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ctypes.byref(info)):
+                found.add(info.szDevice)
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found

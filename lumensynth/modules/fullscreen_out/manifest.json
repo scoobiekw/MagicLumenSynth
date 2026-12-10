@@ -1,0 +1,21 @@
+{
+  "id": "fullscreen_out",
+  "version": "0.1.0",
+  "name": "Full Screen",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "on", "type": "toggle", "default": true, "group": "Output"},
+    {"id": "display", "type": "text", "default": "none", "group": "Output"},
+    {"id": "scaling", "type": "choice", "choices": ["fit", "fill", "stretch", "one_to_one"], "default": "fit", "group": "Output"},
+    {"id": "highlights", "type": "choice", "choices": ["clip", "roll_off"], "default": "clip", "group": "Output"}
+  ],
+  "passes": [
+    {"fragment": "fullscreen_out.frag"}
+  ],
+  "services": ["fullscreen"]
+}

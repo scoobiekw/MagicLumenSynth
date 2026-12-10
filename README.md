@@ -37,7 +37,7 @@ git add vendor/MagicMoireStudio && git commit -m "Magic Moire Studio <version>"
 You need Python 3.12 or newer.
 
 ```bash
-pip install numpy pillow "moderngl<6" glcontext SpoutGL cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0"   # Windows
+pip install numpy pillow "moderngl<6" glcontext SpoutGL glfw cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0"   # Windows
 pip install numpy pillow "moderngl<6" glcontext "syphon-python[numpy]" cyndilib opencv-python-headless cv2-enumerate-cameras pywebview python-rtmidi "LinkPython-extern==1.3.0"   # macOS
 python -m lumensynth                 # the window
 python -m lumensynth --browser       # the page in the browser instead
