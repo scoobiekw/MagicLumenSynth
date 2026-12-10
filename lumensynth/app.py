@@ -46,6 +46,8 @@ HTTP API (JSON in and out):
                               settings "mod" and its value as modulated now, "live"),
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
                               waiting to bind, and why the mappings can't be kept), the frame count,
+                              the fps it runs at ("fps": FrameMeter.status, live.py: target, actual,
+                              render_ms and the status line's colour, level),
                               the patch's Outputs ("outputs": [{"id", "name"}], what Full preview offers),
                               the Patches library's names ("patches") and the running patch's
                               name there ("patch_name": None until it is saved or opened),
@@ -125,7 +127,7 @@ from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, PA
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
-from .live import FPS, run_live
+from .live import FPS, FrameMeter, run_live
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
 from .modulators import DIVISIONS, FREE_HZ, SHAPES
@@ -258,6 +260,7 @@ class App:
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = None
         self.frame = 0                          # frames run
+        self.meter = FrameMeter(fps)            # the fps it runs at and each frame's work (live.py)
         self._epoch = time.perf_counter()
         self._jobs = queue.Queue()              # work for the frame thread: [(fn, answer queue)]
         self._images = {}                       # preview key -> (uint8 array, frame)
@@ -371,7 +374,8 @@ class App:
                     self._images.update(previews.collect())
                     previews.request(host.graph, self._preview_sizes(host), n)
 
-            run_live(host, fps=self.fps, stop=self.stopped, clock=self.now, each_frame=each_frame)
+            run_live(host, fps=self.fps, stop=self.stopped, clock=self.now, each_frame=each_frame,
+                     meter=self.meter)
         except Exception:
             log.exception("the frames stopped")
             raise
@@ -545,7 +549,7 @@ class App:
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
                 "link": status["link"],
                 "instances": instances, "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
-                "frame": self.frame, "looks": host.look_names(),
+                "frame": self.frame, "fps": self.meter.status(), "looks": host.look_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),

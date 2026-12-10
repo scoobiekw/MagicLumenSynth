@@ -24,7 +24,7 @@ MMS_ROOT = os.path.join(ROOT, "vendor", "MagicMoireStudio")    # the submodule (
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import app as lumen_app, feedback, osc, rig, settings, thumbs, window  # noqa: E402
+from lumensynth import app as lumen_app, feedback, live, osc, rig, settings, thumbs, window  # noqa: E402
 from lumensynth.osc import build_message, parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
 
@@ -178,6 +178,16 @@ def test_the_app_serves_its_page_and_the_starter_patch(app):
     assert output["module"] == "Video Out"
     assert output["sends_over"] == ("Syphon" if sys.platform == "darwin" else "Spout")   # this computer's system
 
+
+
+def test_the_state_says_the_fps_it_runs_at_against_its_target(app):
+    """The status line's FPS: the host times each frame's work and the gaps between frames."""
+    deadline = time.monotonic() + 10
+    while (fps := app.json("/api/state")["fps"])["actual"] is None and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert fps["target"] == lumen_app.FPS
+    assert fps["actual"] > 0 and fps["render_ms"] > 0
+    assert fps["level"] == live.fps_level(fps["target"], fps["actual"], fps["render_ms"])
 
 def test_with_no_window_it_doesnt_check_for_updates_and_the_page_can_turn_the_check_off(app):
     status = app.json("/api/update")                    # --no-window (tests, dev): no check at start
