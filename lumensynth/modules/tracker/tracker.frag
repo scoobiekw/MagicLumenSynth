@@ -80,13 +80,13 @@ void main()
 {
     ivec2 here = ivec2(gl_FragCoord.xy);
     vec4 v = input_at(here);
-    bool active = keyed(here, v);
+    bool lit = keyed(here, v);
 
     // mask: the key, feathered over a disc of radius soften (half heights) when it is over 0
     float reach = soften * resolution.y * 0.5;
     int taps = reach >= 0.5 ? TAPS : 0;
-    float on = active ? 1.0 : 0.0;
-    vec4 dye = active ? v : vec4(0.0);
+    float on = lit ? 1.0 : 0.0;
+    vec4 dye = lit ? v : vec4(0.0);
     for (int i = 0; i < taps; i++) {
         float r = reach * sqrt((float(i) + 0.5) / float(TAPS));
         float a = float(i) * 2.39996323;                // the golden angle
@@ -98,7 +98,7 @@ void main()
         }
     }
     float alpha = on / float(taps + 1);
-    vec4 own = active ? v : (on > 0.0 ? dye / on : vec4(0.0));   // premultiplied
+    vec4 own = lit ? v : (on > 0.0 ? dye / on : vec4(0.0));   // premultiplied
     mask = own * alpha;
 
     float ref = max(resolution.x, resolution.y);
@@ -114,7 +114,7 @@ void main()
     float px = 2.0 / resolution.y;                      // one pixel, in half heights
     float d = length(vec2((p.x - dish_x) * aspect, p.y - dish_y));
     vec3 c = v.rgb * (d <= dish_radius ? 1.0 : 0.35);
-    if (active) c = mix(c, KEYED, 0.55);
+    if (lit) c = mix(c, KEYED, 0.55);
     if (abs(d - dish_radius) < 1.5 * px) c = DISH;
     if (track_area > 0.0) {
         vec2 q = vec2((p.x - track_centre.x) * aspect, p.y - track_centre.y);

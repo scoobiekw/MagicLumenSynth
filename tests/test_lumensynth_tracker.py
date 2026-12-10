@@ -56,6 +56,8 @@ class Rig:
         self.host.load_patch(rig(**params))
         self.host.watch(["tracker1"])
         self.service = self.host.service("tracker1", "tracker")
+        # a shader that doesn't compile runs as a passthrough: say so, rather than read wrong outputs
+        assert self.host.graph.instances["tracker1"].error is None, self.host.graph.instances["tracker1"].error
 
     def send(self, pic):
         """The source's next picture (it holds the last one it sent)."""
