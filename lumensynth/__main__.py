@@ -101,8 +101,7 @@ def run_app(args, argv, size):
     try:
         def closed(wid):                        # a pane window the performer closed: its panes come home
             app.edit_layout({"op": "close_window", "window": wid})
-        if report is not None and app.host is not None:
-            report["renderer"] = app.host.renderer
+        renderer = app.host.renderer if app.host is not None else None
         if mode == "window":
             app.screens = window.screens        # the View menu's "Fullscreen on screen n"
         if mode == "window" and not window.run(app.url, app.stopped, app.stop, folder, report, closed, app,
@@ -120,6 +119,7 @@ def run_app(args, argv, size):
         app.join()
     if report is not None:
         faulthandler.cancel_dump_traceback_later()
+        report["renderer"] = renderer            # window.too_slow_to_start
         report["version"] = APP_VERSION          # release.ps1 checks the built app's version
         result = window.write_report(report, os.path.join(folder, "self-test.json"))
         sys.stdout.flush()
