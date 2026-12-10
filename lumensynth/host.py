@@ -42,6 +42,8 @@ may end at a field-driven parameter instead of an input port.
 network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
 `seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
 id. `measures_out` lists the Measurements sent out over OSC (by name; absent: none).
+`measure_triggers` lists Triggers fired by a Measurement crossing a level (measure_triggers.py):
+[{"measure", "target" (a Trigger's address), "args", "level", "gap"}].
 `canvas` (absent: the host's size) sets the canvas the patch runs at. `layout` is where
 the window's panes are, in which windows (layout.py; format 3: older patches open with the
 default layout; layout() and edit_layout()). Any other
@@ -90,6 +92,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/fullscreen/toggle          every Full Screen that's on, off; with none on, the
                                            ones it switched off back on (Ctrl+Shift+D, as
                                            Resolume's "disable outputs")
+    /lumensynth/measure/trigger/add <name> <Trigger's address> [<args>...]
+                                           fire that Trigger when the Measurement crosses a level
+                                           (measure_triggers.py); .../set <index> <level> <gap>,
+                                           .../remove <index> (index: measures()'s "triggers")
     /lumensynth/measure/send <name> <1|0>  send a Measurement out over OSC, or stop; feedback
                                            then sends /lumensynth/measure/<name> <value>, at its
                                            capped rate (measure_address: spaces become _)
@@ -155,6 +161,7 @@ from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import QUANTIZE, ManifestError, Registry
 from .measurements import Measurements
+from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import PREFIX, address_key, first_number, whole
 from . import edits as edits_module
@@ -177,7 +184,8 @@ from .store import read_json, write_json
 from .viewers import LastPreview, is_viewer, shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
-PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires", "measures_out")    # what load_patch reads
+PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires", "measures_out",
+                "measure_triggers")    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
@@ -202,6 +210,7 @@ STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
 FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every Full Screen off; again: back on (Ctrl+Shift+D)
 MEASURE_SEND = PREFIX + "/measure/send"         # <name> <1|0>: send a Measurement out over OSC
 MEASURE_ADDRESS = PREFIX + "/measure/"          # feedback only: + the Measurement's name (measure_address)
+MEASURE_TRIGGER = PREFIX + "/measure/trigger/"  # add, set, remove: Triggers from Measurements
 NOT_IN_OSC = re.compile(r"[ #*,?\[\]{}]")       # characters an OSC address can't hold
 PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
 PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or recall; matched before
@@ -210,6 +219,17 @@ LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 PICK = "pick"                       # /lumensynth/<tracker>/pick <x> <y>: its hue from the dye there
 PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
+
+
+def _measure_trigger(raw):
+    """A patch's measure_triggers entry as the host keeps it, or None if it isn't one (logged)."""
+    try:
+        m = {"measure": str(raw["measure"]), "target": str(raw["target"]), "args": list(raw.get("args", [])),
+             "level": float(raw["level"]), "gap": float(raw.get("gap", measure_triggers_module.GAP))}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        log.warning("ignored a measure_triggers entry that isn't one: %r", raw)
+        return None
+    return m
 
 
 def measure_address(name):
@@ -317,6 +337,7 @@ class Host:
         self.measurements = Measurements()  # what inputs measure (measurements.py), any thread
         self.measured = self.measurements.take()    # as of the last set_time
         self.measures_out = []              # the Measurements sent out over OSC, by name (controls)
+        self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
@@ -455,6 +476,8 @@ class Host:
             self.clock.load(patch.get("clock"))
             self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
             self.measures_out = list(dict.fromkeys(str(n) for n in patch.get("measures_out", [])))
+            self.measure_triggers = [(m, measure_triggers_module.Crossing(m["level"], m["gap"]))
+                                     for m in map(_measure_trigger, patch.get("measure_triggers", [])) if m]
         self._changed()
 
     def patch(self):
@@ -479,7 +502,9 @@ class Host:
                     "stage_white": self.stage_white,
                     "clock": {"priority": list(self.clock.priority), "beats_per_bar": self.clock.beats_per_bar},
                     "instances": instances, "wires": wires,
-                    **({"measures_out": list(self.measures_out)} if self.measures_out else {})}
+                    **({"measures_out": list(self.measures_out)} if self.measures_out else {}),
+                    **({"measure_triggers": [copy.deepcopy(m) for m, _ in self.measure_triggers]}
+                       if self.measure_triggers else {})}
 
     def new_patch(self):
         """Start a new patch: the starter patch (rig.py: the performer's rig), at the host's
@@ -501,9 +526,13 @@ class Host:
             beat = self.clock.beat
             self.clock.update(seconds)
             self.measured = self.measurements.take()
+            crossed = [(m["target"], list(m["args"])) for m, crossing in self.measure_triggers
+                       if m["measure"] in self.measured and crossing.step(self.measured.value(m["measure"]))]
             if self.graph is not None:
                 self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading(), self.measured)
             self.time = seconds
+        for target, args in crossed:                        # a Measurement crossing its level fires
+            self.apply_control_message(target, args)        # its Trigger (measure_triggers.py)
 
     def run_frame(self):
         """Run a frame at the clock's time; a patch a control message loaded from another thread
@@ -617,6 +646,8 @@ class Host:
             return True, ""
         if name == MEASURE_SEND:
             return self._measure_send(args)
+        if name.startswith(MEASURE_TRIGGER):
+            return self._measure_trigger(name[len(MEASURE_TRIGGER):], args)
         if name == FULL_SCREEN_TOGGLE:
             self._toggle_full_screens()
             return True, ""
@@ -972,16 +1003,53 @@ class Host:
                 self.measurements.rename(old, new)
                 self.measures_out = [new + n[len(old):] if n.startswith(old + "/") else n
                                      for n in self.measures_out]
+                for m, _ in self.measure_triggers:
+                    if m["measure"].startswith(old + "/"):
+                        m["measure"] = new + m["measure"][len(old):]
                 for inst in self.graph.instances.values():
                     inst.values.rename_source(old, new)
 
     def measures(self):
         """The Measurements as of the last frame, for the page: [{"name", "label", "group",
-        "polarity", "value", "send"}] in the order offered; send: whether it goes out over OSC."""
+        "polarity", "value", "send", "triggers"}] in the order offered; send: whether it goes out
+        over OSC; triggers: the mappings it fires, [{"index", "target", "args", "level", "gap"}]
+        (index: its place in the patch's measure_triggers, for /lumensynth/measure/trigger/...)."""
         with self.lock:
             snap, out = self.measured, set(self.measures_out)
+            fired = [{"index": n, **copy.deepcopy(m)} for n, (m, _) in enumerate(self.measure_triggers)]
         return [{"name": o.name, "label": o.label, "group": o.group, "polarity": o.polarity,
-                 "value": snap.value(o.name), "send": o.name in out} for o in snap.offers()]
+                 "value": snap.value(o.name), "send": o.name in out,
+                 "triggers": [{k: v for k, v in t.items() if k != "measure"} for t in fired if t["measure"] == o.name]}
+                for o in snap.offers()]
+
+    def _measure_trigger(self, action, args):
+        """/lumensynth/measure/trigger/add <measure> <Trigger's address> [<its args>...]: a new
+        mapping (measure_triggers.LEVEL and GAP); .../set <index> <level> <gap>; .../remove
+        <index>. Kept in the patch."""
+        if action == "add":
+            if len(args) < 2 or not all(isinstance(a, str) for a in args[:2]):
+                return False, "not a Measurement's name and a Trigger's address"
+            known = {address_key(t["address"]) for t in self.triggers()}
+            if address_key(args[1]) not in known:
+                return False, f"no Trigger {args[1]!r} in the patch"
+            m = {"measure": args[0], "target": args[1], "args": list(args[2:]),
+                 "level": measure_triggers_module.LEVEL, "gap": measure_triggers_module.GAP}
+            self.measure_triggers.append((m, measure_triggers_module.Crossing(m["level"], m["gap"])))
+            return True, ""
+        n = whole(args[0]) if args else None
+        if n is None or not 0 <= n < len(self.measure_triggers):
+            return False, "not a mapping's index"
+        if action == "remove" and len(args) == 1:
+            del self.measure_triggers[n]
+            return True, ""
+        if action == "set" and len(args) == 3:
+            level, gap = first_number(args[1:2]), first_number(args[2:3])
+            if level is None or gap is None or gap < 0:
+                return False, "not a level and a gap (0 or more)"
+            m, crossing = self.measure_triggers[n]
+            m["level"], m["gap"] = crossing.level, crossing.gap = float(level), float(gap)
+            return True, ""
+        return False, "not add, set or remove with its arguments"
 
     def _measure_send(self, args):
         """/lumensynth/measure/send <name> <1|0>: send a Measurement out over OSC, or stop. The

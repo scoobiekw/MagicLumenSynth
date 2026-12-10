@@ -45,6 +45,7 @@ HTTP API (JSON in and out):
                               white, canvas, GPU warning, (a parameter with a modulator: its
                               settings "mod" and its value as modulated now, "live"), the
                               Measurements a Follower can follow ("measures": Host.measures),
+                              every Trigger a Measurement can fire ("triggers": Host.triggers),
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
                               waiting to bind, and why the mappings can't be kept), the frame count,
                               the fps it runs at ("fps": FrameMeter.status, live.py: target, actual,
@@ -144,6 +145,7 @@ from . import layout, menu, node_graph, settings, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
+                   MEASURE_TRIGGER,
                    PARAM_ADDRESS, PICK_ADDRESS,
                    PRESET_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
@@ -186,6 +188,7 @@ MAX_CANVAS = 8192
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
     "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
+    "measure_trigger": MEASURE_TRIGGER,         # + add/set/remove (Host._measure_trigger)
     "fullscreen_toggle": FULL_SCREEN_TOGGLE,                          # Ctrl+Shift+D
     "stage_white": STAGE_WHITE_ADDRESS,
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
@@ -652,7 +655,7 @@ class App:
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
                 "link": status["link"],
-                "instances": instances, "measures": host.measures(),
+                "instances": instances, "measures": host.measures(), "triggers": host.triggers(),
                 "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
                 "frame": self.frame, "fps": dict(self.meter.status(), setting=self.setting()),
                 "looks": host.look_names(),

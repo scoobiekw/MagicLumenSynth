@@ -312,4 +312,4 @@ def test_measures_lists_every_measurement_with_its_value_as_of_the_last_frame(ho
     publish(host, -0.5, "Tracker 1/x")
     host.set_time(0.1)
     assert host.measures() == [{"name": "Tracker 1/x", "label": "x", "group": "Tracker 1",
-                                "polarity": BIPOLAR, "value": -0.5, "send": False}]
+                                "polarity": BIPOLAR, "value": -0.5, "send": False, "triggers": []}]

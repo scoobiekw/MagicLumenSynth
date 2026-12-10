@@ -99,6 +99,16 @@ fires on the way up past `level`, and re-arms only once the Measurement falls ba
 Take; the artist walking into the PTZ's view loads a Look. Each such Trigger is a
 host-level mapping, kept in the patch, beside the MIDI ones.
 
+Built (#120): each Measurement's row on an input's panel has a **+ Trigger…** picker listing every
+Trigger in the patch (a Router's Look once per input and Look). Each mapping shows under the row
+with its level and gap, and ✕ removes it; a new one starts at level 0.5, gap 0.05. A mapping
+starts disarmed, so a Measurement already above its level when the patch loads or the mapping
+is made fires only after it has fallen below `level - gap` and risen again: loading a patch
+never fires anything. One Measurement can fire several Triggers, each at its own level.
+Controllers reach the same through `/lumensynth/measure/trigger/add <name> <Trigger's address>
+[<args>...]`, `.../set <index> <level> <gap>` and `.../remove <index>`. The patch keeps them as
+`measure_triggers`, and renaming an input moves its mappings with it (`measure_triggers.py`).
+
 ### Glossary
 
 GLOSSARY.md gains these two entries; "signal" stays on its avoid lists:
