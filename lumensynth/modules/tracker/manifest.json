@@ -1,0 +1,24 @@
+{
+  "id": "tracker",
+  "version": "0.1.0",
+  "name": "Tracker",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "view", "type": "choice", "choices": ["overlay", "input"], "default": "overlay", "group": "View"},
+    {"id": "threshold", "type": "float", "range": [0, 1], "default": 0.5, "group": "Key"},
+    {"id": "invert", "type": "toggle", "default": false, "group": "Key"},
+    {"id": "dish_x", "type": "float", "range": [-1, 1], "default": 0, "group": "Dish"},
+    {"id": "dish_y", "type": "float", "range": [-1, 1], "default": 0, "group": "Dish"},
+    {"id": "dish_radius", "type": "float", "range": [0.05, 2], "default": 1, "group": "Dish"},
+    {"id": "lost", "type": "choice", "choices": ["hold", "centre"], "default": "hold", "group": "Measure"}
+  ],
+  "passes": [
+    {"fragment": "tracker.frag"}
+  ],
+  "services": ["tracker"]
+}

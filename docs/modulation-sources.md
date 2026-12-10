@@ -1,0 +1,389 @@
+# Modulation sources: camera tracking, DMX in and audio
+
+Status: **agreed design, partly built** (2026-12-09). The decisions were settled with the user,
+question by question, on PR #111; the build is tracked in #114, one issue a step. Steps A
+(Measurements and the Follower, #115) and B (the Tracker, #116) are built. `lumensynth/dmx.py`
+is still a spike that nothing in the app uses.
+
+Today the only **Modulator** is the LFO (`lumensynth/modulators.py`), following the **Master
+clock**. This adds three kinds of input that drive parameters, and pictures where that fits:
+
+1. **Camera tracking** (first). Oil, dye, ferrofluid and dry ice in a petri dish under a macro
+   camera, for liquid light shows. The same module also watches the artist or the audience
+   through a PTZ camera.
+2. **DMX in**: Art-Net and sACN from a lighting console, for venues that have one.
+3. **Audio**: level and three bands, from an input or from what an output device plays.
+
+The rule throughout: input runs on threads of its own and writes to shared state. The frame
+thread reads that state once a frame and never waits on I/O.
+
+The user's rig, for reference:
+- **Show computer:** Windows. The design covers macOS too, since many performers use Macs.
+- **Cameras:** two oil cameras over dishes, and an NDI PTZ that can be aimed at the screen, the
+  artist or the audience.
+- **Audio:** sound goes through VoiceMeeter Banana, a software mixer used to set levels and add
+  a highpass.
+
+## 0. Measurements and the Follower
+
+### Measurement
+
+A **Measurement** is one number an input keeps up to date between frames. Each has a name, a
+label and a polarity: unipolar (0..1) or bipolar (-1..+1). Examples: `audio/low`,
+`Tracker 1/x`, `dmx/artnet/0/37`.
+
+How it works:
+- `lumensynth/measurements.py` holds a `Measurements` store with a lock of its own, never
+  `Host.lock`. Input threads `offer(name, label, polarity)` what they can measure, then
+  `publish({name: value, ...})` as values arrive.
+- `Host.set_time` calls `take()` once a frame, beside `clock.reading()`, and gets a frozen
+  snapshot. `graph.advance` hands it to every `params.Values`, as it hands the clock reading.
+  Every modulator in a frame sees the same values, and the frame thread never waits.
+- Where an input asks for it (audio does), `take()` gives the **peak since the last take**, so a
+  hit that falls between two frames is not lost.
+
+### Follower
+
+A **Follower** is a Modulator that follows one Measurement. A parameter has **at most one
+Modulator**, either an LFO or a Follower; stacking them stays out of scope.
+
+| setting  | meaning |
+|----------|---------|
+| `source` | `lfo` (the default, so older patches load as they are) or a Measurement's name |
+| `gain`   | multiplies the Measurement, 0..4; there is no automatic gain |
+| `attack` | seconds to rise: a one-pole filter's time constant on the way up |
+| `release`| seconds to fall: the same on the way down |
+| `depth`  | -1..+1, as the LFO's |
+
+- The applied value is `clamp(curve(norm(base) + depth x shaped))`, as an LFO's is. A unipolar
+  Measurement pushes the parameter one way from its base; a bipolar one swings it both ways.
+  For example, Geometry's `position_x` (range -1..1), with base 0 and depth 0.5, follows a
+  Tracker's `x` one-to-one.
+- The filters run in `Values.advance` with the frame's `dt`, so each Follower shapes its own
+  copy: one parameter can follow a band tightly while another follows it lazily.
+- A missing Measurement reads 0. That covers a deleted Tracker, a Look loaded where its Tracker
+  isn't, or no audio device. The page shows the source as missing, and the setting is kept for
+  when the input returns.
+- A Follower names a Tracker by its **instance name**, not its id. So a Look that carries one
+  finds whichever Tracker of that name the patch has, and renaming a Tracker updates the
+  Followers that follow it.
+- **Saving and control** work as they do for LFOs:
+  - In a patch: `mods: {"position_x": {"source": "Tracker 1/x", "gain": 1, "attack": 0.02,
+    "release": 0.3, "depth": 0.5}}`. The patch format goes up by one, and older patches have
+    no `source`.
+  - Over OSC: `/lumensynth/<inst>/<param>/mod/source <name>` and the other `/mod/<setting>`
+    addresses.
+  - MIDI learn takes `gain`, `attack`, `release` and `depth`.
+- **In the page:** the `~` panel gets a **Source** select. It lists LFO, then each input's
+  Measurements grouped by input (Tracker 1, Audio, DMX), with their live values, from
+  `/api/state`.
+
+### Measurements out over OSC
+
+Any Measurement can be switched on to be **sent out over OSC** on the existing feedback port, at
+most 30 times a second, as `/lumensynth/measure/<name> <value>`. Resolume, TouchOSC or anything
+else listening can then follow the liquid as well.
+
+### Triggers from Measurements
+
+A Measurement crossing a level can **fire a Trigger**, such as a Take, a Look or an Auto. It
+fires on the way up past `level`, and re-arms only once the Measurement falls back below
+`level - gap`, so it doesn't chatter. Examples: the red dye covering 40% of the dish fires a
+Take; the artist walking into the PTZ's view loads a Look. Each such Trigger is a
+host-level mapping, kept in the patch, beside the MIDI ones.
+
+### Glossary
+
+GLOSSARY.md gains these two entries; "signal" stays on its avoid lists:
+- **Measurement**: a number an input keeps up to date, such as a Tracker's x, an audio band or a
+  DMX channel.
+- **Follower**: a Modulator that follows one Measurement, with gain, attack and release.
+
+### Tests
+
+- `tests/test_lumensynth_modulators.py`: `Values` with a hand-made snapshot.
+  - Step responses against worked examples: after one time constant, 63% of the way.
+  - A missing source reads 0.
+  - Polarity: a unipolar and a bipolar source each move the value as their polarity says.
+  - Patches round-trip, and older patches still load.
+- The Trigger mapping's gap, on a ramp up and down.
+- The OSC send's rate cap, over loopback UDP (the OSC tests' way).
+
+## 1. Tracker
+
+### What it is
+
+The **Tracker** is a module with a **Picture input**: whatever is wired into it, whether Camera
+In (an oil camera), NDI In (the PTZ) or Texture In, or a picture prepared first (Geometry
+cropping to the dish, Color lifting the dyes). Two Trackers on one camera simply take the same
+wire. The CPU work is a host service, `"services": ["tracker"]`, since modules have no Python.
+
+Its **key** says what counts as active:
+
+| key | active pixels | for |
+|-----|---------------|-----|
+| `brightness` | over (or, with `invert`, under) the `threshold`; `auto` uses Otsu's threshold | a backlit dish; dark ferrofluid on a light table |
+| `colour` | within `tolerance` of a hue picked by clicking the dye in the overlay | one Tracker per dye |
+| `motion` | what changed from the last frame | the PTZ on the artist or the audience |
+
+### Measurements
+
+Each Tracker publishes these, named `<instance name>/<what>`:
+
+| name | range | what |
+|------|-------|------|
+| `x`, `y` | -1..+1 | the active pixels' centroid (moments m10/m00, m01/m00), +x right, +y down (the shared contract) |
+| `area` | 0..1 | the active share of the dish; across one Tracker per dye, which dye dominates |
+| `luminance` | 0..1 | the mean luminance inside the dish |
+| `spread` | 0..1 | the active pixels' RMS distance from their centroid, over the dish's radius |
+| `blobs` | 0..1 | separate blobs, over a "most" parameter (step C) |
+| `flow_x`, `flow_y`, `swirl` | -1..+1 | mean optical flow and its curl: which way and how fast the liquid moves and turns (step D) |
+
+### Outputs
+
+Shaders reach the tracking **only through wires and Followers**. No module gets new uniforms,
+which keeps #15's rule that modules see only time, the beat, BPM and the bar.
+
+- `picture` (Picture): what the `view` choice shows. One choice is the input; another is an
+  overlay with the keyed area, the dish's circle and a crosshair at the centroid, which is what
+  the performer tunes against.
+- `mask` (Picture, step C): **the dye's own colour, with the keyed area as alpha** (edges
+  softened by `soften`). It works as a matte in the Mixer, laying the liquid over a pattern. Its
+  scalar reading also drives a **Field-driven parameter**, so the liquid pushes Interference's
+  `path_offset` pixel by pixel.
+- `around` (Coordinates, step C): each pixel's position relative to the centroid. Its scalar
+  reading is the distance from the blob. Wired into `path_offset`, it bends the fringes into
+  rings that follow the blob around the dish.
+
+Inside its own pass the Tracker's service sets `vec2 track_centre`, `float track_area`,
+`float track_luminance`, `float track_spread` and `sampler2D track_mask`.
+
+### Threading and hand-off
+
+1. **Reading the wire back.** Each frame the Tracker's pass draws its input small, at most
+   320 px wide, into an RGBA8 texture. The host reads it into a pixel buffer object
+   asynchronously and maps it on the next frame, so `run_frame` never stalls on the GPU. That
+   adds one frame of delay. A Tracker counts as **watched** (`on_air.py`), so its chain runs
+   even when nothing on air shows it.
+2. **Analysis runs on a thread per Tracker.** The frame thread hands over the newest small frame
+   (latest only, behind a `threading.Condition`). The analysis thread measures it with
+   `tracking.measure`. A slow analysis skips frames; it never queues them.
+3. **Hand-off back.** The analysis thread publishes its Measurements to the store and swaps in a
+   small mask behind the service's lock. The frame thread uploads the mask only when it is new.
+   The Tracker's settings are a frozen `Settings`, replaced whole by the frame thread when a
+   parameter changes. Neither thread holds a lock across I/O, and the analysis thread never
+   takes `Host.lock`.
+
+**Cost:** the spike measures in NumPy alone in about **1.3 ms a frame** on the dev PC. Colour
+keying is the same, in hue. Motion is a difference from the last frame. Blob counts
+(`connectedComponentsWithStats`) and flow (`calcOpticalFlowFarneback` at 160 px) use OpenCV,
+which the app already bundles.
+
+**Latency:** the camera's own buffer (1 to 3 frames), plus one frame of readback, plus about
+2 ms of analysis. That is around 60 to 90 ms in all, which suits liquids, and attack and release
+smooth the jitter.
+
+### Parameters
+
+| parameter | what it does |
+|-----------|--------------|
+| `key` | brightness, colour or motion |
+| `threshold`, `auto` | the brightness level, or Otsu's automatic threshold |
+| `invert` | active pixels are the dark ones |
+| `hue`, `tolerance` | the colour key (set by clicking the overlay, or by hand) |
+| `dish_x`, `dish_y`, `dish_radius` | leave out the rim and its glare |
+| `soften` | softens the mask's edge |
+| `lost` | when nothing is active, x and y hold, or drift back to the centre |
+| `view` | what the `picture` output shows |
+| **clean plate** | a Trigger: keep the current frame as the background and measure the difference from it (dry-ice fog, uneven light) |
+
+### How a performer sets it up
+
+1. **Add a Tracker.** In the node graph, wire a Camera In (or the PTZ's NDI In) into a new
+   **Tracker** box. Add one Tracker per dye, all on the same wire.
+2. **Tune it against the overlay.** Set `view` to overlay. Raise `threshold` until only the
+   liquid lights up, or set `key` to colour and click the dye. Drag `dish_radius` in until the
+   rim's glare is gone; the crosshair then follows the blob.
+3. **Drive parameters.** On any parameter, click `~` and set Source to **Tracker 1 · x**; give it
+   depth and a lazy release. Or wire the Tracker's `mask` or `around` output into the Mixer or a
+   parameter that takes a wire.
+4. **Save the patch.** The Trackers and their keys are kept in it.
+
+### Dependencies and packaging
+
+- **No new package for the app.** OpenCV (`opencv-python-headless`) and NumPy are already
+  bundled on both platforms for Camera In.
+- **CI** adds `opencv-python-headless` to `requirements/ci.txt`, so blob counts, flow and the
+  colour key are tested on every runner, not skipped.
+- **macOS** needs `NSCameraUsageDescription` for Camera In, which a Tracker reads from. That is
+  PR #112.
+
+### Tests (no camera)
+
+- `measure()` on synthetic frames: a disc at a known pixel gives its centroid, area as a share of
+  the dish, dark-on-light with invert, the dish leaving out a corner glare, and spread growing
+  with the disc. These are in the spike, `tests/test_lumensynth_tracking.py`.
+- Then: a colour key separates two coloured discs; motion finds a moving disc and ignores a still
+  one; flow on a shifted texture gives its direction.
+- Through the headless Host:
+  - a Tracker wired from a test pattern publishes its Measurements;
+  - a Follower moves a parameter;
+  - the `mask` and `around` outputs read as expected;
+  - a slow stand-in analysis never holds up `run_frame`, and frames are skipped, not queued.
+
+## 2. DMX in (Art-Net and sACN)
+
+There is no console at the user's shows yet; this is for future venues. It comes after the
+Tracker steps.
+
+### Where it fits
+
+- **Followers** on any channel, `dmx/<protocol>/<universe>/<channel>`, 0..1, with a `fine` option
+  that reads a 16-bit pair. Channels can fire Triggers too (section 0).
+- **A DMX In module.** Its service binds the watched universes as one `R8` texture, 512 wide and
+  one row per universe, read with `texelFetch`:
+  - It is not a 1D texture, because moderngl has no 1D textures.
+  - It is not a UBO, because std140 pads a `float[512]` array to 8 KB a universe.
+  - The texture is uploaded only on frames where something changed.
+
+  The module's own pass maps channels to pixels: a `start` channel, 1, 3 or 4 channels a pixel,
+  and columns and rows. A console's pixel-mapped effect becomes a Picture.
+
+### Threading and hand-off (spiked in `lumensynth/dmx.py`)
+
+- **Receiving.** One thread per protocol, each with a UDP socket on `0.0.0.0`, `SO_REUSEADDR`
+  and a timeout so it can stop. Packets are parsed with `parse_artnet`/`parse_sacn`, which take
+  the slots with `numpy.frombuffer`, and land in `Universes.put`.
+- **Hand-off.** `Universes` keeps one 512-byte row per watched universe behind its own lock. The
+  frame thread calls `take()` once a frame and gets a copy plus whether anything changed.
+- **Listening only, by default.** The host takes broadcast, multicast (sACN joins
+  `239.255.<hi>.<lo>` for each watched universe) and anything sent straight to it. An **Answer
+  ArtPoll** switch, off by default, makes it reply to consoles looking for nodes, so they send
+  Art-Net straight to it.
+- **A sender that goes quiet:** the host **holds its last values**, and the monitor shows it as
+  quiet, so a pulled cable never blacks out the show.
+- **Merging:** for the same universe, sACN takes the highest priority and Art-Net takes the
+  latest packet.
+- Spiked and tested:
+  - Art-Net's Port-Address (Net, Sub-Net and Universe).
+  - sACN preview, stream-terminated and non-zero start codes are ignored.
+  - A short packet keeps the channels it didn't carry.
+  - A reader never sees half of one packet and half of another.
+
+### How a performer sets it up
+
+The **DMX** settings are host-wide, kept with the host's settings like the MIDI port, not in
+the patch. They hold:
+- the protocol: Art-Net, sACN or both;
+- the network interface;
+- the universes to watch;
+- Answer ArtPoll;
+- a **monitor**: a universe's 512 channels live, each sender's name or IP, and its packet rate.
+
+Then, on any parameter, `~` → **DMX · Art-Net 0 · ch 37**, or add a **DMX In** box.
+
+### Dependencies and packaging
+
+- **No new package:** only the standard library's `socket` and NumPy.
+- **Windows:** asks about the firewall on first listen, as it does for OSC.
+- **macOS 15:** local network privacy may need `NSLocalNetworkUsageDescription` for multicast;
+  to be checked on a Mac.
+- **Port sharing:** another app on the same computer may hold 6454. Broadcast reaches both, but a
+  packet sent straight to the computer reaches only one socket, and the monitor says when
+  nothing arrives.
+
+### Tests (no network)
+
+- The parsers on packets built byte by byte, and `Universes`: 8 tests in the spike,
+  `tests/test_lumensynth_dmx.py`.
+- The listener over loopback UDP on an ephemeral port.
+- The multicast group addresses, as a pure function.
+- The ArtPoll reply's bytes.
+- DMX In's pixel map through the headless Host.
+
+## 3. Audio
+
+### Where it fits
+
+- **Measurements:**
+  - `audio/level`, plus three bands: `audio/low`, `audio/mid` and `audio/high`.
+  - Each is 0..1 on a fixed scale of -60 to 0 dBFS, with **no automatic gain** (#15).
+  - Each Follower has its own gain, attack and release (#15).
+  - The **band edges are host settings**, in the Audio panel. They default to 20–250 Hz,
+    250 Hz–4 kHz and 4–16 kHz.
+- **Later idea:** an `audio` service a module opts into, giving a 64-band log spectrum as a
+  texture.
+
+### Devices
+
+**One list**: inputs, and output devices marked "(what it plays)".
+- **Inputs come first.** On the user's rig, VoiceMeeter Banana's buses B1 and B2 appear as
+  recording devices ("Voicemeeter Out B1"), so the mix as shaped in VoiceMeeter, highpass and
+  all, is an input. That still needs confirming on that PC.
+- **Output devices come in the next build:**
+  - On Windows, through WASAPI loopback. A spike chooses the library, since `sounddevice`'s
+    PortAudio may not offer loopback; `soundcard` and `PyAudioWPatch` are the candidates.
+  - On macOS, through a virtual device such as BlackHole, which the performer installs. The
+    macOS's own audio capture (macOS 13 and later, behind the screen-recording permission) is
+    not used.
+
+### Threading and hand-off
+
+- **Capture.** The audio callback runs on the audio library's own thread and never blocks. It
+  copies each block into a preallocated NumPy ring buffer and sets an event.
+- **Analysis.** An analysis thread takes windows of 2048 samples with a Hann window, hopping 512
+  (about 94 times a second at 48 kHz). It runs `numpy.fft.rfft`, sums the energy in each band
+  and the RMS, converts to dB and then 0..1, and publishes the result as peak since the last
+  take.
+
+### How a performer sets it up
+
+The **Audio** settings are host-wide. They hold:
+- the device;
+- an input trim;
+- the three band edges;
+- four live meters.
+
+Then, on any parameter, `~` → **Audio · Low**.
+
+### Dependencies and packaging
+
+- **`sounddevice`** (PortAudio; MIT), whose Windows and macOS wheels bundle PortAudio. Each build
+  needs `--collect-all sounddevice`, the package in both `requirements/app-*` files, and its
+  section in THIRD_PARTY_NOTICES.md (a test checks). The Windows loopback library, once chosen,
+  needs the same.
+- **macOS:** `NSMicrophoneUsageDescription` in the bundle, as PR #112 does for the camera.
+
+### Tests
+
+- The analysis is a pure function, tested on synthetic buffers:
+  - a 100 Hz sine lights low, not high, and a 6 kHz sine lights high, not low;
+  - moved band edges move what lights;
+  - silence reads 0, and a full-scale sine's level reads 1;
+  - peak since the last take keeps a one-block click.
+- A stand-in stream feeds blocks to the analysis thread.
+- Device tests skip where there is no library or device, as the MIDI tests do.
+
+## Order and rough size
+
+| step | what | size |
+|------|------|------|
+| A | Measurements and the Follower: store, `Values`, patch format, OSC and MIDI, the `~` panel's Source, glossary | M |
+| B | Tracker: Picture input and asynchronous readback, the analysis thread, brightness key, x, y, area, luminance and spread, overlay, dish | M |
+| B+ | Measurements out over OSC | S |
+| C | Tracker: colour key (pick a dye in the overlay), `mask` in the dye's colour, `around`, `soften`, clean plate, Otsu, blob counts; `opencv-python-headless` in CI | M |
+| D | Tracker: motion key and optical flow (`flow_x`, `flow_y`, `swirl`), for the PTZ | S–M |
+| E | Triggers from Measurements crossing a level | S |
+| F | DMX in: listeners, Answer ArtPoll, hold on silence, the settings panel and monitor, Followers | M |
+| G | DMX In module: the texture service and pixel map | S–M |
+| H | Audio from inputs: `sounddevice`, analysis, band edges in settings, the panel | M |
+| I | Audio from output devices: the WASAPI loopback spike, then the build | S–M |
+
+A and B together give the first thing to try at a show: the blob moves the picture. The macOS
+camera permission is PR #112.
+
+## Ideas for later
+
+- The dish's **dominant colours** as Measurements, with a Follower for colour parameters (a
+  Color tint following the oil's palette).
+- A 64-band audio spectrum for shaders.

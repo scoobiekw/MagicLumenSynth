@@ -4,7 +4,8 @@ An instance runs on a frame only if its picture reaches
   an Output (Video Out: an instance with a send),
   an instance the window shows (Host.watch: an Output in a full preview, and the Viewers that are shown, which
   read what they show: their wire, or the last Preview, a clicked idle instance included), or
-  a Bus router's selected Program or Preview input (routers.kept_on_air),
+  a Bus router's selected Program or Preview input (routers.kept_on_air), or
+  a watched instance (a Tracker: its service says, Service.watched), which measures every frame,
 following wires upstream, feedback wires included (a loop's memory is part of the picture). A
 Router passes on only its selected inputs, so the chains on its other inputs stay idle even
 when the Router itself runs; a Matrix router, too, reads only the inputs its outputs show.
@@ -50,7 +51,7 @@ def running(graph, watching=()):
     """The ids of the instances that run this frame (see the module docstring)."""
     roots = set(watching)
     for inst in graph.instances.values():
-        if inst.send is not None:
+        if inst.send is not None or any(s.watched for s in inst.services):
             roots.add(inst.id)
         if routers.of(inst) is not None:
             roots |= routers.kept_on_air(inst, graph.values(inst))

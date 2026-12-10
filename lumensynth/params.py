@@ -17,10 +17,12 @@ either way it is clamped to the range. Text (a name, such as an Output's sender)
 characters, spaces trimmed. A whole float (an index) rounds to the nearest whole number, modulated or not. Field-driven depths are in the parameter's units per
 unit of the wire's scalar reading, clamped to +/- the range's width.
 
-A float, choice or toggle can carry a modulator (modulators.py): what the shader sees is then
-clamp(curve(norm(base) + depth x lfo)), the base being the gliding value (a choice's index and a
-toggle's 0/1 go through 0..1 the same way). On a rate parameter the modulated value is the speed,
-and its position keeps accumulating, so it never jumps.
+A float, choice or toggle can carry a modulator (modulators.py: an LFO or a Follower): what the
+shader sees is then clamp(curve(norm(base) + depth x swing)), the base being the gliding value (a
+choice's index and a toggle's 0/1 go through 0..1 the same way), the swing the LFO's wave or the
+Follower's shaped Measurement. On a rate parameter the modulated value is the speed, and its
+position keeps accumulating, so it never jumps. advance() hands every Follower the frame's
+Measurements (a measurements.Snapshot), as it hands the LFOs the master clock's reading.
 """
 import math
 import re
@@ -28,7 +30,8 @@ import re
 from .clock import ClockReading
 from .manifest import MAX_TEXT
 from .messages import number
-from .modulators import OFF, Lfo, lfo_seed
+from .measurements import EMPTY
+from .modulators import LFO, OFF, Follower, Lfo, lfo_seed, modulator
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -126,7 +129,8 @@ class Values:
                 self.depths[p.id] = 0.0 if d is None else d
         self.seed = seed
         self.clock = ClockReading()     # the master clock as of the last advance
-        self.mods = {}                  # parameter id -> its modulator (an Lfo)
+        self.measures = EMPTY           # the Measurements as of the last advance
+        self.mods = {}                  # parameter id -> its modulator (an Lfo or a Follower)
         self.set_mods(mods or {})
 
     def adopt(self, manifest):
@@ -148,7 +152,7 @@ class Values:
         """Replace every modulator with `mods`, {parameter id: settings} as a patch keeps them
         (parameters that can't take one are skipped)."""
         mods = self.manifest.current_ids(mods)
-        self.mods = {pid: Lfo(settings, lfo_seed(self.seed, pid)) for pid, settings in mods.items()
+        self.mods = {pid: modulator(settings, lfo_seed(self.seed, pid)) for pid, settings in mods.items()
                      if self.modulatable(self.manifest.parameter(pid)) and isinstance(settings, dict)}
 
     def _float(self, pid):
@@ -251,33 +255,54 @@ class Values:
 
     def set_mod(self, pid, setting, args, norm=False):
         """Apply a control value to a parameter's modulator setting (modulators.py), attaching
-        one if it has none; shape "off" takes it away. True if it was one."""
+        one if it has none (an LFO, or a Follower for source, gain, attack and release); shape
+        "off" takes it away. Setting source on an LFO makes it a Follower, and source "lfo" or
+        shape on a Follower makes it an LFO, keeping depth. True if it was one."""
         p = self.manifest.parameter(pid)
         if not self.modulatable(p):
             return False
         pid = p.id
-        if setting == "shape" and args and isinstance(args[0], str) and args[0].lower() == OFF:
+        arg = args[0] if args else None
+        if setting == "shape" and isinstance(arg, str) and arg.lower() == OFF:
             self.mods.pop(pid, None)
             return True
-        lfo = self.mods.get(pid) or Lfo(seed=lfo_seed(self.seed, pid))
-        if not lfo.set(setting, args, norm):
+        was = self.mods.get(pid)
+        to_lfo = setting == "shape" or (setting == "source" and isinstance(arg, str) and arg.strip().lower() == LFO)
+        if to_lfo:
+            mod = was if isinstance(was, Lfo) else Lfo(seed=lfo_seed(self.seed, pid))
+            if setting == "source":
+                setting = None              # nothing more to set
+        elif setting in ("source", "gain", "attack", "release"):
+            mod = was if isinstance(was, Follower) else Follower()
+        else:
+            mod = was or Lfo(seed=lfo_seed(self.seed, pid))
+        if was is not None and mod is not was:
+            mod.depth = was.depth
+        if setting is not None and not mod.set(setting, args, norm):
             return False
-        self.mods[pid] = lfo
+        self.mods[pid] = mod
         return True
+
+    def rename_source(self, old, new):
+        """An input named `old` is now `new` (a Tracker renamed): Followers of its Measurements,
+        "<old>/<what>", follow "<new>/<what>"."""
+        for mod in self.mods.values():
+            if isinstance(mod, Follower) and mod.source.startswith(old + "/"):
+                mod.source = new + mod.source[len(old):]
 
     def mod_settings(self):
         """{parameter id: its modulator's settings}, as a patch keeps them."""
-        return {pid: lfo.settings() for pid, lfo in self.mods.items()}
+        return {pid: mod.settings() for pid, mod in self.mods.items()}
 
     def modulated(self, p, base=None):
         """p's value with its modulator applied to `base` (default: where its value is now,
         gliding; a rate's speed, not its position); without a modulator, the base."""
         if base is None:
             base = self.glides[p.id].value if p.id in self.glides else self.targets[p.id]
-        lfo = self.mods.get(p.id)
-        if lfo is None:
+        mod = self.mods.get(p.id)
+        if mod is None:
             return base
-        swing = lfo.depth * lfo.value(self.clock)
+        swing = mod.depth * mod.value(self.clock)
         if p.type == "float":
             value = from_norm(p, to_norm(p, base) + swing)
             return float(round(value)) if p.whole else value     # an index stays whole
@@ -286,9 +311,10 @@ class Values:
             return p.choices[round(min(max(to_norm(p, base) + swing, 0.0), 1.0) * n)]
         return (1.0 if base else 0.0) + swing >= 0.5                    # toggle
 
-    def advance(self, dt, beats=0.0, clock=None):
+    def advance(self, dt, beats=0.0, clock=None, measures=None):
         """Move glides, rate positions and modulators on by dt seconds, over which the master
-        clock moved on `beats` beats to `clock` (a ClockReading). A rate that runs per beat is a
+        clock moved on `beats` beats to `clock` (a ClockReading), with the frame's Measurements
+        `measures` (a measurements.Snapshot; None keeps the last). A rate that runs per beat is a
         speed per beat: its position moves on by its mean value over the step times the beats.
         A modulated rate moves on by the mean of its modulated speed at the step's two ends. A
         rate per bar moves on as one per beat does, over the bar's length in beats."""
@@ -296,8 +322,10 @@ class Values:
         start = {pid: self.modulated(p_of(pid)) for pid in self.mods if pid in self.positions}
         if clock is not None:
             self.clock = clock
-        for lfo in self.mods.values():
-            lfo.advance(dt)
+        if measures is not None:
+            self.measures = measures
+        for mod in self.mods.values():
+            mod.advance(dt, self.measures)
         for pid, g in self.glides.items():
             value = g.value
             area = g.advance(dt)

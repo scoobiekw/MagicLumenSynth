@@ -1,5 +1,5 @@
-"""Modulators: moving sources the host attaches to parameters, at most one per parameter. This
-build has the LFO; audio comes later.
+"""Modulators: moving sources the host attaches to parameters, at most one per parameter: an
+LFO, or a Follower, which follows a Measurement (measurements.py: a Tracker's x, an audio band).
 
 An LFO swings between -1 and +1 in one of SHAPES. Its rate is synced (one of DIVISIONS, a length
 from 1/16 of a beat to 16 bars, dotted and triplet too) or free (Hz). Synced, its phase is the
@@ -17,16 +17,36 @@ curve. Glide acts on the base only. A modulator's settings, as control messages 
     depth   -1 .. +1
 rate, phase and depth also take 0..1 through /norm (MIDI controllers): rate across DIVISIONS or
 FREE_HZ (log), depth from -1 to +1.
+
+A Follower (docs/modulation-sources.md, section 0) has these settings instead of shape, sync,
+rate and phase:
+    source  a Measurement's name ("Tracker 1/x"); "lfo" makes the modulator an LFO again
+    gain    multiplies the Measurement, 0 .. 4 (no automatic gain)
+    attack  seconds to rise: a one-pole filter's time constant on the way up, 0 .. 10
+    release seconds to fall: the same on the way down
+    depth   -1 .. +1, as the LFO's
+Its shaped value is the Measurement times gain, clamped to the Measurement's polarity (0..1 or
+-1..+1), through the filter: each Follower shapes its own copy. A Measurement nobody offers reads
+0, and the Follower keeps its source for when the input returns. Setting source on an LFO, or
+shape on a Follower, swaps one for the other, keeping depth. gain, attack and release take 0..1
+through /norm: gain linearly, attack and release on a log curve over FOLLOW_SECONDS.
 """
 import math
 import zlib
 
 from .clock import ClockReading
+from .measurements import EMPTY, RANGES
 from .messages import number
 
 SHAPES = ("sine", "triangle", "saw_up", "saw_down", "square", "random_step", "smooth_random")
-SETTINGS = ("shape", "sync", "rate", "phase", "depth")
-NORM_SETTINGS = ("rate", "phase", "depth")     # those that take 0..1 through /norm
+LFO_SETTINGS = ("shape", "sync", "rate", "phase", "depth")
+FOLLOWER_SETTINGS = ("source", "gain", "attack", "release", "depth")
+SETTINGS = ("shape", "sync", "rate", "phase", "depth", "source", "gain", "attack", "release")   # either's
+NORM_SETTINGS = ("rate", "phase", "depth", "gain", "attack", "release")     # those that take 0..1 through /norm
+LFO = "lfo"                                     # a Follower's source that makes it an LFO
+GAIN = (0.0, 4.0)
+FOLLOW_SECONDS = (0.001, 10.0)                  # attack and release through /norm (log)
+FOLLOW_RANGE = (0.0, FOLLOW_SECONDS[1])         # attack and release in seconds; 0 is instant
 OFF = "off"
 FREE_HZ = (0.01, 20.0)
 DEFAULT_DIVISION = "1"                          # a beat
@@ -161,17 +181,19 @@ class Lfo:
 
     def norm(self, setting):
         """A setting of NORM_SETTINGS as 0..1, as its /norm sets it (the way back for MIDI
-        feedback)."""
+        feedback); None for one it doesn't have (a Follower's gain)."""
         if setting == "depth":
             return (self.depth + 1) / 2
         if setting == "phase":
             return self.phase
+        if setting != "rate":
+            return None
         if self.sync:
             return DIVISIONS.index(self.division) / (len(DIVISIONS) - 1)
         lo, hi = FREE_HZ
         return math.log(self.hz / lo) / math.log(hi / lo)
 
-    def advance(self, dt):
+    def advance(self, dt, measures=EMPTY):
         self.cycles += dt * self.hz
 
     def value(self, clock=ClockReading()):
@@ -181,6 +203,87 @@ class Lfo:
         else:
             cycles = self.cycles
         return wave(self.shape, cycles + self.phase, self.seed)
+
+
+class Follower:
+    """One parameter's Follower of the Measurement `source`."""
+
+    def __init__(self, settings=None):
+        self.source, self.gain, self.attack, self.release, self.depth = "", 1.0, 0.0, 0.0, 0.0
+        self.level = 0.0                # the shaped value: the filter's output
+        for k in FOLLOWER_SETTINGS:
+            if k in (settings or {}):
+                self.set(k, [settings[k]])
+
+    def settings(self):
+        return {"source": self.source, "gain": self.gain, "attack": self.attack, "release": self.release,
+                "depth": self.depth}
+
+    def set(self, setting, args, norm=False):
+        """Apply a control value to a setting; True if it was one. (source "lfo" and shape are
+        the caller's: they make it an LFO.)"""
+        arg = args[0] if args else None
+        if setting == "source":
+            if not isinstance(arg, str) or not arg.strip():
+                return False
+            self.source = arg.strip()
+            return True
+        v = number(arg)
+        if v is None or setting not in ("gain", "attack", "release", "depth"):
+            return False
+        if setting == "depth":
+            self.depth = min(max(2 * v - 1 if norm else v, -1.0), 1.0)
+        elif setting == "gain":
+            lo, hi = GAIN
+            self.gain = lo + (hi - lo) * min(max(v, 0.0), 1.0) if norm else min(max(v, lo), hi)
+        else:
+            lo, hi = FOLLOW_SECONDS
+            seconds = lo * (hi / lo) ** min(max(v, 0.0), 1.0) if norm else min(max(v, FOLLOW_RANGE[0]), FOLLOW_RANGE[1])
+            setattr(self, setting, seconds)
+        return True
+
+    def norm(self, setting):
+        """A setting as 0..1, as its /norm sets it (the way back for MIDI feedback); None for
+        one it doesn't have (an LFO's rate)."""
+        if setting == "depth":
+            return (self.depth + 1) / 2
+        if setting == "gain":
+            lo, hi = GAIN
+            return (self.gain - lo) / (hi - lo)
+        if setting in ("attack", "release"):
+            lo, hi = FOLLOW_SECONDS
+            return min(max(math.log(max(getattr(self, setting), lo) / lo) / math.log(hi / lo), 0.0), 1.0)
+        return None
+
+    def target(self, measures):
+        """What the filter heads for: the Measurement x gain, within its polarity's range."""
+        if self.source not in measures:
+            return 0.0
+        lo, hi = RANGES[measures.polarity(self.source)]
+        return min(max(measures.value(self.source) * self.gain, lo), hi)
+
+    def advance(self, dt, measures=EMPTY):
+        """Move the filter on dt seconds towards the Measurement in `measures` (a Snapshot)."""
+        target = self.target(measures)
+        tau = self.attack if target > self.level else self.release
+        if tau <= 0 or dt <= 0:
+            self.level = target if tau <= 0 else self.level
+            return
+        self.level += (target - self.level) * (1 - math.exp(-dt / tau))
+
+    def value(self, clock=None):
+        """The shaped value now."""
+        return self.level
+
+
+def modulator(settings, seed=0):
+    """A modulator from its settings as a patch keeps them: a Follower if they have a source
+    other than "lfo" (even an empty one: a Follower not yet pointed at a Measurement), else an
+    LFO."""
+    source = settings.get("source", LFO) if isinstance(settings, dict) else LFO
+    if isinstance(source, str) and source.strip().lower() != LFO:
+        return Follower(settings)
+    return Lfo(settings, seed)
 
 
 def lfo_seed(instance_seed, pid):

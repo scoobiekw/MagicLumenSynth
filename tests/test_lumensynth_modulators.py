@@ -4,6 +4,7 @@ LFO synced to the master clock's beat count or free in Hz.
 
 Most tests read the dial test module, which writes its parameters out as its shader sees them.
 The master clock starts at 120 bpm (two beats a second) from beat 0."""
+import math
 import os
 import sys
 
@@ -17,6 +18,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.measurements import BIPOLAR, UNIPOLAR  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
@@ -180,3 +182,134 @@ def test_a_trigger_or_a_parameter_the_host_doesnt_have_takes_no_modulator(host):
     assert not host.apply_control_message("/lumensynth/dial1/level/mod/wobble", [0.5])
     assert not host.apply_control_message("/lumensynth/dial1/level/mod/shape", ["wobbly"])
     assert "mods" not in host.patch()["instances"][0]
+
+
+# Followers (#115): a Modulator that follows one Measurement (measurements.py), with gain, attack
+# and release. The applied value is clamp(curve(norm(base) + depth x shaped)), as an LFO's.
+
+E = math.e
+
+
+def offer(host, name="test/in", polarity=UNIPOLAR):
+    host.measurements.offer(name, name.split("/")[-1], polarity)
+
+
+def publish(host, value, name="test/in"):
+    host.measurements.publish({name: value})
+
+
+def test_a_follower_rises_63_percent_of_the_way_in_one_attack_time_and_falls_in_its_release(host):
+    offer(host)
+    mod(host, "level", source="test/in", gain=1, attack=0.5, release=1.0, depth=0.5)
+    publish(host, 1.0)
+    for n in range(1, 6):                                        # 0.5 s in steps of 0.1
+        host.set_time(n / 10)
+    rise = 1 - 1 / E                                             # one time constant: 63.2%
+    assert seen(host)["level"] == pytest.approx(5.0 + 5.0 * rise, abs=1e-3)   # norm 0.5 + 0.5 x 0.632
+    publish(host, 0.0)
+    assert seen(host, 1.5)["level"] == pytest.approx(5.0 + 5.0 * rise / E, abs=1e-3)   # one release time
+
+
+def test_a_unipolar_measurement_pushes_one_way_and_a_bipolar_one_swings_both_ways(host):
+    offer(host, "test/up", UNIPOLAR)
+    offer(host, "test/both", BIPOLAR)
+    mod(host, "level", source="test/up", depth=0.5)              # attack and release 0: instant
+    mod(host, "gain", source="test/both", depth=0.25)            # gain: log 0.01..100, at 1 (norm 0.5)
+    host.measurements.publish({"test/up": -1.0, "test/both": -1.0})
+    v = seen(host, 0.1)
+    assert v["level"] == pytest.approx(5.0, abs=1e-4)            # below a unipolar range: 0
+    assert v["gain"] == pytest.approx(0.1, rel=1e-4)             # norm 0.25 on the log curve
+    host.measurements.publish({"test/up": 1.0, "test/both": 1.0})
+    v = seen(host, 0.2)
+    assert v["level"] == pytest.approx(10.0, abs=1e-4)
+    assert v["gain"] == pytest.approx(10.0, rel=1e-4)            # norm 0.75
+
+
+def test_gain_multiplies_the_measurement_and_it_clamps_to_the_polarity(host):
+    offer(host)
+    mod(host, "level", source="test/in", gain=2, depth=1.0)
+    publish(host, 0.2)
+    assert seen(host, 0.1)["level"] == pytest.approx(9.0, abs=1e-4)          # 0.5 + 0.4
+    mod(host, "level", gain=4, depth=0.25)
+    publish(host, 0.5)                                                      # 2 clamps to 1
+    assert seen(host, 0.2)["level"] == pytest.approx(7.5, abs=1e-4)
+
+
+def test_a_missing_measurement_reads_0_and_the_follower_keeps_its_source(host):
+    mod(host, "level", source="Tracker 9/x", depth=0.5)
+    publish(host, 1.0, "Tracker 9/x")                            # nobody offers it: ignored
+    assert seen(host, 0.1)["level"] == pytest.approx(5.0, abs=1e-4)
+    assert host.patch()["instances"][0]["mods"]["level"]["source"] == "Tracker 9/x"
+    offer(host, "Tracker 9/x", BIPOLAR)                         # the input returns
+    publish(host, 1.0, "Tracker 9/x")
+    assert seen(host, 0.2)["level"] == pytest.approx(10.0, abs=1e-4)
+
+
+def test_each_follower_shapes_its_own_copy_of_one_measurement(host):
+    offer(host)
+    mod(host, "level", source="test/in", attack=0.0, depth=0.5)
+    mod(host, "gain", source="test/in", attack=10.0, depth=0.5)
+    publish(host, 1.0)
+    v = seen(host, 0.1)
+    assert v["level"] == pytest.approx(10.0, abs=1e-4)                       # tight
+    assert v["gain"] == pytest.approx(1.0, rel=0.05)                         # lazy: barely moved
+
+
+def test_followers_survive_saving_and_reopening_a_patch_and_older_patches_still_load(ctx, host, tmp_path):
+    mod(host, "level", source="Tracker 1/x", gain=1.5, attack=0.02, release=0.3, depth=0.5)
+    mod(host, "gain", shape="square", depth=0.25)
+    path = tmp_path / "followed.json"
+    host.save_patch(path)
+    with dial(ctx) as reopened:
+        reopened.open_patch(path)
+        saved = reopened.patch()
+        assert saved["format"] == 4
+        assert saved["instances"][0]["mods"] == {
+            "level": {"source": "Tracker 1/x", "gain": 1.5, "attack": 0.02, "release": 0.3, "depth": 0.5},
+            "gain": {"shape": "square", "sync": True, "rate": "1", "phase": 0.0, "depth": 0.25}}
+    with dial(ctx, params={"level": 5.0}, mods={"level": {"shape": "square", "rate": "1", "depth": 0.5}}) as old:
+        assert seen(old, 0.1)["level"] == pytest.approx(10.0, abs=1e-4)   # a format 2 patch: an LFO
+
+
+def test_source_swaps_an_lfo_for_a_follower_and_back_keeping_depth(host):
+    offer(host)
+    mod(host, "level", shape="square", depth=0.4)
+    mod(host, "level", source="test/in")
+    assert host.patch()["instances"][0]["mods"]["level"] == {
+        "source": "test/in", "gain": 1.0, "attack": 0.0, "release": 0.0, "depth": 0.4}
+    assert not host.apply_control_message("/lumensynth/dial1/level/mod/rate", ["1"])   # an LFO's setting
+    mod(host, "level", source="LFO")
+    assert host.patch()["instances"][0]["mods"]["level"]["shape"] == "sine"
+    assert host.patch()["instances"][0]["mods"]["level"]["depth"] == 0.4
+    mod(host, "level", gain=2.0)                                  # a Follower's setting on an LFO
+    assert host.patch()["instances"][0]["mods"]["level"]["source"] == ""
+    mod(host, "level", shape="triangle")
+    assert host.patch()["instances"][0]["mods"]["level"]["shape"] == "triangle"
+
+
+def test_gain_attack_and_release_take_norm_as_a_midi_controller_sends(host):
+    mod(host, "level", source="test/in")
+    for setting, v in (("gain", 0.25), ("attack", 0.5), ("release", 1.0)):
+        assert host.apply_control_message(f"/lumensynth/dial1/level/mod/{setting}/norm", [v])
+    follower = host.patch()["instances"][0]["mods"]["level"]
+    assert follower["gain"] == pytest.approx(1.0)                 # 0..4
+    assert follower["attack"] == pytest.approx(0.1)               # 1 ms .. 10 s, log: the middle
+    assert follower["release"] == pytest.approx(10.0)
+
+
+def test_renaming_an_input_moves_the_followers_of_its_measurements(ctx):
+    with dial(ctx) as host:
+        host.apply_control_message("/lumensynth/dial1/name", ["Tracker 1"])
+        mod(host, "level", source="Tracker 1/x")
+        mod(host, "gain", source="Tracker 10/x")
+        host.apply_control_message("/lumensynth/dial1/name", ["Dish"])
+        mods = host.patch()["instances"][0]["mods"]
+        assert (mods["level"]["source"], mods["gain"]["source"]) == ("Dish/x", "Tracker 10/x")
+
+
+def test_measures_lists_every_measurement_with_its_value_as_of_the_last_frame(host):
+    offer(host, "Tracker 1/x", BIPOLAR)
+    publish(host, -0.5, "Tracker 1/x")
+    host.set_time(0.1)
+    assert host.measures() == [{"name": "Tracker 1/x", "label": "x", "group": "Tracker 1",
+                                "polarity": BIPOLAR, "value": -0.5}]

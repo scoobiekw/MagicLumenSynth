@@ -320,3 +320,17 @@ def test_a_modulators_depth_and_rate_learn_a_cc_across_their_norm(host):
     assert mod(host, "dial1", "level")["rate"] == "16 bars dotted"
     assert [m["target"] for m in host.midi_map.mappings()] == [
         "/lumensynth/dial1/level/mod/depth", "/lumensynth/dial1/level/mod/rate"]
+
+
+def test_a_followers_gain_attack_and_release_learn_a_cc_across_their_norm(host):
+    host.apply_control_message("/lumensynth/dial1/level/mod/source", ["Tracker 1/x"])
+    knobs = Controller(host)
+    for n, setting in enumerate(("gain", "attack", "release")):
+        host.midi_map.learn(f"/lumensynth/dial1/level/mod/{setting}")
+        knobs.send(CC, 20 + n, 5)                       # binds it
+        knobs.send(CC, 20 + n, 127)
+    follower = mod(host, "dial1", "level")
+    assert (follower["gain"], follower["attack"], follower["release"]) == pytest.approx((4.0, 10.0, 10.0))
+    knobs.send(CC, 20, 0)
+    assert mod(host, "dial1", "level")["gain"] == pytest.approx(0.0)
+    assert mod(host, "dial1", "level")["source"] == "Tracker 1/x"

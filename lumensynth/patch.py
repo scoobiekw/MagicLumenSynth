@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 
-PATCH_FORMAT = 3                # 2: modulators ("mods"); 3: the pane layout ("layout"); older still open
+PATCH_FORMAT = 4                # 2: modulators ("mods"); 3: the pane layout ("layout"); 4: Followers; older still open
 
 
 def read(path):
