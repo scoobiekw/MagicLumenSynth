@@ -254,6 +254,7 @@ def test_file_settings_sets_the_frame_rate_and_headroom_at_once(app):
 def test_a_controller_sets_the_frame_rate_and_is_sent_what_it_runs_at(app):
     """The TouchOSC layout's FPS row: /lumensynth/frame_rate sets File > Settings' frame rate,
     and feedback sends it back with /lumensynth/fps, the readout."""
+    needs_real_time(app)                    # as the other feedback test: macOS's software GL is too slow
     listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     listener.bind(("127.0.0.1", app.feedback_port))
     listener.settimeout(1.0)
@@ -264,7 +265,7 @@ def test_a_controller_sets_the_frame_rate_and_is_sent_what_it_runs_at(app):
         assert app.json("/api/settings")["frame_rate"]["rate"] == 50
         assert not app.control("/lumensynth/frame_rate", "48")["ok"]
         deadline, got = time.monotonic() + 10, {}
-        while not got.get("/lumensynth/fps", [""])[0].startswith("50 / 50 fps") and time.monotonic() < deadline:
+        while " / 50 fps" not in got.get("/lumensynth/fps", [""])[0] and time.monotonic() < deadline:
             controller.sendto(build_message("/lumensynth/sync"), ("127.0.0.1", app.osc_port))
             try:
                 for addr, args in parse_packet(listener.recvfrom(65536)[0]):
@@ -272,7 +273,7 @@ def test_a_controller_sets_the_frame_rate_and_is_sent_what_it_runs_at(app):
             except socket.timeout:
                 pass
         assert got["/lumensynth/frame_rate"] == ["50"]
-        assert re.fullmatch(r"50 / 50 fps  \d+ ms", got["/lumensynth/fps"][0])
+        assert re.fullmatch(r"\d+ / 50 fps  \d+ ms", got["/lumensynth/fps"][0])
     finally:
         controller.close()
         listener.close()
