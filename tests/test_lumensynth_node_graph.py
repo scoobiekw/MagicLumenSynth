@@ -176,6 +176,20 @@ def test_the_modules_offered_come_in_groups_for_the_add_menu(ctx):
     assert set(offered.values()) == set(node_graph.GROUPS)
 
 
+
+def test_each_box_carries_its_modules_group_and_every_group_has_an_outline_colour(ctx):
+    """The page outlines a box in its module's group's colour (node_graph.GROUP_COLOURS): each box
+    says its group, the add menu's, and the description carries a colour for every group."""
+    with make_host(ctx) as h:
+        h.load_patch(pattern_into_router())
+        shown = node_graph.describe(h)
+    assert {b["id"]: b["group"] for b in shown["instances"]} == {"pattern1": "Sources", "router1": "Mix and route"}
+    offered = {m["id"]: m["group"] for m in shown["modules"]}
+    assert all(b["group"] == offered[b["module"]] for b in shown["instances"])
+    assert set(shown["groups"]) == set(node_graph.GROUPS)
+    assert len(set(shown["groups"].values())) == len(node_graph.GROUPS)        # each its own
+
+
 # --- Placing boxes
 
 def test_a_moved_box_keeps_its_place_in_the_saved_patch_and_nothing_compiles(ctx):
