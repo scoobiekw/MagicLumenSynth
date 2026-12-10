@@ -205,6 +205,7 @@ PRESET_ACTIONS = ("save", "recall")                        # instances' paramete
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name> (looks.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 PICK = "pick"                       # /lumensynth/<tracker>/pick <x> <y>: its hue from the dye there
+PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
 
 
 def measure_address(name):

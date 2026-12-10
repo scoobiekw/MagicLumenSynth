@@ -1443,7 +1443,7 @@ function autoButton(b, fade) {
 // row first, and are drawn with WebGL. The page tells the host which panes it shows and at what
 // size: those run (Host.watch); a hidden page shows none. Clicking an instance's head makes it the
 // last Preview. Clicking a pane that shows a Tracker's picture picks the dye's hue there
-// (/lumensynth/<tracker>/pick x y, -1..+1 across the picture, +y down; the picture is drawn
+// (the host's pick address, x y, -1..+1 across the picture, +y down; the picture is drawn
 // whole, letterboxed by object-fit: contain). window.viewerReport() is what the self-test reads.
 const viewerPanes = (() => {
   const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap, tracker}
@@ -1453,7 +1453,7 @@ const viewerPanes = (() => {
     const r = p.canvas.getBoundingClientRect(), cw = p.canvas.width, ch = p.canvas.height;
     const k = Math.min(r.width / cw, r.height / ch), w = cw * k, h = ch * k;
     const x = ((e.clientX - r.left - (r.width - w) / 2) / w) * 2 - 1, y = ((e.clientY - r.top - (r.height - h) / 2) / h) * 2 - 1;
-    if (Math.abs(x) <= 1 && Math.abs(y) <= 1) send(`/lumensynth/${p.tracker}/pick`, x, y);
+    if (Math.abs(x) <= 1 && Math.abs(y) <= 1) send(CFG.control.pick.replace("{instance}", p.tracker), x, y);
   }
   const VS = "attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
   const FS = "precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }";

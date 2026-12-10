@@ -138,7 +138,7 @@ from PIL import Image
 from . import layout, menu, node_graph, settings, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
-from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND, PARAM_ADDRESS,
+from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND, PARAM_ADDRESS, PICK_ADDRESS,
                    PRESET_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
@@ -183,7 +183,8 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "stage_white": STAGE_WHITE_ADDRESS,
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
-    "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save"}             # <input> <name>
+    "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # <input> <name>
+    "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
 log = logging.getLogger("lumensynth.app")
 
 
