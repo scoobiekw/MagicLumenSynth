@@ -280,18 +280,26 @@ def fourcc_of(cap):
     return (int(cap.get(cv2.CAP_PROP_FOURCC)) & 0xFFFFFFFF).to_bytes(4, "little").decode("latin-1")
 
 
-def choose_format(cap, size, platform=None):
-    """Set `cap` to `size` (a RESOLUTIONS key) in a format the camera sends itself.
+def choose_format(cap, size, fps="auto", platform=None):
+    """Set `cap` to `size` (a RESOLUTIONS key) and `fps` ("auto" or a number) in a format the
+    camera sends itself.
 
-    HD sizes ask for MJPG first (HD over USB 2). Otherwise, on Windows, UYVY: some cameras only
-    send that (NDI Webcam, many capture cards), and asked for the YUY2 OpenCV picks they hand
-    every app a black placeholder, about once a second, for as long as it reads them. A camera
-    without UYVY keeps the format it had."""
+    HD sizes ask for MJPG (HD over USB 2). Otherwise, on Windows, UYVY: some cameras only send
+    that (NDI Webcam, many capture cards), and asked for the YUY2 OpenCV picks they hand every
+    app a black placeholder, about once a second, for as long as it reads them. A camera without
+    UYVY keeps the format it had.
+
+    The size and frame rate go first and the format last: DirectShow renegotiates on each, and
+    some cameras (USB HDMI capture dongles) drop back to their default YUY2 when the size or
+    frame rate is set after the format, uncompressed: 1080p at about 10 fps, UHD at 2.5."""
     import cv2
     if RESOLUTIONS[size]:
-        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, RESOLUTIONS[size][0])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTIONS[size][1])
+    if fps != "auto":
+        cap.set(cv2.CAP_PROP_FPS, int(fps))
+    if RESOLUTIONS[size]:
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     if (platform or sys.platform) == "win32" and fourcc_of(cap) not in ("MJPG", "UYVY"):
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"UYVY"))
 
@@ -310,9 +318,7 @@ class CameraReceiver(CpuReceiver):
         self.cap = cv2.VideoCapture(names.index(found), camera_api())
         if not self.cap.isOpened():
             raise RuntimeError(f"couldn't open camera {found!r} (in use by another app?)")
-        choose_format(self.cap, size)
-        if fps != "auto":
-            self.cap.set(cv2.CAP_PROP_FPS, int(fps))
+        choose_format(self.cap, size, fps)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self.source = found
         self._lock, self._frame, self._running = threading.Lock(), None, True

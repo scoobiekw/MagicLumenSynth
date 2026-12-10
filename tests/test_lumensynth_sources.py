@@ -313,10 +313,13 @@ def test_ndi_receives_a_source_on_this_computer(ctx):
 
 
 class FakeCamera:
-    """A DirectShow camera as OpenCV sees it: a format it doesn't send leaves the one it had."""
+    """A DirectShow camera as OpenCV sees it: a format it doesn't send leaves the one it had.
+    With `resets`, setting its size or frame rate puts it back on the format it starts with, as
+    a USB HDMI capture dongle (32e4:3415) does."""
 
-    def __init__(self, sends, starts="YUY2"):
-        self.sends, self.fourcc = set(sends), starts
+    def __init__(self, sends, starts="YUY2", resets=False):
+        self.sends, self.starts, self.fourcc, self.resets = set(sends), starts, starts, resets
+        self.size, self.fps = [640, 480], None
 
     def set(self, prop, value):
         import cv2
@@ -324,6 +327,15 @@ class FakeCamera:
             asked = int(value).to_bytes(4, "little").decode("latin-1")
             if asked in self.sends:
                 self.fourcc = asked
+            return True
+        if prop == cv2.CAP_PROP_FRAME_WIDTH:
+            self.size[0] = int(value)
+        elif prop == cv2.CAP_PROP_FRAME_HEIGHT:
+            self.size[1] = int(value)
+        elif prop == cv2.CAP_PROP_FPS:
+            self.fps = int(value)
+        if self.resets:
+            self.fourcc = self.starts
         return True
 
     def get(self, prop):
@@ -340,6 +352,16 @@ def test_a_camera_that_only_sends_uyvy_is_asked_for_it_not_black_yuy2():
     hd = FakeCamera(sends={"UYVY"})
     receives.choose_format(hd, "1080p", platform="win32")       # MJPG first, which it hasn't
     assert hd.fourcc == "UYVY"
+
+
+@pytest.mark.parametrize("size, fps", [("720p", "auto"), ("1080p", "60"), ("2160p", "60"), ("2160p", "auto")])
+def test_a_camera_that_resets_its_format_with_its_size_keeps_mjpg_at_hd(size, fps):
+    pytest.importorskip("cv2")
+    dongle = FakeCamera(sends={"YUY2", "MJPG"}, resets=True)
+    receives.choose_format(dongle, size, fps, platform="win32")
+    assert dongle.fourcc == "MJPG"
+    assert tuple(dongle.size) == receives.RESOLUTIONS[size]
+    assert dongle.fps == (None if fps == "auto" else int(fps))
 
 
 def test_a_usb_webcam_keeps_mjpg_for_hd_and_its_own_format_otherwise():
