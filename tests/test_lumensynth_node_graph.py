@@ -205,6 +205,43 @@ def test_a_box_can_be_placed_above_and_left_of_the_others(ctx):
         assert box(node_graph.describe(again), "right")["position"] == [-150, -60]
 
 
+def test_placing_a_box_at_null_takes_its_position_away(ctx):
+    # Undo Tidy (#131) puts back a box that had no position as having none
+    with make_host(ctx) as h:
+        h.load_patch(FRINGES)
+        compiles = h.status()["compiles"]
+        h.apply_edits([{"op": "place", "id": "left", "position": None}])
+        assert h.status()["compiles"] == compiles
+        assert box(node_graph.describe(h), "left")["position"] is None
+        assert "position" not in next(i for i in h.patch()["instances"] if i["id"] == "left")
+
+
+def test_unplaced_boxes_are_laid_out_below_the_placed_ones_which_never_move(ctx):
+    # #131: a box without a position gets the layout's place, clear of every placed box
+    with make_host(ctx) as h:
+        h.load_patch(FRINGES)
+        shown = node_graph.describe(h)
+    left = box(shown, "left")
+    assert left["place"] == left["position"] == [40, 120]
+    bottom = 120 + node_graph.box_height(left)
+    for iid in ("fringes", "right"):
+        assert box(shown, iid)["position"] is None
+        assert box(shown, iid)["place"][1] >= bottom
+    assert box(shown, "right")["place"][0] < box(shown, "fringes")["place"][0]     # wired left to right
+
+
+def test_tidy_places_every_box_in_one_edit_that_compiles_nothing_and_its_undo_restores_them(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(FRINGES)
+        frame(h, "fringes")
+        compiles, before = h.status()["compiles"], h.patch()
+        positions, undo = node_graph.tidy(h)
+        assert h.status()["compiles"] == compiles
+        assert {b["id"]: b["position"] for b in node_graph.describe(h)["instances"]} == positions
+        h.apply_edits(undo)
+        assert h.patch() == before
+
+
 def test_a_box_cant_be_placed_at_a_position_that_isnt_one_and_nothing_changes(ctx):
     with make_host(ctx) as h:
         h.load_patch(FRINGES)

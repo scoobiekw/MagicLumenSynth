@@ -83,6 +83,9 @@ HTTP API (JSON in and out):
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
                               every frame after it) or {"ok": false, "error"}: nothing changed
+  POST /api/graph/tidy        {}: lay out every box of the node graph (node_graph.tidy) as one
+                              live edit; {"ok", "frame", "positions", "undo": [place edits]}: posted to
+                              /api/edit, the undo puts every box back where it was (Undo Tidy)
   POST /api/layout            a change to the pane layout ({"op": ...}: layout.apply), saved in the
                               patch; {"ok", "layout"} or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
@@ -140,7 +143,8 @@ from PIL import Image
 from . import layout, menu, node_graph, settings, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
-from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND, PARAM_ADDRESS,
+from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
+                   PARAM_ADDRESS, PICK_ADDRESS,
                    PRESET_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
@@ -186,7 +190,8 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "stage_white": STAGE_WHITE_ADDRESS,
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
-    "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save"}             # <input> <name>
+    "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # <input> <name>
+    "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
 log = logging.getLogger("lumensynth.app")
 
 
@@ -533,6 +538,7 @@ class App:
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS},
+                "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
 
     @property
@@ -663,16 +669,19 @@ class App:
 
     def viewer_state(self, host):
         """The patch's Viewers as the page shows them: [{"id", "name", "follows", "refresh_cap"
-        (fps, capped at the Output rate), "shows" (an instance id or None), "offered", "sent",
-        "dropped" (viewer_feed.py)}]."""
-        stats, names = self.viewer_feed.status(), {}
+        (fps, capped at the Output rate), "shows" (an instance id or None), "picks" (it shows a
+        Tracker's picture: a click on its pane picks the dye, /lumensynth/<tracker>/pick),
+        "offered", "sent", "dropped" (viewer_feed.py)}]."""
+        stats, names, trackers = self.viewer_feed.status(), {}, set()
         if host.graph is not None:
             names = {i.id: i.name for i in host.graph.instances.values()}
+            trackers = {i.id for i in host.graph.instances.values() if "tracker" in i.manifest.services}
         out = []
         for vid, v in host.viewers().items():
             out.append({"id": vid, "name": names.get(vid, vid), "follows": v["follows"],
                         "refresh_cap": min(float(v["refresh_cap"]), float(self.fps)),
                         "shows": v["shows"][0] if v["shows"] else None,
+                        "picks": bool(v["shows"]) and v["shows"][0] in trackers and v["shows"][1] == "picture",
                         **stats.get(vid, {"offered": 0, "sent": 0, "dropped": 0})})
         return out
 
@@ -792,6 +801,18 @@ class App:
             return self.frame
         ok, result = self.on_frame_thread(apply)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
+
+    def tidy(self):
+        """Tidy the node graph (node_graph.tidy): {"ok", "frame", "positions": {box id: [x, y]},
+        "undo": the place edits that put every box back} or {"ok": false, "error"}."""
+        def run():
+            positions, undo = node_graph.tidy(self.host)
+            return self.frame, positions, undo
+        ok, result = self.on_frame_thread(run)
+        if not ok:
+            return {"ok": False, "error": result}
+        frame, positions, undo = result
+        return {"ok": True, "frame": frame, "positions": positions, "undo": undo}
 
     @needs_host
     def edit_layout(self, host, op):
@@ -950,6 +971,8 @@ def _handler(app):
                 return self._json(app.new_patch())
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
+            if path == "/api/graph/tidy":
+                return self._json(app.tidy())
             if path == "/api/layout":
                 return self._json(app.edit_layout(body))
             if path == "/api/midi":

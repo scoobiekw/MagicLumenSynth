@@ -69,6 +69,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            replacing the chain there, as a live edit (a Trigger
                                            fired with arguments; triggers() lists it)
     /lumensynth/<router>/look/save <n> <name>   save the chain on input n as a Look
+    /lumensynth/<tracker>/pick <x> <y>     set a Tracker's hue to the dye's at that point of its
+                                           picture (-1..+1, +y down; a Viewer pane showing it
+                                           sends this when clicked)
     /lumensynth/tap                        a tap on tap tempo (the host's own Trigger; it
                                            counts when it arrives, not at the next frame); while
                                            Ableton Link leads, the tapped tempo goes to its peers
@@ -205,6 +208,8 @@ PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or rec
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name> (looks.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
+PICK = "pick"                       # /lumensynth/<tracker>/pick <x> <y>: its hue from the dye there
+PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
 
 
 def measure_address(name):
@@ -596,6 +601,9 @@ class Host:
         look = self._look_message(name, args)
         if look is not None:
             return look
+        pick = self._pick_message(name, args)
+        if pick is not None:
+            return pick
         if name in edits_module.ADDRESSES:
             return self._edit_message(name, args)
         if name.startswith(PREFIX + "/") and name.endswith(NAME_SUFFIX) and name.count("/") == PREFIX.count("/") + 2:   # /lumensynth/<instance>/name
@@ -853,6 +861,24 @@ class Host:
             return False, str(e)
         return True, ""
 
+    def _pick_message(self, name, args):
+        """/lumensynth/<tracker>/pick <x> <y>: set a Tracker's hue to its last frame's at (x, y),
+        -1..+1 across the picture, +y down (services.py: TrackerService.pick), as clicking the dye
+        in a Viewer showing it does; else None (another module's parameter called pick keeps its
+        address)."""
+        parts = name.strip("/").split("/")
+        if not (len(parts) == 3 and parts[0] == PREFIX.strip("/") and parts[2] == PICK):
+            return None
+        inst = self._instance(parts[1])
+        if inst is None or "tracker" not in inst.manifest.services:
+            return None
+        if len(args) != 2 or not all(isinstance(a, (int, float)) and not isinstance(a, bool) for a in args):
+            return False, "not a point x y"
+        hue = self.service(inst.id, "tracker").pick(float(args[0]), float(args[1]))
+        if hue is None:
+            return False, "no colour there"
+        return inst.values.set("hue", [hue]), NOT_A_VALUE
+
     def look_names(self):
         """The Looks in the library (looks.py), sorted ignoring case."""
         return self.looks.names()
@@ -927,6 +953,8 @@ class Host:
                     inst.name = str(raw.get("name", raw["id"]))
                     if "position" in raw:
                         inst.extra["position"] = raw["position"]
+                    else:
+                        inst.extra.pop("position", None)
                     if edits_module.HIDDEN in raw:          # a Matrix's visible points
                         inst.extra[edits_module.HIDDEN] = list(raw[edits_module.HIDDEN])
                     else:
