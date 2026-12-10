@@ -13,7 +13,8 @@ import pytest
 
 yaml = pytest.importorskip("yaml")
 
-WORKFLOWS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".github", "workflows")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 
 
 def _load(name):
@@ -59,3 +60,18 @@ def test_every_release_workflow_is_tested_here():
     on_release = sorted(n for n in os.listdir(WORKFLOWS) if n.endswith(".yml")
                         and "release" in (_load(n)["on"] or {}))
     assert on_release == sorted(HOST)
+
+
+def test_mac_build_says_why_it_uses_the_camera():
+    """macOS denies or stops a bundled app that opens a camera (Camera In) unless its Info.plist has
+    NSCameraUsageDescription. PyInstaller writes none, so the build adds it, signs the app again (the
+    signature covers Info.plist), and the release workflow checks the built app has it."""
+    with open(os.path.join(ROOT, "build_lumensynth_mac.sh"), encoding="utf-8") as f:
+        build = f.read()
+    build = build[build.index("pyinstaller "):]                  # after the app is built
+    usage = re.search(r'^CAMERA_USAGE="([^"]+)"', build, re.M)
+    assert usage and "camera" in usage.group(1).lower()
+    plist = build.index('plutil -replace NSCameraUsageDescription -string "$CAMERA_USAGE" "$APP/Contents/Info.plist"')
+    assert plist < build.index('codesign --force --deep --sign - "$APP"')
+    steps = [s.get("run", "") for job in _load("host-release.yml")["jobs"].values() for s in job["steps"]]
+    assert any("plutil -extract NSCameraUsageDescription" in run for run in steps)
