@@ -26,6 +26,7 @@
     {"id": "tiles", "type": "float", "whole": true, "range": [1, 8], "default": 1, "group": "Tile"},
     {"id": "edge", "type": "choice", "choices": ["black", "clamp", "repeat", "mirror"], "default": "black", "group": "Tile"}
   ],
+  "mix": true,
   "passes": [
     {"fragment": "geometry.frag"}
   ]

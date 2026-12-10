@@ -281,6 +281,7 @@ function control(inst, p) {
   // (a double-click leaves its control focused, and a focused control isn't moved by updates: blur it)
   const reset = p.type === "trigger" ? null : () => { document.activeElement.blur(); send(addr, p.type === "toggle" ? (p.default ? 1 : 0) : p.default); };
   label.title = reset ? `${addr}: double-click for the default, ${p.type === "choice" ? choiceLabel(String(p.default)) : fmt(p.default)}` : addr;
+  if (p.tip) label.title = `${p.tip}\n${label.title}`;
   if (reset) label.ondblclick = reset;
   let update;
   if (p.type === "float") {

@@ -59,6 +59,15 @@ the host reads the manifest and runs the passes. A manifest says:
                     output row: it repeats for each port, as <id>1, <id>2, ... (one per output
                     port, numbered as they are), and each is an ordinary parameter (OSC, MIDI
                     learn, modulators, Presets, patches). The declaration itself isn't one.
+                    "tip": a sentence the page shows on the parameter's label (optional).
+  mix               true on an Effect (its main input and main output both pictures): the host
+                    adds the Mix parameter (MIX, "mix", 0..1, default 1) and blends the pass's
+                    main output over its main input by it, in linear light (graph.py). 0 passes
+                    the input through (all dry), 1 is the module's full result (all wet). The
+                    module's GLSL doesn't see it.
+  renamed           {"<old parameter id>": "<its id now>"}: a parameter that was renamed still
+                    answers to its old id, in patches, Presets, modulators, OSC and MIDI maps
+                    (Color's amount became mix).
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
                     A module with no outputs has no pass ("passes": []): it sends nothing on,
                     and the host reads its input itself (the Viewer: viewers.py).
@@ -150,6 +159,11 @@ class Parameter:
     port: tuple = None          # one port's copy of a per_port parameter: (its declaration's id, n)
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
+    tip: str = ""               # what the page shows on its label
+
+
+MIX = Parameter("mix", "float", 1.0, range=(0.0, 1.0), group="Mix", glide=DEFAULT_GLIDE,
+                tip="Wet/dry mix: 0 is all dry (the input as it came in), 1 is all wet (the full effect)")
 
 
 @dataclass(frozen=True)
@@ -162,9 +176,23 @@ class Manifest:
     parameters: tuple
     fragment: str               # the pass's GLSL, includes resolved (no #version: the host adds it)
     services: tuple = ()
+    mix: bool = False           # an Effect the host blends over its main input by MIX (graph.py)
+    renamed: tuple = ()         # ((old parameter id, its id now), ...)
 
     def parameter(self, pid):
+        """The parameter `pid`, also by an old id it was renamed from; None if there is none."""
+        pid = dict(self.renamed).get(pid, pid)
         return next((p for p in self.parameters if p.id == pid), None)
+
+    def current_ids(self, d):
+        """The dict `d`, keyed by parameter id, with old ids (renamed) as their ids now; where
+        both are there the id now wins. Not a dict: {}."""
+        if not isinstance(d, dict):
+            return {}
+        renamed = dict(self.renamed)
+        out = {renamed[k]: v for k, v in d.items() if k in renamed}
+        out.update((k, v) for k, v in d.items() if k not in renamed)
+        return out
 
     def grown(self, wired, wired_outputs=()):
         """This module as an instance with the input ports in `wired` and the output ports in
@@ -313,7 +341,7 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_bar=rate == "per_bar",
-                     absorbs=absorbs)
+                     absorbs=absorbs, tip=str(raw.get("tip", "")))
 
 
 def _beats(choice):
@@ -371,6 +399,31 @@ def _check_growing_outputs(outputs, params, where):
                                 f"not {p.per_port!r}")
 
 
+def _check_mix(raw, inputs, outputs, params, where):
+    """Whether the module is mixed (manifest "mix"): an Effect, a picture main input and a picture
+    main output, not a per-port pass, with no parameter of its own called mix."""
+    mix = raw.get("mix", False)
+    if mix not in (True, False):
+        raise ManifestError(f"{where}: mix is true or false")
+    if mix and not (inputs and outputs and inputs[0].kind == "picture" and not inputs[0].grows
+                    and outputs[0].kind == "picture" and not outputs[0].grows):
+        raise ManifestError(f"{where}: only an Effect (a picture main input and main output) is mixed")
+    if mix and any(p.id == MIX.id for p in params):
+        raise ManifestError(f"{where}: a mixed module's {MIX.id} parameter is the host's")
+    return mix
+
+
+def _renamed(raw, params, where):
+    """A manifest's renamed parameters, ((old id, id now), ...): each names a parameter it has,
+    from an id it doesn't."""
+    renamed = raw.get("renamed", {})
+    ids = {p.id for p in params}
+    if not isinstance(renamed, dict) or any(not _ID.match(str(old)) or old in ids or new not in ids
+                                            for old, new in renamed.items()):
+        raise ManifestError(f"{where}: renamed maps old parameter ids to parameters it has, not {renamed!r}")
+    return tuple(sorted(renamed.items()))
+
+
 def _include(name, folder):
     for d in (folder, *SHADERS_DIRS):
         if (d / name).is_file():
@@ -397,6 +450,11 @@ def load_manifest(folder):
     _check_fades(params, where)
     _check_absorbs(params, where)
     _check_growing_outputs(outputs, params, where)
+    inputs = _ports(raw.get("inputs", []), where)
+    mix = _check_mix(raw, inputs, outputs, params, where)
+    if mix:
+        params += (MIX,)
+    renamed = _renamed(raw, params, where)
     ids = [p.get("id") for p in raw.get("inputs", []) + raw.get("parameters", [])]
     if len(set(ids)) != len(ids):
         raise ManifestError(f"{where}: input and parameter ids must be unique")
@@ -416,8 +474,8 @@ def load_manifest(folder):
     unknown = [s for s in services if s not in SERVICES]
     if unknown:
         raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
-    return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), _ports(raw.get("inputs", []), where),
-                    outputs, params, "\n".join(src), services)
+    return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
+                    outputs, params, "\n".join(src), services, mix, renamed)
 
 
 class Registry:
