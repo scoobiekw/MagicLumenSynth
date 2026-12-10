@@ -306,6 +306,25 @@ the patch. They hold:
 
 Then, on any parameter, `~` → **DMX · Art-Net 0 · ch 37**, or add a **DMX In** box.
 
+Built (#121): `DmxIn` in `dmx.py` listens, `settings.read_dmx`/`write_dmx` keep `dmx.json`, and
+the app serves `/api/dmx`. Decisions made while building it:
+- **Every channel of a watched universe** is a Measurement: `dmx/<protocol>/<universe>/<channel>`,
+  and `.../fine` for the channel and the next as one 16-bit value (a Measurement of its own, so
+  Followers and Triggers need nothing new). That is 1023 a universe, so `/api/state` lists the
+  watched universes rather than their Measurements, and the Follower's Source list offers
+  **DMX Art-Net 0: channel…**, then a Channel number and a **fine** switch.
+- **Nothing listens while no universe is watched**: a show with no console never opens 6454 or
+  5568, nor sees a firewall prompt for them.
+- **The DMX pane** is in every layout, hidden until shown from the Window menu (it opens below
+  the Master clock). Its monitor shows a universe's 512 channels 32 a row, brighter for more,
+  with each sender's name (sACN's source name, else its IP), packets a second, and "quiet,
+  holding its last values" once nothing has come for 2.5 s.
+- **sACN merging** keys senders by their CID: the highest priority among senders not quiet wins.
+- `--artnet-port` and `--sacn-port` listen elsewhere for one run (0: any free port), so a copy
+  started by `tools/own_copy.ps1` never shares the user's copy's ports.
+- Not built here: the **DMX In** module (pixel mapping), and firing Triggers from a DMX channel on
+  the page (the OSC address `/lumensynth/measure/trigger/add` takes a DMX channel's name already).
+
 ### Dependencies and packaging
 
 - **No new package:** only the standard library's `socket` and NumPy.

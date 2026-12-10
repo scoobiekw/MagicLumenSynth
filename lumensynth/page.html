@@ -161,6 +161,11 @@
   #graph .graph-bar .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
   #looks .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
   #looks .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
+  #dmx label { display: block; margin: 3px 0; }
+  #dmx .dmx-grid { display: grid; grid-template-columns: repeat(32, 1fr); gap: 1px; margin-top: 4px; }
+  #dmx .dmx-grid span { height: 10px; background: #000; outline: 1px solid #333; }
+  #dmx .senders { margin: 4px 0; color: var(--dim); }
+  #dmx .bad { color: #e66; }
   #looks .lookdrop { border: 1px dashed var(--dim); border-radius: 3px; padding: 1px 6px; font-size: 12px; }
   .lookdrop.over, #graph .port.lookover { outline: 2px solid var(--accent); stroke: var(--accent); }
   #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
@@ -384,12 +389,33 @@ function modulator(p, addr, row) {
   btn.onclick = () => { panel.hidden = !panel.hidden; };
   const field = (label, el) => { const l = document.createElement("label"); l.append(label, el); panel.append(l); return el; };
   const OFF = "\u0000off";              // Source's "Off": no Measurement can be called that
+  const DMX = "\u0000dmx:";             // Source's "DMX <universe>: channel…": then Channel picks one
   const source = field("Source", document.createElement("select"));
-  source.onchange = () => send(...(source.value === OFF ? [mod + "shape", "off"] : [mod + "source", source.value]));
+  // A DMX channel's Measurement (dmx.measure_name): dmx/<protocol>/<universe>/<channel>[/fine].
+  // /api/state lists the watched universes, not their 1023 Measurements each.
+  const dmxName = (uni, ch, fine) => `dmx/${uni}/${ch}` + (fine ? "/fine" : "");
+  const dmxParts = name => { const m = /^dmx\/(\w+\/\d+)\/(\d+)(\/fine)?$/.exec(name || ""); return m && {uni: m[1], ch: +m[2], fine: !!m[3]}; };
+  const dmxChannel = Object.assign(document.createElement("input"), {type: "number", min: 1, max: 512, step: 1, value: 1});
+  const dmxFine = Object.assign(document.createElement("input"), {type: "checkbox", title: "Read this channel and the next as one 16-bit value"});
+  const dmxRow = document.createElement("label");
+  dmxRow.append("Channel", dmxChannel, dmxFine, "fine");
+  dmxRow.hidden = true;
+  panel.append(dmxRow);
+  let dmxUni = null;
+  const sendDmx = () => {
+    const ch = Math.min(512 - (dmxFine.checked ? 1 : 0), Math.max(1, Math.round(dmxChannel.valueAsNumber) || 1));
+    if (dmxUni) send(mod + "source", dmxName(dmxUni, ch, dmxFine.checked));
+  };
+  dmxChannel.onchange = dmxFine.onchange = sendDmx;
+  source.onchange = () => {
+    if (source.value.startsWith(DMX)) { dmxUni = source.value.slice(DMX.length); dmxChannel.value = 1; dmxFine.checked = false; return sendDmx(); }
+    send(...(source.value === OFF ? [mod + "shape", "off"] : [mod + "source", source.value]));
+  };
   let sources = "";                      // what the Source list was built from
   const listSources = m => {
     const measures = (STATE && STATE.measures) || [], chosen = m ? (m.source || M.lfo) : OFF;
-    const sig = JSON.stringify([measures.map(x => x.name), chosen]);
+    const universes = (STATE && STATE.dmx && STATE.dmx.universes) || [];
+    const sig = JSON.stringify([measures.map(x => x.name), chosen, universes]);
     if (sig !== sources) {
       sources = sig;
       source.replaceChildren(new Option("Off", OFF), new Option("LFO", M.lfo));
@@ -399,7 +425,17 @@ function modulator(p, addr, row) {
         groups.get(x.group).append(new Option(x.label, x.name));
       }
       source.append(...groups.values());
-      if (m && m.source !== undefined && !measures.some(x => x.name === m.source))
+      const dmx = dmxParts(m && m.source);
+      if (universes.length || dmx) {
+        const g = Object.assign(document.createElement("optgroup"), {label: "DMX"});
+        for (const u of universes) g.append(new Option(`${u.group}: channel…`, DMX + `${u.protocol}/${u.universe}`));
+        if (dmx) {
+          const u = universes.find(u => `${u.protocol}/${u.universe}` === dmx.uni);
+          g.append(new Option(`${u ? u.group : "DMX " + dmx.uni + " (not watched)"} ch ${dmx.ch}${dmx.fine ? " fine" : ""}`, m.source));
+        }
+        source.append(g);
+      }
+      if (m && m.source !== undefined && !dmx && !measures.some(x => x.name === m.source))
         source.append(new Option(m.source ? `${m.source} (missing)` : "(choose a Measurement)", m.source));
       source.value = chosen;
     }
@@ -457,6 +493,13 @@ function modulator(p, addr, row) {
     const m = q.mod, follower = !!m && m.source !== undefined;
     btn.classList.toggle("on", !!m);
     listSources(m);
+    const dmx = follower && dmxParts(m.source);
+    dmxRow.hidden = !dmx;
+    if (dmx) {
+      dmxUni = dmx.uni;
+      if (idle(dmxChannel)) dmxChannel.value = dmx.ch;
+      if (idle(dmxFine)) dmxFine.checked = dmx.fine;
+    }
     for (const e of lfoOnly) e.hidden = !m || follower;
     for (const e of followerOnly) e.hidden = !follower;
     depth.parentNode.hidden = !m;
@@ -995,6 +1038,7 @@ function render(s) {
   $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi);
   looksPanel.update(s);
+  dmxPanel.update(s);
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);
@@ -1412,6 +1456,84 @@ const updates = (() => {
 // the chain on an input as a Look, and learn a MIDI note or button that loads it. A Look can also
 // be dragged from the pane onto a Router input: one of the pane's own input targets, or the
 // Router's input port in the node graph.
+// The DMX pane (#121; dmx.py, settings.check_dmx): which protocol, network and universes DMX in
+// listens on, whether it answers ArtPoll, and a monitor of one universe: its 512 channels (32 a
+// row, brighter for more; hover for the number) and who sends it, how often, and who went quiet.
+// It asks /api/dmx only while it's on screen.
+const dmxPanel = (() => {
+  let box = null, protocol, iface, universes, answer, status, pick, senders, grid, cells = [], busy = false, asked = 0;
+  let refused = "";                         // why the last settings weren't kept, until the next change
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const field = (label, input, title) => { const l = el("label", {title}); l.append(label + " ", input); box.append(l); return input; };
+  async function keep() {
+    const doc = {protocol: protocol.value, interface: iface.value.trim(), answer_artpoll: answer.checked,
+                 universes: universes.value.split(/[\s,]+/).filter(Boolean)};
+    const r = await api("/api/dmx", {settings: doc});
+    refused = r.ok ? "" : r.error;
+    asked = 0;
+  }
+  function build() {
+    box = el("div", {className: "box", id: "dmx"});
+    box.append(el("h2", {textContent: "DMX"}));
+    protocol = field("Protocol", el("select"), "Which DMX over the network to listen for");
+    protocol.append(new Option("Art-Net", "artnet"), new Option("sACN", "sacn"), new Option("Both", "both"));
+    iface = field("Network", el("input", {placeholder: "any", size: 14}),
+                  "The IPv4 address of this computer on the lighting network (sACN joins its universes there); empty: any");
+    universes = field("Universes", el("input", {placeholder: "e.g. 0, 1", size: 14}),
+                      "The universes to watch, separated by commas. Nothing listens while none are listed");
+    answer = field("Answer ArtPoll", el("input", {type: "checkbox"}),
+                   "Reply to consoles looking for Art-Net nodes, so they send to this computer directly");
+    for (const c of [protocol, iface, universes, answer]) c.onchange = keep;
+    status = el("div");
+    pick = el("select", {title: "The universe the monitor shows"});
+    pick.onchange = () => { asked = 0; };
+    senders = el("div", {className: "senders"});
+    grid = el("div", {className: "dmx-grid"});
+    for (let c = 1; c <= 512; c++) cells.push(grid.appendChild(el("span", {title: `ch ${c}`})));
+    const mon = el("label"); mon.append("Monitor ", pick);
+    box.append(status, mon, senders, grid);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  async function look() {
+    busy = true;
+    try {
+      const [p, u] = (pick.value || "/").split("/");
+      const r = await api(`/api/dmx?protocol=${encodeURIComponent(p)}&universe=${encodeURIComponent(u)}`);
+      const idle = el => document.activeElement !== el;
+      if (idle(protocol)) protocol.value = r.settings.protocol;
+      if (idle(iface)) iface.value = r.settings.interface;
+      if (idle(universes)) universes.value = r.settings.universes.join(", ");
+      if (idle(answer)) answer.checked = r.settings.answer_artpoll;
+      const on = Object.entries(r.status.listening).map(([k, port]) => `${k === "artnet" ? "Art-Net" : "sACN"} on ${port}`);
+      const bad = refused || r.status.error;
+      status.textContent = bad || (on.length ? "Listening: " + on.join(", ") : "Not listening: add a universe to watch");
+      status.className = bad ? "bad" : "";
+      const m = r.monitor;
+      senders.textContent = !m ? "" : !m.senders.length ? "Nothing received yet"
+        : m.senders.map(x => `${x.name}${x.name !== x.ip ? " (" + x.ip + ")" : ""}: ${x.quiet ? "quiet, holding its last values" : x.rate + "/s"}`).join(" · ");
+      cells.forEach((c, i) => {
+        const v = m ? m.channels[i] : 0;
+        c.style.background = `rgb(${v},${v},${v})`;
+        c.title = `ch ${i + 1}: ${v}`;
+      });
+    } catch (e) { /* the app is stopping */ }
+    busy = false;
+  }
+  function update(s) {
+    if (!box) build();
+    const list = (s.dmx && s.dmx.universes) || [];
+    const sig = JSON.stringify(list);
+    if (pick.dataset.sig !== sig) {
+      pick.dataset.sig = sig;
+      const was = pick.value;
+      pick.replaceChildren(...list.map(u => new Option(u.group, `${u.protocol}/${u.universe}`)));
+      if (list.some(u => `${u.protocol}/${u.universe}` === was)) pick.value = was;
+    }
+    if (box.offsetParent !== null && !busy && Date.now() - asked > 250) { asked = Date.now(); look(); }
+  }
+  return {update};
+})();
+
 const looksPanel = (() => {
   let box = null, look, input, load, learn, name, save, chips, drops, shown = "";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});

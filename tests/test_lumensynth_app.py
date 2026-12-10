@@ -74,7 +74,7 @@ class App:
             [sys.executable, "-m", "lumensynth", "--no-window", "--size", "320x180",
              "--port", str(port or free_tcp_port()), "--osc-port", str(self.osc_port),
              "--feedback-port", str(self.feedback_port), "--rtpmidi-port", str(self.rtpmidi_port),
-             "--no-advertise", *extra],
+             "--artnet-port", "0", "--sacn-port", "0", "--no-advertise", *extra],
             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.lines = queue.Queue()
         threading.Thread(target=lambda: [self.lines.put(line) for line in self.proc.stdout], daemon=True).start()
@@ -529,7 +529,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     # (layout.py), the Router's buses and the labels of quantize and follows choices
     config = app.json("/api/config")
     panes = config["layout"]
-    assert panes["fixed"] == ["clock", "looks", "parameters", "graph"]          # no main view: Viewers
+    assert panes["fixed"] == ["clock", "looks", "parameters", "graph", "dmx"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
     assert set(panes["names"]) == set(panes["fixed"])
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
@@ -1091,3 +1091,31 @@ def test_no_gl_serves_the_page_without_drawing(tmp_path):
         assert b"<html" in a.get("/")[0].lower()
     finally:
         a.close()
+
+
+def test_dmx_settings_are_kept_and_a_watched_universe_listens_and_shows_in_the_monitor(app):
+    """DMX in (#121): the DMX pane's settings, the listener they start, and its monitor."""
+    got = app.json("/api/dmx")
+    assert got["settings"]["universes"] == [] and got["status"]["listening"] == {}
+    assert not app.post("/api/dmx", {"settings": {"protocol": "midi"}})["ok"]
+    done = app.post("/api/dmx", {"settings": {"protocol": "artnet", "universes": [0]}})
+    assert done["ok"] and done["settings"]["universes"] == [0]
+    port = app.json("/api/dmx")["status"]["listening"]["artnet"]
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.sendto(b"Art-Net\x00" + (0x5000).to_bytes(2, "little") + (14).to_bytes(2, "big")
+                 + bytes([0, 0, 0, 0]) + (2).to_bytes(2, "big") + bytes([0, 51]), ("127.0.0.1", port))
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        seen = app.json("/api/dmx?protocol=artnet&universe=0")["monitor"]
+        if seen["channels"][1] == 51:
+            break
+        time.sleep(0.05)
+    assert seen["channels"][:2] == [0, 51] and seen["senders"][0]["ip"] == "127.0.0.1"
+    state = app.json("/api/state")
+    assert state["dmx"]["universes"] == [{"protocol": "artnet", "universe": 0, "group": "DMX Art-Net 0"}]
+    assert not [m for m in state["measures"] if m["name"].startswith("dmx/")]     # too many to send 10 times a second
+    spacing = app.json("/api/config")["control"]["param"].replace("{instance}", "pattern1").replace("{param}", "spacing")
+    assert app.control(spacing + "/mod/source", "dmx/artnet/0/2")["ok"]     # a Follower on channel 2
+    assert app.control(spacing + "/mod/shape", "off")["ok"]
+    assert app.post("/api/dmx", {"settings": {"universes": []}})["ok"]
+    assert app.json("/api/dmx")["status"]["listening"] == {}

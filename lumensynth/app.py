@@ -90,6 +90,12 @@ HTTP API (JSON in and out):
   POST /api/layout            a change to the pane layout ({"op": ...}: layout.apply), saved in the
                               patch; {"ok", "layout"} or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
+  GET  /api/dmx[?protocol=&universe=]   the DMX pane: {"settings" (settings.read_dmx), "defaults",
+                              "status": {"listening": {protocol: port}, "error"}, "monitor": that
+                              universe's {"channels" (512, 0..255), "senders": [{"name", "ip",
+                              "rate", "quiet"}]} (dmx.DmxIn.monitor), or None}
+  POST /api/dmx               {"settings"}: keep the DMX settings (settings.write_dmx) and listen as
+                              they say; {"ok", "settings"} or {"ok": false, "error"}
   POST /api/midi/learn        {"address", "args"?, "value"?}: MIDI learn (midimap.py) for that parameter
                               or Trigger (args: what a Trigger such as a Router's look is fired
                               with), or with "value" for a button setting that value (a Router's
@@ -152,6 +158,7 @@ from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRE
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
 from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, fps_readout, run_live
+from .dmx import DmxIn, group_name as dmx_group
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
 from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES
@@ -273,17 +280,21 @@ class _Server(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
+DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in /api/state's list
+
+
 class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
                  rtpmidi_port=RTPMIDI_PORT, fps=None, patch=None, draw=True, advertise=True,
-                 port_flags=(), window=False):
+                 port_flags=(), window=False, dmx_ports=None):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
         all, as on a computer without GL 3.3, to check the window where drawing can't be;
         advertise False (--no-advertise): don't list the OSC port on the network (advertise.py);
         window: the app will open its own window, so a Full Screen restored on that window's
         display starts switched off (Host.guard_full_screens);
-        fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate)."""
+        fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate);
+        dmx_ports: {"artnet", "sacn"} ports to listen for DMX on, for this run (dmx.DmxIn)."""
         self.folder, self.size, self.patch_path = folder, size, patch
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
@@ -299,7 +310,8 @@ class App:
         self._ready = threading.Event()
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
-        self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = None
+        self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = None
+        self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
         self.meter = FrameMeter(self.fps, headroom=kept["headroom"])   # the fps it runs at (live.py)
         self._epoch = time.perf_counter()
@@ -459,6 +471,10 @@ class App:
             if ports:
                 self.usb_midi.open(ports[0])
         host.resolume_poll.start()      # asks Resolume for its tempo, so a steady one stays fresh
+        self.dmx = DmxIn(host.measurements, ports=self.dmx_ports)       # listens once a universe is watched
+        self.dmx.configure(settings.read_dmx(self.folder))
+        if self.dmx.error:
+            print(self.dmx.error, flush=True)
 
     def _stop_inputs(self):
         for part in (self.advertiser, self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
@@ -466,6 +482,8 @@ class App:
                 part.stop()
         if self.usb_midi is not None:
             self.usb_midi.close()
+        if self.dmx is not None:
+            self.dmx.close()
         if self.feedback is not None:
             self.feedback.close()
 
@@ -655,7 +673,9 @@ class App:
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
                 "link": status["link"],
-                "instances": instances, "measures": host.measures(), "triggers": host.triggers(),
+                "instances": instances, "triggers": host.triggers(),
+                "measures": [m for m in host.measures() if not m["name"].startswith(DMX_MEASURES)],
+                "dmx": self.dmx_state(),
                 "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
                 "frame": self.frame, "fps": dict(self.meter.status(), setting=self.setting()),
                 "looks": host.look_names(),
@@ -825,6 +845,37 @@ class App:
         except ValueError as e:                     # LayoutError
             return {"ok": False, "error": str(e)}
 
+    def dmx_state(self):
+        """The watched universes, for the Follower's Source list: [{"protocol", "universe",
+        "group"}]; their channels are left out of "measures" (1023 a universe, 10 times a second)."""
+        if self.dmx is None:
+            return {"universes": []}
+        return {"universes": [{"protocol": p, "universe": u, "group": dmx_group(p, u)}
+                              for p in self.dmx.protocols() for u in self.dmx.settings["universes"]]}
+
+    def dmx_get(self, protocol=None, universe=None):
+        """The DMX pane: its settings, whether it listens, and the monitor of one universe."""
+        if self.dmx is None:
+            return {"settings": settings.read_dmx(self.folder), "status": {"listening": {}, "error": self.host_error},
+                    "monitor": None, "defaults": dict(settings.DEFAULT_DMX)}
+        try:
+            seen = self.dmx.monitor(protocol, int(universe)) if protocol and universe is not None else None
+        except ValueError:
+            seen = None
+        return {"settings": dict(self.dmx.settings), "status": self.dmx.status(), "monitor": seen,
+                "defaults": dict(settings.DEFAULT_DMX)}
+
+    def dmx_set(self, doc):
+        """Keep the DMX settings and listen as they say; {"ok", "settings"} or {"ok": False, "error"}."""
+        if self.dmx is None:
+            return {"ok": False, "error": self.host_error or "starting"}
+        try:
+            kept = settings.write_dmx(self.folder, doc)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+        self.dmx.configure(kept)
+        return {"ok": not self.dmx.error, "settings": kept, **({"error": self.dmx.error} if self.dmx.error else {})}
+
     def set_midi_port(self, name):
         if self.usb_midi is None:
             return {"ok": False, "error": "USB MIDI needs python-rtmidi (pip install python-rtmidi)"}
@@ -938,6 +989,9 @@ def _handler(app):
                 return self._json(app.updater.status())
             if path == "/api/settings":
                 return self._json(app.settings_state())
+            if path == "/api/dmx":
+                q = urllib.parse.parse_qs(query)
+                return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
             if path.startswith("/api/preview/") and path.endswith(".png"):
                 output = urllib.parse.parse_qs(query).get("output", [None])[0]
                 found = app.preview_png(urllib.parse.unquote(path[len("/api/preview/"):-4]), output)
@@ -980,6 +1034,8 @@ def _handler(app):
                 return self._json(app.edit_layout(body))
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
+            if path == "/api/dmx":
+                return self._json(app.dmx_set(body.get("settings")))
             if path == "/api/midi/learn":
                 return self._json(app.midi_learn(body.get("address"), body.get("args"), body.get("value")))
             if path == "/api/midi/clear":

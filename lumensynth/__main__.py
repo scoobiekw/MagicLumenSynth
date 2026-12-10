@@ -10,6 +10,8 @@ current patch live at 60 fps, sending its Outputs over Spout or Syphon.
                         exits 2 if it works (a computer without a GPU to test it with)
         --port, --osc-port, --feedback-port, --rtpmidi-port   other ports than 8775 (or the
                         next free), 9010, 9011 and 5004
+        --artnet-port, --sacn-port   listen for DMX elsewhere than 6454 and 5568, for this run
+                        (0: any free port); only while DMX settings watch a universe
         --no-advertise  don't list the OSC port on the network (TouchOSC's Browse finds it)
     python -m lumensynth --headless [--patch patch.json] [--size WxH] [--seconds S]
         the live run without a window or HTTP, until Ctrl+C (or S seconds)
@@ -38,6 +40,7 @@ from .feedback import FEEDBACK_PORT
 from .host import PATCH_FORMAT, Host
 from .live import report, run_live, to_srgb8
 from .manifest import ManifestError
+from .dmx import ARTNET_PORT, SACN_PORT
 from .midi import RTPMIDI_PORT
 from .osc import OSC_PORT
 from .version import APP_VERSION
@@ -67,6 +70,10 @@ def main(argv=None):
     ap.add_argument("--osc-port", type=int, help=f"OSC in (default {OSC_PORT})")
     ap.add_argument("--feedback-port", type=int, help=f"OSC feedback out (default {FEEDBACK_PORT})")
     ap.add_argument("--rtpmidi-port", type=int, help=f"rtpMIDI's control port (default {RTPMIDI_PORT})")
+    ap.add_argument("--artnet-port", type=int, default=ARTNET_PORT,
+                    help=f"listen for Art-Net here, for this run (default {ARTNET_PORT}; 0: any free port)")
+    ap.add_argument("--sacn-port", type=int, default=SACN_PORT,
+                    help=f"listen for sACN here, for this run (default {SACN_PORT}; 0: any free port)")
     ap.add_argument("--no-advertise", action="store_true",
                     help="don't list the OSC port on the network (Bonjour/Zeroconf, as TouchOSC browses)")
     args = ap.parse_args(argv)
@@ -113,7 +120,8 @@ def run_app(args, argv, size):
     ports, flags = launch_ports(args, folder)
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     app = App(folder, size, port=ports["http"], osc_port=ports["osc"], feedback_port=ports["feedback"],
-              rtpmidi_port=ports["rtpmidi"], patch=args.patch, draw=not args.no_gl, port_flags=flags,
+              rtpmidi_port=ports["rtpmidi"],
+              dmx_ports={"artnet": args.artnet_port, "sacn": args.sacn_port}, patch=args.patch, draw=not args.no_gl, port_flags=flags,
               advertise=not (args.no_advertise or args.self_test),     # a self-test isn't a show
               window=mode == "window")
     app.updater.cleanup_old()                   # the exe the last update replaced

@@ -1,5 +1,6 @@
-"""DMX in over the network (a spike for docs/modulation-sources.md; nothing in the app uses it
-yet): Art-Net's ArtDmx and sACN's (ANSI E1.31) data packets read into universes of 512 channels.
+"""DMX in over the network (docs/modulation-sources.md, "DMX in"; #121): Art-Net's ArtDmx and
+sACN's (ANSI E1.31) data packets read into universes of 512 channels, and DmxIn, which listens
+for them and offers each watched universe's channels as Measurements.
 
     parse(packet) -> (universe, channels) or None
         universe  Art-Net: its 15-bit Port-Address (Net << 8 | Sub-Net << 4 | Universe), from 0;
@@ -11,9 +12,15 @@ receiving thread and read once a frame from the frame thread: `put` copies the p
 into the universe's row under a lock and marks it changed; `take` returns a copy of every row
 and whether any changed since the last take, so the frame thread uploads a texture only then.
 """
+import collections
+import logging
+import socket
 import threading
+import time
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 ARTNET_PORT = 6454
 SACN_PORT = 5568
@@ -21,6 +28,8 @@ CHANNELS = 512
 
 _ARTNET_ID = b"Art-Net\x00"
 _OP_DMX = 0x5000
+_OP_POLL = 0x2000
+_OP_POLL_REPLY = 0x2100
 _ACN_ID = b"ASC-E1.17\x00\x00\x00"
 _VECTOR_ROOT_DATA = 0x00000004
 _VECTOR_FRAMING_DATA = 0x00000002
@@ -60,6 +69,32 @@ def parse_sacn(packet):
     if not 1 <= universe <= 63999 or not 0 <= count <= CHANNELS or len(packet) < 126 + count:
         return None
     return universe, np.frombuffer(packet, np.uint8, count, 126)
+
+
+def artpoll_reply(ip, universe, name, bind_index=1):
+    """Art-Net 4's ArtPollReply (239 bytes) for one watched universe (a 15-bit Port-Address): a
+    node at `ip` with one port that outputs DMX512 from the network, so a console looking for
+    nodes sends that universe straight here. A node watching several universes answers once per
+    universe, each with its own bind_index (1, 2, ...)."""
+    names = name.encode("ascii", "replace")
+    out = bytearray(239)
+    out[0:8] = _ARTNET_ID
+    out[8:10] = _OP_POLL_REPLY.to_bytes(2, "little")
+    out[10:14] = bytes(int(part) for part in ip.split("."))
+    out[14:16] = ARTNET_PORT.to_bytes(2, "little")
+    out[18], out[19] = universe >> 8 & 0x7F, universe >> 4 & 0x0F       # Net, Sub-Net
+    out[26:44] = names[:17].ljust(18, b"\0")                            # ends in a NUL
+    out[44:108] = names[:63].ljust(64, b"\0")
+    out[172:174] = (1).to_bytes(2, "big")                               # one port
+    out[174] = 0x80                                                     # outputs DMX512
+    out[190] = universe & 0x0F                                          # SwOut: its Universe
+    out[211] = bind_index
+    return bytes(out)
+
+
+def sacn_group(universe):
+    """The multicast group an sACN universe is sent to: 239.255.<hi>.<lo> (E1.31 section 9.3.1)."""
+    return f"239.255.{universe >> 8 & 0xFF}.{universe & 0xFF}"
 
 
 def sacn_priority(packet):
@@ -106,6 +141,12 @@ class Universes:
             changed, self._changed = self._changed, False
         return rows, changed
 
+    def row(self, universe):
+        """A copy of a watched universe's 512 channels (uint8), or None."""
+        with self._lock:
+            row = self._rows.get(universe)
+            return None if row is None else row.copy()
+
     def value(self, universe, channel, fine=False):
         """A channel (1..512) as 0..1; fine: a 16-bit pair, channel the coarse byte."""
         with self._lock:
@@ -115,3 +156,225 @@ class Universes:
             if fine:
                 return (int(row[channel - 1]) << 8 | int(row[channel])) / 65535
             return int(row[channel - 1]) / 255
+
+
+# ---------------------------------------------------------------- the listeners (#121)
+
+QUIET = 2.5             # seconds without a packet before a sender counts as quiet (E1.31's timeout)
+NODE_NAME = "MagicLumenSynth"
+PROTOCOLS = ("artnet", "sacn")
+PROTOCOL_NAMES = {"artnet": "Art-Net", "sacn": "sACN"}
+_DEFAULT_PORTS = {"artnet": ARTNET_PORT, "sacn": SACN_PORT}
+
+
+def measure_name(protocol, universe, channel, fine=False):
+    """A channel's Measurement: dmx/<protocol>/<universe>/<channel>[/fine]."""
+    return f"dmx/{protocol}/{universe}/{channel}" + ("/fine" if fine else "")
+
+
+def group_name(protocol, universe):
+    """What the page lists a watched universe's Measurements under, e.g. "DMX Art-Net 0"."""
+    return f"DMX {PROTOCOL_NAMES[protocol]} {universe}"
+
+
+class _Sender:
+    """One sender of one universe, for merging and the monitor."""
+
+    def __init__(self, name, ip):
+        self.name, self.ip = name, ip
+        self.priority = 0
+        self.times = collections.deque()         # its packets in the last second (the rate)
+
+    def heard(self, now, priority=0):
+        self.priority = priority
+        self.times.append(now)
+        while self.times and self.times[0] < now - 1.0:
+            self.times.popleft()
+
+    def quiet(self, now):
+        return not self.times or now - self.times[-1] > QUIET
+
+
+class DmxIn:
+    """Art-Net and sACN in: one listening thread per protocol, each a UDP socket with
+    SO_REUSEADDR and a timeout so it can stop. A watched universe's channels are offered to
+    `store` (measurements.py) as dmx/<protocol>/<universe>/<channel>, 0..1, and as .../fine, the
+    channel and the next one as a 16-bit pair; each packet that changes them publishes them.
+
+    configure(settings) (settings.check_dmx's) starts, stops or restarts the listeners: nothing
+    listens while no universe is watched. A sender that goes quiet holds its last values. For one
+    universe sACN takes the highest priority among the senders not quiet, and Art-Net the latest
+    packet. With answer_artpoll a console's ArtPoll gets an ArtPollReply per watched universe.
+
+    `ports` and `bind` are for tests (ephemeral ports on loopback); `clock` gives the time."""
+
+    def __init__(self, store, ports=None, bind="0.0.0.0", clock=time.monotonic, name=NODE_NAME):
+        self.store, self.bind, self.clock, self.name = store, bind, clock, name
+        self._want_ports = dict(ports or _DEFAULT_PORTS)
+        self._lock = threading.Lock()
+        self.settings = {"protocol": "both", "interface": "", "universes": [], "answer_artpoll": False}
+        self.ports = {}                          # protocol -> the port it listens on
+        self.error = None
+        self._threads, self._stop = {}, threading.Event()
+        self._rows = {p: Universes() for p in PROTOCOLS}
+        self._seen = {p: {} for p in PROTOCOLS}  # protocol -> universe -> previous row (to diff)
+        self._senders = {p: {} for p in PROTOCOLS}   # protocol -> universe -> {key: _Sender}
+
+    def protocols(self, settings=None):
+        """The protocols the settings listen on (none while no universe is watched)."""
+        s = settings or self.settings
+        if not s["universes"]:
+            return ()
+        return PROTOCOLS if s["protocol"] == "both" else (s["protocol"],)
+
+    def configure(self, settings):
+        """Listen as `settings` say (keys left out keep their values)."""
+        self._close_listeners()
+        with self._lock:
+            self.settings = {**self.settings, **settings}
+            protocols = self.protocols()
+            universes = list(self.settings["universes"])
+            for p in PROTOCOLS:
+                watched = universes if p in protocols else []
+                self._rows[p].watch(watched)
+                self._seen[p] = {u: self._seen[p].get(u, np.zeros(CHANNELS, np.uint8)) for u in watched}
+                self._senders[p] = {u: self._senders[p].get(u, {}) for u in watched}
+        self.store.withdraw(self)
+        for p in protocols:
+            for u in universes:
+                group = group_name(p, u)
+                for c in range(1, CHANNELS + 1):
+                    self.store.offer(measure_name(p, u, c), f"ch {c}", "unipolar", group=group, owner=self)
+                    if c < CHANNELS:
+                        self.store.offer(measure_name(p, u, c, True), f"ch {c} fine", "unipolar", group=group, owner=self)
+        self.error = None
+        self._stop = threading.Event()
+        for p in protocols:
+            self._listen(p)
+
+    def _listen(self, protocol):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind((self.bind, self._want_ports[protocol]))
+        except OSError as e:
+            s.close()
+            self.error = f"can't listen for {PROTOCOL_NAMES[protocol]} on port {self._want_ports[protocol]}: {e}"
+            log.warning("%s", self.error)
+            return
+        s.settimeout(0.2)
+        if protocol == "sacn":
+            iface = socket.inet_aton(self.settings["interface"] or "0.0.0.0")
+            for u in self.settings["universes"]:
+                try:
+                    s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(sacn_group(u)) + iface)
+                except OSError as e:                 # no multicast route: unicast still arrives
+                    log.info("sACN: can't join %s: %s", sacn_group(u), e)
+        self.ports[protocol] = s.getsockname()[1]
+        t = threading.Thread(target=self._run, args=(protocol, s, self._stop), name=f"dmx-{protocol}", daemon=True)
+        self._threads[protocol] = t
+        t.start()
+
+    def _run(self, protocol, sock, stop):
+        with sock:
+            while not stop.is_set():
+                try:
+                    packet, addr = sock.recvfrom(1144)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    if stop.is_set():
+                        return
+                    continue
+                try:
+                    if protocol == "artnet":
+                        self._artnet(sock, packet, addr)
+                    else:
+                        self._sacn(packet, addr)
+                except Exception:                    # a bad packet never stops the listener
+                    log.exception("DMX: a packet from %s", addr[0])
+
+    def _artnet(self, sock, packet, addr):
+        if packet[:8] == _ARTNET_ID and len(packet) >= 10 and int.from_bytes(packet[8:10], "little") == _OP_POLL:
+            if self.settings["answer_artpoll"]:
+                ip = self.settings["interface"] or _local_ip(addr[0])
+                for n, u in enumerate(self.settings["universes"], 1):
+                    sock.sendto(artpoll_reply(ip, u, self.name, bind_index=n), addr)
+            return
+        got = parse_artnet(packet)
+        if got is not None:
+            self._take("artnet", got[0], got[1], addr[0], addr[0], 0)
+
+    def _sacn(self, packet, addr):
+        got = parse_sacn(packet)
+        if got is not None:
+            name = packet[44:108].split(b"\0", 1)[0].decode("utf-8", "replace") or addr[0]
+            self._take("sacn", got[0], got[1], bytes(packet[22:38]), addr[0], sacn_priority(packet), name)
+
+    def _take(self, protocol, universe, channels, key, ip, priority, name=None):
+        now = self.clock()
+        with self._lock:
+            senders = self._senders[protocol].get(universe)
+            if senders is None:
+                return                               # not watched
+            sender = senders.get(key)
+            if sender is None:
+                sender = senders[key] = _Sender(name or ip, ip)
+            sender.name = name or ip
+            sender.heard(now, priority)
+            if protocol == "sacn":                   # the highest priority among those not quiet
+                top = max(s.priority for s in senders.values() if not s.quiet(now))
+                if priority < top:
+                    return
+            self._rows[protocol].put(universe, channels)
+            row = self._rows[protocol].row(universe)
+            before = self._seen[protocol][universe]
+            self._seen[protocol][universe] = row
+        changed = np.nonzero(row != before)[0]
+        if not len(changed):
+            return
+        values = {}
+        for i in changed:
+            c = int(i) + 1
+            values[measure_name(protocol, universe, c)] = int(row[i]) / 255
+            for f in (c - 1, c):                     # the fine pairs this channel is part of
+                if 1 <= f < CHANNELS:
+                    values[measure_name(protocol, universe, f, True)] = (int(row[f - 1]) << 8 | int(row[f])) / 65535
+        self.store.publish(values)
+
+    def monitor(self, protocol, universe):
+        """One universe as the DMX pane shows it: {"channels": its 512 values (0..255), "senders":
+        [{"name", "ip", "rate" (packets in the last second), "quiet"}]}; None if not watched."""
+        now = self.clock()
+        with self._lock:
+            senders = self._senders.get(protocol, {}).get(universe)
+            if senders is None:
+                return None
+            row = self._seen[protocol][universe]
+            return {"channels": [int(v) for v in row],
+                    "senders": [{"name": s.name, "ip": s.ip, "quiet": s.quiet(now),
+                                 "rate": sum(1 for t in s.times if t >= now - 1.0)} for s in senders.values()]}
+
+    def status(self):
+        """{"listening": {protocol: port}, "error": why one couldn't listen, or None}."""
+        return {"listening": dict(self.ports), "error": self.error}
+
+    def _close_listeners(self):
+        self._stop.set()
+        for t in self._threads.values():
+            t.join(timeout=2)
+        self._threads, self.ports = {}, {}
+
+    def close(self):
+        self._close_listeners()
+        self.store.withdraw(self)
+
+
+def _local_ip(toward):
+    """This computer's address on the way to `toward` (no packet is sent)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect((toward, ARTNET_PORT))
+            return s.getsockname()[0]
+        except OSError:
+            return "0.0.0.0"
