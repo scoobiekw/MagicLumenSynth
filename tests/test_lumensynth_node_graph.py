@@ -193,6 +193,17 @@ def test_a_moved_box_keeps_its_place_in_the_saved_patch_and_nothing_compiles(ctx
         assert box(node_graph.describe(again), "right")["position"] == [300, 80.5]
 
 
+def test_a_box_can_be_placed_above_and_left_of_the_others(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(FRINGES)
+        h.apply_edits([{"op": "place", "id": "right", "position": [-150, -60]}])
+        assert box(node_graph.describe(h), "right")["position"] == [-150, -60]
+        patch = h.patch()
+    with make_host(ctx) as again:
+        again.load_patch(patch)
+        assert box(node_graph.describe(again), "right")["position"] == [-150, -60]
+
+
 def test_a_box_cant_be_placed_at_a_position_that_isnt_one_and_nothing_changes(ctx):
     with make_host(ctx) as h:
         h.load_patch(FRINGES)
