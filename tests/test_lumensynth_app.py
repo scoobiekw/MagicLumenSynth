@@ -183,6 +183,7 @@ def test_with_no_window_it_doesnt_check_for_updates_and_the_page_can_turn_the_ch
     status = app.json("/api/update")                    # --no-window (tests, dev): no check at start
     assert (status["checked"], status["checking"], status["check_on_start"]) == (False, False, True)
     assert app.post("/api/update/open", {}) == {"ok": False}            # nothing found, nothing to open
+    assert app.post("/api/update/install", {})["ok"] is False           # nothing found, nothing to install
     try:
         assert app.post("/api/update/settings", {"check_on_start": False}) == {"ok": True}
         assert app.json("/api/update")["check_on_start"] is False

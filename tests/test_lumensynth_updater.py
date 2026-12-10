@@ -6,7 +6,10 @@ releases, never offered). Below 1.0 the test builds (GitHub prereleases) are off
 1.0 on only official releases are. A draft is never offered. No test asks the network: GitHub
 is a stand-in.
 """
+import hashlib
+import io
 import json
+import os
 import platform
 import threading
 
@@ -202,3 +205,98 @@ def test_the_help_menu_offers_a_check_and_shows_whether_it_checks_at_start(on):
     assert "check_updates" in items
     toggle = items["check_updates_on_start"]
     assert (toggle["checked"], toggle["args"]) == (on, {"on": not on})
+
+
+# --- Installing in place (the Windows exe), on a stand-in exe in a temporary folder
+
+NEW_EXE = b"the new MagicLumenSynth.exe" * 1000
+
+
+class Download(io.BytesIO):
+    """Stands in for the download of the new exe (Updater's download)."""
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.headers = {"Content-Length": str(len(data))}
+
+
+def installable(tmp_path, sha=None, platform="win32"):
+    """An Updater for a stand-in exe that has found 0.3.0, whose exe is NEW_EXE."""
+    exe = tmp_path / "MagicLumenSynth.exe"
+    exe.write_bytes(b"the running exe")
+    found = {"url": "https://example.test/MagicLumenSynth.exe",
+             "sha256": sha or hashlib.sha256(NEW_EXE).hexdigest()}
+    github = SlowGitHub(found)
+    github.go.set()
+    asked = []
+
+    def download(url, user_agent):
+        asked.append(url)
+        return Download(NEW_EXE)
+    updater = Updater(tmp_path, "0.2.1", check=github, exe=str(exe), platform=platform, download=download)
+    updater.check_async()
+    wait_checked(updater)
+    return updater, exe, asked
+
+
+def wait_installed(updater):
+    for _ in range(500):
+        if updater.progress["state"] in ("restarting", "error"):
+            return updater.progress
+        threading.Event().wait(0.01)
+    raise AssertionError("the install never finished")
+
+
+def test_the_windows_exe_installs_the_update_in_place_and_starts_it_again(tmp_path):
+    updater, exe, asked = installable(tmp_path)
+    ready = threading.Event()
+    assert updater.status()["can_install"] is True
+
+    updater.install_async(ready.set)
+
+    assert wait_installed(updater)["state"] == "restarting" and ready.wait(5)
+    assert asked == ["https://example.test/MagicLumenSynth.exe"]
+    assert exe.read_bytes() == NEW_EXE                                  # the new one in its place
+    assert (tmp_path / "MagicLumenSynth.exe.old").read_bytes() == b"the running exe"
+    assert not (tmp_path / "MagicLumenSynth.exe.new").exists()
+    started = []
+    assert updater.restart(popen=lambda args, **kw: started.append((args, kw["env"]))) is True
+    assert started[0][0] == [str(exe)] and started[0][1]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+
+
+def test_a_download_that_fails_its_checksum_changes_nothing(tmp_path):
+    updater, exe, _ = installable(tmp_path, sha="00" * 32)
+    ready = threading.Event()
+
+    updater.install_async(ready.set)
+
+    progress = wait_installed(updater)
+    assert progress["state"] == "error" and "checksum" in progress["message"]
+    assert exe.read_bytes() == b"the running exe" and not ready.is_set()
+    assert sorted(os.listdir(tmp_path)) == ["MagicLumenSynth.exe"]
+    assert updater.restart(popen=lambda *a, **k: pytest.fail("nothing to start")) is False
+
+
+@pytest.mark.parametrize("platform, exe", [("darwin", True), ("win32", False)])
+def test_the_mac_build_and_running_from_source_offer_the_release_page_instead(tmp_path, platform, exe):
+    updater, _, _ = installable(tmp_path, platform=platform)
+    if not exe:
+        updater.exe = None                                              # not a frozen build
+
+    assert updater.status()["can_install"] is False
+    with pytest.raises(RuntimeError, match="release page"):
+        updater.install_async(lambda: None)
+
+
+def test_the_exe_the_last_update_replaced_is_deleted_at_the_next_start(tmp_path):
+    exe = tmp_path / "MagicLumenSynth.exe"
+    exe.write_bytes(b"new")
+    (tmp_path / "MagicLumenSynth.exe.old").write_bytes(b"old")
+
+    Updater(tmp_path, exe=str(exe)).cleanup_old()
+
+    for _ in range(500):
+        if not (tmp_path / "MagicLumenSynth.exe.old").exists():
+            break
+        threading.Event().wait(0.01)
+    assert sorted(os.listdir(tmp_path)) == ["MagicLumenSynth.exe"]
