@@ -265,6 +265,7 @@ class Graph:
         self.ran = set()        # the instance ids the last frame ran (the others were idle)
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
         self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
+        self.map_selected = {}  # Mapping id -> the surface its editor has selected (the Host's)
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]

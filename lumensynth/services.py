@@ -33,7 +33,10 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         homography (regions.py), so no cell creases, composited premultiplied-over. After the
         pass, that texture is encoded as Video Out's frames are (with `highlights`) at its own
         size and sent under `sender` (empty: nothing), and shown in its projector window when
-        its mapping's `screen` asks for one (projectors.py). Sets:
+        its mapping's `screen` asks for one (projectors.py). With `test_card` on, the test card
+        (testcard.py) is drawn in place of the surfaces; with `edit` on, every surface's outline
+        and corner handles are drawn over the top (blackout or not), the one the editor pane has
+        selected (Graph.map_selected, the Host's map_select) in another colour, last (#68). Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
           vec2 mapping_size         width, height in px
 ndi_out NDI Out's send: as video, but as the NDI source named by its `sender` (sends.py,
@@ -139,7 +142,7 @@ import itertools
 import moderngl
 import numpy as np
 
-from . import compositor, mapping as mapping_module, regions, routers, screens, spectral, tracking
+from . import compositor, mapping as mapping_module, regions, routers, screens, spectral, testcard, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .ffgl_host import FfglService
@@ -348,6 +351,50 @@ void main() {
 }
 """
 
+# Edit mode's overlay (#68): one surface's outline and corner handles, drawn over the whole output
+# (premultiplied over), a line LINE px each side of each edge and a handle HANDLE px each side of
+# each corner (times the output's shorter side / 1080, at least 1), with a dark rim; the selected
+# surface is tinted inside too. Corners are output px, +y down.
+OVERLAY = """#version 330 core
+uniform vec2 out_size;
+uniform vec2 corners[4];
+uniform vec3 colour;
+uniform float line;
+uniform float handle;
+uniform float tint;
+out vec4 picture;
+float segment(vec2 p, vec2 a, vec2 b) {
+    vec2 ab = b - a;
+    float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+    return length(p - a - t * ab);
+}
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, out_size.y - gl_FragCoord.y);
+    float near = 1e9;
+    bool inside = false;
+    for (int i = 0; i < 4; i++) {
+        vec2 a = corners[i], b = corners[(i + 1) % 4];
+        vec2 d = abs(p - a);
+        float m = max(d.x, d.y);
+        if (m <= handle) {
+            picture = m > handle - max(1.0, handle / 8.0) ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(colour, 1.0);
+            return;
+        }
+        near = min(near, segment(p, a, b));
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y))
+            inside = !inside;           // even-odd: any quad, bow-ties included
+    }
+    if (near <= line) picture = vec4(colour, 1.0);
+    else if (inside && tint > 0.0) picture = vec4(colour * tint, tint);
+    else discard;
+}
+"""
+EDGE_PX, HANDLE_PX = 1.0, 10.0          # at a 1080 px output
+OUTLINE = (1.0, 1.0, 1.0)               # linear
+SELECTED = (1.0, 0.35, 0.0)             # amber, sRGB about (255, 160, 0)
+SELECTED_TINT = 0.05
+
+
 def _gl_matrix(h):
     """A numpy 3x3 (row-major) as a GLSL mat3 uniform's value (column-major)."""
     return tuple(float(v) for v in h.T.flatten())
@@ -366,6 +413,9 @@ class MappingService(SendService):
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self._key, self._surfaces = None, []    # the surfaces as last drawn, and their matrices
+        self.overlay_program = ctx.program(vertex_shader=VERTEX, fragment_shader=OVERLAY)
+        self.overlay_vao = ctx.vertex_array(self.overlay_program, [])
+        self.card = self.card_fbo = self._card_key = None      # the test card, as last drawn
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -424,6 +474,42 @@ class MappingService(SendService):
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
 
+    def _test_card(self, inst, size):
+        """Copy the test card for this name and size into the output (drawn again only when
+        either changes)."""
+        key = (inst.name, size)
+        if key != self._card_key:
+            for obj in (self.card_fbo, self.card):
+                if obj is not None:
+                    obj.release()
+            pixels = testcard.linear(testcard.draw(inst.name, size))[::-1]      # GL: bottom row first
+            self.card = self.graph.ctx.texture(size, 4, np.ascontiguousarray(pixels).tobytes(), dtype="f2")
+            self.card_fbo = self.graph.ctx.framebuffer(color_attachments=[self.card])
+            self._card_key = key
+        self.graph.ctx.copy_framebuffer(self.output_fbo, self.card_fbo)
+
+    def _edit_overlay(self, inst, size):
+        """Every surface's outline and handles at its corner pin, the selected one last."""
+        ctx, prog = self.graph.ctx, self.overlay_program
+        surfaces = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]
+        picked = self.graph.map_selected.get(inst.id)
+        scale = max(1.0, min(size) / 1080.0)
+        prog["out_size"].value = (float(size[0]), float(size[1]))
+        prog["line"].value = EDGE_PX * scale
+        prog["handle"].value = HANDLE_PX * scale
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
+        try:
+            for s in sorted(surfaces, key=lambda s: s["id"] == picked):
+                prog["corners"].value = [(x * size[0], y * size[1]) for x, y in s["to"]]
+                chosen = s["id"] == picked
+                prog["colour"].value = SELECTED if chosen else OUTLINE
+                prog["tint"].value = SELECTED_TINT if chosen else 0.0
+                self.overlay_vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+
     def uniforms(self, params, unit):
         size = self.output_size(params)
         if self.output is None or self.output.size != size:
@@ -436,8 +522,16 @@ class MappingService(SendService):
             self.output_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output])
         self.output_fbo.use()
         self.output_fbo.clear()
-        if not params["blackout"]:
-            self._draw(self._owner(), size, params)
+        inst = self._owner()
+        if params["blackout"]:
+            pass                                # black, under the edit overlay
+        elif params["test_card"]:
+            self._test_card(inst, size)
+        else:
+            self._draw(inst, size, params)
+        if params["edit"]:
+            self.output_fbo.use()
+            self._edit_overlay(inst, size)
         self.output.use(unit)
         return {"mapping_output": unit, "mapping_size": (float(size[0]), float(size[1]))}
 
@@ -461,8 +555,8 @@ class MappingService(SendService):
         return (inst.extra.get(mapping_module.FIELD) or {}).get("screen")
 
     def release(self):
-        for obj in (self.surface_vao, self.surface_program, self.sampler,
-                    self.output_fbo, self.output):
+        for obj in (self.surface_vao, self.surface_program, self.sampler, self.overlay_vao, self.overlay_program,
+                    self.card_fbo, self.card, self.output_fbo, self.output):
             if obj is not None:
                 obj.release()
         super().release()
