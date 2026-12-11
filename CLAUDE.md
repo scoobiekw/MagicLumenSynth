@@ -7,6 +7,7 @@
 - **App window** (pywebview, `lumensynth/window.py`): `--self-test` opens it, checks the page started and its preview gets frames, and exits 0/1/2 with `self-test.json` in the settings folder. To look at it, start your own copy (`tools/own_copy.ps1 -Window`) and capture it with `tools/window_shot.ps1 -ProcessId <its pid>`, never the screen: the user's own copy shares the title.
 - **Other sessions** often work in this repo at the same time: do your work in a `git worktree` of your own, so a branch switch in the shared checkout never lands under you.
 - **Implementing a ticket** (`/implement`, "start on #N"): offer it as a new session, one ticket per session, so each build starts in a clean context; build it here only when the user chooses to.
+- **Archiving sessions**: archive a session you started once it is no longer needed: its PR is merged or closed (or it ended with nothing to land), it isn't working, nothing in it waits on the user, and no planned release still waits on its work. Check first that its branch is merged or pushed, so no work is lost. Archive, never delete; leave alone sessions the user started and the session that started you. Say in one line which sessions you archived.
 - **Releasing**: `release.ps1 -Version X -Notes notes.md -MacOS checked|unchecked` (try `-DryRun` first). It waits for CI, builds, self-tests and publishes; see "Building and releasing" in README.md.
 - **Review standards**: CODING_STANDARDS.md. **Vocabulary**: GLOSSARY.md.
 
