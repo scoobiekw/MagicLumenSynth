@@ -630,6 +630,8 @@ class Host:
                     ok = inst.values.set(p.id, args, norm=suffix == "norm")
                     if ok:
                         self.fades.stop(inst, p.id)         # a hand on it stops an Auto
+                    if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
+                        self._release_held(set(map(id, self.graph.instances.values())))
                 why = NOT_A_VALUE
         if not ok:
             log.warning("ignored control message %s %s: %s", address, list(args), why)
@@ -800,13 +802,15 @@ class Host:
 
     def _hold_value(self, inst, p, args, norm=False):
         """A change to a Matrix's crosspoint while it uses Take: checked now, and held until its
-        take Trigger lands (the last change to each crosspoint wins)."""
+        take Trigger lands (the last change to each crosspoint wins). A change to it still waiting
+        for the quantize point from before use take was on is dropped: this one replaces it."""
         if norm and p.type not in ("float", "choice"):
             return False
         v = inst.values.coerce(p, args, norm)
         if v is None:
             return False
         self._held.setdefault(id(inst), (inst, {}))[1][p.id] = v
+        self._queued = [q for q in self._queued if not (q[1] is inst and q[2] == p.id)]   # it replaces
         return True
 
     def _release_held(self, live):
@@ -1294,8 +1298,8 @@ class Host:
 
     def matrix(self, instance_id):
         """A Matrix router's grid, as the Parameters pane draws it (matrix.grid), with the
-        crosspoints waiting for its quantize point and those held for its Take. Raises KeyError for an instance that isn't a
-        Matrix."""
+        crosspoints waiting for its quantize point and those held for its Take. Raises KeyError
+        for an instance that isn't a Matrix."""
         with self.lock:
             inst = self._instance(instance_id)
             if inst is None or not matrix_module.is_matrix(inst):

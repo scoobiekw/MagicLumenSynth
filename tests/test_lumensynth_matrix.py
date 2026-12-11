@@ -240,6 +240,27 @@ def test_turning_use_take_off_sends_held_changes_on(host):
     assert shown(host) == [1, 1, 1]
 
 
+def test_a_held_change_replaces_one_still_waiting_from_before_use_take(host):
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["next_bar"])
+    shown(host, 1.25)
+    cut(host, 1, 3)                                     # waits for the bar
+    use_take(host)
+    cut(host, 1, 2)                                     # held: replaces it
+    assert host.matrix("matrix1")["outputs"][0]["pending"] is None
+    assert host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    take(host)
+    assert shown(host, 1.3) == [2, 2, 3]
+    assert shown(host, 4.1) == [2, 2, 3]                # the bar passes: the old change doesn't land
+
+
+def test_unticking_use_take_shows_nothing_held_at_once(host):
+    use_take(host)
+    cut(host, 1, 3)
+    use_take(host, False)
+    assert host.matrix("matrix1")["outputs"][0]["held"] is None
+    assert host.matrix("matrix1")["outputs"][0]["pending"] == 3
+
+
 def test_use_take_is_saved_and_take_is_a_trigger(host, ctx):
     use_take(host)
     saved = host.patch()
