@@ -335,6 +335,7 @@ class Host:
         self.clock.add_source(self.link)
         self.clock.update(self.time)
         self.measurements = Measurements()  # what inputs measure (measurements.py), any thread
+        self.dmx = None                     # DMX in (dmx.DmxIn, the app's; tests give fakes) for DMX In
         self.measured = self.measurements.take()    # as of the last set_time
         self.measures_out = []              # the Measurements sent out over OSC, by name (controls)
         self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
@@ -464,7 +465,8 @@ class Host:
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
         instances = self._instances(patch)
-        graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements)
+        graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements,
+                      lambda: self.dmx)
         graph.advance(self.time, clock=self.clock.reading(), measures=self.measured)     # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
         graph.warm_up(self.time)            # off air: the running patch stays live until now
@@ -1081,7 +1083,8 @@ class Host:
                 inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
             else:
                 inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)   # as load_patch
-        graph = Graph(self.ctx, self.size, instances.values(), self.sends, self.receives, self.measurements)
+        graph = Graph(self.ctx, self.size, instances.values(), self.sends, self.receives, self.measurements,
+                      lambda: self.dmx)
         graph.stage_white = self.stage_white
         try:
             graph.warm_up(self.time)                        # off air: compiles and runs once

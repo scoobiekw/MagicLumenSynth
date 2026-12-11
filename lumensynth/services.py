@@ -51,6 +51,16 @@ texture_in, ndi, camera
           int source_live          1 once a frame has come
           int source_top_first     1 when its first row is the picture's top
 
+dmx_in  A DMX In's universes (#122; dmx.py): the host's DMX source (Graph.dmx, the app's
+        dmx.DmxIn) as one R8 texture, 512 wide and a row per watched universe of either protocol,
+        written only on frames where a channel changed (DmxInService.uploads counts them).
+        Sets:
+          sampler2D dmx_rows     the texture (1x1 black with nothing watched); texelFetch
+                                 (channel - 1, row)
+          int dmx_row[32]        the row of the instance's `protocol` and `universe`, and of each
+                                 universe after it (a pixel map may run on into them); -1: not
+                                 watched
+
 tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 1). After the
         pass, its Picture input is drawn small (at most tracking.WORK_WIDTH px wide: every n-th
         pixel, over black, sRGB-encoded) into an RGBA8 texture and read into a pixel buffer
@@ -440,6 +450,41 @@ class TrackerService(Service):
             obj.release()
 
 
+class DmxInService(Service):
+    """A DMX In's universes (#122): the host's DMX source (Graph.dmx: dmx.DmxIn) as one R8
+    texture, 512 wide and a row per watched universe, uploaded only when its channels changed."""
+    SPAN = 32               # universes a pixel map may run across, from its own (dmx_in.frag's SPAN)
+
+    def __init__(self, graph):
+        self.graph = graph
+        self.texture = None
+        self.version = None     # the DMX source's version uploaded
+        self.uploads = 0        # textures written (tests: only when something changed)
+
+    def uniforms(self, params, unit):
+        source = self.graph.dmx()
+        keys, rows, version = source.take() if source is not None else ([], None, None)
+        if keys and (version != self.version or self.texture is None or self.texture.size != (512, len(keys))):
+            if self.texture is None or self.texture.size != (512, len(keys)):
+                if self.texture is not None:
+                    self.texture.release()
+                self.texture = self.graph.ctx.texture((512, len(keys)), 1, dtype="f1")
+                self.texture.filter = (moderngl.NEAREST, moderngl.NEAREST)
+            self.texture.write(np.ascontiguousarray(rows, np.uint8).tobytes())
+            self.version = version
+            self.uploads += 1
+        at = {key: n for n, key in enumerate(keys)}
+        protocol, universe = params["protocol"], int(params["universe"])
+        rows_used = [at.get((protocol, universe + k), -1) for k in range(self.SPAN)]
+        (self.texture if keys else self.graph.empty).use(unit)
+        return {"dmx_rows": unit, "dmx_row": rows_used}
+
+    def release(self):
+        if self.texture is not None:
+            self.texture.release()
+            self.texture = None
+
+
 SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
-            "tracker": TrackerService}
+            "tracker": TrackerService, "dmx_in": DmxInService}

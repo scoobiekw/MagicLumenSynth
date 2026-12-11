@@ -234,10 +234,12 @@ def _ordered(instances):
 class Graph:
     """A loaded patch, ready to run frames on `ctx` at `size`. Its Outputs send through `sends`
     (the host's senders, sends.py) and its source modules receive through `receives` (the
-    host's receivers, receives.py)."""
+    host's receivers, receives.py). A DMX In reads DMX through `dmx`: called, it gives the
+    host's DMX source (Host.dmx, dmx.DmxIn), or None."""
 
-    def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None):
+    def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None, dmx=None):
         self.ctx, self.size = ctx, tuple(size)
+        self.dmx = dmx if dmx is not None else (lambda: None)
         self.measurements = Measurements() if measurements is None else measurements   # the host's
         self.sends = Sends() if sends is None else sends
         self.receives = Receives() if receives is None else receives

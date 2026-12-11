@@ -322,8 +322,21 @@ the app serves `/api/dmx`. Decisions made while building it:
 - **sACN merging** keys senders by their CID: the highest priority among senders not quiet wins.
 - `--artnet-port` and `--sacn-port` listen elsewhere for one run (0: any free port), so a copy
   started by `tools/own_copy.ps1` never shares the user's copy's ports.
-- Not built here: the **DMX In** module (pixel mapping), and firing Triggers from a DMX channel on
-  the page (the OSC address `/lumensynth/measure/trigger/add` takes a DMX channel's name already).
+- Not built here: firing Triggers from a DMX channel on the page (the OSC address
+  `/lumensynth/measure/trigger/add` takes a DMX channel's name already).
+
+Built (#122): the **DMX In** module (`modules/dmx_in`, a Source) and its `dmx_in` service. Its
+parameters: `protocol` and `universe`; `start` (1..512); `channels` (`mono`, `rgb`, `rgbw`, white
+added to each); `columns` and `rows` (1..64); `order` (`rows`, or `snake`: every other row right to
+left); `smoothing` (blend between pixel centres instead of sharp blocks; not `smooth`, a GLSL
+keyword). Decisions made while building it:
+- A map running past channel 512 carries on at channel 1 of the next universe, never splitting a
+  pixel (170 RGB pixels a universe, as consoles' pixel mappers do), up to 32 universes; one that
+  isn't watched reads black.
+- Levels are display values (sRGB), decoded to linear light like any 8-bit colour coming in, so
+  DMX 128 shows as mid-grey.
+- The app hands its `DmxIn` to the host (`Host.dmx`); `DmxIn.take()` gives every watched
+  universe's channels and a version, and the texture is written only when the version moves.
 
 ### Dependencies and packaging
 

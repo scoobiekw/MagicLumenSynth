@@ -473,6 +473,7 @@ class App:
         host.resolume_poll.start()      # asks Resolume for its tempo, so a steady one stays fresh
         self.dmx = DmxIn(host.measurements, ports=self.dmx_ports)       # listens once a universe is watched
         self.dmx.configure(settings.read_dmx(self.folder))
+        host.dmx = self.dmx                                             # what DMX In boxes read
         if self.dmx.error:
             print(self.dmx.error, flush=True)
 
@@ -483,6 +484,8 @@ class App:
         if self.usb_midi is not None:
             self.usb_midi.close()
         if self.dmx is not None:
+            if self.host is not None:
+                self.host.dmx = None
             self.dmx.close()
         if self.feedback is not None:
             self.feedback.close()
