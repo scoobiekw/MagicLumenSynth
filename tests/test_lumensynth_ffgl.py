@@ -406,8 +406,11 @@ def test_a_failing_plugin_is_disabled_alone_and_reload_brings_it_back(ctx, plugi
         with make_host(ctx, [plugins]) as h:
             h.load_patch(patch)
             run(h, 2)
+            lib = running(h, "bad").instance.lib
+            alive = lib.instances
             h.apply_control_message("/lumensynth/bad/Fail_mode", [mode])
             run(h, 3, 1.0)
+            assert lib.instances == alive - 1                   # not counted: deinitialised at exit
             errors = h.status()["errors"]
             assert "bad" in errors and "disabled" in errors["bad"] and "good" not in errors
             assert ("crashed" in errors["bad"]) == (mode == "Crash")
@@ -439,8 +442,7 @@ def test_a_live_edit_keeps_the_same_plugin_instance(ctx, plugins):
 
 def test_at_exit_plugins_are_deinitialised_unless_an_instance_is_alive(ctx, plugins):
     """A plugin may start a thread when initialised and wait for it as it unloads (Resolume's Chaser
-    plugins): without FF_DEINITIALISE the process never ends. One with an instance alive is left
-    (Moire Synth here: the Lumen Test instances made to fail are never released, on purpose)."""
+    plugins): without FF_DEINITIALISE the process never ends. One with an instance alive is left."""
     with make_host(ctx, [plugins]) as h:
         h.load_patch({"instances": [{"id": "t", "module": MOIRE_SYNTH}]})
         run(h, 1)

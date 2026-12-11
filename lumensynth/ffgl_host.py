@@ -174,6 +174,8 @@ class FfglService:
                 self.host.make_current()
             except ffgl_gl.GLError:
                 pass
+        if r.instance is not None:
+            r.instance.abandon()                    # never called again: no FF_DEINSTANTIATE_GL
         if r.context is not None:
             r.context.release(tidy=False)
             r.context = r.instance = None
@@ -260,7 +262,7 @@ class FfglService:
         for s in r.plugin.sends:
             if s.kind == "event":
                 count = inst.values.targets.get(s.params[0], 0)
-                was = r.fired.get(s.params[0], count if r.frames else 0)
+                was = r.fired.get(s.params[0], count)     # a fresh instance (Reload): only presses from now
                 r.fired[s.params[0]] = count
                 self._set(r, s.indices[0], 1.0 if count != was else 0.0)
                 continue

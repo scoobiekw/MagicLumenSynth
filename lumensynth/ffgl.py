@@ -468,6 +468,13 @@ class PluginInstance:
             return []
         return [(int(buf[i].ParameterNumber), int(buf[i].eventFlags)) for i in range(min(int(q.numEvents), n))]
 
+    def abandon(self):
+        """Stop counting it as alive without calling it (it failed: the host never calls it again),
+        so its plugin is still deinitialised at exit (Library.deinitialise_all)."""
+        if self.handle is not None:
+            self.handle = None
+            self.lib.instances -= 1
+
     def release(self):
         """FF_DEINSTANTIATE_GL (with its context current). Not called on an instance that failed."""
         if self.handle is not None:
