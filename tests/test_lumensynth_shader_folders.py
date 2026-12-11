@@ -4,6 +4,7 @@ in, and File > Import shaders copying in from the usual other places."""
 import json
 import os
 import sys
+import zipfile
 
 import pytest
 
@@ -213,3 +214,38 @@ def test_imported_shaders_are_offered_after_the_import(ctx, places, tmp_path):
         assert host.import_shaders([offered[("ISF", "ISF")]]) == {"copied": 2}
         shaders = submenu(node_graph.describe(host)["menu"], "Shaders")
         assert [i["module"] for i in submenu(shaders, "ISF", "ISF", "Stock")] == ["isf_blur"]
+
+
+def make_zip(path, files):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+
+
+def test_zips_in_downloads_are_looked_into_after_a_reality_check(tmp_path, monkeypatch):
+    down = tmp_path / "Downloads"
+    logo = '/*{"INPUTS": [], "IMPORTED": {"l": {"PATH": "img/red.png"}}}*/\nvoid main() {}\n'
+    make_zip(down / "Pack.zip", {"Pack/Logo.fs": logo, "Pack/Logo.vs": "void main() {}", "Pack/img/red.png": "png",
+                                 "Pack/readme.txt": "hi", "__MACOSX/Pack/._Logo.fs": logo, "../Evil.fs": FLAT % "1.0",
+                                 "Toys/Toy.json": TABS, "Fx" + PLUGIN: "MZ plugMain"})
+    make_zip(down / "Bomb.zip", {"Bomb.fs": FLAT % "1.0" + " " * (4 << 20)})          # packs far too small
+    make_zip(down / "Huge.zip", {"Huge.fs": FLAT % "1.0"})
+    (down / "Broken.zip").write_bytes(b"PK not really")
+    found = [(k, "Downloads", down, False) for k in shader_folders.KINDS]
+    monkeypatch.setattr(shader_import, "places", lambda: found)
+    monkeypatch.setattr(shader_import, "ZIP_LARGEST", max((down / "Pack.zip").stat().st_size,
+                                                          (down / "Bomb.zip").stat().st_size) + 1)
+    with open(down / "Huge.zip", "ab") as f:                                         # bigger than ZIP_LARGEST
+        f.write(b"\0" * shader_import.ZIP_LARGEST)
+    settings = tmp_path / "settings"
+    offered = {p["kind"]: p for p in shader_import.scan(settings)}
+    assert offered["ISF"]["files"] == [os.path.join("Pack", "Pack", "Logo.fs")]
+    assert offered["Shadertoy"]["files"] == [os.path.join("Pack", "Toys", "Toy.json")]
+    assert offered["FFGL"]["files"] == [os.path.join("Pack", "Fx" + PLUGIN)]
+    assert shader_import.bring_in(settings, {offered["ISF"]["id"], offered["Shadertoy"]["id"]}) == 4
+    isf = shader_folders.folders(settings)["ISF"] / "Downloads" / "Pack" / "Pack"
+    assert sorted(str(p.relative_to(isf)) for p in isf.rglob("*") if p.is_file()) == [
+        "Logo.fs", "Logo.vs", os.path.join("img", "red.png")]
+    assert (isf / "Logo.fs").read_text() == logo
+    assert not list(settings.rglob("Evil.fs"))

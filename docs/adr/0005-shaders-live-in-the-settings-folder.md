@@ -33,7 +33,10 @@ what was offered changed with what other apps installed.
   named after the place (`Shaders/FFGL/Resolume Arena`, `Shaders/ISF/Downloads`). A folder made
   for shaders is copied whole; from Downloads only the files that are shaders or plugins (an ISF
   header, a Shadertoy export, a DLL exporting `plugMain`, found without loading it) are copied,
-  each ISF shader with its `.vs` and images. Nothing is moved where it was found, and a file
+  each ISF shader with its `.vs` and images. Zips in Downloads are looked into too, after a
+  reality check (at most 100 MB, 2000 files and 512 MB unpacked, no file packed more than 200 to
+  1, nothing encrypted or with a path leading out of it); what one holds is copied into a folder
+  named after it. Nothing is moved where it was found, and a file
   already in is left as it is. Adding a plugin by its path copies it into `Shaders/FFGL`.
 - Files dropped loose into `Shaders` are sorted into the kinds' folders at the next start, as the
   old layout was.

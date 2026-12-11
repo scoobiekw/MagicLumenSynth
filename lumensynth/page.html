@@ -1407,7 +1407,7 @@ const menubar = (() => {
       ["Rescan", async () => pluginsDialog(await api("/api/ffgl", {action: "rescan"}))], ["Close", null]]);
   }
   // File > Import shaders (shader_folders.py): the usual other places that hold shaders or plugins
-  // (the standard ISF folders, Resolume's Extra Effects, Downloads), each with what it has and how
+  // (the standard ISF folders, Resolume's Extra Effects, Downloads and the zips in it), each with what it has and how
   // much of it isn't in yet; those ticked are copied into the settings folder's Shaders.
   async function importDialog(r) {
     if (!r) {

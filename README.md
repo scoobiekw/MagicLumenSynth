@@ -70,7 +70,7 @@ their text, so it opens on another machine. They live in the settings folder's `
 `Shaders\Shadertoy`, and the node graph's add menu shows them under **Shaders > ISF** and
 **Shaders > Shadertoy**, each subfolder a submenu of its own; **File > Import shaders…** copies them
 in from the standard ISF folders (`%ProgramData%\ISF`; `/Library/Graphics/ISF` on macOS), Resolume's
-Extra Effects and the Downloads folder (docs/adr/0005);
+Extra Effects and the Downloads folder, zips in it included (docs/adr/0005);
 **File > Add shader…** adds one from a file (an ISF `.fs`, with its `.vs` and imported images, or a Shadertoy JSON export) or from
 Shadertoy code pasted tab by tab. The host shows a shader's credit and description and never
 checks its licence: using a shader within it is up to you. `lumensynth/shader_sources.py` says

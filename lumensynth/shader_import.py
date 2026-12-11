@@ -5,6 +5,8 @@ FFGL Plugins, and plugin files picked by hand). The host reads nothing elsewhere
 shaders (scan, bring_in) offers what is in the usual other places (the standard ISF folders,
 Resolume's Extra Effects, the Downloads folder) and copies what the user picks in, each into a
 subfolder named after where it came from (Shaders/FFGL/Resolume Arena, Shaders/ISF/Downloads).
+In Downloads, zips are looked into too, if they pass a reality check (not too big, not too many
+files, no zip bomb); what they hold is copied into a folder named after each zip.
 Nothing is moved or changed where it was found; a file already in is left as it is.
 """
 import json
@@ -12,7 +14,8 @@ import logging
 import os
 import shutil
 import sys
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 
 from . import ffgl_sources, shader_folders, shader_sources
 
@@ -21,6 +24,11 @@ log = logging.getLogger("lumensynth.shaders")
 OLD_PLUGINS = "FFGL Plugins"        # the settings folder's plugins folder before this layout
 DOWNLOADS_DEPTH = 3                 # how deep the Downloads folder is searched
 LARGEST = 8 << 20                   # bytes: a shader file bigger than this in Downloads isn't one
+ZIP_LARGEST = 100 << 20             # bytes: a zip in Downloads bigger than this isn't opened
+ZIP_ENTRIES = 2000                  # a zip with more files than this isn't looked through
+ZIP_UNPACKED = 512 << 20            # bytes: nor one that unpacks to more than this
+ZIP_MEMBER_LARGEST = 64 << 20       # bytes: a file in a zip bigger than this isn't read
+ZIP_RATIO = 200                     # a file packed smaller than 1/this of its size isn't (a zip bomb)
 
 
 # ------------------------------------------------------------------------------ the layout
@@ -143,22 +151,35 @@ def place_id(k, name, folder):
     return f"{k}|{name}|{folder}"
 
 
+def _looks_like(k, data):
+    """Whether the bytes `data` (a whole file) are a shader or plugin of kind `k`, read without
+    running anything: an ISF header, a Shadertoy export or pasted tabs, a DLL exporting plugMain."""
+    if k == "FFGL":
+        return b"plugMain" in data
+    if len(data) > LARGEST:
+        return False
+    text = data.decode("utf-8", errors="replace")
+    if k == "ISF":
+        return shader_sources.isf_header(text) is not None
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return False
+    parsed = parsed[0] if isinstance(parsed, list) and parsed else parsed
+    parsed = parsed.get("Shader", parsed) if isinstance(parsed, dict) else parsed
+    return isinstance(parsed, dict) and (isinstance(parsed.get("renderpass"), list)
+                                         or isinstance(parsed.get("shadertoy_tabs"), dict))
+
+
 def _is_shader(path, k):
-    """Whether a file in Downloads is a shader or plugin of kind `k`, read without running it."""
+    """Whether a file in Downloads is a shader or plugin of kind `k` (_looks_like)."""
     try:
         if k == "FFGL":
-            return _holds(path, b"plugMain")                                 # its export, by name
+            return _holds(path, b"plugMain")                                 # read a chunk at a time
         if path.stat().st_size > LARGEST:
             return False
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if k == "ISF":
-            return shader_sources.isf_header(text) is not None
-        data = json.loads(text)
-        data = data[0] if isinstance(data, list) and data else data
-        data = data.get("Shader", data) if isinstance(data, dict) else data
-        return isinstance(data, dict) and (isinstance(data.get("renderpass"), list)
-                                           or isinstance(data.get("shadertoy_tabs"), dict))
-    except (OSError, ValueError):
+        return _looks_like(k, path.read_bytes())
+    except OSError:
         return False
 
 
@@ -189,25 +210,101 @@ def _walk(folder, depth):
                 yield p
 
 
+def _safe(rel):
+    """Whether a relative path (a shader's IMPORTED image, a zip member) stays where it is put."""
+    rel = PurePosixPath(str(rel).replace("\\", "/"))
+    return bool(rel.parts) and not rel.is_absolute() and ".." not in rel.parts and ":" not in str(rel)
+
+
+def _zip_members(zip_path):
+    """The members of a zip in Downloads worth looking at: {name: ZipInfo}, or {} for a zip that
+    fails the reality check (ZIP_LARGEST, ZIP_ENTRIES, ZIP_UNPACKED, or one that won't open).
+    Encrypted members, unsafe names, folders and macOS's __MACOSX copies are left out."""
+    try:
+        if zip_path.stat().st_size > ZIP_LARGEST:
+            log.info("passed over %s: bigger than %d MB", zip_path, ZIP_LARGEST >> 20)
+            return {}
+        with zipfile.ZipFile(zip_path) as z:
+            infos = z.infolist()
+    except (OSError, zipfile.BadZipFile, ValueError, NotImplementedError) as e:
+        log.info("passed over %s: %s", zip_path, e)
+        return {}
+    if len(infos) > ZIP_ENTRIES or sum(i.file_size for i in infos) > ZIP_UNPACKED:
+        log.info("passed over %s: too many or too big files inside", zip_path)
+        return {}
+    return {i.filename: i for i in infos if not i.is_dir() and not i.flag_bits & 0x1 and _safe(i.filename)
+            and not i.filename.startswith("__MACOSX/")
+            and i.file_size <= ZIP_MEMBER_LARGEST and i.file_size <= max(i.compress_size, 1) * ZIP_RATIO}
+
+
+def _zip_files(folder, zip_path):
+    """The shaders and plugins in a zip in Downloads, {kind: as _files}, each copied from the zip
+    into a folder named after it (Pack.zip's x.fs: Pack/x.fs)."""
+    members = _zip_members(zip_path)
+    if not members:
+        return {}
+    base = zip_path.relative_to(folder).with_suffix("")
+    found = {}
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            for name in sorted(members):
+                k = next((k for k, ext in shader_folders.EXTENSIONS.items()
+                          if PurePosixPath(name).suffix.lower() in ext), None)
+                if k is None:
+                    continue
+                if k != "FFGL" and members[name].file_size > LARGEST:
+                    continue
+                data = z.read(name)
+                if not _looks_like(k, data):
+                    continue
+                copies = [(base / name, (zip_path, name))]
+                if k == "ISF":
+                    member = PurePosixPath(name)
+                    text = data.decode("utf-8", errors="replace")
+                    for e in [member.with_suffix(".vs").name, *shader_sources.imported_paths(text)]:
+                        if _safe(e):
+                            other = str(member.parent / PurePosixPath(e.replace("\\", "/")))
+                            if other in members:
+                                copies.append((base / other, (zip_path, other)))
+                found.setdefault(k, []).append((base / name, copies))
+    except (OSError, zipfile.BadZipFile, ValueError, NotImplementedError, RuntimeError) as e:
+        log.info("passed over %s: %s", zip_path, e)
+        return {}
+    return found
+
+
 def _files(k, folder, everything, walked=None):
-    """The files a place offers: [(the file, what goes with it)], paths relative to the folder.
-    walked: {(folder, depth): its files}, kept across calls so a folder is walked once."""
+    """The files a place offers: [(its name, [(where it goes, where it comes from), ...])], names
+    and where they go relative to the place's folder and its folder in Shaders; the first of each
+    is the shader or plugin itself, then what goes with it (an ISF shader's .vs and images). From
+    Downloads, a shader may come from a zip (_zip_files): its source is then (the zip, its member).
+    walked: {(folder, depth): its files, ("zip", zip): what it holds}, kept across calls so a
+    folder is walked, and a zip read, once."""
     ext = shader_folders.EXTENSIONS[k]
-    out = []
+    out, seen = [], set()
     depth = None if everything else DOWNLOADS_DEPTH
     walked = {} if walked is None else walked
     if (folder, depth) not in walked:
         walked[(folder, depth)] = list(_walk(folder, depth))
     for p in walked[(folder, depth)]:
-        if p.suffix.lower() not in ext or (not everything and not _is_shader(p, k)):
+        if not everything and p.suffix.lower() == ".zip":
+            if ("zip", p) not in walked:                        # read once for every kind
+                walked[("zip", p)] = _zip_files(folder, p)
+            found = walked[("zip", p)].get(k, [])
+        elif p.suffix.lower() not in ext or (not everything and not _is_shader(p, k)):
             continue
-        rel, extra = p.relative_to(folder), []
-        if k == "ISF":
-            text = p.read_text(encoding="utf-8", errors="replace")
-            extra = [rel.with_suffix(".vs")] + [rel.parent / i for i in shader_sources.imported_paths(text)]
-            extra = [e for e in extra if not e.is_absolute() and not e.anchor and ".." not in e.parts
-                     and (folder / e).is_file()]
-        out.append((rel, extra))
+        else:
+            rel, copies = p.relative_to(folder), [(p.relative_to(folder), p)]
+            if k == "ISF":
+                text = p.read_text(encoding="utf-8", errors="replace")
+                for e in [rel.with_suffix(".vs")] + [rel.parent / i for i in shader_sources.imported_paths(text)]:
+                    if _safe(e) and (folder / e).is_file():
+                        copies.append((e, folder / e))
+            found = [(rel, copies)]
+        for rel, copies in found:
+            if str(rel).lower() not in seen:                    # Pack.zip and Pack unzipped: once
+                seen.add(str(rel).lower())
+                out.append((rel, copies))
     return out
 
 
@@ -239,14 +336,18 @@ def bring_in(settings, ids):
             continue
         folder, into = Path(folder), where[k] / name
         if everything:
-            files = [p.relative_to(folder) for p in _walk(folder, None)]
+            copies = [(p.relative_to(folder), p) for p in _walk(folder, None)]
         else:
-            files = [f for rel, extra in _files(k, folder, False, walked) for f in (rel, *extra)]
-        for rel in files:
+            copies = [c for _, cs in _files(k, folder, False, walked) for c in cs]
+        for rel, src in copies:
             dst = into / rel
             if dst.exists():
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(folder / rel, dst)
+            if isinstance(src, tuple):                          # (a zip, its member)
+                with zipfile.ZipFile(src[0]) as z, z.open(src[1]) as f, open(dst, "wb") as out:
+                    shutil.copyfileobj(f, out)
+            else:
+                shutil.copy2(src, dst)
             copied += 1
     return copied
