@@ -71,7 +71,7 @@ from .params import Values
 from .receives import Receives
 from .sends import Sends
 from .prelude import PRELUDE
-from .services import SERVICES, VERTEX, SendService
+from .services import SERVICES, VERTEX, SendService, SourceService
 
 STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
 
@@ -479,15 +479,17 @@ class Graph:
             texture = self.instances[source[0]].outputs[source[1]].texture
         return texture, KINDS.index(self._describe(source)[0])
 
-    def waiting(self, inst, port):
-        """True if the picture into inst's input `port` this frame comes, through anything
-        upstream (on_air's wires: a Router's selected inputs only), from a source that hasn't
-        had a frame yet (a camera starting up: its 1x1 black, source_live 0)."""
+    def openings(self, inst, port):
+        """{instance id: when it last opened} for each source the picture into inst's input
+        `port` comes from this frame, through anything upstream (on_air's wires: a Router's
+        selected inputs only). A source opens when its first frame comes, and again when one
+        comes after none; "when" is a number that only grows (SourceService.opened), 0 if it
+        hasn't opened yet."""
         source = inst.wires.get(port)
         if source is None:
-            return False
+            return {}
         found = on_air.reach([source[0]], lambda iid: on_air.reads(self, self.instances[iid]))
-        return any(s.waiting for iid in found for s in self.instances[iid].services)
+        return {iid: s.opened for iid in found for s in self.instances[iid].services if isinstance(s, SourceService)}
 
     def values(self, inst):
         """The instance's parameters now (Values.now), with those that follow the host and

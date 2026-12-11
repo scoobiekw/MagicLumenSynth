@@ -38,6 +38,17 @@ def test_an_offered_measurement_reads_0_but_isnt_measured_until_it_is_published(
     assert not store.take().measured("audio/low")          # nobody offers it
 
 
+def test_a_restart_is_counted_per_name_and_moves_with_a_rename():
+    store = Measurements()
+    store.offer("Tracker 1/area", "area", UNIPOLAR)
+    assert store.take().restarts("Tracker 1/area") == 0
+    store.restart(["Tracker 1/area", "audio/low"])         # nobody offers audio/low: ignored
+    snap = store.take()
+    assert snap.restarts("Tracker 1/area") == 1 and snap.restarts("audio/low") == 0
+    store.rename("Tracker 1", "Dish")
+    assert store.take().restarts("Dish/area") == 1
+
+
 def test_a_peak_measurement_keeps_a_click_that_falls_between_two_takes():
     store = Measurements()
     store.offer("audio/level", "Level", UNIPOLAR, peak=True)
