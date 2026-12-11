@@ -99,6 +99,7 @@
   .matrix td:hover { border-color: var(--accent); }
   .matrix td.live { background: var(--accent); }
   .matrix td.pending { background: repeating-linear-gradient(45deg, var(--warn) 0 3px, transparent 3px 6px); }
+  .matrix td.held { outline: 2px dashed var(--warn); outline-offset: -3px; }
   .matrix .unwired { opacity: .45; }
   .matrix th.spare { outline: 1px dashed var(--dim); outline-offset: -1px; } .matrix td.spare { border-style: dashed; }
   .matrix th button.small { margin-left: 3px; padding: 0 3px; font-size: 10px; color: var(--dim); }
@@ -291,7 +292,7 @@ function fillPick(id, options) {
   if (pick) pick.replaceChildren(new Option("", ""), ...options);
 }
 
-const fullScreenValue = (inst, id) => {             // a Full Screen's parameter as the page last saw it
+const liveValue = (inst, id) => {                   // an instance's parameter as the page last saw it
   const now = STATE && STATE.instances.find(i => i.id === inst.id);
   const p = (now || inst).params.find(p => p.id === id);
   return p && p.value;
@@ -333,7 +334,7 @@ function control(inst, p) {
   } else if (p.type === "toggle") {
     const cb = Object.assign(document.createElement("input"), {type: "checkbox"});
     cb.onchange = async () => {
-      if (inst.full_screen && p.id === "on" && cb.checked && !(await coverOk(fullScreenValue(inst, "display")))) {
+      if (inst.full_screen && p.id === "on" && cb.checked && !(await coverOk(liveValue(inst, "display")))) {
         cb.checked = false;
         return;
       }
@@ -343,7 +344,7 @@ function control(inst, p) {
     row.append(cb, document.createElement("span"));
     update = q => { cb.checked = !!q.value; };
   } else if (p.type === "trigger") {
-    const b = Object.assign(document.createElement("button"), {textContent: "Fire"});
+    const b = Object.assign(document.createElement("button"), {textContent: p.id === "take" ? "Take" : "Fire"});
     b.title = "Fires " + (CFG.choice_labels[p.quantize] || "at the point its " + p.quantize.replace(/_/g, " ") + " picks");
     if (p.fade) autoButton(b, p.fade);
     b.onclick = () => send(addr, 1);
@@ -377,8 +378,8 @@ function control(inst, p) {
       row.append(list);
     }
     t.onchange = async () => {
-      if (p.id === inst.names_display && fullScreenValue(inst, "on") && !(await coverOk(t.value))) {
-        t.value = fullScreenValue(inst, p.id);          // not chosen: back to the display it had
+      if (p.id === inst.names_display && liveValue(inst, "on") && !(await coverOk(t.value))) {
+        t.value = liveValue(inst, p.id);          // not chosen: back to the display it had
         return;
       }
       send(addr, t.value);
@@ -702,9 +703,10 @@ function updateMidiLearn(midi) {
 
 // ---------------------------------------------------------------- Matrix router grid (#87)
 // Inputs down the side and outputs across the top, labelled with the names of the instances
-// wired to them. A lit cell is live, a striped one waits for the quantize point; unwired ports are
-// greyed, each row's spare dashed. Clicking a cell routes that input to that output (a parameter
-// change, so it waits for the quantize point); clicking a column's lit cell sets it to nothing.
+// wired to them. A lit cell is live, a striped one waits for the quantize point, an outlined one is
+// held for Take (use take on); unwired ports are greyed, each row's spare dashed. Clicking a cell
+// routes that input to that output (a parameter change, so it waits for the quantize point, or is
+// held for Take); clicking a column's lit (or held) cell sets it to nothing.
 // Visible points (#88): each label's × hides its row or column (it still routes); "show all" shows
 // every point, hidden ones marked, with a button to show them again. A hidden output that is live
 // is counted, so nothing on air is out of sight unnoticed.
@@ -768,13 +770,14 @@ function matrixGrid(inst) {
       tr.append(th);
       shownOut.forEach(([o, j]) => {
         const td = tr.insertCell();
-        const live = o.live === i.number, pending = o.pending === i.number;
-        const state = pending ? "pending" : live && o.pending === null ? "live" : live ? "live, changing" : "free";
-        td.className = [live ? "live" : "", pending ? "pending" : "", (!i.wired || !o.wired) ? "unwired" : "",
+        const live = o.live === i.number, pending = o.pending === i.number, held = o.held === i.number;
+        const state = held ? "held for Take" : pending ? "pending" : live && o.pending === null ? "live" : live ? "live, changing" : "free";
+        const to = o.held ?? o.pending ?? o.live;        // where it is going: a click there clears it
+        td.className = [live ? "live" : "", pending ? "pending" : "", held ? "held" : "", (!i.wired || !o.wired) ? "unwired" : "",
                         (k === lastIn && !i.wired) || (j === lastOut && !o.wired) ? "spare" : "",
                         i.hidden || o.hidden ? "hidden" : ""].filter(Boolean).join(" ");
         td.title = `${inName(i)} → ${outName(o)} (${state})`;
-        td.onclick = () => send(addr(o.id), live ? 0 : i.number);
+        td.onclick = () => send(addr(o.id), to === i.number ? 0 : i.number);
       });
     });
     scroll.replaceChildren(table);
@@ -932,7 +935,10 @@ function buildInstances(state) {
         row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
       }
       groups[g].append(row);
-      rows[p.id] = update;
+      rows[p.id] = !p.shown_by ? update : q => {      // shown only while its toggle is on (a Matrix's Take)
+        row.hidden = !liveValue(inst, p.shown_by);
+        update(q);
+      };
     }
     const measures = measuresGroup();
     box.append(measures.el);

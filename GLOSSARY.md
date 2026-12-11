@@ -223,7 +223,7 @@ A saved chain of instances ending in one picture, loaded onto a Bus router input
 _Avoid_: preset (one module's settings), patch (the whole graph), scene, clip (a span on a Show)
 
 **Take**:
-Swapping a Bus router's Program and Preview, as a hard cut.
+Swapping a Bus router's Program and Preview, as a hard cut; on a Matrix with use take on, landing every Crosspoint change held since the last Take, together.
 _Avoid_: cut (a direct cut to Program skips Preview), transition
 
 **Compositor**:

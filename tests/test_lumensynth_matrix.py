@@ -20,7 +20,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host, node_graph  # noqa: E402
-from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import MODULES_DIR, ManifestError, load_manifest  # noqa: E402
 from test_lumensynth_app import App, instance, needs_gl  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -185,11 +185,83 @@ def test_the_host_reports_the_grid(host):
                                   {"id": "input2", "number": 2, "source": "Flat 2", "wired": True, "hidden": False}]
     assert grid["inputs"][3] == {"id": "input4", "number": 4, "source": None, "wired": False, "hidden": False}
     assert grid["outputs"][1] == {"id": "output2", "number": 2, "feeds": ["View 2"], "wired": True,
-                                  "hidden": False, "live": 2, "pending": 3}
+                                  "hidden": False, "live": 2, "pending": 3, "held": None}
     assert grid["outputs"][3] == {"id": "output4", "number": 4, "feeds": [], "wired": False,
-                                  "hidden": False, "live": 0, "pending": None}
+                                  "hidden": False, "live": 0, "pending": None, "held": None}
     shown(host, 2.05)
     assert host.matrix("matrix1")["outputs"][1]["pending"] is None
+
+
+def use_take(host, on=True):
+    assert host.apply_control_message("/lumensynth/matrix1/use_take", [1 if on else 0])
+
+
+def take(host):
+    assert host.apply_control_message("/lumensynth/matrix1/take", [1])
+
+
+def test_use_take_is_off_by_default_and_changes_land_as_before(host):
+    assert dict(host.controls())["/lumensynth/matrix1/use_take"] == [0]
+    shown(host, 1.25)
+    cut(host, 1, 3)
+    assert shown(host, 2.05) == [3, 2, 3]
+
+
+def test_with_use_take_changes_wait_for_take_and_land_together_at_the_quantize_point(host):
+    use_take(host)
+    shown(host, 1.25)
+    cut(host, 1, 3)
+    cut(host, 2, 3)
+    cut(host, 1, 2)                                     # the later change to output 1 wins
+    assert shown(host, 2.05) == [1, 2, 3]               # a beat passed: still held
+    assert shown(host, 5.5) == [1, 2, 3]
+    grid = host.matrix("matrix1")["outputs"]
+    assert [(o["live"], o["pending"], o["held"]) for o in grid[:3]] == [(1, None, 2), (2, None, 3), (3, None, None)]
+    take(host)
+    assert shown(host, 5.9) == [1, 2, 3]                # Take waits for the next beat (quantize)
+    assert shown(host, 6.05) == [2, 3, 3]
+    assert [o["held"] for o in host.matrix("matrix1")["outputs"]] == [None] * 4
+
+
+def test_take_with_nothing_held_changes_nothing(host):
+    use_take(host)
+    take(host)
+    assert shown(host, 1.05) == [1, 2, 3]
+
+
+def test_turning_use_take_off_sends_held_changes_on(host):
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    use_take(host)
+    cut(host, 3, 1)
+    assert shown(host) == [1, 2, 3]
+    use_take(host, False)
+    assert shown(host) == [1, 2, 1]
+    cut(host, 2, 1)                                     # and off, changes land as before
+    assert shown(host) == [1, 1, 1]
+
+
+def test_use_take_is_saved_and_take_is_a_trigger(host, ctx):
+    use_take(host)
+    saved = host.patch()
+    matrix = next(i for i in saved["instances"] if i["id"] == "matrix1")
+    assert matrix["params"]["use_take"] is True
+    assert {"address": "/lumensynth/matrix1/take", "instance": "matrix1", "trigger": "take",
+            "quantize": "next_beat"} in host.triggers()
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as again:
+        again.load_patch(saved)
+        again.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+        again.apply_control_message("/lumensynth/matrix1/output1", [3])
+        assert shown(again) == [1, 2, 3]                # held: use take came back on
+
+
+def test_held_changes_survive_a_live_edit(host):
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    use_take(host)
+    cut(host, 1, 3)
+    assert host.apply_control_message("/lumensynth/instance/add", ["flat", "flat9"])
+    shown(host)
+    take(host)
+    assert shown(host) == [3, 2, 3]
 
 
 def test_an_8_by_8_matrix_routes_every_output(ctx):
@@ -302,6 +374,32 @@ def test_the_page_gets_the_grid_and_a_click_routes(tmp_path):
         assert grid["inputs"][2]["source"] == "Kaleido"                   # renames relabel at once
         params = [p["id"] for p in instance(a.json("/api/state"), "matrix1")["params"]]
         assert "output4" in params and "quantize" in params               # OSC, MIDI learn: still parameters
+        take_ = next(p for p in instance(a.json("/api/state"), "matrix1")["params"] if p["id"] == "take")
+        assert take_["shown_by"] == "use_take"                            # the page hides it while that's off
     finally:
         a.close()
 
+
+
+@pytest.mark.parametrize("shown_by", ["nothing", "amount", "go"])
+def test_a_parameter_is_shown_by_a_toggle_of_its_module(tmp_path, shown_by):
+    folder = tmp_path / "bad"
+    folder.mkdir()
+    (folder / "x.frag").write_text("void main() {}")
+    (folder / "manifest.json").write_text(json.dumps({
+        "id": "bad", "version": "1.0.0", "outputs": [{"id": "out", "kind": "picture"}],
+        "parameters": [{"id": "amount", "type": "float", "range": [0, 1], "default": 0},
+                       {"id": "on", "type": "toggle", "default": False},
+                       {"id": "go", "type": "trigger", "shown_by": shown_by}],
+        "passes": [{"fragment": "x.frag"}]}))
+    with pytest.raises(ManifestError):
+        load_manifest(folder)
+    (folder / "manifest.json").write_text((folder / "manifest.json").read_text().replace(f'"{shown_by}"}}', '"on"}'))
+    assert load_manifest(folder).parameter("go").shown_by == "on"
+
+
+def test_the_page_hides_a_parameter_while_its_toggle_is_off_and_the_grid_shows_held_points():
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert "row.hidden = !liveValue(inst, p.shown_by);" in page
+    assert 'held ? "held" : ""' in page
