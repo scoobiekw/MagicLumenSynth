@@ -527,9 +527,46 @@ def test_the_page_hides_a_parameter_while_its_toggle_is_off_and_the_grid_shows_h
     assert 'held ? "held" : ""' in page
 
 
-def test_the_page_shows_the_grid_in_a_pop_out_not_in_the_parameters_pane():
+def test_the_page_shows_the_grid_in_the_matrix_pane_not_in_the_parameters_pane():
     with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
         page = f.read()
-    assert 'className: "popover matrix-popout", hidden: !matrixOpen.has(inst.id)' in page
-    assert "pop.append(scroll, midi);" in page                 # the grid and its MIDI learn: in the pop-out
-    assert "if (pop.hidden) return;" in page                   # drawn only while popped out
+    assert "matrixPane.update(s);" in page                       # a pane of its own, placed by tiles
+    assert 'box = el("div", {className: "box", id: "matrix"});' in page
+    assert "popover matrix-popout" not in page                   # no longer a panel over the page
+    assert 'api("/api/select", {instance: inst.id});' in page    # Grid: every window's pane shows it
+    assert "new ResizeObserver(fit).observe(scroll);" in page    # the cells grow with the pane
+
+
+# --- The Matrix pane (layout.py "matrix"; its place and size: test_lumensynth_layout.py).
+
+def nodes(node):
+    yield node
+    for c in node.get("children", []):
+        yield from nodes(c)
+
+
+def test_selecting_a_matrix_shows_its_pane_tab_and_the_config_names_the_pane(tmp_path):
+    needs_gl()
+    patch = rig()
+    for inst in patch["instances"]:
+        if inst["module"] == "flat":
+            inst.update(module="pattern", params={})
+    (tmp_path / "last_patch.json").write_text(json.dumps(patch), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        config = a.json("/api/config")
+        assert "matrix" in config["layout"]["optional"] and config["layout"]["names"]["matrix"] == "Matrix"
+        assert config["matrix"]["max_cell"] >= 20
+        assert a.post("/api/layout", {"op": "tab", "pane": "matrix", "to": "parameters"})["ok"]
+        assert a.post("/api/layout", {"op": "activate", "pane": "parameters"})["ok"]
+
+        def group():
+            return next(n for n in nodes(a.json("/api/state")["layout"]["windows"][0]["root"])
+                        if "matrix" in n.get("tabs", []))
+        assert a.post("/api/select", {"instance": "matrix1"})["ok"]
+        assert group()["active"] == "matrix"
+        assert a.json("/api/state")["selection"]["instance"] == "matrix1"     # every window's pane follows it
+        assert a.post("/api/select", {"instance": "flat1"})["ok"]           # not a Matrix: Parameters
+        assert group()["active"] == "parameters"
+    finally:
+        a.close()

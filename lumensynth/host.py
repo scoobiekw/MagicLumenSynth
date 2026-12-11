@@ -1870,7 +1870,8 @@ class Host:
     def _panes(self):
         instances = list(self.graph.instances.values()) if self.graph else []
         return layout_module.panes_for([i.id for i in instances if is_viewer(i)],
-                                       mapping=any(mapping_module.is_mapping(i) for i in instances))
+                                       mapping=any(mapping_module.is_mapping(i) for i in instances),
+                                       matrix=any(matrix_module.is_matrix(i) for i in instances))
 
     def viewers(self):
         """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":

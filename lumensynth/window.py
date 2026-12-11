@@ -113,6 +113,13 @@ class WindowApi:
             w.restore()
             w.show()
 
+    def window_bounds(self, wid):
+        """[x, y, width, height] of a pane window's frame, as sync_windows opens one (the page's
+        own screenX and outerWidth are its inside's, so a window reopened from them creeps), or
+        None."""
+        w = self._pane_windows().get(str(wid))
+        return None if w is None else [w.x, w.y, w.width, w.height]
+
     def screens(self):
         """[[width, height]] of the screens, in pywebview's order (the menu's "screen n")."""
         return screens()

@@ -108,8 +108,13 @@
   .matrix-head { display: flex; gap: 8px; align-items: center; } .matrix-head h3 { margin-right: auto; }
   .matrix-head label { color: var(--dim); font-size: 11px; } .matrix-head .warn { color: var(--warn); font-size: 11px; }
   .matrix-head .summary { color: var(--dim); font-size: 11px; }
-  .matrix-popout { top: 60px; left: 4vw; right: 4vw; max-height: calc(100vh - 90px); flex-direction: column; align-items: stretch; }
-  .matrix-popout .matrix { max-height: none; flex: 1; min-height: 0; }
+  /* the Matrix pane (layout.py "matrix"): the grid fills it, its cells growing with it (matrixPane) */
+  #matrix { display: flex; flex-direction: column; height: 100%; gap: 4px; padding: 6px; box-sizing: border-box; }
+  #matrix .matrix { max-height: none; flex: 1; min-height: 0; margin: 0; }
+  #matrix .matrix td { width: var(--cell, 20px); height: var(--cell, 20px); }
+  #matrix .none { color: var(--dim); }
+  #matrix [hidden] { display: none; }
+  #matrix .matrix-head h3 { font-size: 13px; font-weight: 600; margin: 0 auto 0 0; }
   .salvos { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; margin: 2px 0; }
   .salvos[hidden] { display: none; } .salvos input { width: 9em; }
   .layer-list { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
@@ -774,8 +779,8 @@ function updateMidiLearn(midi) {
 // every point, hidden ones marked, with a button to show them again. A hidden output that is live
 // is counted, so nothing on air is out of sight unnoticed.
 // The grid is too big for the Parameters pane, so the pane shows a line saying how many outputs are
-// routed, held and waiting, and Pop out opens the grid in a panel of its own over the page (Done or
-// Escape closes it). The grid is only drawn while that panel is open.
+// routed, held and waiting, and Show grid shows this Matrix in the Matrix pane (matrixPane), which docks
+// and pops out as any pane does.
 // A Matrix's Salvos (named sets of crosspoints, kept in the patch), shown while it uses Take:
 // Save keeps what is held for Take (or, with nothing held, every output's routing) under the name
 // typed; Load holds the chosen Salvo's crosspoints for Take. Over OSC they are always there
@@ -893,71 +898,142 @@ function layersList(inst, rows) {
   return {el: group, update};
 }
 
-const matrixOpen = new Set();                   // Matrices whose grid is popped out: rebuilding the pane keeps it open
-document.addEventListener("keydown", e => {
-  if (e.key === "Escape") { matrixOpen.clear(); document.querySelectorAll(".matrix-popout").forEach(p => { p.hidden = true; }); }
-});
+// A Matrix's line in the Parameters pane: what it routes, its Salvos, and Show grid, which selects it
+// (so every window's Matrix pane shows it) and shows the Matrix pane if it is hidden.
 function matrixGrid(inst) {
   const el = Object.assign(document.createElement("div"), {className: "group"});
   const top = Object.assign(document.createElement("div"), {className: "matrix-head"});
   const summary = Object.assign(document.createElement("span"), {className: "summary"});
   const warn = Object.assign(document.createElement("span"), {className: "warn"});
-  const open = Object.assign(document.createElement("button"), {className: "small", textContent: "Pop out",
-                                                                  title: "Show the whole grid in a panel of its own"});
+  const open = Object.assign(document.createElement("button"), {className: "small", textContent: "Show grid",
+                                                                  title: "Show this Matrix's grid in the Matrix pane"});
   top.append(Object.assign(document.createElement("h3"), {textContent: "Crosspoints"}), summary, warn, open);
-  const salvos = [salvoRow(inst), salvoRow(inst)];          // in the pane and in the pop-out
-  el.append(top, salvos[0].el);
-  const pop = Object.assign(document.createElement("div"), {className: "popover matrix-popout", hidden: !matrixOpen.has(inst.id)});
-  const popHead = Object.assign(document.createElement("div"), {className: "matrix-head"});
-  const title = document.createElement("h3");
-  const showAll = Object.assign(document.createElement("input"), {type: "checkbox"});
-  const allLabel = document.createElement("label");
-  allLabel.append(showAll, " show all");
-  const popWarn = Object.assign(document.createElement("span"), {className: "warn"});
-  const close = Object.assign(document.createElement("button"), {textContent: "Done"});
-  popHead.append(title, popWarn, allLabel, close);
-  pop.append(popHead, salvos[1].el);
-  el.append(pop);
-  let last = null;
-  const redraw = () => { seen = ""; if (last) update(last); };
-  showAll.onchange = redraw;
-  open.onclick = () => { pop.hidden = false; matrixOpen.add(inst.id); redraw(); };
-  close.onclick = () => { pop.hidden = true; matrixOpen.delete(inst.id); };
-  const view = (port, hidden) => api("/api/edit", {edits: [{op: "view", id: inst.id, port, hidden}]});
-  function label(th, text, title, p) {
-    th.append(text);
-    th.title = title;
-    if (p.hidden) th.classList.add("hidden");
-    const b = Object.assign(document.createElement("button"), {className: "small"});
-    b.textContent = p.hidden ? "show" : "×";
-    b.title = p.hidden ? "Show it in the grid again" : "Hide it from the grid (it keeps routing)";
-    b.onclick = e => { e.stopPropagation(); view(p.id, !p.hidden); };
-    th.append(b);
-  }
-  const scroll = Object.assign(document.createElement("div"), {className: "matrix"});
-  const midi = Object.assign(document.createElement("div"), {className: "matrix-midi midi-buttons"});
-  pop.append(scroll, midi);
-  const addr = id => CFG.control.param.replace("{instance}", inst.id).replace("{param}", id);
-  let seen = "", midiSeen = "";
-  const short = names => names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
+  const salvos = salvoRow(inst);
+  el.append(top, salvos.el);
+  open.onclick = async () => {
+    await api("/api/select", {instance: inst.id});
+    if (STATE && (STATE.layout.hidden || []).some(h => h.pane === "matrix")) api("/api/layout", {op: "show", pane: "matrix"});
+  };
   function update(m) {
-    last = m;
-    const count = (n, what) => n ? [`${n} ${what}`] : [];
-    summary.textContent = [...count(m.outputs.filter(o => o.live).length, "routed"),
-                           ...count(m.outputs.filter(o => o.held !== null).length, "held for Take"),
-                           ...count(m.outputs.filter(o => o.pending !== null).length, "waiting")].join(" · ")
-                          || "nothing routed";
-    for (const w of [warn, popWarn]) {
-      w.textContent = m.hidden_live ? `${m.hidden_live} hidden output${m.hidden_live > 1 ? "s" : ""} live` : "";
-      w.title = m.hidden_live ? "Tick show all to see them" : "";
+    summary.textContent = matrixSummary(m);
+    matrixWarn(warn, m);
+    salvos.update(m);
+  }
+  return {el, update};
+}
+function matrixSummary(m) {                     // "3 routed · 1 held for Take · 1 waiting"
+  const count = (n, what) => n ? [`${n} ${what}`] : [];
+  return [...count(m.outputs.filter(o => o.live).length, "routed"),
+          ...count(m.outputs.filter(o => o.held !== null).length, "held for Take"),
+          ...count(m.outputs.filter(o => o.pending !== null).length, "waiting")].join(" · ") || "nothing routed";
+}
+function matrixWarn(w, m) {                     // nothing on air out of sight unnoticed
+  w.textContent = m.hidden_live ? `${m.hidden_live} hidden output${m.hidden_live > 1 ? "s" : ""} live` : "";
+  w.title = m.hidden_live ? "Tick show all to see them" : "";
+}
+
+// ---------------------------------------------------------------- Matrix pane
+// The Matrix pane (layout.py's "matrix", in a patch with a Matrix) shows one Matrix's grid: the one
+// last selected in a node graph (or with Show grid in the Parameters pane), else the one it showed,
+// else the patch's first; with more than one, its menu picks another, for this window. It docks
+// and tabs like any pane; Pop out sends it to a window of its own (Move to… New window), Dock
+// brings it back below the Parameters, and the layout keeps where it was and that window's size.
+// The cells grow with the pane, from 20 px up to CFG.matrix.max_cell, so the grid fills it.
+const matrixPane = (() => {
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  let box, nameEl, pick, summary, warn, showAll, dock, salvoSlot, scroll, midi, none;
+  let mid = null, seen = null, salvos = null, sig = "", midiSig = "", pickSig = "", state = null;
+  function build() {
+    box = el("div", {className: "box", id: "matrix"});
+    box.append(el("h2", {textContent: "Matrix"}));
+    const head = el("div", {className: "matrix-head"});
+    nameEl = el("h3");
+    pick = el("select", {title: "Which Matrix this pane shows"});
+    pick.onchange = () => { mid = pick.value; sig = ""; if (state) update(state); };
+    summary = el("span", {className: "summary"});
+    warn = el("span", {className: "warn"});
+    showAll = el("input", {type: "checkbox"});
+    const all = el("label", {title: "Show the hidden inputs and outputs too"});
+    all.append(showAll, " show all");
+    showAll.onchange = () => { sig = ""; if (state) update(state); };
+    dock = el("button", {className: "small"});
+    dock.onclick = () => api("/api/layout", dockOp());
+    head.append(nameEl, pick, summary, warn, all, dock);
+    salvoSlot = el("div");
+    scroll = el("div", {className: "matrix"});
+    midi = el("div", {className: "matrix-midi midi-buttons"});
+    none = el("div", {className: "none", textContent: "No Matrix in this patch"});
+    box.append(head, salvoSlot, scroll, midi, none);
+    new ResizeObserver(fit).observe(scroll);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  const windowOf = (layout, pane) => {      // the window showing a pane, or null
+    const has = n => n && (n.pane === pane || (n.tabs || []).includes(pane) || (n.children || []).some(has));
+    const w = layout.windows.find(w => has(w.root));
+    return w ? w.id : null;
+  };
+  function dockOp() {                       // in the main window: out to one of its own; else back below the Parameters
+    if (windowOf(state.layout, "matrix") === "main") return {op: "window", pane: "matrix", window: null};
+    return windowOf(state.layout, "parameters") === "main" ? {op: "move", pane: "matrix", to: "parameters", side: "bottom"}
+                                                            : {op: "window", pane: "matrix", window: "main"};
+  }
+  function follow(s) {
+    const all = s.instances.filter(i => i.matrix);
+    const sel = s.selection;
+    if (sel && sel.n !== seen) {
+      seen = sel.n;
+      if (all.some(i => i.id === sel.instance) && sel.instance !== mid) { mid = sel.instance; sig = ""; }
     }
-    const now = STATE && STATE.instances.find(i => i.id === inst.id);    // renamed since the pane was built
-    title.textContent = `${(now || inst).name}: crosspoints`;
-    for (const r of salvos) r.update(m);
-    if (pop.hidden) return;                     // drawn only while popped out
-    const sig = JSON.stringify(m) + showAll.checked;
-    if (sig === seen) return;
-    seen = sig;
+    if (!all.some(i => i.id === mid)) { mid = all.length ? all[0].id : null; sig = ""; }
+    const names = JSON.stringify(all.map(i => [i.id, i.name]));
+    if (names !== pickSig) {
+      pickSig = names;
+      pick.replaceChildren(...all.map(i => new Option(i.name, i.id)));
+    }
+    pick.value = mid || "";
+    pick.hidden = all.length < 2;
+    return all.find(i => i.id === mid) || null;
+  }
+  function update(s) {
+    if (!box) build();
+    state = s;
+    const inst = follow(s);
+    none.hidden = !!inst;
+    for (const e of [summary, warn, showAll.parentNode, salvoSlot, scroll, midi]) e.hidden = !inst;
+    if (s.layout) {
+      const home = windowOf(s.layout, "matrix") === "main";
+      dock.textContent = home ? "Pop out" : "Dock";
+      dock.title = home ? "Open the grid in a window of its own" : "Bring the grid back into the main window";
+    }
+    if (!inst) { nameEl.textContent = "Matrix"; return; }
+    const m = inst.matrix;
+    nameEl.textContent = inst.name;
+    summary.textContent = matrixSummary(m);
+    matrixWarn(warn, m);
+    if (!salvos || salvos.id !== inst.id) {
+      salvos = {id: inst.id, ...salvoRow(inst)};
+      salvoSlot.replaceChildren(salvos.el);
+    }
+    salvos.update(m);
+    draw(inst, m);
+  }
+  function draw(inst, m) {
+    const now = JSON.stringify([inst.id, m, showAll.checked]);
+    if (now === sig) return;
+    sig = now;
+    const addr = id => CFG.control.param.replace("{instance}", inst.id).replace("{param}", id);
+    const view = (port, hidden) => api("/api/edit", {edits: [{op: "view", id: inst.id, port, hidden}]});
+    function label(th, text, title, p) {
+      th.append(text);
+      th.title = title;
+      if (p.hidden) th.classList.add("hidden");
+      const b = el("button", {className: "small"});
+      b.textContent = p.hidden ? "show" : "×";
+      b.title = p.hidden ? "Show it in the grid again" : "Hide it from the grid (it keeps routing)";
+      b.onclick = e => { e.stopPropagation(); view(p.id, !p.hidden); };
+      th.append(b);
+    }
+    const short = names => names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
     const inName = i => i.source || `input ${i.number}`;
     const outName = o => o.feeds.length ? o.feeds.join(", ") : `output ${o.number}`;
     const lastIn = m.inputs.length - 1, lastOut = m.outputs.length - 1;
@@ -965,7 +1041,7 @@ function matrixGrid(inst) {
     const shownOut = m.outputs.map((o, j) => [o, j]).filter(([o]) => showAll.checked || !o.hidden);
     const table = document.createElement("table");
     const head = table.createTHead().insertRow();
-    head.append(Object.assign(document.createElement("th"), {className: "corner", textContent: "in ↓ out →"}));
+    head.append(el("th", {className: "corner", textContent: "in ↓ out →"}));
     shownOut.forEach(([o, j]) => {
       const th = document.createElement("th");
       label(th, o.feeds.length ? short(o.feeds) : `out ${o.number}`, `${outName(o)} (output ${o.number})`, o);
@@ -994,14 +1070,31 @@ function matrixGrid(inst) {
       });
     });
     scroll.replaceChildren(table);
-    const ids = m.outputs.map(o => o.id).join(",");
-    if (ids !== midiSeen) {                     // MIDI learn per output: a CC or pads switch it
-      midiSeen = ids;
+    fit();
+    const ids = inst.id + ":" + m.outputs.map(o => o.id).join(",");
+    if (ids !== midiSig) {                  // MIDI learn per output: a CC or pads switch it
+      midiSig = ids;
       midi.replaceChildren("MIDI", ...m.outputs.map(o => midiLearn(addr(o.id), null, `out ${o.number}`)));
     }
   }
-  return {el, update};
-}
+  function fit() {                          // cells as big as the pane allows (20 px to CFG.matrix.max_cell)
+    const t = scroll.querySelector("table");
+    if (!t || !scroll.clientWidth) return;
+    const cols = Math.max(1, t.tHead.rows[0].cells.length - 1), rows = Math.max(1, t.tBodies[0].rows.length);
+    const side = t.tBodies[0].rows.length ? t.tBodies[0].rows[0].cells[0].offsetWidth : 0;
+    const w = (scroll.clientWidth - side - 2 * (cols + 2)) / cols;
+    const h = (scroll.clientHeight - t.tHead.offsetHeight - 2 * (rows + 2)) / rows;
+    const cell = Math.max(20, Math.min(CFG.matrix.max_cell, Math.floor(Math.min(w, h))));
+    scroll.style.setProperty("--cell", cell + "px");
+  }
+  // what the self-test and tests read: the Matrix it shows and its grid's size on screen
+  window.matrixReport = () => {
+    const t = scroll && scroll.querySelector("table");
+    return {matrix: mid, cell: t ? parseFloat(scroll.style.getPropertyValue("--cell")) : null,
+            rows: t ? t.tBodies[0].rows.length : 0, cols: t ? t.tHead.rows[0].cells.length - 1 : 0};
+  };
+  return {update};
+})();
 
 // An input's Measurements (a Tracker's x, y, area...), with their live values, and a switch on
 // each to send it out over OSC, on the feedback port (Host.measure_address says where).
@@ -1309,6 +1402,7 @@ function render(s) {
   dmxPanel.update(s);
   audioPanel.update();
   mappingPane.update(s);
+  matrixPane.update(s);
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);
@@ -2842,12 +2936,16 @@ const tiles = (() => {
       synced = want;
     }
   }
-  function reportBounds(layout) {           // a pane window says where it is, so it reopens there
+  async function reportBounds(layout) {     // a pane window says where it is, so it reopens there
     if (WINDOW === "main") return;
     const b = [screenX, screenY, outerWidth, outerHeight].map(Math.round), now = JSON.stringify(b);
-    const saved = (layout.windows.find(w => w.id === WINDOW) || {}).bounds;
-    if (now !== sentBounds && now !== JSON.stringify(saved || null)) change({op: "bounds", window: WINDOW, bounds: b});
+    if (now === sentBounds) return;
     sentBounds = now;
+    const app = window.pywebview && window.pywebview.api;
+    // in the app, its frame (window.py): what the page sees of itself is its inside
+    const frame = app && app.window_bounds ? await app.window_bounds(WINDOW) : b;
+    const saved = (layout.windows.find(w => w.id === WINDOW) || {}).bounds;
+    if (frame && JSON.stringify(frame) !== JSON.stringify(saved || null)) change({op: "bounds", window: WINDOW, bounds: frame});
   }
   function update(s) {
     const layout = s.layout || L().default;

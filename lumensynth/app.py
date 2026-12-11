@@ -119,7 +119,7 @@ HTTP API (JSON in and out):
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
   POST /api/select            {"instance"}: a box selected in a node graph (App.select): the last
                               Preview too, and the Parameters pane's tab shows (a Mapping's:
-                              the Mapping pane's); state's
+                              the Mapping pane's; a Matrix's: the Matrix pane's); state's
                               "selection" ({"instance", "n"}) tells every window, which scrolls its
                               Parameters pane to it
   GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
@@ -172,7 +172,7 @@ from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRE
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
-from .matrix import MAX_SALVO_NAME
+from .matrix import MAX_CELL, MAX_SALVO_NAME
 from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, fps_readout, run_live
 from .audio import AudioIn
 from .dmx import DmxIn, group_name as dmx_group
@@ -592,7 +592,7 @@ class App:
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
-                "matrix": {"max_salvo_name": MAX_SALVO_NAME},
+                "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
                                "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS)},
@@ -845,17 +845,23 @@ class App:
     @needs_host
     def select(self, host, instance_id):
         """A box selected in a node graph: it becomes the last Preview, the Parameters pane's tab
-        (a Mapping's: the Mapping pane's, which edits it) shows if it is in a tab group (a hidden
+        (a Mapping's: the Mapping pane's, which edits it; a Matrix's: the Matrix pane's) shows if it is in a tab group (a hidden
         pane stays hidden), and every window's page sees
         the selection ("selection" in state: n counts them) and scrolls its Parameters pane to it."""
         answer = self.choose_preview(instance_id)
         if not answer["ok"]:
             return answer
+        panes = ("parameters",)
         try:
             host.mapping(str(instance_id))
             panes = ("parameters", "mapping")            # a Mapping's pane last: it wins in one group
         except (KeyError, ValueError):
-            panes = ("parameters",)
+            pass
+        try:
+            host.matrix(str(instance_id))
+            panes = ("parameters", "matrix")             # a Matrix's grid: the same
+        except (KeyError, ValueError):
+            pass
         for pane in panes:
             if pane not in layout.hidden(host.layout()):
                 host.edit_layout({"op": "activate", "pane": pane})
