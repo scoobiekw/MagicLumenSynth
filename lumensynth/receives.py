@@ -330,7 +330,7 @@ class CameraReceiver(CpuReceiver):
     swizzle = "BGR1"
     via = "OpenCV"
 
-    def __init__(self, name, size="auto", fps="auto"):
+    def __init__(self, name, size="auto", fps="auto", decoder="auto"):     # decoder: PyAV's only
         names = camera_names()
         found = pick(names, name)
         if found is None:
@@ -466,13 +466,16 @@ uniform vec2 y_texture;         // each plane's texture size (a row is its line 
 uniform vec2 c_texture;
 uniform int full_range;         // 1: 0..255 (JPEG); 0: 16..235 / 16..240 (video)
 uniform int bt709;              // 1: BT.709's matrix; 0: BT.601's (JPEG)
+uniform int nv12;               // 1: U and V interleaved in u_plane (NVIDIA's decoder)
 out vec4 rgb;
 void main() {
     vec2 p = gl_FragCoord.xy;                               // row 0 is the picture's top row
     float y = texture(y_plane, p / y_texture).r;
     vec2 c = clamp(p * chroma_size / luma_size, vec2(0.5), chroma_size - 0.5);
-    float u = texture(u_plane, c / c_texture).r - 0.5;     // bilinear: JPEG's fancy upsampling
-    float v = texture(v_plane, c / c_texture).r - 0.5;
+    vec2 uv = nv12 == 1 ? texture(u_plane, c / c_texture).rg       // bilinear: JPEG's fancy upsampling
+                        : vec2(texture(u_plane, c / c_texture).r, texture(v_plane, c / c_texture).r);
+    float u = uv.x - 0.5;
+    float v = uv.y - 0.5;
     if (full_range == 0) {
         y = (y - 16.0 / 255.0) * 255.0 / 219.0;
         u *= 255.0 / 224.0;
@@ -483,12 +486,12 @@ void main() {
     rgb = vec4(clamp(o, 0.0, 1.0), 1.0);
 }
 """
-YUV_FORMATS = {"yuvj420p", "yuv420p", "yuvj422p", "yuv422p", "yuvj444p", "yuv444p"}
+YUV_FORMATS = {"yuvj420p", "yuv420p", "yuvj422p", "yuv422p", "yuvj444p", "yuv444p", "nv12"}
 
 
 class YuvUpload:
-    """A decoded YUV frame (a PyAV VideoFrame: Y, U and V planes) uploaded as it is, plane by
-    plane, and converted to RGB in one pass on the GPU, into an RGBA texture (sRGB-encoded, top row
+    """A decoded YUV frame (a PyAV VideoFrame: Y, U and V planes, or NVIDIA's NV12: Y, then U and V
+    interleaved) uploaded as it is, plane by plane, and converted to RGB in one pass on the GPU, into an RGBA texture (sRGB-encoded, top row
     first). A UHD frame is 12.4 MB this way against 24.9 MB as BGR, and the GPU takes it in a
     fifth of the time (1.0 ms against 5.3, docs/camera-capture.md); no conversion on the CPU."""
 
@@ -511,20 +514,24 @@ class YuvUpload:
             self._release_output()
             self.texture = self.ctx.texture((w, h), 4, dtype="f1")
             self.fbo = self.ctx.framebuffer(color_attachments=[self.texture])
+        nv12 = frame.format.name == "nv12"
         for i, plane in enumerate(frame.planes[:3]):
-            size = (plane.line_size, plane.height)
+            channels = 2 if nv12 and i == 1 else 1
+            size = (plane.line_size // channels, plane.height)
             t = self.planes[i]
-            if t is None or t.size != size:
+            if t is None or t.size != size or t.components != channels:
                 if t is not None:
                     t.release()
-                t = self.planes[i] = self.ctx.texture(size, 1, dtype="f1", alignment=1)
+                t = self.planes[i] = self.ctx.texture(size, channels, dtype="f1", alignment=1)
             t.write(memoryview(plane))
             t.use(PLANE_UNITS[i])
         y, c = frame.planes[0], frame.planes[1]
+        chroma_w = w // 2 if nv12 else c.width        # an NV12 plane's width counts bytes: U and V
         self.program["luma_size"] = (float(w), float(h))
-        self.program["chroma_size"] = (float(c.width), float(c.height))
+        self.program["chroma_size"] = (float(chroma_w), float(c.height))
         self.program["y_texture"] = (float(y.line_size), float(y.height))
-        self.program["c_texture"] = (float(c.line_size), float(c.height))
+        self.program["c_texture"] = (float(c.line_size // (2 if nv12 else 1)), float(c.height))
+        self.program["nv12"] = int(nv12)
         self.program["full_range"] = int(frame.format.name.startswith("yuvj") or frame.color_range == 2)
         self.program["bt709"] = int(frame.colorspace == 1)
         self.fbo.use()
@@ -552,13 +559,74 @@ def pyav_wanted(options, platform=None):
     return (platform or sys.platform) == "win32" and options.get("size") in MJPG_SIZES
 
 
+DECODER_CHOICES = ("auto", "software")      # Camera In's decoder: auto is NVIDIA's where there is one
+
+
+class Decoders:
+    """Makes a camera's MJPG decoders (each a callable: packet -> frames). With "auto", each tries
+    NVIDIA's hardware decoder (PyAV's "cuda": half the CPU of software at UHD,
+    docs/camera-capture.md section 9) and goes over to software for good, for every decoder, the
+    first time one can't be made or fails, or decodes in software anyway (frames not NV12: PyAV's
+    other devices do that for MJPG). `hardware` is True once a frame came from NVIDIA's, False once
+    software took over, None before; `why` says why not."""
+
+    def __init__(self, av, choice="auto"):
+        self.av = av
+        self.hardware = None if choice == "auto" else False
+        self.why = None
+        self._lock = threading.Lock()
+
+    def _software(self, why):
+        with self._lock:
+            if self.hardware is not False:
+                self.hardware, self.why = False, why
+
+    def _hwaccel(self):
+        from av.codec.hwaccel import HWAccel
+        return HWAccel("cuda", allow_software_fallback=False)
+
+    def make(self):
+        software = self.av.CodecContext.create("mjpeg", "r")
+        hardware = None
+        if self.hardware is not False:
+            try:
+                hardware = self.av.CodecContext.create("mjpeg", "r", hwaccel=self._hwaccel())
+            except Exception as e:
+                self._software(f"no NVIDIA decoder: {e}")
+
+        def decode(packet):
+            if hardware is not None and self.hardware is not False:
+                try:
+                    frames = hardware.decode(packet)
+                except Exception as e:
+                    self._software(f"NVIDIA decoder failed: {e}")
+                else:
+                    if frames and frames[-1].format.name == "nv12":
+                        with self._lock:
+                            if self.hardware is None:
+                                self.hardware = True
+                        return frames
+                    if frames:
+                        self._software(f"decoded in software ({frames[-1].format.name})")
+                        return frames
+            return software.decode(packet)
+        return decode
+
+    def describe(self):
+        if self.hardware:
+            return "NVIDIA"
+        if self.hardware is None:
+            return "trying NVIDIA"
+        return f"software ({self.why})" if self.why else "software"
+
+
 class PyavCameraReceiver(Receiver):
     """Reads a camera's MJPG with PyAV over DirectShow and decodes it on a DecodePool; the newest
     frame goes up as YUV and becomes RGB on the GPU (YuvUpload). Raises where PyAV is missing or
     the camera doesn't send MJPG at `size`; Camera In then reads it with OpenCV."""
     top_first = True
 
-    def __init__(self, name, size, fps="auto", workers=DECODERS):
+    def __init__(self, name, size, fps="auto", decoder="auto", workers=DECODERS):
         try:
             import av
         except ImportError as e:
@@ -581,19 +649,19 @@ class PyavCameraReceiver(Receiver):
             self.container.close()
             raise RuntimeError(f"the camera sends {stream.codec_context.name}, not MJPG, at {size}")
         self.source = found
-        self.via = f"PyAV, MJPG, {workers} decoders"
-
-        def decoder():
-            context = av.CodecContext.create("mjpeg", "r")
-            return context.decode
-
-        self.pool = DecodePool((p for p in self.container.demux(stream) if p.size), decoder, workers,
-                               name=f"camera {found}")
+        self.workers = workers
+        self.decoders = Decoders(av, decoder)
+        self.pool = DecodePool((p for p in self.container.demux(stream) if p.size), self.decoders.make,
+                               workers, name=f"camera {found}")
         self._yuv = None
 
     @property
     def dropped(self):
         return self.pool.dropped
+
+    @property
+    def via(self):
+        return f"PyAV, MJPG, {self.decoders.describe()}, {self.workers} decoders"
 
     def waiting(self):
         return f"camera {self.source!r} stopped: {self.pool.error}" if self.pool.error else super().waiting()

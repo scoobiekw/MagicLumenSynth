@@ -1,7 +1,7 @@
 # Camera capture at UHD 60
 
-Status: **steps 1–4 built** (#155, in 0.2.8, 2026-12-10); steps 5 and 6 and the show laptop's
-measurements are still to do. Where the build differs from this plan, section 4 says so (**Built:**).
+Status: **steps 1–4 built** (#155, in 0.2.8, 2026-12-10), **step 6 built** (NVIDIA hardware
+decoding, section 9); step 5 (macOS) and the show laptop's measurements are still to do. Where the build differs from this plan, section 4 says so (**Built:**).
 
 Camera In should take a USB camera's UHD picture at 60 frames a second. Today it gets 20 at
 UHD, and costs a whole CPU core plus a third of each frame's time on the frame thread. This plan
@@ -156,7 +156,7 @@ measured by hand with the camera (about 2 ms, above).
 | 3 | The PyAV MJPG path in Camera In: capture thread, decode pool, fallback, status. **Built** (#155) | M |
 | 4 | 25 and 50 fps choices. **Built** (#155) | XS |
 | 5 | macOS: `avfoundation` through the same path | S |
-| 6 | Optional hardware decoding. **Spiked** (section 9): NVIDIA only, half the CPU; not needed on this PC | S |
+| 6 | Optional hardware decoding. **Built** (section 9): NVIDIA only, half the CPU | S |
 
 ## 7. Open questions
 
@@ -263,3 +263,16 @@ it's worth building only if the show laptop has an NVIDIA GPU and its CPU is tig
 camera at 60 (open question 2). Intel and AMD GPUs give nothing for MJPG through this FFmpeg.
 The show laptop has an NVIDIA GPU (2026-12-10), so step 6 would help there; a laptop's CPU is
 usually the tighter one.
+
+**Built** (2026-12-10), as above:
+- Camera In has a **decoder** choice: auto (NVIDIA's where there is one) or software. Changing
+  it reopens the camera.
+- `Decoders` in `receives.py` makes each decoder. With auto it tries `cuda`, and goes over to
+  software for every decoder the first time one can't be made, fails, or gives frames that
+  aren't NV12. The status's `via` says which: "PyAV, MJPG, NVIDIA, 2 decoders", or
+  "software (<why>)".
+- `YuvUpload` takes NV12 as it comes (U and V in one two-channel texture): no CPU conversion.
+- Live with the HDMI camera at UHD, the whole app took 40% of a core with NVIDIA's decoder and
+  71% with software, both at the camera's 25 fps with the app holding 60.
+- Tests: NV12 against OpenCV's colours, the fallback rules (with a stand-in for PyAV), and, where
+  there's an NVIDIA GPU, `cuda`'s picture against software's.

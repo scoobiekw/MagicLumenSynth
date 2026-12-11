@@ -303,7 +303,7 @@ class NdiService(SourceService):
 
 class CameraService(SourceService):
     system = "camera"
-    options = ("size", "fps")
+    options = ("size", "fps", "decoder")
     name = "device"
 
 
