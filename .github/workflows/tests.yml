@@ -9,7 +9,8 @@
 # nobody else's code runs on that PC. It has a GPU, so the GL
 # tests run there too (REQUIRE_GL makes a missing context a failure). pywebview isn't installed, so
 # the window's --self-test tests skip rather than open windows on that desktop; Video out (Spout)
-# isn't installed either. Linux runs the suite on GitHub's runner with Mesa's llvmpipe (software
+# isn't installed either. The FFGL host's tests (Windows only) need test plugins built with CMake and
+# the Visual Studio C++ tools (tools/build_ffgl.py); build/ffgl is cached by their sources. Linux runs the suite on GitHub's runner with Mesa's llvmpipe (software
 # rendering), also with REQUIRE_GL.
 #
 # macOS runs in host-macos.yml, on the same events (and by hand).
@@ -49,6 +50,17 @@ jobs:
       - name: Lint
         run: |
           & $env:PY -m ruff check .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Cache the FFGL test plugins
+        uses: actions/cache@v4
+        with:
+          path: build/ffgl
+          key: ffgl-${{ hashFiles('tests/ffgl/**', 'vendor/MagicMoireStudio/resolume/**', 'vendor/MagicMoireStudio/shaders/MoireField.glsl', 'tools/build_ffgl.py') }}
+
+      - name: Build the FFGL test plugins
+        run: |
+          & $env:PY tools/build_ffgl.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Test

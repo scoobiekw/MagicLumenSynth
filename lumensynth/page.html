@@ -989,6 +989,15 @@ function buildInstances(state) {
       line.title = inst.about.map(([k, v]) => `${k[0].toUpperCase() + k.slice(1)}: ${v}`).join("\n");
       names.append(line);
     }
+    if (inst.plugin) {                    // an FFGL plugin (ffgl_host.py): Reload makes a fresh instance
+      const reload = Object.assign(document.createElement("button"), {className: "small", textContent: "Reload",
+        title: "A fresh instance of the plugin (one that was disabled runs again)"});
+      reload.onclick = async () => {
+        const r = await api("/api/ffgl", {action: "reload", instance: inst.id});
+        if (!r.ok) dialog("Reload", r.error);
+      };
+      names.append(reload);
+    }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
     if (inst.sends_over || inst.receives_over || inst.full_screen) names.append(sends);
     head.append(thumb, names);
@@ -1007,6 +1016,7 @@ function buildInstances(state) {
     if (grid) box.append(grid.el);
     for (const p of inst.params) {
       if (crosspoints.has(p.id)) { rows[p.id] = () => {}; continue; }     // the grid shows them
+      if (p.hidden) { rows[p.id] = () => {}; continue; }      // a plugin hid it: still saved and controlled
       const g = p.group || "Other";
       if (!groups[g]) {
         groups[g] = document.createElement("div"); groups[g].className = "group";
@@ -1084,7 +1094,8 @@ function render(s) {
   if (s.host_error) return tiles.update(s);
   $("gpuWarning").textContent = s.gpu_warning ? "GPU: " + s.gpu_warning : "";
   $("sessionError").textContent = s.session_error || "";
-  const sig = s.instances.map(i => i.id + ":" + i.module + ":" + (i.inputs || []).length).join(",");     // a Router's inputs grow
+  const sig = s.instances.map(i => i.id + ":" + i.module + ":" + (i.inputs || []).length       // a Router's inputs grow
+    + ":" + (i.plugin ? i.plugin.shape : "")).join(",");          // a plugin's labels, visibility, options
   if (sig !== structure) { structure = sig; buildInstances(s); }
   for (const inst of s.instances) {
     const u = updaters[inst.id];
@@ -1362,6 +1373,39 @@ const menubar = (() => {
     }
     d.showModal();
   }
+  // File > FFGL plugins (ffgl_sources.py): what the scan made of each plugin file, a rescan, a
+  // plugin file anywhere (its path, remembered), and another try for one that failed or stopped
+  // the host as it loaded.
+  async function pluginsDialog(r) {
+    r = r || await api("/api/ffgl", {action: "list"});
+    const box = document.createElement("div");
+    if (r.error) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.error}));
+    if (r.folders) box.append(Object.assign(document.createElement("p"), {textContent:
+      "Plugins are found in: " + r.folders.join("; ") + ", and any file added below."}));
+    const t = document.createElement("table");
+    for (const f of r.found || []) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = f.name;
+      tr.insertCell().textContent = f.module ? "in the add menu (FFGL plugins)" : (f.bad ? "skipped: " : "can't load: ") + f.error;
+      tr.title = f.path;
+      const c = tr.insertCell();
+      if (!f.module) {
+        const again = Object.assign(document.createElement("button"), {className: "small", textContent: "Try again"});
+        again.onclick = async () => { $("dialog").close(); pluginsDialog(await api("/api/ffgl", {action: "retry", path: f.path})); };
+        c.append(again);
+      }
+    }
+    if (!(r.found || []).length) box.append(Object.assign(document.createElement("p"), {textContent: "No plugins found."}));
+    box.append(t);
+    const path = Object.assign(document.createElement("input"), {type: "text", size: 60, id: "ffglPath",
+      placeholder: "A plugin file's path (C:\\...\\Plugin.dll)"});
+    const add = document.createElement("p"); add.append("Add a plugin from anywhere: ", path);
+    box.append(add, Object.assign(document.createElement("p"), {textContent:
+      "The host doesn't check a plugin's licence: using it within its licence is up to you."}));
+    dialog("FFGL plugins", box, [
+      ["Add", async () => pluginsDialog(await api("/api/ffgl", {action: "pick", path: path.value}))],
+      ["Rescan", async () => pluginsDialog(await api("/api/ffgl", {action: "rescan"}))], ["Close", null]]);
+  }
   // File > Add shader (shader_sources.py): an ISF .fs or a Shadertoy .json export from a file, or
   // Shadertoy code pasted tab by tab. Either is kept in the settings folder's Shaders and offered as
   // a module (the node graph's add menu); its text is never changed.
@@ -1535,6 +1579,7 @@ const menubar = (() => {
     },
     settings: () => settingsDialog(),
     add_shader: () => shaderDialog(),
+    ffgl_plugins: () => pluginsDialog(),
     check_updates: async () => {
       dialog("Updates", "Checking for updates…");
       const u = await updates.checkNow();

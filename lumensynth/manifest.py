@@ -185,6 +185,7 @@ class Parameter:
     tip: str = ""               # what the page shows on its label
     name: str = ""              # its label, where it isn't its id (a shader's INPUT's LABEL)
     shown_by: str = None        # a toggle of the module: the page shows it only while that is on
+    hidden: bool = False        # the page doesn't show it (an FFGL plugin hid it); still saved and controlled
 
 
 MIX = Parameter("mix", "float", 1.0, range=(0.0, 1.0), group="Mix", glide=DEFAULT_GLIDE,
@@ -204,7 +205,13 @@ class Manifest:
     mix: bool = False           # an Effect the host blends over its main input by MIX (graph.py)
     renamed: tuple = ()         # ((old parameter id, its id now), ...)
     shader: object = field(default=None, compare=False)     # a shader module's (shader_host.Shader)
-    about: tuple = ()           # ((what, text), ...): what a shader says of itself (shader_sources.py)
+    about: tuple = ()           # ((what, text), ...): what a shader or plugin says of itself
+    plugin: object = field(default=None, compare=False)     # an FFGL plugin's (ffgl_sources.Plugin or Missing)
+
+    @property
+    def hosted(self):
+        """Whether it runs outside code (a shader's or an FFGL plugin's), not a module folder's."""
+        return self.shader is not None or self.plugin is not None
 
     def parameter(self, pid):
         """The parameter `pid`, also by an old id it was renamed from, and ignoring case (control
@@ -552,15 +559,16 @@ class Registry:
         for m in (self._find(self.shader_dirs) if self._find else ()):
             try:
                 self.add(m)
-            except ManifestError as e:          # a shader can't take a module's id: passed over
-                log.warning("passed over a shader: %s", e)
+            except ManifestError as e:          # a shader or plugin can't take a module's id: passed over
+                log.warning("passed over a shader or plugin: %s", e)
 
     def add(self, m):
-        """Add a module (a shader's, shader_sources.py); the first of an id becomes its current."""
-        if m.id in self._modules and m.shader is None:
-            raise ManifestError(f"a shader can't take the id of the module {m.id!r}")
+        """Add a module (a shader's, shader_sources.py, or an FFGL plugin's, ffgl_sources.py); the
+        first of an id becomes its current."""
+        if not m.hosted or any(not v.hosted for v in self._modules.get(m.id, {}).values()):
+            raise ManifestError(f"a shader or plugin can't take the id of the module {m.id!r}")
         self._modules.setdefault(m.id, {}).setdefault(m.version, m)
-        if m.shader is not None:
+        if m.hosted:
             self._current.setdefault(m.id, m.version)
         return self._modules[m.id][m.version]
 

@@ -1,0 +1,552 @@
+"""FFGL plugins as modules (scoobiekw/MagicLumenSynth#175): plugins loaded in-process, each instance
+in its own GL context, their parameters mapped into the graph, saved, controlled, disabled when
+they fail, and stood in for when they're missing.
+
+The plugins: Magic Moire Studio's MoirePattern (an effect) and MoireSynth (a source), built from
+vendor/MagicMoireStudio/resolume, and our own Lumen Test (tests/ffgl/LumenTest.cpp: a mixer with
+every parameter type, failing and changing its own parameters on purpose), built by
+tools/build_ffgl.py into build/ffgl (it builds them here if they are missing). Windows only: on
+Linux and macOS these tests are skipped. The last test loads every plugin in the user's own
+Resolume Extra Effects folder, where there is one."""
+import json
+import os
+import shutil
+import sys
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+if sys.platform != "win32":
+    pytest.skip("FFGL plugins run on Windows only for now (#175: macOS when Mac testing begins)",
+                allow_module_level=True)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+
+from lumensynth import Host, ffgl, ffgl_sources, node_graph  # noqa: E402
+from lumensynth.app import parameter  # noqa: E402
+from lumensynth.declared_inputs import DeclaredInput, to_graph  # noqa: E402
+from lumensynth.ffgl_host import FfglService  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
+from lumensynth.services import SERVICES  # noqa: E402
+
+import build_ffgl  # noqa: E402
+
+SIZE = (96, 64)
+MOIRE_PATTERN, MOIRE_SYNTH, LUMEN_TEST = "ffgl_mmpe", "ffgl_mmss", "ffgl_ltmx"
+
+
+@pytest.fixture(scope="module")
+def plugins(tmp_path_factory, ctx):
+    """A plugins folder holding the three test plugins (built if they're missing or out of date;
+    after ctx, so a machine without GL 3.3 skips before building)."""
+    try:
+        build_ffgl.build()
+    except RuntimeError as e:
+        pytest.fail(f"the FFGL test plugins didn't build: {e}")
+    paths = {name: build_ffgl.dll(name) for name in ("MoirePattern.dll", "MoireSynth.dll", "LumenTest.dll")}
+    folder = tmp_path_factory.mktemp("ffgl_plugins")
+    for name, p in paths.items():
+        shutil.copy(p, folder / name)
+    return folder
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def make_host(ctx, plugin_dirs, folder=None, size=SIZE):
+    return Host(size, ctx=ctx, plugin_dirs=[str(d) for d in plugin_dirs], folder=folder)
+
+
+def run(h, frames=2, t0=0.0):
+    """Run frames with every instance watched (else only what is on air runs: on_air.py)."""
+    h.watch(list(h.graph.instances))
+    for n in range(frames):
+        h.set_time(t0 + n / 30)
+        h.run_frame()
+
+
+def running(h, iid):
+    """The plugin instance (ffgl_host.Running) behind instance `iid`."""
+    return h.ffgl.running[iid]
+
+
+def plugin_value(h, iid, index):
+    """What the plugin holds for parameter `index` (FF_GET_PARAMETER)."""
+    return running(h, iid).instance.get_float(index)
+
+
+def page_params(h, iid):
+    return {p.id: p for p in h.graph.instances[iid].manifest.parameters}
+
+
+# ------------------------------------------------------------------------------- the layer
+def test_ffgl_kinds_map_through_the_declared_inputs_layer():
+    """The kinds FFGL adds to declared_inputs.py: option, integer, HSB colour, text, a colour
+    without alpha, and a group per input."""
+    _, params, inputs = to_graph([
+        DeclaredInput("Shape", "option", "Shape", 2.0, values=(0.0, 1.0, 2.0), labels=("Circle", "Square", "Star")),
+        DeclaredInput("Steps", "integer", "Steps", 3.0, 1, 10, group="Grid"),
+        DeclaredInput("Glow", "hsb", "Glow", [0, 1, 1, 1]),
+        DeclaredInput("Tint", "color", "Tint", [0.5, 0.25, 1.0], alpha=False),
+        DeclaredInput("Caption", "text", "Caption", ""),
+    ], "Parameters")
+    by = {p.id: p for p in params}
+    assert by["Shape"].type == "choice" and by["Shape"].choices == ("Circle", "Square", "Star")
+    assert by["Shape"].default == "Star" and inputs[0].values == (0.0, 1.0, 2.0)
+    assert by["Steps"].whole and by["Steps"].range == (1.0, 10.0) and by["Steps"].group == "Grid"
+    assert by["Glow"].type == "color" and by["Glow"].default == "#00ffff" and "Glow.alpha" in by
+    assert by["Tint"].default == "#8040ff" and "Tint.alpha" not in by
+    assert by["Caption"].type == "text" and by["Caption"].default == ""
+
+
+# ------------------------------------------------------------------------------- the scan
+def test_a_plugin_reports_what_it_is(plugins):
+    info = ffgl.read_info(str(plugins / "LumenTest.dll"))
+    assert (info.unique_id, info.name, info.type, info.version) == ("LTMX", "Lumen Test", "mixer", (1, 2))
+    assert info.api >= (2, 1) and info.max_inputs == 2
+    pattern = ffgl.read_info(str(plugins / "MoirePattern.dll"))
+    assert (pattern.unique_id, pattern.type) == ("MMPE", "effect")
+
+
+def test_plugins_are_found_in_their_folders_and_offered_under_their_own_heading(ctx, plugins):
+    with make_host(ctx, [plugins]) as h:
+        found = {f["name"]: f for f in h.plugins_found()}
+        assert {"Moire Pattern", "Moire Synth", "Lumen Test"} <= set(found)
+        assert all(f["module"] and not f["error"] for f in found.values())
+        offered = {m["id"]: m["group"] for m in node_graph.describe(h)["modules"]}
+    assert offered[MOIRE_PATTERN] == offered[MOIRE_SYNTH] == offered[LUMEN_TEST] == "FFGL plugins"
+
+
+def test_the_scan_keeps_a_cache_and_loads_a_plugin_only_when_it_changed(tmp_path, plugins):
+    calls = []
+
+    def reader(path):
+        calls.append(os.path.basename(path))
+        return ffgl.read_info(path)
+
+    folder = tmp_path / "settings"
+    own = folder / ffgl_sources.PLUGINS_FOLDER
+    own.mkdir(parents=True)
+    shutil.copy(plugins / "LumenTest.dll", own / "LumenTest.dll")
+    first = ffgl_sources.Plugins(folder, [own], reader=reader)
+    assert [m.id for m in first.modules()] == [LUMEN_TEST] and calls == ["LumenTest.dll"]
+    again = ffgl_sources.Plugins(folder, [own], reader=reader)
+    assert [m.id for m in again.modules()] == [LUMEN_TEST] and calls == ["LumenTest.dll"]    # from the cache
+    os.utime(own / "LumenTest.dll", (1e9, 1e9))
+    assert [m.id for m in again.modules()] == [LUMEN_TEST] and calls == ["LumenTest.dll"] * 2   # changed: loaded
+
+
+def test_the_scan_skips_a_plugin_that_stopped_the_host_as_it_loaded(tmp_path, plugins):
+    """The scan writes down which file it is about to load; a host that died there finds the
+    note on its next start and skips that file until asked to try it again."""
+    folder = tmp_path / "settings"
+    own = folder / ffgl_sources.PLUGINS_FOLDER
+    own.mkdir(parents=True)
+    dll = own / "LumenTest.dll"
+    shutil.copy(plugins / "LumenTest.dll", dll)
+
+    notes = []
+
+    def reader(path):
+        notes.append((folder / ffgl_sources.LOADING_FILE).read_text(encoding="utf-8"))
+        return ffgl.read_info(path)
+
+    ffgl_sources.Plugins(folder, [own], reader=reader).modules()
+    assert notes == [str(dll)] and not (folder / ffgl_sources.LOADING_FILE).exists()
+    (folder / ffgl_sources.CACHE_FILE).unlink()
+    (folder / ffgl_sources.LOADING_FILE).write_text(str(dll), encoding="utf-8")    # a host that died there
+    next_start = ffgl_sources.Plugins(folder, [own], reader=lambda p: pytest.fail("loaded a bad plugin"))
+    assert next_start.modules() == []
+    [entry] = next_start.found
+    assert entry["bad"] and "stopped" in entry["error"]
+    next_start.retry(str(dll))
+    next_start._read = ffgl.read_info
+    assert [m.id for m in next_start.modules()] == [LUMEN_TEST]
+
+
+def test_a_file_that_isnt_a_64_bit_plugin_is_listed_with_why(tmp_path):
+    own = tmp_path / "plugins"
+    own.mkdir()
+    (own / "notes.dll").write_bytes(b"not a DLL at all")
+    head = bytearray(512)
+    head[:2], head[0x3C:0x40] = b"MZ", (64).to_bytes(4, "little")
+    head[64:68], head[68:70] = b"PE\0\0", (0x14C).to_bytes(2, "little")
+    (own / "old32.dll").write_bytes(bytes(head))
+    scan = ffgl_sources.Plugins(None, [own])
+    assert scan.modules() == []
+    why = {f["name"]: f["error"] for f in scan.found}
+    assert "not a Windows DLL" in why["notes"] and "32-bit" in why["old32"]
+
+
+# ------------------------------------------------------------------------------- parameters
+def test_every_parameter_type_maps_as_the_table_says(ctx, plugins):
+    with make_host(ctx, [plugins]) as h:
+        m = h.registry.get(LUMEN_TEST)
+    by = {p.id: p for p in m.parameters}
+    assert [p.id for p in m.inputs] == ["input1", "input2"] and [p.id for p in m.outputs] == ["picture"]
+    assert not m.mix
+    assert by["Mix"].type == "float" and by["Mix"].range == (0.0, 1.0) and by["Mix"].group == "Mixing"
+    assert by["Gain"].range == (-2.0, 8.0) and by["Gain"].default == 1.0           # its display range
+    assert by["Steps"].whole and by["Steps"].range == (1.0, 10.0) and by["Steps"].default == 3.0
+    assert by["Show_colour"].type == "toggle" and by["Show_colour"].name == "Show colour"
+    assert by["Fire"].type == "trigger"
+    assert by["Shape"].type == "choice" and by["Shape"].choices == ("Circle", "Square", "Star")
+    assert by["Shape"].default == "Square"
+    assert by["Tint"].type == "color" and by["Tint"].default == "#8040ff"
+    assert by["Tint.alpha"].default == pytest.approx(0.75)
+    assert by["Glow"].type == "color" and by["Glow"].default == "#00ffff" and "Glow.alpha" not in by
+    assert by["Pos_X"].type == by["Pos_Y"].type == "float" and by["Pos_X"].default == 0.25
+    assert by["Caption"].type == "text" and by["Caption"].default == "hello"
+    assert by["Lone_red"].type == "float" and by["Lone_red"].default == pytest.approx(0.2)
+    assert "Picture_file" not in by and "Spectrum" not in by
+    about = dict(m.about)
+    assert "Picture file: not supported yet" in about["needs"] and "Spectrum: waits for an audio module" in about["needs"]
+    assert about["description"] == "A test plugin for MagicLumenSynth's FFGL host"
+
+
+def test_moire_patterns_parameters_show_as_the_table_says(ctx, plugins):
+    with make_host(ctx, [plugins]) as h:
+        m = h.registry.get(MOIRE_PATTERN)
+        h.load_patch({"instances": [{"id": "moire", "module": MOIRE_PATTERN}]})
+        run(h, 1)
+        shown = page_params(h, "moire")
+    by = {p.id: p for p in m.parameters}
+    assert m.mix and [p.id for p in m.inputs] == ["input"] and m.version == "1.0.0"
+    assert by["Color"].type == "color" and by["Color"].default == "#ffffff"       # one colour
+    assert not any(p.id.startswith("Color_") for p in m.parameters)
+    assert by["Spacing"].range == (6.0, 600.0) and by["Spacing"].default == 84.0
+    assert by["Count"].whole and by["Pattern"].default == "Radial lines"
+    assert shown["Spacing"].name == "Spacing (px)" and shown["Color"].name == "Color"   # its display names
+
+
+def test_values_reach_the_plugin_as_ffgl_values(ctx, plugins):
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST, "params": {
+            "Gain": 6.5, "Steps": 7, "Show_colour": True, "Shape": "Star", "Tint": "#ff8000",
+            "Tint.alpha": 0.5, "Glow": "#ff0000", "Pos_X": 0.9, "Caption": "lumen", "Lone_red": 0.4}}]})
+        run(h, 1)
+        v = {i: plugin_value(h, "t", i) for i in range(22)}
+        caption = running(h, "t").instance.get_text(15)
+    assert v[1] == pytest.approx(6.5)                       # in its range, as the SDK keeps it
+    assert v[2] == 7.0 and v[3] == 1.0 and v[5] == 2.0      # an option: its element's value
+    assert (v[6], v[7], v[8]) == pytest.approx((1.0, 128 / 255, 0.0)) and v[9] == pytest.approx(0.5)
+    assert (v[10], v[11], v[12]) == pytest.approx((0.0, 1.0, 1.0))     # red as hue, saturation, brightness
+    assert v[13] == pytest.approx(0.9) and v[18] == pytest.approx(0.4) and caption == "lumen"
+
+
+def test_a_colour_goes_in_and_out_as_srgb_with_straight_alpha(ctx, plugins):
+    """Show colour draws Tint as given: 8-bit sRGB with straight alpha, which the host turns back
+    into linear light, premultiplied, on the wire."""
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST,
+                                     "params": {"Show_colour": True, "Tint": "#808080", "Tint.alpha": 0.5}}]})
+        run(h, 1)
+        px = h.read_output("t")[10, 10]
+    linear = ((128 / 255 + 0.055) / 1.055) ** 2.4
+    assert px[3] == pytest.approx(0.5, abs=1 / 255)
+    assert px[:3] == pytest.approx([linear * px[3]] * 3, abs=2 / 255)
+
+
+# ------------------------------------------------------------------------------- pictures
+def native_and_hosted(ctx, plugins, native, hosted, frames=2):
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [native, hosted]})
+        run(h, frames)
+        assert not h.status()["errors"], h.status()["errors"]
+        return h.read_output(native["id"]), h.read_output(hosted["id"])
+
+
+def close(a, b, mean=0.01, worst=0.02):
+    """Two linear premultiplied frames equal within 8-bit precision: the mean difference under
+    `mean`, and at most `worst` of the pixels (antialiased edges) off by more than 0.1."""
+    diff = np.abs(a - b)
+    assert diff.mean() < mean, f"mean difference {diff.mean():.4f}"
+    assert (diff.max(axis=-1) > 0.1).mean() <= worst, f"{(diff.max(axis=-1) > 0.1).mean():.3f} of pixels differ"
+
+
+@pytest.mark.parametrize("pattern,native_pattern", [("Parallel lines", "lines"), ("Concentric circles", "circles"),
+                                                    ("Radial lines", "radial"), ("Checkerboard", "checkerboard")])
+def test_moire_pattern_draws_what_the_pattern_module_does(ctx, plugins, pattern, native_pattern):
+    """MoirePattern on nothing (its input unwired: transparent) is the pattern alone, as the
+    native Pattern draws it: spacing in px there, in the canvas's long side here."""
+    ref = max(SIZE)
+    native = {"id": "native", "module": "pattern", "params": {
+        "pattern": native_pattern, "spacing": 12 / ref, "weight": 0.4, "count": 24, "angle": 30}}
+    hosted = {"id": "hosted", "module": MOIRE_PATTERN, "params": {
+        "Pattern": pattern, "Spacing": 12.0, "Weight": 0.4, "Count": 24, "Angle": 30, "Spin": 0}}
+    a, b = native_and_hosted(ctx, plugins, native, hosted)
+    assert b[..., 3].max() > 0.9 and b[..., 3].min() < 0.1             # it drew lines
+    close(a, b)
+
+
+@pytest.mark.parametrize("mode", ["A only", "B only"])
+def test_moire_synth_draws_what_pattern_modules_do(ctx, plugins, mode):
+    """MoireSynth's carriers A and B (B offset across), each as a native Pattern draws it."""
+    ref, w = max(SIZE), SIZE[0]
+    carrier = {"pattern": "circles", "spacing": 10 / ref, "weight": 0.5}
+    native = {"id": "native", "module": "pattern", "params": dict(carrier, **(
+        {"offset_x": 0.25 * (w / 2) / ref} if mode == "B only" else {}))}
+    hosted = {"id": "hosted", "module": MOIRE_SYNTH, "params": {
+        "a_pattern": "Concentric circles", "a_spacing": 10.0, "a_weight": 0.5,
+        "b_pattern": "Concentric circles", "b_spacing": 10.0, "b_weight": 0.5, "b_x": 0.25, "b_drift": 0.0,
+        "mix_mode": mode, "motion_morph": 0.0, "motion_smooth": 0.0}}
+    a, b = native_and_hosted(ctx, plugins, native, hosted, frames=3)
+    close(a, b)
+
+
+def test_the_mixer_takes_two_inputs(ctx, plugins):
+    """Lumen Test mixes its two inputs: Mix 0 is input 1, 1 is input 2."""
+    patch = {"instances": [{"id": "lines", "module": "pattern", "params": {"pattern": "lines"}},
+                           {"id": "rings", "module": "pattern", "params": {"pattern": "circles"}},
+                           {"id": "t", "module": LUMEN_TEST, "params": {"Mix": 0.0}}],
+             "wires": [{"from": ["lines", "picture"], "to": ["t", "input1"]},
+                       {"from": ["rings", "picture"], "to": ["t", "input2"]}]}
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch(patch)
+        run(h, 1)
+        close(h.read_output("t"), h.read_output("lines"))
+        h.apply_control_message("/lumensynth/t/Mix", [1.0])
+        run(h, 10, 1.0)                                     # past Mix's glide
+        close(h.read_output("t"), h.read_output("rings"))
+
+
+def test_a_plugin_that_leaves_gl_state_changed_changes_nothing_else(ctx, plugins):
+    """Lumen Test's Leak GL leaves blend, viewport, program, framebuffer, clear colour and texture
+    unit changed: in its own GL context, so what every other module draws is the same."""
+    def frames(leak):
+        patch = {"instances": [{"id": "t", "module": LUMEN_TEST, "params": {"Leak_GL": leak}},
+                               {"id": "after", "module": "pattern", "params": {"pattern": "circles"}},
+                               {"id": "fx", "module": "color"}],
+                 "wires": [{"from": ["t", "picture"], "to": ["fx", "picture"]}]}
+        with make_host(ctx, [plugins]) as h:
+            h.load_patch(patch)
+            run(h, 3)
+            assert not h.status()["errors"]
+            return h.read_output("after"), h.read_output("fx")
+    clean, leaky = frames(False), frames(True)
+    assert np.array_equal(clean[0], leaky[0]) and np.array_equal(clean[1], leaky[1])
+
+
+# ------------------------------------------------------------------------------- control
+def test_parameters_survive_a_save_and_reload_presets_and_osc(ctx, plugins, tmp_path):
+    with make_host(ctx, [plugins], folder=tmp_path) as h:
+        h.load_patch({"instances": [{"id": "moire", "module": MOIRE_PATTERN}]})
+        run(h, 1)
+        for address, args in (("/lumensynth/moire/spacing", [120.0]), ("/lumensynth/moire/Color", ["#ff0000"]),
+                              ("/lumensynth/moire/pattern", ["Checkerboard"]), ("/lumensynth/moire/count", [12])):
+            h.apply_control_message(address, args)          # OSC: lowercase addresses reach them too
+        run(h, 10, 1.0)
+        assert plugin_value(h, "moire", 1) == pytest.approx(120.0) and plugin_value(h, "moire", 0) == 10.0
+        assert (plugin_value(h, "moire", 8), plugin_value(h, "moire", 9)) == (1.0, 0.0)
+        h.save_preset("moire", "red checks")
+        saved = h.patch()
+        assert saved["ffgl"][MOIRE_PATTERN] == {"name": "Moire Pattern", "file": "MoirePattern.dll",
+                                                 "type": "effect", "inputs": 1}
+        h.apply_control_message("/lumensynth/moire/Spacing", [30.0])
+        h.load_patch(json.loads(json.dumps(saved)))
+        run(h, 1)
+        assert h.patch()["instances"][0]["params"] == saved["instances"][0]["params"]
+        assert plugin_value(h, "moire", 1) == pytest.approx(120.0) and plugin_value(h, "moire", 3) == 12.0
+        h.apply_control_message("/lumensynth/moire/Spacing", [30.0])
+        h.recall_preset("moire", "red checks")
+        run(h, 10, 2.0)
+        assert plugin_value(h, "moire", 1) == pytest.approx(120.0)
+
+
+def test_a_trigger_from_an_event_parameter_fires_once(ctx, plugins):
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST}]})
+        run(h, 2)
+        assert plugin_value(h, "t", 4) == 0
+        h.apply_control_message("/lumensynth/t/Fire", [])
+        run(h, 4, 1.0)
+        assert plugin_value(h, "t", 4) == 1
+        h.fire("t", "Fire")
+        run(h, 4, 2.0)
+        assert plugin_value(h, "t", 4) == 2
+
+
+def test_a_plugins_own_changes_show_on_the_page(ctx, plugins):
+    """Firing Change makes Lumen Test set Gain to 4, hide Steps, rename Pos X and replace Shape's
+    elements; the ids stay, so saving and control keep working."""
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST, "params": {"Shape": "Star"}}]})
+        run(h, 2)
+        h.apply_control_message("/lumensynth/t/Change", [])
+        run(h, 3, 1.0)
+        inst = h.graph.instances["t"]
+        shown = {p.id: parameter(p, inst.values.targets[p.id], inst.values) for p in inst.manifest.parameters}
+        assert inst.values.targets["Gain"] == 4.0 and plugin_value(h, "t", 1) == 4.0
+        assert shown["Steps"].get("hidden") and "Steps" in h.patch()["instances"][0]["params"]
+        assert shown["Pos_X"]["name"] == "Across"
+        assert shown["Shape"]["choices"] == ["Ring", "Line"] and shown["Shape"]["value"] == "Ring"
+        assert h.apply_control_message("/lumensynth/t/steps", [9]) is not False
+        h.apply_control_message("/lumensynth/t/Shape", ["Line"])
+        run(h, 1, 2.0)
+        assert plugin_value(h, "t", 2) == 9.0 and plugin_value(h, "t", 5) == 1.0
+
+
+def test_a_failing_plugin_is_disabled_alone_and_reload_brings_it_back(ctx, plugins):
+    patch = {"instances": [{"id": "rings", "module": "pattern", "params": {"pattern": "circles"}},
+                           {"id": "bad", "module": LUMEN_TEST, "params": {"Mix": 0.0}},
+                           {"id": "good", "module": LUMEN_TEST, "params": {"Mix": 0.0}}],
+             "wires": [{"from": ["rings", "picture"], "to": ["bad", "input1"]},
+                       {"from": ["rings", "picture"], "to": ["good", "input1"]}]}
+    for mode in ("FF_FAIL", "Crash"):
+        with make_host(ctx, [plugins]) as h:
+            h.load_patch(patch)
+            run(h, 2)
+            lib = running(h, "bad").instance.lib
+            alive = lib.instances
+            h.apply_control_message("/lumensynth/bad/Fail_mode", [mode])
+            run(h, 3, 1.0)
+            assert lib.instances == alive - 1                   # not counted: deinitialised at exit
+            errors = h.status()["errors"]
+            assert "bad" in errors and "disabled" in errors["bad"] and "good" not in errors
+            assert ("crashed" in errors["bad"]) == (mode == "Crash")
+            assert running(h, "bad").context is None            # its GL context is released
+            close(h.read_output("bad"), h.read_output("rings"))  # its main input passed through
+            close(h.read_output("good"), h.read_output("rings"))
+            h.apply_edits([])                                    # a live edit: still disabled
+            run(h, 1, 2.0)
+            assert "disabled" in h.status()["errors"]["bad"]
+            h.apply_control_message("/lumensynth/bad/Fail_mode", ["None"])
+            h.reload_plugin("bad")
+            run(h, 2, 3.0)
+            assert "bad" not in h.status()["errors"] and running(h, "bad").failed is None
+
+
+def test_a_live_edit_keeps_the_same_plugin_instance(ctx, plugins):
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST}]})
+        run(h, 2)
+        before = running(h, "t")
+        h.apply_edits([{"op": "add_instance", "instance": {"id": "p", "module": "pattern"}}])
+        run(h, 1, 1.0)
+        assert running(h, "t") is before and before.context is not None
+        h.load_patch(h.patch())                                  # loading the patch again: a fresh one
+        run(h, 1, 2.0)
+        assert running(h, "t") is not before and running(h, "t").frames == 2     # its warm-up and a frame
+        assert before.context is None                            # the old one released
+
+
+def test_at_exit_plugins_are_deinitialised_unless_an_instance_is_alive(ctx, plugins):
+    """A plugin may start a thread when initialised and wait for it as it unloads (Resolume's Chaser
+    plugins): without FF_DEINITIALISE the process never ends. One with an instance alive is left."""
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": MOIRE_SYNTH}]})
+        run(h, 1)
+        lib = running(h, "t").instance.lib
+        assert lib.instances == 1
+        ffgl.Library.deinitialise_all()
+        assert lib.initialised
+        run(h, 1, 1.0)
+    assert lib.instances == 0
+    ffgl.Library.deinitialise_all()
+    assert not lib.initialised
+    assert ffgl.Library.load(lib.path) is lib and lib.initialised       # and it starts again when used
+
+
+# ------------------------------------------------------------------------------- missing plugins
+def test_a_missing_plugin_is_a_placeholder_that_saves_unchanged_and_becomes_the_module(ctx, plugins, tmp_path):
+    later = tmp_path / "later"
+    later.mkdir()
+    patch = {"format": 1, "instances": [
+                 {"id": "rings", "module": "pattern", "params": {"pattern": "circles"}},
+                 {"id": "t", "module": LUMEN_TEST, "version": "1.2.0", "name": "t",
+                  "params": {"Mix": 0.25, "Tint": "#ff0000", "Gone": 3}, "glide": {"Mix": 0.5},
+                  "mods": {"Mix": {"shape": "sine", "rate": 1.0, "depth": 0.5}}},
+                 {"id": "after", "module": "color"}],
+             "wires": [{"from": ["rings", "picture"], "to": ["t", "input1"]},
+                       {"from": ["t", "picture"], "to": ["after", "picture"]}],
+             "ffgl": {LUMEN_TEST: {"name": "Lumen Test", "file": "LumenTest.dll", "type": "mixer", "inputs": 2}}}
+    with make_host(ctx, [later]) as h:
+        h.load_patch(json.loads(json.dumps(patch)))
+        run(h, 2)
+        assert h.status()["errors"]["t"].endswith("Lumen Test (FFGL) not found")
+        assert h.graph.instances["t"].manifest.name == "Lumen Test (FFGL) not found"
+        close(h.read_output("t"), h.read_output("rings"))       # its main input passed through
+        saved = h.patch()
+        [t] = [i for i in saved["instances"] if i["id"] == "t"]
+        assert t["module"] == LUMEN_TEST and t["version"] == "1.2.0"
+        assert t["params"] == patch["instances"][1]["params"] and t["glide"] == {"Mix": 0.5}
+        assert t["mods"] == patch["instances"][1]["mods"]
+        assert saved["wires"] == patch["wires"] and saved["ffgl"] == patch["ffgl"]
+        shutil.copy(plugins / "LumenTest.dll", later / "LumenTest.dll")      # the plugin turns up
+        h.rescan_plugins()
+        run(h, 2, 1.0)
+        inst = h.graph.instances["t"]
+        assert inst.manifest.plugin is not None and inst.manifest.name == "Lumen Test"
+        assert "t" not in h.status()["errors"]
+        assert inst.values.targets["Mix"] == 0.25 and inst.values.targets["Tint"] == "#ff0000"
+        assert h.patch()["instances"][1]["params"]["Gone"] == 3      # an id it doesn't have: kept
+
+
+def test_another_version_of_a_plugin_loads_with_a_note(ctx, plugins):
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST, "version": "1.1.0",
+                                     "params": {"Gain": 2.0, "Old_one": 1}}]})
+        run(h, 1)
+        m = h.graph.instances["t"].manifest
+        assert m.version == "1.2.0" and "version 1.1.0" in dict(m.about)["note"]
+        assert h.patch()["instances"][0]["params"]["Old_one"] == 1 and plugin_value(h, "t", 1) == 2.0
+
+
+def test_a_plugin_id_isnt_a_module_folders(ctx):
+    with pytest.raises(ManifestError):
+        with make_host(ctx, []) as h:
+            h.registry.add(ffgl_sources.placeholder("pattern", "1.0.0", {}))
+
+
+def test_placeholder_ports_follow_the_hint():
+    m = ffgl_sources.placeholder("ffgl_abcd", "2.0.0", {"name": "Thing", "type": "mixer", "inputs": 3})
+    assert [p.id for p in m.inputs] == ["input1", "input2", "input3"] and m.version == "2.0.0"
+    assert "ffgl" in m.services and isinstance(m.plugin, ffgl.Missing)
+
+
+# ------------------------------------------------------------------------------- local only
+def _extra_effects():
+    dirs = [d for d in ffgl_sources.resolume_dirs() if d.is_dir() and any(d.rglob("*.dll"))]
+    return dirs
+
+
+@pytest.mark.skipif(not _extra_effects(), reason="no Resolume Extra Effects folder with plugins here (local only)")
+def test_every_plugin_in_the_users_extra_effects_folder_loads_and_draws_or_is_disabled(ctx):
+    """The maintainer's Resolume plugins (Resolume's own and third parties', which we can't
+    redistribute): each loads and draws a few frames, or is disabled with a reason; none stops the host."""
+    dirs = _extra_effects()
+    with make_host(ctx, dirs) as h:
+        found = h.plugins_found()
+        assert found
+        for f in found:
+            if f["module"] is None:
+                assert f["error"], f
+                print(f"{f['name']}: can't load: {f['error']}")
+                continue
+            m = h.registry.get(f["module"])
+            n = sum(1 for p in m.inputs if p.kind == "picture")
+            instances = [{"id": "rings", "module": "pattern", "params": {"pattern": "circles"}},
+                         {"id": "plugin", "module": m.id, "version": m.version}]
+            wires = [{"from": ["rings", "picture"], "to": ["plugin", p.id]} for p in m.inputs[:n]]
+            h.load_patch({"instances": instances, "wires": wires})
+            run(h, 3)
+            error = h.status()["errors"].get("plugin")
+            if error is None:
+                assert np.isfinite(h.read_output("plugin")).all(), f["name"]
+            else:
+                assert "disabled" in error, (f["name"], error)
+            print(f"{f['name']}: {'draws' if error is None else error}")
+
+
+def test_the_service_is_registered():
+    assert SERVICES["ffgl"] is FfglService

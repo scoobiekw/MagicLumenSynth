@@ -43,12 +43,14 @@ BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_
 """
 from .manifest import KINDS
 
-GROUPS = ("Sources", "Process", "Mix and route", "Outputs")     # the add menu's, in its order
+GROUPS = ("Sources", "Process", "Mix and route", "FFGL plugins", "Outputs")     # the add menu's, in its order
 GROUP_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's outline: clear of the page's
-                 "Mix and route": "#8c7ae6", "Outputs": "#8fa83a"}   # accent, text and error colours
+                 "Mix and route": "#8c7ae6", "FFGL plugins": "#c45f8f",     # accent, text and error colours
+                 "Outputs": "#8fa83a"}
 SERVICE_GROUPS = {"light": "Sources",                            # Interference, Polarizer: they make their light
                   "router": "Mix and route", "matrix": "Mix and route",
-                  "video": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs"}
+                  "video": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs",
+                  "ffgl": "FFGL plugins"}                        # offered under their own heading (#175)
 
 
 def group(m):

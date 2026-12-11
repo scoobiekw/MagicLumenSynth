@@ -243,7 +243,8 @@ def parameter(p, value, values=None):
     and its value as modulated now ("live"; a rate's speed)."""
     out = {"id": p.id, "type": p.type, "unit": p.unit, "group": p.group, "value": value,
            "default": p.default, "rate": p.rate, "follows": p.follows, "tip": p.tip,
-           "shown_by": p.shown_by, **({"name": p.name} if p.name else {})}
+           "shown_by": p.shown_by,
+           **({"name": p.name} if p.name else {}), **({"hidden": True} if p.hidden else {})}
     if values is not None:
         out["modulatable"] = values.modulatable(p)
         mod = values.mods.get(p.id)
@@ -261,6 +262,12 @@ def parameter(p, value, values=None):
         if p.fade is not None:              # an Auto: the float it fades, the choice of its beats
             out["fade"] = {"parameter": p.fade[0], "beats": p.fade[1]}
     return out
+
+
+def _shape(m):
+    """What of a plugin module's parameters the plugin can change as it runs (labels, visibility,
+    an option's elements: ffgl_host.py), as a string: the page rebuilds the module when it changes."""
+    return "|".join(f"{p.id}:{p.name}:{int(p.hidden)}:{','.join(p.choices)}" for p in m.parameters)
 
 
 def _exclusive(sock):
@@ -670,14 +677,15 @@ class App:
         status, patch = host.status(), host.patch()
         instances = []
         for raw in patch["instances"]:
-            m = host.registry.get(raw["module"], raw["version"])
             inst = host.graph.instances.get(raw["id"])      # None if a patch loaded since patch()
+            m = inst.manifest if inst is not None else host.module_of(raw)
             is_output = inst is not None and inst.send is not None
             full_screen = is_output and isinstance(inst.send, FullScreenService)
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
             system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
                               **({"about": [list(a) for a in m.about]} if m.about else {}),
+                              **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
                               "output": status["outputs"].get(raw["id"]),
@@ -754,6 +762,30 @@ class App:
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the shader: {e}"}
         return {"ok": True, "module": module}
+
+    @needs_host
+    def ffgl(self, host, body=None):
+        """FFGL plugins (POST /api/ffgl): {"action": "list"} (the default), "rescan", "pick" with a
+        "path" (a plugin file anywhere, remembered), "retry" with a "path" (one marked bad or that
+        failed: load it again), or "reload" with an "instance" (a fresh instance of its plugin).
+        {"ok", "found": [{"path", "name", "module", "error", "bad"}], "folders", "module"?} or
+        {"ok": false, "error", "found"}."""
+        body = body or {}
+        action, out = body.get("action", "list"), {}
+        try:
+            if action == "rescan":
+                host.rescan_plugins()
+            elif action == "pick":
+                out["module"] = host.pick_plugin(str(body.get("path", "")).strip().strip('"'))
+            elif action == "retry":
+                host.retry_plugin(str(body.get("path", "")))
+            elif action == "reload":
+                host.reload_plugin(str(body.get("instance", "")))
+            elif action != "list":
+                return {"ok": False, "error": f"unknown action {action!r}"}
+        except (ValueError, RuntimeError, OSError) as e:      # ManifestError, ffgl.PluginError
+            return {"ok": False, "error": str(e), "found": host.plugins_found()}
+        return {"ok": True, "found": host.plugins_found(), "folders": [str(d) for d in host.plugins.dirs], **out}
 
     @needs_host
     def choose_preview(self, host, instance_id):
@@ -1113,6 +1145,8 @@ def _handler(app):
                 return self._json(app.edit(body.get("edits")))
             if path == "/api/shader":
                 return self._json(app.add_shader(body))
+            if path == "/api/ffgl":
+                return self._json(app.ffgl(body))
             if path == "/api/graph/tidy":
                 return self._json(app.tidy())
             if path == "/api/layout":

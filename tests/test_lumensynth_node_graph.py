@@ -173,7 +173,7 @@ def test_the_modules_offered_come_in_groups_for_the_add_menu(ctx):
     assert offered["color"] == offered["geometry"] == "Process"
     assert offered["router"] == offered["matrix"] == offered["mixer"] == "Mix and route"
     assert offered["video_out"] == offered["viewer"] == "Outputs"
-    assert set(offered.values()) == set(node_graph.GROUPS)
+    assert set(offered.values()) == set(node_graph.GROUPS) - {"FFGL plugins"}     # no plugins here (#175)
 
 
 

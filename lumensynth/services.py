@@ -44,6 +44,10 @@ shader  An ISF or Shadertoy shader's module (shader_host.py, shader_sources.py):
           sampler2D shader_result  the last pass's buffer (sRGB values, straight alpha)
           int shader_opaque        1 for Shadertoy (its alpha is never shown)
 
+ffgl    An FFGL plugin's module (ffgl_host.py, ffgl_sources.py): before the pass, runs the plugin
+        in its own GL context and binds what it drew. Sets shader_result (8-bit sRGB, straight
+        alpha) and shader_opaque (0), as shader does.
+
 viewer  A Viewer (viewers.py): a module with no pass. Sets nothing.
 
 texture_in, ndi, camera
@@ -101,6 +105,7 @@ import numpy as np
 from . import routers, screens, spectral, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
+from .ffgl_host import FfglService
 from .shader_host import ShaderService
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
@@ -502,4 +507,4 @@ class DmxInService(Service):
 
 SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
-            "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService}
+            "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService}

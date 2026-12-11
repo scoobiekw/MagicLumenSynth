@@ -93,6 +93,7 @@ def _file(ctx):
             _item("Download TouchOSC layout", "download", {"url": TOUCHOSC_URL}),
             SEPARATOR,
             _item("Add shader…", "add_shader", title="An ISF or Shadertoy shader, from a file or pasted, as a module"),
+            _item("FFGL plugins…", "ffgl_plugins", title="The FFGL plugins found, and a plugin file from anywhere"),
             SEPARATOR,
             _item("Settings…", "settings"),
             SEPARATOR,
