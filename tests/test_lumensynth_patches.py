@@ -425,9 +425,10 @@ def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
 
 def test_the_bundled_patches_are_the_rig_then_the_named_files():
     assert bundled.names() == ["Starter rig", "Bus Router: Program, Preview and Take",
-                              "Fields: wires into parameters", "Interference and polarization", "Kaleidoscope",
-                              "Magic Moire Studio", "Matrix router: sources to screens",
-                              "Modulation: LFOs and a Tracker"]
+                              "Color: six grades of one picture", "Effect chain: moire from a turned copy",
+                              "Fields: wires into parameters", "Geometry: mirrors, tiles and edges",
+                              "Interference and polarization", "Kaleidoscope", "Magic Moire Studio",
+                              "Matrix router: sources to screens", "Modulation: LFOs and a Tracker"]
     with pytest.raises(KeyError):
         bundled.read("nobody")
     first = bundled.read("Magic Moire Studio")
@@ -569,3 +570,46 @@ def test_a_take_swaps_program_and_preview_on_the_next_bar_and_the_second_router_
         host.apply_control_message("/lumensynth/fx/take", [])
         frames(host, "router", t=2.6)                    # the effect's router cuts on the beat
         np.testing.assert_allclose(host.read_output("fx", "program"), host.read_output("kaleido"), atol=1e-6)
+
+
+
+def linear(hex_colour):
+    """An sRGB #rrggbb as linear Rec.709, as a colour parameter reaches the shader."""
+    c = np.array([int(hex_colour[k:k + 2], 16) / 255 for k in (1, 3, 5)])
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def test_the_color_grades_threshold_to_black_and_white_and_tint_between_two_colours(ctx):
+    """Color: Threshold leaves only black and white; a Duotone (no saturation, Tint amount 1)
+    puts every pixel on the line from Tint A (the darks) to Tint B (the lights)."""
+    doc = bundled.read("Color: six grades of one picture")
+    with Host((96, 54), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(doc)
+        thresh, duo = frames(host, "thresh", "duotone", t=0.0)     # the LFO at its centre: level 0.7
+    levels = np.unique(np.round(thresh[..., :3], 3))
+    assert set(levels) <= {0.0, 1.0} and len(levels) == 2
+    tints = {i["id"]: i["params"] for i in doc["instances"]}["duotone"]
+    a, b = linear(tints["tint_a"]), linear(tints["tint_b"])
+    rgb = duo[..., :3].reshape(-1, 3)
+    t = np.clip((rgb - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+    assert np.abs(rgb - (a + t[:, None] * (b - a))).max() < 0.02
+
+
+def test_the_quad_mirror_is_symmetric_both_ways(ctx):
+    """Geometry: Mirror quad folds the top-left quarter into all four: the picture is the same
+    flipped left to right and top to bottom."""
+    with Host((96, 54), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read("Geometry: mirrors, tiles and edges"))
+        quad = frames(host, "quad", t=1.0)[0]
+    np.testing.assert_allclose(quad, quad[:, ::-1], atol=0.02)
+    np.testing.assert_allclose(quad, quad[::-1, :], atol=0.02)
+
+
+def test_xor_of_a_pattern_and_its_turned_copy_covers_where_exactly_one_does(ctx):
+    """Effect chain: the Mixer's xor of the Lines and their turned, scaled copy (Geometry) covers
+    a + b - 2ab: where exactly one of them has a line. That is the moire."""
+    with Host((160, 90), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read("Effect chain: moire from a turned copy"))
+        lines, turned, moire = frames(host, "lines", "turned", "moire", t=1.0)
+    a, b = lines[..., 3], turned[..., 3]
+    np.testing.assert_allclose(moire[..., 3], a + b - 2 * a * b, atol=0.02)

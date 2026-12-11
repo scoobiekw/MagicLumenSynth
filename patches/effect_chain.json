@@ -1,0 +1,286 @@
+{
+  "format": 4,
+  "name": "Effect chain: moire from a turned copy",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.25,
+                0.25,
+                0.25,
+                0.25
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_lines"
+                },
+                {
+                  "pane": "viewer:view_turned"
+                },
+                {
+                  "pane": "viewer:view_moire"
+                },
+                {
+                  "pane": "viewer:view_grade"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "lines",
+      "name": "Lines",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.012,
+        "weight": 0.5
+      }
+    },
+    {
+      "id": "turned",
+      "name": "Turned copy",
+      "module": "geometry",
+      "seed": 2,
+      "params": {
+        "rotate": 2,
+        "scale": 1.04,
+        "position_x": 0.02
+      },
+      "mods": {
+        "position_x": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 0.03
+        },
+        "scale": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "16 bars",
+          "phase": 0.0,
+          "depth": 0.01
+        }
+      }
+    },
+    {
+      "id": "moire",
+      "name": "Xor",
+      "module": "mixer",
+      "params": {
+        "mode": "xor",
+        "crossfade": 0.5
+      }
+    },
+    {
+      "id": "grade",
+      "name": "Grade",
+      "module": "color",
+      "seed": 3,
+      "params": {
+        "tint_a": "#002244",
+        "tint_b": "#ff66aa",
+        "tint_amount": 1,
+        "saturation": 0
+      },
+      "mods": {
+        "mix": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "4 bars",
+          "phase": 0.0,
+          "depth": 0.5
+        }
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 4,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_lines",
+      "name": "Lines",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_turned",
+      "name": "Turned copy",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_moire",
+      "name": "Xor: the moire",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_grade",
+      "name": "Graded (Mix swings)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "lines",
+        "picture"
+      ],
+      "to": [
+        "moire",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "lines",
+        "picture"
+      ],
+      "to": [
+        "turned",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "turned",
+        "picture"
+      ],
+      "to": [
+        "moire",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "moire",
+        "picture"
+      ],
+      "to": [
+        "grade",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "grade",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "lines",
+        "picture"
+      ],
+      "to": [
+        "view_lines",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "turned",
+        "picture"
+      ],
+      "to": [
+        "view_turned",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "moire",
+        "picture"
+      ],
+      "to": [
+        "view_moire",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "grade",
+        "picture"
+      ],
+      "to": [
+        "view_grade",
+        "picture"
+      ]
+    }
+  ]
+}
