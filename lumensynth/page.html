@@ -1347,7 +1347,7 @@ const menubar = (() => {
   }
   const ACTIONS = {
     patch_new: () => api("/api/patch/new", {}).then(done),
-    patch_open: a => api("/api/patch/open", {name: a.name}).then(done),
+    patch_open: a => api("/api/patch/open", {name: a.name, bundled: !!a.bundled}).then(done),
     open_file: async () => { if (winApi()) done(await winApi().open_patch_file()); },
     save: async () => {
       const name = STATE && STATE.patch_name;

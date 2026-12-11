@@ -1,4 +1,4 @@
-"""The starter rig (#78) through the headless Host seam: a new patch is the performer's rig. Two
+"""The starter rig (#78) through the headless Host seam: what the app opens first, and a bundled patch. Two
 Routers, routera and routerb, each with two Looks (Patterns into Interference) on its inputs;
 their Program buses into the Mixer's A and B; the Mixer's picture, the Composition, into Video
 Out; and Viewers on A, B, the Composition and the last Preview. The old starter chain (two line
@@ -20,7 +20,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, settings  # noqa: E402
+from lumensynth import Host, rig, settings  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
 from test_lumensynth_patches import assert_same_render  # noqa: E402
@@ -64,7 +64,7 @@ def senders():
 @pytest.fixture
 def host(ctx, senders, tmp_path):
     with Host((W, H), ctx=ctx, senders=senders, platform="win32", folder=str(tmp_path)) as h:
-        h.new_patch()
+        h.load_patch(rig.starter())
         yield h
 
 

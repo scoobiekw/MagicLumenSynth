@@ -1,4 +1,5 @@
-"""The starter rig (#78): the patch a new patch is, and the Looks that ship in the library.
+"""The starter rig (#78): the patch the app opens on its first start (and a bundled patch,
+bundled.py), and the Looks that ship in the library.
 
     routera  input1  Fringes   (two Patterns' phases into Interference's beams)
              input2  Rings

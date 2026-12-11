@@ -23,7 +23,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host  # noqa: E402
+from lumensynth import Host, rig  # noqa: E402
 from test_lumensynth_app import App, needs_gl  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
 from lumensynth.window import WindowApi, copy_file  # noqa: E402
@@ -42,7 +42,7 @@ def ctx():
 @pytest.fixture
 def host(ctx, tmp_path):
     with Host((W, H), ctx=ctx, senders=Senders(), platform="win32", folder=str(tmp_path)) as h:
-        h.new_patch()
+        h.load_patch(rig.starter())
         yield h
 
 

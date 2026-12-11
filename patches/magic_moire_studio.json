@@ -1,21 +1,27 @@
 {
   "format": 4,
-  "canvas": [2160, 2160],
+  "name": "Magic Moire Studio",
+  "canvas": [1920, 1080],
   "instances": [
     {"id": "layer_a", "name": "Layer A", "module": "pattern",
      "params": {"pattern": "radial", "spacing": 0.03888889, "weight": 0.5, "count": 36, "curl": -1,
                 "zoom": 1, "angle": 0, "spin": 4, "offset_x": 0, "offset_y": 0,
-                "color": "#000000", "opacity": 1}},
+                "color": "#ffffff", "opacity": 1}},
     {"id": "layer_b", "name": "Layer B", "module": "pattern",
-     "params": {"pattern": "radial", "spacing": 0.03888889, "weight": 0.5, "count": 36, "curl": 1,
+     "params": {"pattern": "wavy_lines", "spacing": 0.03888889, "weight": 0.5, "count": 36, "curl": 1,
                 "zoom": 1, "angle": 0, "spin": -6, "offset_x": 0.05555556, "offset_y": 0,
-                "color": "#000000", "opacity": 1}},
+                "color": "#ffffff", "opacity": 1}},
     {"id": "blend", "name": "Blend", "module": "mixer", "params": {"mode": "alpha", "crossfade": 0.5}},
-    {"id": "live", "name": "Live output", "module": "video_out", "params": {"sender": "Magic Moire Studio"}}
+    {"id": "live", "name": "Live output", "module": "video_out", "params": {"sender": "Magic Moire Studio"},
+     "position": [551, 1127]},
+    {"id": "viewer1", "name": "Viewer 1", "module": "viewer", "params": {"follows": "its_wire"},
+     "position": [548, 1246]}
   ],
   "wires": [
     {"from": ["layer_a", "picture"], "to": ["blend", "a"]},
     {"from": ["layer_b", "picture"], "to": ["blend", "b"]},
-    {"from": ["blend", "picture"], "to": ["live", "picture"]}
-  ]
+    {"from": ["blend", "picture"], "to": ["live", "picture"]},
+    {"from": ["blend", "picture"], "to": ["viewer1", "picture"]}
+  ],
+  "layout": {"windows": [{"id": "main", "root": {"split": "column", "children": [{"split": "row", "children": [{"pane": "clock"}, {"pane": "viewer:viewer1"}, {"pane": "looks"}], "sizes": [0.4, 0.3, 0.3]}, {"split": "row", "children": [{"pane": "graph"}, {"pane": "parameters"}], "sizes": [0.55, 0.45]}], "sizes": [0.3, 0.7]}}], "hidden": [{"pane": "dmx", "window": "main", "near": "clock", "side": "bottom"}]}
 }

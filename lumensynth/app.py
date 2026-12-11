@@ -75,9 +75,10 @@ HTTP API (JSON in and out):
                               it the patch's name; {"ok", "name"}, {"ok": false, "exists": <the
                               name kept>} for a name taken (the page asks, then sends overwrite)
                               or {"ok": false, "error"} (a name that can't be a file name)
-  POST /api/patch/open        {"name"}: open a patch from the library, between frames; {"ok",
-                              "name", "frame"} or {"ok": false, "error"}: nothing changed
-  POST /api/patch/new         {}: start a new patch, the starter rig (Host.new_patch); {"ok", "frame"}
+  POST /api/patch/open        {"name", "bundled"?}: open a patch from the library (or, bundled true,
+                              one that ships with the app, bundled.py, unsaved), between frames;
+                              {"ok", "name", "frame"} or {"ok": false, "error"}: nothing changed
+  POST /api/patch/new         {}: start a new, empty patch (Host.new_patch); {"ok", "frame"}
                               The running patch is still kept as last_patch.json (settings.py)
   POST /api/full_screen/check {"display"}: {"ok", "name", "ui"}: the display a Full Screen's
                               display names, and whether the app's own window is on it
@@ -147,7 +148,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-from . import layout, menu, node_graph, settings, store
+from . import bundled, layout, menu, node_graph, settings, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
@@ -634,7 +635,7 @@ class App:
         except Exception:                       # no window, or it can't say
             screens = []
         ctx = {"outputs": self.outputs(host), "screens": screens, "canvas_sizes": CANVAS_SIZES,
-               "patches": self.patches.names(), "patch_name": self.patch_name,
+               "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.names(),
                "check_updates_on_start": self.updater.check_on_start}
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
@@ -779,8 +780,17 @@ class App:
         self.patch_name = name
         return {"ok": True, "name": name}
 
-    def open_patch(self, name):
-        """Open a patch from the library, between frames."""
+    def open_patch(self, name, from_bundled=False):
+        """Open a patch from the library, between frames; from_bundled: one that ships with the
+        app (bundled.py), opened unsaved."""
+        if from_bundled:
+            try:
+                doc = bundled.read(name)
+            except KeyError:
+                return {"ok": False, "error": f"there is no bundled patch called {name!r}"}
+            except (OSError, ValueError) as e:
+                return {"ok": False, "error": f"can't read the patch: {e}"}
+            return self._load(lambda: self.host.load_patch(doc), None)
         try:
             found = self.patches.find(name)
             doc = self.patches.read(name)
@@ -791,7 +801,7 @@ class App:
         return self._load(lambda: self.host.load_patch(doc), found)
 
     def new_patch(self):
-        """Start a new patch (the starter rig), between frames."""
+        """Start a new, empty patch, between frames."""
         return self._load(lambda: self.host.new_patch(), None)
 
     def open_patch_file(self, path):
@@ -1026,7 +1036,7 @@ def _handler(app):
             if path == "/api/patch/save":
                 return self._json(app.save_patch(body.get("name"), bool(body.get("overwrite"))))
             if path == "/api/patch/open":
-                return self._json(app.open_patch(body.get("name")))
+                return self._json(app.open_patch(body.get("name"), bool(body.get("bundled"))))
             if path == "/api/patch/new":
                 return self._json(app.new_patch())
             if path == "/api/edit":
