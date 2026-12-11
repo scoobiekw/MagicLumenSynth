@@ -68,7 +68,7 @@ Resolume...) and Shadertoy shaders run as modules, their text unchanged: their i
 ports and parameters (so OSC, MIDI learn, Modulators and Presets reach them), and a patch carries
 their text, so it opens on another machine. They are found in the settings folder's `Shaders`
 folder and the standard ISF folders (`%ProgramData%\ISF`; `/Library/Graphics/ISF` on macOS);
-**File > Add shader…** adds one from a file (an ISF `.fs`, or a Shadertoy JSON export) or from
+**File > Add shader…** adds one from a file (an ISF `.fs`, with its `.vs` and imported images, or a Shadertoy JSON export) or from
 Shadertoy code pasted tab by tab. The host shows a shader's credit and description and never
 checks its licence: using a shader within it is up to you. `lumensynth/shader_sources.py` says
 how each part of a shader maps onto the graph.

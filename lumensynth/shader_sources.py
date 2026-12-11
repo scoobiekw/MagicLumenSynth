@@ -247,8 +247,7 @@ def load_isf(text, name, vertex=None, folder=None):
              if i.kind in ("audio", "audioFFT")]
     if needs:
         about.append(("needs", "; ".join(needs)))
-    source = {"dialect": "isf", "name": name, "text": text, **({"vertex": vertex} if vertex else {}),
-              **({"folder": str(folder)} if folder else {})}
+    source = {"dialect": "isf", "name": name, "text": text, **({"vertex": vertex} if vertex else {})}
     shader = Shader("isf", tuple(passes), tuple(inputs), channels, tuple(imported), "TIME", source=source)
     mix = len(images) == 1 and images[0] == ports[0].id and not any(p.id.lower() == MIX.id for p in params)
     if mix:
@@ -438,26 +437,82 @@ def embedded(manifest):
     return dict(manifest.shader.source)
 
 
-def from_embedded(raw):
-    """The module a patch carries (embedded). Raises ManifestError for one it can't read."""
+def imported_paths(text):
+    """The PATHs of an ISF shader's IMPORTED images (relative to its file), or () for one with none."""
+    raw = (isf_header(text) or {}).get("IMPORTED", {}) or {}
+    if isinstance(raw, list):
+        raw = {d.get("NAME"): d for d in raw if isinstance(d, dict)}
+    return tuple(d["PATH"] for d in raw.values() if isinstance(d, dict) and isinstance(d.get("PATH"), str))
+
+
+def _image_folder(text, dirs):
+    """The folder under `dirs` (shader_dirs) that holds every IMPORTED image of an ISF shader, or
+    None (its images then read black)."""
+    paths = imported_paths(text)
+    if not paths:
+        return None
+    for d in dirs:
+        d = Path(d)
+        if not d.is_dir():
+            continue
+        for folder in (d, *(p for p in d.rglob("*") if p.is_dir())):
+            if all((folder / p).is_file() for p in paths):
+                return folder
+    return None
+
+
+def from_embedded(raw, dirs=()):
+    """The module a patch carries (embedded). A patch carries a shader's text, not where it was
+    found: its IMPORTED images are looked for in `dirs` (shader_dirs) where it opens. Raises
+    ManifestError for one it can't read."""
     if not isinstance(raw, dict) or not isinstance(raw.get("text"), str):
         raise ManifestError("a patch's shader needs its text")
     if raw.get("dialect") == "isf":
-        return load_isf(raw["text"], str(raw.get("name") or "shader"), raw.get("vertex"), raw.get("folder"))
+        return load_isf(raw["text"], str(raw.get("name") or "shader"), raw.get("vertex"),
+                        _image_folder(raw["text"], dirs))
     if raw.get("dialect") == "shadertoy":
         return load_shadertoy(raw["text"], str(raw.get("name") or "shadertoy"))
     raise ManifestError(f"a patch's shader is ISF or Shadertoy, not {raw.get('dialect')!r}")
 
 
-def add(folder, filename, text):
+def add(folder, filename, text, extra=None):
     """Keep a shader in the settings folder's Shaders (`filename`: <name>.fs or <name>.json), after
-    checking it loads; returns its module. Raises ManifestError or OSError."""
+    checking it loads; returns its module. `extra` ({file name: bytes}): an ISF shader's vertex
+    shader (.vs) and IMPORTED images, picked with it; such a shader is kept in a folder of its own,
+    so its images sit beside it. A different shader already kept under its name isn't replaced.
+    Raises ManifestError or OSError."""
+    extra = extra or {}
     stem, suffix = Path(filename).stem, Path(filename).suffix.lower()
     if suffix not in (".fs", ".json"):
         raise ManifestError("a shader is an ISF .fs file or a Shadertoy .json")
-    m = load_isf(text, stem) if suffix == ".fs" else load_shadertoy(text, stem)
+    safe = re.sub(r'[<>:"/\\|?*]+', "_", stem).strip(" .") or "shader"
     target = Path(folder) / SHADERS_FOLDER
+    files = {}                                  # path under target -> bytes
+    if suffix == ".fs":
+        by_name = {Path(k).name: v for k, v in extra.items()}
+        vs = next((v for k, v in by_name.items() if Path(k).suffix.lower() == ".vs"), None)
+        vertex = vs.decode("utf-8", errors="replace") if vs is not None else None
+        paths = imported_paths(text)
+        if vertex is not None or paths:
+            target = target / safe
+        for p in paths:
+            rel = Path(p)
+            if rel.is_absolute() or ".." in rel.parts:
+                raise ManifestError(f"{stem}: its IMPORTED image {p!r} isn't beside it")
+            if rel.name not in by_name:
+                raise ManifestError(f"{stem}: pick its IMPORTED image {rel.name} with it")
+            files[rel] = by_name[rel.name]
+        if vertex is not None:
+            files[Path(safe + ".vs")] = vs
+        m = load_isf(text, safe, vertex, target)
+    else:
+        m = load_shadertoy(text, safe)
+    path = target / (safe + suffix)
+    if path.exists() and path.read_text(encoding="utf-8", errors="replace") != text:
+        raise ManifestError(f"there is a different shader called {safe} already: give this one another name")
     target.mkdir(parents=True, exist_ok=True)
-    safe = re.sub(r'[<>:"/\\|?*]+', "_", stem).strip() or "shader"
-    (target / (safe + suffix)).write_text(text, encoding="utf-8")
+    for rel, data in files.items():
+        (target / rel).parent.mkdir(parents=True, exist_ok=True)
+        (target / rel).write_bytes(data)
+    path.write_text(text, encoding="utf-8")
     return m

@@ -78,12 +78,15 @@ the host reads the manifest and runs the passes. A manifest says:
 How the shader sees all this is the graph runner's business (graph.py).
 """
 import json
+import logging
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .prelude import KINDS
 from .services import SERVICES
+
+log = logging.getLogger("lumensynth.manifest")
 
 PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color", "text")
 HOST_UNIFORMS = ("resolution", "time", "seed", "beat", "bpm", "beats_per_bar")   # graph.py sets these
@@ -554,7 +557,10 @@ class Registry:
         what a new instance of each gets is its file as it is now. Those a patch carries stay."""
         self._current = {}
         for m in (self._find(self.shader_dirs) if self._find else ()):
-            self.add(m)
+            try:
+                self.add(m)
+            except ManifestError as e:          # a shader or plugin can't take a module's id: passed over
+                log.warning("passed over a shader or plugin: %s", e)
 
     def add(self, m):
         """Add a module (a shader's, shader_sources.py, or an FFGL plugin's, ffgl_sources.py); the

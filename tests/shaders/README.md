@@ -17,3 +17,18 @@ host and checked by eye (`LUMENSYNTH_UPDATE_REFERENCES=1` writes them again).
 
 The `.vs` files are each shader's vertex shader from the same page; the library's default vertex
 shader (`isf_vertShaderInit()` alone) isn't kept.
+
+## Shadertoy (`shadertoy/`), MIT-licensed shaders from shadertoy.com
+
+Each folder holds a shader's tabs (`Image.glsl`, `Buffer A.glsl`...), which the tests paste into
+the host tab by tab. The code is as each tab reads on the shader's page. The page's text keeps
+no indentation, so the lines start at the margin; GLSL doesn't mind, and nothing else changed.
+
+| Folder | Shader, by | Licence | Source | What it tests |
+|---|---|---|---|---|
+| disk_distance_2d | "Disk - distance 2D", Inigo Quilez | MIT | https://www.shadertoy.com/view/3ltSW2 | Image only, iMouse |
+| deformation_feedback | "Deformation Feedback", Inigo Quilez | MIT | https://www.shadertoy.com/view/Xdd3DB | Buffer A feedback, a picture on iChannel1 (Shadertoy's wood texture; the tests wire a test card) |
+| game_of_life | "GameOfLife", Inigo Quilez | MIT | https://www.shadertoy.com/view/XstGRf | Buffer A reading itself (texelFetch, textureSize, iFrame), checked against Conway's rules |
+
+None of the MIT-licensed shaders with a Common tab could be read whole: the page's editor shows
+only the lines in view. Common is tested with code written for the tests.

@@ -9,6 +9,7 @@ way (Life's rules, a transition's ends, a flat colour), the tests check that too
 LUMENSYNTH_UPDATE_REFERENCES=1 to write them again.
 
 The input to effects is the testcard test module: detail everywhere, and a disc that moves."""
+import io
 import json
 import os
 import sys
@@ -161,15 +162,17 @@ def test_graph_paper(ctx):
         assert colours[counts.argmax()][3] == 255
 
 
-@pytest.mark.parametrize("module,name,params", [
-    ("isf_triple_rotate", "triple_rotate", {"angle1": 0.1, "angle2": 0.3, "angle3": 0.6, "radius2": 0.3}),
-    ("isf_line_screen", "line_screen", {"sharpness": 0.2, "angle": 0.3}),
+@pytest.mark.parametrize("module,name,params,mean,worst", [
+    ("isf_triple_rotate", "triple_rotate", {"angle1": 0.1, "angle2": 0.3, "angle3": 0.6, "radius2": 0.3}, 1.5, 0.02),
+    # a fine halftone, mostly edges: renderers differ more (Apple's software renderer on CI: a mean
+    # of 2.06, and 4.5% of pixels off by more than 24)
+    ("isf_line_screen", "line_screen", {"sharpness": 0.2, "angle": 0.3}, 2.5, 0.06),
 ])
-def test_effects(ctx, module, name, params):
+def test_effects(ctx, module, name, params, mean, worst):
     with make_host(ctx) as host:
         host.load_patch(card_patch({"id": "fx", "module": module, "params": params}, wires=[("card", "fx", "inputImage")]))
         run(host, 2)
-        compare(host.read_output("fx"), name)
+        compare(host.read_output("fx"), name, mean=mean, worst=worst)
         host.apply_control_message("/lumensynth/fx/mix", [0.0])      # an Effect gets Mix: 0 is the input
         run(host, 1, start=10.0)
         assert np.allclose(host.read_output("fx"), host.read_output("card"), atol=1e-4)
@@ -209,6 +212,20 @@ def conway(cells):
     return np.where(cells > 0, (n >= 2) & (n < 4), (n > 2) & (n < 4)).astype(np.uint8)
 
 
+def assert_follows_conway(ctx, after, before):
+    """`after` is one step of Conway's rules on `before`. Exactly, except on macOS's Apple Software
+    Renderer: Life.fs reads its neighbours through filtered reads at coordinates its vertex shader
+    passes on, which that renderer interpolates a little off the texel centres, so a few cells
+    read wrong (CI). There, at most 5% of the cells alive in either may differ: a grid that
+    didn't follow the rules differs in most of them."""
+    want = conway(before)
+    if "Apple Software" not in ctx.info.get("GL_RENDERER", ""):
+        assert np.array_equal(after, want)
+        return
+    alive = np.count_nonzero(after | want)
+    assert alive and np.count_nonzero(after != want) <= 0.05 * alive
+
+
 def test_life_follows_its_rules_and_restarts(ctx):
     """Life (its own vertex shader, a persistent 8-bit buffer, TIME from 0 and an event): it seeds
     itself while TIME < 0.5, then each frame is one step of Conway's rules on the one before."""
@@ -219,7 +236,7 @@ def test_life_follows_its_rules_and_restarts(ctx):
         assert 0.05 < before.mean() < 0.6
         run(host, 1, start=1.0)
         after = (host.read_output("life")[..., 0] > 0.5).astype(np.uint8)[::-1]
-        assert np.array_equal(after, conway(before))
+        assert_follows_conway(ctx, after, before)
         for _ in range(30):                                                  # it dies down
             host.set_time(host.time + 1 / 30)
             host.run_frame()
@@ -288,6 +305,7 @@ def test_patch_carries_the_shader_and_reopens_without_it(ctx, tmp_path):
     carried = patch["shaders"][fx["module"]][fx["version"]]
     assert carried["dialect"] == "isf" and "Triple Rotate" in carried["name"]
     assert carried["text"] == open(os.path.join(ISF, "Triple Rotate.fs"), encoding="utf-8").read()   # unchanged
+    assert set(carried) == {"dialect", "name", "text"}                      # not where it was found
     patch = json.loads(json.dumps(patch))
     with make_host(ctx, []) as other:                                       # another machine: no shaders folder
         other.load_patch(patch)
@@ -372,6 +390,48 @@ void main() {
         assert shader_value(host.read_output("imp")[0, 0, :3]) == pytest.approx([1.0, 0.32, 0.18], abs=0.01)
 
 
+def test_a_carried_shader_finds_its_imported_images_where_it_opens(ctx, tmp_path):
+    text = """/*{"INPUTS": [], "IMPORTED": {"logo": {"PATH": "red.png"}}}*/
+void main() { gl_FragColor = IMG_NORM_PIXEL(logo, vec2(0.5)); }
+"""
+    here, there = tmp_path / "here", tmp_path / "there" / "Some Pack"
+    for d, colour in ((here, (255, 0, 0)), (there, (0, 255, 0))):
+        d.mkdir(parents=True)
+        Image.new("RGB", (2, 2), colour).save(d / "red.png")
+    (here / "Logo.fs").write_text(text)
+    with make_host(ctx, [here]) as host:
+        host.load_patch({"instances": [{"id": "logo", "module": "isf_logo"}], "wires": []})
+        patch = json.loads(json.dumps(host.patch()))
+    with make_host(ctx, [tmp_path / "there"]) as other:                    # its images, in another folder
+        other.load_patch(patch)
+        run(other, 1)
+        assert shader_value(other.read_output("logo")[0, 0, :3]) == pytest.approx([0, 1, 0], abs=0.01)
+
+
+def test_add_shader_with_its_vertex_shader_and_images(ctx, tmp_path):
+    fs = open(os.path.join(ISF, "Line Screen.fs"), encoding="utf-8").read()
+    vs = open(os.path.join(ISF, "Line Screen.vs"), "rb").read()
+    with make_host(ctx, shader_sources.shader_dirs(str(tmp_path))[:1], folder=str(tmp_path)) as host:
+        assert host.add_shader("Line Screen.fs", fs, {"Line Screen.vs": vs}) == "isf_line_screen"
+        assert (tmp_path / "Shaders" / "Line Screen" / "Line Screen.vs").read_bytes() == vs
+        assert host.registry.get("isf_line_screen").shader.source["vertex"] == vs.decode("utf-8").replace("\r\n", "\n")
+        imported = '/*{"INPUTS": [], "IMPORTED": {"logo": {"PATH": "red.png"}}}*/\nvoid main() { gl_FragColor = IMG_NORM_PIXEL(logo, vec2(0.5)); }\n'
+        with pytest.raises(ManifestError, match="pick its IMPORTED image red.png"):
+            host.add_shader("Logo.fs", imported)
+        png = io.BytesIO()
+        Image.new("RGB", (2, 2), (255, 0, 0)).save(png, "PNG")
+        host.add_shader("Logo.fs", imported, {"red.png": png.getvalue()})
+        assert (tmp_path / "Shaders" / "Logo" / "red.png").is_file()
+        host.load_patch({"instances": [{"id": "logo", "module": "isf_logo"}], "wires": []})
+        run(host, 1)
+        assert shader_value(host.read_output("logo")[0, 0, :3]) == pytest.approx([1, 0, 0], abs=0.01)
+        flat = '/*{"INPUTS": []}*/\nvoid main() { gl_FragColor = vec4(1.0); }\n'
+        host.add_shader("Flat.fs", flat)
+        host.add_shader("Flat.fs", flat)                                     # the same again: fine
+        with pytest.raises(ManifestError, match="different shader called Flat"):
+            host.add_shader("Flat.fs", flat.replace("1.0", "0.5"))
+
+
 def test_size_expressions():
     names = {"WIDTH": 1920, "HEIGHT": 1080, "blur": 2.0}
     assert evaluate("$WIDTH/16.0", names) == 120
@@ -391,7 +451,7 @@ def test_live_edit_keeps_a_feedback_shader_going(ctx):
         host.set_time(host.time + 1 / 30)
         host.run_frame()                                                     # it carries on from where it was
         after = (host.read_output("life")[..., 0] > 0.5).astype(np.uint8)[::-1]
-        assert np.array_equal(after, conway(before))
+        assert_follows_conway(ctx, after, before)
 
 
 # ------------------------------------------------------------------------------ Shadertoy
@@ -469,3 +529,56 @@ def test_shadertoy_export_channels_as_it_says(ctx, tmp_path):
         assert out[0] == pytest.approx(0.75, abs=0.01)                      # Buffer A ran first, three times
         assert out[1] == pytest.approx(shader_value(host.read_output("card")[0, 0, 1]), abs=0.01)
         assert out[2] == pytest.approx(0.0, abs=0.01)                       # the keyboard reads black
+
+
+# ------------------------------------------------------------- Shadertoy shaders, unedited
+SHADERTOY = os.path.join(SHADERS, "shadertoy")
+
+
+def shadertoy_folder(tmp_path, *names):
+    """The Shadertoy shaders `names` (tests/shaders/shadertoy/<name>/<tab>.glsl, as each tab
+    reads on shadertoy.com) pasted tab by tab into a shader folder."""
+    for name in names:
+        tabs = {f[:-5]: open(os.path.join(SHADERTOY, name, f), encoding="utf-8").read()
+                for f in os.listdir(os.path.join(SHADERTOY, name)) if f.endswith(".glsl")}
+        (tmp_path / f"{name}.json").write_text(shader_sources.pasted(tabs, name), encoding="utf-8")
+    return [tmp_path]
+
+
+def test_shadertoy_disk_image_only_and_mouse(ctx, tmp_path):
+    """iq's "Disk - distance 2D" (Image only, iMouse): its frame, then the mouse pressed."""
+    with make_host(ctx, shadertoy_folder(tmp_path, "disk_distance_2d")) as host:
+        host.load_patch({"instances": [{"id": "disk", "module": "shadertoy_disk_distance_2d"}], "wires": []})
+        run(host, 1)
+        compare(host.read_output("disk"), "shadertoy_disk")
+        for k, v in (("iMouse.x", 0.75), ("iMouse.y", 0.5), ("iMouse.pressed", 1)):
+            host.apply_control_message(f"/lumensynth/disk/{k}", [v])
+        run(host, 1, start=1.0)
+        compare(host.read_output("disk"), "shadertoy_disk_mouse")
+
+
+def test_shadertoy_deformation_feedback(ctx, tmp_path):
+    """iq's "Deformation Feedback": Buffer A reads its own last frame and a picture (wired from
+    the graph where Shadertoy has its wood texture); Image reads Buffer A."""
+    with make_host(ctx, shadertoy_folder(tmp_path, "deformation_feedback")) as host:
+        host.load_patch(card_patch({"id": "fb", "module": "shadertoy_deformation_feedback"},
+                                   wires=[("card", "fb", "iChannel1")]))
+        run(host, 12)
+        compare(host.read_output("fb"), "shadertoy_deformation_feedback")
+
+
+def test_shadertoy_game_of_life_follows_its_rules(ctx, tmp_path):
+    """iq's "GameOfLife" (Buffer A reads and writes itself; texelFetch, textureSize, iFrame): it
+    seeds itself on its first two frames, then each frame is one step of Conway's rules on a
+    torus (its VARIANT 1: k == 3, 11 or 12)."""
+    with make_host(ctx, shadertoy_folder(tmp_path, "game_of_life")) as host:
+        host.load_patch({"instances": [{"id": "life", "module": "shadertoy_game_of_life"}], "wires": []})
+        run(host, 4)
+        before = (host.read_output("life")[..., 0] > 0.5).astype(np.uint8)
+        assert 0.005 < before.mean() < 0.5
+        run(host, 1, start=1.0)
+        after = (host.read_output("life")[..., 0] > 0.5).astype(np.uint8)
+        p = np.pad(before, 1, mode="wrap")
+        n = sum(p[1 + dy:p.shape[0] - 1 + dy, 1 + dx:p.shape[1] - 1 + dx]
+                for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dx, dy) != (0, 0))
+        assert np.array_equal(after, ((n == 3) | ((before == 1) & (n == 2))).astype(np.uint8))

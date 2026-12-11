@@ -97,6 +97,13 @@ HTTP API (JSON in and out):
                               "rate", "quiet"}]} (dmx.DmxIn.monitor), or None}
   POST /api/dmx               {"settings"}: keep the DMX settings (settings.write_dmx) and listen as
                               they say; {"ok", "settings"} or {"ok": false, "error"}
+  GET  /api/audio[?devices=1] the Audio pane: {"settings" (settings.read_audio), "defaults",
+                              "devices" (audio.devices: inputs, then output devices, kind
+                              "output"; only with devices=1, else None), "status": {"capturing",
+                              "samplerate", "error"}, "meters": {"level", "low", "mid", "high"},
+                              each the peak since the last ask (audio.AudioIn.meters)}
+  POST /api/audio             {"settings"}: keep the Audio settings (settings.write_audio) and
+                              capture as they say; {"ok", "settings"} or {"ok": false, "error"}
   POST /api/midi/learn        {"address", "args"?, "value"?}: MIDI learn (midimap.py) for that parameter
                               or Trigger (args: what a Trigger such as a Router's look is fired
                               with), or with "value" for a button setting that value (a Router's
@@ -131,6 +138,7 @@ HTTP API (JSON in and out):
                               {"ok": false, "error"}, keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
+import base64
 import functools
 import importlib.util
 import io
@@ -160,6 +168,7 @@ from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
 from .matrix import MAX_SALVO_NAME
 from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, fps_readout, run_live
+from .audio import AudioIn
 from .dmx import DmxIn, group_name as dmx_group
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
@@ -322,7 +331,7 @@ class App:
         self._ready = threading.Event()
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
-        self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = None
+        self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
         self.meter = FrameMeter(self.fps, headroom=kept["headroom"])   # the fps it runs at (live.py)
@@ -488,6 +497,10 @@ class App:
         host.dmx = self.dmx                                             # what DMX In boxes read
         if self.dmx.error:
             print(self.dmx.error, flush=True)
+        self.audio = AudioIn(host.measurements)          # captures once the Audio settings pick a device
+        self.audio.configure(settings.read_audio(self.folder))
+        if self.audio.error:
+            print(self.audio.error, flush=True)
 
     def _stop_inputs(self):
         for part in (self.advertiser, self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
@@ -499,6 +512,8 @@ class App:
             if self.host is not None:
                 self.host.dmx = None
             self.dmx.close()
+        if self.audio is not None:
+            self.audio.close()
         if self.feedback is not None:
             self.feedback.close()
 
@@ -729,16 +744,19 @@ class App:
     @needs_host
     def add_shader(self, host, body):
         """File > Add shader (POST /api/shader): keep a shader and offer it as a module (Host.add_shader):
-        {"filename": "<name>.fs" or "<name>.json", "text"} for a file, or {"name", "tabs": {"Image":
-        code, "Buffer A": code, ..., "Common": code}} for Shadertoy code pasted tab by tab.
-        {"ok", "module"} or {"ok": false, "error"}."""
+        {"filename": "<name>.fs" or "<name>.json", "text", "files": [{"name", "data": base64}, ...]}
+        for a file (files: an ISF shader's .vs and IMPORTED images, picked with it), or {"name",
+        "tabs": {"Image": code, "Buffer A": code, ..., "Common": code}} for Shadertoy code pasted
+        tab by tab. {"ok", "module"} or {"ok": false, "error"}."""
         try:
             if isinstance(body.get("tabs"), dict):
                 name = str(body.get("name") or "").strip() or "pasted"
                 tabs = {str(k): str(v) for k, v in body["tabs"].items()}
                 module = host.add_shader(name + ".json", shader_sources.pasted(tabs, name))
             else:
-                module = host.add_shader(str(body.get("filename", "")), str(body.get("text", "")))
+                extra = {str(f.get("name", "")): base64.b64decode(str(f.get("data", "")))
+                         for f in body.get("files") or () if isinstance(f, dict)}
+                module = host.add_shader(str(body.get("filename", "")), str(body.get("text", "")), extra)
         except ValueError as e:                             # ManifestError is a ValueError
             return {"ok": False, "error": str(e)}
         except OSError as e:
@@ -946,6 +964,31 @@ class App:
         self.dmx.configure(kept)
         return {"ok": not self.dmx.error, "settings": kept, **({"error": self.dmx.error} if self.dmx.error else {})}
 
+    def audio_get(self, list_devices=False):
+        """The Audio pane: its settings, whether it captures and the meters; the devices too when
+        asked (PortAudio lists them all, each host API's, so not ten times a second)."""
+        defaults = settings.DEFAULT_AUDIO
+        if self.audio is None:
+            return {"settings": settings.read_audio(self.folder), "defaults": defaults,
+                    "devices": [] if list_devices else None,
+                    "status": {"capturing": None, "samplerate": None, "error": self.host_error},
+                    "meters": None}
+        return {"settings": dict(self.audio.settings), "defaults": defaults,
+                "devices": self.audio.devices() if list_devices else None,
+                "status": self.audio.status(), "meters": self.audio.meters()}
+
+    def audio_set(self, doc):
+        """Keep the Audio settings and capture as they say; {"ok", "settings"} or {"ok": False, "error"}."""
+        if self.audio is None:
+            return {"ok": False, "error": self.host_error or "starting"}
+        try:
+            kept = settings.write_audio(self.folder, doc)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+        self.audio.configure(kept)
+        error = self.audio.error
+        return {"ok": not error, "settings": kept, **({"error": error} if error else {})}
+
     def set_midi_port(self, name):
         if self.usb_midi is None:
             return {"ok": False, "error": "USB MIDI needs python-rtmidi (pip install python-rtmidi)"}
@@ -1062,6 +1105,8 @@ def _handler(app):
             if path == "/api/dmx":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
+            if path == "/api/audio":
+                return self._json(app.audio_get(urllib.parse.parse_qs(query).get("devices", [""])[0] == "1"))
             if path.startswith("/api/preview/") and path.endswith(".png"):
                 output = urllib.parse.parse_qs(query).get("output", [None])[0]
                 found = app.preview_png(urllib.parse.unquote(path[len("/api/preview/"):-4]), output)
@@ -1110,6 +1155,8 @@ def _handler(app):
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/dmx":
                 return self._json(app.dmx_set(body.get("settings")))
+            if path == "/api/audio":
+                return self._json(app.audio_set(body.get("settings")))
             if path == "/api/midi/learn":
                 return self._json(app.midi_learn(body.get("address"), body.get("args"), body.get("value")))
             if path == "/api/midi/clear":

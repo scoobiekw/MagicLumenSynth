@@ -4,7 +4,7 @@ MagicLumenSynth's builds (`MagicLumenSynth.exe`, `MagicLumenSynth-mac-*.zip`) bu
 libraries below, and this file travels inside every build. Their licenses follow, as the
 libraries ship them. The Windows build was listed from its build machine's packages (the
 versions shown); the Mac builds bundle the same Python libraries, at the versions pip picks on
-GitHub's Macs, without SpoutGL, glfw, pythonnet, clr_loader, cffi, pycparser and av, and with the macOS
+GitHub's Macs, without SpoutGL, glfw, pythonnet, clr_loader, av and soundcard, and with the macOS
 libraries in the last section.
 
 The Windows build also bundles the Spout SDK inside SpoutGL (Spout, by Lynn Jarvis,
@@ -9240,6 +9240,107 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## sounddevice 0.5.6 (MIT), with PortAudio (MIT) and cffi
+
+Used by audio in (audio.py): the Audio settings' input device, analysed into the Measurements
+audio/level, low, mid and high. Its Windows and macOS wheels bundle PortAudio
+(http://www.portaudio.com/, by Ross Bencina and Phil Burk, MIT License, below) as a DLL or dylib.
+The Windows wheel also carries PortAudio DLLs built with Steinberg's ASIO SDK, which Steinberg
+licenses under the GNU General Public License, version 3 (as is this app); sounddevice loads those
+only when the environment variable SD_ENABLE_ASIO is set. It calls PortAudio through cffi, whose
+notice is above (the Mac builds bundle it, and pycparser, for this).
+
+```
+Copyright (c) 2015-2025 Matthias Geier
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### PortAudio (MIT)
+
+```
+PortAudio Portable Real-Time Audio Library
+Copyright (c) 1999-2011 Ross Bencina and Phil Burk
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files
+(the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+The PortAudio community makes the following non-binding requests: that any modifications to the
+library be sent to them for inclusion in the canonical version, and that all modifications be
+clearly marked as such.
+
+## soundcard 0.4.6 (BSD-3-Clause)
+
+Used by audio in from output devices on Windows (audio.py's LoopbackStream): what an output device
+plays, read through WASAPI loopback. The Windows build only. Pure Python: it calls Windows' audio
+APIs through cffi, whose notice is above. https://github.com/bastibe/SoundCard
+
+```
+Copyright (c) 2016 Bastian Bechtold
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the
+   distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived
+   from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ## LinkPython-extern 1.3.0 (Unlicense), with Ableton Link (GPL-2.0-or-later)
