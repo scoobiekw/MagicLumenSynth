@@ -30,8 +30,7 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
              "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen"),
              "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
-OTHER_KEYS = [("T", "Tap tempo"),
-              ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
+OTHER_KEYS = [("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
               ("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
               ("Tab", "The Mapping pane's next corner (Shift+Tab: the one before)"),
               ("Ctrl+Z / Ctrl+Y", "Undo / redo the Mapping pane's Mapping"),
@@ -138,7 +137,7 @@ def _view(window, ctx):
             _item("Fullscreen", "fullscreen", app_window=True),
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),
-            _item("Tidy node graph", "graph_tidy", title=TIDY_TIP),     # no key: T is tap tempo
+            _item("Tidy node graph", "graph_tidy", title=TIDY_TIP),     # no key: T is kept for the Mapping's test card (#68)
             # checked: the page's own setting (each window's page sets the check as it shows the menu)
             _item("MIDI Learn buttons", "midi_learn", checked=True,
                   title="Show the MIDI Learn buttons beside parameters, the clock and the Routers"),

@@ -275,7 +275,7 @@
       <div>Leader: <span id="leader">-</span></div>
       <ul class="sources" id="sources"></ul>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
-      <button id="tap" title="Tap tempo (T)">Tap</button>
+      <button id="tap" title="Tap tempo">Tap</button>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
         <input type="checkbox" id="link"> Ableton Link</label> <span id="linkPeers"></span></div>
     </div>
@@ -1249,7 +1249,6 @@ async function boot() {
   $("tap").onclick = () => send(CFG.control.tap);
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
-  document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "t" && !/INPUT|SELECT/.test(e.target.tagName)) send(CFG.control.tap); });
   document.addEventListener("keydown", e => {         // Full Screen off, and on again (Resolume's key)
     if (e.key.toLowerCase() === "d" && e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey) {
       e.preventDefault();
