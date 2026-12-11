@@ -448,6 +448,14 @@ def test_bad_salvo_messages_are_refused(host, action, name):
     salvo(host, action, name, ok=False)
 
 
+def test_a_patch_salvo_that_isnt_a_number_is_passed_over(host):
+    host.graph.instances["matrix1"].extra["salvos"] = {"x": {"output1": float("nan"), "output2": 3}, "y": "no"}
+    assert host.matrix("matrix1")["salvos"] == ["x"]
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    salvo(host, "load", "x")
+    assert shown(host) == [1, 3, 3]
+
+
 def test_a_salvo_isnt_for_other_modules(host):
     assert host.apply_control_message("/lumensynth/flat1/salvo/save", ["x"]) is False
     with pytest.raises(ValueError):

@@ -722,10 +722,10 @@ function updateMidiLearn(midi) {
 // A Matrix's Salvos (named sets of crosspoints, kept in the patch), shown while it uses Take:
 // Save keeps what is held for Take (or, with nothing held, every output's routing) under the name
 // typed; Load holds the chosen Salvo's crosspoints for Take. Over OSC they are always there
-// (/lumensynth/<matrix>/salvo/save|load|remove), and a load outside Take mode applies at once.
+// (CFG.control's salvo addresses, and remove), and a load outside Take mode applies at once.
 function salvoRow(inst) {
   const el = Object.assign(document.createElement("div"), {className: "salvos", hidden: true});
-  const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "salvo name", maxLength: 64});
+  const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "salvo name", maxLength: CFG.matrix.max_salvo_name});
   const save = Object.assign(document.createElement("button"), {className: "small", textContent: "Save salvo",
                                                                  title: "Save what is held for Take (with nothing held, every output's routing)"});
   const pick = document.createElement("select");
@@ -807,7 +807,8 @@ function matrixGrid(inst) {
       w.textContent = m.hidden_live ? `${m.hidden_live} hidden output${m.hidden_live > 1 ? "s" : ""} live` : "";
       w.title = m.hidden_live ? "Tick show all to see them" : "";
     }
-    title.textContent = `${inst.name}: crosspoints`;
+    const now = STATE && STATE.instances.find(i => i.id === inst.id);    // renamed since the pane was built
+    title.textContent = `${(now || inst).name}: crosspoints`;
     for (const r of salvos) r.update(m);
     if (pop.hidden) return;                     // drawn only while popped out
     const sig = JSON.stringify(m) + showAll.checked;

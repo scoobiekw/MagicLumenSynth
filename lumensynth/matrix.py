@@ -25,6 +25,8 @@ Its grid in the Parameters pane shows its Visible points: a point hidden there (
 edit, kept in the patch's "hidden") still routes; wiring a port shows it again, and a row's new
 spare starts shown.
 """
+import math
+
 from .edits import HIDDEN
 
 SERVICE = "matrix"      # its host service's name, and its LumenSynth module's id
@@ -55,7 +57,7 @@ def salvos(inst):
     if not isinstance(raw, dict):
         return {}
     return {str(name): {str(port): int(n) for port, n in ports.items()
-                        if isinstance(n, (int, float)) and not isinstance(n, bool)}
+                        if isinstance(n, (int, float)) and not isinstance(n, bool) and math.isfinite(n)}
             for name, ports in raw.items() if isinstance(ports, dict)}
 
 
