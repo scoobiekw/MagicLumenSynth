@@ -20,6 +20,11 @@ earlier ones. Absent `mapping`: one surface showing all of picture1 over all of 
 (default()). Fields this build doesn't read (masks, screen, a surface's mesh or soft edges:
 later tickets) are kept as they are.
 
+Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
+the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
+come and go with the surfaces and are ordinary parameters (OSC, MIDI learn, modulators, Presets,
+patches). The service multiplies each surface by its opacity and skips hidden ones.
+
 Edits (edits.py's form; the Host applies them in place: nothing compiles):
     {"op": "map", "id": "mapping1", "mapping": {...}}     replace the whole mapping
     {"op": "map_points", "id", "surface", "which": "to" | "from", "points": [[n, x, y], ...]}
@@ -58,6 +63,7 @@ from .store import Library
 
 MODULE = "mapping"              # the Mapping module's id
 FIELD = "mapping"               # the instance field the Host keeps it in
+SURFACES = "surfaces"           # its list of surfaces, which per-surface parameters repeat over
 MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE = (
     "map", "map_points", "map_add", "map_remove", "map_order", "map_surface", "map_cycle")
 MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM = "map_gesture", "map_undo", "map_redo", "map_transform"
@@ -155,6 +161,12 @@ def normalize(raw):
 def of(raw_instance):
     """A patch instance's mapping (normalized; the default where it has none)."""
     return normalize(raw_instance.get(FIELD))
+
+
+def items(mapping):
+    """The lists a Mapping holds that its per-item parameters repeat over (manifest "per_item"),
+    from a normalized mapping: {"surfaces": [surface ids, in order]}."""
+    return {SURFACES: [s["id"] for s in mapping["surfaces"]]}
 
 
 def find(mapping, sid):
