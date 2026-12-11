@@ -43,6 +43,12 @@ the host reads the manifest and runs the passes. A manifest says:
                     rate's accumulated position, in turns, into where the float is now (n of
                     its units a turn, the nearest way round) and starts the rate again from 0,
                     so nothing jumps and the value set is where it goes.
+                    "weighs": ["<float id>", ...] on a float makes it a weight, in seconds
+                    (Geometry's weight): those floats of the module (not rates, not whole) move
+                    as a critically damped mass following their glide, so a change starts
+                    slowly, eases in and keeps its momentum; from rest a step is 90% of the way
+                    there after the weight's seconds. A log float moves in log units. Weight 0
+                    is no mass: they move as they glide (params.py).
                     "field": true marks a field-driven float: it also takes a wire (to the
                     parameter's id) and a depth, and the shader reads it per pixel through
                     drive_<id>(<id>) (graph.py).
@@ -182,6 +188,7 @@ class Parameter:
     port: tuple = None          # one port's copy of a per_port parameter: (its declaration's id, n)
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
+    weighs: tuple = ()          # floats: the floats it gives weight to, in seconds ("weighs")
     tip: str = ""               # what the page shows on its label
     name: str = ""              # its label, where it isn't its id (a shader's INPUT's LABEL)
     shown_by: str = None        # a toggle of the module: the page shows it only while that is on
@@ -382,6 +389,10 @@ def _parameter(raw, where):
             raise ManifestError(f"{where}: only a float that isn't a rate absorbs a rate, with "
                                 f"{{rate, per_turn}} ({pid})")
         absorbs = (absorbs["rate"], float(absorbs["per_turn"]))
+    weighs = raw.get("weighs", [])
+    if not isinstance(weighs, list) or not all(isinstance(w, str) for w in weighs) \
+            or (weighs and (ptype != "float" or rate or whole or rng[0] < 0)):
+        raise ManifestError(f"{where}: only a float of seconds (not a rate) weighs, a list of parameter ids ({pid})")
     per_port = raw.get("per_port")
     if per_port is not None and (not isinstance(per_port, str) or ptype in ("trigger", "text") or field):
         raise ManifestError(f"{where}: per_port names a growing output, on a value parameter ({pid})")
@@ -389,7 +400,7 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_bar=rate == "per_bar",
-                     absorbs=absorbs, tip=str(raw.get("tip", "")), shown_by=raw.get("shown_by"))
+                     absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=raw.get("shown_by"))
 
 
 def _beats(choice):
@@ -418,6 +429,18 @@ def _check_absorbs(params, where):
     for p in params:
         if p.absorbs and not any(c.id == p.absorbs[0] and c.rate for c in params):
             raise ManifestError(f"{where}: parameter {p.id} absorbs a rate parameter, not {p.absorbs[0]!r}")
+
+
+def _check_weighs(params, where):
+    """What a weight weighs are floats of the module that aren't rates, whole or weights, each weighed once."""
+    seen = set()
+    for p in params:
+        for w in p.weighs:
+            c = next((c for c in params if c.id == w), None)
+            if c is None or c.type != "float" or c.rate or c.whole or c.weighs or c is p or w in seen:
+                raise ManifestError(f"{where}: parameter {p.id} weighs floats that aren't rates or whole, "
+                                    f"once each, not {w!r}")
+            seen.add(w)
 
 
 def _check_shown_by(params, where):
@@ -506,6 +529,7 @@ def load_manifest(folder):
     _check_quantize(params, where)
     _check_fades(params, where)
     _check_absorbs(params, where)
+    _check_weighs(params, where)
     _check_shown_by(params, where)
     _check_growing_outputs(outputs, params, where)
     inputs = _ports(raw.get("inputs", []), where)

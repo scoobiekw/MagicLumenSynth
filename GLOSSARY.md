@@ -114,6 +114,10 @@ _Avoid_: modulation input, CV
 The host smoothing a parameter's change over time.
 _Avoid_: lag, slew, smoothing
 
+**Weight**:
+Inertia the host gives a parameter's changes, such as Geometry's position, rotate and scale: a change starts slowly, eases in and keeps its momentum, where a Glide moves at full speed from the start.
+_Avoid_: smooth transform, damping, easing
+
 **Quality**:
 A module's choice between cheaper and more faithful rendering, set for every module at once by the host's Draft or Show level.
 _Avoid_: LOD, resolution

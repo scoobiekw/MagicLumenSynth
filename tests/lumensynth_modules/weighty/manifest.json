@@ -1,0 +1,18 @@
+{
+  "id": "weighty",
+  "version": "1.0.0",
+  "name": "Weighty (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "values", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "x", "type": "float", "range": [-10, 10], "default": 0, "glide": 0},
+    {"id": "zoom", "type": "float", "range": [0.1, 1000], "curve": "log", "default": 1, "glide": 0},
+    {"id": "loose", "type": "float", "range": [0, 10], "default": 0, "glide": 0},
+    {"id": "weight", "type": "float", "unit": "s", "range": [0, 5], "default": 1, "glide": 0, "weighs": ["x", "zoom"]}
+  ],
+  "passes": [
+    {"fragment": "weighty.frag"}
+  ]
+}
