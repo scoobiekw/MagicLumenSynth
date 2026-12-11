@@ -1,0 +1,408 @@
+"""The Mapping's projector window (#64, #67): which screen a stored `mapping.screen` finds again,
+and the windows the Host opens, draws, swaps and closes, through a stand-in for GLFW (no window
+opens here). Where the host has no projector windows (headless, tests, CI) it opens none and
+says why.
+
+The screens are a stand-in monitor list; the Mapping's picture comes from the test-only Markers
+module. The GL tests skip without an OpenGL 3.3 context."""
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+from lumensynth import Host, menu, projectors  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.projectors import Monitor, match  # noqa: E402
+from test_lumensynth_mapping import TEST_MODULES, Senders, mapped  # noqa: E402
+
+LAPTOP = Monitor("Built-in Display", 0, 0, 1920, 1080)
+PJ = Monitor("EPSON PJ", 1920, 0, 1920, 1200)
+PJ2 = Monitor("BenQ", 3840, 0, 1920, 1200)
+
+
+# ---------------------------------------------------------------- finding the screen again
+def test_a_screen_is_found_by_position_and_size_first():
+    stored = {"name": "Old name", "x": 3840, "y": 0, "width": 1920, "height": 1200}
+    assert match([LAPTOP, PJ, PJ2], stored) == PJ2
+
+
+def test_then_by_size_when_the_screen_moved():
+    stored = {"name": "Somewhere else", "x": -1920, "y": 0, "width": 1920, "height": 1200}
+    assert match([LAPTOP, PJ, PJ2], stored) == PJ        # the first of that size
+
+
+def test_then_by_name_when_its_size_changed():
+    stored = {"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1280, "height": 800}
+    assert match([LAPTOP, PJ], stored) == PJ
+
+
+def test_no_match_is_a_window():
+    stored = {"name": "Gone", "x": 1920, "y": 0, "width": 1280, "height": 800}
+    assert match([LAPTOP, PJ], stored) is None
+    assert match([], stored) is None
+    assert match([LAPTOP, PJ], {}) is None                # "In a window": no screen at all
+
+
+def test_a_partial_or_odd_stored_screen_never_fails():
+    assert match([LAPTOP, PJ], {"name": "EPSON PJ"}) == PJ
+    assert match([LAPTOP, PJ], {"width": "wide", "x": None, "name": 3}) is None
+
+
+# ---------------------------------------------------------------- a stand-in for GLFW
+class Backend:
+    """Stands in for GLFW on the frame thread: its monitors, and windows that record what they
+    are asked to do, in one shared log."""
+
+    def __init__(self, monitors=(LAPTOP, PJ)):
+        self.monitors_ = list(monitors)
+        self.log, self.windows, self.polls = [], [], 0
+
+    def monitors(self):
+        return list(self.monitors_)
+
+    def poll(self):
+        self.polls += 1
+
+    def window(self, monitor, size, title, on_close):
+        w = Window(self, monitor, size, title, on_close)
+        self.windows.append(w)
+        self.log.append(("open", title, monitor.name if monitor else None))
+        return w
+
+    def number(self, monitor, n):
+        w = Window(self, monitor, (monitor.width, monitor.height), f"Screen {n}", None)
+        w.number = n
+        self.windows.append(w)
+        self.log.append(("number", n, monitor.name))
+        return w
+
+    def open_windows(self):
+        return [w for w in self.windows if not w.closed]
+
+
+class Window:
+    def __init__(self, backend, monitor, size, title, on_close):
+        self.backend, self.monitor, self.size, self.title, self.on_close = backend, monitor, size, title, on_close
+        self.fullscreen = monitor is not None
+        self.drawn, self.swaps, self.closed, self.number = [], 0, False, None
+
+    def draw(self, texture):
+        self.drawn.append(texture)
+        self.backend.log.append(("draw", self.title))
+
+    def swap(self):
+        self.swaps += 1
+        self.backend.log.append(("swap", self.title))
+
+    def close(self):
+        self.closed = True
+        self.backend.log.append(("close", self.title))
+
+
+class Texture:
+    def __init__(self, glo, size):
+        self.glo, self.size = glo, size
+
+
+class Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+def shown(p, frames):
+    """Run frames on a Projectors: each a {owner: screen} of what the Mappings ask for."""
+    for wants in frames:
+        for owner, screen in wants.items():
+            p.show(owner, screen, Texture(7, (1920, 1200)))
+        p.end_frame(set(wants) | {"other"})
+
+
+def on(screen):
+    return {**screen, "window": True}
+
+
+def test_a_stored_screen_opens_full_screen_on_it_and_shows_the_mapping():
+    b = Backend()
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [{"map1": on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200})}] * 3)
+    [w] = b.open_windows()
+    assert w.monitor == PJ and w.fullscreen
+    assert len(w.drawn) == 3 and w.swaps == 3
+    assert w.drawn[-1].glo == 7                         # the Mapping's own (encoded) texture
+    s = p.statuses()["map1"]
+    assert s["showing"] and s["screen"] == "EPSON PJ" and s["error"] is None
+
+
+def test_a_missing_screen_opens_a_window_instead_and_says_so():
+    b = Backend(monitors=[LAPTOP])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [{"map1": on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200})}])
+    [w] = b.open_windows()
+    assert w.monitor is None and not w.fullscreen
+    s = p.statuses()["map1"]
+    assert s["showing"] and s["screen"] is None and "EPSON PJ" in s["warning"]
+    shown(p, [{"map1": on({})}])                        # "In a window" asked for: nothing to warn of
+    assert p.statuses()["map1"]["warning"] is None
+
+
+def test_the_window_moves_when_its_screen_comes_back():
+    b = Backend(monitors=[LAPTOP])
+    p = projectors.Projectors(backend=b, enabled=True, clock=(clock := Clock()))
+    want = {"map1": on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200})}
+    shown(p, [want])
+    b.monitors_.append(PJ)
+    clock.t += projectors.LIST_EVERY
+    shown(p, [want, want])
+    old, new = b.windows
+    assert old.closed and new.monitor == PJ and not new.closed
+
+
+def test_every_window_draws_then_every_window_swaps_in_one_loop():
+    b = Backend(monitors=[LAPTOP, PJ, PJ2])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [{"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200}),
+               "map2": on({"x": 3840, "y": 0, "width": 1920, "height": 1200})}])
+    frame = [e[0] for e in b.log if e[0] in ("draw", "swap")]
+    assert frame == ["draw", "draw", "swap", "swap"]
+
+
+def test_each_window_reports_its_presented_rate():
+    b = Backend()
+    p = projectors.Projectors(backend=b, enabled=True, clock=(clock := Clock()))
+    for _ in range(30):
+        shown(p, [{"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200})}])
+        clock.t += 1 / 50
+    assert p.statuses()["map1"]["rate"] == pytest.approx(50, abs=0.5)
+
+
+def test_esc_closes_that_window_only_and_asks_the_host_to_forget_it():
+    b = Backend(monitors=[LAPTOP, PJ, PJ2])
+    p = projectors.Projectors(backend=b, enabled=True)
+    closed = []
+    p.on_closed = closed.append
+    wants = {"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200}),
+             "map2": on({"x": 3840, "y": 0, "width": 1920, "height": 1200})}
+    shown(p, [wants])
+    first, second = b.windows
+    first.on_close()                                    # Esc on map1's window
+    shown(p, [wants])                                   # the host hasn't caught up yet
+    assert first.closed and not second.closed and closed == ["map1"]
+    assert len(b.windows) == 2                          # not reopened while the host forgets it
+
+
+def test_a_mapping_that_stops_asking_closes_its_window():
+    b = Backend()
+    p = projectors.Projectors(backend=b, enabled=True)
+    want = on({"x": 1920, "y": 0, "width": 1920, "height": 1200})
+    shown(p, [{"map1": want}, {"map1": {**want, "window": False}}])
+    assert b.windows[0].closed and "map1" not in p.statuses()
+    shown(p, [{"map1": want}, {}])                      # gone from the patch
+    assert all(w.closed for w in b.windows)
+
+
+def test_where_there_are_no_projector_windows_nothing_opens_and_it_says_why():
+    b = Backend()
+    p = projectors.Projectors(backend=b)                # not enabled: headless
+    shown(p, [{"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200})}])
+    assert b.windows == [] and b.polls == 0
+    s = p.statuses()["map1"]
+    assert not s["showing"] and "headless" in s["error"]
+    assert p.screen_list() == []
+    off = projectors.Projectors(platform="linux", enabled=True)
+    assert "Windows only" in off.why_not()
+
+
+def test_identify_shows_each_screens_number_on_it_for_a_few_seconds():
+    b = Backend(monitors=[LAPTOP, PJ, PJ2])
+    p = projectors.Projectors(backend=b, enabled=True, clock=(clock := Clock()))
+    p.identify()
+    shown(p, [{}])
+    numbers = [w for w in b.windows if w.number]
+    assert [(w.number, w.monitor) for w in numbers] == [(1, LAPTOP), (2, PJ), (3, PJ2)]
+    assert all(w.swaps == 1 for w in numbers)
+    clock.t += projectors.IDENTIFY_SECONDS + 0.1
+    shown(p, [{}])
+    assert all(w.closed for w in numbers)
+
+
+def test_the_screen_list_numbers_screens_as_identify_does():
+    b = Backend(monitors=[LAPTOP, PJ])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [{}])
+    assert p.screen_list() == [
+        {"n": 1, "name": "Built-in Display", "x": 0, "y": 0, "width": 1920, "height": 1080},
+        {"n": 2, "name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200}]
+
+
+def test_a_window_that_wont_open_says_why_and_is_tried_again_later_not_every_frame():
+    b = Backend()
+    opens = []
+
+    def broken(*args):
+        opens.append(args)
+        raise RuntimeError("no GL 3.3")
+    b.window = broken
+    p = projectors.Projectors(backend=b, enabled=True, clock=(clock := Clock()))
+    want = {"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200})}
+    shown(p, [want] * 5)
+    assert len(opens) == 1 and "no GL 3.3" in p.statuses()["map1"]["error"]
+    clock.t += projectors.LIST_EVERY
+    shown(p, [want])
+    assert len(opens) == 2
+
+
+def test_release_closes_every_window():
+    b = Backend()
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [{"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200})}])
+    p.release()
+    assert all(w.closed for w in b.windows)
+
+
+# ---------------------------------------------------------------- the View menu
+def test_the_view_menu_offers_each_mapping_its_screens_a_window_identify_and_close():
+    ctx = {"mappings": [{"id": "map1", "name": "Left PJ", "screen": {"name": "EPSON PJ", "window": True}}],
+           "projector_screens": [{"n": 1, "name": "Built-in Display", "x": 0, "y": 0, "width": 1920, "height": 1080},
+                                 {"n": 2, "name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200}]}
+    view = menu.build("main", ctx)["menus"][2]["items"]
+    pw = next(i for i in view if i.get("label") == "Projector window")
+    left = next(i for i in pw["items"] if i.get("label") == "Left PJ")
+    labels = [i.get("label") for i in left["items"]]
+    assert labels[:3] == ["1: Built-in Display (1920 × 1080)", "2: EPSON PJ (1920 × 1200)", "In a window"]
+    assert left["items"][1]["checked"] and not left["items"][0]["checked"]
+    assert left["items"][1]["action"] == "projector"
+    assert left["items"][1]["args"] == {"id": "map1", "screen": {"name": "EPSON PJ", "x": 1920, "y": 0,
+                                                                  "width": 1920, "height": 1200}}
+    close = next(i for i in left["items"] if i.get("label") == "Close")
+    assert close["args"] == {"id": "map1", "screen": None} and close["enabled"]
+    assert any(i.get("label") == "Identify screens" and i["action"] == "projector_identify" for i in pw["items"])
+    assert "projector" in menu.ACTIONS and "projector_identify" in menu.ACTIONS
+
+
+def test_without_mappings_the_projector_menu_says_why():
+    view = menu.build("main", {})["menus"][2]["items"]
+    pw = next(i for i in view if i.get("label") == "Projector window")
+    assert not pw["enabled"] and "Mapping" in pw["title"]
+    headless = {"mappings": [{"id": "map1", "name": "Map", "screen": None}], "projector_error": "Windows only"}
+    pw = next(i for i in menu.build("main", headless)["menus"][2]["items"] if i.get("label") == "Projector window")
+    assert not pw["enabled"] and pw["title"] == "Windows only"
+
+
+# ---------------------------------------------------------------- through the Host
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def make_host(ctx, backend):
+    return Host((64, 48), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=Senders(),
+                projectors=projectors.Projectors(backend=backend, enabled=True))
+
+
+def mapping_patch(screen=None, width=96, height=60):
+    patch = mapped(width=width, height=height)
+    if screen is not None:
+        patch["instances"][-1]["mapping"] = {"surfaces": [{"id": "surface1"}], "screen": screen}
+    return patch
+
+
+def test_a_patch_with_a_screen_opens_its_window_with_the_mapping_at_its_own_size(ctx):
+    b = Backend()
+    with make_host(ctx, b) as host:
+        host.load_patch(mapping_patch(on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200})))
+        host.run_frame()
+        [w] = b.open_windows()
+        assert w.monitor == PJ and w.drawn[-1].size == (96, 60)
+        assert host.status()["outputs"]["map1"]["projector"]["showing"]
+
+
+def test_choosing_a_screen_is_an_edit_kept_in_the_patch_outside_the_undo(ctx):
+    b = Backend()
+    with make_host(ctx, b) as host:
+        host.load_patch(mapping_patch())
+        host.run_frame()
+        assert b.windows == []
+        compiles = host.status()["compiles"]
+        host.apply_edits([{"op": "map_screen", "id": "map1", "screen": {"name": "EPSON PJ", "x": 1920, "y": 0,
+                                                                        "width": 1920, "height": 1200}}])
+        host.run_frame()
+        assert host.status()["compiles"] == compiles     # in place
+        assert b.open_windows()[0].monitor == PJ
+        saved = host.patch()["instances"][-1]["mapping"]["screen"]
+        assert saved == {"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200, "window": True}
+        host.apply_edits([{"op": "map_undo", "id": "map1"}])     # nothing to undo: the screen stays
+        assert host.patch()["instances"][-1]["mapping"]["screen"]["window"]
+        host.apply_edits([{"op": "map_screen", "id": "map1", "screen": None}])     # Close
+        host.run_frame()
+        assert b.open_windows() == []
+        assert host.patch()["instances"][-1]["mapping"]["screen"]["name"] == "EPSON PJ"   # kept for next time
+
+
+def test_reopening_the_patch_reopens_the_window_on_the_same_screen(ctx):
+    b = Backend()
+    with make_host(ctx, b) as host:
+        host.load_patch(mapping_patch(on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200})))
+        host.run_frame()
+        patch = host.patch()
+    b2 = Backend(monitors=[PJ, LAPTOP])                  # the screens listed in another order
+    with make_host(ctx, b2) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        assert b2.open_windows()[0].monitor == PJ
+
+
+def test_esc_on_the_window_closes_it_and_the_patch_remembers(ctx):
+    b = Backend()
+    with make_host(ctx, b) as host:
+        host.load_patch(mapping_patch(on({"x": 1920, "y": 0, "width": 1920, "height": 1200})))
+        host.run_frame()
+        b.windows[0].on_close()
+        host.run_frame()
+        host.run_frame()
+        assert b.open_windows() == []
+        assert host.patch()["instances"][-1]["mapping"]["screen"]["window"] is False
+
+
+def test_a_bad_screen_edit_changes_nothing(ctx):
+    b = Backend()
+    with make_host(ctx, b) as host:
+        host.load_patch(mapping_patch())
+        with pytest.raises(ValueError):
+            host.apply_edits([{"op": "map_screen", "id": "map1", "screen": "EPSON"}])
+        assert "screen" not in host.patch()["instances"][-1].get("mapping", {})
+
+
+def test_identify_through_the_host(ctx):
+    b = Backend()
+    with make_host(ctx, b) as host:
+        host.load_patch(mapping_patch())
+        host.identify_screens()
+        host.run_frame()
+        assert sorted(w.number for w in b.windows) == [1, 2]
+
+
+def test_undoing_a_surface_edit_or_loading_a_mapping_file_keeps_the_screen(ctx, tmp_path):
+    b = Backend()
+    with Host((64, 48), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=Senders(), folder=str(tmp_path),
+              projectors=projectors.Projectors(backend=b, enabled=True)) as host:
+        host.load_patch(mapping_patch())
+        host.save_mapping("map1", "bare")
+        host.apply_edits([{"op": "map_points", "id": "map1", "surface": "surface1", "which": "to",
+                           "points": [[1, 0.1, 0.1]]}])
+        host.apply_edits([{"op": "map_screen", "id": "map1", "screen": {"x": 1920, "y": 0, "width": 1920,
+                                                                        "height": 1200}}])
+        host.apply_edits([{"op": "map_undo", "id": "map1"}])
+        m = host.patch()["instances"][-1]["mapping"]
+        assert m["surfaces"][0]["to"][0] == [0, 0] and m["screen"]["window"]
+        host.load_mapping("map1", "bare")
+        assert host.patch()["instances"][-1]["mapping"]["screen"]["window"]

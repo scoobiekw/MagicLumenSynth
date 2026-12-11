@@ -1103,7 +1103,9 @@ function render(s) {
       u.title.textContent = inst.name; u.title.title = `${inst.name}: double-click to rename`;
     }
     const screen = inst.output && inst.output.screen;
-    u.err.textContent = inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning)) || "";
+    const pj = inst.output && inst.output.projector;        // a Mapping's projector window
+    u.err.textContent = inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning))
+      || (pj && (pj.error || pj.warning)) || "";
     if (inst.receives_over) {
       const r = inst.source;
       const size = (r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "")
@@ -1133,7 +1135,9 @@ function render(s) {
     }
     if (inst.sends_over) {
       const o = inst.output;
-      u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "");
+      u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "")
+        + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
+           + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "");
     }
     for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
     if (u.grid && inst.matrix) u.grid.update(inst.matrix);
@@ -1595,6 +1599,8 @@ const menubar = (() => {
       window.open(`/full?output=${encodeURIComponent(a.output)}`, "lumensynth-full");
     },
     full_preview_close: () => winApi() && winApi().full_preview_close(),
+    projector: a => api("/api/edit", {edits: [{op: "map_screen", id: a.id, screen: a.screen}]}).then(done),
+    projector_identify: () => api("/api/mapping", {action: "identify"}).then(done),
     fullscreen: () => {
       if (winApi()) return winApi().fullscreen(WINDOW);
       if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen();

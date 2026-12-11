@@ -32,7 +32,8 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         (linear filtering) over its input region and lands on its corner pin through a
         homography (regions.py), so no cell creases, composited premultiplied-over. After the
         pass, that texture is encoded as Video Out's frames are (with `highlights`) at its own
-        size and sent under `sender` (empty: nothing). Sets:
+        size and sent under `sender` (empty: nothing), and shown in its projector window when
+        its mapping's `screen` asks for one (projectors.py). Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
           vec2 mapping_size         width, height in px
 
@@ -407,6 +408,8 @@ class MappingService(SendService):
             sends.send(sends.system, name, self.texture, inst.id)
         else:
             sends.open(sends.system, name, inst.id)
+        if on_air:                              # its projector window (projectors.py), drawn after every send
+            sends.projectors.show(inst.id, (inst.extra.get(mapping_module.FIELD) or {}).get("screen"), self.texture)
 
     def release(self):
         for obj in (self.surface_vao, self.surface_program, self.sampler,

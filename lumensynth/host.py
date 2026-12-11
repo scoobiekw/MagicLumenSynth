@@ -337,7 +337,7 @@ def _wired(wires):
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None,
                  platform=None, folder=None, receivers=open_receiver, sources=list_sources,
-                 link_session=open_session, shader_dirs=None, plugin_dirs=None):
+                 link_session=open_session, shader_dirs=None, plugin_dirs=None, projectors=None):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
         module_dirs: folders of modules to use instead of the host's own (tests).
@@ -359,7 +359,9 @@ class Host:
         settings folder's Shaders/ISF and Shaders/Shadertoy, none without a settings folder.
         plugin_dirs: where FFGL plugins are found (ffgl_sources.py); by default the settings
         folder's Shaders/FFGL, none without a settings folder. With a settings folder, its
-        Shaders folder is set up first (shader_import.prepare: the old layout moved in)."""
+        Shaders folder is set up first (shader_import.prepare: the old layout moved in).
+        projectors: the Mappings' projector windows (projectors.Projectors); by default none
+        open (headless) until the app enables them; tests give one with a stand-in for GLFW."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
@@ -376,7 +378,8 @@ class Host:
         self.registry = Registry(module_dirs or (MODULES_DIR,), shader_dirs,
                                  lambda dirs: shader_sources.find(dirs) + self.plugins.modules())
         self.graph = None
-        self.sends = Sends(senders, platform)   # the Outputs' senders (sends.py), kept across patches
+        self.sends = Sends(senders, platform, projectors=projectors)   # the Outputs' senders (sends.py), kept across patches
+        self.sends.projectors.on_closed = self._projector_closed
         self.receives = Receives(receivers, sources, platform)  # the source modules' (receives.py), too
         self.sends.screens.on_toggle = lambda: self.apply_control_message(FULL_SCREEN_TOGGLE, [])
         self._screens_off = []              # the Full Screens the toggle switched off, to switch on again
@@ -478,6 +481,8 @@ class Host:
             outputs = {k: dict(v) for k, v in self.sends.status.items()}
             for k, v in self.sends.screens.statuses().items():      # a Full Screen's window
                 outputs.setdefault(k, {})["screen"] = v
+            for k, v in self.sends.projectors.statuses().items():   # a Mapping's projector window
+                outputs.setdefault(k, {})["projector"] = v
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
@@ -1289,6 +1294,15 @@ class Host:
             size = MappingService.output_size(self.graph.values(inst))
             return {"mapping": mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), "size": list(size)}
 
+    def _projector_closed(self, instance_id):
+        """Esc closed a Mapping's projector window (frame thread): its screen says so from the
+        next frame, as the View menu's Close does."""
+        self._pending_edits.append([{"op": mapping_module.MAP_SCREEN, "id": instance_id, "screen": None}])
+
+    def identify_screens(self):
+        """Show each screen's number on it for a few seconds (projectors.Projectors.identify)."""
+        self.sends.projectors.identify()
+
     def mapping_names(self):
         """The mapping files kept (mapping.Mappings), sorted ignoring case."""
         return self.mappings.names()
@@ -1457,6 +1471,8 @@ class Host:
             if old is None or raw["id"] in undoing or old.get(mapping_module.FIELD) == raw.get(mapping_module.FIELD):
                 continue
             ops = {e.get("op") for e in edits if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()}
+            if ops == {mapping_module.MAP_SCREEN}:
+                continue                        # the machine's screen, not the calibration: no undo step
             self._history(raw["id"]).record(mapping_module.of(old), ops == {mapping_module.MAP_POINTS})
 
     def _rename_sources(self, before, edited):

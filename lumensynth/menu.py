@@ -12,6 +12,9 @@ An item is {"separator": true} or
 The page carries out the actions (see ACTIONS); the menu only names them.
 
 context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes": [[w, h]],
+          "mappings": [{"id", "name", "screen"}] (the Mappings, with their mapping.screen),
+          "projector_screens": [{"n", "name", "x", "y", "width", "height"}] (projectors.py),
+          "projector_error": why there are no projector windows, or None,
           "canvas": [w, h], "patches": [names], "patch_name": str | None,
           "bundled": [names] (bundled.py: listed under the saved patches),
           "layout": layout.py's layout, "pane_names": {pane id: name},
@@ -19,12 +22,14 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
 """
 from . import layout as layout_module
 from .node_graph import TIDY_TIP
+from .projectors import Monitor, match, wanted
 
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "quit",
            "delete_selected", "rename_selected", "canvas", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
-           "full_preview", "full_preview_close", "fullscreen", "pane_to_window", "layout_reset",
+           "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
+           "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "check_updates", "check_updates_on_start", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
@@ -71,6 +76,29 @@ def full_preview_items(outputs, screens):
             sub.append(_item("Fullscreen", "full_preview", {"output": oid, "mode": "fullscreen"}, app_window=True))
         items.append(_item(name, items=sub))
     items += [SEPARATOR, _item("Close full preview", "full_preview_close", app_window=True)]
+    return items
+
+
+def projector_items(mappings, screens):
+    """Projector window's submenu: per Mapping, each screen (checked: the one its window is on),
+    an ordinary window, and Close; then Identify, which numbers the screens as listed here."""
+    monitors = [Monitor(s["name"], s["x"], s["y"], s["width"], s["height"]) for s in screens]
+    items = []
+    for m in mappings:
+        screen, on = m.get("screen"), wanted(m.get("screen"))
+        at = match(monitors, screen) if on else None
+        sub = [_item(f"{s['n']}: {s['name']} ({s['width']} × {s['height']})", "projector",
+                     {"id": m["id"], "screen": {k: s[k] for k in ("name", "x", "y", "width", "height")}},
+                     checked=at is not None and at == monitors[i])
+               for i, s in enumerate(screens)]
+        sub += [_item("In a window", "projector", {"id": m["id"], "screen": {}}, checked=on and at is None,
+                      title="An ordinary window, on no screen of its own"),
+                SEPARATOR,
+                _item("Close", "projector", {"id": m["id"], "screen": None}, enabled=on,
+                      title="Esc on the window closes it too")]
+        items.append(_item(m["name"], items=sub))
+    items += [SEPARATOR, _item("Identify screens", "projector_identify",
+                               title="Each screen's number on it, for a few seconds")]
     return items
 
 
@@ -122,6 +150,7 @@ def _panes(ctx):
 
 def _view(window, ctx):
     names = ctx.get("pane_names") or {}
+    mappings = ctx.get("mappings") or []
     wids = [w["id"] for w in (ctx.get("layout") or {}).get("windows", [])]
     panes = []
     for pane, at in _panes(ctx):
@@ -131,6 +160,10 @@ def _view(window, ctx):
     return [_item("Full preview", items=full_preview_items(ctx.get("outputs") or [], ctx.get("screens") or []),
                   enabled=bool(ctx.get("outputs")),
                   title=None if ctx.get("outputs") else "The patch has no Outputs"),
+            _item("Projector window", items=projector_items(mappings, ctx.get("projector_screens") or []),
+                  enabled=bool(mappings) and not ctx.get("projector_error"),
+                  title=(ctx.get("projector_error") or None) if mappings
+                  else "The patch has no Mappings: add one (Outputs) to show it on a projector"),
             _item("Fullscreen", "fullscreen", app_window=True),
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),

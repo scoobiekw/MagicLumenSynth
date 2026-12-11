@@ -33,6 +33,10 @@ LIST_EVERY = 1.0        # s between looks at the displays (plugged in, unplugged
 STARTUP_GUARD = 10.0    # s at most that startup waits to see the app's own window
 
 Display = namedtuple("Display", "name label device x y width height")
+# GLFW keeps one list of windows and monitors for the process: the Full Screen windows' thread and
+# the projector windows (projectors.py, on the frame thread) take this around every GLFW call but
+# a window's own drawing and swap (which GLFW lets any thread make)
+GLFW_LOCK = threading.RLock()
 Want = namedtuple("Want", "display scaling sender")
 
 
@@ -268,14 +272,20 @@ class _Glfw:
 
     def __init__(self):
         import glfw
-        if not glfw.init():
-            raise RuntimeError("GLFW didn't start")
+        with GLFW_LOCK:
+            if not glfw.init():
+                raise RuntimeError("GLFW didn't start")
         self.glfw = glfw
 
     def poll(self):
-        self.glfw.poll_events()
+        with GLFW_LOCK:
+            self.glfw.poll_events()
 
     def displays(self):
+        with GLFW_LOCK:
+            return self._displays()
+
+    def _displays(self):
         g, out = self.glfw, []
         for m in g.get_monitors() or []:
             name = g.get_monitor_name(m)
@@ -293,10 +303,12 @@ class _Glfw:
         return _app_display_devices(set(exclude))
 
     def window(self, display, sender, on_toggle=None):
-        return _Window(self.glfw, display, sender, on_toggle)
+        with GLFW_LOCK:
+            return _Window(self.glfw, display, sender, on_toggle)
 
     def terminate(self):
-        self.glfw.terminate()
+        with GLFW_LOCK:
+            self.glfw.terminate()
 
 
 class _Window:
@@ -332,8 +344,9 @@ class _Window:
     def place(self, display):
         at = (display.x, display.y, display.width, display.height)
         if at != self._at:
-            self.glfw.set_window_pos(self.win, display.x, display.y)
-            self.glfw.set_window_size(self.win, display.width, display.height)
+            with GLFW_LOCK:
+                self.glfw.set_window_pos(self.win, display.x, display.y)
+                self.glfw.set_window_size(self.win, display.width, display.height)
             self.display, self._at = display.name, at
 
     def _receive(self):
@@ -373,7 +386,8 @@ class _Window:
                     obj.release()
             self.ctx.release()
         finally:
-            self.glfw.destroy_window(self.win)         # which leaves no context current
+            with GLFW_LOCK:
+                self.glfw.destroy_window(self.win)     # which leaves no context current
 
 
 def _toggle_key(glfw, on_toggle):
