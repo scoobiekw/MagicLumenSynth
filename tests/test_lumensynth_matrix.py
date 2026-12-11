@@ -425,3 +425,11 @@ def test_the_page_hides_a_parameter_while_its_toggle_is_off_and_the_grid_shows_h
     assert "row.hidden = !liveValue(inst, p.shown_by);" in page
     assert ".param[hidden] { display: none; }" in page        # .param's display: grid would show it
     assert 'held ? "held" : ""' in page
+
+
+def test_the_page_shows_the_grid_in_a_pop_out_not_in_the_parameters_pane():
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert 'className: "popover matrix-popout", hidden: !matrixOpen.has(inst.id)' in page
+    assert "pop.append(scroll, midi);" in page                 # the grid and its MIDI learn: in the pop-out
+    assert "if (pop.hidden) return;" in page                   # drawn only while popped out
