@@ -87,7 +87,10 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
         measuring the rest of its picture (#190). When a source its Picture comes from opens or
         reopens (Graph.openings), it restarts its Measurements (Measurements.restart), so a Trigger
         from them (measure_triggers.py) disarms and waits for them to settle: a camera starting
-        in a bright room, or dark while its exposure settles, fires nothing (#186). A Tracker is
+        in a bright room, or dark while its exposure settles, fires nothing (#186). A clean_plate
+        pressed before a camera's first frame keeps the black it shows (press it again once the
+        room is there); one that waited for every source would never keep a picture with a
+        silent source in it. A Tracker is
         watched (on_air.py): its chain runs even when nothing on air shows it.
         Its clean_plate Trigger keeps the frame as the background: the GPU copies the input
         (sRGB-encoded) into a plate texture at once, and the small frame read back that frame
