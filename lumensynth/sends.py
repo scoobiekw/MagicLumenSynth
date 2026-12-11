@@ -1,14 +1,16 @@
-"""Video sends: the host's senders for its Output modules, over Spout (Windows) and Syphon (macOS).
+"""Video sends: the host's senders for its Output modules, over Spout (Windows), Syphon (macOS)
+and NDI.
 
 A sender is opened by system ("spout" or "syphon") and name, and is sent a moderngl RGBA8
 texture (sRGB, straight alpha, GL's bottom-up rows) once a frame; the frame is turned the right
-way up for the receiver here. Neither library is needed to import this module or to run the
-host: each is imported when a sender of its system is first opened, and where it is missing the
-Output reports why and sends nothing.
+way up for the receiver here. No library is needed to import this module or to run the host:
+each is imported when a sender of its system is first opened, and where it is missing the Output
+reports why and sends nothing.
 
 Video Out sends over the host's video system (Sends.system): Spout on Windows, Syphon on macOS,
 chosen by platform at run time and never stored in a patch, so a patch made on one sends on
-the other.
+the other. NDI Out sends over NDI on either (cyndilib, over the NDI runtime installed on the
+computer: ndi_runtime.py), at the canvas size, declaring the host's frame rate (Sends.frame_rate).
 
 Senders belong to the Host, not to a patch, so loading a patch that sends under the same name
 keeps the same sender (receivers stay connected) instead of opening a second one beside it.
@@ -17,13 +19,17 @@ Adapted from Magic Moire Studio's live_output.py and the host prototype's Spout 
 imported).
 """
 import sys
+import threading
+from fractions import Fraction
 
 import numpy as np
 
+from . import ndi_runtime
+from .live import FPS
 from .screens import Screens
 
 GL_TEXTURE_2D = 0x0DE1
-SYSTEMS = {"spout": "Spout", "syphon": "Syphon"}
+SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI"}
 
 
 def video_system(platform=None):
@@ -92,6 +98,104 @@ class SyphonSender:
         self.server.stop()
 
 
+class NdiSender:
+    """Sends the frame as an NDI source named `name` (receivers list it as "COMPUTER (name)"),
+    full NDI, RGBA, a frame late: send() reads the texture into one of two pixel buffers without
+    waiting for the GPU and passes on the one read the frame before, which a thread of its own
+    turns the right way up and hands to NDI, so the frame thread never waits on the GPU or on
+    NDI. While that thread is still busy, a newer frame replaces the one waiting.
+    The stream says its size and frame rate, which can't change while it is open, so a frame of
+    another size, or a new `frame_rate`, reopens it under the same name (receivers reconnect by
+    themselves). Unclocked: the host paces its frames."""
+
+    def __init__(self, name, frame_rate=FPS):
+        try:
+            ndi_runtime.load()
+            from cyndilib.sender import Sender
+            from cyndilib.video_frame import VideoSendFrame
+            from cyndilib.wrapper.ndi_structs import FourCC
+        except (ImportError, OSError) as e:
+            raise Unavailable(ndi_runtime.missing(e, "NDI Out")) from e
+        self._sender_class, self._frame_class, self._rgba = Sender, VideoSendFrame, FourCC.RGBA
+        self.name, self.frame_rate = name, frame_rate
+        self.sender, self._shape = None, None           # the open stream and its (w, h, rate)
+        self.error = None                               # why the last frame failed (the thread's)
+        self._buffers, self._size, self._next, self._pending = [], None, 0, None
+        self._cond = threading.Condition()
+        self._job, self._busy, self._stopped = None, False, False
+        self._thread = threading.Thread(target=self._run, name=f"NDI Out {name}", daemon=True)
+        self._thread.start()
+
+    def send(self, texture):
+        w, h = texture.size
+        if self._size != (w, h):
+            self._release_buffers()
+            self._buffers = [texture.ctx.buffer(reserve=w * h * 4) for _ in range(2)]
+            self._size = (w, h)
+        if self._pending is not None:                   # read last frame: done on the GPU by now
+            with self._cond:
+                self._job = (self._buffers[self._pending].read(), w, h, self.frame_rate)
+                self._cond.notify_all()
+        texture.read_into(self._buffers[self._next], alignment=1)      # no wait
+        self._pending, self._next = self._next, 1 - self._next
+        if self.error is not None:
+            raise RuntimeError(self.error)
+
+    def flush(self):
+        """Wait until the frames passed on have gone to NDI (tests)."""
+        with self._cond:
+            self._cond.wait_for(lambda: (self._job is None and not self._busy) or self._stopped)
+
+    def _run(self):
+        while True:
+            with self._cond:
+                self._cond.wait_for(lambda: self._job is not None or self._stopped)
+                if self._stopped:
+                    return
+                (data, w, h, rate), self._job, self._busy = self._job, None, True
+            try:
+                if self._shape != (w, h, rate):
+                    self._open(w, h, rate)
+                rows = np.frombuffer(data, np.uint8).reshape(h, w * 4)[::-1]      # GL's are bottom-up
+                self.sender.write_video_async(np.ascontiguousarray(rows).ravel())  # copied: returns at once
+                self.error = None
+            except Exception as e:
+                self.error = str(e)
+            finally:
+                with self._cond:
+                    self._busy = False
+                    self._cond.notify_all()
+
+    def _open(self, w, h, rate):
+        self._close()
+        frame = self._frame_class()
+        frame.set_resolution(w, h)
+        frame.set_frame_rate(Fraction(rate))
+        frame.set_fourcc(self._rgba)
+        sender = self._sender_class(self.name, clock_video=False)
+        sender.set_video_frame(frame)
+        sender.open()
+        self.sender, self._shape = sender, (w, h, rate)
+
+    def _close(self):
+        if self.sender is not None:
+            self.sender, self._shape, sender = None, None, self.sender
+            sender.close()
+
+    def _release_buffers(self):
+        for buffer in self._buffers:
+            buffer.release()
+        self._buffers, self._size, self._pending = [], None, None
+
+    def release(self):
+        with self._cond:
+            self._stopped = True
+            self._cond.notify_all()
+        self._thread.join(timeout=5)
+        self._close()
+        self._release_buffers()
+
+
 def open_sender(system, name):
     """A sender of `system` named `name`. Raises Unavailable."""
     if system == "spout":
@@ -102,6 +206,8 @@ def open_sender(system, name):
         if sys.platform != "darwin":
             raise Unavailable("Syphon is macOS only")
         return SyphonSender(name)
+    if system == "ndi":
+        return NdiSender(name)
     raise Unavailable(f"unknown send system {system!r}")
 
 
@@ -109,11 +215,14 @@ class Sends:
     """The host's senders, by (system, name), opened with `open_sender(system, name)` when an
     Output first asks for one. `system` is the video system the Outputs send over, for
     `platform` (video_system). Within a frame a name is one Output's: another Output asking for
-    it sends nothing and says why. end_frame() releases the senders no Output used that frame."""
+    it sends nothing and says why. end_frame() releases the senders no Output used that frame.
+    frame_rate is the rate the host runs at (the app keeps it up to date), which an NDI stream
+    declares."""
 
     def __init__(self, open_sender=open_sender, platform=None, screens=None):
         self.open_sender = open_sender
         self.system = video_system(platform)
+        self.frame_rate = FPS
         self.screens = Screens(platform) if screens is None else screens   # the Full Screen windows
         self.senders = {}           # (system, name) -> sender
         self.unavailable = {}       # system -> why (asked once)
@@ -151,6 +260,8 @@ class Sends:
         sender = self._sender(system, name, owner)
         if sender is None:
             return
+        if hasattr(sender, "frame_rate"):      # an NDI stream says the host's rate
+            sender.frame_rate = self.frame_rate
         try:
             sender.send(texture)
             self.status[owner]["sending"] = True

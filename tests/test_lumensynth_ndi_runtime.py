@@ -1,7 +1,10 @@
-"""NDI In uses the NDI runtime installed on the computer (ndi_runtime.py), and the Windows build
-leaves cyndilib's copy of it out (tools/leave_out_ndi_runtime.py)."""
+"""NDI In and NDI Out use the NDI runtime installed on the computer (ndi_runtime.py), and the
+Windows build leaves cyndilib's copy of it out (tools/leave_out_ndi_runtime.py)."""
 import os
+import subprocess
 import sys
+
+import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -64,3 +67,34 @@ def test_a_runtime_too_old_for_cyndilib_is_named_as_such(monkeypatch):
     why = ndi_runtime.missing(ImportError("DLL load failed while importing receiver: "
                                           "The specified procedure could not be found."))
     assert "newer NDI runtime" in why and ndi_runtime.MIN_VERSION in why and ndi_runtime.RUNTIME_URL in why
+
+
+def test_a_module_that_cant_have_ndi_names_itself():
+    assert ndi_runtime.missing(module="NDI Out").startswith("NDI Out")
+
+
+# Three threads opening NDI at once, as NDI In's finder (the page's thread), its receivers and
+# NDI Out's senders (threads of their own, the frame thread) do. Run in a fresh interpreter: the
+# race is in cyndilib's first import.
+THREADS = """
+import threading
+from lumensynth import ndi_runtime
+errors = []
+def use(name):
+    try:
+        ndi_runtime.load()
+        __import__(name, fromlist=["x"])
+    except Exception as e:
+        errors.append(repr(e))
+threads = [threading.Thread(target=use, args=(n,)) for n in ("cyndilib.finder", "cyndilib.receiver", "cyndilib.sender")]
+[t.start() for t in threads]
+[t.join() for t in threads]
+print(errors)
+"""
+
+
+def test_threads_opening_ndi_at_once_each_get_whole_modules():
+    pytest.importorskip("cyndilib")
+    done = subprocess.run([sys.executable, "-c", THREADS], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "[]"

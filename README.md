@@ -2,7 +2,7 @@
 
 MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
 modules (Pattern, Interference, Polarizer, Mixer, Router, Matrix, Color, Geometry, sources and outputs) patched
-together and played live, sending pictures to other visual software over Spout and Syphon, and receiving NDI, Spout,
+together and played live, sending pictures to other visual software over Spout, Syphon and NDI, and receiving NDI, Spout,
 Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md).
@@ -44,10 +44,15 @@ python -m lumensynth --browser       # the page in the browser instead
 python -m lumensynth --help          # headless runs, one-frame renders, ports
 ```
 
-**NDI In** needs the NDI 6 Runtime installed on the computer
+**NDI In** and **NDI Out** need the NDI 6 Runtime installed on the computer
 ([download](https://ndi.link/NDIRedistV6); NDI Tools installs it too). The app doesn't include it,
 because NDI's SDK licence can't be combined with the GPL. Windows builds use the installed runtime.
-Running from source falls back to the copy inside cyndilib. The macOS app has no NDI In yet. NDI®
+Running from source falls back to the copy inside cyndilib. The macOS app has no NDI yet.
+
+**Video Out** sends over Spout on Windows and Syphon on macOS; **NDI Out** sends the same picture
+as an NDI source, listed on the network as "COMPUTER (sender name)". Both send at the canvas size;
+NDI Out's stream declares the frame rate the app runs at, and reopens (receivers reconnect by
+themselves) when the canvas size or the rate changes. NDI®
 is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)).
 
 Its settings live in its own folder (`LUMENSYNTH_CONFIG_DIR` overrides it, for tests and
@@ -203,5 +208,5 @@ useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTA
 FOR A PARTICULAR PURPOSE. See [`LICENSE`](LICENSE) for the full text.
 
 Copyright (C) 2026 scoobiekw. The libraries the builds include keep their own licences, listed in
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The NDI runtime isn't one of them: NDI In uses
-the runtime installed on the computer.
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The NDI runtime isn't one of them: NDI In and NDI
+Out use the runtime installed on the computer.

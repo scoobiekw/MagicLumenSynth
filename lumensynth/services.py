@@ -26,6 +26,9 @@ video   An Output's send (sends.py): after the pass, the instance's main output 
         Syphon on macOS (Sends.system, from the platform the host runs on; a patch never says
         which). Sets nothing.
 
+ndi_out NDI Out's send: as video, but as the NDI source named by its `sender` (sends.py,
+        NdiSender), on any platform. Sets nothing.
+
 router  A Bus router's buses (bus_router.py, routers.py): binds the wires into the inputs its `program` and
         `preview` select, from unit on. Sets, for each bus <b> in program, preview:
           sampler2D bus_<b>      the selected input's wire (1x1 black when it is empty)
@@ -196,7 +199,8 @@ void main() {
 
 class SendService(Service):
     """Encodes an Output's picture into an RGBA8 texture (the frame it sends) and sends it over
-    the host's video system."""
+    `system`: None, the host's video system (Spout or Syphon)."""
+    system = None
 
     def __init__(self, graph):
         self.graph = graph
@@ -212,14 +216,20 @@ class SendService(Service):
         self.fbo.use()
         self.vao.render(moderngl.TRIANGLES, vertices=3)
         sends = self.graph.sends
+        system = sends.system if self.system is None else self.system
         if on_air:
-            sends.send(sends.system, params["sender"], self.texture, inst.id)
+            sends.send(system, params["sender"], self.texture, inst.id)
         else:
-            sends.open(sends.system, params["sender"], inst.id)
+            sends.open(system, params["sender"], inst.id)
 
     def release(self):
         for obj in (self.vao, self.program, self.fbo, self.texture):
             obj.release()
+
+
+class NdiSendService(SendService):
+    """NDI Out: sends over NDI, whatever the platform."""
+    system = "ndi"
 
 
 class FullScreenService(SendService):
@@ -505,6 +515,6 @@ class DmxInService(Service):
             self.texture = None
 
 
-SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
+SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService}
