@@ -165,7 +165,9 @@ def test_per_pixel_code_on_the_gpu_agrees_with_the_cpu(ctx, text):
     fbo.use()
     ctx.vertex_array(prog, []).render(vertices=3)
     got = np.frombuffer(tex.read(), np.float32)[0]
-    assert got == pytest.approx(want, rel=1e-4, abs=1e-4)
+    # float32 on the GPU, whose sin, log and pow may be a little out (Apple's software renderer:
+    # 8e-4 on GLSL_CASES[4]); a real disagreement (a clamp, a guard, a wrong branch) is far more
+    assert got == pytest.approx(want, rel=1e-4, abs=2e-3)
 
 
 def test_cpu_only_code_is_refused_on_the_gpu():
