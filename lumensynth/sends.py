@@ -1,7 +1,7 @@
 """Video sends: the host's senders for its Output modules, over Spout (Windows), Syphon (macOS)
 and NDI.
 
-A sender is opened by system ("spout" or "syphon") and name, and is sent a moderngl RGBA8
+A sender is opened by system ("spout", "syphon" or "ndi") and name, and is sent a moderngl RGBA8
 texture (sRGB, straight alpha, GL's bottom-up rows) once a frame; the frame is turned the right
 way up for the receiver here. No library is needed to import this module or to run the host:
 each is imported when a sender of its system is first opened, and where it is missing the Output
@@ -192,7 +192,8 @@ class NdiSender:
             self._stopped = True
             self._cond.notify_all()
         self._thread.join(timeout=5)
-        self._close()
+        if not self._thread.is_alive():         # else NDI hangs in a send: leave the stream to it
+            self._close()
         self._release_buffers()
 
 
