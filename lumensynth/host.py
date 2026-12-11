@@ -1450,6 +1450,7 @@ class Host:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
             saved = {iid: h.saved() for iid, h in self._map_history.items()}
+            selected = dict(self._map_selected)
             try:
                 edits, undoing = self._map_history_edits(before, edits)
                 if edits is None:               # only a gesture's start or end: nothing to apply
@@ -1461,6 +1462,8 @@ class Host:
                     self._map_history[iid].restore(state)
                 for iid in set(self._map_history) - set(saved):
                     del self._map_history[iid]
+                self._map_selected.clear()
+                self._map_selected.update(selected)
                 raise
             self._rename_sources(before, edited)
             if edits and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits):

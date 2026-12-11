@@ -393,6 +393,13 @@ EDGE_PX, HANDLE_PX = 1.0, 10.0          # at a 1080 px output
 OUTLINE = (1.0, 1.0, 1.0)               # linear
 SELECTED = (1.0, 0.35, 0.0)             # amber, sRGB about (255, 160, 0)
 SELECTED_TINT = 0.05
+CARD_MAX = 4096                         # px: a larger output's test card is drawn at this and scaled up
+CARD = """#version 330 core
+uniform sampler2D card;
+uniform vec2 out_size;
+out vec4 picture;
+void main() { picture = texture(card, gl_FragCoord.xy / out_size); }
+"""
 
 
 def _gl_matrix(h):
@@ -415,7 +422,9 @@ class MappingService(SendService):
         self._key, self._surfaces = None, []    # the surfaces as last drawn, and their matrices
         self.overlay_program = ctx.program(vertex_shader=VERTEX, fragment_shader=OVERLAY)
         self.overlay_vao = ctx.vertex_array(self.overlay_program, [])
-        self.card = self.card_fbo = self._card_key = None      # the test card, as last drawn
+        self.card = self._card_key = None       # the test card, as last drawn
+        self.card_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CARD)
+        self.card_vao = ctx.vertex_array(self.card_program, [])
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -475,18 +484,22 @@ class MappingService(SendService):
             ctx.disable(moderngl.BLEND)
 
     def _test_card(self, inst, size):
-        """Copy the test card for this name and size into the output (drawn again only when
+        """Draw the test card for this name and size into the output (made again only when
         either changes)."""
         key = (inst.name, size)
         if key != self._card_key:
-            for obj in (self.card_fbo, self.card):
-                if obj is not None:
-                    obj.release()
-            pixels = testcard.linear(testcard.draw(inst.name, size))[::-1]      # GL: bottom row first
-            self.card = self.graph.ctx.texture(size, 4, np.ascontiguousarray(pixels).tobytes(), dtype="f2")
-            self.card_fbo = self.graph.ctx.framebuffer(color_attachments=[self.card])
+            if self.card is not None:
+                self.card.release()
+            k = min(1.0, CARD_MAX / max(size))          # drawn at most CARD_MAX px, scaled up past it
+            drawn = (max(1, round(size[0] * k)), max(1, round(size[1] * k)))
+            pixels = testcard.linear(testcard.draw(inst.name, drawn, label_size=size))[::-1]   # GL: bottom row first
+            self.card = self.graph.ctx.texture(drawn, 4, np.ascontiguousarray(pixels).tobytes(), dtype="f2")
+            self.card.filter = (moderngl.LINEAR, moderngl.LINEAR)
             self._card_key = key
-        self.graph.ctx.copy_framebuffer(self.output_fbo, self.card_fbo)
+        self.card.use(0)
+        self.card_program["card"].value = 0
+        self.card_program["out_size"].value = (float(size[0]), float(size[1]))
+        self.card_vao.render(moderngl.TRIANGLES, vertices=3)
 
     def _edit_overlay(self, inst, size):
         """Every surface's outline and handles at its corner pin, the selected one last."""
@@ -556,7 +569,7 @@ class MappingService(SendService):
 
     def release(self):
         for obj in (self.surface_vao, self.surface_program, self.sampler, self.overlay_vao, self.overlay_program,
-                    self.card_fbo, self.card, self.output_fbo, self.output):
+                    self.card_vao, self.card_program, self.card, self.output_fbo, self.output):
             if obj is not None:
                 obj.release()
         super().release()

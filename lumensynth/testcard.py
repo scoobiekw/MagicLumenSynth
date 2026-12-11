@@ -26,9 +26,10 @@ def label(name, size):
     return f"{name} · {size[0]} x {size[1]}"      # the default font has no ×
 
 
-def draw(name, size):
+def draw(name, size, label_size=None):
     """The card at `size` (width, height px): an (height, width, 4) uint8 array, sRGB, opaque,
-    first row the top."""
+    first row the top. Its label gives `label_size` (default `size`): the output's, for a card
+    drawn smaller and scaled up."""
     w, h = size
     short = min(w, h)
     line = max(1, round(short / 540))
@@ -59,7 +60,7 @@ def draw(name, size):
         d.rectangle([round(x0 + i * step), round(y0), round(x0 + (i + 1) * step) - 1, round(y0 + cell) - 1],
                     fill=colour)
     font = ImageFont.load_default(size=max(6, round(short / 18)))
-    text = label(name, size)
+    text = label(name, label_size or size)
     left, top, right, bottom = d.textbbox((0, 0), text, font=font)
     pad = max(2, round(short / 90))
     tw, th = right - left, bottom - top

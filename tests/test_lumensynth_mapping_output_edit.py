@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host  # noqa: E402
+from lumensynth import Host, services  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from test_lumensynth_mapping import Senders, mapped, surfaces, where  # noqa: E402
 
@@ -201,3 +201,20 @@ def test_both_toggles_take_midi_learn(host, toggle):
     assert lit(frame(host), 34, 34) or toggle == "test_card"
     host.midi_map.message("usb_midi", 0xB0, 20, 0)
     assert dict(host.controls())[target] == [0]
+
+
+def test_a_failed_batch_leaves_the_selection_as_it_was(host):
+    host.load_patch(mapped(surfaces({"to": LEFT}, {"to": RIGHT}), inputs=(BLACK,)))
+    host.apply_edits([{"op": "map_select", "id": "map1", "surface": "surface1"}])
+    with pytest.raises(ValueError):
+        host.apply_edits([{"op": "map_select", "id": "map1", "surface": "surface2"},
+                          {"op": "map_remove", "id": "map1", "surface": "nowhere"}])
+    assert host.mapping("map1")["selected"] == "surface1"
+
+
+def test_a_test_card_past_its_drawing_size_still_fills_the_output(host, monkeypatch):
+    monkeypatch.setattr(services, "CARD_MAX", 60)       # drawn at 60 px, shown at 120
+    f = card(host)
+    assert (f[..., 3] == 255).all()
+    for colour in ("red", "blue"):
+        assert where(f, colour) is not None, colour
