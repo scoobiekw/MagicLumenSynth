@@ -4,6 +4,7 @@ every message to the same Host.apply_control_message these tests call.
 
 Most tests read the dial test module, which writes its parameters out as its shader sees them."""
 import logging
+import math
 import os
 import sys
 
@@ -223,4 +224,115 @@ def test_a_per_port_parameter_isnt_one_numbering_makes_reserved(tmp_path):
         ' "parameters": [{"id": "vec", "type": "float", "range": [0, 1], "default": 0, "per_port": "o"}],'
         ' "passes": [{"fragment": "x.frag"}]}')
     with pytest.raises(ManifestError, match="'vec' is a GLSL reserved word"):
+        load_manifest(folder)
+
+
+# Weight (scoobiekw/MagicLumenSynth#201). The weighty test module's weight (1 s) weighs x and
+# zoom. Its mass is critically damped with w = 4 / weight = 4 per second, so from rest a step of
+# x by D is at D (1 - (1 + w t) e^(-w t)): 1 - 2/e after 0.25 s, 1 - 3/e^2 after 0.5 s, 1 - 5/e^4
+# after 1 s (90%), and 1 - 1.2/e^0.2 after 0.05 s, where a glide over 1 s would be at 0.05.
+
+@pytest.fixture
+def weighty(ctx):
+    with Host((2, 2), ctx=ctx, module_dirs=[TEST_MODULES]) as h:
+        h.load_patch({"format": 1, "instances": [{"id": "w1", "module": "weighty"}]})
+        h.set_time(1.0)
+        yield h
+
+
+def weighed(host, t=None):
+    """What weighty's shader saw at time t (the host's time if None): x, zoom and loose."""
+    if t is not None:
+        host.set_time(t)
+    host.run_frame()
+    return dict(zip(("x", "zoom", "loose"), host.read_output("w1")[0, 0, :3].tolist()))
+
+
+def test_a_weighed_change_starts_slowly_then_eases_in(weighty):
+    weighty.apply_control_message("/lumensynth/w1/x", [1.0])
+    weighty.apply_control_message("/lumensynth/w1/loose", [1.0])
+    now = weighed(weighty)
+    assert now["x"] == 0.0                                       # nothing moves at once
+    assert now["loose"] == pytest.approx(1.0)                    # an unweighed float is there
+    assert weighed(weighty, 1.05)["x"] == pytest.approx(1 - 1.2 / math.exp(0.2), abs=1e-6)
+    assert weighed(weighty, 1.25)["x"] == pytest.approx(1 - 2 / math.e, abs=1e-6)
+    assert weighed(weighty, 1.5)["x"] == pytest.approx(1 - 3 / math.e ** 2, abs=1e-6)
+    assert weighed(weighty, 2.0)["x"] == pytest.approx(1 - 5 / math.e ** 4, abs=1e-6)
+    assert weighed(weighty, 11.0)["x"] == pytest.approx(1.0, abs=1e-6)          # and arrives
+
+
+def test_where_the_mass_goes_doesnt_depend_on_the_frame_rate(weighty):
+    weighty.apply_control_message("/lumensynth/w1/x", [1.0])
+    for frame in range(1, 16):                                   # 60 frames a second
+        weighty.set_time(1.0 + frame / 60)
+    assert weighed(weighty)["x"] == pytest.approx(1 - 2 / math.e, abs=1e-6)
+
+
+def test_a_weighed_change_keeps_its_momentum(weighty):
+    # at 0.25 s x is a = 1 - 2/e, moving at 16 t e^(-4 t) = 4/e a second. Sent back to 0, it carries
+    # on up: x = (a + b t) e^(-4 t) with b = 4/e + 4a = 4 - 4/e, so after 0.1 s (1.4 - 2.4/e)/e^0.4
+    weighty.apply_control_message("/lumensynth/w1/x", [1.0])
+    assert weighed(weighty, 1.25)["x"] == pytest.approx(1 - 2 / math.e, abs=1e-6)
+    weighty.apply_control_message("/lumensynth/w1/x", [0.0])
+    assert weighed(weighty, 1.35)["x"] == pytest.approx((1.4 - 2.4 / math.e) / math.exp(0.4), abs=1e-6)
+    assert weighed(weighty, 11.0)["x"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_log_float_moves_with_weight_in_log_units(weighty):
+    weighty.apply_control_message("/lumensynth/w1/zoom", [100.0])          # 1 -> 100
+    assert weighed(weighty, 1.25)["zoom"] == pytest.approx(100 ** (1 - 2 / math.e), rel=1e-5)
+
+
+def test_a_heavier_weight_takes_longer(weighty):
+    weighty.apply_control_message("/lumensynth/w1/weight", [2.0])          # w = 2: 0.5 s is w t = 1
+    weighty.apply_control_message("/lumensynth/w1/x", [1.0])
+    assert weighed(weighty, 1.5)["x"] == pytest.approx(1 - 2 / math.e, abs=1e-6)
+
+
+def test_weight_0_moves_as_the_glide_does(ctx):
+    with Host((2, 2), ctx=ctx, module_dirs=[TEST_MODULES]) as host:
+        host.load_patch({"format": 1, "instances": [{"id": "w1", "module": "weighty", "params": {"weight": 0},
+                                                     "glide": {"x": 1.0}}]})
+        host.set_time(1.0)
+        host.apply_control_message("/lumensynth/w1/x", [1.0])
+        assert weighed(host, 1.25)["x"] == pytest.approx(0.25, abs=1e-6)          # a straight line
+        assert weighed(host, 2.0)["x"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_setting_weight_to_0_mid_move_lands_at_once(weighty):
+    weighty.apply_control_message("/lumensynth/w1/x", [1.0])
+    weighed(weighty, 1.25)
+    weighty.apply_control_message("/lumensynth/w1/weight", [0.0])
+    assert weighed(weighty)["x"] == pytest.approx(1.0)
+
+
+def test_a_modulator_swings_around_the_weighed_value(weighty):
+    # a square LFO at full depth adds 1 to x's 0..1 place in its range (-10..10: 20 a unit), so
+    # x is pushed to the top of the range, however heavy; with it off, x is weighed again
+    weighty.apply_control_message("/lumensynth/w1/x/mod/shape", ["square"])
+    weighty.apply_control_message("/lumensynth/w1/x/mod/depth", [1.0])
+    weighty.apply_control_message("/lumensynth/w1/x", [1.0])
+    seen_x = weighed(weighty, 1.25)["x"]
+    weighty.apply_control_message("/lumensynth/w1/x/mod/shape", ["off"])
+    assert weighed(weighty)["x"] == pytest.approx(1 - 2 / math.e, abs=1e-6)
+    assert seen_x != pytest.approx(1 - 2 / math.e, abs=1e-3)
+
+
+@pytest.mark.parametrize("weighs, why", [
+    ('["nope"]', "unknown"),
+    ('["spin"]', "a rate"),
+    ('["whole"]', "whole"),
+    ('["mode"]', "a choice"),
+])
+def test_a_weight_weighs_floats_that_arent_rates_or_whole(tmp_path, weighs, why):
+    folder = tmp_path / "bad"
+    folder.mkdir()
+    (folder / "manifest.json").write_text(
+        '{"id": "bad", "version": "1.0.0", "outputs": [{"id": "o", "kind": "picture"}],'
+        ' "parameters": [{"id": "spin", "type": "float", "range": [0, 1], "default": 0, "rate": true},'
+        ' {"id": "whole", "type": "float", "range": [0, 4], "default": 0, "whole": true},'
+        ' {"id": "mode", "type": "choice", "choices": ["a"], "default": "a"},'
+        f' {{"id": "weight", "type": "float", "range": [0, 5], "default": 0, "weighs": {weighs}}}],'
+        ' "passes": [{"fragment": "x.frag"}]}')
+    with pytest.raises(ManifestError, match="weighs"):
         load_manifest(folder)
