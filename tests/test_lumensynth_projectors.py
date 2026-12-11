@@ -41,6 +41,12 @@ def test_then_by_name_when_its_size_changed():
     assert match([LAPTOP, PJ], stored) == PJ
 
 
+def test_the_fallbacks_never_pick_the_apps_own_screen():
+    stored = {"name": "Built-in Display", "x": 1920, "y": 0, "width": 1920, "height": 1080}
+    assert match([LAPTOP], stored, avoid={"Built-in Display"}) is None
+    assert match([LAPTOP], {**stored, "x": 0}, avoid={"Built-in Display"}) == LAPTOP   # chosen exactly
+
+
 def test_no_match_is_a_window():
     stored = {"name": "Gone", "x": 1920, "y": 0, "width": 1280, "height": 800}
     assert match([LAPTOP, PJ], stored) is None
@@ -64,6 +70,9 @@ class Backend:
 
     def monitors(self):
         return list(self.monitors_)
+
+    def app_screens(self, windows):
+        return [m.name for m in self.monitors_ if m == LAPTOP]
 
     def poll(self):
         self.polls += 1

@@ -29,7 +29,7 @@ from collections import namedtuple
 
 import moderngl
 
-from .screens import GLFW_LOCK, named, placement
+from .screens import GLFW_LOCK, _app_display_devices, named, placement
 
 LIST_EVERY = 1.0            # s between looks at the screens (plugged in, unplugged, moved)
 IDENTIFY_SECONDS = 3.0      # how long Identify shows the numbers
@@ -43,10 +43,12 @@ def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def match(monitors, screen):
+def match(monitors, screen, avoid=()):
     """The monitor of `monitors` (each with name, x, y, width, height) that a stored screen
     names: the one at its position with its size, else the first of its size, else the first of
-    its name; None (an ordinary window) when none is, or the screen names none. Never raises."""
+    its name; None (an ordinary window) when none is, or the screen names none. The fallbacks
+    (size, name) skip the monitors named in `avoid` (the app's own window is on them: a
+    projector window found by size alone mustn't cover it). Never raises."""
     if not isinstance(screen, dict):
         return None
     at = tuple(screen.get(k) for k in ("x", "y", "width", "height"))
@@ -55,6 +57,7 @@ def match(monitors, screen):
         found = next((m for m in monitors if (m.x, m.y, m.width, m.height) == at), None)
         if found is not None:
             return found
+    monitors = [m for m in monitors if m.name not in avoid]
     if all(_number(v) for v in size):
         found = next((m for m in monitors if (m.width, m.height) == size), None)
         if found is not None:
@@ -95,6 +98,7 @@ class Projectors:
         self.on_closed = lambda owner: None
         self.status = {}
         self.monitors = []
+        self.app_screens = set()        # the names of the monitors the app's own windows are on
         self._shown = {}                # owner -> (screen, texture), this frame
         self._windows = {}              # owner -> _Shown
         self._closed = set()            # Esc'd, until their Mapping stops asking
@@ -157,6 +161,7 @@ class Projectors:
             backend.poll()
             if self._listed is None or now - self._listed >= LIST_EVERY:
                 self.monitors = [Monitor(*m) for m in backend.monitors()]
+                self.app_screens = set(backend.app_screens([w.window for w in self._windows.values()]))
                 self._listed = now
         except Exception as e:                  # no GLFW, or it won't start
             self._error = f"Projector windows can't start: {e}"
@@ -170,7 +175,7 @@ class Projectors:
         for owner, screen in asking.items():
             if owner in self._closed:
                 continue
-            monitor = match(self.monitors, screen)
+            monitor = match(self.monitors, screen, self.app_screens)
             w = self._windows.get(owner)
             if w is not None and w.monitor != monitor:
                 _quietly(self._windows.pop(owner).close)
@@ -204,7 +209,8 @@ class Projectors:
             w.presented(self.clock())
             missing = w.monitor is None and any(k in asking[w.owner] for k in ("name", "x", "y", "width", "height"))
             self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, warning=(
-                f"{described(asking[w.owner])} isn't connected: showing in a window") if missing else None)
+                f"{described(asking[w.owner])} isn't connected, or is MagicLumenSynth's own screen: "
+                "showing in a window") if missing else None)
         for w in self._numbers:
             _quietly(w.swap)
 
@@ -321,6 +327,20 @@ class _Glfw:
                 x, y = g.get_monitor_pos(m)
                 out.append((name, m, x, y, mode.size.width, mode.size.height, mode.refresh_rate))
         return [(d.name, d.x, d.y, d.width, d.height) for d in named(out)]
+
+    def app_screens(self, windows):
+        """The names (as monitors() gives them) of the monitors this process's own visible
+        windows are on, other than the projector `windows`."""
+        g, out = self.glfw, []
+        with self.lock:
+            for m in g.get_monitors() or []:
+                name = g.get_monitor_name(m)
+                name = name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name)
+                device = g.get_win32_adapter(m)
+                device = device.decode() if isinstance(device, bytes) else device
+                out.append((name, device, 0, 0, 0, 0, 0))
+        devices = _app_display_devices({g.get_win32_window(w.win) for w in windows})
+        return [d.name for d in named(out) if d.device in devices]
 
     def _handle(self, monitor):
         g = self.glfw
@@ -491,8 +511,9 @@ class _Number(_GlWindow):
         with self.lock:
             self.glfw.set_window_pos(self.win, monitor.x + (monitor.width - side) // 2,
                                      monitor.y + (monitor.height - side) // 2)
-        self.glfw.make_context_current(self.win)
-        self.glfw.swap_interval(0)              # never waits: it's on the frame thread too
+        with _Current(self.glfw):               # the host's context stays the frame thread's
+            self.glfw.make_context_current(self.win)
+            self.glfw.swap_interval(0)          # never waits: it's on the frame thread too
 
     def draw(self, _):
         with _Current(self.glfw):

@@ -303,8 +303,7 @@ class _Glfw:
         return _app_display_devices(set(exclude))
 
     def window(self, display, sender, on_toggle=None):
-        with GLFW_LOCK:
-            return _Window(self.glfw, display, sender, on_toggle)
+        return _Window(self.glfw, display, sender, on_toggle)
 
     def terminate(self):
         with GLFW_LOCK:
@@ -316,13 +315,14 @@ class _Window:
         import moderngl
         import SpoutGL
         g = self.glfw = glfw
-        g.default_window_hints()
-        for hint, value in ((g.DECORATED, False), (g.FLOATING, True), (g.AUTO_ICONIFY, False),
-                            (g.FOCUS_ON_SHOW, False), (g.VISIBLE, False), (g.RESIZABLE, False),
-                            (g.CONTEXT_VERSION_MAJOR, 3), (g.CONTEXT_VERSION_MINOR, 3),
-                            (g.OPENGL_PROFILE, g.OPENGL_CORE_PROFILE)):
-            g.window_hint(hint, value)
-        self.win = g.create_window(display.width, display.height, f"MagicLumenSynth Full Screen ({sender})", None, None)
+        with GLFW_LOCK:                 # only the window: its GL and Spout setup below needn't hold it
+            g.default_window_hints()
+            for hint, value in ((g.DECORATED, False), (g.FLOATING, True), (g.AUTO_ICONIFY, False),
+                                (g.FOCUS_ON_SHOW, False), (g.VISIBLE, False), (g.RESIZABLE, False),
+                                (g.CONTEXT_VERSION_MAJOR, 3), (g.CONTEXT_VERSION_MINOR, 3),
+                                (g.OPENGL_PROFILE, g.OPENGL_CORE_PROFILE)):
+                g.window_hint(hint, value)
+            self.win = g.create_window(display.width, display.height, f"MagicLumenSynth Full Screen ({sender})", None, None)
         if not self.win:
             raise RuntimeError("GLFW couldn't make the window")
         self.handle = g.get_win32_window(self.win)
