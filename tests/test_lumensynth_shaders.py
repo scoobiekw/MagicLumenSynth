@@ -162,15 +162,16 @@ def test_graph_paper(ctx):
         assert colours[counts.argmax()][3] == 255
 
 
-@pytest.mark.parametrize("module,name,params", [
-    ("isf_triple_rotate", "triple_rotate", {"angle1": 0.1, "angle2": 0.3, "angle3": 0.6, "radius2": 0.3}),
-    ("isf_line_screen", "line_screen", {"sharpness": 0.2, "angle": 0.3}),
+@pytest.mark.parametrize("module,name,params,mean", [
+    ("isf_triple_rotate", "triple_rotate", {"angle1": 0.1, "angle2": 0.3, "angle3": 0.6, "radius2": 0.3}, 1.5),
+    # a fine halftone, mostly edges: renderers differ more (Apple's software renderer by 2.06 on CI)
+    ("isf_line_screen", "line_screen", {"sharpness": 0.2, "angle": 0.3}, 2.5),
 ])
-def test_effects(ctx, module, name, params):
+def test_effects(ctx, module, name, params, mean):
     with make_host(ctx) as host:
         host.load_patch(card_patch({"id": "fx", "module": module, "params": params}, wires=[("card", "fx", "inputImage")]))
         run(host, 2)
-        compare(host.read_output("fx"), name)
+        compare(host.read_output("fx"), name, mean=mean)
         host.apply_control_message("/lumensynth/fx/mix", [0.0])      # an Effect gets Mix: 0 is the input
         run(host, 1, start=10.0)
         assert np.allclose(host.read_output("fx"), host.read_output("card"), atol=1e-4)
@@ -210,6 +211,20 @@ def conway(cells):
     return np.where(cells > 0, (n >= 2) & (n < 4), (n > 2) & (n < 4)).astype(np.uint8)
 
 
+def assert_follows_conway(ctx, after, before):
+    """`after` is one step of Conway's rules on `before`. Exactly, except on macOS's Apple Software
+    Renderer: Life.fs reads its neighbours through filtered reads at coordinates its vertex shader
+    passes on, which that renderer interpolates a little off the texel centres, so a few cells
+    read wrong (CI). There, at most 5% of the cells alive in either may differ: a grid that
+    didn't follow the rules differs in most of them."""
+    want = conway(before)
+    if "Apple Software" not in ctx.info.get("GL_RENDERER", ""):
+        assert np.array_equal(after, want)
+        return
+    alive = np.count_nonzero(after | want)
+    assert alive and np.count_nonzero(after != want) <= 0.05 * alive
+
+
 def test_life_follows_its_rules_and_restarts(ctx):
     """Life (its own vertex shader, a persistent 8-bit buffer, TIME from 0 and an event): it seeds
     itself while TIME < 0.5, then each frame is one step of Conway's rules on the one before."""
@@ -220,7 +235,7 @@ def test_life_follows_its_rules_and_restarts(ctx):
         assert 0.05 < before.mean() < 0.6
         run(host, 1, start=1.0)
         after = (host.read_output("life")[..., 0] > 0.5).astype(np.uint8)[::-1]
-        assert np.array_equal(after, conway(before))
+        assert_follows_conway(ctx, after, before)
         for _ in range(30):                                                  # it dies down
             host.set_time(host.time + 1 / 30)
             host.run_frame()
@@ -435,7 +450,7 @@ def test_live_edit_keeps_a_feedback_shader_going(ctx):
         host.set_time(host.time + 1 / 30)
         host.run_frame()                                                     # it carries on from where it was
         after = (host.read_output("life")[..., 0] > 0.5).astype(np.uint8)[::-1]
-        assert np.array_equal(after, conway(before))
+        assert_follows_conway(ctx, after, before)
 
 
 # ------------------------------------------------------------------------------ Shadertoy
