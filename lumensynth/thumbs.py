@@ -1,8 +1,8 @@
 """Static thumbnails (#69): an instance's thumbnail is read back only for a while after the
 instance, or anything that feeds it, is edited or rewired (or the canvas or the Stage white
-changes), so it shows the change, glides included, and then holds still. Thumbnails never keep
-an instance running: an idle one (on_air.py) is brought up to date for its thumbnail once per
-refresh (Host.refresh), then stays idle, and the page dims it.
+changes, or a Mapping's surfaces), so it shows the change, glides included, and then holds
+still. Thumbnails never keep an instance running: an idle one (on_air.py) is brought up to date
+for its thumbnail once per refresh (Host.refresh), then stays idle, and the page dims it.
 
 A source module (Texture In, NDI In, Camera In) can take longer than that to give its first
 picture after a change: a camera opened with PyAV takes over a second. So while a source
@@ -12,7 +12,7 @@ at most, and once each has, it refreshes for THUMB_HOLD more, to show it.
 import json
 import time
 
-from . import on_air
+from . import mapping, on_air
 
 THUMB_HOLD = 1.0        # seconds a thumbnail keeps refreshing after its instance last changed
 THUMB_WAIT = 5.0        # seconds at most it keeps refreshing for a source's first frame since then
@@ -21,7 +21,8 @@ THUMB_WAIT = 5.0        # seconds at most it keeps refreshing for a source's fir
 def _own(inst):
     v = inst.values
     return json.dumps([inst.manifest.id, inst.manifest.version, inst.seed, v.targets, v.depths,
-                       sorted(v.per_beat), v.mod_settings() if v.mods else None, sorted(inst.wires.items())],
+                       sorted(v.per_beat), v.mod_settings() if v.mods else None, sorted(inst.wires.items()),
+                       inst.extra.get(mapping.FIELD)],          # a Mapping's surfaces (#66: its editor shows them)
                       sort_keys=True, default=str)
 
 

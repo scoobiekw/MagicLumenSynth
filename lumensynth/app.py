@@ -26,8 +26,9 @@ HTTP API (JSON in and out):
                               "preset_recall", "look" and "look_save" {instance}), the OSC
                               addresses' help, host_error (why there is no Host: no GL here),
                               what MIDI learn takes ("midi_learn": midimap.learnable), the panes
-                              ("layout": their ids, names, a Viewer pane's prefix and the
-                              default layout: layout.py), the Router's buses ("router") and
+                              ("layout": their ids, the optional ones, names, a Viewer pane's
+                              prefix and the default layout: layout.py), the Router's buses
+                              ("router"), the Mapping pane's nudge steps ("mapping") and
                               labels for choices such as quantize and follows ("choice_labels"),
                               the app's version and settings folder (Help > About)
   GET  /api/menu?window=<id>  the menu bar of the page showing that window (menu.py): File, Edit,
@@ -116,7 +117,8 @@ HTTP API (JSON in and out):
   POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
   POST /api/select            {"instance"}: a box selected in a node graph (App.select): the last
-                              Preview too, and the Parameters pane's tab shows; state's
+                              Preview too, and the Parameters pane's tab shows (a Mapping's:
+                              the Mapping pane's); state's
                               "selection" ({"instance", "n"}) tells every window, which scrolls its
                               Parameters pane to it
   GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
@@ -589,9 +591,11 @@ class App:
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
                                "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS)},
                 "midi_learn": learnable(),
-                "layout": {"fixed": list(layout.FIXED), "viewer_prefix": layout.VIEWER_PANE_PREFIX,
+                "layout": {"fixed": list(layout.FIXED), "optional": list(layout.OPTIONAL),
+                           "viewer_prefix": layout.VIEWER_PANE_PREFIX,
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
+                "mapping": {"nudge": dict(mapping_module.NUDGE)},      # the Mapping pane's arrow keys
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
@@ -828,13 +832,16 @@ class App:
     @needs_host
     def select(self, host, instance_id):
         """A box selected in a node graph: it becomes the last Preview, the Parameters pane's tab
-        shows if it is in a tab group (a hidden pane stays hidden), and every window's page sees
+        (a Mapping's: the Mapping pane's, which edits it) shows if it is in a tab group (a hidden
+        pane stays hidden), and every window's page sees
         the selection ("selection" in state: n counts them) and scrolls its Parameters pane to it."""
         answer = self.choose_preview(instance_id)
         if not answer["ok"]:
             return answer
-        if "parameters" not in layout.hidden(host.layout()):
-            host.edit_layout({"op": "activate", "pane": "parameters"})
+        inst = host.graph.instances.get(str(instance_id)) if host.graph else None
+        pane = "mapping" if inst is not None and mapping_module.is_mapping(inst) else "parameters"
+        if pane not in layout.hidden(host.layout()):
+            host.edit_layout({"op": "activate", "pane": pane})
         self.selection = {"instance": str(instance_id), "n": self.selection["n"] + 1}
         return answer
 

@@ -426,3 +426,100 @@ def test_mapping_is_in_add_module_under_outputs_and_new_ones_are_named_mapping_n
         names = {i["id"]: i["name"] for i in host.patch()["instances"]}
     assert (first, second) == ("mapping1", "mapping2")
     assert names == {"mapping1": "Mapping 1", "mapping2": "Mapping 2"}
+
+
+# --- The editor pane's edits (#66): moving, turning and scaling a selection of points
+
+def test_a_selection_moves_by_output_pixels_and_input_points_by_input_pixels(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(mapped(width=200, height=100))
+        for move, x in (([1, 0], 0.005), ([10, 0], 0.055), ([0.1, 0], 0.0555)):       # step, Shift, Alt
+            host.apply_edits([{"op": "map_transform", "id": "map1", "which": "to",
+                               "points": [["surface1", 1]], "move": move}])
+            assert host.mapping("map1")["mapping"]["surfaces"][0]["to"][0] == [pytest.approx(x), 0]
+        host.apply_edits([{"op": "map_transform", "id": "map1", "which": "from",
+                           "points": [["surface1", 3]], "move": [0, -16]}])       # the input: the canvas, 64 px
+        surface = host.mapping("map1")["mapping"]["surfaces"][0]
+    assert surface["from"][2] == [1, pytest.approx(0.75)]
+    assert surface["to"][1:] == [[1, 0], [1, 1], [0, 1]]                       # unselected points stay
+
+
+def test_a_positive_angle_turns_a_selection_clockwise_on_screen():
+    # on a 200 x 100 output, about its centre (100, 50) px: a point 50 px right of it turns a
+    # quarter turn clockwise to 50 px below it, and one 25 px above it to 25 px right of it
+    m = surfaces({"to": [[0.75, 0.5], [0.5, 0.25], [1, 1], [0, 1]]})
+    edits = mapping.transform(mapping.normalize(m), {"which": "to", "points": [["surface1", 1], ["surface1", 2]],
+                                                     "rotate": 90, "about": [0.5, 0.5]}, (200, 100))
+    assert edits == [{"op": "map_points", "surface": "surface1", "which": "to",
+                      "points": [[1, pytest.approx(0.5), pytest.approx(1.0)], [2, pytest.approx(0.625), pytest.approx(0.5)]]}]
+
+
+def test_a_selection_scales_and_turns_about_its_own_centre_by_default():
+    m = mapping.normalize(surfaces({}, {}))
+    whole = [["surface1", n] for n in (1, 2, 3, 4)]
+    turned = mapping.transform(m, {"which": "to", "points": whole, "rotate": 180}, (200, 100))
+    assert turned[0]["points"] == [[1, pytest.approx(1), pytest.approx(1)], [2, pytest.approx(0), pytest.approx(1)],
+                                   [3, pytest.approx(0), pytest.approx(0)], [4, pytest.approx(1), pytest.approx(0)]]
+    half = mapping.transform(m, {"which": "to", "points": whole + [["surface2", 1]], "scale": 0.5}, (200, 100))
+    assert [e["surface"] for e in half] == ["surface1", "surface2"]           # one edit per surface
+    assert half[0]["points"][0] == [1, pytest.approx(0.25), pytest.approx(0.25)]
+    assert half[1]["points"] == [[1, pytest.approx(0.25), pytest.approx(0.25)]]
+    with pytest.raises(mapping.MappingError):
+        mapping.transform(m, {"which": "to", "points": [["surface1", 5]], "move": [1, 0]}, (200, 100))
+    with pytest.raises(mapping.MappingError):
+        mapping.transform(m, {"which": "to", "points": [["surface1", 1]], "rotate": "a lot"}, (200, 100))
+
+
+def test_a_transform_of_several_surfaces_is_one_undo_step(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(mapped(mapping=surfaces({}, {})))
+        start = host.mapping("map1")["mapping"]
+        host.apply_edits([{"op": "map_transform", "id": "map1", "which": "to", "rotate": 30,
+                           "points": [[s, n] for s in ("surface1", "surface2") for n in (1, 2, 3, 4)]}])
+        assert host.mapping("map1")["mapping"] != start
+        host.apply_edits([{"op": "map_undo", "id": "map1"}])
+        assert host.mapping("map1")["mapping"] == start
+
+
+def test_the_pane_is_told_the_input_size_and_the_nudge_steps(ctx):
+    with make_host(ctx, size=(64, 48)) as host:
+        host.load_patch(mapped(width=200, height=100))
+        state = host.mapping("map1")
+    assert state["size"] == [200, 100] and state["input_size"] == [64, 48]
+    assert mapping.NUDGE == {"step": 1, "shift": 10, "alt": 0.1}                # output px (#66)
+
+
+def test_a_patch_with_a_mapping_has_the_mapping_pane_beside_the_parameters(ctx):
+    with make_host(ctx) as host:
+        host.load_patch({"format": 1, "instances": [{"id": "src1", "module": "markers"}], "wires": []})
+        assert "mapping" not in str(host.layout())
+        host.add_instance({"module": "mapping"})
+        layout = host.layout()
+        row = next(n for n in _nodes(layout["windows"][0]["root"]) if n.get("split") == "row"
+                   and {"pane": "parameters"} in n["children"])
+        i = row["children"].index({"pane": "parameters"})
+        assert row["children"][i + 1] == {"pane": "mapping"}
+        host.apply_edits([{"op": "remove_instance", "id": "mapping1"}])
+        assert "mapping" not in str(host.layout())
+
+
+def _nodes(node):
+    yield node
+    for c in node.get("children", []):
+        yield from _nodes(c)
+
+
+def test_a_mappings_thumbnail_refreshes_after_its_surfaces_change(ctx):
+    # the editor's Output view and the node graph show the Mapping's wire: a static thumbnail
+    # (thumbs.py) that has to see a mapping edit as a change
+    from lumensynth.thumbs import Thumbnails
+    now = [0.0]
+    thumbs = Thumbnails(hold=1.0, now=lambda: now[0])
+    with make_host(ctx) as host:
+        host.load_patch(mapped())
+        host.run_frame()
+        thumbs.due(host)
+        now[0] += 5
+        assert "map1" not in thumbs.due(host)
+        host.apply_edits([{"op": "map_points", "id": "map1", "surface": "surface1", "points": [[1, 0.2, 0.2]]}])
+        assert "map1" in thumbs.due(host)

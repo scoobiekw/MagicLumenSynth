@@ -31,7 +31,11 @@ SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "
              "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen"),
              "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
 OTHER_KEYS = [("T", "Tap tempo"),
-              ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)")]
+              ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
+              ("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
+              ("Tab", "The Mapping pane's next corner (Shift+Tab: the one before)"),
+              ("Ctrl+Z / Ctrl+Y", "Undo / redo the Mapping pane's Mapping"),
+              ("Del", "Remove the Mapping pane's current surface (while its view has the focus)")]
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
 SEPARATOR = {"separator": True}
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"
