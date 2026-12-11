@@ -455,6 +455,13 @@ class Host:
             instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
         return instances
 
+    def _new_graph(self, size, instances):
+        """A Graph of `instances` (by id) at `size`, given what the host owns: its senders,
+        receivers, Measurements and DMX. Patch loads and live edits both build here, so a
+        service's new need reaches both."""
+        return Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements,
+                     lambda: self.dmx)
+
     def load_patch(self, patch):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
         can't run: a newer format or module version, an unknown module, a bad wire. The patch
@@ -465,8 +472,7 @@ class Host:
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
         instances = self._instances(patch)
-        graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements,
-                      lambda: self.dmx)
+        graph = self._new_graph(size, instances)
         graph.advance(self.time, clock=self.clock.reading(), measures=self.measured)     # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
         graph.warm_up(self.time)            # off air: the running patch stays live until now
@@ -1083,8 +1089,7 @@ class Host:
                 inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
             else:
                 inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)   # as load_patch
-        graph = Graph(self.ctx, self.size, instances.values(), self.sends, self.receives, self.measurements,
-                      lambda: self.dmx)
+        graph = self._new_graph(self.size, instances)
         graph.stage_white = self.stage_white
         try:
             graph.warm_up(self.time)                        # off air: compiles and runs once

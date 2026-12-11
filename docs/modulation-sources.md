@@ -322,6 +322,7 @@ the app serves `/api/dmx`. Decisions made while building it:
 - **sACN merging** keys senders by their CID: the highest priority among senders not quiet wins.
 - `--artnet-port` and `--sacn-port` listen elsewhere for one run (0: any free port), so a copy
   started by `tools/own_copy.ps1` never shares the user's copy's ports.
+- `tools/dmx_send.py` stands in for a console when checking DMX in by hand.
 - Not built here: firing Triggers from a DMX channel on the page (the OSC address
   `/lumensynth/measure/trigger/add` takes a DMX channel's name already).
 
