@@ -1349,7 +1349,12 @@ class Host:
             return False
         old = self.graph
         for iid, inst in instances.items():
-            if iid in old.instances:
+            was = old.instances.get(iid)
+            if was is not None and isinstance(was.manifest.plugin, ffgl.Missing) != isinstance(
+                    inst.manifest.plugin, ffgl.Missing):    # a placeholder became its plugin (or back):
+                inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)
+                # its values as the patch kept them (the placeholder had no parameters to carry)
+            elif was is not None:
                 inst.values = old.instances[iid].values     # where it is: glides, rate positions
                 inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
             else:

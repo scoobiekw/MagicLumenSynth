@@ -140,6 +140,8 @@ class FfglService:
     # -------------------------------------------------------------------------- each frame
     def uniforms(self, params, unit):
         inst = self._find_instance()
+        if inst.error is not None:      # failed: the graph's pass-through runs, which reads nothing of ours
+            return {}
         m = inst.manifest
         if isinstance(m.plugin, Missing):
             raise PluginFailed(NOT_FOUND.format(name=m.plugin.name))

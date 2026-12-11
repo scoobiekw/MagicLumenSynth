@@ -15,6 +15,7 @@ the old normalized value. An option takes its element's value.
 A call that fails (FF_FAIL) raises PluginError; a crash inside the plugin raises OSError
 (ctypes turns a Windows access violation into one). The caller disables the instance.
 """
+import atexit
 import ctypes
 import re
 import struct
@@ -233,7 +234,10 @@ def pe_machine(path):
 
 class Library:
     """A loaded plugin file and its plugMain. Plugins stay loaded for the life of the process (a
-    plugin that is unloaded while its static state is in use crashes), so there is one per path."""
+    plugin that is unloaded while its static state is in use crashes), so there is one per path.
+    As the process ends each is deinitialised (deinitialise_all), unless an instance of it is still
+    alive: a plugin may start a thread when initialised that it waits for as it unloads, which would
+    keep the process from ending (Resolume's Chaser plugins do)."""
     _loaded = {}
 
     def __init__(self, path):
@@ -254,6 +258,7 @@ class Library:
         main.restype = ctypes.c_uint64
         self._main = main
         self.initialised = False
+        self.instances = 0      # alive (PluginInstance): it isn't deinitialised while any is
 
     @classmethod
     def load(cls, path):
@@ -265,6 +270,17 @@ class Library:
             lib.call(FF_INITIALISE_V2, 0, None, check=True)
             lib.initialised = True
         return lib
+
+    @classmethod
+    def deinitialise_all(cls):
+        """FF_DEINITIALISE every loaded plugin with no instance alive (at exit, atexit)."""
+        for lib in list(cls._loaded.values()):
+            if lib.initialised and lib.instances == 0:
+                lib.initialised = False
+                try:
+                    lib.call(FF_DEINITIALISE)
+                except OSError:
+                    pass
 
     def call(self, code, value=0, instance=None, check=False):
         """plugMain(code, value, instance): value is a number or a ctypes object (passed by
@@ -386,6 +402,7 @@ class PluginInstance:
         if handle in (0, FF_FAIL):
             raise PluginError(f"{info.name} wouldn't start (FF_INSTANTIATE_GL failed)")
         self.handle = ctypes.c_void_p(handle)
+        library.instances += 1
         host = SetHostinfoStruct(HOST_NAME, b"1")
         library.call(FF_SET_HOSTINFO, host, self.handle)
 
@@ -455,4 +472,8 @@ class PluginInstance:
         """FF_DEINSTANTIATE_GL (with its context current). Not called on an instance that failed."""
         if self.handle is not None:
             handle, self.handle = self.handle, None
+            self.lib.instances -= 1
             self.lib.call(FF_DEINSTANTIATE_GL, 0, handle)
+
+
+atexit.register(Library.deinitialise_all)

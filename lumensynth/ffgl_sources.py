@@ -4,7 +4,7 @@ built from what each plugin reports (ffgl.py); ffgl_host.py runs them.
 Where plugins are found (Plugins.dirs): the settings folder's FFGL Plugins folder (our own),
 then Resolume's Extra Effects folders for Arena and Avenue, under the Documents folder Windows
 gives (its known folder, as it is often redirected to OneDrive), then any file picked by hand
-(remembered). Subfolders aren't searched: Resolume doesn't either.
+(remembered). Subfolders are searched too, as Resolume does (plugins often come in a folder).
 
 Reading a plugin's info means loading its DLL into this process, so the scan:
   - keeps a cache (ffgl.json in the settings folder) of what each file reported, keyed by its
@@ -23,7 +23,7 @@ A plugin's module:
   about      the plugin's description and about text, its file, and what the host can't give
              it yet (file parameters, audio). The host never enforces a plugin's licence.
 Its parameters map through declared_inputs.py (PARAMETERS below for each FFGL type). An id is
-the plugin's parameter name with each character that can't be in a GLSL identifier made _
+the plugin's parameter name (a colour's: its first component's, less "red" or "hue") with each character that can't be in a GLSL identifier made _
 (runs of _ made one; "Color green" is Color_green), case kept; one that would be a reserved
 word or taken (ignoring case) gets _ or a number after it, so ids are stable across loads.
 
@@ -170,12 +170,12 @@ def declared(info):
             alpha = _run(params, i + 3, (ffgl.FF_TYPE_ALPHA,))
             n = 4 if alpha else 3
             comps = [float(params[i + k].default) for k in range(n)] + ([] if alpha else [1.0])
-            pid = _ident(p.name, taken)
+            label = strip_component(p.name, "red" if rgb else "hue")      # "Tint red": Tint
+            pid = _ident(label, taken)
             taken.add(pid.lower())
             if alpha:
                 taken.add((pid + ".alpha").lower())
             rgba = comps if rgb else _hsb_hex_rgba(*comps)
-            label = strip_component(p.name, "red" if rgb else "hue")
             out.append(DeclaredInput(pid, "color" if rgb else "hsb", label, rgba, group=group, alpha=alpha,
                                      tip=f"{label}: a colour of the plugin's"))
             sends.append(Send("color" if rgb else "hsb", (pid,) + ((pid + ".alpha",) if alpha else ()),
@@ -355,8 +355,8 @@ class Plugins:
         for d in self.dirs:
             if not d.is_dir():
                 continue
-            for p in sorted(d.iterdir(), key=lambda q: q.name.lower()):
-                if p.suffix.lower() in EXTENSIONS and (p.is_file() or p.suffix == ".bundle"):
+            for p in sorted(d.rglob("*"), key=lambda q: str(q).lower()):
+                if p.suffix.lower() in EXTENSIONS and (p.is_file() or p.suffix.lower() == ".bundle"):
                     key = str(p.resolve()).lower()
                     if key not in seen:
                         seen.add(key)

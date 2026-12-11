@@ -12,6 +12,7 @@ caches build/ffgl by the submodule's commit and tests/ffgl's sources.
 """
 import argparse
 import glob
+import hashlib
 import os
 import shutil
 import subprocess
@@ -22,6 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "ffgl"
 PROJECTS = {"moire": (ROOT / "vendor" / "MagicMoireStudio" / "resolume", ("MoirePattern.dll", "MoireSynth.dll")),
             "test": (ROOT / "tests" / "ffgl", ("LumenTest.dll",))}
+EXTRA = {"moire": (ROOT / "vendor" / "MagicMoireStudio" / "shaders" / "MoireField.glsl",)}   # its CMakeLists reads it
+STAMP = "sources.sha256"     # beside each build: what it was built from (file times change with every checkout)
 
 
 def dll(name):
@@ -43,9 +46,17 @@ def cmake():
     return hits[0]
 
 
-def _stale(source, dlls, build):
-    newest = max(p.stat().st_mtime for p in source.iterdir() if p.is_file())
-    return any(not (build / "Release" / d).is_file() or (build / "Release" / d).stat().st_mtime < newest for d in dlls)
+def _digest(project, source):
+    h = hashlib.sha256()
+    for p in sorted(p for p in source.iterdir() if p.is_file()) + list(EXTRA.get(project, ())):
+        h.update(p.name.encode() + b"\0" + p.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return h.hexdigest()
+
+
+def _stale(project, source, dlls, build):
+    stamp = build / STAMP
+    return (any(not (build / "Release" / d).is_file() for d in dlls)
+            or not stamp.is_file() or stamp.read_text().strip() != _digest(project, source))
 
 
 def build(force=False, log=sys.stdout):
@@ -56,7 +67,7 @@ def build(force=False, log=sys.stdout):
     exe = cmake()
     for project, (source, dlls) in PROJECTS.items():
         build_dir = OUT / project
-        if not force and not _stale(source, dlls, build_dir):
+        if not force and not _stale(project, source, dlls, build_dir):
             continue
         for args in ([exe, "-S", str(source), "-B", str(build_dir), "-A", "x64"],
                      [exe, "--build", str(build_dir), "--config", "Release"]):
@@ -64,6 +75,7 @@ def build(force=False, log=sys.stdout):
             if r.returncode != 0:
                 raise RuntimeError(f"{' '.join(args)} failed:\n{r.stdout[-4000:]}\n{r.stderr[-4000:]}")
             print(r.stdout[-400:], file=log)
+        (build_dir / STAMP).write_text(_digest(project, source) + "\n")
     return [dll(d) for _, dlls in PROJECTS.values() for d in dlls]
 
 

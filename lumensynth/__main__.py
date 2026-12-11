@@ -34,7 +34,7 @@ import webbrowser
 
 from PIL import Image
 
-from . import settings, window
+from . import ffgl, settings, window
 from .app import HTTP_PORT, App
 from .feedback import FEEDBACK_PORT
 from .host import PATCH_FORMAT, Host
@@ -159,7 +159,9 @@ def run_app(args, argv, size):
         sys.stdout.flush()
         sys.stderr.flush()
         # Exit now: on macOS pywebview can leave a thread waiting for ever on a script the page
-        # never answered, and Python would wait for it before exiting.
+        # never answered, and Python would wait for it before exiting. os._exit skips atexit, so
+        # deinitialise the FFGL plugins first: one may wait on a thread of its own as it unloads.
+        ffgl.Library.deinitialise_all()
         os._exit(result)
     return 0
 
