@@ -19,8 +19,13 @@ with the same plugin instance instead of making a new one. A call that fails (FF
 inside the plugin: ctypes raises OSError) disables that instance: its context is released, the
 host never calls it again, and the graph shows the error and passes its main input through.
 Reload (Pool.renew, then a rebuild: Host.reload_plugin) makes a fresh instance.
+
+While an instance starts and draws its first frame, the Pool's guard (the host's
+ffgl_sources.Plugins.loading) has the plugin's file written down, so a plugin that kills the host
+there is skipped on the next start (scoobiekw/MagicLumenSynth#182).
 """
 import colorsys
+import contextlib
 import logging
 from dataclasses import replace
 
@@ -77,6 +82,7 @@ class Pool:
     def __init__(self):
         self.running = {}               # instance id -> Running
         self.stale = set()              # instance ids whose next claim makes a fresh instance
+        self.guard = None               # path -> a context manager around an instance's start (module docstring)
 
     def claim(self, iid, manifest, owner):
         """The Running for instance `iid` of `manifest`, made if there is none, or if the one there
@@ -103,6 +109,17 @@ class Pool:
         """Make the instances `iids` (default: all) fresh at their next claim (Reload, or the
         patch loaded again)."""
         self.stale |= set(self.running if iids is None else iids)
+
+    def checkpoint(self):
+        """What restore puts back: which Running each instance id has, and which are stale."""
+        return dict(self.running), set(self.stale)
+
+    def restore(self, saved):
+        """Put back a checkpoint, after a patch load that failed: the running patch's instances
+        carry on as they were (scoobiekw/MagicLumenSynth#180). The failed graph's own instances
+        must have been dropped first (its release)."""
+        running, stale = saved
+        self.running, self.stale = dict(running), set(stale)
 
     def failures(self):
         return {iid: r.failed for iid, r in self.running.items() if r.failed}
@@ -238,7 +255,8 @@ class FfglService:
         bar = max(int(clock.beats_per_bar), 1)
         phase = (float(clock.beat) % bar) / bar
         sync = self.host.fence()
-        with r.context.current():
+        guard = self.pool.guard(r.plugin.info.path) if first and self.pool.guard else contextlib.nullcontext()
+        with guard, r.context.current():
             r.context.wait(sync)
             if first:
                 r.instance = ffgl.PluginInstance(ffgl.Library.load(r.plugin.info.path), r.plugin.info, size)

@@ -12,7 +12,10 @@ Reading a plugin's info means loading its DLL into this process, so the scan:
     path, size and modified time, and loads a DLL only when it is new or has changed;
   - writes down which file it is about to load (ffgl_loading.txt) before loading it, and clears
     that after. A host that died there finds the note on its next start, and marks that file
-    bad: it is skipped until the page asks to try it again (Plugins.retry).
+    bad: it is skipped until the page asks to try it again (Plugins.retry). The host writes the
+    same note while an instance of a plugin starts and draws its first frame (ffgl_host.py), so
+    a plugin that kills the host as it starts is skipped too, and a patch using it opens with a
+    placeholder instead of crashing every start (scoobiekw/MagicLumenSynth#182).
 
 A plugin's module:
   id         ffgl_<its 4-character unique id, lowercase, other characters as _>
@@ -33,6 +36,7 @@ A patch keeps, for each FFGL module it uses, the plugin's name, file name, type 
 its wires and saved values, passes its main input through and says "<name> (FFGL) not found".
 """
 import colorsys
+import contextlib
 import ctypes
 import json
 import logging
@@ -330,8 +334,30 @@ class Plugins:
     def _loading_path(self):
         return self.folder / LOADING_FILE if self.folder is not None else None
 
+    @contextlib.contextmanager
+    def loading(self, path):
+        """Write down that `path` is loading or starting (the note _crashed reads), for as long as
+        the block runs; one at a time (ffgl.LOADING)."""
+        note = self._loading_path()
+        with ffgl.LOADING:
+            if note is not None:
+                try:
+                    note.parent.mkdir(parents=True, exist_ok=True)
+                    note.write_text(str(path), encoding="utf-8")
+                except OSError as e:
+                    log.warning("the FFGL loading note can't be written: %s", e)
+                    note = None
+            try:
+                yield
+            finally:
+                if note is not None:
+                    try:
+                        note.unlink()
+                    except OSError:
+                        pass
+
     def _crashed(self):
-        """A note left by a host that died loading a plugin: mark that file bad."""
+        """A note left by a host that died loading or starting a plugin: mark that file bad."""
         note = self._loading_path()
         if note is None or not note.is_file():
             return
@@ -341,8 +367,8 @@ class Plugins:
         except OSError:
             return
         if path:
-            log.warning("the host stopped while loading the FFGL plugin %s last time: skipping it", path)
-            self.cache[path] = {**self._stamp(path), "bad": "the host stopped while loading it last time"}
+            log.warning("the host stopped while loading or starting the FFGL plugin %s last time: skipping it", path)
+            self.cache[path] = {**self._stamp(path), "bad": "the host stopped while loading or starting it last time"}
             self._save_cache()
 
     @staticmethod
@@ -388,22 +414,13 @@ class Plugins:
                     return ffgl.PluginInfo.from_json(cached["info"])
                 except (KeyError, TypeError, ValueError):
                     pass
-        note = self._loading_path()
-        if note is not None:
-            note.parent.mkdir(parents=True, exist_ok=True)
-            note.write_text(path, encoding="utf-8")
         try:
-            info = self._read(path)
+            with self.loading(path):
+                info = self._read(path)
         except (ffgl.PluginError, OSError) as e:
             self.cache[path] = {**stamp, "error": str(e) or type(e).__name__}
             self._save_cache()
             raise ffgl.PluginError(self.cache[path]["error"]) from e
-        finally:
-            if note is not None:
-                try:
-                    note.unlink()
-                except OSError:
-                    pass
         self.cache[path] = {**stamp, "info": info.to_json()}
         self._save_cache()
         return info

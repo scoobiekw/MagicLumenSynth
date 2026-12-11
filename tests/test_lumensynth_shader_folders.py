@@ -18,6 +18,7 @@ from lumensynth import Host, ffgl_sources, node_graph, shader_folders, shader_im
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 FLAT = '/*{"INPUTS": []}*/\nvoid main() { gl_FragColor = vec4(%s); }\n'
+PLUGIN = shader_folders.EXTENSIONS["FFGL"][0]      # .dll on Windows, .bundle elsewhere
 TABS = json.dumps({"name": "Toy", "shadertoy_tabs": {"Image": "void mainImage(out vec4 c, in vec2 f) { c = vec4(1.0); }"}})
 
 
@@ -124,23 +125,23 @@ def test_the_old_layout_is_moved_in(tmp_path):
     write(old / "Logo" / "red.png", "png")
     write(old / "Toy.json", TABS)
     plugins = tmp_path / shader_import.OLD_PLUGINS
-    write(plugins / "Pack" / "Thing.dll", "dll")
-    picked = tmp_path / "far" / "Picked.dll"
+    write(plugins / "Pack" / ("Thing" + PLUGIN), "dll")
+    picked = tmp_path / "far" / ("Picked" + PLUGIN)
     write(picked, "dll")
-    cache = {str(plugins / "Pack" / "Thing.dll"): {"size": 3, "mtime": 1.0, "bad": "it stopped the host"},
+    cache = {str(plugins / "Pack" / ("Thing" + PLUGIN)): {"size": 3, "mtime": 1.0, "bad": "it stopped the host"},
              str(picked): {"size": 3, "mtime": 2.0, "info": {}}}
     (tmp_path / ffgl_sources.CACHE_FILE).write_text(json.dumps({"cache": cache, "picked": [str(picked)]}))
     shader_import.prepare(tmp_path)
     where = shader_folders.folders(tmp_path)
     assert (where["ISF"] / "Glow.fs").is_file() and (where["ISF"] / "Logo" / "red.png").is_file()
     assert (where["Shadertoy"] / "Toy.json").is_file()
-    assert (where["FFGL"] / "Pack" / "Thing.dll").is_file() and not plugins.exists()
-    assert (where["FFGL"] / "Picked.dll").is_file() and picked.is_file()          # copied, not moved
+    assert (where["FFGL"] / "Pack" / ("Thing" + PLUGIN)).is_file() and not plugins.exists()
+    assert (where["FFGL"] / ("Picked" + PLUGIN)).is_file() and picked.is_file()          # copied, not moved
     assert sorted(p.name for p in old.iterdir()) == ["FFGL", "ISF", "Shadertoy"]
     kept = json.loads((tmp_path / ffgl_sources.CACHE_FILE).read_text())
     assert "picked" not in kept
-    assert kept["cache"][str(where["FFGL"] / "Pack" / "Thing.dll")]["bad"]        # still marked bad
-    assert str(where["FFGL"] / "Picked.dll") in kept["cache"]
+    assert kept["cache"][str(where["FFGL"] / "Pack" / ("Thing" + PLUGIN))]["bad"]        # still marked bad
+    assert str(where["FFGL"] / ("Picked" + PLUGIN)) in kept["cache"]
     shader_import.prepare(tmp_path)                                               # again: nothing to do
     assert (where["ISF"] / "Glow.fs").is_file()
 
@@ -167,15 +168,15 @@ def places(tmp_path, monkeypatch):
     isf, resolume, down = tmp_path / "ProgramData" / "ISF", tmp_path / "Resolume Arena", tmp_path / "Downloads"
     write(isf / "Stock" / "Blur.fs", FLAT % "0.1")
     write(isf / "Stock" / "notes.txt", "kept with them")
-    write(resolume / "Fx.dll", "MZ ... plugMain ...")
+    write(resolume / ("Fx" + PLUGIN), "MZ ... plugMain ...")
     write(down / "Glow.fs", '/*{"INPUTS": [], "IMPORTED": {"l": {"PATH": "red.png"}}}*/\nvoid main() {}\n')
     write(down / "red.png", "png")
     write(down / "Glow.vs", "void main() {}")
     write(down / "bank.json", '{"statement": 1}')                           # not a shader
     write(down / "a" / "Toy.json", TABS)
     write(down / "a" / "b" / "c" / "d" / "Deep.fs", FLAT % "1.0")          # too deep
-    write(down / "other.dll", "MZ nothing")                                 # not a plugin
-    write(down / "Fx2.dll", "MZ plugMain")
+    write(down / ("other" + PLUGIN), "MZ nothing")                                 # not a plugin
+    write(down / ("Fx2" + PLUGIN), "MZ plugMain")
     write(down / "Far.fs", '/*{"INPUTS": [], "IMPORTED": {"l": {"PATH": "%s"}}}*/\nvoid main() {}\n'
           % (tmp_path / "secret.png").as_posix())
     write(tmp_path / "secret.png", "not beside it")
@@ -189,9 +190,9 @@ def test_import_offers_the_usual_places_and_copies_in_those_picked(places, tmp_p
     settings = tmp_path / "settings"
     offered = {(p["kind"], p["name"]): p for p in shader_import.scan(settings)}
     assert {k: sorted(p["files"]) for k, p in offered.items()} == {
-        ("ISF", "ISF"): [os.path.join("Stock", "Blur.fs")], ("FFGL", "Resolume Arena"): ["Fx.dll"],
+        ("ISF", "ISF"): [os.path.join("Stock", "Blur.fs")], ("FFGL", "Resolume Arena"): ["Fx" + PLUGIN],
         ("ISF", "Downloads"): ["Far.fs", "Glow.fs"], ("Shadertoy", "Downloads"): [os.path.join("a", "Toy.json")],
-        ("FFGL", "Downloads"): ["Fx2.dll"]}
+        ("FFGL", "Downloads"): ["Fx2" + PLUGIN]}
     assert all(p["new"] == len(p["files"]) for p in offered.values())
     ids = {offered[("ISF", "ISF")]["id"], offered[("ISF", "Downloads")]["id"], offered[("Shadertoy", "Downloads")]["id"]}
     assert shader_import.bring_in(settings, ids) == 7                      # Far.fs, but not its far image

@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 
 import numpy as np
 import pytest
@@ -29,6 +30,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 
 from lumensynth import Host, ffgl, ffgl_sources, node_graph, shader_folders  # noqa: E402
+from lumensynth.graph import Graph  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
 from lumensynth.declared_inputs import DeclaredInput, to_graph  # noqa: E402
 from lumensynth.ffgl_host import FfglService  # noqa: E402
@@ -515,6 +517,97 @@ def test_placeholder_ports_follow_the_hint():
 
 
 # ------------------------------------------------------------------------------- local only
+def test_a_failed_patch_load_leaves_the_running_plugins_as_they_were(ctx, plugins, monkeypatch):
+    """#180: a load that fails after its plugins were renewed puts the Pool back, so the running
+    patch carries on with the same plugin instances (state and all), and the failed graph's own
+    instances are released."""
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST}]})
+        run(h, 2)
+        before = running(h, "t")
+        made = []
+        warm_up = Graph.warm_up
+
+        def failing(graph, time):
+            warm_up(graph, time)                                 # its plugins start (fresh)...
+            made.append(graph.ffgl.running["t"])
+            raise ManifestError("a load that fails late")        # ...then the load fails
+
+        monkeypatch.setattr(Graph, "warm_up", failing)
+        with pytest.raises(ManifestError):
+            h.load_patch(h.patch())
+        monkeypatch.undo()
+        [fresh] = made
+        assert fresh is not before and fresh.context is None     # the failed graph's: released
+        assert running(h, "t") is before and not h.ffgl.stale
+        frames = before.frames
+        run(h, 1, 1.0)
+        assert running(h, "t") is before and before.frames == frames + 1 and before.context is not None
+
+
+def test_loading_a_plugin_waits_while_another_is_loading_or_starting(plugins):
+    """#181: Library.load and the loading note (Plugins.loading) take turns, so a rescan on the
+    HTTP thread and an instance starting on the GL thread never load a plugin at once."""
+    scan = ffgl_sources.Plugins(None, [plugins])
+    entered, done = threading.Event(), []
+    path = str(plugins / "LumenTest.dll")
+
+    def other():
+        entered.wait()
+        done.append(ffgl.Library.load(path))
+
+    t = threading.Thread(target=other, daemon=True)
+    with scan.loading(path):
+        t.start()
+        entered.set()
+        t.join(0.3)
+        assert t.is_alive() and not done                         # waiting its turn
+    t.join(10)
+    assert not t.is_alive() and done and done[0].initialised
+    assert ffgl.Library.load(path) is done[0]                    # loaded once
+
+
+def test_a_plugin_that_stops_the_host_as_it_starts_is_skipped_next_time(ctx, plugins, tmp_path, monkeypatch):
+    """#182: while an instance starts and draws its first frame, its file is written down as the
+    scan's loads are; a host that died there skips that plugin on its next start, so the patch
+    opens with a placeholder instead of crashing again."""
+    folder = tmp_path / "settings"
+    own = shader_folders.folders(folder)["FFGL"]
+    own.mkdir(parents=True)
+    dll = own / "LumenTest.dll"
+    shutil.copy(plugins / "LumenTest.dll", dll)
+    note = folder / ffgl_sources.LOADING_FILE
+    seen = []
+    instantiate, process = ffgl.PluginInstance.__init__, ffgl.PluginInstance.process
+
+    def noting_init(self, *a, **k):
+        seen.append(("start", note.read_text(encoding="utf-8") if note.exists() else None))
+        instantiate(self, *a, **k)
+
+    def noting_process(self, *a, **k):
+        seen.append(("draw", note.read_text(encoding="utf-8") if note.exists() else None))
+        process(self, *a, **k)
+
+    monkeypatch.setattr(ffgl.PluginInstance, "__init__", noting_init)
+    monkeypatch.setattr(ffgl.PluginInstance, "process", noting_process)
+    with make_host(ctx, [own], folder=folder) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST}]})
+        run(h, 2)
+        patch = h.patch()
+    monkeypatch.undo()
+    assert seen[:2] == [("start", str(dll)), ("draw", str(dll))]     # written down while it starts
+    assert seen[2:] and all(n is None for _, n in seen[2:])          # and not after its first frame
+    assert not note.exists()
+
+    note.write_text(str(dll), encoding="utf-8")                      # a host that died as it started
+    with make_host(ctx, [own], folder=folder) as h:
+        h.load_patch(patch)
+        run(h, 1)
+        assert isinstance(h.graph.instances["t"].manifest.plugin, ffgl.Missing)
+        [entry] = h.plugins_found()
+        assert entry["bad"] and "starting" in entry["error"]
+
+
 def _extra_effects():
     dirs = [d for d in ffgl_sources.resolume_dirs() if d.is_dir() and any(d.rglob("*.dll"))]
     return dirs
