@@ -764,9 +764,25 @@ class App:
         return {"ok": True, "module": module}
 
     @needs_host
+    def import_shaders(self, host, body=None):
+        """File > Import shaders (POST /api/import_shaders): {} lists what the usual other places
+        hold ({"ok", "places": shader_import.scan's}); {"places": [ids]} copies those in and
+        offers them ({"ok", "copied", "places"}). {"ok": false, "error"} otherwise."""
+        body = body or {}
+        try:
+            out = {}
+            if body.get("places") is not None:
+                out = host.import_shaders([str(i) for i in body["places"]])
+            return {"ok": True, **out, "places": host.import_shaders()}
+        except (ValueError, TypeError) as e:                 # ManifestError is a ValueError
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            return {"ok": False, "error": f"couldn't copy them in: {e}"}
+
+    @needs_host
     def ffgl(self, host, body=None):
         """FFGL plugins (POST /api/ffgl): {"action": "list"} (the default), "rescan", "pick" with a
-        "path" (a plugin file anywhere, remembered), "retry" with a "path" (one marked bad or that
+        "path" (a plugin file anywhere, copied into the plugins folder), "retry" with a "path" (one marked bad or that
         failed: load it again), or "reload" with an "instance" (a fresh instance of its plugin).
         {"ok", "found": [{"path", "name", "module", "error", "bad"}], "folders", "module"?} or
         {"ok": false, "error", "found"}."""
@@ -1145,6 +1161,8 @@ def _handler(app):
                 return self._json(app.edit(body.get("edits")))
             if path == "/api/shader":
                 return self._json(app.add_shader(body))
+            if path == "/api/import_shaders":
+                return self._json(app.import_shaders(body))
             if path == "/api/ffgl":
                 return self._json(app.ffgl(body))
             if path == "/api/graph/tidy":

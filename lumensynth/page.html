@@ -1374,19 +1374,19 @@ const menubar = (() => {
     d.showModal();
   }
   // File > FFGL plugins (ffgl_sources.py): what the scan made of each plugin file, a rescan, a
-  // plugin file anywhere (its path, remembered), and another try for one that failed or stopped
+  // plugin file anywhere (its path: copied into the plugins folder), and another try for one that failed or stopped
   // the host as it loaded.
   async function pluginsDialog(r) {
     r = r || await api("/api/ffgl", {action: "list"});
     const box = document.createElement("div");
     if (r.error) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.error}));
     if (r.folders) box.append(Object.assign(document.createElement("p"), {textContent:
-      "Plugins are found in: " + r.folders.join("; ") + ", and any file added below."}));
+      "Plugins are found in " + r.folders.join("; ") + " (subfolders are submenus); File > Import shaders brings them in from Resolume's folders."}));
     const t = document.createElement("table");
     for (const f of r.found || []) {
       const tr = t.insertRow();
       tr.insertCell().textContent = f.name;
-      tr.insertCell().textContent = f.module ? "in the add menu (FFGL plugins)" : (f.bad ? "skipped: " : "can't load: ") + f.error;
+      tr.insertCell().textContent = f.module ? "in the add menu (Shaders > FFGL)" : (f.bad ? "skipped: " : "can't load: ") + f.error;
       tr.title = f.path;
       const c = tr.insertCell();
       if (!f.module) {
@@ -1399,12 +1399,50 @@ const menubar = (() => {
     box.append(t);
     const path = Object.assign(document.createElement("input"), {type: "text", size: 60, id: "ffglPath",
       placeholder: "A plugin file's path (C:\\...\\Plugin.dll)"});
-    const add = document.createElement("p"); add.append("Add a plugin from anywhere: ", path);
+    const add = document.createElement("p"); add.append("Copy in a plugin from anywhere: ", path);
     box.append(add, Object.assign(document.createElement("p"), {textContent:
       "The host doesn't check a plugin's licence: using it within its licence is up to you."}));
     dialog("FFGL plugins", box, [
       ["Add", async () => pluginsDialog(await api("/api/ffgl", {action: "pick", path: path.value}))],
       ["Rescan", async () => pluginsDialog(await api("/api/ffgl", {action: "rescan"}))], ["Close", null]]);
+  }
+  // File > Import shaders (shader_folders.py): the usual other places that hold shaders or plugins
+  // (the standard ISF folders, Resolume's Extra Effects, Downloads and the zips in it), each with what it has and how
+  // much of it isn't in yet; those ticked are copied into the settings folder's Shaders.
+  async function importDialog(r) {
+    if (!r) {
+      dialog("Import shaders", "Looking in the usual places…");
+      r = await api("/api/import_shaders", {});
+      $("dialog").close();
+    }
+    const box = document.createElement("div");
+    if (r.error) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.error}));
+    if (r.copied !== undefined) box.append(Object.assign(document.createElement("p"), {textContent:
+      `Copied ${r.copied} file${r.copied === 1 ? "" : "s"} in: they are in the node graph's add menu, under Shaders.`}));
+    const places = r.places || [];
+    if (!places.length) box.append(Object.assign(document.createElement("p"), {textContent:
+      "No shaders or plugins found in the usual places (the ISF folders, Resolume's Extra Effects, Downloads)."}));
+    const t = document.createElement("table"), ticks = [];
+    for (const pl of places) {
+      const tr = t.insertRow();
+      const tick = Object.assign(document.createElement("input"), {type: "checkbox", checked: pl.new > 0});
+      tick.dataset.place = pl.id; ticks.push(tick);
+      tr.insertCell().append(tick);
+      tr.insertCell().textContent = `${pl.kind} from ${pl.name}`;
+      tr.insertCell().textContent = `${pl.files.length} found, ${pl.new ? pl.new + " new" : "all in already"}`;
+      tr.title = `${pl.folder}\ninto ${pl.into}\n\n${pl.files.slice(0, 30).join("\n")}${pl.files.length > 30 ? "\n…" : ""}`;
+    }
+    box.append(t, Object.assign(document.createElement("p"), {textContent:
+      "Ticked places are copied into the settings folder's Shaders, each into a folder named after where it came from; " +
+      "nothing is moved or changed where it is. The host doesn't check a shader's or plugin's licence."}));
+    dialog("Import shaders", box, places.length ? [
+      ["Import", async () => {
+        const picked = ticks.filter(c => c.checked).map(c => c.dataset.place);
+        dialog("Import shaders", "Copying them in…");
+        const done = await api("/api/import_shaders", {places: picked});
+        $("dialog").close();
+        importDialog(done);
+      }], ["Close", null]] : [["Close", null]]);
   }
   // File > Add shader (shader_sources.py): an ISF .fs or a Shadertoy .json export from a file, or
   // Shadertoy code pasted tab by tab. Either is kept in the settings folder's Shaders and offered as
@@ -1580,6 +1618,8 @@ const menubar = (() => {
     settings: () => settingsDialog(),
     add_shader: () => shaderDialog(),
     ffgl_plugins: () => pluginsDialog(),
+    import_shaders: () => importDialog(),
+    rescan_shaders: () => api("/api/ffgl", {action: "rescan"}),
     check_updates: async () => {
       dialog("Updates", "Checking for updates…");
       const u = await updates.checkNow();
@@ -2431,21 +2471,18 @@ const graphPane = (() => {
     });
     $("parked").append(root);               // a pane: tiles places it
   }
-  // Right-click on the canvas: the modules by group (node_graph.GROUPS); the one picked is added
-  // where the click was, or onto the wire clicked (main input to main output).
+  // Right-click on the canvas: the modules by group (node_graph.add_menu: Shaders by kind, their
+  // folders nested); the one picked is added where the click was, or onto the wire clicked (main
+  // input to main output).
   function addMenu(e) {
     const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
     const add = module => {
       const instance = {module, position: [Math.round(p.x), Math.round(p.y)]};
       edit([wire ? {op: "insert_instance", instance, on: wire} : {op: "add_instance", instance}]);
     };
-    const groups = [];
-    for (const m of graph.modules) {
-      let g = groups.find(g => g.label === m.group);
-      if (!g) groups.push(g = {label: m.group, items: []});
-      g.items.push({label: m.name, title: `${m.name} (${m.id} ${m.version})`, fn: () => add(m.id)});
-    }
-    menubar.popup(groups, e.clientX, e.clientY);
+    const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
+                                         : it.items ? {...it, items: items(it.items)} : it);
+    menubar.popup(items(graph.menu || []), e.clientX, e.clientY);
   }
   function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;

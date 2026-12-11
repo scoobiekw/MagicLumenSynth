@@ -207,6 +207,7 @@ class Manifest:
     shader: object = field(default=None, compare=False)     # a shader module's (shader_host.Shader)
     about: tuple = ()           # ((what, text), ...): what a shader or plugin says of itself
     plugin: object = field(default=None, compare=False)     # an FFGL plugin's (ffgl_sources.Plugin or Missing)
+    folder: tuple = field(default=(), compare=False)        # a shader's or plugin's submenus (shader_folders.place)
 
     @property
     def hosted(self):
@@ -545,6 +546,7 @@ class Registry:
     def __init__(self, folders=(MODULES_DIR,), shader_dirs=(), find=None):
         self._modules = {}
         self._current = {}          # a shader module's id -> the version a new instance gets
+        self._folder = {}           # a shader module's id -> its submenus, from its file now (Manifest.folder)
         for root in folders:
             for path in sorted(Path(root).glob("*/manifest.json")):
                 m = load_manifest(path.parent)
@@ -555,10 +557,11 @@ class Registry:
     def rescan(self):
         """Find the shaders in shader_dirs again (one was added or changed): new ones join, and
         what a new instance of each gets is its file as it is now. Those a patch carries stay."""
-        self._current = {}
+        self._current, self._folder = {}, {}
         for m in (self._find(self.shader_dirs) if self._find else ()):
             try:
                 self.add(m)
+                self._folder.setdefault(m.id, m.folder)
             except ManifestError as e:          # a shader or plugin can't take a module's id: passed over
                 log.warning("passed over a shader or plugin: %s", e)
 
@@ -571,6 +574,11 @@ class Registry:
         if m.hosted:
             self._current.setdefault(m.id, m.version)
         return self._modules[m.id][m.version]
+
+    def folder(self, module_id):
+        """The submenus a shader's or plugin's module is offered in: its file's now (one a patch
+        carries, not on disk: none)."""
+        return self._folder.get(module_id, ())
 
     def ids(self):
         """The ids of the modules it has, sorted (replaced ones, RENAMED, aren't modules)."""

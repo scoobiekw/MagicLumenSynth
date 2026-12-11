@@ -10,8 +10,10 @@ Instances are boxes, wires join their ports. describe(host) gives the pane every
                                                             the layout's (places)
      "wires": [{"from", "to", "kind", "feedback"}],         kind: the output's it comes from;
                                                             feedback: it closes a loop (dashed)
-     "modules": [{"id", "name", "version", "main_input", "main_output", "group"}],   for a new box:
-                                                            the canvas's right-click menu, by group
+     "modules": [{"id", "name", "version", "main_input", "main_output", "group", "kind", "folder"}],
+                                                            what a new box can be (kind and folder:
+                                                            a shader's or plugin's, shader_folders)
+     "menu": [{"label", "items"}],                          the canvas's right-click menu (add_menu)
      "kinds": manifest.KINDS,
      "groups": GROUP_COLOURS}                               {group: colour}
 The page draws each kind in its own colour, on ports and wires alike, and outlines each box in its
@@ -41,22 +43,24 @@ its layout place, as one live edit, and returns the place edits that undo it. Th
   heights of the boxes it's wired to, so wires run as straight as they can.
 BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_box").
 """
+from . import shader_folders
 from .manifest import KINDS
 
-GROUPS = ("Sources", "Process", "Mix and route", "FFGL plugins", "Outputs")     # the add menu's, in its order
+GROUPS = ("Sources", "Process", "Mix and route", "Shaders", "Outputs")     # the add menu's, in its order
 GROUP_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's outline: clear of the page's
-                 "Mix and route": "#8c7ae6", "FFGL plugins": "#c45f8f",     # accent, text and error colours
+                 "Mix and route": "#8c7ae6", "Shaders": "#c45f8f",     # accent, text and error colours
                  "Outputs": "#8fa83a"}
 SERVICE_GROUPS = {"light": "Sources",                            # Interference, Polarizer: they make their light
                   "router": "Mix and route", "matrix": "Mix and route",
-                  "video": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs",
-                  "ffgl": "FFGL plugins"}                        # offered under their own heading (#175)
+                  "video": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs"}
 
 
 def group(m):
-    """Which of GROUPS a module (manifest.Manifest) is listed under: by its services where one
-    says (SERVICE_GROUPS), else by its ports: Sources make pictures (no picture input), Outputs end
+    """Which of GROUPS a module (manifest.Manifest) is listed under: a shader's or plugin's under
+    Shaders (shader_folders.kind), else by its services where one says (SERVICE_GROUPS), else by its ports: Sources make pictures (no picture input), Outputs end
     a chain (no outputs), Mix and route take several pictures (the Mixer); the rest Process one."""
+    if shader_folders.kind(m):
+        return "Shaders"
     for s in m.services:
         if s in SERVICE_GROUPS:
             return SERVICE_GROUPS[s]
@@ -79,8 +83,9 @@ def describe(host):
     with host.lock:
         graph = host.graph
         if graph is None:
-            return {"instances": [], "wires": [], "modules": modules(host.registry), "kinds": list(KINDS),
-                    "groups": dict(GROUP_COLOURS)}
+            offered = modules(host.registry)
+            return {"instances": [], "wires": [], "modules": offered, "menu": add_menu(offered, _where(host)),
+                    "kinds": list(KINDS), "groups": dict(GROUP_COLOURS)}
         boxes, wires = [], []
         for inst in graph.instances.values():
             m = inst.manifest
@@ -95,8 +100,13 @@ def describe(host):
                               "feedback": (inst.id, port) in graph.feedback})
         for b, place in zip(boxes, places(boxes, wires)):
             b["place"] = place
-        return {"instances": boxes, "wires": wires, "modules": modules(host.registry), "kinds": list(KINDS),
-                "groups": dict(GROUP_COLOURS)}
+        offered = modules(host.registry)
+        return {"instances": boxes, "wires": wires, "modules": offered, "menu": add_menu(offered, _where(host)),
+                "kinds": list(KINDS), "groups": dict(GROUP_COLOURS)}
+
+
+def _where(host):
+    return shader_folders.folders(host.folder) if host.folder is not None else None
 
 
 def main_ports(manifest):
@@ -113,8 +123,25 @@ def modules(registry):
         m = registry.get(mid)
         main_input, main_output = main_ports(m)
         out.append({"id": m.id, "name": m.name, "version": m.version,
-                    "main_input": main_input, "main_output": main_output, "group": group(m)})
+                    "main_input": main_input, "main_output": main_output, "group": group(m),
+                    "kind": shader_folders.kind(m), "folder": list(registry.folder(m.id))})
     return sorted(out, key=lambda m: GROUPS.index(m["group"]))      # the add menu's order
+
+
+def add_menu(offered, where=None):
+    """The canvas's right-click menu: a submenu per group (GROUPS, those with modules; Shaders
+    always), each module an item {"label", "title", "module"}; Shaders' a submenu per kind with
+    its folders nested (shader_folders.menu). offered: modules(); where: shader_folders.folders."""
+    out = []
+    for g in GROUPS:
+        if g == "Shaders":
+            out.append({"label": g, "items": shader_folders.menu([m for m in offered if m["group"] == g], where)})
+            continue
+        items = [{"label": m["name"], "title": f"{m['name']} ({m['id']} {m['version']})", "module": m["id"]}
+                 for m in offered if m["group"] == g]
+        if items:
+            out.append({"label": g, "items": items})
+    return out
 
 
 # ---------------------------------------------------------------- layout (Tidy, #131)

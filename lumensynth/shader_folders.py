@@ -1,0 +1,84 @@
+"""The Shaders folder (docs/adr/0005): where the host keeps the shaders and plugins it offers, one
+folder per kind under the settings folder, and the add menu's Shaders tree built from them.
+
+    <settings>/Shaders/ISF          ISF shaders (.fs, with a .vs and IMPORTED images beside them)
+    <settings>/Shaders/Shadertoy    Shadertoy shaders (.json)
+    <settings>/Shaders/FFGL         FFGL plugins (.dll on Windows)
+    (NestDrop: later; the menu shows it greyed out until then)
+
+Each subfolder of a kind's folder is a submenu (place). A folder named after the one shader or
+plugin it holds is that shader, not a submenu: File > Add shader keeps an ISF shader with images
+in a folder of its own, and plugins often come in one.
+
+The host reads nothing elsewhere: shader_import.py moves its old folders in and copies in what
+the user picks from the usual other places (File > Import shaders).
+"""
+import sys
+from pathlib import Path
+
+ROOT = "Shaders"                    # in the settings folder
+KINDS = ("ISF", "Shadertoy", "FFGL")
+PLANNED = ("NestDrop",)             # shown greyed out in the menu, no folder yet
+PLANNED_TIP = "NestDrop: coming later"
+EXTENSIONS = {"ISF": (".fs",), "Shadertoy": (".json",), "FFGL": (".dll",) if sys.platform == "win32" else (".bundle",)}
+WHAT = {"ISF": "ISF shaders", "Shadertoy": "Shadertoy shaders", "FFGL": "FFGL plugins"}
+RESCAN = {"label": "Rescan the Shaders folder", "action": "rescan_shaders",
+          "title": "Look again for shaders and plugins added to the Shaders folder or moved within it"}
+
+
+def folders(settings):
+    """{kind: its folder} under the settings folder `settings`."""
+    return {k: Path(settings) / ROOT / k for k in KINDS}
+
+
+def kind(m):
+    """Which of KINDS a module (manifest.Manifest) is, or None for one that isn't a shader's or plugin's."""
+    if m.plugin is not None:
+        return "FFGL"
+    if m.shader is not None:
+        return {"isf": "ISF", "shadertoy": "Shadertoy"}.get(m.shader.dialect)
+    return None
+
+
+def place(path, root):
+    """The submenus a shader or plugin file at `path` sits in under its kind's folder `root`: its
+    folders below root, less a last one named after it (with or without its extension). () for
+    one not under root."""
+    path = Path(path)
+    try:
+        parts = path.parent.relative_to(root).parts
+    except ValueError:
+        return ()
+    if parts and parts[-1].lower() in (path.stem.lower(), path.name.lower()):
+        parts = parts[:-1]
+    return tuple(parts)
+
+
+# --------------------------------------------------------------------------------- the menu
+def _tree(entries):
+    subs, leaves = {}, []
+    for e in entries:
+        if e["folder"]:
+            subs.setdefault(e["folder"][0].lower(), (e["folder"][0], []))[1].append({**e, "folder": e["folder"][1:]})
+        else:
+            leaves.append(e)
+    out = [{"label": label, "items": _tree(sub)} for _, (label, sub) in sorted(subs.items())]
+    out += [{"label": e["name"], "title": f"{e['name']} ({e['id']} {e['version']})", "module": e["id"]}
+            for e in sorted(leaves, key=lambda e: (e["name"].lower(), e["id"]))]
+    return out
+
+
+def menu(entries, where=None):
+    """The add menu's Shaders submenu: a submenu per kind (KINDS) holding its modules as their
+    folders nest (place), NestDrop greyed out, then Rescan. entries: node_graph.modules' entries
+    of shader and plugin modules ({"id", "name", "version", "kind", "folder"}); where: {kind:
+    its folder} (folders), to say where to put them when a kind has none."""
+    items = []
+    for k in KINDS:
+        sub = _tree([e for e in entries if e["kind"] == k])
+        if not sub:
+            put = f"put them in {where[k]}, or use File > Import shaders" if where else "none found"
+            sub = [{"label": f"No {WHAT[k]} yet", "enabled": False, "title": f"No {WHAT[k]}: {put}"}]
+        items.append({"label": k, "items": sub})
+    items += [{"label": k, "enabled": False, "title": PLANNED_TIP} for k in PLANNED]
+    return items + [{"separator": True}, dict(RESCAN)]

@@ -66,8 +66,11 @@ frame takes longer than a frame and the fps drops. `/lumensynth/frame_rate` sets
 **Shaders.** ISF shaders (`.fs`, from the [ISF library](https://editor.isf.video/shaders), VDMX,
 Resolume...) and Shadertoy shaders run as modules, their text unchanged: their inputs become
 ports and parameters (so OSC, MIDI learn, Modulators and Presets reach them), and a patch carries
-their text, so it opens on another machine. They are found in the settings folder's `Shaders`
-folder and the standard ISF folders (`%ProgramData%\ISF`; `/Library/Graphics/ISF` on macOS);
+their text, so it opens on another machine. They live in the settings folder's `Shaders\ISF` and
+`Shaders\Shadertoy`, and the node graph's add menu shows them under **Shaders > ISF** and
+**Shaders > Shadertoy**, each subfolder a submenu of its own; **File > Import shaders…** copies them
+in from the standard ISF folders (`%ProgramData%\ISF`; `/Library/Graphics/ISF` on macOS), Resolume's
+Extra Effects and the Downloads folder, zips in it included (docs/adr/0005);
 **File > Add shader…** adds one from a file (an ISF `.fs`, with its `.vs` and imported images, or a Shadertoy JSON export) or from
 Shadertoy code pasted tab by tab. The host shows a shader's credit and description and never
 checks its licence: using a shader within it is up to you. `lumensynth/shader_sources.py` says
@@ -76,10 +79,10 @@ how each part of a shader maps onto the graph.
 **FFGL plugins** (Windows, 64-bit) run as modules too, in the app's own process, each in a GL
 context of its own: a source plugin has no inputs, an effect one, a mixer as many as it takes. Their
 parameters become ports and parameters like a shader's, and they follow the master clock's time and
-tempo. They are found in the settings folder's `FFGL Plugins` folder and Resolume's Extra Effects
-folders (`Documents\Resolume Arena\Extra Effects`, `...\Resolume Avenue\...`, subfolders
-included); **File > FFGL plugins…** lists what was found, why a plugin didn't load, and adds one
-from a file. A patch keeps a plugin by its id: on a machine without it, a placeholder keeps its
+tempo. They live in the settings folder's `Shaders\FFGL` (subfolders are submenus of
+**Shaders > FFGL**); **File > Import shaders…** copies them in from Resolume's Extra Effects folders
+(`Documents\Resolume Arena\Extra Effects`, `...\Resolume Avenue\...`), and **File > FFGL plugins…**
+lists what was found, why a plugin didn't load, and copies one in from a file. A patch keeps a plugin by its id: on a machine without it, a placeholder keeps its
 wires and values and passes its input through until the plugin is there. A plugin that fails is
 switched off on its own (its module's **Reload** tries it again), and one that crashes while
 loading is skipped on the next start. The host never checks a plugin's licence.

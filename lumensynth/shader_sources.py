@@ -1,9 +1,11 @@
 """Shaders as modules (#172): ISF and Shadertoy shaders read unchanged, their manifests built from
 what they declare. shader_host.py runs them.
 
-Where shaders are found (shader_dirs): the settings folder's Shaders folder (our own: a shader
-added from a file or pasted lands there), then the standard ISF folders (%ProgramData%\\ISF on
-Windows; /Library/Graphics/ISF and ~/Library/Graphics/ISF on macOS), subfolders included. What
+Where shaders are found (shader_dirs): the settings folder's Shaders/ISF and Shaders/Shadertoy
+(shader_folders.py, docs/adr/0005; a shader added from a file or pasted lands there), subfolders
+included: each is a submenu of the add menu's Shaders > ISF or Shadertoy. The standard ISF
+folders (%ProgramData%\\ISF on Windows; /Library/Graphics/ISF and ~/Library/Graphics/ISF on
+macOS: standard_dirs) are offered by File > Import shaders, not read where they are. What
 they can be:
   <name>.fs        an ISF shader (its JSON header in the first comment), with <name>.vs beside
                    it if it has a vertex shader; IMPORTED images are found beside it
@@ -40,15 +42,16 @@ import os
 import re
 import sys
 import zlib
+from dataclasses import replace
 from pathlib import Path
 
+from . import shader_folders
 from .declared_inputs import DeclaredInput, to_graph
 from .manifest import DEFAULT_GLIDE, MIX, Manifest, ManifestError, Parameter, Port
 from .shader_host import CHOICE_INPUT, CHOICE_NONE, RESULT, Channel, Pass, Shader
 
 log = logging.getLogger("lumensynth.shaders")
 
-SHADERS_FOLDER = "Shaders"          # in the settings folder
 OUTPUT = Port("picture", "picture", "Picture")
 TIME_RANGE = (-4.0, 4.0)
 TIME_TIP = ("The shader's time runs at this speed on the master clock: 1 is real time, 0 stops it, "
@@ -73,9 +76,12 @@ def standard_dirs():
 
 
 def shader_dirs(folder):
-    """Where the host finds shaders: the settings folder's Shaders (when there is one), then the
-    standard ISF folders."""
-    return ([Path(folder) / SHADERS_FOLDER] if folder else []) + standard_dirs()
+    """Where the host finds shaders: the settings folder's Shaders/ISF and Shaders/Shadertoy (none
+    without a settings folder)."""
+    if not folder:
+        return []
+    where = shader_folders.folders(folder)
+    return [where["ISF"], where["Shadertoy"]]
 
 
 def _slug(name):
@@ -417,8 +423,9 @@ def load_file(path):
 
 
 def find(dirs):
-    """Every shader module in `dirs` (shader_dirs), the first of each id and version found; a file
-    that isn't one is logged and passed over."""
+    """Every shader module in `dirs` (shader_dirs), the first of each id and version found, each
+    with its submenus under its folder (shader_folders.place); a file that isn't one is logged
+    and passed over."""
     found = []
     for d in dirs:
         d = Path(d)
@@ -426,7 +433,7 @@ def find(dirs):
             continue
         for path in sorted(p for p in d.rglob("*") if p.suffix.lower() in (".fs", ".json") and p.is_file()):
             try:
-                found.append(load_file(path))
+                found.append(replace(load_file(path), folder=shader_folders.place(path, d)))
             except (ManifestError, OSError, ValueError) as e:
                 log.info("passed over %s: %s", path, e)
     return found
@@ -476,8 +483,8 @@ def from_embedded(raw, dirs=()):
 
 
 def add(folder, filename, text, extra=None):
-    """Keep a shader in the settings folder's Shaders (`filename`: <name>.fs or <name>.json), after
-    checking it loads; returns its module. `extra` ({file name: bytes}): an ISF shader's vertex
+    """Keep a shader in the settings folder's Shaders/ISF or Shaders/Shadertoy (`filename`:
+    <name>.fs or <name>.json), after checking it loads; returns its module. `extra` ({file name: bytes}): an ISF shader's vertex
     shader (.vs) and IMPORTED images, picked with it; such a shader is kept in a folder of its own,
     so its images sit beside it. A different shader already kept under its name isn't replaced.
     Raises ManifestError or OSError."""
@@ -486,7 +493,7 @@ def add(folder, filename, text, extra=None):
     if suffix not in (".fs", ".json"):
         raise ManifestError("a shader is an ISF .fs file or a Shadertoy .json")
     safe = re.sub(r'[<>:"/\\|?*]+', "_", stem).strip(" .") or "shader"
-    target = Path(folder) / SHADERS_FOLDER
+    target = shader_folders.folders(folder)["ISF" if suffix == ".fs" else "Shadertoy"]
     files = {}                                  # path under target -> bytes
     if suffix == ".fs":
         by_name = {Path(k).name: v for k, v in extra.items()}

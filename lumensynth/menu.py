@@ -26,7 +26,7 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "delete_selected", "rename_selected", "canvas", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
-           "osc_help", "shortcuts", "settings", "check_updates", "check_updates_on_start", "about")
+           "osc_help", "shortcuts", "settings", "import_shaders", "check_updates", "check_updates_on_start", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
              "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen"),
              "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
@@ -94,6 +94,8 @@ def _file(ctx):
             SEPARATOR,
             _item("Add shader…", "add_shader", title="An ISF or Shadertoy shader, from a file or pasted, as a module"),
             _item("FFGL plugins…", "ffgl_plugins", title="The FFGL plugins found, and a plugin file from anywhere"),
+            _item("Import shaders…", "import_shaders",
+                  title="Bring shaders and plugins in from the usual places (ISF, Resolume, Downloads)"),
             SEPARATOR,
             _item("Settings…", "settings"),
             SEPARATOR,
