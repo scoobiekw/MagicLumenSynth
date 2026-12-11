@@ -838,10 +838,14 @@ class App:
         answer = self.choose_preview(instance_id)
         if not answer["ok"]:
             return answer
-        inst = host.graph.instances.get(str(instance_id)) if host.graph else None
-        pane = "mapping" if inst is not None and mapping_module.is_mapping(inst) else "parameters"
-        if pane not in layout.hidden(host.layout()):
-            host.edit_layout({"op": "activate", "pane": pane})
+        try:
+            host.mapping(str(instance_id))
+            panes = ("parameters", "mapping")            # a Mapping's pane last: it wins in one group
+        except (KeyError, ValueError):
+            panes = ("parameters",)
+        for pane in panes:
+            if pane not in layout.hidden(host.layout()):
+                host.edit_layout({"op": "activate", "pane": pane})
         self.selection = {"instance": str(instance_id), "n": self.selection["n"] + 1}
         return answer
 

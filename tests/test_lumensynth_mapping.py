@@ -21,6 +21,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host, mapping, node_graph  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.thumbs import Thumbnails  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 64, 64
@@ -512,7 +513,6 @@ def _nodes(node):
 def test_a_mappings_thumbnail_refreshes_after_its_surfaces_change(ctx):
     # the editor's Output view and the node graph show the Mapping's wire: a static thumbnail
     # (thumbs.py) that has to see a mapping edit as a change
-    from lumensynth.thumbs import Thumbnails
     now = [0.0]
     thumbs = Thumbnails(hold=1.0, now=lambda: now[0])
     with make_host(ctx) as host:

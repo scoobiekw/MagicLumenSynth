@@ -2183,7 +2183,7 @@ const mappingPane = (() => {
   let mid = null, seen = null, view = "to", local = null, info = null, current = null, state = null;
   let sel = new Set();                      // the selected points ("surface id/n") of this view
   let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept}
-  let inflight = false, pending = null, gesture = false;
+  let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
   let shown = {src: null, frame: -1}, loading = false, listSig = "", dragged = null;
   let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
   let fw = 1, fh = 1;                       // the frame on screen, px
@@ -2291,7 +2291,7 @@ const mappingPane = (() => {
   // ---- what it shows
   function setView(v) { if (v !== view) { view = v; sel = new Set(); shown = {src: null, frame: -1}; draw(); } }
   function setMapping(id) {
-    if (id === mid) return;
+    if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1};
   }
   function follow(s) {
@@ -2540,15 +2540,16 @@ const mappingPane = (() => {
     const edits = pending, id = mid;
     pending = null; inflight = true;
     const start = gesture ? [] : [{op: "map_gesture", id, gesture: "start"}];
-    gesture = true;
+    gesture = id;
     try { await edit(start.concat(edits)); } catch (err) { /* the app is stopping */ }
     inflight = false;
     if (pending) pump();
     else if (!drag && gesture) endGesture();
   }
   function endGesture() {
-    gesture = false;
-    if (mid) edit([{op: "map_gesture", id: mid, gesture: "end"}]);
+    const id = gesture;
+    gesture = null;
+    edit([{op: "map_gesture", id, gesture: "end"}]);
   }
 
   // ---- keys, while the view has the focus
