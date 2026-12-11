@@ -127,10 +127,14 @@ class Measurements:
                     self._peaks[name] = max(self._peaks.get(name, v), v)
 
     def publish_samples(self, name, samples, owner=None):
-        """The latest block of samples `name` (any thread): a copy is kept, read-only."""
+        """The latest block of samples `name` (any thread): a copy is kept, read-only. An owner
+        that offers nothing (withdrawn: its device stopped) is ignored, as publish ignores names
+        nobody offers, so a block published as it withdraws isn't kept."""
         block = np.array(samples, dtype=np.float32)
         block.flags.writeable = False
         with self._lock:
+            if owner is not None and not any(o is owner for o in self._owners.values()):
+                return
             self._samples[name] = (owner, block)
 
     def take(self):

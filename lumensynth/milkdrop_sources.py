@@ -249,18 +249,23 @@ def read(text):
 
 
 def _slug(name):
+    """`name` as an id's part; a name with letters outside ASCII (another script, accents) has a
+    hash of it added, so two such names stay apart."""
     s = re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")
-    return s or "preset"
+    if s and str(name).isascii():
+        return s
+    return f"{s or 'preset'}_{zlib.crc32(str(name).encode('utf-8')):08x}"
 
 
 def module_id(name):
     return f"milkdrop_{_slug(name)}"
 
 
-def load(text, name, folder=None, dirs=()):
+def load(text, name, folder=None, dirs=(), key=None):
     """The module for a preset's text, named `name` (its file name); `folder` is where it was
     found and `dirs` the MilkDrop folders (where the images its shaders read are looked for).
-    Raises ManifestError for one the host can't read."""
+    Its id is made from `key` (find: the name, or with its folder when another preset found
+    first has that name), else the name. Raises ManifestError for one the host can't read."""
     try:
         preset = read(text)
     except ManifestError as e:
@@ -287,32 +292,41 @@ def load(text, name, folder=None, dirs=()):
     if preset.left_out:
         about.append(("needs", "; ".join(f"{w} code left out ({why})" for w, why in preset.left_out)))
     source = {"dialect": "milkdrop", "name": name, "text": text}
+    if key is not None and key != name:
+        source["key"] = key
     shader = MilkShader(preset, str(folder) if folder else None, tuple(str(d) for d in dirs), source=source)
-    return Manifest(module_id(name), f"1.0.{zlib.crc32(text.encode('utf-8'))}", name, (SOURCE,), (OUTPUT,),
+    return Manifest(module_id(key or name), f"1.0.{zlib.crc32(text.encode('utf-8'))}", name, (SOURCE,), (OUTPUT,),
                     tuple(params), RESULT, ("milkdrop",), False, shader=shader, about=tuple(about))
 
 
-def load_file(path, dirs=()):
+def load_file(path, dirs=(), key=None):
     path = Path(path)
     if path.stat().st_size > LARGEST:
         raise ManifestError(f"{path.name}: too big for a preset")
-    return load(path.read_text(encoding="utf-8", errors="replace"), path.stem, path.parent, dirs)
+    return load(path.read_text(encoding="utf-8", errors="replace"), path.stem, path.parent, dirs, key)
 
 
 def find(dirs):
-    """Every preset module in the MilkDrop folders `dirs`, the first of each id found, each with
-    its submenus under its folder (shader_folders.place); a file that isn't one is logged and
-    passed over."""
-    found = []
+    """Every preset module in the MilkDrop folders `dirs`, each with its submenus under its folder
+    (shader_folders.place); a file that isn't one is logged and passed over. Packs often hold
+    presets of the same name: one whose name a preset found before it has gets its folder in
+    its id too, so both are offered."""
+    found, taken = [], set()
     for d in dirs:
         d = Path(d)
         if not d.is_dir():
             continue
         for path in sorted(p for p in d.rglob("*") if p.suffix.lower() in EXTENSIONS and p.is_file()):
+            key = path.stem
+            if module_id(key) in taken:
+                key = " ".join([*path.relative_to(d).parent.parts, path.stem])
             try:
-                found.append(replace(load_file(path, dirs), folder=shader_folders.place(path, d)))
+                m = load_file(path, dirs, key)
             except (ManifestError, OSError, ValueError) as e:
                 log.info("passed over %s: %s", path, e)
+                continue
+            taken.add(m.id)
+            found.append(replace(m, folder=shader_folders.place(path, d)))
     return found
 
 
@@ -389,4 +403,5 @@ def from_embedded(raw, dirs=()):
     images its shaders read are looked for in the MilkDrop folders `dirs`."""
     if not isinstance(raw, dict) or not isinstance(raw.get("text"), str):
         raise ManifestError("a patch's preset needs its text")
-    return load(raw["text"], str(raw.get("name") or "preset"), None, dirs)
+    key = raw.get("key")
+    return load(raw["text"], str(raw.get("name") or "preset"), None, dirs, str(key) if key else None)

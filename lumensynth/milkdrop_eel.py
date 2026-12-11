@@ -206,7 +206,10 @@ class _Parser:
 def parse(text):
     """The code `text` as a tree (None for code with no statements). Raises EelError."""
     p = _Parser(_tokens(text or ""))
-    node = p.sequence()
+    try:
+        node = p.sequence()
+    except RecursionError:
+        raise EelError("too deeply nested") from None
     if p.peek()[0] != "end":
         raise EelError(f"unexpected {p.peek()[1]!r}")
     if node == ("seq", []):
@@ -388,21 +391,40 @@ class _Py:
         if kind == "bin":
             op = node[1]
             pa, a = self.expr(node[2], indent)
-            pb, b = self.expr(node[3], indent)
             if op in ("&&", "||"):
-                if pb:                                      # the right side's loop runs anyway
-                    pa += pb
                 test = "and" if op == "&&" else "or"
-                return pa, f"(1.0 if ({a} != 0.0 {test} {b} != 0.0) else 0.0)"
+                pb, b = self.expr(node[3], indent + 4)
+                if not pb:
+                    return pa, f"(1.0 if ({a} != 0.0 {test} {b} != 0.0) else 0.0)"
+                # the right side has statements of its own: they run only if it is read
+                t = self._temp("_t")
+                ind = " " * indent
+                lines = pa + [ind + f"{t} = 1.0 if {a} != 0.0 else 0.0",
+                              ind + (f"if {t} != 0.0:" if op == "&&" else f"if {t} == 0.0:")]
+                lines += pb + [ind + f"    {t} = 1.0 if {b} != 0.0 else 0.0"]
+                return lines, t
+            pb, b = self.expr(node[3], indent)
             return pa + pb, self._binary(op, a, b)
         if kind == "cond":
-            pc, c = self.expr(node[1], indent)
-            pa, a = self.expr(node[2], indent)
-            pb, b = self.expr(node[3], indent)
-            return pc + pa + pb, f"({a} if {c} != 0.0 else {b})"
+            return self._choose(node[1], node[2], node[3], indent)
         if kind == "call":
             return self.call(node[1], node[2], indent)
         raise EelError(f"can't compile {kind}")
+
+    def _temp(self, prefix):
+        self.temp += 1
+        return f"{prefix}{self.temp}"
+
+    def _choose(self, cond, yes, no, indent):
+        """`cond ? yes : no` (and if()): only the branch chosen runs, its statements too."""
+        pc, c = self.expr(cond, indent)
+        pa, a = self.expr(yes, indent + 4)                  # (indented for the if below, if needed)
+        pb, b = self.expr(no, indent + 4)
+        if not pa and not pb:
+            return pc, f"({a} if {c} != 0.0 else {b})"
+        t, ind = self._temp("_t"), " " * indent
+        lines = pc + [ind + f"if {c} != 0.0:"] + pa + [ind + f"    {t} = {a}", ind + "else:"] + pb
+        return lines + [ind + f"    {t} = {b}"], t
 
     @staticmethod
     def _combine(op, current, v):
@@ -446,13 +468,13 @@ class _Py:
                              " " * (indent + 4) + f"if {test} == 0.0 or {w} >= {LOOP_LIMIT}:",
                              " " * (indent + 8) + "break"]
             return lines, "0.0"
+        if name == "if":
+            return self._choose(args[0], args[1], args[2], indent)
         pre, done = [], []
         for a in args:
             more, e = self.expr(a, indent)
             pre += more
             done.append(e)
-        if name == "if":
-            return pre, f"({done[1]} if {done[0]} != 0.0 else {done[2]})"
         if name in ("exec2", "exec3"):
             return pre, f"({', '.join(done)},)[-1]"
         if name in _SIMPLE:

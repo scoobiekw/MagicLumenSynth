@@ -436,7 +436,8 @@ def find(dirs):
                 found.append(replace(load_file(path), folder=shader_folders.place(path, d)))
             except (ManifestError, OSError, ValueError) as e:
                 log.info("passed over %s: %s", path, e)
-        found += milkdrop_sources.find([d])
+        if d.name.lower() not in ("isf", "shadertoy"):            # not another kind's folder
+            found += milkdrop_sources.find([d])
     return found
 
 

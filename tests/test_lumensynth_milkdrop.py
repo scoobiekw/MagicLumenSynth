@@ -115,6 +115,10 @@ def test_equations_run_as_milkdrop_runs_them():
     assert (got["c"], got["d"], got["e"]) == (0, 1, 8)
     got = run_code("x = if(above(y, 1), z = 5, w = 6);", y=2)                   # only the branch taken
     assert got["x"] == 5 and got["z"] == 5 and got.get("w", 0) == 0
+    got = run_code("q = beat ? (q1 = 3; q2 = 4) : (q3 = 5; 0); r = beat && (q4 = 6; 1);", beat=0)
+    assert (got["q"], got["r"], got.get("q1", 0), got.get("q2", 0), got["q3"], got.get("q4", 0)) == (0, 0, 0, 0, 5, 0)
+    got = run_code("q = if(beat, q1 = 3; q2 = 4, 0); r = beat || (q4 = 6; 1);", beat=1)
+    assert (got["q"], got["q1"], got["r"], got.get("q4", 0)) == (4, 3, 1, 0)   # only what is read runs
     got = run_code("A = 1; a += 2; B = (c = 3) + 1; // a comment\n /* and another */ d = $PI;")
     assert (got["a"], got["b"], got["c"]) == (3, 4, 3) and got["d"] == pytest.approx(math.pi)
     got = run_code("loop(4, n = n + 2); i = 0; while(i = i + 1; i < 10); megabuf(3) = 7; m = megabuf(3) + 2[1];")
@@ -125,6 +129,8 @@ def test_equations_run_as_milkdrop_runs_them():
     assert got["a"] == 4 + 4 + 2 + 4 + 2 + 3 + 7 + 2
     with pytest.raises(milkdrop_eel.EelError):
         milkdrop_eel.parse("a = nosuch(1);")
+    with pytest.raises(milkdrop_eel.EelError, match="nested"):
+        milkdrop_eel.parse("a = " + "(" * 2000 + "1" + ")" * 2000 + ";")
 
 
 def test_per_point_code_carries_its_variables_from_point_to_point():
@@ -207,6 +213,26 @@ def test_presets_are_offered_under_shaders_milkdrop_with_their_folders(ctx, tmp_
         assert [i["label"] for i in milk] == ["NestDrop", "Loose"]
         cream = milk[0]["items"][0]
         assert cream["label"] == "Cream" and cream["items"][0]["module"] == "milkdrop_a_one"
+
+
+def test_presets_of_the_same_name_in_two_packs_are_both_offered(ctx, tmp_path):
+    milk = tmp_path / "Shaders" / "MilkDrop"
+    write(milk / "Pack A" / "Tunnel.milk", "[preset00]\nzoom=1.01\n")
+    write(milk / "Pack B" / "Tunnel.milk", "[preset00]\nzoom=0.99\n")
+    write(milk / "Pack B" / "星.milk", "[preset00]\nrot=0.01\n")
+    write(milk / "Pack B" / "月.milk", "[preset00]\nrot=0.02\n")
+    found = milkdrop_sources.find([milk])
+    ids = sorted(m.id for m in found)
+    assert len(set(ids)) == 4 and "milkdrop_tunnel" in ids and "milkdrop_pack_b_tunnel" in ids
+    with make_host(ctx, None, folder=str(tmp_path)) as host:            # the patch carries its id's key
+        host.load_patch(one("milkdrop_pack_b_tunnel"))
+        patch = host.patch()
+    for d in (milk / "Pack A", milk / "Pack B"):
+        for f in d.iterdir():
+            f.unlink()
+    with make_host(ctx, None, folder=str(tmp_path)) as host:
+        host.load_patch(patch)
+        assert host.graph.instances["md"].manifest.shader.preset.values["zoom"] == pytest.approx(0.99)
 
 
 # ----------------------------------------------------------------------- frames by hand

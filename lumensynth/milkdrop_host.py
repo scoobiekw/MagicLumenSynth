@@ -513,7 +513,6 @@ class MilkService:
         self.fallbacks = []             # what fell back to MilkDrop's fixed shaders, and why
         self.reset()
         self.first_unit, self.bound = 0, 0
-        self.times = []
 
     def reset(self):
         """After the warm-up: as if it hadn't run (frame 0, no time, init code to run)."""
@@ -527,7 +526,6 @@ class MilkService:
         self.shape_vars, self.shape_t = {}, {}
         self.megabuf, self.gmegabuf = {}, {}
         self.audio = Audio()
-        self.times = []
 
     # -------------------------------------------------------------------------- set-up
     def _find_instance(self):
@@ -764,7 +762,6 @@ class MilkService:
         self.comp_vao.render(moderngl.TRIANGLES, vertices=3)
         self.frames.reverse()
         self.frame += 1
-        self.times.append(now)
 
     def _shader_values(self, prog, values, fv, qs, now, size, ax, ay):
         w, h = size
@@ -881,9 +878,9 @@ class MilkService:
             else:
                 left, right = wave_data(measures, scale, smooth)
                 ch1, ch2 = left, right
-            sep = int(w.values["sep"])
-            idx = np.linspace(0, len(ch1) - 1 - max(sep, 0), n).astype(int)
-            points = [(i / (n - 1), float(ch1[k]), float(ch2[min(k + max(sep, 0), len(ch2) - 1)]))
+            sep = int(min(max(w.values["sep"], 0), len(ch1) - 2))
+            idx = np.linspace(0, len(ch1) - 1 - sep, n).astype(int)
+            points = [(i / (n - 1), float(ch1[k]), float(ch2[min(k + sep, len(ch2) - 1)]))
                       for i, k in enumerate(idx)]
             got = np.array(per_point(v, points, self.megabuf, self.gmegabuf, self.rng), "f4")
             got = np.nan_to_num(got)
