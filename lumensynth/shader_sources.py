@@ -23,11 +23,8 @@ A shader's module:
              CATEGORIES and any LICENSE; Shadertoy's name, author, description and tags; and
              what the host can't give it yet (audio, keyboard, cubemaps...). The host never
              enforces a licence: using a shader within it is the operator's business.
-ISF INPUTS become ports and parameters (id = NAME, name = LABEL): image -> a Picture input
-(the first is the main input; one image makes an Effect, with Mix), float -> float, bool ->
-toggle, long -> choice, color -> colour (#rrggbb) plus <NAME>.alpha, event -> Trigger (true
-for the frame it lands), point2D -> <NAME>.x and <NAME>.y, audio/audioFFT -> a Picture input
-named as needing an audio module (it reads black until one exists). TIME is the TIME rate
+ISF INPUTS become ports and parameters as declared_inputs.py maps any host's declared inputs
+(id = NAME, name = LABEL; one image makes an Effect, with Mix). TIME is the TIME rate
 parameter: a speed, 1 by default.
 Shadertoy: each iChannel a pass reads from outside the shader (not a buffer) is a Picture input
 iChannel<n> (iChannel0 the main input: an Effect, with Mix); iTime is the iTime rate parameter;
@@ -45,8 +42,9 @@ import sys
 import zlib
 from pathlib import Path
 
+from .declared_inputs import DeclaredInput, to_graph
 from .manifest import DEFAULT_GLIDE, MIX, Manifest, ManifestError, Parameter, Port
-from .shader_host import CHOICE_INPUT, CHOICE_NONE, RESULT, Channel, Input, Pass, Shader
+from .shader_host import CHOICE_INPUT, CHOICE_NONE, RESULT, Channel, Pass, Shader
 
 log = logging.getLogger("lumensynth.shaders")
 
@@ -182,90 +180,15 @@ def isf_header(text):
     return header if isinstance(header, dict) else None
 
 
-def _number(v, default):
-    if isinstance(v, bool):
-        return float(v)
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, list) and v and isinstance(v[0], (int, float)):
-        return float(v[0])
-    return float(default)
-
-
-def _range(lo, hi, default):
-    lo = _number(lo, min(0.0, default))
-    hi = _number(hi, max(1.0, default))
-    if not lo < hi:
-        lo, hi = min(lo, default, 0.0), max(hi, default, lo + 1.0)
-    return lo, hi
-
-
-def _hex(rgba):
-    rgb = [min(max(_number(c, 0.0), 0.0), 1.0) for c in (list(rgba) + [0, 0, 0])[:3]]
-    return "#" + "".join(f"{round(c * 255):02x}" for c in rgb)
-
-
 def _isf_input(raw, n):
-    """(ports, parameters, Input) for one ISF INPUT; raises ManifestError for one it can't take."""
-    name, kind = raw.get("NAME"), raw.get("TYPE")
-    if not isinstance(name, str) or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
-        raise ManifestError(f"input {n + 1} has no usable NAME ({name!r})")
-    label = str(raw.get("LABEL") or name)
-    tip = f"ISF input {name}"
-    group = "Inputs"
-    if kind in ("image", "audio", "audioFFT"):
-        port_name = label if kind == "image" else f"{label} (needs an audio module: not yet)"
-        return [Port(name, "picture", port_name)], [], Input(name, kind)
-    if kind == "float":
-        d = _number(raw.get("DEFAULT"), 0.0)
-        lo, hi = _range(raw.get("MIN"), raw.get("MAX"), d)
-        p = Parameter(name, "float", min(max(d, lo), hi), range=(lo, hi), group=group, glide=DEFAULT_GLIDE,
-                      name=label, tip=tip)
-        return [], [p], Input(name, kind, (name,))
-    if kind == "bool":
-        return [], [Parameter(name, "toggle", bool(raw.get("DEFAULT", False)), group=group, name=label,
-                              tip=tip)], Input(name, kind, (name,))
-    if kind == "event":
-        return [], [Parameter(name, "trigger", 0, group=group, quantize="immediate", name=label,
-                              tip=tip)], Input(name, kind, (name,))
-    if kind == "long":
-        values = raw.get("VALUES")
-        if not isinstance(values, list) or not values:
-            lo, hi = int(_number(raw.get("MIN"), 0)), int(_number(raw.get("MAX"), 1))
-            values = list(range(lo, max(hi, lo) + 1))
-        values = [int(_number(v, 0)) for v in values]
-        labels = raw.get("LABELS") if isinstance(raw.get("LABELS"), list) else values
-        choices = []
-        for lab, v in zip(list(labels) + values[len(labels):], values):
-            c = str(lab)
-            while c in choices:
-                c += f" ({v})"
-            choices.append(c)
-        d = int(_number(raw.get("DEFAULT"), values[0]))
-        default = choices[values.index(d)] if d in values else choices[0]
-        return [], [Parameter(name, "choice", default, group=group, choices=tuple(choices), name=label,
-                              tip=tip)], Input(name, kind, (name,), tuple(values))
-    if kind == "color":
-        d = raw.get("DEFAULT") if isinstance(raw.get("DEFAULT"), list) else [0, 0, 0, 1]
-        alpha = min(max(_number(d[3] if len(d) > 3 else 1.0, 1.0), 0.0), 1.0)
-        params = [Parameter(name, "color", _hex(d), group=group, name=label, tip=tip),
-                  Parameter(name + ".alpha", "float", alpha, range=(0.0, 1.0), group=group,
-                            glide=DEFAULT_GLIDE, name=label + " alpha", tip=tip + "'s alpha")]
-        return [], params, Input(name, kind, (name, name + ".alpha"))
-    if kind == "point2D":
-        d = raw.get("DEFAULT") if isinstance(raw.get("DEFAULT"), list) else [0, 0]
-        lo = raw.get("MIN") if isinstance(raw.get("MIN"), list) else [None, None]
-        hi = raw.get("MAX") if isinstance(raw.get("MAX"), list) else [None, None]
-        params = []
-        for i, axis in enumerate("xy"):
-            dv = _number(d[i] if len(d) > i else 0.0, 0.0)
-            a, b = _range(lo[i] if len(lo) > i else None, hi[i] if len(hi) > i else None, dv)
-            if len(hi) <= i or hi[i] is None:      # no MAX: pixels, as ISF hosts give the canvas
-                b = max(b, 1920.0 if axis == "x" else 1080.0, dv)
-            params.append(Parameter(f"{name}.{axis}", "float", min(max(dv, a), b), range=(a, b), group=group,
-                                    glide=DEFAULT_GLIDE, name=f"{label} {axis}", tip=tip))
-        return [], params, Input(name, kind, (name + ".x", name + ".y"))
-    raise ManifestError(f"input {name} has a TYPE the host doesn't know ({kind!r})")
+    """One ISF INPUT as a DeclaredInput (declared_inputs.py maps it onto the graph)."""
+    if not isinstance(raw, dict):
+        raise ManifestError(f"input {n + 1} isn't an object")
+    name = raw.get("NAME")
+    values, labels = raw.get("VALUES"), raw.get("LABELS")
+    return DeclaredInput(name, raw.get("TYPE"), str(raw.get("LABEL") or name or ""), raw.get("DEFAULT"),
+                         raw.get("MIN"), raw.get("MAX"), tuple(values) if isinstance(values, list) else (),
+                         tuple(labels) if isinstance(labels, list) else (), f"ISF input {name}")
 
 
 def _time_parameter(pid):
@@ -279,17 +202,11 @@ def load_isf(text, name, vertex=None, folder=None):
     header = isf_header(text)
     if header is None:
         raise ManifestError(f"{name}: not an ISF shader (no JSON header)")
-    ports, params, inputs = [], [], []
-    for n, raw in enumerate(header.get("INPUTS", []) or []):
-        if not isinstance(raw, dict):
-            raise ManifestError(f"{name}: input {n + 1} isn't an object")
-        p, q, i = _isf_input(raw, n)
-        ports += p
-        params += q
-        inputs.append(i)
-    ids = [p.id for p in ports] + [p.id for p in params]
-    if len(set(ids)) != len(ids):
-        raise ManifestError(f"{name}: two INPUTS have one NAME")
+    try:
+        declared = [_isf_input(raw, n) for n, raw in enumerate(header.get("INPUTS", []) or [])]
+        ports, params, inputs = to_graph(declared, taken=("TIME",))
+    except ManifestError as e:
+        raise ManifestError(f"{name}: {e}") from None
     params.append(_time_parameter("TIME"))
     images = [i.name for i in inputs if i.kind in ("image", "audio", "audioFFT")]
     imported = []
