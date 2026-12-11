@@ -1,7 +1,7 @@
 # Camera capture at UHD 60
 
-Status: **steps 1–4 built** (#155, in 0.2.8, 2026-12-10); steps 5 and 6 and the show laptop's
-measurements are still to do. Where the build differs from this plan, section 4 says so (**Built:**).
+Status: **steps 1–4 built** (#155, in 0.2.8, 2026-12-10), **step 6 built** (NVIDIA hardware
+decoding, section 9); step 5 (macOS) and the show laptop's measurements are still to do. Where the build differs from this plan, section 4 says so (**Built:**).
 
 Camera In should take a USB camera's UHD picture at 60 frames a second. Today it gets 20 at
 UHD, and costs a whole CPU core plus a third of each frame's time on the frame thread. This plan
@@ -123,7 +123,7 @@ the receiver can't tell) and `via` (how it receives), shown after its size on th
 **Hardware decoding, later and optional.** NVDEC, D3D11 or VideoToolbox through PyAV, chosen
 in Camera In's settings, once the CPU path works. Through PyAV, NVIDIA's (`cuda`) gave 137 UHD frames a
 second as NV12 at half the CPU of software decoding; `d3d11va` and `dxva2` fell back to software
-for MJPG on this PC. The show laptop's GPU decides whether it's worth it.
+for MJPG on this PC. The show laptop's GPU decides whether it's worth it. Spiked: section 9.
 
 **Frame rates.** Camera In offers auto, 30 and 60. PAL-region cameras send 25 or 50: add those,
 so a camera set to 50p can be asked for 50. **Built:** 25 and 50 come after 30 and 60, so a
@@ -156,14 +156,14 @@ measured by hand with the camera (about 2 ms, above).
 | 3 | The PyAV MJPG path in Camera In: capture thread, decode pool, fallback, status. **Built** (#155) | M |
 | 4 | 25 and 50 fps choices. **Built** (#155) | XS |
 | 5 | macOS: `avfoundation` through the same path | S |
-| 6 | Optional hardware decoding | S |
+| 6 | Optional hardware decoding. **Built** (section 9): NVIDIA only, half the CPU | S |
 
 ## 7. Open questions
 
 1. ~~Is a new package acceptable?~~ Yes (2026-12-10). PyAV is in the Windows app from 0.2.8: it
    adds about 28 MB, and its licences are in THIRD_PARTY_NOTICES.md.
 2. How much CPU may Camera In use on the show laptop? It decides K, and whether hardware
-   decoding comes first.
+   decoding comes first. Its GPU is NVIDIA, so hardware decoding is open to it (section 9).
 3. Is UHD 60 needed live, or is UHD 30 / 1080p 60 enough? 1080p already decodes fast enough on
    one thread, so steps 2 and 4 alone would cover 1080p60.
 
@@ -212,3 +212,67 @@ offered as for the app's own. The x264/x265 encoders are only linked, never used
 **Not measured yet:** the show laptop (its CPU and GPU decide K and whether `cuda` is worth it),
 macOS (`avfoundation` isn't in the Windows build; the Mac wheel's is untested), and the camera
 at 60, which waits on its output setting and a USB 3 link.
+
+## 9. Hardware decoding spike (2026-12-10)
+
+PyAV 19.0.2 as bundled in 0.2.8, on this PC (RTX 2080 Ti), with the 6-second UHD MJPG recording
+from section 8 and then the HDMI camera live. Scripts outside the repo; nothing in the app
+changed.
+
+**Only NVIDIA decodes MJPG in hardware.** FFmpeg's MJPG decoder lists one hardware config,
+`cuda`. PyAV offers six devices here (`cuda`, `d3d11va`, `d3d12va`, `dxva2`, `qsv`, `amf`), and
+the other five open without complaint and then decode in software, even with
+`allow_software_fallback=False`: their frames come out as software's `yuvj420p` at software's
+speed. So a "hardware" setting can't trust the device it asked for: it has to check for `nv12`
+frames. On a Mac, VideoToolbox would need its own check (not measured).
+
+UHD frames, one decoder each unless said:
+
+| Decoder | Frames a second | CPU a frame | Output |
+|---|---|---|---|
+| software (today's path) | 73 | 13.8 ms | yuvj420p |
+| software, 2 decoders (today's `DECODERS`) | 164 | 12.0 ms | yuvj420p |
+| `cuda`, downloaded to memory | 120 | 7.2 ms | nv12 |
+| `cuda`, 2 decoders | 241 | 7.0 ms | nv12 |
+| `cuda`, 3 decoders | 316 | 8.8 ms | nv12 |
+| `cuda`, frames kept on the GPU (`is_hw_owned`) | 241 | 4.1 ms | cuda |
+
+**Live with the HDMI camera** (UHD, 25 fps as it sends): `cuda` took 5.6 ms a frame and 14% of
+a core; software 10.1 ms and 27%. At 60 fps that would be about a third of a core against two
+thirds.
+
+**Colours match.** `cuda`'s NV12 and software's planes differ by at most 1 step (mean 0.06 on Y,
+0.11 on U), both labelled full range, BT.601 (`colorspace` 5), so `YuvUpload`'s choices hold.
+
+**What building it would take** (step 6, small):
+- In `PyavCameraReceiver`, each decoder tries `HWAccel("cuda", allow_software_fallback=False)`
+  and falls back to software if creating it raises (no NVIDIA GPU or driver: PyAV raises
+  `ExternalError`) or the first frame isn't `nv12`. `via` says which, e.g. "PyAV, MJPG, NVIDIA,
+  2 decoders".
+- `YuvUpload` learns NV12: Y as today, U and V interleaved in one two-channel texture. Without
+  it, every frame is converted to `yuvj420p` on the CPU first, 1.9 ms at UHD, which gives back
+  much of the gain.
+- Keeping frames on the GPU (`is_hw_owned`) halves the CPU again, but getting a CUDA frame into
+  a GL texture needs CUDA-GL interop through another package (CuPy or PyCUDA, hundreds of MB);
+  not worth it for this.
+- A choice in Camera In (or the Settings dialog): Auto (NVIDIA when there is one), Software.
+
+**Verdict.** Not needed on this PC: two software decoders already reach 164 UHD frames a second,
+well past 60, for about two thirds of a core at 60 fps. Hardware decoding halves that CPU, so
+it's worth building only if the show laptop has an NVIDIA GPU and its CPU is tight with a UHD
+camera at 60 (open question 2). Intel and AMD GPUs give nothing for MJPG through this FFmpeg.
+The show laptop has an NVIDIA GPU (2026-12-10), so step 6 would help there; a laptop's CPU is
+usually the tighter one.
+
+**Built** (2026-12-10), as above:
+- Camera In has a **decoder** choice: auto (NVIDIA's where there is one) or software. Changing
+  it reopens the camera.
+- `Decoders` in `receives.py` makes each decoder. With auto it tries `cuda`, and goes over to
+  software for every decoder the first time one can't be made, fails, or gives frames that
+  aren't NV12. The status's `via` says which: "PyAV, MJPG, NVIDIA, 2 decoders", or
+  "software (<why>)".
+- `YuvUpload` takes NV12 as it comes (U and V in one two-channel texture): no CPU conversion.
+- Live with the HDMI camera at UHD, the whole app took 40% of a core with NVIDIA's decoder and
+  71% with software, both at the camera's 25 fps with the app holding 60.
+- Tests: NV12 against OpenCV's colours, the fallback rules (with a stand-in for PyAV), and, where
+  there's an NVIDIA GPU, `cuda`'s picture against software's.
