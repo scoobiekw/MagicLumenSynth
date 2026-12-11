@@ -759,6 +759,8 @@ class Receives:
         self.failed = {}            # key -> (time.monotonic() it failed, why): tried again later
         self.status = {}            # source module's instance id -> {system, source, receiving, size,
                                     # error, and while it receives rate, dropped, via (Receiver)}
+        self.last_frames = {}       # source module's instance id -> time.monotonic() of its receiver's
+                                    # last new frame, or None before the first (thumbs.py waits for it)
         self._used = set()
         self._lists = {}            # system -> (time.monotonic(), names)
         self._finder = None
@@ -781,6 +783,7 @@ class Receives:
         self._used.add(key)
         status = self.status[owner] = {"system": system, "source": None, "receiving": False,
                                        "size": None, "error": None}
+        self.last_frames[owner] = None
         if key not in self.receivers:
             if system in self.unavailable:
                 status["error"] = self.unavailable[system]
@@ -817,6 +820,7 @@ class Receives:
         status["source"] = receiver.source
         status["size"] = list(receiver.size) if receiver.size else None
         status["receiving"] = receiver.last_frame is not None and time.monotonic() - receiver.last_frame < LIVE_FOR
+        self.last_frames[owner] = receiver.last_frame
         status["rate"], status["dropped"], status["via"] = round(receiver.rate, 1), receiver.dropped, receiver.via
         if texture is None:
             status["error"] = receiver.waiting()
@@ -841,6 +845,7 @@ class Receives:
             return
         status["source"] = receiver.source
         status["size"] = list(receiver.size) if receiver.size else None
+        self.last_frames[owner] = receiver.last_frame
         if receiver.source is None:
             status["error"] = receiver.waiting()
 
@@ -864,6 +869,7 @@ class Receives:
             self._close(key)
         self._used = set()
         self.status = {k: v for k, v in self.status.items() if k in owners}
+        self.last_frames = {k: v for k, v in self.last_frames.items() if k in owners}
 
     def _close(self, key):
         receiver = self.receivers.pop(key)
@@ -875,7 +881,7 @@ class Receives:
     def release(self):
         for key in list(self.receivers):
             self._close(key)
-        self._used, self.status = set(), {}
+        self._used, self.status, self.last_frames = set(), {}, {}
         if self._finder is not None:
             self._finder.close()
             self._finder = None
