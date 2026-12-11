@@ -48,6 +48,25 @@ those Measurements steer the optics: x moves Interference's Path offset and the 
 angle, y turns the fringes' tilt. Replace the spot with a Camera In, and a hand or a light moved in
 front of the camera plays the same patch.
 
+## `matrix_router.json`: Matrix router: sources to screens
+
+Four light sources (Fringes, a Michel-Levy Wedge, a photoelastic Disc and a Spiral) into a **Matrix**,
+whose three outputs stand for three screens. Each output has a crosspoint parameter, the number of
+the input it shows, and one input can feed any number of outputs: the left and right screens both
+show input 1. An LFO on the centre's crosspoint (a rising saw over 4 bars) steps it through inputs
+1, 2 and 3; the Matrix's quantize (next beat) lands each change on a beat. Set a crosspoint in the
+Matrix's grid in the Parameters pane, or over OSC: `/lumensynth/matrix/output3 2`.
+
+## `bus_router.json`: Bus Router: Program, Preview and Take
+
+The same four sources into a **Bus Router** (**Looks**): **Program** is on air, **Preview** is lined
+up next. **Take** swaps them at the next bar (its quantize), so the cut lands on the downbeat.
+Program also feeds a kaleidoscope (**Geometry**) and a second Bus Router (**Effect in or out**) that
+has the clean Program on input 1 and the kaleidoscoped one on input 2: its Take switches the effect
+in or out on the next beat, whichever Look is on air. The Viewers show both Previews, so you can see
+what each Take will bring. Over OSC: `/lumensynth/router/take`, `/lumensynth/fx/take`, and
+`/lumensynth/router/preview 4` to line up the Spiral.
+
 ## `magic_moire_studio.json`: Magic Moire Studio 1.6 as a patch
 
 Magic Moire Studio's default screen, built from MagicLumenSynth modules: two Patterns (**Layer A**
