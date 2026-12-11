@@ -56,7 +56,7 @@ def prepare(settings):
     try:
         if root.is_dir():
             for child in list(root.iterdir()):
-                if child.name in shader_folders.KINDS or child.name in shader_folders.PLANNED:
+                if child.name.lower() in {k.lower() for k in (*shader_folders.KINDS, *shader_folders.PLANNED)}:
                     continue
                 files = [child] if child.is_file() else [p for p in child.rglob("*") if p.is_file()]
                 for f in files:
@@ -93,7 +93,10 @@ def _adopt_plugins(settings, ffgl_root):
     for p in picked:
         src = Path(p)
         dst = ffgl_root / src.name
-        if not src.exists() or dst.exists():
+        if not src.exists():
+            continue
+        if dst.exists():
+            log.warning("the FFGL plugin %s picked by hand wasn't copied in: there is a %s already", src, dst)
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         (shutil.copytree if src.is_dir() else shutil.copy2)(str(src), str(dst))
@@ -133,6 +136,11 @@ def places():
     if down is not None:
         out += [(k, "Downloads", down, False) for k in shader_folders.KINDS]
     return out
+
+
+def place_id(k, name, folder):
+    """A place's id (scan, bring_in): the same however the places are listed."""
+    return f"{k}|{name}|{folder}"
 
 
 def _is_shader(path, k):
@@ -197,7 +205,8 @@ def _files(k, folder, everything, walked=None):
         if k == "ISF":
             text = p.read_text(encoding="utf-8", errors="replace")
             extra = [rel.with_suffix(".vs")] + [rel.parent / i for i in shader_sources.imported_paths(text)]
-            extra = [e for e in extra if ".." not in e.parts and (folder / e).is_file()]
+            extra = [e for e in extra if not e.is_absolute() and not e.anchor and ".." not in e.parts
+                     and (folder / e).is_file()]
         out.append((rel, extra))
     return out
 
@@ -206,14 +215,14 @@ def scan(settings):
     """File > Import shaders: what each place (places) has to bring in, for those that hold any:
     [{"id", "kind", "name", "folder", "files": [names], "new": how many aren't in yet, "into"}]."""
     where, out, walked = shader_folders.folders(settings), [], {}
-    for n, (k, name, folder, everything) in enumerate(places()):
+    for k, name, folder, everything in places():
         if folder is None or not Path(folder).is_dir():
             continue
         files = _files(k, Path(folder), everything, walked)
         if not files:
             continue
         into = where[k] / name
-        out.append({"id": n, "kind": k, "name": name, "folder": str(folder), "into": str(into),
+        out.append({"id": place_id(k, name, folder), "kind": k, "name": name, "folder": str(folder), "into": str(into),
                     "files": [str(rel) for rel, _ in files],
                     "new": sum(not (into / rel).exists() for rel, _ in files)})
     return out
@@ -225,8 +234,8 @@ def bring_in(settings, ids):
     in it; from Downloads, each shader with its .vs and images). A file already there is left as
     it is. Returns how many files were copied."""
     where, copied, walked = shader_folders.folders(settings), 0, {}
-    for n, (k, name, folder, everything) in enumerate(places()):
-        if n not in ids or folder is None or not Path(folder).is_dir():
+    for k, name, folder, everything in places():
+        if place_id(k, name, folder) not in ids or folder is None or not Path(folder).is_dir():
             continue
         folder, into = Path(folder), where[k] / name
         if everything:

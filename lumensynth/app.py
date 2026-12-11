@@ -772,7 +772,7 @@ class App:
         try:
             out = {}
             if body.get("places") is not None:
-                out = host.import_shaders([int(i) for i in body["places"]])
+                out = host.import_shaders([str(i) for i in body["places"]])
             return {"ok": True, **out, "places": host.import_shaders()}
         except (ValueError, TypeError) as e:                 # ManifestError is a ValueError
             return {"ok": False, "error": str(e)}

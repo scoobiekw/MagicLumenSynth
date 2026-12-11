@@ -446,6 +446,9 @@ class Plugins:
             raise ffgl.PluginError(f"there is a {src.name} in {self.dirs[0]} already")
         dst.parent.mkdir(parents=True, exist_ok=True)
         (shutil.copytree if src.is_dir() else shutil.copy2)(str(src), str(dst))
+        if str(src) in self.cache and self._stamp(str(dst)) == self._stamp(str(src)):
+            self.cache[str(dst)] = dict(self.cache[str(src)])     # the same file: not loaded again
+            self._save_cache()
         return str(dst)
 
     def retry(self, path):

@@ -1437,7 +1437,7 @@ const menubar = (() => {
       "nothing is moved or changed where it is. The host doesn't check a shader's or plugin's licence."}));
     dialog("Import shaders", box, places.length ? [
       ["Import", async () => {
-        const picked = ticks.filter(c => c.checked).map(c => +c.dataset.place);
+        const picked = ticks.filter(c => c.checked).map(c => c.dataset.place);
         dialog("Import shaders", "Copying them in…");
         const done = await api("/api/import_shaders", {places: picked});
         $("dialog").close();

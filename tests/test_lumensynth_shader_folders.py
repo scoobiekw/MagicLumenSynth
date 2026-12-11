@@ -145,6 +145,14 @@ def test_the_old_layout_is_moved_in(tmp_path):
     assert (where["ISF"] / "Glow.fs").is_file()
 
 
+def test_a_kinds_folder_in_another_case_is_that_kinds_folder(tmp_path):
+    write(tmp_path / "Shaders" / "isf" / "Glow.fs", FLAT % "1.0")
+    shader_folders_before = sorted(p.name for p in (tmp_path / "Shaders").iterdir())
+    shader_import.prepare(tmp_path)
+    shader_import.prepare(tmp_path)
+    assert (tmp_path / "Shaders" / shader_folders_before[0] / "Glow.fs").is_file()       # not moved deeper
+
+
 def test_a_name_taken_already_leaves_the_old_file_where_it_is(tmp_path):
     write(tmp_path / "Shaders" / "ISF" / "Glow.fs", FLAT % "1.0")
     write(tmp_path / "Shaders" / "Glow.fs", FLAT % "0.5")
@@ -168,6 +176,9 @@ def places(tmp_path, monkeypatch):
     write(down / "a" / "b" / "c" / "d" / "Deep.fs", FLAT % "1.0")          # too deep
     write(down / "other.dll", "MZ nothing")                                 # not a plugin
     write(down / "Fx2.dll", "MZ plugMain")
+    write(down / "Far.fs", '/*{"INPUTS": [], "IMPORTED": {"l": {"PATH": "%s"}}}*/\nvoid main() {}\n'
+          % (tmp_path / "secret.png").as_posix())
+    write(tmp_path / "secret.png", "not beside it")
     found = [("ISF", "ISF", isf, True), ("FFGL", "Resolume Arena", resolume, True),
              *((k, "Downloads", down, False) for k in shader_folders.KINDS)]
     monkeypatch.setattr(shader_import, "places", lambda: found)
@@ -179,14 +190,14 @@ def test_import_offers_the_usual_places_and_copies_in_those_picked(places, tmp_p
     offered = {(p["kind"], p["name"]): p for p in shader_import.scan(settings)}
     assert {k: sorted(p["files"]) for k, p in offered.items()} == {
         ("ISF", "ISF"): [os.path.join("Stock", "Blur.fs")], ("FFGL", "Resolume Arena"): ["Fx.dll"],
-        ("ISF", "Downloads"): ["Glow.fs"], ("Shadertoy", "Downloads"): [os.path.join("a", "Toy.json")],
+        ("ISF", "Downloads"): ["Far.fs", "Glow.fs"], ("Shadertoy", "Downloads"): [os.path.join("a", "Toy.json")],
         ("FFGL", "Downloads"): ["Fx2.dll"]}
     assert all(p["new"] == len(p["files"]) for p in offered.values())
     ids = {offered[("ISF", "ISF")]["id"], offered[("ISF", "Downloads")]["id"], offered[("Shadertoy", "Downloads")]["id"]}
-    assert shader_import.bring_in(settings, ids) == 6
+    assert shader_import.bring_in(settings, ids) == 7                      # Far.fs, but not its far image
     where = shader_folders.folders(settings)
     assert (where["ISF"] / "ISF" / "Stock" / "notes.txt").is_file()        # a folder made for them: all of it
-    assert sorted(p.name for p in (where["ISF"] / "Downloads").iterdir()) == ["Glow.fs", "Glow.vs", "red.png"]
+    assert sorted(p.name for p in (where["ISF"] / "Downloads").iterdir()) == ["Far.fs", "Glow.fs", "Glow.vs", "red.png"]
     assert (where["Shadertoy"] / "Downloads" / "a" / "Toy.json").is_file()
     assert not (where["FFGL"]).exists() or not any(where["FFGL"].iterdir())
     again = {(p["kind"], p["name"]): p["new"] for p in shader_import.scan(settings)}
