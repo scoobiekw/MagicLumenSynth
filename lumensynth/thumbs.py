@@ -1,8 +1,9 @@
 """Static thumbnails (#69): an instance's thumbnail is read back only for a while after the
 instance, or anything that feeds it, is edited or rewired (or the canvas or the Stage white
 changes, or a Mapping's surfaces), so it shows the change, glides included, and then holds
-still. Thumbnails never keep an instance running: an idle one (on_air.py) is brought up to date
-for its thumbnail once per refresh (Host.refresh), then stays idle, and the page dims it.
+still; a weighed move (params.py) counts as a change until it comes to rest. Thumbnails never
+keep an instance running: an idle one (on_air.py) is brought up to date for its thumbnail once
+per refresh (Host.refresh), then stays idle, and the page dims it.
 
 A source module (Texture In, NDI In, Camera In) can take longer than that to give its first
 picture after a change: a camera opened with PyAV takes over a second. So while a source
@@ -52,6 +53,8 @@ class Thumbnails:
                     seen[1:] = [now, False]         # every source has a frame since: show it
                 elif now - changed > self.wait:
                     seen[2] = False
+            if not seen[2] and any(graph.instances[i].values.moving() for i in up):
+                seen[1] = now                       # a weighed move is still on its way
             if seen[2] or now - seen[1] <= self.hold:
                 due.append(iid)
         self._seen = {k: v for k, v in self._seen.items() if k in graph.instances}

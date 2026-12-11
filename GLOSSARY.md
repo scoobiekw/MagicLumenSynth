@@ -36,11 +36,11 @@ _Avoid_: oscillator, generator, texture
 
 **Carrier**:
 A pattern instance feeding a mix, as Moire Synth's carriers A and B do.
-_Avoid_: oscillator, layer (in Moire Synth)
+_Avoid_: oscillator, layer (in Moire Synth; a Layer is a Compositor's)
 
-**Layer**:
-One pattern drawn in the app, blended over the layers beneath it.
-_Avoid_: carrier (in the app)
+**Pattern layer**:
+One pattern drawn in Magic Moire Studio, blended over the pattern layers beneath it. Magic Moire Studio's own screens and code call it a layer; here that word is the Compositor's.
+_Avoid_: layer (a Compositor's), carrier (in the app)
 
 **Field**:
 A per-pixel quantity that is not colour, such as phase, coordinates or polarization, computed inside a pattern or passed between modules.
@@ -80,6 +80,14 @@ _Avoid_: mask, alpha (except in a picture)
 Wires that lead from a module back to itself; the wire that closes the loop carries the previous frame.
 _Avoid_: cycle, recursion
 
+**MilkDrop preset**:
+A `.milk` file (MilkDrop 1 and 2's format, which NestDrop, Winamp, projectM and BeatDrop all play; `.milk2` is MilkDrop 3's double preset): base values, per-frame and per-pixel equations, custom waves and shapes, and HLSL warp and composite shaders. The host draws one as a **preset module** (docs/adr/0006).
+_Avoid_: NestDrop preset (NestDrop is one app that plays them), MilkDrop plugin (the Winamp visualiser, not the preset); preset alone (a module Preset is a set of parameter values)
+
+**Preset module**:
+A module the host builds from a MilkDrop preset and draws with its own MilkDrop renderer: its base values become parameters, its audio comes from the audio input, and a patch carries its text.
+_Avoid_: shader module (that one runs an ISF or Shadertoy shader as it is written)
+
 **Plugin module**:
 A module the host builds from an FFGL plugin (a Windows DLL, such as Resolume's Extra Effects): it runs in the app's process in a GL context of its own, its parameters become ports and parameters, and a patch keeps it by its id, with a placeholder where the plugin is missing.
 _Avoid_: shader module (that one is built from a shader's text)
@@ -89,7 +97,7 @@ A module the host builds from an ISF or Shadertoy shader, used unchanged: its in
 _Avoid_: plugin, effect (an Effect is any module with a picture main input and output)
 
 **Shaders folder**:
-The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`) that the host reads shader and plugin modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
+The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
 _Avoid_: plugins folder, shader library (for other apps' folders)
 
 **Tidy**:
@@ -113,6 +121,10 @@ _Avoid_: modulation input, CV
 **Glide**:
 The host smoothing a parameter's change over time.
 _Avoid_: lag, slew, smoothing
+
+**Weight**:
+Inertia the host gives a parameter's changes, such as Geometry's position, rotate and scale: a change starts slowly, eases in and keeps its momentum, where a Glide moves at full speed from the start.
+_Avoid_: smooth transform, damping, easing
 
 **Quality**:
 A module's choice between cheaper and more faithful rendering, set for every module at once by the host's Draft or Show level.
@@ -167,7 +179,7 @@ The show position, in seconds, that a Show and Media follow: it plays, pauses, l
 _Avoid_: playhead (the Transport's position as drawn), timecode (one way to show or follow it), master clock
 
 **Show**:
-A patch's timeline: tracks that match a Compositor's inputs in Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport.
+A patch's timeline: tracks that match a Compositor's inputs, in its Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport.
 _Avoid_: scene, sequence, project, cue list
 
 **Clip**:
@@ -189,7 +201,7 @@ A source module that plays a video, still or audio file. The host owns its posit
 _Avoid_: clip (a span on a Show), player, movie
 
 **Output**:
-One of the host's modules that sends a picture from a patch to other visual software over Spout, Syphon or NDI; a patch can have several.
+One of the host's modules that sends a picture from a patch to other visual software; a patch can have several. Video Out sends over the platform's video system (Spout on Windows, Syphon on macOS), NDI Out sends it as an NDI source on either, and Full Screen shows it on a display. An Output's sender name is what receivers list it as (NDI shows it as "COMPUTER (name)"); two Outputs can share a name only over different systems.
 _Avoid_: sender, sink, destination
 
 **Mapping**:
@@ -263,8 +275,12 @@ Swapping a Bus router's Program and Preview, as a hard cut; on a Matrix with use
 _Avoid_: cut (a direct cut to Program skips Preview), transition
 
 **Compositor**:
-A module that draws its picture inputs over each other in order, the highest input nearest the front, each placed on the canvas with its own position, size, rotation, opacity and blend mode.
+A module that draws its picture inputs, its Layers, over each other in its own order (at first the highest input nearest the front), each with its own opacity and blend mode; later also placed on the canvas with its own position, size and rotation.
 _Avoid_: layer stack, mixer (two pictures, crossfaded), stage
+
+**Layer**:
+One picture input of a Compositor, with its place in the stack, its opacity and its blend mode.
+_Avoid_: track (the Show's, which feeds a layer), pattern layer (Magic Moire Studio's), input (its port)
 
 **Mixer**:
 A module that combines two pictures, A and B, by a blend mode and a crossfade.

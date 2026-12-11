@@ -13,6 +13,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     that always keeps one spare: an instance has them up to the highest one
                     wired, plus one (just <id>1 when none is). Wiring the spare adds another;
                     unwiring the last removes the spares above the new last (grown()).
+                    "most": n caps a growing row at n ports: no spare past the nth (the
+                    Compositor's 16 layers, the samplers a fragment shader is sure of).
                     An output can grow the same way (<id>1, <id>2, ..., one spare; an output
                     is wired when a wire leaves it); a growing output is its module's only
                     output, and its pass is a per-port pass: it declares one output,
@@ -43,6 +45,12 @@ the host reads the manifest and runs the passes. A manifest says:
                     rate's accumulated position, in turns, into where the float is now (n of
                     its units a turn, the nearest way round) and starts the rate again from 0,
                     so nothing jumps and the value set is where it goes.
+                    "weighs": ["<float id>", ...] on a float makes it a weight, in seconds
+                    (Geometry's weight): those floats of the module (not rates, not whole) move
+                    as a critically damped mass following their glide, so a change starts
+                    slowly, eases in and keeps its momentum; from rest a step is 90% of the way
+                    there after the weight's seconds. A log float moves in log units. Weight 0
+                    is no mass: they move as they glide (params.py).
                     "field": true marks a field-driven float: it also takes a wire (to the
                     parameter's id) and a depth, and the shader reads it per pixel through
                     drive_<id>(<id>) (graph.py).
@@ -56,10 +64,12 @@ the host reads the manifest and runs the passes. A manifest says:
                     that point on the master clock, as a trigger does (the Router's cuts).
                     "swaps": [a, b] on a trigger swaps the values of parameters a and b (of
                     one type) as it lands (the Router's Take).
-                    "per_port": "<growing output id>" declares a parameter once for a growing
-                    output row: it repeats for each port, as <id>1, <id>2, ... (one per output
-                    port, numbered as they are), and each is an ordinary parameter (OSC, MIDI
-                    learn, modulators, Presets, patches). The declaration itself isn't one.
+                    "per_port": "<growing port id>" declares a parameter once for a growing
+                    row, of outputs or of inputs: it repeats for each port, as <id>1, <id>2, ...
+                    (one per port, numbered as they are), and each is an ordinary parameter (OSC,
+                    MIDI learn, modulators, Presets, patches). The declaration itself isn't one.
+                    On an output row a per-port pass sees it as port_<id>; on an input row (the
+                    Compositor's layers) the module's service reads them (services.py).
                     "per_item": "<list>" declares a parameter once for each item of a list the
                     instance holds (ITEM_LISTS: a Mapping's "surfaces", mapping.py), as
                     <item id>_<id> (surface1_opacity), each an ordinary parameter as above. They
@@ -153,6 +163,7 @@ class Port:
     name: str
     pair: object = False        # False, True or (choice parameter id, frozenset of choices)
     grows: bool = False         # a row of ports <id>1, <id>2, ... keeping one spare (manifests only)
+    most: int = None            # a growing row's most ports (manifest "most"), None: no cap
     row: str = None             # a grown port's row (the growing port's id), its number after it
 
     def carries_pair(self, params):
@@ -185,12 +196,13 @@ class Parameter:
     whole: bool = False         # floats: whole numbers only (no glide)
     swaps: tuple = ()           # triggers: the two parameters whose values it swaps as it lands
     fade: tuple = None          # triggers: (float id, choice id of its length in beats) for an Auto
-    per_port: str = None        # declared once for a growing output row (manifests only)
+    per_port: str = None        # declared once for a growing row, out or in (manifests only)
     per_item: str = None        # declared once for each item of an instance's list (manifests only)
     item: tuple = None          # one item's copy of a per_item parameter: (its declaration's id, item id)
-    port: tuple = None          # one port's copy of a per_port parameter: (its declaration's id, n)
+    port: tuple = None          # one port's copy of a per_port parameter: (declaration's id, n, row id)
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
+    weighs: tuple = ()          # floats: the floats it gives weight to, in seconds ("weighs")
     tip: str = ""               # what the page shows on its label
     name: str = ""              # its label, where it isn't its id (a shader's INPUT's LABEL)
     shown_by: str = None        # a toggle of the module: the page shows it only while that is on
@@ -244,25 +256,28 @@ class Manifest:
     def grown(self, wired, wired_outputs=(), items=None):
         """This module as an instance with the input ports in `wired` and the output ports in
         `wired_outputs` (ids) wired has it, holding `items` ({list: [item ids]}, ITEM_LISTS):
-        each growing row becomes <id>1 .. <id>n, n the highest wired plus one (a spare), each
-        per-port parameter one parameter per output port, and each per-item parameter one per
-        item of its list, item by item. A module with neither is itself."""
+        each growing row becomes <id>1 .. <id>n, n the highest wired plus one (a spare, up to the
+        row's "most"), each per-port parameter one parameter per port of its row, and each
+        per-item parameter one per item of its list, item by item. A module with neither is
+        itself."""
         if not any(p.grows for p in self.inputs + self.outputs) and not any(p.per_item for p in self.parameters):
             return self
-        outputs = _grow_row(self.outputs, wired_outputs)
+        inputs, outputs = _grow_row(self.inputs, wired), _grow_row(self.outputs, wired_outputs)
         params, per_item = [], [p for p in self.parameters if p.per_item is not None]
         for p in self.parameters:
-            if p.per_port is not None:
-                n = sum(1 for o in outputs if o.row == p.per_port)
-                params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i)) for i in range(1, n + 1)]
-            elif p.per_item is None:
+            if p.per_item is not None:
+                continue                        # after the ports, item by item (below)
+            if p.per_port is None:
                 params.append(p)
+                continue
+            n = sum(1 for o in inputs + outputs if o.row == p.per_port)
+            params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i, p.per_port)) for i in range(1, n + 1)]
         taken = {p.id for p in params}
         for lst in dict.fromkeys(p.per_item for p in per_item):
             for item in (items or {}).get(lst, ()):
                 params += [replace(p, id=f"{item}_{p.id}", per_item=None, item=(p.id, item)) for p in per_item
                            if p.per_item == lst and f"{item}_{p.id}" not in taken]
-        return replace(self, inputs=_grow_row(self.inputs, wired), outputs=outputs, parameters=tuple(params))
+        return replace(self, inputs=inputs, outputs=outputs, parameters=tuple(params))
 
     @property
     def per_port_pass(self):
@@ -284,6 +299,7 @@ def _grow_row(ports, wired):
             continue
         row = re.compile(rf"^{re.escape(p.id)}([1-9][0-9]*)$")
         n = max((int(m.group(1)) for m in map(row.match, wired) if m), default=0) + 1
+        n = n if p.most is None else min(n, p.most)
         out += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}", row=p.id) for i in range(1, n + 1)]
     return tuple(out)
 
@@ -305,7 +321,10 @@ def _ports(raw, where):
         grows = p.get("grows", False)
         if grows not in (True, False) or (grows and p["kind"] != "picture"):
             raise ManifestError(f"{where}: only a picture port grows ({p['id']})")
-        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows))
+        most = p.get("most")
+        if most is not None and (not grows or isinstance(most, bool) or not isinstance(most, int) or most < 1):
+            raise ManifestError(f"{where}: most caps a growing port, at a whole number 1 or more ({p['id']})")
+        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most))
     return tuple(ports)
 
 
@@ -397,9 +416,13 @@ def _parameter(raw, where):
             raise ManifestError(f"{where}: only a float that isn't a rate absorbs a rate, with "
                                 f"{{rate, per_turn}} ({pid})")
         absorbs = (absorbs["rate"], float(absorbs["per_turn"]))
+    weighs = raw.get("weighs", [])
+    if not isinstance(weighs, list) or not all(isinstance(w, str) for w in weighs) \
+            or (weighs and (ptype != "float" or rate or whole or rng[0] < 0)):
+        raise ManifestError(f"{where}: only a float of seconds (not a rate) weighs, a list of parameter ids ({pid})")
     per_port = raw.get("per_port")
     if per_port is not None and (not isinstance(per_port, str) or ptype in ("trigger", "text") or field):
-        raise ManifestError(f"{where}: per_port names a growing output, on a value parameter ({pid})")
+        raise ManifestError(f"{where}: per_port names a growing row, on a value parameter ({pid})")
     per_item = raw.get("per_item")
     if per_item is not None and (per_item not in ITEM_LISTS or ptype in ("trigger", "text") or field or rate
                                  or follows or per_port is not None):
@@ -409,7 +432,7 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
-                     absorbs=absorbs, tip=str(raw.get("tip", "")), shown_by=raw.get("shown_by"))
+                     absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=raw.get("shown_by"))
 
 
 def _beats(choice):
@@ -440,6 +463,18 @@ def _check_absorbs(params, where):
             raise ManifestError(f"{where}: parameter {p.id} absorbs a rate parameter, not {p.absorbs[0]!r}")
 
 
+def _check_weighs(params, where):
+    """What a weight weighs are floats of the module that aren't rates, whole or weights, each weighed once."""
+    seen = set()
+    for p in params:
+        for w in p.weighs:
+            c = next((c for c in params if c.id == w), None)
+            if c is None or c.type != "float" or c.rate or c.whole or c.weighs or c is p or w in seen:
+                raise ManifestError(f"{where}: parameter {p.id} weighs floats that aren't rates or whole, "
+                                    f"once each, not {w!r}")
+            seen.add(w)
+
+
 def _check_shown_by(params, where):
     """What shows a parameter (manifest "shown_by") is another parameter of the module, a toggle."""
     for p in params:
@@ -465,14 +500,15 @@ def _check_quantize(params, where):
                                 f"parameter of them, not {p.quantize!r}")
 
 
-def _check_growing_outputs(outputs, params, where):
-    """A growing output is its module's only output; a per-port parameter names one."""
+def _check_growing(inputs, outputs, params, where):
+    """A growing output is its module's only output; a per-port parameter names a growing row
+    (of outputs or inputs)."""
     if any(p.grows for p in outputs) and len(outputs) != 1:
         raise ManifestError(f"{where}: a growing output is its module's only output")
-    rows = {p.id for p in outputs if p.grows}
+    rows = {p.id for p in inputs + outputs if p.grows}
     for p in params:
         if p.per_port is not None and p.per_port not in rows:
-            raise ManifestError(f"{where}: parameter {p.id}'s per_port must name a growing output, "
+            raise ManifestError(f"{where}: parameter {p.id}'s per_port must name a growing output or input, "
                                 f"not {p.per_port!r}")
 
 
@@ -526,9 +562,10 @@ def load_manifest(folder):
     _check_quantize(params, where)
     _check_fades(params, where)
     _check_absorbs(params, where)
+    _check_weighs(params, where)
     _check_shown_by(params, where)
-    _check_growing_outputs(outputs, params, where)
     inputs = _ports(raw.get("inputs", []), where)
+    _check_growing(inputs, outputs, params, where)
     mix = _check_mix(raw, inputs, outputs, params, where)
     if mix:
         params += (MIX,)

@@ -16,6 +16,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.receives import CpuReceiver  # noqa: E402
 from lumensynth.thumbs import THUMB_HOLD, Thumbnails  # noqa: E402
 
@@ -128,3 +129,25 @@ def test_a_source_that_never_gives_a_frame_stops_refreshing_after_the_wait(ctx):
 
 def test_the_wait_is_longer_than_the_hold():
     assert Thumbnails().wait > THUMB_HOLD
+
+
+def test_a_thumbnail_keeps_refreshing_until_a_weighed_move_comes_to_rest(ctx):
+    # weight 1 s (scoobiekw/MagicLumenSynth#201): x is still on its way after the hold, and at
+    # rest (to a ten-thousandth of its range) well within 10 s
+    clock = [0.0]
+    with Host((2, 2), ctx=ctx, module_dirs=[MODULES_DIR, os.path.join(ROOT, "tests", "lumensynth_modules")]) as host:
+        host.load_patch({"format": 1, "instances": [{"id": "w1", "module": "weighty"}]})
+        thumbs = Thumbnails(hold=HOLD, wait=WAIT, now=lambda: clock[0])
+        thumbs.due(host)
+        clock[0] = 2 * HOLD
+        assert "w1" not in thumbs.due(host)                     # at rest: held
+        host.apply_control_message("/lumensynth/w1/x", [1.0])
+        assert "w1" in thumbs.due(host)                         # the change
+        host.set_time(host.time + 0.5)
+        clock[0] += 2 * HOLD
+        assert "w1" in thumbs.due(host)                         # past the hold, still moving
+        host.set_time(host.time + 10)
+        clock[0] += 2 * HOLD
+        thumbs.due(host)                                        # last seen moving a hold ago
+        clock[0] += 2 * HOLD
+        assert "w1" not in thumbs.due(host)                     # at rest: held again

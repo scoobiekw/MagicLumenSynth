@@ -4,7 +4,10 @@ folder per kind under the settings folder, and the add menu's Shaders tree built
     <settings>/Shaders/ISF          ISF shaders (.fs, with a .vs and IMPORTED images beside them)
     <settings>/Shaders/Shadertoy    Shadertoy shaders (.json)
     <settings>/Shaders/FFGL         FFGL plugins (.dll on Windows)
-    (NestDrop: later; the menu shows it greyed out until then)
+    <settings>/Shaders/MilkDrop     MilkDrop presets (.milk, .milk2): NestDrop's, Winamp's,
+                                    projectM's... (docs/adr/0006: named after the format, as
+                                    every one of those apps plays the same presets), with the
+                                    images their shaders read beside them or in its textures
 
 Each subfolder of a kind's folder is a submenu (place). A folder named after the one shader or
 plugin it holds is that shader, not a submenu: File > Add shader keeps an ISF shader with images
@@ -17,11 +20,13 @@ import sys
 from pathlib import Path
 
 ROOT = "Shaders"                    # in the settings folder
-KINDS = ("ISF", "Shadertoy", "FFGL")
-PLANNED = ("NestDrop",)             # shown greyed out in the menu, no folder yet
-PLANNED_TIP = "NestDrop: coming later"
-EXTENSIONS = {"ISF": (".fs",), "Shadertoy": (".json",), "FFGL": (".dll",) if sys.platform == "win32" else (".bundle",)}
-WHAT = {"ISF": "ISF shaders", "Shadertoy": "Shadertoy shaders", "FFGL": "FFGL plugins"}
+KINDS = ("ISF", "Shadertoy", "FFGL", "MilkDrop")
+PLANNED = ()                        # kinds to come: shown greyed out in the menu, no folder yet
+PLANNED_TIP = "coming later"
+OLD_NAMES = ("NestDrop",)           # folders once kept for a planned kind: left alone by prepare
+EXTENSIONS = {"ISF": (".fs",), "Shadertoy": (".json",), "FFGL": (".dll",) if sys.platform == "win32" else (".bundle",),
+              "MilkDrop": (".milk", ".milk2")}
+WHAT = {"ISF": "ISF shaders", "Shadertoy": "Shadertoy shaders", "FFGL": "FFGL plugins", "MilkDrop": "MilkDrop presets"}
 RESCAN = {"label": "Rescan the Shaders folder", "action": "rescan_shaders",
           "title": "Look again for shaders and plugins added to the Shaders folder or moved within it"}
 
@@ -36,7 +41,7 @@ def kind(m):
     if m.plugin is not None:
         return "FFGL"
     if m.shader is not None:
-        return {"isf": "ISF", "shadertoy": "Shadertoy"}.get(m.shader.dialect)
+        return {"isf": "ISF", "shadertoy": "Shadertoy", "milkdrop": "MilkDrop"}.get(m.shader.dialect)
     return None
 
 
@@ -70,7 +75,7 @@ def _tree(entries):
 
 def menu(entries, where=None):
     """The add menu's Shaders submenu: a submenu per kind (KINDS) holding its modules as their
-    folders nest (place), NestDrop greyed out, then Rescan. entries: node_graph.modules' entries
+    folders nest (place), any kind still to come (PLANNED) greyed out, then Rescan. entries: node_graph.modules' entries
     of shader and plugin modules ({"id", "name", "version", "kind", "folder"}); where: {kind:
     its folder} (folders), to say where to put them when a kind has none."""
     items = []

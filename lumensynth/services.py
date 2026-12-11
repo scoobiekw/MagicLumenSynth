@@ -36,6 +36,8 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         its mapping's `screen` asks for one (projectors.py). Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
           vec2 mapping_size         width, height in px
+ndi_out NDI Out's send: as video, but as the NDI source named by its `sender` (sends.py,
+        NdiSender), on any platform. Sets nothing.
 
 router  A Bus router's buses (bus_router.py, routers.py): binds the wires into the inputs its `program` and
         `preview` select, from unit on. Sets, for each bus <b> in program, preview:
@@ -50,6 +52,15 @@ matrix  A Matrix router's crosspoints (matrix.py, routers.py): for each output p
           int source_plug        1 when an input is selected and wired
           int source_kind        the wire's KIND_*
 
+compositor
+        A Compositor's layers (compositor.py): binds its wired layers in z order, bottom first,
+        from unit on. Sets:
+          sampler2D layer_1 .. layer_16   the k-th wired layer up (layer_1 the bottom)
+          int layer_count                 how many are wired (bound)
+          int layer_kind[16]              each one's wire's KIND_*
+          float layer_opacity[16]         its opacity<n>
+          int layer_mode[16]              its mode<n>, an index into the manifest's choices
+
 shader  An ISF or Shadertoy shader's module (shader_host.py, shader_sources.py): before the pass,
         runs the shader's own passes and binds what they made. Sets:
           sampler2D shader_result  the last pass's buffer (sRGB values, straight alpha)
@@ -58,6 +69,10 @@ shader  An ISF or Shadertoy shader's module (shader_host.py, shader_sources.py):
 ffgl    An FFGL plugin's module (ffgl_host.py, ffgl_sources.py): before the pass, runs the plugin
         in its own GL context and binds what it drew. Sets shader_result (8-bit sRGB, straight
         alpha) and shader_opaque (0), as shader does.
+
+milkdrop  A MilkDrop preset's module (milkdrop_host.py, milkdrop_sources.py): before the pass,
+        draws the preset's frame (per-frame and per-pixel equations, warp, waves, shapes,
+        composite) and binds it. Sets shader_result (8-bit sRGB) and shader_opaque (1).
 
 viewer  A Viewer (viewers.py): a module with no pass. Sets nothing.
 
@@ -93,13 +108,16 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
         host's Measurements as "<instance name>/x", "y" (bipolar), "area", "luminance",
         "spread", "blobs" (unipolar), "flow_x", "flow_y" and "swirl" (bipolar), offered under the instance's name (and offered again
         under a new one when it is renamed), and published only once it has measured a frame.
-        While a source its Picture comes from has had no frame yet (a camera starting up shows
-        1x1 black: source_live 0; Graph.waiting), it measures nothing, so a Trigger from its
-        Measurements (measure_triggers.py) can't arm on that black and fire when the room
-        appears (#186). A source that never sends (an NDI In with no sender) holds its Tracker
-        back too, even mixed with other pictures, and a clean_plate pressed while it waits
-        keeps nothing (there is no picture to keep). A Tracker is watched (on_air.py): its chain runs even when nothing on
-        air shows it.
+        It measures whatever its Picture shows, a source that has had no frame yet included
+        (1x1 black), so one that never sends (an NDI In with no sender) doesn't stop it
+        measuring the rest of its picture (#190). When a source its Picture comes from opens or
+        reopens (Graph.openings), it restarts its Measurements (Measurements.restart), so a Trigger
+        from them (measure_triggers.py) disarms and waits for them to settle: a camera starting
+        in a bright room, or dark while its exposure settles, fires nothing (#186). A clean_plate
+        pressed before a camera's first frame keeps the black it shows (press it again once the
+        room is there); one that waited for every source would never keep a picture with a
+        silent source in it. A Tracker is
+        watched (on_air.py): its chain runs even when nothing on air shows it.
         Its clean_plate Trigger keeps the frame as the background: the GPU copies the input
         (sRGB-encoded) into a plate texture at once, and the small frame read back that frame
         becomes the analysis's plate (tracking.plate) when it is mapped; clear_plate forgets
@@ -116,22 +134,27 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
                                    the key is motion (1x1 black otherwise)
           int track_has_previous   1 when track_previous holds the frame before
 """
+import itertools
+
 import moderngl
 import numpy as np
 
-from . import mapping as mapping_module, regions, routers, screens, spectral, tracking
+from . import compositor, mapping as mapping_module, regions, routers, screens, spectral, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .ffgl_host import FfglService
+from .milkdrop_host import MilkService
 from .shader_host import ShaderService
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
 
 
+OPENINGS = itertools.count(1)   # numbers each time a source opens, in order (SourceService.opened)
+
+
 class Service:
     watched = False         # True: the instance runs every frame, on air or not (on_air.py)
-    waiting = False         # True: a source that hasn't had a frame yet (Graph.waiting)
 
     def uniforms(self, params, unit):
         return {}
@@ -221,7 +244,8 @@ void main() {
 
 class SendService(Service):
     """Encodes an Output's picture into an RGBA8 texture (the frame it sends) and sends it over
-    the host's video system."""
+    `system`: None, the host's video system (Spout or Syphon)."""
+    system = None
 
     def __init__(self, graph):
         self.graph = graph
@@ -249,10 +273,11 @@ class SendService(Service):
         self.fbo.use()
         self.vao.render(moderngl.TRIANGLES, vertices=3)
         sends = self.graph.sends
+        system = sends.system if self.system is None else self.system
         if on_air:
-            sends.send(sends.system, params["sender"], self.texture, inst.id)
+            sends.send(system, params["sender"], self.texture, inst.id)
         else:
-            sends.open(sends.system, params["sender"], inst.id)
+            sends.open(system, params["sender"], inst.id)
 
     def projector_screen(self, inst):
         """The screen this Output's projector window is on (projectors.py's stored form), or
@@ -269,6 +294,11 @@ class SendService(Service):
     def release(self):
         for obj in (self.vao, self.program, self.fbo, self.texture):
             obj.release()
+
+
+class NdiSendService(SendService):
+    """NDI Out: sends over NDI, whatever the platform."""
+    system = "ndi"
 
 
 class FullScreenService(SendService):
@@ -474,6 +504,32 @@ class MatrixService(Service):
         return {"source": unit, "source_plug": plug, "source_kind": kind}
 
 
+class CompositorService(Service):
+    """Binds a Compositor's wired layers (compositor.py) in z order for its pass."""
+
+    def __init__(self, graph):
+        self.graph = graph
+
+    def uniforms(self, params, unit):
+        inst = next(i for i in self.graph.instances.values() if self in i.services)
+        kinds, opacities, modes = [0] * compositor.MOST, [0.0] * compositor.MOST, [0] * compositor.MOST
+        out, n = {}, 0
+        for port in compositor.order(inst):
+            wire = self.graph.wire_texture(inst, port)
+            if wire is None or n == compositor.MOST:        # an unwired layer is passed over
+                continue
+            texture, kinds[n] = wire
+            texture.use(unit + n)
+            number = port[len(compositor.LAYER):]
+            mode = inst.manifest.parameter(compositor.MODE + number)
+            opacities[n] = float(params[compositor.OPACITY + number])
+            modes[n] = mode.choices.index(params[mode.id])
+            out[f"layer_{n + 1}"] = unit + n
+            n += 1
+        out.update(layer_count=n, layer_kind=kinds, layer_opacity=opacities, layer_mode=modes)
+        return out
+
+
 class ViewerService(Service):
     """Marks a Viewer (viewers.py): it has no pass; what it shows is read by what runs
     (on_air.py) and by the Viewer feed (viewer_feed.py), not by a shader."""
@@ -490,7 +546,8 @@ class SourceService(Service):
 
     def __init__(self, graph):
         self.graph = graph
-        self.waiting = True     # until a frame has come (source_live), as of its last run
+        self.opened = 0         # when a frame last came after none, as an OPENINGS number (Graph.openings)
+        self._live = False      # a frame came as of its last run (source_live)
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -504,7 +561,10 @@ class SourceService(Service):
         system, name, options = self._receive(params)
         texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options)
         (texture or self.graph.empty).use(unit)
-        self.waiting = texture is None
+        live = texture is not None
+        if live and not self._live:
+            self.opened = next(OPENINGS)
+        self._live = live
         receiver_top_first = self.graph.receives.top_first(system, name, options)
         return {"source_frame": unit, "source_size": tuple(float(v) for v in (texture.size if texture else (1, 1))),
                 "source_live": int(texture is not None), "source_top_first": int(receiver_top_first)}
@@ -574,6 +634,7 @@ class TrackerService(Service):
         self._fired = None                      # the plate Triggers' counts, as last seen
         self.last_frame = None                  # the last small frame mapped (BGR), for pick
         self.name = None                        # the instance name its Measurements are under
+        self._openings = {}                     # its picture's sources' openings, as last seen
         self.tracker = tracking.Tracker(self._publish)
 
     def _publish(self, m):                      # the Tracker's thread
@@ -647,7 +708,11 @@ class TrackerService(Service):
             self.tracker.hand(frame, self._settings(params, before))
             self._pending = None
         wire = self.graph.wire_texture(inst, "picture")
-        if wire is None or self.graph.waiting(inst, "picture"):    # a source starting up: #186
+        openings = self.graph.openings(inst, "picture")
+        if any(n > self._openings.get(iid, n) for iid, n in openings.items()):   # one opened: #186, #190
+            self.graph.measurements.restart([f"{self.name}/{k}" for k, _ in self.MEASURES])
+        self._openings.update(openings)
+        if wire is None:
             return
         texture, kind = wire
         if clean:
@@ -708,6 +773,9 @@ class DmxInService(Service):
             self.texture = None
 
 
-SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "mapping": MappingService, "router": RouterService, "matrix": MatrixService,
+SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendService, "fullscreen": FullScreenService,
+            "mapping": MappingService, "router": RouterService, "matrix": MatrixService,
+            "compositor": CompositorService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
-            "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService}
+            "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
+            "milkdrop": MilkService}

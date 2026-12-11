@@ -251,7 +251,7 @@ class NdiReceiver(CpuReceiver):
 
     def __init__(self, name, finder, bandwidth="highest"):
         try:
-            ndi_runtime.prepare()
+            ndi_runtime.load()
             from cyndilib.receiver import Receiver as NdiRecv
             from cyndilib.video_frame import VideoFrameSync
             from cyndilib.wrapper.ndi_recv import RecvBandwidth, RecvColorFormat
@@ -851,7 +851,7 @@ class Receives:
                 raise Unavailable("the app is closing")
             if self._finder is None:
                 try:
-                    ndi_runtime.prepare()
+                    ndi_runtime.load()
                     from cyndilib.finder import Finder
                 except (ImportError, OSError) as e:
                     raise Unavailable(ndi_runtime.missing(e)) from e
