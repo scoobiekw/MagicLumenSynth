@@ -174,6 +174,14 @@
   #dmx .dmx-grid span { height: 10px; background: #000; outline: 1px solid #333; }
   #dmx .senders { margin: 4px 0; color: var(--dim); }
   #dmx .bad { color: #e66; }
+  #audio label { display: block; margin: 3px 0; }
+  #audio .edges input { width: 5.5em; }
+  #audio select { max-width: 100%; }
+  #audio .bad { color: #e66; }
+  #audio .meter { display: grid; grid-template-columns: 3.5em 1fr 4.5em; gap: 6px; align-items: center; margin: 3px 0; }
+  #audio .meter .bar { height: 10px; background: #000; outline: 1px solid #333; position: relative; }
+  #audio .meter .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
+  #audio .meter span:last-child { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
   #looks .lookdrop { border: 1px dashed var(--dim); border-radius: 3px; padding: 1px 6px; font-size: 12px; }
   .lookdrop.over, #graph .port.lookover { outline: 2px solid var(--accent); stroke: var(--accent); }
   #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
@@ -1135,6 +1143,7 @@ function render(s) {
   updateMidiLearn(s.midi);
   looksPanel.update(s);
   dmxPanel.update(s);
+  audioPanel.update();
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);
@@ -1626,6 +1635,95 @@ const dmxPanel = (() => {
       if (list.some(u => `${u.protocol}/${u.universe}` === was)) pick.value = was;
     }
     if (box.offsetParent !== null && !busy && Date.now() - asked > 250) { asked = Date.now(); look(); }
+  }
+  return {update};
+})();
+
+// The Audio pane (MagicLumenSynth#123; audio.py, settings.check_audio): the input device (inputs
+// first; none: nothing captures), the input trim, the band edges, and four live meters, Level,
+// Low, Mid and High, each the peak since the last ask on the fixed -60..0 dBFS scale the
+// Measurements audio/level ... audio/high read (0..1). It asks /api/audio only while it's on
+// screen, and lists the devices again each time the device list is left (never while it's open).
+const audioPanel = (() => {
+  let box = null, device, trim, edges = [], status, meters = {}, busy = false, asked = 0, listed = null, wantList = true;
+  let refused = "";                         // why the last settings weren't kept, until the next change
+  const NONE = "";                          // the device list's "None": nothing captures
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const field = (label, input, title) => { const l = el("label", {title}); l.append(label + " ", input); box.append(l); return input; };
+  const key = (name, hostApi) => JSON.stringify([name, hostApi]);
+  async function keep() {
+    const [name, hostApi] = device.value === NONE ? ["", ""] : JSON.parse(device.value);
+    const doc = {device: name, api: hostApi, trim: trim.value, edges: edges.map(e => e.value)};
+    const r = await api("/api/audio", {settings: doc});
+    refused = r.ok ? "" : r.error;
+    asked = 0;
+  }
+  function build() {
+    box = el("div", {className: "box", id: "audio"});
+    box.append(el("h2", {textContent: "Audio"}));
+    device = field("Device", el("select"), "The input the audio Measurements come from");
+    device.onblur = () => { wantList = true; };     // listed again once closed: never while it's open
+    trim = field("Input trim dB", el("input", {type: "number", step: 0.5, size: 5}),
+                 "Added to every reading: raise a quiet input, lower a hot one (the scale stays -60..0 dBFS)");
+    const row = el("label", {className: "edges", title: "Low lies between the first two, Mid the next two, High the last two"});
+    row.append("Bands Hz ");
+    for (let n = 0; n < 4; n++) { const e = el("input", {type: "number", step: 1, min: 10, max: 24000}); edges.push(e); row.append(e, " "); }
+    box.append(row);
+    for (const c of [device, trim, ...edges]) c.onchange = keep;
+    status = el("div");
+    box.append(status);
+    for (const [k, label] of [["level", "Level"], ["low", "Low"], ["mid", "Mid"], ["high", "High"]]) {
+      const m = el("div", {className: "meter", title: `Audio · ${label}: what a Follower of it reads`});
+      const fill = el("i"), bar = el("div", {className: "bar"}), db = el("span");
+      bar.append(fill);
+      m.append(el("span", {textContent: label}), bar, db);
+      box.append(m);
+      meters[k] = {fill, db};
+    }
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  function listDevices(found, s) {
+    listed = found;
+    const was = s.device ? key(s.device, s.api) : NONE;
+    device.replaceChildren(new Option("None", NONE));
+    const groups = new Map();               // inputs, one group per host API, best first (audio.devices)
+    for (const d of found.filter(d => d.kind === "input")) {
+      if (!groups.has(d.api)) groups.set(d.api, device.appendChild(el("optgroup", {label: `Inputs · ${d.api}`})));
+      groups.get(d.api).append(new Option(d.name, key(d.name, d.api)));
+    }
+    // #124: output devices, "(what it plays)", go in groups of their own after the inputs.
+    if (was !== NONE && ![...device.options].some(o => o.value === was))
+      device.append(new Option(`${s.device}${s.api ? " · " + s.api : ""} (not found)`, was));
+  }
+  async function look() {
+    busy = true;
+    try {
+      const idle = el => document.activeElement !== el;
+      const r = await api("/api/audio" + (wantList && idle(device) ? "?devices=1" : ""));
+      const s = r.settings;
+      if (r.devices) { wantList = false; listDevices(r.devices, s); }
+      if (idle(device) && listed) {
+        const want = s.device ? key(s.device, s.api) : NONE;
+        if (![...device.options].some(o => o.value === want)) listDevices(listed, s);
+        device.value = want;
+      }
+      if (idle(trim)) trim.value = s.trim;
+      edges.forEach((e, n) => { if (idle(e)) e.value = s.edges[n]; });
+      const c = r.status.capturing, bad = refused || r.status.error;
+      status.textContent = bad || (c ? `Capturing ${c.name} at ${Math.round(r.status.samplerate)} Hz`
+                                     : "Not capturing: choose a device");
+      status.className = bad ? "bad" : "";
+      for (const [k, m] of Object.entries(meters)) {
+        const v = r.meters ? r.meters[k] : 0;
+        m.fill.style.width = `${Math.round(v * 100)}%`;
+        m.db.textContent = v > 0 ? `${(v * 60 - 60).toFixed(1)} dB` : "-inf";
+      }
+    } catch (e) { /* the app is stopping */ }
+    busy = false;
+  }
+  function update() {
+    if (!box) build();
+    if (box.offsetParent !== null && !busy && Date.now() - asked > 100) { asked = Date.now(); look(); }
   }
   return {update};
 })();

@@ -8,7 +8,8 @@ and dev); Magic Moire Studio's MOIRE_CONFIG_DIR doesn't, so each app can have it
 It holds last_patch.json: the running patch, written a moment after every change, so the
 host reopens where the performer left off; presets/<module>/<name>.json, the Presets
 (presets.py); ports.json, the ports set in File > Settings (read_ports, write_ports); and
-frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate). store.py reads
+frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate); dmx.json and
+audio.json, DMX in's and audio in's settings (read_dmx, read_audio). store.py reads
 and writes what else is kept here.
 """
 import copy
@@ -31,6 +32,7 @@ DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004}
 PORT_RANGE = (1024, 65535)
 FRAME_RATE = "frame_rate.json"
 DMX = "dmx.json"
+AUDIO = "audio.json"
 # The frame rate: one of live.RATES, or live.AUTO (the fastest whose frame the work fits in within
 # the headroom); headroom: the share of a frame the work may take (the status line's amber).
 DEFAULT_FRAME_RATE = {"rate": live.FPS, "headroom": live.HEADROOM}
@@ -38,6 +40,12 @@ DEFAULT_DMX = {"protocol": "both", "interface": "", "universes": [], "answer_art
 DMX_PROTOCOLS = ("artnet", "sacn", "both")
 DMX_UNIVERSES = {"artnet": (0, 0x7FFF), "sacn": (1, 63999)}     # Art-Net's Port-Address; E1.31's
 HEADROOM_RANGE = (0.5, 1.0)
+# Audio in (audio.py's AudioIn): the input device by name and PortAudio host API ("" device: none,
+# nothing captures), the input trim in dB, and the four band edges in Hz (low, mid and high lie
+# between them).
+DEFAULT_AUDIO = {"device": "", "api": "", "trim": 0.0, "edges": [20.0, 250.0, 4000.0, 16000.0]}
+AUDIO_TRIM = (-24.0, 24.0)
+AUDIO_EDGES = (10.0, 24000.0)
 
 
 def config_dir(env=None, platform=None, create=True):
@@ -179,6 +187,60 @@ def write_dmx(folder, doc):
     """Keep the DMX settings (check_dmx's; raises ValueError for settings that won't do)."""
     doc = check_dmx(doc)
     write_json(os.path.join(folder, DMX), doc)
+    return doc
+
+
+def _number(v, what):
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        raise ValueError(f"{what} must be a number")
+    try:
+        n = float(str(v).strip())
+    except ValueError:
+        raise ValueError(f"{what} must be a number, not {v!r}") from None
+    if n != n or n in (float("inf"), float("-inf")):
+        raise ValueError(f"{what} must be a number, not {v!r}")
+    return n
+
+
+def check_audio(doc):
+    """The Audio settings as they will be kept (audio.py's AudioIn): {"device": the input's name,
+    "" for none; "api": its PortAudio host API, "" for any; "trim": dB added to every reading, in
+    AUDIO_TRIM; "edges": four frequencies in Hz, rising, in AUDIO_EDGES}. A key left out keeps its
+    default. Raises ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_AUDIO):
+        raise ValueError(f"the Audio settings must have {sorted(DEFAULT_AUDIO)}")
+    doc = {**DEFAULT_AUDIO, **doc}
+    for key in ("device", "api"):
+        if not isinstance(doc[key], str):
+            raise ValueError(f"the audio {key} must be a name")
+    trim = _number(doc["trim"], "the input trim")
+    if not AUDIO_TRIM[0] <= trim <= AUDIO_TRIM[1]:
+        raise ValueError(f"the input trim must be from {AUDIO_TRIM[0]:g} to {AUDIO_TRIM[1]:+g} dB, not {trim:g}")
+    if not isinstance(doc["edges"], list) or len(doc["edges"]) != 4:
+        raise ValueError("the band edges must be four frequencies")
+    edges = [_number(e, "a band edge") for e in doc["edges"]]
+    low, high = AUDIO_EDGES
+    if not all(low <= e <= high for e in edges):
+        raise ValueError(f"a band edge must be from {low:g} to {high:g} Hz")
+    if not all(a < b for a, b in zip(edges, edges[1:])):
+        raise ValueError("the band edges must rise: low's bottom, low to mid, mid to high, high's top")
+    return {"device": doc["device"].strip(), "api": doc["api"].strip() if doc["device"].strip() else "",
+            "trim": trim, "edges": edges}
+
+
+def read_audio(folder):
+    """The Audio settings kept in the settings folder (audio.json), else DEFAULT_AUDIO (also for a
+    file that is damaged or holds settings that won't do)."""
+    try:
+        return check_audio(read_json(os.path.join(folder, AUDIO), {}))
+    except (OSError, ValueError):
+        return copy.deepcopy(DEFAULT_AUDIO)
+
+
+def write_audio(folder, doc):
+    """Keep the Audio settings (check_audio's; raises ValueError for settings that won't do)."""
+    doc = check_audio(doc)
+    write_json(os.path.join(folder, AUDIO), doc)
     return doc
 
 

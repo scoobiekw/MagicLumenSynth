@@ -4,7 +4,7 @@ MagicLumenSynth's builds (`MagicLumenSynth.exe`, `MagicLumenSynth-mac-*.zip`) bu
 libraries below, and this file travels inside every build. Their licenses follow, as the
 libraries ship them. The Windows build was listed from its build machine's packages (the
 versions shown); the Mac builds bundle the same Python libraries, at the versions pip picks on
-GitHub's Macs, without SpoutGL, glfw, pythonnet, clr_loader, cffi, pycparser and av, and with the macOS
+GitHub's Macs, without SpoutGL, glfw, pythonnet, clr_loader and av, and with the macOS
 libraries in the last section.
 
 The Windows build also bundles the Spout SDK inside SpoutGL (Spout, by Lynn Jarvis,
@@ -9241,6 +9241,68 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## sounddevice 0.5.6 (MIT), with PortAudio (MIT) and cffi
+
+Used by audio in (audio.py): the Audio settings' input device, analysed into the Measurements
+audio/level, low, mid and high. Its Windows and macOS wheels bundle PortAudio
+(http://www.portaudio.com/, by Ross Bencina and Phil Burk, MIT License, below) as a DLL or dylib.
+The Windows wheel also carries PortAudio DLLs built with Steinberg's ASIO SDK, which Steinberg
+licenses under the GNU General Public License, version 3 (as is this app); sounddevice loads those
+only when the environment variable SD_ENABLE_ASIO is set. It calls PortAudio through cffi, whose
+notice is above (the Mac builds bundle it, and pycparser, for this).
+
+```
+Copyright (c) 2015-2025 Matthias Geier
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### PortAudio (MIT)
+
+```
+PortAudio Portable Real-Time Audio Library
+Copyright (c) 1999-2011 Ross Bencina and Phil Burk
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files
+(the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+The PortAudio community makes the following non-binding requests: that any modifications to the
+library be sent to them for inclusion in the canonical version, and that all modifications be
+clearly marked as such.
 
 ## LinkPython-extern 1.3.0 (Unlicense), with Ableton Link (GPL-2.0-or-later)
 

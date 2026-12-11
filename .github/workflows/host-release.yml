@@ -63,13 +63,14 @@ jobs:
           chmod +x build_lumensynth_mac.sh
           PYTHON=python ./build_lumensynth_mac.sh
 
-      - name: Check it is built for ${{ matrix.arch }}, with its notices and camera description, and signed
+      - name: Check it is built for ${{ matrix.arch }}, with its notices, camera and microphone descriptions, and signed
         run: |
           exe="$APP/Contents/MacOS/Magic LumenSynth"
           file "$exe"
           file "$exe" | grep -q "${{ matrix.arch }}"
           find "$APP" -name THIRD_PARTY_NOTICES.md | grep -q .
           plutil -extract NSCameraUsageDescription raw "$APP/Contents/Info.plist"   # Camera In needs it
+          plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"   # audio in needs it
           codesign --verify --deep --strict "$APP" || echo "::warning::The bundle isn't sealed (Syphon.framework), as in 0.2.1"
 
       - name: Zip

@@ -529,7 +529,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     # (layout.py), the Router's buses and the labels of quantize and follows choices
     config = app.json("/api/config")
     panes = config["layout"]
-    assert panes["fixed"] == ["clock", "looks", "parameters", "graph", "dmx"]   # no main view: Viewers
+    assert panes["fixed"] == ["clock", "looks", "parameters", "graph", "dmx", "audio"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
     assert set(panes["names"]) == set(panes["fixed"])
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
@@ -1100,6 +1100,22 @@ def test_no_gl_serves_the_page_without_drawing(tmp_path):
         assert b"<html" in a.get("/")[0].lower()
     finally:
         a.close()
+
+
+def test_audio_settings_are_kept_and_the_pane_reads_the_meters(app):
+    """Audio in (MagicLumenSynth#123): the Audio pane's settings, its devices when asked, its meters."""
+    got = app.json("/api/audio")
+    assert got["settings"] == got["defaults"] and got["devices"] is None
+    assert got["status"]["capturing"] is None and set(got["meters"]) == {"level", "low", "mid", "high"}
+    assert isinstance(app.json("/api/audio?devices=1")["devices"], list)
+    assert not app.post("/api/audio", {"settings": {"edges": [20, 4000, 250, 16000]}})["ok"]
+    done = app.post("/api/audio", {"settings": {"trim": 6, "edges": [30, 200, 5000, 15000]}})
+    assert done["ok"] and done["settings"]["trim"] == 6.0 and app.json("/api/audio")["settings"]["edges"][0] == 30.0
+    gone = app.post("/api/audio", {"settings": {"device": "No such input", "api": ""}})
+    assert not gone["ok"] and "No such input" in gone["error"]
+    assert app.json("/api/audio")["status"]["error"] == gone["error"]
+    assert app.post("/api/audio", {"settings": {"device": ""}})["ok"]
+    assert not [m for m in app.json("/api/state")["measures"] if m["name"].startswith("audio/")]
 
 
 def test_dmx_settings_are_kept_and_a_watched_universe_listens_and_shows_in_the_monitor(app):

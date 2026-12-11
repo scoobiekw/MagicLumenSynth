@@ -14,7 +14,8 @@ add up to 1), so dragging the gutter between two children moves share from one t
 screen (bounds, in screen pixels) when there is one. The panes are the master clock ("clock"),
 the Looks ("looks"), the instances' parameters ("parameters"), the node graph ("graph", #77:
 node_graph.py), DMX in's settings and monitor ("dmx", #121: a layout without it gains it hidden,
-for the Window menu to show) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
+for the Window menu to show), audio in's settings and meters ("audio", MagicLumenSynth#123: the
+same) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
 gets its pane at the bottom of the main window; one saved with the old main view ("view", which
 Viewers replaced) opens without it, as with any pane that is gone.
 
@@ -33,10 +34,10 @@ import copy
 import math
 
 MAIN = "main"
-FIXED = ("clock", "looks", "parameters", "graph", "dmx")
+FIXED = ("clock", "looks", "parameters", "graph", "dmx", "audio")
 PANE_NAMES = {"clock": "Master clock", "looks": "Looks", "parameters": "Parameters",
-              "graph": "Node graph", "dmx": "DMX"}     # what the page calls FIXED's panes
-STARTS_HIDDEN = {"dmx": ("clock", "bottom")}    # a pane a layout gains hidden, shown beside this
+              "graph": "Node graph", "dmx": "DMX", "audio": "Audio"}     # what the page calls FIXED's panes
+STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom")}  # a layout gains these hidden, shown beside
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
