@@ -1,0 +1,392 @@
+"""MilkDrop presets as modules (docs/adr/0006): `.milk` files (MilkDrop 1 and 2, as NestDrop,
+Winamp, projectM and BeatDrop play them) and MilkDrop 3's `.milk2` (its first preset), read from
+the settings folder's Shaders/MilkDrop (shader_folders.py). milkdrop_host.py draws them.
+
+A preset is `key=value` lines under a `[preset00]` heading:
+  base values      fDecay=0.98, zoom=1.01, nWaveMode=6, wave_r=1... (KEYS gives each its variable)
+  equations        per_frame_init_<n>, per_frame_<n>, per_pixel_<n> (per-vertex), each line one
+                   piece of the code in order (milkdrop_eel.py)
+  custom waves     wavecode_<i>_<key> (enabled, samples, sep, bSpectrum, bUseDots, bDrawThick,
+                   bAdditive, scaling, smoothing, r, g, b, a) and wave_<i>_init<n>,
+                   wave_<i>_per_frame<n>, wave_<i>_per_point<n>, for i 0..3
+  custom shapes    shapecode_<i>_<key> (enabled, sides, additive, thickOutline, textured,
+                   num_inst, x, y, rad, ang, tex_ang, tex_zoom, r..a, r2..a2, border_r..border_a)
+                   and shape_<i>_init<n>, shape_<i>_per_frame<n>
+  shaders          warp_<n> and comp_<n>: HLSL, each line starting with a backquote
+                   (MilkDrop 2: PSVERSION_WARP and PSVERSION_COMP 2 or more)
+
+A preset's module:
+  id         milkdrop_<name> (lowercase, other characters as _)
+  version    1.0.<crc32 of its text>: a patch pins and carries the text (embedded / from_embedded)
+  name       its file name ("Author - Title", as presets are named)
+  parameters the base values its per-frame equations start from each frame (PARAMETERS: zoom,
+             rot, warp, the centre and translation, stretch, decay, gamma, echo), through
+             declared_inputs.py; its time's speed (`speed`, a rate, as ISF's TIME); how strongly
+             it answers the audio (`audio`); and how strongly the picture wired to its `source`
+             input is drawn into its feedback (`source_mix`, as NestDrop's sprites)
+Code that can't be read is left out (MilkDrop shows an error and runs the rest), and the
+module's about says which.
+"""
+import logging
+import os
+import re
+import sys
+import zlib
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from . import milkdrop_eel, shader_folders
+from .declared_inputs import DeclaredInput, to_graph
+from .manifest import DEFAULT_GLIDE, Manifest, ManifestError, Parameter, Port
+from .shader_host import RESULT
+
+log = logging.getLogger("lumensynth.shaders")
+
+EXTENSIONS = (".milk", ".milk2")
+OUTPUT = Port("picture", "picture", "Picture")
+SOURCE = Port("source", "picture", "Picture in")
+WAVES = SHAPES = 4
+LARGEST = 1 << 20               # bytes: a preset bigger than this isn't one
+
+# ini key (lowercase) -> (the per-frame variable it sets, MilkDrop 2's default)
+KEYS = {
+    "fgammaadj": ("gamma", 2.0), "fdecay": ("decay", 0.98), "fvideoechozoom": ("echo_zoom", 2.0),
+    "fvideoechoalpha": ("echo_alpha", 0.0), "nvideoechoorientation": ("echo_orient", 0.0),
+    "nwavemode": ("wave_mode", 0.0), "badditivewaves": ("wave_additive", 0.0), "bwavedots": ("wave_usedots", 0.0),
+    "bwavethick": ("wave_thick", 0.0), "bmodwavealphabyvolume": ("wave_modbyvolume", 0.0),
+    "bmaximizewavecolor": ("wave_brighten", 1.0), "btexwrap": ("wrap", 1.0), "bdarkencenter": ("darken_center", 0.0),
+    "bredbluestereo": ("red_blue", 0.0), "bbrighten": ("brighten", 0.0), "bdarken": ("darken", 0.0),
+    "bsolarize": ("solarize", 0.0), "binvert": ("invert", 0.0), "fwavealpha": ("wave_a", 0.8),
+    "fwavescale": ("wave_scale", 1.0), "fwavesmoothing": ("wave_smoothing", 0.75), "fwaveparam": ("wave_mystery", 0.0),
+    "fmodwavealphastart": ("wave_modstart", 0.75), "fmodwavealphaend": ("wave_modend", 0.95),
+    "fwarpanimspeed": ("warpanimspeed", 1.0), "fwarpscale": ("warpscale", 1.0), "fzoomexponent": ("zoomexp", 1.0),
+    "fshader": ("fshader", 0.0), "zoom": ("zoom", 1.0), "rot": ("rot", 0.0), "cx": ("cx", 0.5), "cy": ("cy", 0.5),
+    "dx": ("dx", 0.0), "dy": ("dy", 0.0), "warp": ("warp", 1.0), "sx": ("sx", 1.0), "sy": ("sy", 1.0),
+    "wave_r": ("wave_r", 1.0), "wave_g": ("wave_g", 1.0), "wave_b": ("wave_b", 1.0), "wave_x": ("wave_x", 0.5),
+    "wave_y": ("wave_y", 0.5), "ob_size": ("ob_size", 0.01), "ob_r": ("ob_r", 0.0), "ob_g": ("ob_g", 0.0),
+    "ob_b": ("ob_b", 0.0), "ob_a": ("ob_a", 0.0), "ib_size": ("ib_size", 0.01), "ib_r": ("ib_r", 0.25),
+    "ib_g": ("ib_g", 0.25), "ib_b": ("ib_b", 0.25), "ib_a": ("ib_a", 0.0), "nmotionvectorsx": ("mv_x", 12.0),
+    "nmotionvectorsy": ("mv_y", 9.0), "mv_dx": ("mv_dx", 0.0), "mv_dy": ("mv_dy", 0.0), "mv_l": ("mv_l", 0.9),
+    "mv_r": ("mv_r", 1.0), "mv_g": ("mv_g", 1.0), "mv_b": ("mv_b", 1.0), "mv_a": ("mv_a", 0.0),
+    "b1n": ("blur1_min", 0.0), "b2n": ("blur2_min", 0.0), "b3n": ("blur3_min", 0.0), "b1x": ("blur1_max", 1.0),
+    "b2x": ("blur2_max", 1.0), "b3x": ("blur3_max", 1.0), "b1ed": ("blur1_edge_darken", 0.25),
+}
+DEFAULTS = {var: v for var, v in KEYS.values()}
+# per-frame variables a preset may also give under their own names (wave_a, echo_zoom...)
+BY_NAME = {var: var for var in DEFAULTS}
+WAVE_KEYS = {"enabled": 0.0, "samples": 512.0, "sep": 0.0, "bspectrum": 0.0, "busedots": 0.0, "bdrawthick": 0.0,
+             "badditive": 0.0, "scaling": 1.0, "smoothing": 0.5, "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0}
+SHAPE_KEYS = {"enabled": 0.0, "sides": 4.0, "additive": 0.0, "thickoutline": 0.0, "textured": 0.0, "num_inst": 1.0,
+              "x": 0.5, "y": 0.5, "rad": 0.1, "ang": 0.0, "tex_ang": 0.0, "tex_zoom": 1.0, "r": 1.0, "g": 0.0,
+              "b": 0.0, "a": 1.0, "r2": 0.0, "g2": 1.0, "b2": 0.0, "a2": 0.0, "border_r": 1.0, "border_g": 1.0,
+              "border_b": 1.0, "border_a": 0.1}
+# their names in equations (MilkDrop's): bSpectrum is `spectrum`, thickOutline `thick`...
+WAVE_VARS = {"bspectrum": "spectrum", "busedots": "usedots", "bdrawthick": "thick", "badditive": "additive"}
+SHAPE_VARS = {"thickoutline": "thick"}
+
+# the base values a module offers as parameters: (variable, label, group, range, tip)
+PARAMETERS = (
+    ("zoom", "Zoom", "Motion", (0.5, 2.0), "How much the picture zooms in each frame (1: none; above 1 in, below out)"),
+    ("rot", "Rotation", "Motion", (-1.0, 1.0), "How far the picture turns each frame, in radians (positive anticlockwise)"),
+    ("warp", "Warp", "Motion", (0.0, 5.0), "How strongly the picture wobbles each frame"),
+    ("cx", "Centre x", "Motion", (0.0, 1.0), "The centre of zoom and rotation, across (0..1)"),
+    ("cy", "Centre y", "Motion", (0.0, 1.0), "The centre of zoom and rotation, down (0..1)"),
+    ("dx", "Move x", "Motion", (-0.2, 0.2), "How far the picture moves across each frame"),
+    ("dy", "Move y", "Motion", (-0.2, 0.2), "How far the picture moves down each frame"),
+    ("sx", "Stretch x", "Motion", (0.5, 2.0), "How much the picture stretches across each frame (1: none)"),
+    ("sy", "Stretch y", "Motion", (0.5, 2.0), "How much the picture stretches down each frame (1: none)"),
+    ("decay", "Decay", "Feedback", (0.5, 1.0), "How much of the last frame stays each frame (1: all of it)"),
+    ("gamma", "Gamma", "Feedback", (0.5, 4.0), "How much the picture is brightened as it is shown"),
+    ("echo_alpha", "Echo", "Feedback", (0.0, 1.0), "How strongly a zoomed copy of the picture is shown over it"),
+    ("echo_zoom", "Echo zoom", "Feedback", (0.25, 4.0), "How much the echo is zoomed"),
+)
+SPEED = Parameter("speed", "float", 1.0, unit="x", range=(-4.0, 4.0), rate=True, group="Time", glide=DEFAULT_GLIDE,
+                  name="Time speed", tip=("The preset's time runs at this speed on the master clock: 1 is real "
+                                          "time, 0 stops it; set it per beat to keep it in step with the bar"))
+AUDIO = Parameter("audio", "float", 1.0, range=(0.0, 2.0), group="Audio", glide=DEFAULT_GLIDE, name="Audio response",
+                  tip=("How strongly the preset answers the audio input (Audio settings): 1 as MilkDrop does, "
+                       "0 not at all, as if the music were steady"))
+SOURCE_MIX = Parameter("source_mix", "float", 0.25, range=(0.0, 1.0), group="Picture in", glide=DEFAULT_GLIDE,
+                       name="Picture in", tip=("How strongly the picture wired to Picture in is drawn into the "
+                                               "preset's feedback each frame (its shaders read it as sampler_source)"))
+
+
+@dataclass(frozen=True)
+class Wave:
+    """A custom wave: its values (WAVE_KEYS, by their names in equations) and its code."""
+    index: int
+    values: dict
+    init: object = None             # milkdrop_eel trees, or None
+    per_frame: object = None
+    per_point: object = None
+
+
+@dataclass(frozen=True)
+class Shape:
+    index: int
+    values: dict
+    init: object = None
+    per_frame: object = None
+
+
+@dataclass(frozen=True)
+class Preset:
+    """A preset as read: its base values (per-frame variables), code (milkdrop_eel trees, None
+    where there is none) and shaders (HLSL, None where there is none)."""
+    values: dict
+    init: object = None
+    per_frame: object = None
+    per_pixel: object = None
+    waves: tuple = ()               # the enabled ones
+    shapes: tuple = ()
+    warp: str = None
+    comp: str = None
+    left_out: tuple = ()            # what couldn't be read: [(where, why)]
+
+
+@dataclass(frozen=True)
+class MilkShader:
+    """Manifest.shader of a MilkDrop module (shader_folders.kind reads its dialect)."""
+    preset: Preset
+    folder: str = None              # where its file is (images its shaders read are looked for there)
+    dirs: tuple = ()                # the MilkDrop folders (and their textures folders)
+    dialect: str = "milkdrop"
+    source: dict = field(default=None, compare=False)   # what a patch carries (embedded)
+
+
+# --------------------------------------------------------------------------------- reading
+def _number(text, default=0.0):
+    try:
+        return float(text.strip().split()[0])
+    except (ValueError, IndexError):
+        return default
+
+
+def sections(text):
+    """The `[presetNN]` sections of a preset's text, in order: [{key (lowercase): value}]; lines
+    before any heading (MILKDROP_PRESET_VERSION, PSVERSION...) are a section of their own, first,
+    if they hold keys (in MilkDrop 1's files, that is the whole preset)."""
+    out, current = [], {}
+    for line in text.splitlines():
+        line = line.strip("﻿ \t\r")
+        if line.startswith("[") and line.endswith("]"):
+            if current:
+                out.append(current)
+            current = {}
+            continue
+        key, eq, value = line.partition("=")
+        if eq and key.strip():
+            current.setdefault(key.strip().lower(), value)
+    if current:
+        out.append(current)
+    return out
+
+
+def _lines(entries, prefix):
+    """The code in numbered keys `prefix`1, `prefix`2... (or prefix_1...), in number order, as one text."""
+    pattern = re.compile(re.escape(prefix) + r"_?(\d+)$")
+    found = sorted((int(m[1]), v) for k, v in entries.items() if (m := pattern.match(k)))
+    return "\n".join(v for _, v in found)
+
+
+def _shader(entries, prefix):
+    code = _lines(entries, prefix)
+    if not code.strip():
+        return None
+    return "\n".join(line[1:] if line.startswith("`") else line for line in code.split("\n"))
+
+
+def _code(entries, prefix, where, left_out):
+    text = _lines(entries, prefix)
+    if not text.strip():
+        return None
+    try:
+        return milkdrop_eel.parse(text)
+    except milkdrop_eel.EelError as e:
+        left_out.append((where, str(e)))
+        return None
+
+
+def read(text):
+    """The Preset in a preset's text (a .milk2's first). Raises ManifestError for text that
+    isn't a preset (no keys MilkDrop reads)."""
+    found = sections(text)
+    entries = next((s for s in found if any(k in KEYS or k.startswith(("per_frame", "per_pixel", "warp_", "comp_"))
+                                            for k in s)), None)
+    if entries is None:
+        raise ManifestError("not a MilkDrop preset (no preset values or code)")
+    if found and entries is not found[0] and not text.lstrip("\ufeff \t\r\n").startswith("["):
+        entries = {**found[0], **entries}                       # the lines before the heading (PSVERSION)
+    values = dict(DEFAULTS)
+    for k, v in entries.items():
+        if k in KEYS:
+            values[KEYS[k][0]] = _number(v, values[KEYS[k][0]])
+        elif k in BY_NAME:
+            values[k] = _number(v, values[k])
+    left = []
+    waves, shapes = [], []
+    for i in range(WAVES):
+        w = {WAVE_VARS.get(k, k): _number(entries.get(f"wavecode_{i}_{k}", str(d)), d) for k, d in WAVE_KEYS.items()}
+        if w["enabled"]:
+            waves.append(Wave(i, w, _code(entries, f"wave_{i}_init", f"wave {i} init", left),
+                              _code(entries, f"wave_{i}_per_frame", f"wave {i} per-frame", left),
+                              _code(entries, f"wave_{i}_per_point", f"wave {i} per-point", left)))
+    for i in range(SHAPES):
+        s = {SHAPE_VARS.get(k, k): _number(entries.get(f"shapecode_{i}_{k}", str(d)), d) for k, d in SHAPE_KEYS.items()}
+        if s["enabled"]:
+            shapes.append(Shape(i, s, _code(entries, f"shape_{i}_init", f"shape {i} init", left),
+                                _code(entries, f"shape_{i}_per_frame", f"shape {i} per-frame", left)))
+    per_pixel = _code(entries, "per_pixel", "per-pixel", left)
+    if per_pixel is not None and milkdrop_eel.uses_cpu_only(per_pixel):
+        left.append(("per-pixel", "it uses loop, while or megabuf, which run only on the CPU"))
+        per_pixel = None
+    ps_warp = _number(entries.get("psversion_warp", entries.get("psversion", "0")))
+    ps_comp = _number(entries.get("psversion_comp", entries.get("psversion", "0")))
+    return Preset(values, _code(entries, "per_frame_init", "per-frame init", left),
+                  _code(entries, "per_frame", "per-frame", left), per_pixel, tuple(waves), tuple(shapes),
+                  _shader(entries, "warp") if ps_warp >= 2 else None, _shader(entries, "comp") if ps_comp >= 2 else None,
+                  tuple(left))
+
+
+def _slug(name):
+    s = re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")
+    return s or "preset"
+
+
+def module_id(name):
+    return f"milkdrop_{_slug(name)}"
+
+
+def load(text, name, folder=None, dirs=()):
+    """The module for a preset's text, named `name` (its file name); `folder` is where it was
+    found and `dirs` the MilkDrop folders (where the images its shaders read are looked for).
+    Raises ManifestError for one the host can't read."""
+    try:
+        preset = read(text)
+    except ManifestError as e:
+        raise ManifestError(f"{name}: {e}") from None
+    declared = []
+    for var, label, group, (lo, hi), tip in PARAMETERS:
+        v = preset.values[var]
+        declared.append(DeclaredInput(var, "float", label, v, min(lo, v), max(hi, v), tip=tip, group=group))
+    _, params, _ = to_graph(declared, taken=(SPEED.id, AUDIO.id, SOURCE_MIX.id, SOURCE.id))
+    params = [*params, SPEED, AUDIO, SOURCE_MIX]
+    about = []
+    if " - " in name:
+        about.append(("credit", name.split(" - ", 1)[0].strip()))
+    what = []
+    if preset.warp or preset.comp:
+        what.append("its " + " and ".join(k for k, v in (("warp", preset.warp), ("composite", preset.comp)) if v)
+                    + " shader translated from HLSL (MilkDrop's fixed one where it doesn't compile)")
+    if preset.waves:
+        what.append(f"{len(preset.waves)} custom wave{'s' if len(preset.waves) > 1 else ''}")
+    if preset.shapes:
+        what.append(f"{len(preset.shapes)} custom shape{'s' if len(preset.shapes) > 1 else ''}")
+    if what:
+        about.append(("description", "A MilkDrop preset: " + "; ".join(what)))
+    if preset.left_out:
+        about.append(("needs", "; ".join(f"{w} code left out ({why})" for w, why in preset.left_out)))
+    source = {"dialect": "milkdrop", "name": name, "text": text}
+    shader = MilkShader(preset, str(folder) if folder else None, tuple(str(d) for d in dirs), source=source)
+    return Manifest(module_id(name), f"1.0.{zlib.crc32(text.encode('utf-8'))}", name, (SOURCE,), (OUTPUT,),
+                    tuple(params), RESULT, ("milkdrop",), False, shader=shader, about=tuple(about))
+
+
+def load_file(path, dirs=()):
+    path = Path(path)
+    if path.stat().st_size > LARGEST:
+        raise ManifestError(f"{path.name}: too big for a preset")
+    return load(path.read_text(encoding="utf-8", errors="replace"), path.stem, path.parent, dirs)
+
+
+def find(dirs):
+    """Every preset module in the MilkDrop folders `dirs`, the first of each id found, each with
+    its submenus under its folder (shader_folders.place); a file that isn't one is logged and
+    passed over."""
+    found = []
+    for d in dirs:
+        d = Path(d)
+        if not d.is_dir():
+            continue
+        for path in sorted(p for p in d.rglob("*") if p.suffix.lower() in EXTENSIONS and p.is_file()):
+            try:
+                found.append(replace(load_file(path, dirs), folder=shader_folders.place(path, d)))
+            except (ManifestError, OSError, ValueError) as e:
+                log.info("passed over %s: %s", path, e)
+    return found
+
+
+def _subfolder(parent, *names):
+    """parent/names..., each name matched ignoring case (as Windows does, and presets are packed
+    on Windows), or None where one is missing."""
+    here = Path(parent)
+    for name in names:
+        try:
+            here = next(p for p in here.iterdir() if p.is_dir() and p.name.lower() == name.lower())
+        except (OSError, StopIteration):
+            return None
+    return here
+
+
+def standard_dirs(home=None, environ=None):
+    """The usual places presets are found, those there are: [(name, folder)] for File > Import
+    shaders. NestDrop's (Plugins/Milkdrop2/Presets in each NestDrop folder, as its zips unpack, in
+    Program Files, the home folder, Documents, Desktop or Downloads), Winamp's MilkDrop 2 presets,
+    and projectM's."""
+    home = Path(home) if home is not None else Path.home()
+    env = os.environ if environ is None else environ
+    out = []
+    roots = [home, home / "Documents", home / "Desktop", home / "Downloads"]
+    programs = [Path(env[k]) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA") if env.get(k)]
+    for parent in [*programs, *roots]:
+        try:
+            nests = sorted(p for p in Path(parent).iterdir() if p.is_dir() and p.name.lower().startswith("nestdrop"))
+        except OSError:
+            continue
+        for nest in nests:
+            presets = _subfolder(nest, "Plugins", "Milkdrop2", "Presets")
+            if presets is not None:
+                out.append((nest.name if nest.name.lower() != "nestdrop" else "NestDrop", presets))
+    for parent in programs:
+        winamp = _subfolder(parent, "Winamp", "Plugins", "Milkdrop2", "Presets")
+        if winamp is not None:
+            out.append(("Winamp", winamp))
+    projectm = [home / ".projectM" / "presets", home / ".local" / "share" / "projectM" / "presets"]
+    projectm += [p / "projectM" / "presets" for p in programs]
+    if sys.platform == "darwin":
+        projectm += [Path("/Applications/projectM.app/Contents/Resources/presets"),
+                     Path("/opt/homebrew/share/projectM/presets"), Path("/usr/local/share/projectM/presets")]
+    elif sys.platform != "win32":
+        projectm += [Path("/usr/share/projectM/presets"), Path("/usr/local/share/projectM/presets")]
+    for d in projectm:
+        if d.is_dir():
+            out.append(("projectM", d))
+    named, seen = [], {}
+    for name, d in out:                                         # two NestDrops: NestDrop, NestDrop 2
+        seen[name] = seen.get(name, 0) + 1
+        named.append((name if seen[name] == 1 else f"{name} {seen[name]}", d))
+    return named
+
+
+def textures_beside(presets):
+    """The textures folder MilkDrop keeps beside its presets folder (Milkdrop2/textures), or None."""
+    return _subfolder(Path(presets).parent, "textures")
+
+
+def looks_like(data):
+    """Whether the bytes `data` (a whole file) are a MilkDrop preset (Import shaders)."""
+    if len(data) > LARGEST:
+        return False
+    try:
+        read(data.decode("utf-8", errors="replace"))
+    except ManifestError:
+        return False
+    return True
+
+
+def from_embedded(raw, dirs=()):
+    """The module a patch carries (embedded: {"dialect": "milkdrop", "name", "text"}); the
+    images its shaders read are looked for in the MilkDrop folders `dirs`."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("text"), str):
+        raise ManifestError("a patch's preset needs its text")
+    return load(raw["text"], str(raw.get("name") or "preset"), None, dirs)

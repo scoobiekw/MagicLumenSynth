@@ -1,0 +1,409 @@
+"""MilkDrop presets as modules (docs/adr/0006): reading presets, their equations (on the CPU and
+on the GPU, which must agree), their HLSL shaders as GLSL, the Shaders > MilkDrop tree, Import
+shaders' MilkDrop places, and presets drawn: against frames worked out by hand (borders, gamma,
+where things land) and against reference frames.
+
+The presets in tests/shaders/milkdrop were written for these tests (tests/shaders/README.md).
+The reference frames in tests/shaders/reference were rendered by this host and checked by eye;
+LUMENSYNTH_UPDATE_REFERENCES=1 writes them again."""
+import json
+import math
+import os
+import sys
+import zipfile
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from PIL import Image  # noqa: E402
+
+from test_lumensynth_shaders import compare, shader_value  # noqa: E402
+
+from lumensynth import Host, milkdrop_eel, milkdrop_hlsl, milkdrop_sources, node_graph, shader_folders, \
+    shader_import  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
+
+TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
+PRESETS = os.path.join(ROOT, "tests", "shaders", "milkdrop")
+SPIRAL = os.path.join(PRESETS, "LumenSynth - Spiral Bloom.milk")
+TIDE = os.path.join(PRESETS, "Tests", "LumenSynth - Shader Tide.milk")
+SIZE = (128, 72)
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def make_host(ctx, shader_dirs=(PRESETS,), folder=None, size=SIZE):
+    return Host(size, ctx=ctx, module_dirs=[TEST_MODULES], folder=folder,
+                shader_dirs=None if shader_dirs is None else list(shader_dirs))
+
+
+def run(host, frames, start=0.0, fps=30.0):
+    host.watch(list(host.graph.instances))
+    for f in range(frames):
+        host.set_time(start + f / fps)
+        host.run_frame()
+
+
+def one(module, **extra):
+    return {"instances": [{"id": "md", "module": module, "seed": 1, **extra}], "wires": []}
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------------- reading
+def test_a_preset_is_read_with_milkdrops_names_and_defaults():
+    p = milkdrop_sources.read(open(SPIRAL, encoding="utf-8").read())
+    v = p.values
+    assert (v["decay"], v["gamma"], v["wave_mode"], v["zoom"], v["wrap"]) == (0.93, 1.0, 0.0, 1.03, 0.0)
+    assert v["echo_zoom"] == 1.0 and v["darken_center"] == 1.0
+    assert v["mv_l"] == 0.9 and v["ib_r"] == 0.25                             # not in the file: MilkDrop 2's defaults
+    [wave], [shape] = p.waves, p.shapes
+    assert wave.values["samples"] == 128 and wave.values["additive"] == 1 and wave.per_point is not None
+    assert shape.values["sides"] == 6 and shape.values["num_inst"] == 3 and shape.values["thick"] == 1
+    assert p.per_frame is not None and p.per_pixel is not None and p.warp is None and p.comp is None
+    tide = milkdrop_sources.read(open(TIDE, encoding="utf-8").read())
+    assert "shader_body" in tide.warp and "shader_body" in tide.comp          # PSVERSION before the heading
+    assert not tide.warp.startswith("`")
+
+
+def test_a_milk2_offers_its_first_preset_and_bad_code_is_left_out():
+    two = "[preset00]\nzoom=1.1\nper_frame_1=q1 = 1;\n[preset01]\nzoom=0.5\n"
+    assert milkdrop_sources.read(two).values["zoom"] == 1.1
+    m = milkdrop_sources.load("[preset00]\nzoom=1\nper_frame_1=q1 = (2 +;\nper_pixel_1=loop(2, rot = 1);\n", "Bad")
+    needs = dict(m.about)["needs"]
+    assert "per-frame code left out" in needs and "per-pixel code left out" in needs
+    with pytest.raises(ManifestError, match="not a MilkDrop preset"):
+        milkdrop_sources.load("hello\nworld\n", "Nothing")
+
+
+def test_a_presets_module_has_its_base_values_as_parameters():
+    m = milkdrop_sources.load_file(SPIRAL)
+    assert m.id == "milkdrop_lumensynth_spiral_bloom" and m.name == "LumenSynth - Spiral Bloom"
+    assert m.version == milkdrop_sources.load_file(SPIRAL).version                # stable: from its text
+    p = {q.id: q for q in m.parameters}
+    assert p["zoom"].default == 1.03 and p["zoom"].range == (0.5, 2.0) and p["zoom"].group == "Motion"
+    assert p["decay"].default == 0.93 and p["gamma"].default == 1.0
+    assert p["speed"].rate and p["audio"].default == 1.0 and p["source_mix"].range == (0.0, 1.0)
+    assert [i.id for i in m.inputs] == ["source"] and not m.mix
+    assert shader_folders.kind(m) == "MilkDrop"
+    assert dict(m.about)["credit"] == "LumenSynth"
+
+
+# ------------------------------------------------------------------------------ equations
+def test_equations_run_as_milkdrop_runs_them():
+    def run_code(text, **values):
+        out = dict(values)
+        milkdrop_eel.python(milkdrop_eel.parse(text))(out)
+        return out
+
+    assert run_code("a = 7; b = a / 0; c = 7 % 0; d = 7 % 3; e = 2 ^ 3")["b"] == 0
+    got = run_code("a = 7; b = a / 0; c = 7 % 0; d = 7 % 3; e = 2 ^ 3")
+    assert (got["c"], got["d"], got["e"]) == (0, 1, 8)
+    got = run_code("x = if(above(y, 1), z = 5, w = 6);", y=2)                   # only the branch taken
+    assert got["x"] == 5 and got["z"] == 5 and got.get("w", 0) == 0
+    got = run_code("A = 1; a += 2; B = (c = 3) + 1; // a comment\n /* and another */ d = $PI;")
+    assert (got["a"], got["b"], got["c"]) == (3, 4, 3) and got["d"] == pytest.approx(math.pi)
+    got = run_code("loop(4, n = n + 2); i = 0; while(i = i + 1; i < 10); megabuf(3) = 7; m = megabuf(3) + 2[1];")
+    assert (got["n"], got["i"], got["m"]) == (8, 10, 14)                        # 2[1] is megabuf(3)
+    got = run_code("a = bnot(0) + band(1, 0) + bor(0, 2) + equal(1, 1.000001) + sign(-3) + (5 > 2) + (1 == 2);")
+    assert got["a"] == 1 + 0 + 1 + 1 - 1 + 1 + 0
+    got = run_code("a = sqrt(-16) + sqr(-2) + int(2.7) + abs(-4) + min(7, 2) + max(1, 3) + (3 | 4) + (6 & 3);")
+    assert got["a"] == 4 + 4 + 2 + 4 + 2 + 3 + 7 + 2
+    with pytest.raises(milkdrop_eel.EelError):
+        milkdrop_eel.parse("a = nosuch(1);")
+
+
+def test_per_point_code_carries_its_variables_from_point_to_point():
+    run = milkdrop_eel.python_loop(milkdrop_eel.parse("n = n + 1; x = sample; y = value1 * n;"), ("x", "y"))
+    v = {"n": 10.0}
+    got = run(v, [(0.0, 1.0, 0.0), (0.5, 2.0, 0.0), (1.0, 3.0, 0.0)])
+    assert got == [(0.0, 11.0), (0.5, 24.0), (1.0, 39.0)] and v["n"] == 13
+
+
+GLSL_CASES = [
+    "out = 7 / 0 + 7 % 3 + 2 ^ 3;",
+    "a = 2; out = if(above(a, 1), a * 10, -1) + (a > 3 ? 100 : 1);",
+    "out = sqrt(-16) + sqr(-2) + int(2.7) + int(-1.5) + abs(-4) + min(7, 2) + max(1, 3) + sign(-3);",
+    "out = (3 | 4) + (6 & 3) + bnot(0) + band(1, 0) + bor(0, 2) + equal(1, 1.000001) + (2 == 2) + (2 != 2);",
+    "out = sin(1) + cos(2) + tan(0.5) + atan2(1, -1) + asin(2) + log(-1) + log10(100) + pow(-8, 1/3) + sigmoid(0, 1);",
+    "a = 1; a += 4; a *= 3; b = (c = 2) + 1; out = a + b + c;",
+]
+
+
+@pytest.mark.parametrize("text", GLSL_CASES)
+def test_per_pixel_code_on_the_gpu_agrees_with_the_cpu(ctx, text):
+    tree = milkdrop_eel.parse(text)
+    want = milkdrop_eel.python(tree)({})["out"]
+    names = milkdrop_eel.names(tree)
+    fragment = ("#version 330 core\nuniform float lumen_seed;\nout vec4 o;\n" + milkdrop_eel.GLSL_HELPERS
+                + "void main() {\n" + "".join(f"    float md_{n} = 0.0;\n" for n in names)
+                + milkdrop_eel.glsl(tree) + "    o = vec4(md_out);\n}\n")
+    vertex = "#version 330 core\nvoid main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }"
+    prog = ctx.program(vertex_shader=vertex, fragment_shader=fragment)
+    tex = ctx.texture((1, 1), 4, dtype="f4")
+    fbo = ctx.framebuffer(color_attachments=[tex])
+    fbo.use()
+    ctx.vertex_array(prog, []).render(vertices=3)
+    got = np.frombuffer(tex.read(), np.float32)[0]
+    assert got == pytest.approx(want, rel=1e-4, abs=1e-4)
+
+
+def test_cpu_only_code_is_refused_on_the_gpu():
+    with pytest.raises(milkdrop_eel.EelError, match="per-frame"):
+        milkdrop_eel.glsl(milkdrop_eel.parse("megabuf(1) = 2;"))
+
+
+# ------------------------------------------------------------------------------------ HLSL
+def test_hlsl_becomes_glsl_with_hlsls_conversions():
+    code = milkdrop_hlsl.translate("""sampler sampler_pw_noise_lq;
+float4 texsize_noise_lq;
+static const float k = 0.5;
+float3 tint(float3 input) { return lerp(input, input.zxy, k); }
+shader_body
+{
+    float2 d = 0.1;
+    float3 c = tex2D(sampler_main, uv + d);
+    float4x3 m;
+    float texture = frac(time);
+    ret = 0.5;
+    ret = mul(c, (float3x3)0);
+}""")
+    assert "void lumen_body()" in code and "shader_body" not in code
+    assert "sampler sampler_pw" not in code and "texsize_noise_lq;" not in code    # the host declares them
+    assert "const float k" in code and "static" not in code
+    assert "vec3 tint(vec3 lumen_u_input)" in code
+    assert "vec2 d = lumen_vec2(0.1);" in code and "vec3 c = lumen_vec3(tex2D(sampler_main, uv + d));" in code
+    assert "mat4x3 m;" in code and "float lumen_u_texture = lumen_float(frac(time));" in code
+    assert "ret = lumen_vec3(0.5);" in code
+    assert milkdrop_hlsl.samplers("tex2D(sampler_pw_noise_lq, uv)")["sampler_pw_noise_lq"] == ("noise_lq", "nearest", "repeat")
+    assert milkdrop_hlsl.samplers("sampler_fc_main")["sampler_fc_main"] == ("main", "linear", "clamp")
+    assert milkdrop_hlsl.samplers("x")["sampler_main"] == ("main", "linear", None)       # the preset's wrap
+    assert milkdrop_hlsl.texsizes("texsize_noise_lq.zw + texsize_clouds.xy") == ["noise_lq", "clouds"]
+
+
+# ------------------------------------------------------------------------------- the tree
+def test_presets_are_offered_under_shaders_milkdrop_with_their_folders(ctx, tmp_path):
+    write(tmp_path / "Shaders" / "MilkDrop" / "NestDrop" / "Cream" / "A - One.milk", "[preset00]\nzoom=1.01\n")
+    write(tmp_path / "Shaders" / "MilkDrop" / "Loose.milk", "[preset00]\nrot=0.01\n")
+    write(tmp_path / "Shaders" / "MilkDrop" / "notes.milk", "not a preset")
+    with make_host(ctx, None, folder=str(tmp_path)) as host:
+        shaders = node_graph.describe(host)["menu"]
+        shaders = next(i for i in shaders if i.get("label") == "Shaders")["items"]
+        milk = next(i for i in shaders if i.get("label") == "MilkDrop")["items"]
+        assert [i["label"] for i in milk] == ["NestDrop", "Loose"]
+        cream = milk[0]["items"][0]
+        assert cream["label"] == "Cream" and cream["items"][0]["module"] == "milkdrop_a_one"
+
+
+# ----------------------------------------------------------------------- frames by hand
+BORDERS = """[preset00]
+fDecay=1.0
+fGammaAdj=2.0
+fWaveAlpha=0.0
+bTexWrap=0
+zoom=1.0
+warp=0.0
+ob_size=0.1
+ob_r=0.25
+ob_g=0.0
+ob_b=0.0
+ob_a=1.0
+ib_size=0.05
+ib_r=0.0
+ib_g=0.0
+ib_b=0.5
+ib_a=1.0
+shapecode_0_enabled=1
+shapecode_0_sides=4
+shapecode_0_x=0.25
+shapecode_0_y=0.75
+shapecode_0_rad=0.1
+shapecode_0_r=0.0
+shapecode_0_g=0.5
+shapecode_0_b=0.0
+shapecode_0_a=1.0
+shapecode_0_r2=0.0
+shapecode_0_g2=0.5
+shapecode_0_b2=0.0
+shapecode_0_a2=1.0
+shapecode_0_border_a=0.0
+"""
+
+
+def test_borders_gamma_and_where_a_shape_lands(ctx, tmp_path):
+    write(tmp_path / "Borders.milk", BORDERS)
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch(one("milkdrop_borders"))
+        run(host, 3)
+        frame = shader_value(host.read_output("md")[..., :3])                  # top row first
+        h, w = frame.shape[:2]
+        # the outer border, 10% of each side: red 0.25, shown twice as bright (gamma 2)
+        for y, x in ((h // 2, 2), (2, w // 2), (h - 3, w // 2), (h // 2, w - 3)):
+            assert frame[y, x] == pytest.approx([0.5, 0, 0], abs=0.01)
+        # the inner border inside it: blue 0.5, at gamma 2 full
+        assert frame[h // 2, int(w * 0.125)] == pytest.approx([0, 0, 1], abs=0.01)
+        assert frame[h // 2, w // 2] == pytest.approx([0, 0, 0], abs=0.01)    # nothing in the middle
+        # the shape: its centre at x 0.25 across, y 0.75 up (MilkDrop's y runs up): the top left
+        assert frame[int(h * 0.25), int(w * 0.25)] == pytest.approx([0, 1, 0], abs=0.01)
+        assert host.read_output("md")[..., 3].min() == 1.0                    # opaque
+        host.apply_control_message("/lumensynth/md/gamma", [1.0])               # a parameter: its base value
+        run(host, 3, start=1.0)
+        assert shader_value(host.read_output("md")[h // 2, 2, :3]) == pytest.approx([0.25, 0, 0], abs=0.01)
+
+
+def test_the_warp_moves_the_last_frame(ctx, tmp_path):
+    """dx moves what was drawn across by dx of the width each frame (to the right: MilkDrop's
+    u -= dx samples from the left); decay 1 keeps it."""
+    text = BORDERS.replace("ob_a=1.0", "ob_a=0.0").replace("ib_a=1.0", "ib_a=0.0")
+    text += "per_frame_1=dx = if(above(frame, 0), 0.25, 0);\n"
+    text = text.replace("shapecode_0_enabled=1", "shapecode_0_enabled=1\nshape_0_per_frame1=a = below(frame, 1); a2 = a;")
+    write(tmp_path / "Mover.milk", text)
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch(one("milkdrop_mover"))
+        run(host, 1)
+        first = shader_value(host.read_output("md")[..., 1])
+        run(host, 1, start=1.0)
+        moved = shader_value(host.read_output("md")[..., 1])
+        h, w = first.shape
+        cols = np.nonzero(first[int(h * 0.25)] > 0.5)[0]
+        cols2 = np.nonzero(moved[int(h * 0.25)] > 0.5)[0]
+        assert len(cols) and len(cols2)
+        assert cols2.mean() == pytest.approx(cols.mean() + 0.25 * w, abs=1.5)
+
+
+# -------------------------------------------------------------------------- the audio
+def test_the_audio_input_reaches_the_preset(ctx, tmp_path):
+    text = ("[preset00]\nfDecay=0\nnWaveMode=6\nfWaveAlpha=1\nfWaveParam=0\nwave_y=0.5\nbMaximizeWaveColor=1\n"
+            "per_frame_1=q1 = bass;\n")
+    write(tmp_path / "Ears.milk", text)
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch(one("milkdrop_ears"))
+        run(host, 2)
+        service = host.service("md", "milkdrop")
+        assert service.frame_vars["bass"] == 1.0                              # no audio input: normal
+        flat = host.read_output("md")[..., 1]
+        rows = np.nonzero(flat.max(axis=1) > 0.5)[0]
+        assert len(rows) <= 3                                                   # a still line across
+        store = host.measurements
+        owner = object()
+        for name in ("audio/low", "audio/mid", "audio/high"):
+            store.offer(name, name, "unipolar", owner=owner)
+        store.publish({"audio/low": 0.5, "audio/mid": 0.5, "audio/high": 0.5})
+        t = np.arange(2048) / 48000
+        store.publish_samples("audio/wave", 0.8 * np.sin(2 * math.pi * 300 * t), owner=owner)
+        run(host, 60, start=1.0)                                                # its long-term average settles
+        store.publish({"audio/low": 0.8})                                       # a kick: +18 dB in the bass
+        run(host, 1, start=3.0)
+        assert service.frame_vars["bass"] > 2.0 and service.frame_vars["mid"] == pytest.approx(1.0, abs=0.1)
+        wavy = host.read_output("md")[..., 1]
+        assert len(np.nonzero(wavy.max(axis=1) > 0.5)[0]) > 10                 # the waveform: across many rows
+        host.apply_control_message("/lumensynth/md/audio", [0.0])               # Audio response 0: steady
+        run(host, 6, start=4.0)
+        assert service.frame_vars["bass"] == pytest.approx(1.0)
+        store.withdraw(owner)
+        assert store.take().samples("audio/wave") is None
+
+
+# --------------------------------------------------------------------- reference frames
+@pytest.mark.parametrize("module,name", [("milkdrop_lumensynth_spiral_bloom", "milkdrop_spiral_bloom"),
+                                         ("milkdrop_lumensynth_shader_tide", "milkdrop_shader_tide")])
+def test_reference_frames(ctx, module, name):
+    with make_host(ctx) as host:
+        host.load_patch(one(module))
+        run(host, 45)
+        service = host.service("md", "milkdrop")
+        assert service.fallbacks == []                                          # its shaders translated
+        assert not host.graph.errors
+        compare(host.read_output("md"), name, mean=2.5, worst=0.04)
+
+
+def test_patch_carries_the_preset_and_reopens_without_it(ctx, tmp_path):
+    with make_host(ctx) as host:
+        host.load_patch(one("milkdrop_lumensynth_shader_tide", params={"zoom": 0.97}))
+        run(host, 10)
+        frame = host.read_output("md")
+        patch = json.loads(json.dumps(host.patch()))
+    md = patch["instances"][0]
+    carried = patch["shaders"][md["module"]][md["version"]]
+    assert carried == {"dialect": "milkdrop", "name": "LumenSynth - Shader Tide",
+                       "text": open(TIDE, encoding="utf-8").read()}
+    with make_host(ctx, []) as other:
+        other.load_patch(patch)
+        run(other, 10)
+        assert np.abs(other.read_output("md") - frame).mean() < 2e-3
+        assert other.graph.instances["md"].values.targets["zoom"] == 0.97
+
+
+def test_a_live_edit_keeps_the_feedback_going(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(one("milkdrop_lumensynth_spiral_bloom"))
+        run(host, 20)
+        before = host.read_output("md")
+        assert host.service("md", "milkdrop").frame == 20
+        host.add_instance({"id": "card", "module": "testcard"})                 # a live edit elsewhere
+        after = host.service("md", "milkdrop")
+        assert after.frame == 20 and after.frame_vars is not None
+        host.set_time(host.time + 1 / 30)
+        host.run_frame()
+        assert after.frame == 21
+        assert np.abs(host.read_output("md") - before).mean() < 0.05             # carried on, not started again
+
+
+def test_picture_in_is_drawn_into_the_feedback(ctx, tmp_path):
+    write(tmp_path / "Plain.milk", "[preset00]\nfDecay=0\nfGammaAdj=1\nfWaveAlpha=0\nzoom=1\nwarp=0\n")
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch({"instances": [{"id": "card", "module": "testcard"},
+                                       {"id": "md", "module": "milkdrop_plain", "seed": 1, "params": {"source_mix": 1.0}}],
+                         "wires": [{"from": ["card", "picture"], "to": ["md", "source"]}]})
+        run(host, 2)
+        got, card = host.read_output("md"), host.read_output("card")
+        assert np.abs(got[..., :3] - card[..., :3] / np.maximum(card[..., 3:], 1e-6)).mean() < 0.02   # the right way up
+
+
+# ---------------------------------------------------------------------------- importing
+def test_import_finds_nestdrop_winamp_and_presets_in_downloads(ctx, tmp_path, monkeypatch):
+    home, programs = tmp_path / "home", tmp_path / "Program Files"
+    nest = home / "Desktop" / "NestDrop Classic" / "Plugins" / "Milkdrop2"
+    write(nest / "Presets" / "Pack" / "A - One.milk", "[preset00]\nwarp_1=`shader_body { ret = tex2D(sampler_clouds, uv).xyz; }\n"
+          "PSVERSION=2\n")
+    (nest / "textures").mkdir(parents=True)
+    Image.new("RGB", (4, 4), (255, 0, 0)).save(nest / "textures" / "clouds.png")
+    write(programs / "Winamp" / "Plugins" / "Milkdrop2" / "presets" / "B.milk", "[preset00]\nzoom=1\n")
+    found = milkdrop_sources.standard_dirs(home, {"ProgramFiles": str(programs)})
+    assert found == [("Winamp", programs / "Winamp" / "Plugins" / "Milkdrop2" / "presets"),
+                     ("NestDrop Classic", nest / "Presets")] or sorted(found) == sorted(
+        [("Winamp", programs / "Winamp" / "Plugins" / "Milkdrop2" / "presets"), ("NestDrop Classic", nest / "Presets")])
+    down = tmp_path / "Downloads"
+    write(down / "C.milk", "[preset00]\nrot=0.1\n")
+    write(down / "fake.milk", "not one")
+    with zipfile.ZipFile(down / "Pack.zip", "w") as z:
+        z.writestr("Deep/D.milk", "[preset00]\nrot=0.2\n")
+    places = [("MilkDrop", name, d, True) for name, d in found] + [("MilkDrop", "Downloads", down, False)]
+    monkeypatch.setattr(shader_import, "places", lambda: places)
+    settings = tmp_path / "settings"
+    offered = {p["name"]: p for p in shader_import.scan(settings)}
+    assert offered["NestDrop Classic"]["files"] == [os.path.join("Pack", "A - One.milk")]
+    assert sorted(offered["Downloads"]["files"]) == ["C.milk", os.path.join("Pack", "Deep", "D.milk")]
+    copied = shader_import.bring_in(settings, {p["id"] for p in offered.values()})
+    assert copied == 5                                                          # A, its texture, B, C, D
+    milk = shader_folders.folders(settings)["MilkDrop"]
+    assert (milk / "NestDrop Classic" / "textures" / "clouds.png").is_file()
+    with make_host(ctx, None, folder=str(settings)) as host:
+        host.load_patch(one("milkdrop_a_one", params={"source_mix": 0.0}))
+        run(host, 1)
+        assert host.service("md", "milkdrop").fallbacks == []
+        assert shader_value(host.read_output("md")[10, 10, :3]) == pytest.approx([1, 0, 0], abs=0.01)  # its texture

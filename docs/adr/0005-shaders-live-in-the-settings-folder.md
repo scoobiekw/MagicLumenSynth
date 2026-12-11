@@ -16,7 +16,8 @@ what was offered changed with what other apps installed.
 
 - One folder per kind, under the settings folder: `Shaders/ISF`, `Shaders/Shadertoy` and
   `Shaders/FFGL` (`shader_folders.py`). A later kind (NestDrop) gets `Shaders/NestDrop` when it
-  exists; until then the menu shows it greyed out.
+  exists; until then the menu shows it greyed out. (Superseded for that kind by docs/adr/0006:
+  NestDrop's presets are MilkDrop presets, in `Shaders/MilkDrop`.)
 - The add menu's **Shaders** heading has a submenu per kind, and each subfolder of a kind's
   folder is a nested submenu. A folder named after the one shader or plugin it holds (as
   **File > Add shader** keeps an ISF shader with its images, and as plugins often come) is that
