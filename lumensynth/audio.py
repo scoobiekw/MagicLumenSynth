@@ -207,9 +207,13 @@ def _soundcard():
                 global _soundcard_module
                 try:
                     import soundcard
+                    from soundcard import mediafoundation
                 except Exception as e:           # not installed, or WASAPI isn't there
                     log.info("audio: no output devices (soundcard): %s", e)
                     return
+                # Its COM setup belonged to this thread, which ends now: never undone on another
+                # (its __del__ would CoUninitialize whichever thread tears the module down).
+                mediafoundation._com.com_loaded = False
                 _soundcard_module = soundcard
             t = threading.Thread(target=load, name="audio-soundcard-import", daemon=True)
             t.start()
@@ -302,7 +306,8 @@ class LoopbackStream:
                 return
             self._opened.set()
             while not self._go.wait(0.1):
-                if self._stop.is_set():
+                if self._stop.is_set():          # closed unstarted, or opened too late
+                    del recorder                 # releases its audio client now
                     return
             try:
                 with recorder as r:
@@ -311,8 +316,9 @@ class LoopbackStream:
                         if len(block):
                             self._callback(block, len(block), None, None)
                         time.sleep(LOOPBACK_PACE)
-            except Exception as e:               # the device went away
-                log.warning("audio: %s stopped: %s", self.device["name"], e)
+            except Exception as e:               # the device went away (or failed to stop)
+                if not self._stop.is_set():
+                    log.warning("audio: %s stopped: %s", self.device["name"], e)
             self._finished()
 
     def start(self):

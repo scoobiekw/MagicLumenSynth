@@ -411,7 +411,7 @@ Then, on any parameter, `~` → **Audio · Low**.
 - **The list** has each input once per host API that offers it, best first: WASAPI (full names,
   the device's own rate), then DirectSound, MME and WDM-KS on Windows, and Core Audio on macOS.
   The stream opens at the device's own rate, on its first two channels, mixed to mono.
-- **Output devices** (Windows; #124) follow the inputs in a group of their own, each marked
+- **Output devices** (Windows; scoobiekw/MagicLumenSynth#124) follow the inputs in a group of their own, each marked
   "(what it plays)", and are kept with `"kind": "output"` in `audio.json` (an older file without
   it reads as an input). What one plays is read through WASAPI loopback at the device's own rate
   (48 kHz where PortAudio doesn't list it; WASAPI converts), its first two channels mixed to
@@ -433,7 +433,7 @@ Then, on any parameter, `~` → **Audio · Low**.
 - **`sounddevice`** (PortAudio; MIT), whose Windows and macOS wheels bundle PortAudio. Each build
   needs `--collect-all sounddevice`, the package in both `requirements/app-*` files, and its
   section in THIRD_PARTY_NOTICES.md (a test checks).
-- **`soundcard`** (BSD-3-Clause; Windows only) for WASAPI loopback (#124): `--collect-all
+- **`soundcard`** (BSD-3-Clause; Windows only) for WASAPI loopback (scoobiekw/MagicLumenSynth#124): `--collect-all
   soundcard` in the Windows build (its cffi declarations are data files), the package in
   `requirements/app-windows.txt`, and its notices section.
   - **Why `soundcard`.** The spike on 2026-12-10: `sounddevice`'s PortAudio lists no loopback
@@ -473,7 +473,7 @@ Then, on any parameter, `~` → **Audio · Low**.
 | F | DMX in: listeners, Answer ArtPoll, hold on silence, the settings panel and monitor, Followers | M |
 | G | DMX In module: the texture service and pixel map | S–M |
 | H | Audio from inputs: `sounddevice`, analysis, band edges in settings, the panel | M |
-| I | Audio from output devices: the WASAPI loopback spike, then the build (#124: `soundcard`; BlackHole on macOS) | S–M |
+| I | Audio from output devices: the WASAPI loopback spike, then the build (MagicLumenSynth#124: `soundcard`; BlackHole on macOS) | S–M |
 
 A and B together give the first thing to try at a show: the blob moves the picture. The macOS
 camera permission is PR #112.
