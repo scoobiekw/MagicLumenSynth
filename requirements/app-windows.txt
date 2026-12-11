@@ -8,6 +8,7 @@ SpoutGL
 glfw                        # Full Screen's windows
 cyndilib==0.1.4             # NDI In
 opencv-python-headless      # Camera In
+av                          # Camera In's MJPG cameras at HD and UHD (PyAV, with FFmpeg)
 cv2-enumerate-cameras
 pywebview
 python-rtmidi

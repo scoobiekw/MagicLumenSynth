@@ -17,7 +17,11 @@ a texture shared on the GPU), and `swizzle` maps its channels to RGBA.
   camera   Camera In: OpenCV (DirectShow on Windows, which also lists virtual cameras such as NDI
            Webcam and OBS; AVFoundation on macOS; V4L2 on Linux), names from
            cv2_enumerate_cameras. A thread reads the camera and keeps only its newest frame:
-           nothing queues, for the least latency
+           nothing queues, for the least latency. On Windows, a camera asked for an HD size
+           (MJPG_SIZES) is read with PyAV instead, where PyAV is installed and the camera sends
+           MJPG at that size (docs/camera-capture.md): a thread reads its MJPG packets, a pool of
+           decoders (DECODERS) decodes them to YUV, and the newest frame is converted to RGB on
+           the GPU (YuvUpload). Otherwise, OpenCV, which says why in the status
 
 Texture In receives over the host's video system, the same as Video Out sends (sends.py): Spout
 on Windows and Syphon on macOS, chosen at run time and never stored in a patch.
@@ -37,6 +41,7 @@ is idle keeps its receiver open (keep), so cutting to it is instant.
 import sys
 import threading
 import time
+from collections import deque
 
 import numpy as np
 
@@ -47,6 +52,7 @@ GL_TEXTURE_2D = 0x0DE1
 ANY = "any"
 SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI", "camera": "Camera"}
 LIVE_FOR = 1.0          # s: a receiver is "receiving" while frames came this recently
+RATE_OVER = 1.0         # s: a receiver's rate counts the new frames in this long
 RETRY_AFTER = 2.0       # s: a receiver that failed to open is tried again after this
 LIST_EVERY = 2.0        # s: how long a list of sources is kept before it is asked for again
 
@@ -70,23 +76,38 @@ def pick(names, wanted):
 
 
 class Receiver:
-    """The base: `texture(ctx)` gives the latest frame as a texture, or None before the first."""
+    """The base: `texture(ctx)` gives the latest frame as a texture, or None before the first.
+    `rate` is the new frames it gave in the last RATE_OVER seconds, a second; `dropped` the frames
+    the source sent that never showed (None where the receiver can't tell); `via` how it
+    receives, where there is more than one way."""
     top_first = True
     swizzle = "RGBA"
+    via = None
 
     def __init__(self):
         self.source = None              # the source it receives from, once found
         self.last_frame = None          # time.monotonic() of the last new frame
         self.frames = 0                 # new frames received
         self._texture = None
+        self._times = deque(maxlen=256)
 
     @property
     def size(self):
         return None if self._texture is None else self._texture.size
 
+    @property
+    def rate(self):
+        now = time.monotonic()
+        return sum(1 for t in self._times if now - t <= RATE_OVER) / RATE_OVER
+
+    @property
+    def dropped(self):
+        return None
+
     def _new_frame(self):
         self.frames += 1
         self.last_frame = time.monotonic()
+        self._times.append(self.last_frame)
 
     def texture(self, ctx):
         raise NotImplementedError
@@ -307,6 +328,7 @@ def choose_format(cap, size, fps="auto", platform=None):
 class CameraReceiver(CpuReceiver):
     """Reads a camera on a thread of its own, keeping only the newest frame (BGR, opaque)."""
     swizzle = "BGR1"
+    via = "OpenCV"
 
     def __init__(self, name, size="auto", fps="auto"):
         names = camera_names()
@@ -346,6 +368,274 @@ class CameraReceiver(CpuReceiver):
         self.release()
 
 
+MJPG_SIZES = ("720p", "1080p", "2160p")     # the sizes Camera In reads with PyAV, on Windows
+DECODERS = 2            # PyAV's decoders a camera: 73 UHD frames a second on one, 118 on two
+PLANE_UNITS = (40, 41, 42)      # texture units YuvUpload binds its planes to: clear of every pass's
+
+
+class DecodePool:
+    """Packets from `packets` (an iterable, read on a thread of its own) decoded on `workers`
+    threads, each with its own decoder from `decoder()` (a callable: packet -> frames).
+
+    Only the newest frame counts. A packet waits only while every decoder is busy, and when
+    `workers` packets are already waiting the oldest of them is dropped, so a slow computer shows
+    fewer frames, never late ones. `latest()` gives a frame newer than the last it gave, or None:
+    frames never go backwards, though decoders can finish out of order. `received` counts the
+    packets read; `dropped` those that never became the frame `latest()` gave."""
+
+    def __init__(self, packets, decoder, workers=DECODERS, name="decode"):
+        self._decoder, self._workers = decoder, workers
+        self._cond = threading.Condition()
+        self._pending = deque()
+        self._ready, self._ready_seq, self._given_seq = None, 0, 0
+        self.received = self.dropped = 0
+        self.error = None
+        self._running, self._done = True, False
+        self._threads = [threading.Thread(target=self._work, name=f"{name} {n + 1}", daemon=True)
+                         for n in range(workers)]
+        self._reader = threading.Thread(target=self._read, args=(packets,), name=f"{name} reader", daemon=True)
+        for t in self._threads + [self._reader]:
+            t.start()
+
+    def _read(self, packets):
+        try:
+            for packet in packets:
+                if not self._running:
+                    break
+                with self._cond:
+                    self.received += 1
+                    if len(self._pending) >= self._workers:
+                        self._pending.popleft()
+                        self.dropped += 1
+                    self._pending.append((self.received, packet))
+                    self._cond.notify()
+        except Exception as e:          # the source went away: the status says so
+            self.error = str(e) or type(e).__name__
+        finally:
+            with self._cond:
+                self._done = True
+                self._cond.notify_all()
+
+    def _work(self):
+        decode = self._decoder()
+        while True:
+            with self._cond:
+                while self._running and not self._pending and not self._done:
+                    self._cond.wait()
+                if not self._running or not self._pending:
+                    return
+                seq, packet = self._pending.popleft()
+            try:
+                frames = list(decode(packet))
+            except Exception:
+                frames = []
+            with self._cond:
+                if not frames or seq < self._ready_seq:
+                    self.dropped += 1
+                    continue
+                if self._ready is not None and self._ready_seq > self._given_seq:
+                    self.dropped += 1           # a newer one came before the last was taken
+                self._ready, self._ready_seq = frames[-1], seq
+
+    def latest(self):
+        with self._cond:
+            if self._ready_seq <= self._given_seq:
+                return None
+            self._given_seq = self._ready_seq
+            frame, self._ready = self._ready, None
+            return frame
+
+    def close(self, timeout=2.0):
+        """Stop; True once the reader has stopped too (it waits for its next packet)."""
+        with self._cond:
+            self._running = False
+            self._cond.notify_all()
+        for t in self._threads:
+            t.join(timeout)
+        self._reader.join(timeout)
+        return not self._reader.is_alive()
+
+
+YUV_FRAGMENT = """#version 330 core
+uniform sampler2D y_plane;
+uniform sampler2D u_plane;
+uniform sampler2D v_plane;
+uniform vec2 luma_size;         // the picture's width, height
+uniform vec2 chroma_size;       // a chroma plane's
+uniform vec2 y_texture;         // each plane's texture size (a row is its line size, padding and all)
+uniform vec2 c_texture;
+uniform int full_range;         // 1: 0..255 (JPEG); 0: 16..235 / 16..240 (video)
+uniform int bt709;              // 1: BT.709's matrix; 0: BT.601's (JPEG)
+out vec4 rgb;
+void main() {
+    vec2 p = gl_FragCoord.xy;                               // row 0 is the picture's top row
+    float y = texture(y_plane, p / y_texture).r;
+    vec2 c = clamp(p * chroma_size / luma_size, vec2(0.5), chroma_size - 0.5);
+    float u = texture(u_plane, c / c_texture).r - 0.5;     // bilinear: JPEG's fancy upsampling
+    float v = texture(v_plane, c / c_texture).r - 0.5;
+    if (full_range == 0) {
+        y = (y - 16.0 / 255.0) * 255.0 / 219.0;
+        u *= 255.0 / 224.0;
+        v *= 255.0 / 224.0;
+    }
+    vec3 o = bt709 == 1 ? vec3(y + 1.5748 * v, y - 0.18732 * u - 0.46812 * v, y + 1.8556 * u)
+                        : vec3(y + 1.402 * v, y - 0.344136 * u - 0.714136 * v, y + 1.772 * u);
+    rgb = vec4(clamp(o, 0.0, 1.0), 1.0);
+}
+"""
+YUV_FORMATS = {"yuvj420p", "yuv420p", "yuvj422p", "yuv422p", "yuvj444p", "yuv444p"}
+
+
+class YuvUpload:
+    """A decoded YUV frame (a PyAV VideoFrame: Y, U and V planes) uploaded as it is, plane by
+    plane, and converted to RGB in one pass on the GPU, into an RGBA texture (sRGB-encoded, top row
+    first). A UHD frame is 12.4 MB this way against 24.9 MB as BGR, and the GPU takes it in a
+    fifth of the time (1.0 ms against 5.3, docs/camera-capture.md); no conversion on the CPU."""
+
+    def __init__(self, ctx):
+        from .services import VERTEX
+        self.ctx = ctx
+        self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=YUV_FRAGMENT)
+        self.vao = ctx.vertex_array(self.program, [])
+        for name, unit in zip(("y_plane", "u_plane", "v_plane"), PLANE_UNITS):
+            self.program[name] = unit
+        self.planes = [None, None, None]
+        self.texture = self.fbo = None
+
+    def convert(self, frame):
+        """The frame's picture, as this upload's RGBA texture."""
+        if frame.format.name not in YUV_FORMATS:
+            frame = frame.reformat(format="yuvj420p")
+        w, h = frame.width, frame.height
+        if self.texture is None or self.texture.size != (w, h):
+            self._release_output()
+            self.texture = self.ctx.texture((w, h), 4, dtype="f1")
+            self.fbo = self.ctx.framebuffer(color_attachments=[self.texture])
+        for i, plane in enumerate(frame.planes[:3]):
+            size = (plane.line_size, plane.height)
+            t = self.planes[i]
+            if t is None or t.size != size:
+                if t is not None:
+                    t.release()
+                t = self.planes[i] = self.ctx.texture(size, 1, dtype="f1", alignment=1)
+            t.write(memoryview(plane))
+            t.use(PLANE_UNITS[i])
+        y, c = frame.planes[0], frame.planes[1]
+        self.program["luma_size"] = (float(w), float(h))
+        self.program["chroma_size"] = (float(c.width), float(c.height))
+        self.program["y_texture"] = (float(y.line_size), float(y.height))
+        self.program["c_texture"] = (float(c.line_size), float(c.height))
+        self.program["full_range"] = int(frame.format.name.startswith("yuvj") or frame.color_range == 2)
+        self.program["bt709"] = int(frame.colorspace == 1)
+        self.fbo.use()
+        self.vao.render(vertices=3)
+        return self.texture
+
+    def _release_output(self):
+        for o in (self.fbo, self.texture):
+            if o is not None:
+                o.release()
+        self.texture = self.fbo = None
+
+    def release(self):
+        self._release_output()
+        for t in self.planes:
+            if t is not None:
+                t.release()
+        self.planes = [None, None, None]
+        self.vao.release()
+        self.program.release()
+
+
+def pyav_wanted(options, platform=None):
+    """Whether Camera In tries PyAV for these options: on Windows, at an HD size."""
+    return (platform or sys.platform) == "win32" and options.get("size") in MJPG_SIZES
+
+
+class PyavCameraReceiver(Receiver):
+    """Reads a camera's MJPG with PyAV over DirectShow and decodes it on a DecodePool; the newest
+    frame goes up as YUV and becomes RGB on the GPU (YuvUpload). Raises where PyAV is missing or
+    the camera doesn't send MJPG at `size`; Camera In then reads it with OpenCV."""
+    top_first = True
+
+    def __init__(self, name, size, fps="auto", workers=DECODERS):
+        try:
+            import av
+        except ImportError as e:
+            raise Unavailable(f"PyAV isn't installed ({e})") from e
+        names = camera_names()
+        found = pick(names, name)
+        if found is None:
+            raise LookupError(f"no camera called {name!r}" if names and name.lower() != ANY else "no camera found")
+        super().__init__()
+        w, h = RESOLUTIONS[size]
+        options = {"video_size": f"{w}x{h}", "vcodec": "mjpeg", "rtbufsize": "64M"}
+        if fps != "auto":
+            options["framerate"] = str(fps)
+        same = names[:names.index(found)].count(found)          # cameras with this name before it
+        if same:
+            options["video_device_number"] = str(same)
+        self.container = av.open(f"video={found}", format="dshow", options=options)
+        stream = self.container.streams.video[0]
+        if stream.codec_context.name != "mjpeg":
+            self.container.close()
+            raise RuntimeError(f"the camera sends {stream.codec_context.name}, not MJPG, at {size}")
+        self.source = found
+        self.via = f"PyAV, MJPG, {workers} decoders"
+
+        def decoder():
+            context = av.CodecContext.create("mjpeg", "r")
+            return context.decode
+
+        self.pool = DecodePool((p for p in self.container.demux(stream) if p.size), decoder, workers,
+                               name=f"camera {found}")
+        self._yuv = None
+
+    @property
+    def dropped(self):
+        return self.pool.dropped
+
+    def waiting(self):
+        return f"camera {self.source!r} stopped: {self.pool.error}" if self.pool.error else super().waiting()
+
+    def texture(self, ctx):
+        frame = self.pool.latest()
+        if frame is not None:
+            if self._yuv is None:
+                self._yuv = YuvUpload(ctx)
+            self._texture = self._yuv.convert(frame)
+            self._new_frame()
+        return self._texture
+
+    def release(self):
+        if self._yuv is not None:
+            self._yuv.release()
+            self._yuv = None
+        self._texture = None
+
+    def close(self):
+        if self.pool.close():
+            self.container.close()
+        self.release()
+
+
+def open_camera(name, options, platform=None):
+    """Camera In's receiver: PyAV where it's wanted and works (pyav_wanted), else OpenCV, whose
+    `via` then says why not PyAV."""
+    why = None
+    if pyav_wanted(options, platform):
+        try:
+            return PyavCameraReceiver(name, **options)
+        except LookupError:
+            raise
+        except Exception as e:
+            why = str(e) or type(e).__name__
+    receiver = CameraReceiver(name, **options)
+    if why:
+        receiver.via = f"OpenCV (not PyAV: {why})"
+    return receiver
+
+
 def open_receiver(system, name, options, receives):
     """A receiver of `system` for the source `name` with `options` ({option: value}). Raises
     Unavailable, or another error for a source that can't be opened now (tried again later)."""
@@ -360,7 +650,7 @@ def open_receiver(system, name, options, receives):
     if system == "ndi":
         return NdiReceiver(name, receives.ndi_finder(), **options)
     if system == "camera":
-        return CameraReceiver(name, **options)
+        return open_camera(name, options)
     raise Unavailable(f"unknown receive system {system!r}")
 
 
@@ -399,7 +689,8 @@ class Receives:
         self.receivers = {}         # (system, name, options) -> receiver
         self.unavailable = {}       # system -> why (asked once)
         self.failed = {}            # key -> (time.monotonic() it failed, why): tried again later
-        self.status = {}            # source module's instance id -> {system, source, receiving, size, error}
+        self.status = {}            # source module's instance id -> {system, source, receiving, size,
+                                    # error, and while it receives rate, dropped, via (Receiver)}
         self._used = set()
         self._lists = {}            # system -> (time.monotonic(), names)
         self._finder = None
@@ -458,6 +749,7 @@ class Receives:
         status["source"] = receiver.source
         status["size"] = list(receiver.size) if receiver.size else None
         status["receiving"] = receiver.last_frame is not None and time.monotonic() - receiver.last_frame < LIVE_FOR
+        status["rate"], status["dropped"], status["via"] = round(receiver.rate, 1), receiver.dropped, receiver.via
         if texture is None:
             status["error"] = receiver.waiting()
         return texture

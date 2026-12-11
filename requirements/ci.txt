@@ -8,3 +8,4 @@ pytest
 ruff
 LinkPython-extern==1.3.0
 opencv-python-headless      # the Tracker's blob counts
+av                          # Camera In's PyAV path
