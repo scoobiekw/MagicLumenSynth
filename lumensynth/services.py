@@ -348,6 +348,37 @@ void main() {
 }
 """
 
+MASK = """uniform sampler2D edges;     // RG32F, one texel per point of the mask's outline (frame-relative, +y down)
+uniform int count;
+uniform vec2 out_size;
+uniform float feather_px;       // the ramp's full width across the edge
+uniform int invert;
+out vec4 coverage;
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, out_size.y - gl_FragCoord.y);     // px, +y down
+    bool inside = false;
+    float d = 1e20;
+    vec2 a = texelFetch(edges, ivec2(count - 1, 0), 0).xy * out_size;
+    for (int i = 0; i < count; i++) {
+        vec2 b = texelFetch(edges, ivec2(i, 0), 0).xy * out_size;
+        vec2 ab = b - a, ap = p - a;
+        d = min(d, length(ap - ab * clamp(dot(ap, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0)));
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * ab.x / ab.y) inside = !inside;
+        a = b;
+    }
+    float hidden = clamp(0.5 + (inside ? d : -d) / feather_px, 0.0, 1.0);     // 0.5 on the edge
+    coverage = vec4(invert == 1 ? hidden : 1.0 - hidden);
+}
+"""
+
+APPLY_MASK = """uniform sampler2D coverage;
+out vec4 picture;
+void main() {
+    picture = vec4(texelFetch(coverage, ivec2(gl_FragCoord.xy), 0).r);
+}
+"""
+
+
 def _gl_matrix(h):
     """A numpy 3x3 (row-major) as a GLSL mat3 uniform's value (column-major)."""
     return tuple(float(v) for v in h.T.flatten())
@@ -355,7 +386,8 @@ def _gl_matrix(h):
 
 class MappingService(SendService):
     """A Mapping's output (mapping.py): before its pass, draws its surfaces at its own size into
-    a linear, premultiplied texture, which its pass fits into the canvas; after it, encodes that
+    a linear, premultiplied texture, multiplied by its masks' coverage (drawn only when they
+    change), which its pass fits into the canvas; after it, encodes that
     as Video Out's frames are and sends it under `sender` (empty: nothing is sent)."""
 
     def __init__(self, graph):
@@ -366,6 +398,13 @@ class MappingService(SendService):
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self._key, self._surfaces = None, []    # the surfaces as last drawn, and their matrices
+        self.mask_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + MASK)
+        self.apply_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + APPLY_MASK)
+        self.mask_vao = ctx.vertex_array(self.mask_program, [])
+        self.apply_vao = ctx.vertex_array(self.apply_program, [])
+        self.coverage = self.coverage_fbo = None
+        self._mask_key = None                   # the enabled masks and size the coverage was drawn for
+        self.coverage_draws = 0                 # how many times the coverage has been drawn (tests)
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -424,6 +463,56 @@ class MappingService(SendService):
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
 
+    def _masks(self, inst, size):
+        """Multiply the output by its enabled masks' coverage (mapping.py, #71): drawn into
+        self.coverage only when the masks or the size change."""
+        masks = [m for m in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["masks"] if m["enabled"]]
+        if not masks:
+            return
+        ctx = self.graph.ctx
+        key = repr((size, masks))
+        if key != self._mask_key or self.coverage is None or self.coverage.size != size:
+            if self.coverage is None or self.coverage.size != size:
+                for obj in (self.coverage_fbo, self.coverage):
+                    if obj is not None:
+                        obj.release()
+                self.coverage = ctx.texture(size, 1, dtype="f2")
+                self.coverage_fbo = ctx.framebuffer(color_attachments=[self.coverage])
+            self.coverage_fbo.use()
+            self.coverage_fbo.clear(1.0, 1.0, 1.0, 1.0)
+            prog = self.mask_program
+            prog["out_size"].value = (float(size[0]), float(size[1]))
+            ctx.enable(moderngl.BLEND)
+            ctx.blend_func = moderngl.ZERO, moderngl.SRC_COLOR             # masks multiply
+            try:
+                for m in masks:
+                    outline = mapping_module.outline(m)
+                    edges = ctx.texture((len(outline), 1), 2, np.array(outline, "f4").tobytes(), dtype="f4")
+                    try:
+                        edges.use(0)
+                        prog["edges"].value = 0
+                        prog["count"].value = len(outline)
+                        prog["feather_px"].value = max(m["feather"] * size[0], 1.0)    # 1 px: a clean edge
+                        prog["invert"].value = int(m["invert"])
+                        self.mask_vao.render(moderngl.TRIANGLES, vertices=3)
+                    finally:
+                        edges.release()
+            finally:
+                ctx.blend_func = moderngl.DEFAULT_BLENDING
+                ctx.disable(moderngl.BLEND)
+            self._mask_key = key
+            self.coverage_draws += 1
+        self.output_fbo.use()
+        self.coverage.use(0)
+        self.apply_program["coverage"].value = 0
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ZERO, moderngl.SRC_COLOR
+        try:
+            self.apply_vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+
     def uniforms(self, params, unit):
         size = self.output_size(params)
         if self.output is None or self.output.size != size:
@@ -437,7 +526,9 @@ class MappingService(SendService):
         self.output_fbo.use()
         self.output_fbo.clear()
         if not params["blackout"]:
-            self._draw(self._owner(), size, params)
+            inst = self._owner()
+            self._draw(inst, size, params)
+            self._masks(inst, size)
         self.output.use(unit)
         return {"mapping_output": unit, "mapping_size": (float(size[0]), float(size[1]))}
 
@@ -462,7 +553,8 @@ class MappingService(SendService):
 
     def release(self):
         for obj in (self.surface_vao, self.surface_program, self.sampler,
-                    self.output_fbo, self.output):
+                    self.output_fbo, self.output, self.mask_vao, self.mask_program, self.apply_vao,
+                    self.apply_program, self.coverage_fbo, self.coverage):
             if obj is not None:
                 obj.release()
         super().release()

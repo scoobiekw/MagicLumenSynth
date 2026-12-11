@@ -77,6 +77,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>         region (frame-relative, +y down;
                                            feedback sends the corners), or the whole pin moved
                                            by output px; one live edit each, in place
+    /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>   a Mapping's mask point (output space,
+    /lumensynth/<mapping>/mask/<id>/enabled <0|1>       its handles move with it), or the mask
+                                           on or off; feedback sends both
     /lumensynth/<mapping>/mapping/save <name>   save its calibration as a mapping file (.lsmap)
     /lumensynth/<mapping>/mapping/load <name>   load one onto it (one live edit, one undo step)
     /lumensynth/<tracker>/pick <x> <y>     set a Tracker's hue to the dye's at that point of its
@@ -243,6 +246,8 @@ LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 PICK = "pick"                       # /lumensynth/<tracker>/pick <x> <y>: its hue from the dye there
 PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
 SURFACE_ADDRESS = PREFIX + "/{instance}/surface/{surface}/{which}/{n}"   # a Mapping's corner (feedback too)
+MASK_ADDRESS = PREFIX + "/{instance}/mask/{mask}/point/{n}"           # a Mapping's mask point (feedback too)
+MASK_ENABLED_ADDRESS = PREFIX + "/{instance}/mask/{mask}/enabled"      # and its on/off
 WHICH_ADDRESS = {"corner": "to", "from": "from"}    # the address's word -> the surface's field
 
 
@@ -1288,6 +1293,8 @@ class Host:
         /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a corner of its corner pin
         /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     a corner of its input region
         /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        the whole pin, in output px
+        /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>         a mask's point (#71)
+        /lumensynth/<mapping>/mask/<id>/enabled <0|1>             a mask on or off
         /lumensynth/<mapping>/mapping/save <name>, .../mapping/load <name>   mapping files"""
         parts = name.strip("/").split("/")
         if len(parts) < 4 or parts[0] != PREFIX.strip("/"):
@@ -1301,6 +1308,12 @@ class Host:
                 if len(args) != 1 or not isinstance(args[0], str):
                     return False, "not a mapping file's name"
                 (self.save_mapping if parts[3] == "save" else self.load_mapping)(inst.id, args[0], notify=False)
+                return True, ""
+            if parts[2] == "mask":
+                edit = self._mask_message(inst, parts, args, numbers)
+                if not isinstance(edit, dict):
+                    return edit
+                self.apply_edits([edit])
                 return True, ""
             if parts[2] != "surface":
                 return None
@@ -1320,6 +1333,22 @@ class Host:
         except (OSError, ValueError) as e:              # MappingError and ManifestError are ValueErrors
             return False, str(e)
         return True, ""
+
+    @staticmethod
+    def _mask_message(inst, parts, args, numbers):
+        """The edit a Mapping's mask address stands for (#71), (False, why) for one with the
+        wrong arguments, or None for an address that isn't one:
+        /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>, .../mask/<id>/enabled <0|1>"""
+        if len(parts) == 6 and parts[4] == "point" and parts[5].isdigit():
+            if not numbers:
+                return False, "not a point x y"
+            return {"op": mapping_module.MAP_POINTS, "id": inst.id, "mask": parts[3],
+                    "points": [[int(parts[5]), float(args[0]), float(args[1])]]}
+        if len(parts) == 5 and parts[4] == "enabled":
+            if len(args) != 1 or isinstance(args[0], bool) or not isinstance(args[0], (int, float)):
+                return False, "not 0 or 1"
+            return {"op": mapping_module.MAP_MASK, "id": inst.id, "mask": parts[3], "enabled": args[0] >= 0.5}
+        return None
 
     def _mapping(self, instance_id):
         inst = self._known_instance(instance_id)
@@ -1756,6 +1785,10 @@ class Host:
                             out += [(SURFACE_ADDRESS.format(instance=inst.id, surface=surface["id"], which=word,
                                                             n=n + 1), [float(x), float(y)])
                                     for n, (x, y) in enumerate(surface[which])]
+                    for m in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["masks"]:  # its masks'
+                        out += [(MASK_ADDRESS.format(instance=inst.id, mask=m["id"], n=n + 1), [float(x), float(y)])
+                                for n, (x, y) in enumerate(m["points"])]
+                        out.append((MASK_ENABLED_ADDRESS.format(instance=inst.id, mask=m["id"]), [int(m["enabled"])]))
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
