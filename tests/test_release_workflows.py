@@ -100,3 +100,12 @@ def test_both_builds_collect_sounddevice():
     for name in ("build_lumensynth.bat", "build_lumensynth_mac.sh"):
         with open(os.path.join(ROOT, name), encoding="utf-8") as f:
             assert "--collect-all sounddevice" in f.read(), name
+
+
+def test_the_windows_build_collects_soundcard():
+    """Audio from output devices (MagicLumenSynth#124) reads WASAPI loopback with soundcard, whose
+    cffi declarations are data files (mediafoundation.py.h) the build must carry. Windows only."""
+    with open(os.path.join(ROOT, "build_lumensynth.bat"), encoding="utf-8") as f:
+        assert "--collect-all soundcard" in f.read()
+    with open(os.path.join(ROOT, "requirements", "app-windows.txt"), encoding="utf-8") as f:
+        assert any(line.split("#")[0].strip() == "soundcard" for line in f)

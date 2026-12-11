@@ -98,8 +98,8 @@ HTTP API (JSON in and out):
   POST /api/dmx               {"settings"}: keep the DMX settings (settings.write_dmx) and listen as
                               they say; {"ok", "settings"} or {"ok": false, "error"}
   GET  /api/audio[?devices=1] the Audio pane: {"settings" (settings.read_audio), "defaults",
-                              "devices" (audio.devices: inputs first; only with devices=1, else
-                              None), "status": {"capturing",
+                              "devices" (audio.devices: inputs, then output devices, kind
+                              "output"; only with devices=1, else None), "status": {"capturing",
                               "samplerate", "error"}, "meters": {"level", "low", "mid", "high"},
                               each the peak since the last ask (audio.AudioIn.meters)}
   POST /api/audio             {"settings"}: keep the Audio settings (settings.write_audio) and

@@ -1639,8 +1639,9 @@ const dmxPanel = (() => {
   return {update};
 })();
 
-// The Audio pane (MagicLumenSynth#123; audio.py, settings.check_audio): the input device (inputs
-// first; none: nothing captures), the input trim, the band edges, and four live meters, Level,
+// The Audio pane (MagicLumenSynth#123, #124; audio.py, settings.check_audio): the device (inputs
+// first, then output devices, "(what it plays)"; none: nothing captures), the input trim, the
+// band edges, and four live meters, Level,
 // Low, Mid and High, each the peak since the last ask on the fixed -60..0 dBFS scale the
 // Measurements audio/level ... audio/high read (0..1). It asks /api/audio only while it's on
 // screen, and lists the devices again each time the device list is left (never while it's open).
@@ -1650,10 +1651,10 @@ const audioPanel = (() => {
   const NONE = "";                          // the device list's "None": nothing captures
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const field = (label, input, title) => { const l = el("label", {title}); l.append(label + " ", input); box.append(l); return input; };
-  const key = (name, hostApi) => JSON.stringify([name, hostApi]);
+  const key = (name, hostApi, kind) => JSON.stringify([name, hostApi, kind || "input"]);
   async function keep() {
-    const [name, hostApi] = device.value === NONE ? ["", ""] : JSON.parse(device.value);
-    const doc = {device: name, api: hostApi, trim: trim.value, edges: edges.map(e => e.value)};
+    const [name, hostApi, kind] = device.value === NONE ? ["", "", "input"] : JSON.parse(device.value);
+    const doc = {device: name, api: hostApi, kind, trim: trim.value, edges: edges.map(e => e.value)};
     const r = await api("/api/audio", {settings: doc});
     refused = r.ok ? "" : r.error;
     asked = 0;
@@ -1661,7 +1662,7 @@ const audioPanel = (() => {
   function build() {
     box = el("div", {className: "box", id: "audio"});
     box.append(el("h2", {textContent: "Audio"}));
-    device = field("Device", el("select"), "The input the audio Measurements come from");
+    device = field("Device", el("select"), "Where the audio Measurements come from: an input, or what an output device plays");
     device.onblur = () => { wantList = true; };     // listed again once closed: never while it's open
     trim = field("Input trim dB", el("input", {type: "number", step: 0.5, size: 5}),
                  "Added to every reading: raise a quiet input, lower a hot one (the scale stays -60..0 dBFS)");
@@ -1684,16 +1685,20 @@ const audioPanel = (() => {
   }
   function listDevices(found, s) {
     listed = found;
-    const was = s.device ? key(s.device, s.api) : NONE;
+    const was = s.device ? key(s.device, s.api, s.kind) : NONE;
     device.replaceChildren(new Option("None", NONE));
     const groups = new Map();               // inputs, one group per host API, best first (audio.devices)
     for (const d of found.filter(d => d.kind === "input")) {
       if (!groups.has(d.api)) groups.set(d.api, device.appendChild(el("optgroup", {label: `Inputs · ${d.api}`})));
-      groups.get(d.api).append(new Option(d.name, key(d.name, d.api)));
+      groups.get(d.api).append(new Option(d.name, key(d.name, d.api, d.kind)));
     }
-    // #124: output devices, "(what it plays)", go in groups of their own after the inputs.
+    const outputs = found.filter(d => d.kind === "output");   // what each plays (WASAPI loopback)
+    if (outputs.length) {
+      const g = device.appendChild(el("optgroup", {label: "Output devices (what it plays)"}));
+      for (const d of outputs) g.append(new Option(`${d.name} (what it plays)`, key(d.name, d.api, d.kind)));
+    }
     if (was !== NONE && ![...device.options].some(o => o.value === was))
-      device.append(new Option(`${s.device}${s.api ? " · " + s.api : ""} (not found)`, was));
+      device.append(new Option(`${s.device}${s.kind === "output" ? " (what it plays)" : ""}${s.api ? " · " + s.api : ""} (not found)`, was));
   }
   async function look() {
     busy = true;
@@ -1703,14 +1708,14 @@ const audioPanel = (() => {
       const s = r.settings;
       if (r.devices) { wantList = false; listDevices(r.devices, s); }
       if (idle(device) && listed) {
-        const want = s.device ? key(s.device, s.api) : NONE;
+        const want = s.device ? key(s.device, s.api, s.kind) : NONE;
         if (![...device.options].some(o => o.value === want)) listDevices(listed, s);
         device.value = want;
       }
       if (idle(trim)) trim.value = s.trim;
       edges.forEach((e, n) => { if (idle(e)) e.value = s.edges[n]; });
       const c = r.status.capturing, bad = refused || r.status.error;
-      status.textContent = bad || (c ? `Capturing ${c.name} at ${Math.round(r.status.samplerate)} Hz`
+      status.textContent = bad || (c ? `Capturing ${c.kind === "output" ? "what " + c.name + " plays" : c.name} at ${Math.round(r.status.samplerate)} Hz`
                                      : "Not capturing: choose a device");
       status.className = bad ? "bad" : "";
       for (const [k, m] of Object.entries(meters)) {

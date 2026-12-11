@@ -13,4 +13,5 @@ cv2-enumerate-cameras
 pywebview
 python-rtmidi
 sounddevice                 # audio in (PortAudio, bundled in its wheel)
+soundcard                   # audio in from output devices (WASAPI loopback; pure Python, cffi)
 LinkPython-extern==1.3.0

@@ -377,9 +377,8 @@ keyword). Decisions made while building it:
 - **Inputs come first.** On the user's rig, VoiceMeeter Banana's buses B1 and B2 appear as
   recording devices ("Voicemeeter Out B1"), so the mix as shaped in VoiceMeeter, highpass and
   all, is an input. That still needs confirming on that PC.
-- **Output devices come in the next build:**
-  - On Windows, through WASAPI loopback. A spike chooses the library, since `sounddevice`'s
-    PortAudio may not offer loopback; `soundcard` and `PyAudioWPatch` are the candidates.
+- **Output devices come after them** (scoobiekw/MagicLumenSynth#124):
+  - On Windows, through WASAPI loopback, with `soundcard` (see "As built" below).
   - On macOS, through a virtual device such as BlackHole, which the performer installs. The
     macOS's own audio capture (macOS 13 and later, behind the screen-recording permission) is
     not used.
@@ -412,6 +411,19 @@ Then, on any parameter, `~` → **Audio · Low**.
 - **The list** has each input once per host API that offers it, best first: WASAPI (full names,
   the device's own rate), then DirectSound, MME and WDM-KS on Windows, and Core Audio on macOS.
   The stream opens at the device's own rate, on its first two channels, mixed to mono.
+- **Output devices** (Windows; scoobiekw/MagicLumenSynth#124) follow the inputs in a group of their own, each marked
+  "(what it plays)", and are kept with `"kind": "output"` in `audio.json` (an older file without
+  it reads as an input). What one plays is read through WASAPI loopback at the device's own rate
+  (48 kHz where PortAudio doesn't list it; WASAPI converts), its first two channels mixed to
+  mono, so it reads the sound after Windows' volume for that device. An output another program
+  holds in exclusive mode won't open ("can't open ...: Error 0x8889000a"): VoiceMeeter can hold its
+  A1 device that way (it did on the show PC), so free it there, or choose a VoiceMeeter bus
+  input (B1, B2) instead.
+- **macOS: BlackHole.** Install BlackHole (https://existential.audio/blackhole/; 2ch is
+  enough), then in Audio MIDI Setup make a **Multi-Output Device** of your speakers and BlackHole
+  and choose it as the Mac's output (or as the playing app's). BlackHole 2ch then appears in the
+  Audio pane as an input under Core Audio, carrying what the Mac plays; choose it there. macOS
+  asks for the microphone the first time, as for any input. Not yet tried on a Mac.
 - **dBFS is sine-referenced** (AES17): a full-scale sine is 0 dBFS, so its level reads 1, and so
   does the band it is in (the band power is scaled by Parseval to match). The input trim, -24 to
   +24 dB, is added before the scale.
@@ -420,8 +432,22 @@ Then, on any parameter, `~` → **Audio · Low**.
 
 - **`sounddevice`** (PortAudio; MIT), whose Windows and macOS wheels bundle PortAudio. Each build
   needs `--collect-all sounddevice`, the package in both `requirements/app-*` files, and its
-  section in THIRD_PARTY_NOTICES.md (a test checks). The Windows loopback library, once chosen,
-  needs the same.
+  section in THIRD_PARTY_NOTICES.md (a test checks).
+- **`soundcard`** (BSD-3-Clause; Windows only) for WASAPI loopback (scoobiekw/MagicLumenSynth#124): `--collect-all
+  soundcard` in the Windows build (its cffi declarations are data files), the package in
+  `requirements/app-windows.txt`, and its notices section.
+  - **Why `soundcard`.** The spike on 2026-12-10: `sounddevice`'s PortAudio lists no loopback
+    devices. `soundcard` and `PyAudioWPatch` both read each output's loopback, and both read a
+    -20 dBFS tone played to an output as -20.0 dB. `soundcard` is pure Python (cffi, which
+    `sounddevice` already brings), by `sounddevice`'s author, with its own PyInstaller hook, and
+    gives zeros while an output plays nothing (WASAPI sends no packets then: PyAudioWPatch's
+    callback stops, so the meters would freeze). `PyAudioWPatch` is a second, compiled fork of
+    PortAudio. `soundcard` reads by polling, so LoopbackStream reads every 5 ms from a 50 ms
+    buffer: a few percent of one core.
+  - **COM.** `soundcard` enters COM's multithreaded apartment when imported, and its import
+    fails on a thread already in it, so `audio.py` imports it on a fresh thread, and every
+    thread that calls it (listing, reading) enters the apartment itself: on a thread that
+    hasn't, its calls fail with CO_E_NOTINITIALIZED (0x800401f0).
 - **macOS:** `NSMicrophoneUsageDescription` in the bundle, as PR #112 does for the camera.
 
 ### Tests
@@ -447,7 +473,7 @@ Then, on any parameter, `~` → **Audio · Low**.
 | F | DMX in: listeners, Answer ArtPoll, hold on silence, the settings panel and monitor, Followers | M |
 | G | DMX In module: the texture service and pixel map | S–M |
 | H | Audio from inputs: `sounddevice`, analysis, band edges in settings, the panel | M |
-| I | Audio from output devices: the WASAPI loopback spike, then the build | S–M |
+| I | Audio from output devices: the WASAPI loopback spike, then the build (MagicLumenSynth#124: `soundcard`; BlackHole on macOS) | S–M |
 
 A and B together give the first thing to try at a show: the blob moves the picture. The macOS
 camera permission is PR #112.
