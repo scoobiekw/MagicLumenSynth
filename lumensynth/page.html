@@ -235,6 +235,10 @@
   #mapping .handle.selected { fill: var(--warn); stroke: var(--warn); }
   #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping svg text.corner { fill: var(--accent); }
+  #mapping .meshline { fill: none; stroke: #7fb4ff73; stroke-width: 1; pointer-events: none; }
+  #mapping .mhandle { fill: #0b0c0e; stroke: var(--accent); stroke-width: 1.2; cursor: pointer; }
+  #mapping .mhandle.selected { fill: var(--warn); stroke: var(--warn); }
+  #mapping .weld { fill: none; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 2 2; pointer-events: none; }
   #mapping .boxsel { fill: #7fb4ff22; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
   #mapping .map-side { flex: 0 0 236px; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
   #mapping .map-side h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 0; font-weight: 600; }
@@ -2278,12 +2282,24 @@ const viewerPanes = (() => {
 // a positive angle turning clockwise. Between drags the pane follows the host's state, so changes
 // over OSC or from another window show. The side panel's .map-extras is where the mesh, soft
 // edges and masks (#69-#71) go.
+// Mesh (#69; mesh.py): a surface's mesh shows on the Output view as lines through its points,
+// with a handle on each inner point of the current surface (its corners are the pin's). Its
+// points select, drag and nudge as corners do (map_points "mesh", map_transform [sid, row, col]);
+// R / C select the row / column of the point last picked. With Snap on, a dragged corner lands on
+// another surface's corner within SNAP_PX (map_points "snap"); Weld joins the selected corners
+// of different surfaces so they move together (map_weld), Unweld parts them.
 const mappingPane = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
   const key = (sid, n) => `${sid}/${n}`;
-  const parse = k => { const i = k.lastIndexOf("/"); return [k.slice(0, i), Number(k.slice(i + 1))]; };
+  const mkey = (sid, r, c) => `${sid}/${r},${c}`;     // a mesh point's
+  const parse = k => {                      // [sid, corner n] or [sid, [row, col]]
+    const i = k.lastIndexOf("/"), rest = k.slice(i + 1);
+    return [k.slice(0, i), rest.includes(",") ? rest.split(",").map(Number) : Number(rest)];
+  };
+  const SNAP_PX = 10;                       // on screen: how near a dragged corner snaps
+  const MESH_HANDLES_MOST = 33 * 33;        // a denser mesh shows its lines, without handles
   let box = null, nameEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
   let mid = null, seen = null, view = "to", local = null, info = null, current = null, state = null;
   let sel = new Set();                      // the selected points ("surface id/n") of this view
@@ -2292,6 +2308,9 @@ const mappingPane = (() => {
   let shown = {src: null, frame: -1}, loading = false, listSig = "", dragged = null;
   let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
   let fw = 1, fh = 1;                       // the frame on screen, px
+  let override = {};                        // mesh points mid-drag: {mkey: [x, y] on the output}
+  let lastMesh = null;                      // the mesh point (or corner) R / C go from
+  let snapOn = localStorage.getItem("lumensynth.mapping.snap") !== "off";
 
   async function edit(edits) {
     const r = await api("/api/edit", {edits});
@@ -2306,8 +2325,33 @@ const mappingPane = (() => {
     return view === "to" || !cur ? surfaces() : surfaces().filter(x => x.input === cur.input);
   };
   function chosen() {                       // the points an edit moves: the selection, or the current surface
-    if (sel.size) return [...sel].map(parse);
+    if (sel.size) return [...sel].map(parse).map(([sid, n]) => (Array.isArray(n) ? [sid, ...n] : [sid, n]));
     return current ? [1, 2, 3, 4].map(n => [current, n]) : [];
+  }
+  function pinOf(q) {                       // the perspective map of the unit square onto corners q (as mesh.py's pin)
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+    const sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2;
+    const den = dx1 * dy2 - dx2 * dy1;
+    const g = den ? (sx * dy2 - dx2 * sy) / den : 0, h = den ? (dx1 * sy - sx * dy1) / den : 0;
+    const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+    return (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; };
+  }
+  function meshOut(s) {                     // its mesh points on the output, rows of [x, y]; null without a mesh
+    const m = s.mesh;
+    if (!m) return null;
+    const f = pinOf(s.to), out = [];
+    for (let r = 0; r <= m.rows; r++) {
+      const row = [];
+      for (let c = 0; c <= m.cols; c++) row.push(override[mkey(s.id, r, c)] || f(...m.points[r * (m.cols + 1) + c]));
+      out.push(row);
+    }
+    return out;
+  }
+  const cornerOf = (m, r, c) => ({"0,0": 1, [`0,${m.cols}`]: 2, [`${m.rows},${m.cols}`]: 3, [`${m.rows},0`]: 4})[`${r},${c}`];
+  function welded(sid, n) {                 // the corners welded to corner n of surface sid: [[sid, n], ...]
+    const out = [];
+    for (const g of (local && local.welds) || []) if (g.some(([a, b]) => a === sid && b === n)) out.push(...g.filter(([a, b]) => a !== sid || b !== n));
+    return out;
   }
 
   // ---- building
@@ -2379,6 +2423,27 @@ const mappingPane = (() => {
                       labelled("Input", fields.input, "Which of the Mapping's input pictures it shows (picture n)"),
                       flips, turning, scaling);
     const extras = el("div", {className: "map-extras"});
+    fields.mesh = el("input", {type: "checkbox"});
+    fields.rows = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
+    fields.cols = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
+    fields.smooth = el("input", {type: "checkbox"});
+    fields.flatten = button("Flatten", "Put the mesh's points back on the regular grid", () => meshEdit({reset: true}));
+    fields.mesh.onchange = () => meshEdit(fields.mesh.checked
+      ? {rows: Number(fields.rows.value) || 2, cols: Number(fields.cols.value) || 2, smooth: fields.smooth.checked} : {remove: true});
+    fields.rows.onchange = fields.cols.onchange = () => surface(current) && surface(current).mesh
+      && meshEdit({rows: Number(fields.rows.value), cols: Number(fields.cols.value)});
+    fields.smooth.onchange = () => surface(current) && surface(current).mesh && meshEdit({smooth: fields.smooth.checked});
+    const meshRow = el("div", {className: "row"}), meshSize = el("div", {className: "row"});
+    meshRow.append(labelled("Mesh", fields.mesh, "Warp the surface with a grid of points inside its corners"),
+                   labelled("Smooth", fields.smooth, "Curve the picture through the points instead of folding at them"), fields.flatten);
+    meshSize.append(labelled("Rows", fields.rows, "Resizing keeps the mesh's shape"), labelled("Cols", fields.cols, "Resizing keeps the mesh's shape"));
+    const snap = el("input", {type: "checkbox", checked: snapOn});
+    snap.onchange = () => { snapOn = snap.checked; localStorage.setItem("lumensynth.mapping.snap", snapOn ? "on" : "off"); };
+    const weldRow = el("div", {className: "row"});
+    weldRow.append(labelled("Snap", snap, "A dragged corner lands on another surface's corner nearby"),
+                   button("Weld", "Join the selected corners of different surfaces: they move onto the first and then together", () => weld(true)),
+                   button("Unweld", "Let the selected corners move alone", () => weld(false)));
+    extras.append(el("h3", {textContent: "Mesh"}), meshRow, meshSize, el("h3", {textContent: "Corners"}), weldRow);
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
     const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
@@ -2415,15 +2480,18 @@ const mappingPane = (() => {
     const inst = follow(s);
     if (!inst) { nameEl.textContent = "No Mapping in this patch"; return; }
     info = inst.mapping;
-    if (!drag && !inflight && !pending) local = JSON.parse(JSON.stringify(info.mapping));    // OSC, another window
+    if (!drag && !inflight && !pending) { local = JSON.parse(JSON.stringify(info.mapping)); override = {}; }   // OSC, another window
     const added = before && surfaces().find(x => !before.has(x.id));
     if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
     if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
-    sel = new Set([...sel].filter(k => surface(parse(k)[0])));
+    sel = new Set([...sel].filter(k => {
+      const [sid, n] = parse(k), x = surface(sid);
+      return x && (!Array.isArray(n) || (x.mesh && n[0] <= x.mesh.rows && n[1] <= x.mesh.cols));
+    }));
     nameEl.textContent = inst.name;
     const n = CFG.mapping.nudge;
     box.hint.textContent = `Drag corners or a surface; Shift-click adds; drag the background to select. `
-      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, Ctrl+Z / Ctrl+Y.`;
+      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, Ctrl+Z / Ctrl+Y.`;
     const names = JSON.stringify(s.mappings || []);
     if (files.dataset.names !== names) {
       files.dataset.names = names;
@@ -2489,6 +2557,24 @@ const mappingPane = (() => {
       const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf" + (cur ? " current" : "")});
       poly.dataset.sid = x.id;
       svg.append(poly);
+      const grid = view === "to" ? meshOut(x) : null;
+      if (grid) {
+        const m = x.mesh, line = ps => svgEl("polyline", {points: ps.map(([px, py]) => `${px * fw},${py * fh}`).join(" "), class: "meshline"});
+        for (let r = 1; r < m.rows; r++) svg.append(line(grid[r]));
+        for (let c = 1; c < m.cols; c++) svg.append(line(grid.map(row => row[c])));
+        if (cur && (m.rows + 1) * (m.cols + 1) <= MESH_HANDLES_MOST) {
+          grid.forEach((row, r) => row.forEach(([px, py], c) => {
+            if (cornerOf(m, r, c)) return;          // a corner: the pin's own handle
+            const k = mkey(x.id, r, c);
+            const h = svgEl("circle", {cx: px * fw, cy: py * fh, r: 4, class: "mhandle" + (sel.has(k) ? " selected" : "")});
+            h.dataset.key = k;
+            const t = svgEl("title", {});
+            t.textContent = `${x.name}, mesh row ${r}, column ${c}`;
+            h.append(t);
+            svg.append(h);
+          }));
+        }
+      }
       const label = svgEl("text", {x: pts[0][0] + 8, y: pts[0][1] + 16});
       label.textContent = x.name;
       svg.append(label);
@@ -2496,8 +2582,10 @@ const mappingPane = (() => {
         const k = key(x.id, i + 1);
         const c = svgEl("circle", {cx: px, cy: py, r: 6, class: "handle" + (cur ? " current" : "") + (sel.has(k) ? " selected" : "")});
         c.dataset.key = k;
+        const weldedHere = view === "to" && welded(x.id, i + 1).length > 0;
+        if (weldedHere) svg.append(svgEl("circle", {cx: px, cy: py, r: 10, class: "weld"}));
         const t = svgEl("title", {});
-        t.textContent = `${x.name}, corner ${i + 1}`;
+        t.textContent = `${x.name}, corner ${i + 1}` + (weldedHere ? " (welded)" : "");
         c.append(t);
         svg.append(c);
         if (cur) {
@@ -2546,12 +2634,26 @@ const mappingPane = (() => {
     if (idle(fields.input)) fields.input.value = cur.input;
     fields.flipH.checked = cur.flip[0]; fields.flipV.checked = cur.flip[1];
     fields.turn.textContent = `Cycle corners (${(cur.turn || 0) * 90}°)`;
+    const m = cur.mesh;
+    fields.mesh.checked = !!m;
+    fields.smooth.checked = !!(m && m.smooth);
+    if (m && idle(fields.rows)) fields.rows.value = m.rows;
+    if (m && idle(fields.cols)) fields.cols.value = m.cols;
+    fields.flatten.disabled = !m;
   }
 
   // ---- edits
   function transform(how) {
     const points = chosen();
     if (points.length && mid) edit([{op: "map_transform", id: mid, which: view, points, ...how}]);
+  }
+  function meshEdit(how) {
+    if (current && mid) edit([{op: "map_mesh", id: mid, surface: current, ...how}]);
+  }
+  function weld(on) {
+    const corners = [...sel].map(parse).filter(([, n]) => !Array.isArray(n));
+    if (corners.length && mid && view === "to") edit([{op: on ? "map_weld" : "map_unweld", id: mid, points: corners}]);
+    else msg.textContent = "Select corners on the Output view to weld or unweld them";
   }
   async function add(how) {
     before = new Set(surfaces().map(x => x.id));
@@ -2595,6 +2697,7 @@ const mappingPane = (() => {
     if (t.dataset.key) {
       const k = t.dataset.key;
       current = parse(k)[0];
+      lastMesh = k;
       kind = "points";
       if (e.shiftKey && sel.has(k)) { sel.delete(k); kind = "none"; }
       else if (e.shiftKey) sel.add(k);
@@ -2607,7 +2710,12 @@ const mappingPane = (() => {
       else if (!ks.every(k => sel.has(k))) sel = new Set(ks);
     } else if (!e.shiftKey) sel = new Set();
     const from = {};
-    for (const k of sel) { const [sid, n] = parse(k), s = surface(sid); if (s) from[k] = s[view][n - 1].slice(); }
+    for (const k of sel) {
+      const [sid, n] = parse(k), s = surface(sid);
+      if (!s) continue;
+      if (!Array.isArray(n)) from[k] = s[view][n - 1].slice();
+      else if (view === "to" && s.mesh) from[k] = meshOut(s)[n[0]][n[1]].slice();
+    }
     drag = {kind, from, x0: x, y0: y, x, y, moved: false, kept: new Set(sel)};
     svg.setPointerCapture(e.pointerId);
     draw();
@@ -2618,21 +2726,50 @@ const mappingPane = (() => {
     if (!drag.moved && Math.hypot((drag.x - drag.x0) * fw, (drag.y - drag.y0) * fh) < 3) return;
     drag.moved = true;
     if (drag.kind === "points") {
-      const dx = drag.x - drag.x0, dy = drag.y - drag.y0, by = {};
+      const dx = drag.x - drag.x0, dy = drag.y - drag.y0, by = {}, meshBy = {};
       for (const [k, [px, py]] of Object.entries(drag.from)) {
-        const [sid, n] = parse(k), s = surface(sid);
-        if (!s) continue;
-        s[view][n - 1] = [px + dx, py + dy];
-        (by[sid] = by[sid] || []).push([n, px + dx, py + dy]);
+        const [sid, n] = parse(k);
+        if (!surface(sid)) continue;
+        if (Array.isArray(n)) {
+          override[k] = [px + dx, py + dy];
+          (meshBy[sid] = meshBy[sid] || []).push([...n, px + dx, py + dy]);
+        } else (by[sid] = by[sid] || []).push([n, px + dx, py + dy]);
       }
-      pending = Object.entries(by).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: view, points}));
+      const snap = snapOn && view === "to" ? [SNAP_PX / fw, SNAP_PX / fh] : null;
+      for (const [sid, points] of Object.entries(by)) {   // as the host will: snapped, welded corners carried
+        const s = surface(sid);
+        for (const [n, x, y] of snap ? snapped(sid, points, snap) : points) {
+          s[view][n - 1] = [x, y];
+          if (view === "to") for (const [o, k] of welded(sid, n)) if (surface(o)) surface(o).to[k - 1] = [x, y];
+        }
+      }
+      pending = Object.entries(by).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: view, points, ...(snap ? {snap} : {})}))
+        .concat(Object.entries(meshBy).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: "mesh", points})));
       pump();
     } else if (drag.kind === "box") {
       const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
       sel = new Set(drag.kept);
-      for (const s of visible()) s[view].forEach(([px, py], i) => { if (px >= x0 && px <= x1 && py >= y0 && py <= y1) sel.add(key(s.id, i + 1)); });
+      const inside = ([px, py]) => px >= x0 && px <= x1 && py >= y0 && py <= y1;
+      for (const s of visible()) {
+        s[view].forEach((p, i) => { if (inside(p)) sel.add(key(s.id, i + 1)); });
+        const grid = view === "to" && s.id === current ? meshOut(s) : null;
+        if (grid) grid.forEach((row, r) => row.forEach((p, c) => { if (!cornerOf(s.mesh, r, c) && inside(p)) sel.add(mkey(s.id, r, c)); }));
+      }
     }
     drawOverlay();
+  }
+  function snapped(sid, points, [rx, ry]) {  // a surface's moved corners, snapped as mapping.py's map_points does
+    const own = new Set(points.map(([n]) => key(sid, n)));
+    for (const [n] of points) for (const [o, k] of welded(sid, n)) own.add(key(o, k));
+    let best = null;
+    for (const [n, x, y] of points)
+      for (const o of surfaces()) if (o.id !== sid) o.to.forEach(([tx, ty], i) => {
+        if (own.has(key(o.id, i + 1))) return;
+        const d = ((tx - x) / rx) ** 2 + ((ty - y) / ry) ** 2;
+        if (d <= 1 && (!best || d < best.d)) best = {d, n, tx, ty, dx: tx - x, dy: ty - y};
+      });
+    if (!best) return points;
+    return points.map(([n, x, y]) => (n === best.n ? [n, best.tx, best.ty] : [n, x + best.dx, y + best.dy]));
   }
   function onUp() {
     if (!drag) return;
@@ -2667,6 +2804,19 @@ const mappingPane = (() => {
     current = parse(next)[0];
     draw();
   }
+  function selectLine(row) {               // R / C: the row or column of the mesh point (or corner) last picked
+    const [sid, n] = lastMesh ? parse(lastMesh) : [current, null], s = surface(sid), m = s && s.mesh;
+    if (!m || view !== "to" || n === null) return;
+    const [r, c] = Array.isArray(n) ? n : [[0, 0], [0, m.cols], [m.rows, m.cols], [m.rows, 0]][n - 1];
+    const ks = [];
+    for (let i = 0; i <= (row ? m.cols : m.rows); i++) {
+      const [rr, cc] = row ? [r, i] : [i, c], corner = cornerOf(m, rr, cc);
+      ks.push(corner ? key(sid, corner) : mkey(sid, rr, cc));
+    }
+    sel = new Set(ks);
+    current = sid;
+    draw();
+  }
   function onKey(e) {
     const k = e.key, ctrl = e.ctrlKey || e.metaKey, n = CFG.mapping.nudge;
     if (!mid) return;
@@ -2674,6 +2824,7 @@ const mappingPane = (() => {
       const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step;
       transform({move: {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k]});
     } else if (k === "Tab" && !ctrl) stepPoint(e.shiftKey ? -1 : 1);
+    else if ((k === "r" || k === "R" || k === "c" || k === "C") && !ctrl && !e.altKey) selectLine(k.toLowerCase() === "r");
     else if (ctrl && k.toLowerCase() === "z") edit([{op: e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
     else if (ctrl && k.toLowerCase() === "y") edit([{op: "map_redo", id: mid}]);
     else if ((k === "Delete" || k === "Backspace") && !ctrl) removeCurrent();     // not the node graph's box
@@ -2683,8 +2834,10 @@ const mappingPane = (() => {
   }
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
-  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel],
-                                 surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0});
+  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn,
+                                 surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
+                                 mesh_handles: svg ? svg.querySelectorAll("circle.mhandle").length : 0,
+                                 welds: svg ? svg.querySelectorAll("circle.weld").length : 0});
   return {update};
 })();
 // ---------------------------------------------------------------- tiles (#76)
