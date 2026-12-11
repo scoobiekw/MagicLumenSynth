@@ -32,6 +32,9 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/patch/load <path>          open a patch file (on this computer), at the next frame
     /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its module
     /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it (values glide)
+    /lumensynth/<matrix>/salvo/save <name>   save a Matrix's Salvo: what is held for Take, else all
+    /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
+    /lumensynth/<matrix>/salvo/remove <name> remove it
     /lumensynth/instance/add <module> [<id>]   add an instance (live, at the next frame)
     /lumensynth/instance/remove <id>       remove an instance and its wires
     /lumensynth/instance/rename <id> <new> give an instance a new id (its addresses follow)

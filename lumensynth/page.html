@@ -110,6 +110,8 @@
   .matrix-head .summary { color: var(--dim); font-size: 11px; }
   .matrix-popout { top: 60px; left: 4vw; right: 4vw; max-height: calc(100vh - 90px); flex-direction: column; align-items: stretch; }
   .matrix-popout .matrix { max-height: none; flex: 1; min-height: 0; }
+  .salvos { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; margin: 2px 0; }
+  .salvos[hidden] { display: none; } .salvos input { width: 9em; }
   .matrix-midi { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
   #fps.amber { color: var(--warn); } #fps.red { color: var(--bad); }
@@ -717,6 +719,36 @@ function updateMidiLearn(midi) {
 // The grid is too big for the Parameters pane, so the pane shows a line saying how many outputs are
 // routed, held and waiting, and Pop out opens the grid in a panel of its own over the page (Done or
 // Escape closes it). The grid is only drawn while that panel is open.
+// A Matrix's Salvos (named sets of crosspoints, kept in the patch), shown while it uses Take:
+// Save keeps what is held for Take (or, with nothing held, every output's routing) under the name
+// typed; Load holds the chosen Salvo's crosspoints for Take. Over OSC they are always there
+// (/lumensynth/<matrix>/salvo/save|load|remove), and a load outside Take mode applies at once.
+function salvoRow(inst) {
+  const el = Object.assign(document.createElement("div"), {className: "salvos", hidden: true});
+  const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "salvo name", maxLength: 64});
+  const save = Object.assign(document.createElement("button"), {className: "small", textContent: "Save salvo",
+                                                                 title: "Save what is held for Take (with nothing held, every output's routing)"});
+  const pick = document.createElement("select");
+  const load = Object.assign(document.createElement("button"), {className: "small", textContent: "Load salvo",
+                                                                 title: "Hold the Salvo's crosspoints for Take"});
+  const addr = action => CFG.control[`salvo_${action}`].replace("{instance}", inst.id);
+  save.onclick = () => { if (name.value.trim()) send(addr("save"), name.value.trim()); };
+  name.onkeydown = e => { if (e.key === "Enter") save.onclick(); };
+  load.onclick = () => { if (pick.value) send(addr("load"), pick.value); };
+  el.append("Salvo", name, save, pick, load);
+  let seen = "";
+  const update = m => {
+    el.hidden = !m.use_take;
+    const sig = JSON.stringify(m.salvos);
+    if (sig === seen) return;
+    seen = sig;
+    const was = pick.value;
+    pick.replaceChildren(...m.salvos.map(n => new Option(n)));
+    if (m.salvos.includes(was)) pick.value = was;
+    load.disabled = !m.salvos.length;
+  };
+  return {el, update};
+}
 const matrixOpen = new Set();                   // Matrices whose grid is popped out: rebuilding the pane keeps it open
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { matrixOpen.clear(); document.querySelectorAll(".matrix-popout").forEach(p => { p.hidden = true; }); }
@@ -729,7 +761,8 @@ function matrixGrid(inst) {
   const open = Object.assign(document.createElement("button"), {className: "small", textContent: "Pop out",
                                                                   title: "Show the whole grid in a panel of its own"});
   top.append(Object.assign(document.createElement("h3"), {textContent: "Crosspoints"}), summary, warn, open);
-  el.append(top);
+  const salvos = [salvoRow(inst), salvoRow(inst)];          // in the pane and in the pop-out
+  el.append(top, salvos[0].el);
   const pop = Object.assign(document.createElement("div"), {className: "popover matrix-popout", hidden: !matrixOpen.has(inst.id)});
   const popHead = Object.assign(document.createElement("div"), {className: "matrix-head"});
   const title = document.createElement("h3");
@@ -739,7 +772,7 @@ function matrixGrid(inst) {
   const popWarn = Object.assign(document.createElement("span"), {className: "warn"});
   const close = Object.assign(document.createElement("button"), {textContent: "Done"});
   popHead.append(title, popWarn, allLabel, close);
-  pop.append(popHead);
+  pop.append(popHead, salvos[1].el);
   el.append(pop);
   let last = null;
   const redraw = () => { seen = ""; if (last) update(last); };
@@ -775,6 +808,7 @@ function matrixGrid(inst) {
       w.title = m.hidden_live ? "Tick show all to see them" : "";
     }
     title.textContent = `${inst.name}: crosspoints`;
+    for (const r of salvos) r.update(m);
     if (pop.hidden) return;                     // drawn only while popped out
     const sig = JSON.stringify(m) + showAll.checked;
     if (sig === seen) return;

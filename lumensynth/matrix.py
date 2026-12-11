@@ -15,6 +15,12 @@ routes until `take` (a Trigger) is fired, and then every held change waits for t
 and lands there together, the last change to each output winning. Turning use take off sends what
 is held on as ordinary changes. What is held lives in the Host, not the patch.
 
+A Salvo is a named set of 1 to n crosspoints, kept in the patch with its Matrix ("salvos":
+{name: {output port: input number}}). Saving one takes what is held for Take, or, with nothing
+held, every output's routing as it stands. Loading one holds its crosspoints for Take while use
+take is on, and otherwise applies them at once, without waiting for the quantize point. The Host
+saves, loads and removes them (/lumensynth/<matrix>/salvo/save|load|remove <name>).
+
 Its grid in the Parameters pane shows its Visible points: a point hidden there (edits.py's view
 edit, kept in the patch's "hidden") still routes; wiring a port shows it again, and a row's new
 spare starts shown.
@@ -26,6 +32,8 @@ KEEPS_SELECTED_ON_AIR = False
 CROSSPOINT = "output"   # the per-port parameter declaration: output<n>, the input it shows
 USE_TAKE = "use_take"   # the toggle that holds crosspoint changes for Take
 TAKE = "take"           # the Trigger that lands them
+SALVOS = "salvos"       # the patch's field of an instance (graph.Instance.extra) keeping its Salvos
+MAX_SALVO_NAME = 64
 
 
 def is_matrix(inst):
@@ -41,6 +49,29 @@ def holds(inst, p=None):
     return p is None or (p.port is not None and p.port[0] == CROSSPOINT)
 
 
+def salvos(inst):
+    """A Matrix instance's Salvos, {name: {output port: input number}}: those well formed."""
+    raw = inst.extra.get(SALVOS)
+    if not isinstance(raw, dict):
+        return {}
+    return {str(name): {str(port): int(n) for port, n in ports.items()
+                        if isinstance(n, (int, float)) and not isinstance(n, bool)}
+            for name, ports in raw.items() if isinstance(ports, dict)}
+
+
+def salvo_names(inst):
+    """A Matrix instance's Salvos' names, sorted ignoring case."""
+    return sorted(salvos(inst), key=str.casefold)
+
+
+def salvo_name(name):
+    """A Salvo's name as kept (trimmed). Raises ValueError for an empty or over-long one."""
+    name = name.strip() if isinstance(name, str) else ""
+    if not 0 < len(name) <= MAX_SALVO_NAME:
+        raise ValueError(f"a Salvo's name is 1 to {MAX_SALVO_NAME} characters")
+    return name
+
+
 def hidden(inst):
     """The ids of a Matrix instance's (graph.Instance) hidden points: those not Visible points."""
     return set(inst.extra.get(HIDDEN, []))
@@ -54,7 +85,8 @@ def grid(inst, instances, pending, held=None):
                   patch order, "wired", "hidden", "live": the input number it shows now (0:
                   none), "pending": the input number waiting for the quantize point, or None,
                   "held": the input number held for Take, or None}],
-     "hidden_live": how many hidden outputs show an input}
+     "hidden_live": how many hidden outputs show an input, "use_take": whether it holds changes
+     for Take, "salvos": its Salvos' names}
     `instances`: the patch's, {id: graph.Instance}, in patch order. `pending`: {output port: the
     input number waiting for the quantize point}, for those that have one. `held`: the same, held
     for Take."""
@@ -73,4 +105,5 @@ def grid(inst, instances, pending, held=None):
                         "pending": None if waiting is None else int(round(waiting)),
                         "held": None if kept is None else int(round(kept))})
     return {"inputs": inputs, "outputs": outputs,
-            "hidden_live": sum(1 for o in outputs if o["hidden"] and o["live"])}
+            "hidden_live": sum(1 for o in outputs if o["hidden"] and o["live"]),
+            "use_take": holds(inst), "salvos": salvo_names(inst)}
