@@ -80,6 +80,14 @@ _Avoid_: mask, alpha (except in a picture)
 Wires that lead from a module back to itself; the wire that closes the loop carries the previous frame.
 _Avoid_: cycle, recursion
 
+**MilkDrop preset**:
+A `.milk` file (MilkDrop 1 and 2's format, which NestDrop, Winamp, projectM and BeatDrop all play; `.milk2` is MilkDrop 3's double preset): base values, per-frame and per-pixel equations, custom waves and shapes, and HLSL warp and composite shaders. The host draws one as a **preset module** (docs/adr/0006).
+_Avoid_: NestDrop preset (NestDrop is one app that plays them), MilkDrop plugin (the Winamp visualiser, not the preset); preset alone (a module Preset is a set of parameter values)
+
+**Preset module**:
+A module the host builds from a MilkDrop preset and draws with its own MilkDrop renderer: its base values become parameters, its audio comes from the audio input, and a patch carries its text.
+_Avoid_: shader module (that one runs an ISF or Shadertoy shader as it is written)
+
 **Plugin module**:
 A module the host builds from an FFGL plugin (a Windows DLL, such as Resolume's Extra Effects): it runs in the app's process in a GL context of its own, its parameters become ports and parameters, and a patch keeps it by its id, with a placeholder where the plugin is missing.
 _Avoid_: shader module (that one is built from a shader's text)
@@ -89,7 +97,7 @@ A module the host builds from an ISF or Shadertoy shader, used unchanged: its in
 _Avoid_: plugin, effect (an Effect is any module with a picture main input and output)
 
 **Shaders folder**:
-The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`) that the host reads shader and plugin modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
+The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
 _Avoid_: plugins folder, shader library (for other apps' folders)
 
 **Tidy**:

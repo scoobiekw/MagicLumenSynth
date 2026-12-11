@@ -94,6 +94,21 @@ loading is skipped on the next start. The host never checks a plugin's licence.
 `lumensynth/ffgl_sources.py` says how a plugin maps onto the graph; the tests build their own
 plugins with `tools/build_ffgl.py` (CMake and Visual Studio's C++ tools).
 
+**MilkDrop presets** (`.milk`, the presets NestDrop, Winamp's MilkDrop 2, projectM and BeatDrop
+play; MilkDrop 3's `.milk2` as its first preset) run as modules, drawn by the host itself
+(docs/adr/0006): their per-frame and per-pixel equations, warp mesh, custom waves and shapes,
+and their HLSL warp and composite shaders, translated to GLSL. Their base values (zoom, rotation,
+warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**; `bass`, `mid`
+and `treb` and the waves come from the audio input (File > Settings, Audio). A picture wired to
+**Picture in** is drawn into the preset's feedback, as NestDrop's sprites are. They live in the
+settings folder's `Shaders\MilkDrop` (subfolders are submenus of **Shaders > MilkDrop**), with the
+images their shaders read beside them or in a `textures` folder; **File > Import shaders…** copies
+them in from NestDrop's presets (`Plugins\Milkdrop2\Presets` in a NestDrop folder in Program Files,
+your home folder, Documents, Desktop or Downloads), Winamp's, projectM's and the Downloads folder,
+zips included, with the textures folder beside them. A patch carries a preset's text. To use
+NestDrop itself instead, receive its Spout output with **Texture In**. `lumensynth/milkdrop_sources.py`
+says how a preset maps onto the graph, and the ADR what the renderer can't do yet.
+
 **Tests:**
 
 ```bash

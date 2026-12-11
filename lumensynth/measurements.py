@@ -26,10 +26,16 @@ Offered with peak=True (audio), take() gives the largest value published since t
 a hit that falls between two frames is not lost; once taken, it starts again from the latest.
 An owner withdraws what it offered (withdraw), and only what it still owns: a Tracker's service
 rebuilt by a live edit offers the same names before the old one is released.
+
+An input may also publish a block of samples under a name (publish_samples: the audio input's
+waveform, "audio/wave", which MilkDrop presets draw), kept as the latest block, not as a value a
+Follower can follow; a snapshot gives it (samples), and its owner withdraws it with the rest.
 """
 import threading
 from dataclasses import dataclass
 from types import MappingProxyType
+
+import numpy as np
 
 UNIPOLAR, BIPOLAR = "unipolar", "bipolar"
 POLARITIES = (UNIPOLAR, BIPOLAR)
@@ -48,10 +54,15 @@ class Offer:
 class Snapshot:
     """The Measurements as one frame sees them: frozen."""
 
-    def __init__(self, values=None, offers=None, restarts=None):
+    def __init__(self, values=None, offers=None, restarts=None, samples=None):
         self._values = MappingProxyType(dict(values or {}))
         self._offers = MappingProxyType(dict(offers or {}))
         self._restarts = MappingProxyType(dict(restarts or {}))
+        self._samples = MappingProxyType(dict(samples or {}))
+
+    def samples(self, name):
+        """The latest block of samples published as `name` (a read-only NumPy array), or None."""
+        return self._samples.get(name)
 
     def value(self, name):
         """The Measurement's value, 0 if nothing offers it (a deleted Tracker, no audio device)."""
@@ -90,6 +101,7 @@ class Measurements:
         self._latest = {}           # name -> the last value published
         self._peaks = {}            # name -> the largest since the last take (peak offers only)
         self._restarts = {}         # name -> how many times its input has started again
+        self._samples = {}          # name -> (owner, the latest block of samples)
 
     def offer(self, name, label, polarity, group=None, peak=False, owner=None):
         if polarity not in POLARITIES:
@@ -105,6 +117,8 @@ class Measurements:
             for name in [n for n, o in self._owners.items() if o is owner and (names is None or n in names)]:
                 for d in (self._offers, self._owners, self._latest, self._peaks, self._restarts):
                     d.pop(name, None)
+            for name in [n for n, (o, _) in self._samples.items() if o is owner and (names is None or n in names)]:
+                del self._samples[name]
 
     def rename(self, old, new):
         """An input named `old` is now `new`: its Measurements "<old>/<what>" become "<new>/<what>"
@@ -138,9 +152,20 @@ class Measurements:
                 if offer.peak:
                     self._peaks[name] = max(self._peaks.get(name, v), v)
 
+    def publish_samples(self, name, samples, owner=None):
+        """The latest block of samples `name` (any thread): a copy is kept, read-only. An owner
+        that offers nothing (withdrawn: its device stopped) is ignored, as publish ignores names
+        nobody offers, so a block published as it withdraws isn't kept."""
+        block = np.array(samples, dtype=np.float32)
+        block.flags.writeable = False
+        with self._lock:
+            if owner is not None and not any(o is owner for o in self._owners.values()):
+                return
+            self._samples[name] = (owner, block)
+
     def take(self):
         """A frozen Snapshot of every Measurement now (peak offers: the peak since the last take)."""
         with self._lock:
             values = {**self._latest, **self._peaks}
             self._peaks = {}
-            return Snapshot(values, self._offers, self._restarts)
+            return Snapshot(values, self._offers, self._restarts, {n: b for n, (_, b) in self._samples.items()})

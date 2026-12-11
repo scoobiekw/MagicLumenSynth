@@ -20,6 +20,7 @@ from lumensynth import Host, ffgl_sources, node_graph, shader_folders, shader_im
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 FLAT = '/*{"INPUTS": []}*/\nvoid main() { gl_FragColor = vec4(%s); }\n'
 PLUGIN = shader_folders.EXTENSIONS["FFGL"][0]      # .dll on Windows, .bundle elsewhere
+PRESET = "[preset00]\nzoom=1.01\nper_frame_1=rot = 0.1*sin(time);\n"
 TABS = json.dumps({"name": "Toy", "shadertoy_tabs": {"Image": "void mainImage(out vec4 c, in vec2 f) { c = vec4(1.0); }"}})
 
 
@@ -65,17 +66,18 @@ def test_the_shaders_menu_nests_each_kinds_folders_folders_first():
 
     entries = [entry("isf_b", "B", "ISF"), entry("isf_a", "a", "ISF", "glitch"),
                entry("isf_c", "C", "ISF", "Glitch", "Deep"), entry("isf_d", "D", "ISF", "Colour"),
-               entry("ffgl_x", "X", "FFGL", "Resolume Arena")]
-    menu = shader_folders.menu(entries, {"ISF": "I", "Shadertoy": "S", "FFGL": "F"})
-    assert labels(menu) == ["ISF", "Shadertoy", "FFGL", "NestDrop", "Rescan the Shaders folder"]
+               entry("ffgl_x", "X", "FFGL", "Resolume Arena"),
+               entry("milkdrop_y", "Y", "MilkDrop", "NestDrop", "Cream of the Crop")]
+    menu = shader_folders.menu(entries, {"ISF": "I", "Shadertoy": "S", "FFGL": "F", "MilkDrop": "M"})
+    assert labels(menu) == ["ISF", "Shadertoy", "FFGL", "MilkDrop", "Rescan the Shaders folder"]
     assert labels(submenu(menu, "ISF")) == ["Colour", "glitch", "B"]
     assert labels(submenu(menu, "ISF", "glitch")) == ["Deep", "a"]          # one folder, whatever its case
     assert submenu(menu, "ISF", "glitch", "Deep") == [{"label": "C", "title": "C (isf_c 1.0.0)", "module": "isf_c"}]
     assert submenu(menu, "FFGL", "Resolume Arena")[0]["module"] == "ffgl_x"
     [empty] = submenu(menu, "Shadertoy")
     assert empty["enabled"] is False and "S" in empty["title"]
-    nestdrop = next(i for i in menu if i.get("label") == "NestDrop")
-    assert nestdrop["enabled"] is False and "items" not in nestdrop          # greyed out until it exists
+    assert submenu(menu, "MilkDrop", "NestDrop", "Cream of the Crop")[0]["module"] == "milkdrop_y"
+    assert all(i.get("enabled", True) for i in menu)                         # nothing greyed out: NestDrop is MilkDrop's
 
 
 def test_the_add_menu_shows_shaders_by_kind_as_their_folders_nest_and_adds_from_deep_in(ctx, tmp_path):
@@ -125,6 +127,8 @@ def test_the_old_layout_is_moved_in(tmp_path):
     write(old / "Logo" / "Logo.fs", FLAT % "1.0")
     write(old / "Logo" / "red.png", "png")
     write(old / "Toy.json", TABS)
+    write(old / "Loose.milk", PRESET)
+    write(old / "NestDrop" / "Pack" / "Kept.milk", PRESET)      # once offered as a kind to come
     plugins = tmp_path / shader_import.OLD_PLUGINS
     write(plugins / "Pack" / ("Thing" + PLUGIN), "dll")
     picked = tmp_path / "far" / ("Picked" + PLUGIN)
@@ -138,7 +142,9 @@ def test_the_old_layout_is_moved_in(tmp_path):
     assert (where["Shadertoy"] / "Toy.json").is_file()
     assert (where["FFGL"] / "Pack" / ("Thing" + PLUGIN)).is_file() and not plugins.exists()
     assert (where["FFGL"] / ("Picked" + PLUGIN)).is_file() and picked.is_file()          # copied, not moved
-    assert sorted(p.name for p in old.iterdir()) == ["FFGL", "ISF", "Shadertoy"]
+    assert (where["MilkDrop"] / "Loose.milk").is_file()
+    assert (where["MilkDrop"] / "NestDrop" / "Pack" / "Kept.milk").is_file()
+    assert sorted(p.name for p in old.iterdir()) == ["FFGL", "ISF", "MilkDrop", "Shadertoy"]
     kept = json.loads((tmp_path / ffgl_sources.CACHE_FILE).read_text())
     assert "picked" not in kept
     assert kept["cache"][str(where["FFGL"] / "Pack" / ("Thing" + PLUGIN))]["bad"]        # still marked bad

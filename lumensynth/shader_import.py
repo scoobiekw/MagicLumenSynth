@@ -3,7 +3,8 @@
 prepare() makes each kind's folder and moves the host's old ones in (Shaders/*.fs and *.json,
 FFGL Plugins, and plugin files picked by hand). The host reads nothing elsewhere: File > Import
 shaders (scan, bring_in) offers what is in the usual other places (the standard ISF folders,
-Resolume's Extra Effects, the Downloads folder) and copies what the user picks in, each into a
+Resolume's Extra Effects, NestDrop's, Winamp's and projectM's MilkDrop presets, with the
+textures folder beside them, and the Downloads folder) and copies what the user picks in, each into a
 subfolder named after where it came from (Shaders/FFGL/Resolume Arena, Shaders/ISF/Downloads).
 In Downloads, zips are looked into too, if they pass a reality check (not too big, not too many
 files, no zip bomb); what they hold is copied into a folder named after each zip.
@@ -17,7 +18,7 @@ import sys
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from . import ffgl_sources, shader_folders, shader_sources
+from . import ffgl_sources, milkdrop_sources, shader_folders, shader_sources
 
 log = logging.getLogger("lumensynth.shaders")
 
@@ -55,10 +56,20 @@ def _prune(folder):
         pass
 
 
+def _loose_kind(path):
+    """The kind's folder a file left loose in Shaders belongs in: a .json is Shadertoy's, a .milk
+    or .milk2 MilkDrop's, the rest (an ISF shader and what sits beside it) ISF's."""
+    suffix = path.suffix.lower()
+    if suffix == ".json":
+        return "Shadertoy"
+    return "MilkDrop" if suffix in shader_folders.EXTENSIONS["MilkDrop"] else "ISF"
+
+
 def prepare(settings):
     """Make each kind's folder under the settings folder `settings`, first moving the old layout
     in (see the module docstring). Anything left loose in Shaders (not in a kind's folder) is
-    sorted in too: a .json to Shadertoy, the rest (an ISF shader and what sits beside it) to ISF."""
+    sorted in too (_loose_kind); a folder named after NestDrop (OLD_NAMES), once offered as a
+    kind to come, goes into MilkDrop's whole."""
     settings = Path(settings)
     root, where = settings / shader_folders.ROOT, shader_folders.folders(settings)
     try:
@@ -66,9 +77,10 @@ def prepare(settings):
             for child in list(root.iterdir()):
                 if child.name.lower() in {k.lower() for k in (*shader_folders.KINDS, *shader_folders.PLANNED)}:
                     continue
+                old_kind = "MilkDrop" if child.name.lower() in {n.lower() for n in shader_folders.OLD_NAMES} else None
                 files = [child] if child.is_file() else [p for p in child.rglob("*") if p.is_file()]
                 for f in files:
-                    k = "Shadertoy" if f.suffix.lower() == ".json" else "ISF"
+                    k = old_kind or _loose_kind(f)
                     _move(f, where[k] / f.relative_to(root))
                 if child.is_dir():
                     _prune(child)
@@ -140,6 +152,7 @@ def places():
     for n, d in enumerate(shader_sources.standard_dirs()):
         out.append(("ISF", "ISF" if n == 0 else f"ISF {n + 1}", d, True))
     out += [("FFGL", app, d, True) for app, d in zip(ffgl_sources.RESOLUME_APPS, ffgl_sources.resolume_dirs())]
+    out += [("MilkDrop", name, d, True) for name, d in milkdrop_sources.standard_dirs()]
     down = downloads_folder()
     if down is not None:
         out += [(k, "Downloads", down, False) for k in shader_folders.KINDS]
@@ -158,6 +171,8 @@ def _looks_like(k, data):
         return b"plugMain" in data
     if len(data) > LARGEST:
         return False
+    if k == "MilkDrop":
+        return milkdrop_sources.looks_like(data)
     text = data.decode("utf-8", errors="replace")
     if k == "ISF":
         return shader_sources.isf_header(text) is not None
@@ -337,6 +352,9 @@ def bring_in(settings, ids):
         folder, into = Path(folder), where[k] / name
         if everything:
             copies = [(p.relative_to(folder), p) for p in _walk(folder, None)]
+            textures = milkdrop_sources.textures_beside(folder) if k == "MilkDrop" else None
+            if textures is not None:                            # the images MilkDrop's shaders read
+                copies += [(Path("textures") / p.relative_to(textures), p) for p in _walk(textures, None)]
         else:
             copies = [c for _, cs in _files(k, folder, False, walked) for c in cs]
         for rel, src in copies:

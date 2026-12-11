@@ -1,0 +1,39 @@
+MILKDROP_PRESET_VERSION=201
+PSVERSION=2
+PSVERSION_WARP=2
+PSVERSION_COMP=2
+[preset00]
+fDecay=1.000000
+fGammaAdj=1.000000
+nWaveMode=6
+fWaveAlpha=1.0
+fWaveParam=0.3
+wave_r=0.9
+wave_g=0.9
+wave_b=1.0
+wave_x=0.5
+wave_y=0.3
+zoom=0.990000
+rot=0.000000
+warp=0.000000
+per_frame_1=q1 = time*0.5;
+per_frame_2=q2 = 0.5 + 0.4*sin(time);
+per_frame_3=wave_mystery = 0.3 + 0.4*sin(time*0.8);
+per_pixel_1=dx = 0.003*sin(y*10 + q1);
+warp_1=`sampler sampler_pw_noise_lq;
+warp_2=`float4 texsize_noise_lq;
+warp_3=`float3 tint(float3 c) { return lerp(c, c.zxy, 0.02); }
+warp_4=`shader_body
+warp_5=`{
+warp_6=`    float2 d = 0.002 * (tex2D(sampler_pw_noise_lq, uv * 0.5 + q1 * 0.01).xy - 0.5);
+warp_7=`    float3 c = tex2D(sampler_main, uv + d);
+warp_8=`    ret = tint(c) * 0.97 + 0.02 * GetBlur1(uv);
+warp_9=`    ret -= 0.004;
+warp_10=`}
+comp_1=`shader_body
+comp_2=`{
+comp_3=`    float3 c = tex2D(sampler_main, uv).xyz;
+comp_4=`    float glow = saturate(lum(GetBlur1(uv)) * 2);
+comp_5=`    ret = c + float3(0.1, 0.2, 0.4) * glow * q2;
+comp_6=`    ret *= 1 + 0.2*frac(time);
+comp_7=`}

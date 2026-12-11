@@ -51,6 +51,10 @@ ffgl    An FFGL plugin's module (ffgl_host.py, ffgl_sources.py): before the pass
         in its own GL context and binds what it drew. Sets shader_result (8-bit sRGB, straight
         alpha) and shader_opaque (0), as shader does.
 
+milkdrop  A MilkDrop preset's module (milkdrop_host.py, milkdrop_sources.py): before the pass,
+        draws the preset's frame (per-frame and per-pixel equations, warp, waves, shapes,
+        composite) and binds it. Sets shader_result (8-bit sRGB) and shader_opaque (1).
+
 viewer  A Viewer (viewers.py): a module with no pass. Sets nothing.
 
 texture_in, ndi, camera
@@ -120,6 +124,7 @@ from . import routers, screens, spectral, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .ffgl_host import FfglService
+from .milkdrop_host import MilkService
 from .shader_host import ShaderService
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
@@ -543,4 +548,5 @@ class DmxInService(Service):
 
 SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
-            "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService}
+            "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
+            "milkdrop": MilkService}

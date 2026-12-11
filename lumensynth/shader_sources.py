@@ -45,7 +45,7 @@ import zlib
 from dataclasses import replace
 from pathlib import Path
 
-from . import shader_folders
+from . import milkdrop_sources, shader_folders
 from .declared_inputs import DeclaredInput, to_graph
 from .manifest import DEFAULT_GLIDE, MIX, Manifest, ManifestError, Parameter, Port
 from .shader_host import CHOICE_INPUT, CHOICE_NONE, RESULT, Channel, Pass, Shader
@@ -76,12 +76,12 @@ def standard_dirs():
 
 
 def shader_dirs(folder):
-    """Where the host finds shaders: the settings folder's Shaders/ISF and Shaders/Shadertoy (none
-    without a settings folder)."""
+    """Where the host finds shaders: the settings folder's Shaders/ISF, Shaders/Shadertoy and
+    Shaders/MilkDrop (milkdrop_sources.py; none without a settings folder)."""
     if not folder:
         return []
     where = shader_folders.folders(folder)
-    return [where["ISF"], where["Shadertoy"]]
+    return [where["ISF"], where["Shadertoy"], where["MilkDrop"]]
 
 
 def _slug(name):
@@ -425,7 +425,7 @@ def load_file(path):
 def find(dirs):
     """Every shader module in `dirs` (shader_dirs), the first of each id and version found, each
     with its submenus under its folder (shader_folders.place); a file that isn't one is logged
-    and passed over."""
+    and passed over. MilkDrop presets (.milk, .milk2) are read by milkdrop_sources.find."""
     found = []
     for d in dirs:
         d = Path(d)
@@ -436,6 +436,8 @@ def find(dirs):
                 found.append(replace(load_file(path), folder=shader_folders.place(path, d)))
             except (ManifestError, OSError, ValueError) as e:
                 log.info("passed over %s: %s", path, e)
+        if d.name.lower() not in ("isf", "shadertoy"):            # not another kind's folder
+            found += milkdrop_sources.find([d])
     return found
 
 
@@ -479,7 +481,9 @@ def from_embedded(raw, dirs=()):
                         _image_folder(raw["text"], dirs))
     if raw.get("dialect") == "shadertoy":
         return load_shadertoy(raw["text"], str(raw.get("name") or "shadertoy"))
-    raise ManifestError(f"a patch's shader is ISF or Shadertoy, not {raw.get('dialect')!r}")
+    if raw.get("dialect") == "milkdrop":
+        return milkdrop_sources.from_embedded(raw, [d for d in dirs if Path(d).name == "MilkDrop"] or dirs)
+    raise ManifestError(f"a patch's shader is ISF, Shadertoy or MilkDrop, not {raw.get('dialect')!r}")
 
 
 def add(folder, filename, text, extra=None):
