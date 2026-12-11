@@ -1095,7 +1095,8 @@ function render(s) {
   $("gpuWarning").textContent = s.gpu_warning ? "GPU: " + s.gpu_warning : "";
   $("sessionError").textContent = s.session_error || "";
   const sig = s.instances.map(i => i.id + ":" + i.module + ":" + (i.inputs || []).length       // a Router's inputs grow
-    + ":" + (i.plugin ? i.plugin.shape : "")).join(",");          // a plugin's labels, visibility, options
+    + ":" + (i.plugin ? i.plugin.shape : "")                      // a plugin's labels, visibility, options
+    + ":" + (i.params || []).map(p => p.id).join(" ")).join(",");  // a Mapping's surfaces' parameters come and go
   if (sig !== structure) { structure = sig; buildInstances(s); }
   for (const inst of s.instances) {
     const u = updaters[inst.id];

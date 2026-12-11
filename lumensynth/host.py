@@ -496,20 +496,15 @@ class Host:
             iid = raw.get("id")
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
-            m = self.module_of(raw)
-            m = m.grown(wired_in.get(iid, ()), wired_out.get(iid, ()))    # growing rows, as wired
+            m = self._grown(raw, wired_in, wired_out)
             seed = _seed(raw.get("seed"), iid)
             instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
                                                      _per_beat(raw), raw.get("mods"), seed),
                                       name=str(raw.get("name", iid)), seed=seed,
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS},
                                       kept=_kept(raw, m) if m.plugin is not None else {})
-        for inst in instances.values():
-            if inst.manifest.id == mapping_module.MODULE and mapping_module.FIELD in inst.extra:
-                try:
-                    inst.extra[mapping_module.FIELD] = mapping_module.normalize(inst.extra[mapping_module.FIELD])
-                except mapping_module.MappingError as e:
-                    raise ManifestError(f"instance {inst.id}'s mapping: {e}") from None
+            if m.id == mapping_module.MODULE and mapping_module.FIELD in raw:
+                instances[iid].extra[mapping_module.FIELD] = mapping_module.of(raw)     # checked by _grown
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -520,6 +515,19 @@ class Host:
             instances[dst].wires[inp] = (src, out)
             instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
         return instances
+
+    def _grown(self, raw, wired_in, wired_out):
+        """A patch instance's module as it has it (Manifest.grown): its growing rows as wired
+        (wired_in, wired_out: _wired's), and its per-item parameters, one set per item it holds (a
+        Mapping's surfaces). Raises ManifestError."""
+        iid, m = raw.get("id"), self.module_of(raw)
+        items = {}
+        if m.id == mapping_module.MODULE:
+            try:
+                items = mapping_module.items(mapping_module.of(raw))
+            except mapping_module.MappingError as e:
+                raise ManifestError(f"instance {iid}'s mapping: {e}") from None
+        return m.grown(wired_in.get(iid, ()), wired_out.get(iid, ()), items)
 
     def module_of(self, raw):
         """The module a patch instance names. An FFGL plugin's (ffgl_...) that isn't installed is a
@@ -1413,9 +1421,33 @@ class Host:
                         inst.extra.pop(edits_module.HIDDEN, None)
                     if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                         inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
+                self._regrow_mappings(edited)
             elif not self._swap_in(before, edited, edits):
                 return
+            self._forget_surfaces(before, edited)
         self._changed()
+
+    def _regrow_mappings(self, edited):
+        """After in-place edits (host locked): each Mapping's per-surface parameters follow its
+        surfaces, added at their defaults or dropped (modulators too), nothing compiling."""
+        wired_in, wired_out = _wired(edited.get("wires", []))
+        for raw in edited["instances"]:
+            if raw.get("module") == mapping_module.MODULE:
+                inst = self.graph.instances[raw["id"]]
+                inst.manifest = self._grown(raw, wired_in, wired_out)
+                inst.values.adopt(inst.manifest)
+
+    def _forget_surfaces(self, before, edited):
+        """A surface an edit removed from a Mapping that stays takes the MIDI mappings of its
+        parameters with it, as its id may come back for a new surface (host locked)."""
+        after = {raw["id"]: raw for raw in edited["instances"]}
+        for raw in before["instances"]:
+            if raw.get("module") != mapping_module.MODULE or raw["id"] not in after:
+                continue
+            gone = set(mapping_module.items(mapping_module.of(raw))[mapping_module.SURFACES]) - set(
+                mapping_module.items(mapping_module.of(after[raw["id"]]))[mapping_module.SURFACES])
+            per_item = [p.id for p in self.module_of(raw).parameters if p.per_item == mapping_module.SURFACES]
+            self.midi_map.forget([f"{PREFIX}/{raw['id']}/{sid}_{pid}" for sid in sorted(gone) for pid in per_item])
 
     def _history(self, iid):
         if iid not in self._map_history:
