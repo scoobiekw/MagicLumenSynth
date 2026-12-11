@@ -112,7 +112,8 @@ def test_a_source_shows_its_picture_right_way_up_in_linear_light_premultiplied(c
     assert np.allclose(out[0, 0], (1, 0, 0, 1), atol=1e-3)
     half = srgb(128) * 128 / 255
     assert np.allclose(out[1, 3], (half, half, half, 128 / 255), atol=2e-3)
-    assert status == {"system": "ndi", "source": "any", "receiving": True, "size": [4, 2], "error": None}
+    assert status == {"system": "ndi", "source": "any", "receiving": True, "size": [4, 2], "error": None,
+                      "rate": 1.0, "dropped": None, "via": None}       # one frame in the last second
 
 
 def test_alpha_off_makes_it_opaque(ctx):

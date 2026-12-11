@@ -1005,7 +1005,10 @@ function render(s) {
     u.err.textContent = inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning)) || "";
     if (inst.receives_over) {
       const r = inst.source;
-      const size = r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "";
+      const size = (r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "")
+        + (r && r.receiving && r.rate != null ? ` · ${r.rate} fps` : "")
+        + (r && r.dropped ? ` · ${r.dropped} dropped` : "")
+        + (r && r.via ? ` · ${r.via}` : "");
       u.sends.textContent = !r ? `${inst.receives_over}: not receiving`
         : r.error ? `${inst.receives_over}: ${r.error}`
         : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`;
