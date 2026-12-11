@@ -7,13 +7,15 @@ the node graph's `position`) and its service (services.MappingService) draws it.
         {"id": "surface1", "name": "Left wall", "input": 1,
          "from": [[0, 0], [0.5, 0], [0.5, 1], [0, 1]],
          "to":   [[0.02, 0.05], [0.97, 0.0], [1.0, 0.96], [0.0, 1.0]],
-         "flip": [false, false]}],
+         "flip": [false, false], "turn": 0}],
       "masks": [], "screen": {...}}
 
 Every point is frame-relative 0..1, origin top-left, +y down (regions.py); corners run top-left,
 top-right, bottom-right, bottom-left. `from` is the surface's input region in its input picture
 (`input`: the Mapping's input picture<n>), `to` its corner pin on the output. `flip` mirrors
-the picture [horizontally, vertically] inside the pin. Surfaces draw in order, later ones over
+the picture [horizontally, vertically] inside the pin, and `turn` turns it 0-3 quarter turns
+clockwise (the corner cycle), so `from` and `to` stay in screen order whichever way it is
+pinned. Surfaces draw in order, later ones over
 earlier ones. Absent `mapping`: one surface showing all of picture1 over all of the output
 (default()). Fields this build doesn't read (masks, screen, a surface's mesh or soft edges:
 later tickets) are kept as they are.
@@ -27,13 +29,14 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         (surface<n>) and a name ("Surface <n>", or "<name> copy")
     {"op": "map_remove", "id", "surface"}
     {"op": "map_order", "id", "order": [surface ids]}     every surface, in its new order
-    {"op": "map_surface", "id", "surface", "name"?, "input"?, "flip"?}   its other fields
+    {"op": "map_surface", "id", "surface", "name"?, "input"?, "flip"?, "turn"?}   its other fields
     {"op": "map_cycle", "id", "surface"}
         cycle which corner is which: the picture turns a quarter turn clockwise inside the pin
-        (its top-left goes where the top-right corner is), for a surface pinned rotated
-The Host also takes, for its undo (Host.apply_edits):
-    {"op": "map_gesture", "id", "gesture": "start" | "end"}   a drag: the edits between are
-                                                              one undo step
+        (its top-left goes where the top-right corner is), for a surface pinned rotated; its
+        corners keep their places
+The Host also takes, for its undo (Host.apply_edits, History):
+    {"op": "map_gesture", "id", "gesture": "start" | "end"}   a drag: the map_points edits
+                                                              between are one undo step
     {"op": "map_undo", "id"}, {"op": "map_redo", "id"}
 
 Mapping files (Mappings): a calibration kept on its own, `<name>.lsmap` in the settings
@@ -42,6 +45,7 @@ folder's `mappings` folder: {"format": 1, "mapping": {...}, "width", "height"}.
 import copy
 import os
 import re
+import time
 
 from . import regions
 from .store import Library
@@ -55,6 +59,7 @@ OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE) 
 HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO)                                        # the Host's own
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 UNDO_DEPTH = 200                # undo steps kept per Mapping
+GESTURE_IDLE = 5.0              # s: a gesture with no edit for this long has ended (its end was lost)
 MAPPINGS = "mappings"           # the settings folder's folder of mapping files
 EXT = ".lsmap"
 FILE_FORMAT = 1
@@ -73,7 +78,7 @@ def is_mapping(inst):
 def surface(sid, name=None, **fields):
     """A surface with its defaults: all of picture1 over the whole output."""
     return {"id": sid, "name": name or _readable(sid), "input": 1, "from": regions.as_list(regions.FULL),
-            "to": regions.as_list(regions.FULL), "flip": [False, False], **fields}
+            "to": regions.as_list(regions.FULL), "flip": [False, False], "turn": 0, **fields}
 
 
 def default():
@@ -111,6 +116,10 @@ def _surface(raw):
     if not (isinstance(flip, (list, tuple)) and len(flip) == 2 and all(isinstance(f, bool) for f in flip)):
         raise MappingError(f"surface {sid}'s flip is [horizontal, vertical] true/false, not {flip!r}")
     out["flip"] = list(flip)
+    turn = raw.get("turn", 0)
+    if isinstance(turn, bool) or not isinstance(turn, int) or not 0 <= turn <= 3:
+        raise MappingError(f"surface {sid}'s turn is 0-3 quarter turns, not {turn!r}")
+    out["turn"] = turn
     return out
 
 
@@ -207,11 +216,11 @@ def apply(mapping, edit):
             corners[n - 1] = [x, y]
         s[which] = corners
     elif op == MAP_SURFACE:
-        for key in ("name", "input", "flip"):
+        for key in ("name", "input", "flip", "turn"):
             if key in edit:
                 s[key] = edit[key]
     elif op == MAP_CYCLE:
-        s["to"] = s["to"][1:] + s["to"][:1]
+        s["turn"] = (s.get("turn", 0) + 1) % 4
     else:
         raise MappingError(f"not a mapping edit: {edit!r}")
     index = next(i for i, x in enumerate(m["surfaces"]) if x["id"] == s["id"]) if op != MAP_REMOVE else None
@@ -266,3 +275,53 @@ class Mappings:
                     raise MappingError(f"the mapping file's {key} is a whole number of px, not {v!r}")
                 out[key] = v
         return out
+
+
+class History:
+    """A Mapping's undo and redo: its mappings as they were before each edit, one step per edit,
+    or per gesture (a drag: the map_points edits between its start and end). Any other edit ends
+    a gesture, and so does GESTURE_IDLE seconds without one, so a lost end never folds the rest
+    of the session into one step. `clock`: seconds, monotonic (tests give their own)."""
+
+    def __init__(self, clock=time.monotonic):
+        self.undo, self.redo = [], []
+        self.clock = clock
+        self._gesture = None        # the time of the open gesture's last edit, or None
+        self._pushed = False        # the open gesture has its undo step
+
+    def saved(self):
+        """Its state, for restore(): an edit that fails leaves the history as it was."""
+        return list(self.undo), list(self.redo), self._gesture, self._pushed
+
+    def restore(self, state):
+        undo, redo, self._gesture, self._pushed = state
+        self.undo, self.redo = list(undo), list(redo)
+
+    def start(self):
+        self._gesture, self._pushed = self.clock(), False
+
+    def end(self):
+        self._gesture, self._pushed = None, False
+
+    def record(self, before, points_only):
+        """An edit changed the mapping from `before`; `points_only`: it only moved points (a
+        gesture coalesces those)."""
+        if not points_only or (self._gesture is not None and self.clock() - self._gesture > GESTURE_IDLE):
+            self.end()
+        if self._gesture is not None:
+            self._gesture = self.clock()
+            if self._pushed:
+                return                  # a drag: its first edit kept the step
+            self._pushed = True
+        self.undo = (self.undo + [before])[-UNDO_DEPTH:]
+        self.redo = []
+
+    def step(self, current, back=True):
+        """Undo (back) or redo: the mapping to go to, or None when there is nothing to; `current`
+        goes onto the other list."""
+        self.end()
+        take, give = (self.undo, self.redo) if back else (self.redo, self.undo)
+        if not take:
+            return None
+        give.append(current)
+        return take.pop()

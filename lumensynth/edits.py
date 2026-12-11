@@ -62,6 +62,12 @@ def _find(patch, iid):
     raise ManifestError(f"no instance {iid!r} in the patch")
 
 
+def instance(patch, iid):
+    """The patch's instance dict with id `iid`, ignoring case. Raises ManifestError."""
+    found = _find(patch, iid)
+    return next(i for i in patch["instances"] if i["id"] == found)
+
+
 def _port(value, what):
     if not (isinstance(value, (list, tuple)) and len(value) == 2 and all(isinstance(v, str) for v in value)):
         raise ManifestError(f"a wire's {what} is [instance, port], not {value!r}")
@@ -178,8 +184,8 @@ def apply(patch, edits, main_ports=None):
             else:
                 _show(patch, iid, port)
         elif op in mapping.OPS:
-            iid = _find(patch, edit.get("id"))
-            inst = next(i for i in patch["instances"] if i["id"] == iid)
+            inst = instance(patch, edit.get("id"))
+            iid = inst["id"]
             if inst.get("module") != mapping.MODULE:
                 raise ManifestError(f"{iid} isn't a Mapping")
             try:

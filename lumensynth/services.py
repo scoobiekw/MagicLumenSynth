@@ -200,11 +200,18 @@ class LightService(Service):
 
 ENCODE = """#version 330 core
 uniform sampler2D picture;
+uniform int highlights;     // 1: roll off above the knee, as Video Out's shader (a Mapping's send)
 out vec4 sent;
+const float KNEE = 0.5;
 void main() {
     vec4 v = texelFetch(picture, ivec2(gl_FragCoord.xy), 0);
     float a = clamp(v.a, 0.0, 1.0);
-    vec3 c = a > 0.0 ? clamp(v.rgb / a, 0.0, 1.0) : vec3(0.0);
+    vec3 c = a > 0.0 ? max(v.rgb / a, 0.0) : vec3(0.0);
+    if (highlights == 1) {
+        vec3 e = max(c - KNEE, 0.0);
+        c = mix(c, KNEE + (1.0 - KNEE) * e / (e + 1.0 - KNEE), step(KNEE, c));
+    }
+    c = min(c, 1.0);
     c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
     sent = vec4(c, a);
 }
@@ -215,11 +222,11 @@ class SendService(Service):
     """Encodes an Output's picture into an RGBA8 texture (the frame it sends) and sends it over
     the host's video system."""
 
-    def __init__(self, graph, size=None):
+    def __init__(self, graph):
         self.graph = graph
         ctx = graph.ctx
         self.texture = self.fbo = None
-        self.resize(size or graph.size)
+        self.resize(graph.size)
         self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=ENCODE)
         self.vao = ctx.vertex_array(self.program, [])
 
@@ -281,6 +288,7 @@ uniform vec2 out_size;
 uniform mat3 to_unit;       // an output point (frame-relative, +y down) -> the corner pin's unit square
 uniform mat3 to_input;      // the unit square -> the input region (frame-relative, +y down)
 uniform ivec2 flip;
+uniform int turn;           // quarter turns clockwise
 out vec4 picture;
 void main() {
     vec2 p = vec2(gl_FragCoord.x / out_size.x, 1.0 - gl_FragCoord.y / out_size.y);
@@ -289,31 +297,12 @@ void main() {
     vec2 uv = q.xy / q.z;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
     uv = mix(uv, 1.0 - uv, vec2(flip));
+    for (int i = 0; i < turn; i++) uv = vec2(uv.y, 1.0 - uv.x);     // what the turned picture shows here
     vec3 r = to_input * vec3(uv, 1.0);
     vec2 at = r.xy / r.z;
     picture = lumen_picture(texture(source, vec2(at.x, 1.0 - at.y)), source_kind);
 }
 """
-
-MAP_ENCODE = """#version 330 core
-uniform sampler2D picture;
-uniform int highlights;
-out vec4 sent;
-const float KNEE = 0.5;
-void main() {
-    vec4 v = texelFetch(picture, ivec2(gl_FragCoord.xy), 0);
-    float a = clamp(v.a, 0.0, 1.0);
-    vec3 c = a > 0.0 ? max(v.rgb / a, 0.0) : vec3(0.0);
-    if (highlights == 1) {
-        vec3 e = max(c - KNEE, 0.0);
-        c = mix(c, KNEE + (1.0 - KNEE) * e / (e + 1.0 - KNEE), step(KNEE, c));
-    }
-    c = min(c, 1.0);
-    c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-    sent = vec4(c, a);
-}
-"""
-
 
 def _gl_matrix(h):
     """A numpy 3x3 (row-major) as a GLSL mat3 uniform's value (column-major)."""
@@ -331,8 +320,6 @@ class MappingService(SendService):
         self.output = self.output_fbo = None
         self.surface_program = ctx.program(vertex_shader=SURFACE_VERTEX, fragment_shader=PRELUDE + SURFACE)
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
-        self.encode = ctx.program(vertex_shader=VERTEX, fragment_shader=MAP_ENCODE)
-        self.encode_vao = ctx.vertex_array(self.encode, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self._key, self._surfaces = None, []    # the surfaces as last drawn, and their matrices
 
@@ -380,7 +367,7 @@ class MappingService(SendService):
                 texture.use(0)
                 self.sampler.use(0)
                 for name, value in (("source", 0), ("source_kind", kind), ("box", box), ("to_unit", to_unit),
-                                    ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"]))):
+                                    ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"])):
                     if name in prog:
                         prog[name].value = value
                 self.surface_vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
@@ -409,10 +396,10 @@ class MappingService(SendService):
     def after(self, inst, params, on_air):
         self.resize(self.output.size)
         self.output.use(0)
-        self.encode["picture"].value = 0
-        self.encode["highlights"].value = int(params["highlights"] == "roll_off")
+        self.program["picture"].value = 0
+        self.program["highlights"].value = int(params["highlights"] == "roll_off")
         self.fbo.use()
-        self.encode_vao.render(moderngl.TRIANGLES, vertices=3)
+        self.vao.render(moderngl.TRIANGLES, vertices=3)
         name, sends = params["sender"].strip(), self.graph.sends
         if not name:                            # no sender name: nothing is sent
             sends.status.pop(inst.id, None)
@@ -422,7 +409,7 @@ class MappingService(SendService):
             sends.open(sends.system, name, inst.id)
 
     def release(self):
-        for obj in (self.surface_vao, self.surface_program, self.encode_vao, self.encode, self.sampler,
+        for obj in (self.surface_vao, self.surface_program, self.sampler,
                     self.output_fbo, self.output):
             if obj is not None:
                 obj.release()

@@ -19,7 +19,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, node_graph  # noqa: E402
+from lumensynth import Host, mapping, node_graph  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -200,6 +200,7 @@ def test_flips_and_the_corner_cycle_move_the_top_left_marker(ctx, flip, cycle, c
                          + [{"op": "map_cycle", "id": "map1", "surface": "surface1"}] * cycle)
         host.run_frame()
         assert where(host.sent_frame("map1"), "red") == pytest.approx(corner, abs=0.01)
+        assert host.mapping("map1")["mapping"]["surfaces"][0]["to"] == FULL     # its corners stay put
 
 
 def test_later_surfaces_cover_earlier_ones_and_the_order_can_change(ctx):
@@ -276,6 +277,36 @@ def test_a_drag_undoes_in_one_step_and_redoes(ctx):
         assert host.mapping("map1")["mapping"] == start                                 # the whole drag
         host.apply_edits([{"op": "map_redo", "id": "map1"}, {"op": "map_redo", "id": "map1"}])
         assert host.mapping("map1")["mapping"]["surfaces"][0]["to"] == dragged
+
+
+def test_a_gesture_coalesces_only_point_moves_and_a_lost_end_times_out(ctx):
+
+    now = [0.0]
+    history = mapping.History(clock=lambda: now[0])
+    history.start()
+    history.record("a", points_only=True)
+    history.record("b", points_only=True)               # the same drag
+    assert history.undo == ["a"]
+    history.record("c", points_only=False)              # another kind of edit: the drag is over
+    history.record("d", points_only=True)
+    assert history.undo == ["a", "c", "d"]
+    history.start()
+    history.record("e", points_only=True)
+    now[0] += mapping.GESTURE_IDLE + 1                  # its end never came
+    history.record("f", points_only=True)
+    assert history.undo == ["a", "c", "d", "e", "f"]
+
+
+def test_a_failed_batch_leaves_the_undo_as_it_was(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(mapped())
+        host.apply_edits([{"op": "map_points", "id": "map1", "surface": "surface1", "points": [[1, 0.2, 0.2]]}])
+        with pytest.raises(ValueError):
+            host.apply_edits([{"op": "map_undo", "id": "map1"},
+                              {"op": "map_points", "id": "map1", "surface": "surface1", "points": [[9, 0, 0]]}])
+        assert host.mapping("map1")["mapping"]["surfaces"][0]["to"][0] == [0.2, 0.2]
+        host.apply_edits([{"op": "map_undo", "id": "map1"}])       # the step is still there
+        assert host.mapping("map1")["mapping"]["surfaces"][0]["to"][0] == [0.0, 0.0]
 
 
 def test_a_bad_mapping_edit_changes_nothing(ctx):

@@ -193,7 +193,7 @@ One of the host's modules that sends a picture from a patch to other visual soft
 _Avoid_: sender, sink, destination
 
 **Mapping**:
-An Output that places parts of its input pictures onto a projector's output, at the projector's own resolution (scoobiekw/MagicLumenSynth#64). One Mapping drives one projector.
+An Output that places parts of its input pictures onto a projector's output, at the projector's own resolution (#64). One Mapping drives one projector.
 _Avoid_: mapper, warp output
 
 **Surface**:

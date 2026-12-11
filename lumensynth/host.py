@@ -1263,8 +1263,8 @@ class Host:
             elif len(parts) == 5 and parts[4] == "nudge":
                 if not numbers:
                     return False, "not a move dx dy (output px)"
-                surface = mapping_module.find(self.mapping(inst.id)["mapping"], parts[3])
-                size = self.mapping(inst.id)["size"]
+                state = self.mapping(inst.id)
+                surface, size = mapping_module.find(state["mapping"], parts[3]), state["size"]
                 edit = {"op": mapping_module.MAP_POINTS, "id": inst.id, "surface": surface["id"], "which": "to",
                         "points": mapping_module.nudge(surface, float(args[0]), float(args[1]), size)}
             else:
@@ -1306,8 +1306,9 @@ class Host:
 
     def load_mapping(self, instance_id, name, notify=True):
         """Load a mapping file onto a Mapping: its mapping replaces the instance's as one live edit
-        (one undo step), and its output size is set. Raises ValueError: not a Mapping, or no such
-        file."""
+        (one undo step, which brings the surfaces back), and its output size parameters are set
+        (as a control message sets them: outside the undo). Raises ValueError: not a Mapping, or
+        no such file."""
         doc = self.mappings.read(name)
         with self.lock:
             inst = self._mapping(instance_id)
@@ -1384,12 +1385,20 @@ class Host:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
-            edits, undoing = self._map_history_edits(before, edits)
-            if edits is None:                   # only a gesture's start or end: nothing to apply
-                return
-            edited = edits_module.apply(before, edits, self._main_ports)
+            saved = {iid: h.saved() for iid, h in self._map_history.items()}
+            try:
+                edits, undoing = self._map_history_edits(before, edits)
+                if edits is None:               # only a gesture's start or end: nothing to apply
+                    return
+                edited = edits_module.apply(before, edits, self._main_ports)
+                self._record_mappings(before, edited, edits, undoing)
+            except Exception:                   # nothing applied: the undo history as it was
+                for iid, state in saved.items():
+                    self._map_history[iid].restore(state)
+                for iid in set(self._map_history) - set(saved):
+                    del self._map_history[iid]
+                raise
             self._rename_sources(before, edited)
-            self._record_mappings(before, edited, undoing)
             if edits and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits):
                 for raw in edited["instances"]:         # boxes moved or named in the node graph:
                     inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
@@ -1409,7 +1418,9 @@ class Host:
         self._changed()
 
     def _history(self, iid):
-        return self._map_history.setdefault(iid, {"undo": [], "redo": [], "gesture": False, "pushed": False})
+        if iid not in self._map_history:
+            self._map_history[iid] = mapping_module.History()
+        return self._map_history[iid]
 
     def _map_history_edits(self, before, edits):
         """`edits` with a Mapping's undo, redo and gesture marks (mapping.HOST_OPS) turned into
@@ -1423,38 +1434,30 @@ class Host:
             if op not in mapping_module.HOST_OPS:
                 out.append(e)
                 continue
-            iid = edits_module._find(before, e.get("id"))
-            raw = next(i for i in before["instances"] if i["id"] == iid)
+            raw = edits_module.instance(before, e.get("id"))
             if raw.get("module") != mapping_module.MODULE:
-                raise ManifestError(f"{iid} isn't a Mapping")
-            history = self._history(iid)
+                raise ManifestError(f"{raw['id']} isn't a Mapping")
+            history = self._history(raw["id"])
             if op == mapping_module.MAP_GESTURE:
                 if e.get("gesture") not in ("start", "end"):
                     raise ManifestError(f"a gesture starts or ends, not {e.get('gesture')!r}")
-                history["gesture"], history["pushed"] = e["gesture"] == "start", False
+                history.start() if e["gesture"] == "start" else history.end()
                 continue
-            take, give = ("undo", "redo") if op == mapping_module.MAP_UNDO else ("redo", "undo")
-            if not history[take]:
-                continue                        # nothing to undo (or redo): nothing changes
-            history[give].append(mapping_module.of(raw))
-            out.append({"op": mapping_module.MAP, "id": iid, "mapping": history[take].pop()})
-            undoing.add(iid)
+            to = history.step(mapping_module.of(raw), back=op == mapping_module.MAP_UNDO)
+            if to is not None:              # else nothing to undo (or redo): nothing changes
+                out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})
+                undoing.add(raw["id"])
         return (None if edits and not out else out), undoing
 
-    def _record_mappings(self, before, edited, undoing):
-        """Keep each changed Mapping's mapping as it was, for its undo (host locked): one step
-        per edit, or per gesture (every change between its start and end)."""
+    def _record_mappings(self, before, edited, edits, undoing):
+        """Keep each changed Mapping's mapping as it was, for its undo (host locked)."""
         was = {raw["id"]: raw for raw in before["instances"] if raw.get("module") == mapping_module.MODULE}
         for raw in edited["instances"]:
             old = was.get(raw["id"])
             if old is None or raw["id"] in undoing or old.get(mapping_module.FIELD) == raw.get(mapping_module.FIELD):
                 continue
-            history = self._history(raw["id"])
-            if history["gesture"] and history["pushed"]:
-                continue                        # a drag: its first change kept the step
-            history["undo"] = (history["undo"] + [mapping_module.of(old)])[-mapping_module.UNDO_DEPTH:]
-            history["redo"] = []
-            history["pushed"] = history["gesture"]
+            ops = {e.get("op") for e in edits if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()}
+            self._history(raw["id"]).record(mapping_module.of(old), ops == {mapping_module.MAP_POINTS})
 
     def _rename_sources(self, before, edited):
         """Followers of a renamed instance's Measurements follow its new name (host locked)."""

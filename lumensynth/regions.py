@@ -1,8 +1,8 @@
 """Input regions and corner pins: four-corner regions of a frame, and the perspective mapping
 (homography) between two of them.
 
-An input region is the part of a picture an Output shows (#64; ADR 0004 on the media-server
-branch: one idea shared by every Output). It is written once, here, in the form the Mapping's
+An input region is the part of a picture an Output shows (#64; docs/adr/0004-one-input-region-
+for-every-output.md: one idea shared by every Output). It is written once, here, in the form the Mapping's
 surfaces keep it: four corners, frame-relative 0..1, origin top-left, +x right, +y down, in the
 order top-left, top-right, bottom-right, bottom-left (clockwise on screen). Absent, an Output
 shows the whole picture (FULL). The Mapping (mapping.py) uses it for each surface's `from`;
