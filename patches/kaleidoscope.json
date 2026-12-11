@@ -1,0 +1,278 @@
+{
+  "format": 4,
+  "name": "Kaleidoscope",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.3333333333333333,
+                0.3333333333333333,
+                0.3333333333333333
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_fringes"
+                },
+                {
+                  "pane": "viewer:view_colour"
+                },
+                {
+                  "pane": "viewer:view_mirror"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "spiral",
+      "name": "Spiral",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "wavy_lines",
+        "spacing": 0.03,
+        "spin": 4
+      }
+    },
+    {
+      "id": "rings",
+      "name": "Rings",
+      "module": "pattern",
+      "seed": 2,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.03,
+        "offset_x": 0.1
+      },
+      "mods": {
+        "offset_x": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "2 bars",
+          "phase": 0.0,
+          "depth": 0.1
+        }
+      }
+    },
+    {
+      "id": "fringes",
+      "name": "Fringes",
+      "module": "interference",
+      "seed": 3,
+      "params": {
+        "light": "white",
+        "nm_per_cycle": 300
+      }
+    },
+    {
+      "id": "colour",
+      "name": "Colour",
+      "module": "color",
+      "seed": 4,
+      "params": {
+        "saturation": 1.8,
+        "contrast": 1.2
+      },
+      "mods": {
+        "hue_shift": {
+          "shape": "saw",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 1.0
+        }
+      }
+    },
+    {
+      "id": "mirror",
+      "name": "Kaleidoscope",
+      "module": "geometry",
+      "seed": 5,
+      "params": {
+        "mirror": "kaleidoscope",
+        "segments": 8,
+        "spin": 0.05,
+        "scale": 0.9,
+        "edge": "mirror"
+      },
+      "mods": {
+        "segments": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "16 bars",
+          "phase": 0.0,
+          "depth": 0.4
+        }
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 6,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_fringes",
+      "name": "Fringes",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_colour",
+      "name": "Colour",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_mirror",
+      "name": "Kaleidoscope",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "spiral",
+        "phase"
+      ],
+      "to": [
+        "fringes",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "rings",
+        "phase"
+      ],
+      "to": [
+        "fringes",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "colour",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "colour",
+        "picture"
+      ],
+      "to": [
+        "mirror",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "mirror",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "view_fringes",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "colour",
+        "picture"
+      ],
+      "to": [
+        "view_colour",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "mirror",
+        "picture"
+      ],
+      "to": [
+        "view_mirror",
+        "picture"
+      ]
+    }
+  ]
+}

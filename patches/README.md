@@ -19,6 +19,35 @@ Four light effects from the Interference and Polarizer modules, each on a Viewer
 The Mixer differences Newton's rings with the disc, crossfading on an 8-bar LFO, into **Video Out**.
 `tests/test_lumensynth_patches.py` checks the cross and the wedge's black.
 
+## `kaleidoscope.json`: Kaleidoscope
+
+An effect chain, with an LFO on each stage. Two Patterns' phases make white-light fringes (**Fringes**),
+**Color** saturates them and turns their hue round once every 8 bars, and **Geometry** mirrors them
+into a turning kaleidoscope whose segment count drifts over 16 bars. One Viewer per stage shows what
+each effect adds. The LFOs are synced to the master clock, so the patch follows the tempo you tap.
+
+## `fields.json`: Fields: wires into parameters
+
+A wire can end on a field-driven parameter (the round ports under a box's inputs): then the
+parameter varies across the canvas, its value plus Depth × what the wire carries there.
+
+| Viewer | The wire | What it shows |
+|---|---|---|
+| **Vortex plate** | a radial Pattern's phase into Polarizer's **Fast axis** (Depth 180°) | a q-plate: the fast axis turns with the angle round the centre, so crossed polarizers show four dark brushes, turning with Spin |
+| **Coherence** | radial spokes (a Picture) into Interference's **Coherence** | fringes only where the spokes are bright |
+| **Laser through a sheet** | Interference's Picture into Polarizer's **Light**, and a Pattern's phase as its sample's thickness | light into light: laser fringes shining through a strained sheet |
+| **Two plates** | the Vortex plate's **Polarization** into a second Polarizer's Sample | two retarders stacked: the second adds its wedge to the first's retardance |
+
+`tests/test_lumensynth_patches.py` checks the vortex plate's four brushes.
+
+## `modulation.json`: Modulation: LFOs and a Tracker
+
+Modulators and Measurements without a camera. Two LFOs a quarter cycle apart move a spot round a
+circle; a **Tracker** keys it and measures where it is (`Tracker/x`, `Tracker/y`). Followers of
+those Measurements steer the optics: x moves Interference's Path offset and the Polarizer wedge's
+angle, y turns the fringes' tilt. Replace the spot with a Camera In, and a hand or a light moved in
+front of the camera plays the same patch.
+
 ## `magic_moire_studio.json`: Magic Moire Studio 1.6 as a patch
 
 Magic Moire Studio's default screen, built from MagicLumenSynth modules: two Patterns (**Layer A**
