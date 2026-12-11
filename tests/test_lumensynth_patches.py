@@ -18,6 +18,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host, ManifestError, bundled, rig, settings  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.modulators import DIVISIONS, SHAPES  # noqa: E402
 from lumensynth.patch import PATCH_FORMAT  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
 import moire_studio  # noqa: E402  (Magic Moire Studio, the submodule: conftest.py)
@@ -491,3 +492,17 @@ def test_a_phase_wired_into_the_fast_axis_makes_a_vortex_plate_with_four_dark_br
     on_axes = [lum[c, c + r], lum[c, c - r], lum[c + r, c], lum[c - r, c]]
     diagonals = [lum[c + a, c + b] for a in (-d, d) for b in (-d, d)]
     assert max(on_axes) < 0.05 and min(diagonals) > 0.15
+
+
+def test_the_bundled_patches_modulators_name_real_shapes_and_rates():
+    """A modulator with a shape or rate the host doesn't know falls back to a sine quietly: a
+    bundled patch must name ones it knows."""
+    for name in bundled.names():
+        for inst in bundled.read(name)["instances"]:
+            for param, mod in (inst.get("mods") or {}).items():
+                where = f"{name}: {inst['id']}.{param}"
+                if "source" in mod:                                 # a Follower
+                    continue
+                assert mod["shape"] in SHAPES, where
+                if mod.get("sync"):
+                    assert mod["rate"] in DIVISIONS, where

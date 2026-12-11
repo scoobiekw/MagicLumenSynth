@@ -129,7 +129,7 @@
       },
       "mods": {
         "hue_shift": {
-          "shape": "saw",
+          "shape": "saw_up",
           "sync": true,
           "rate": "8 bars",
           "phase": 0.0,
