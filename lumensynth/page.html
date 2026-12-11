@@ -1130,7 +1130,7 @@ function buildInstances(state) {
         title: "A fresh instance of the plugin (one that was disabled runs again)"});
       reload.onclick = async () => {
         const r = await api("/api/ffgl", {action: "reload", instance: inst.id});
-        if (!r.ok) dialog("Reload", r.error);
+        if (!r.ok) menubar.dialog("Reload", r.error);
       };
       names.append(reload);
     }

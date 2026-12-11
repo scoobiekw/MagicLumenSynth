@@ -1088,6 +1088,18 @@ def test_the_page_saves_lists_and_opens_patches_and_starts_a_new_one(tmp_path):
 
 # --- The menu bar (menu.py): built from what the host knows, drawn by the page
 
+def test_the_page_opens_its_dialogs_through_the_menu_bar_outside_it():
+    # dialog() is the menu bar's own; outside it the global `dialog` is the <dialog id="dialog">
+    # element, so a bare call there throws instead of showing anything (FFGL Reload's error did)
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    start = page.index("const menubar = (() => {")
+    end = page.index("\n})();", start)
+    outside = page[:start] + page[end:]
+    assert not re.findall(r"(?<![.\w])dialog\(", outside)
+    assert "menubar.dialog(\"Reload\"" in outside
+
+
 def test_the_page_takes_its_menu_bar_from_the_host(app):
     bar = app.json("/api/menu?window=main")
     assert [m["label"] for m in bar["menus"]] == ["File", "Edit", "View", "Window", "Help"]
