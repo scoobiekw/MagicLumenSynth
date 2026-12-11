@@ -197,3 +197,30 @@ def test_glide_and_field_are_for_floats_only(tmp_path):
         ' "passes": [{"fragment": "x.frag"}]}')
     with pytest.raises(ManifestError, match="only float"):
         load_manifest(folder)
+
+
+
+@pytest.mark.parametrize("word", ["smooth", "active", "sample", "dmat2x2", "gl_level", "a__b"])
+def test_a_glsl_reserved_word_isnt_a_parameter_id(tmp_path, word):
+    # a parameter id is its uniform's name: a reserved word fails at load, naming it, rather
+    # than as a shader compile error (ports are safe: their uniforms are in_<id>)
+    folder = tmp_path / "bad"
+    folder.mkdir()
+    (folder / "manifest.json").write_text(
+        '{"id": "bad", "version": "1.0.0", "outputs": [{"id": "o", "kind": "picture"}],'
+        f' "parameters": [{{"id": "{word}", "type": "toggle", "default": false}}],'
+        ' "passes": [{"fragment": "x.frag"}]}')
+    with pytest.raises(ManifestError, match=f"{word!r} is a GLSL reserved word"):
+        load_manifest(folder)
+
+
+def test_a_per_port_parameter_isnt_one_numbering_makes_reserved(tmp_path):
+    # a per_port parameter's uniforms are <id>1, <id>2, ...: vec becomes vec2
+    folder = tmp_path / "bad"
+    folder.mkdir()
+    (folder / "manifest.json").write_text(
+        '{"id": "bad", "version": "1.0.0", "outputs": [{"id": "o", "kind": "picture", "grows": true}],'
+        ' "parameters": [{"id": "vec", "type": "float", "range": [0, 1], "default": 0, "per_port": "o"}],'
+        ' "passes": [{"fragment": "x.frag"}]}')
+    with pytest.raises(ManifestError, match="'vec' is a GLSL reserved word"):
+        load_manifest(folder)

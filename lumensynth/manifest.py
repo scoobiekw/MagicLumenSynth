@@ -85,6 +85,24 @@ from .services import SERVICES
 
 PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color", "text")
 HOST_UNIFORMS = ("resolution", "time", "seed", "beat", "bpm", "beats_per_bar")   # graph.py sets these
+# GLSL keywords and words reserved for the future: a parameter id is its uniform's name,
+# so one of these fails to compile there (as `active` and `smooth` did), on some drivers if not all
+# (NVIDIA takes `active`; Mesa doesn't): refused at load instead. Not `input` and `output`, which are
+# reserved too but every driver CI runs on takes (Matrix's `output`). Ids are lowercase, so the
+# types with capitals (isampler2D, image2D, ...) can never be one.
+GLSL_RESERVED = frozenset("""
+attribute const uniform varying buffer shared coherent volatile restrict readonly writeonly
+atomic_uint layout centroid flat smooth noperspective patch sample break continue do for while
+switch case default if else subroutine in out inout float double int void bool true false
+invariant precise discard return mat2 mat3 mat4 dmat2 dmat3 dmat4 mat2x2 mat2x3 mat2x4 mat3x2
+mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 vec2 vec3 vec4 ivec2 ivec3 ivec4 bvec2 bvec3 bvec4 dvec2
+dvec3 dvec4 uint uvec2 uvec3 uvec4 lowp mediump highp precision struct sampler1D sampler2D
+sampler3D samplerCube dmat2x2 dmat2x3 dmat2x4 dmat3x2 dmat3x3 dmat3x4 dmat4x2 dmat4x3 dmat4x4
+common partition active asm class union enum typedef template this
+resource goto inline noinline public static extern external interface long short half fixed
+unsigned superp hvec2 hvec3 hvec4 fvec2 fvec3 fvec4 sampler3DRect filter sizeof
+cast namespace using
+""".split())
 QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
 QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
@@ -264,12 +282,22 @@ def _check_pairs(outputs, params, where):
                 raise ManifestError(f"{where}: port {port.id}'s pair names an unknown choice parameter or choice")
 
 
+def _reserved(pid, numbered=False):
+    """Whether `pid` can't be a uniform's name: a GLSL reserved word, gl_ or __ (reserved too), or,
+    for a per_port declaration (its uniforms are <id>1, <id>2, ...), a word once numbered (vec)."""
+    if pid in GLSL_RESERVED or pid.startswith("gl_") or "__" in pid:
+        return True
+    return numbered and any(w.startswith(pid) and w[len(pid):].isdigit() for w in GLSL_RESERVED)
+
+
 def _parameter(raw, where):
     pid, ptype = raw.get("id", ""), raw.get("type")
     if not _ID.match(str(pid)):
         raise ManifestError(f"{where}: bad parameter id {pid!r}")
     if pid in HOST_UNIFORMS:
         raise ManifestError(f"{where}: parameter id {pid!r} is a uniform the host sets (graph.py)")
+    if _reserved(pid, raw.get("per_port") is not None):
+        raise ManifestError(f"{where}: parameter id {pid!r} is a GLSL reserved word (its uniform's name)")
     if ptype not in PARAM_TYPES:
         raise ManifestError(f"{where}: parameter {pid} has unknown type {ptype!r}")
     default = raw.get("default")
