@@ -1433,9 +1433,10 @@ class Host:
         wired_in, wired_out = _wired(edited.get("wires", []))
         for raw in edited["instances"]:
             if raw.get("module") == mapping_module.MODULE:
-                inst = self.graph.instances[raw["id"]]
-                inst.manifest = self._grown(raw, wired_in, wired_out)
-                inst.values.adopt(inst.manifest)
+                inst, m = self.graph.instances[raw["id"]], self._grown(raw, wired_in, wired_out)
+                if m != inst.manifest:              # surfaces added or removed (not a drag)
+                    inst.manifest = m
+                    inst.values.adopt(m)
 
     def _forget_surfaces(self, before, edited):
         """A surface an edit removed from a Mapping that stays takes the MIDI mappings of its
