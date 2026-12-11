@@ -85,8 +85,16 @@
       "params": {
         "light": "white",
         "fringe_spacing": 8,
-        "tilt_angle": 20,
-        "drift": 300
+        "tilt_angle": 20
+      },
+      "mods": {
+        "path_offset": {
+          "shape": "sine",
+          "sync": false,
+          "rate": 0.1,
+          "phase": 0.0,
+          "depth": 0.06
+        }
       }
     },
     {

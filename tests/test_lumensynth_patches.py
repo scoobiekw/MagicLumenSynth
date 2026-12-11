@@ -511,6 +511,15 @@ def test_the_bundled_patches_modulators_name_real_shapes_and_rates():
 
 
 
+def test_no_bundled_patch_drifts_a_light_that_isnt_a_laser():
+    """Drift adds path difference for ever: past a white or band light's coherence length its
+    fringes fade to flat colour within seconds. Only a laser's keep going."""
+    for name in bundled.names():
+        for inst in bundled.read(name)["instances"]:
+            if inst["module"] == "interference" and inst["params"].get("drift"):
+                assert inst["params"].get("light") == "laser", f"{name}: {inst['id']}"
+
+
 def shows(host, port, sources):
     """Which of `sources` (instance ids) an output port (instance, port) shows: its 1-based
     number, or 0 for none of them."""

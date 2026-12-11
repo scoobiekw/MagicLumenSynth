@@ -128,11 +128,19 @@
         "wavelength": 590,
         "bandwidth": 60,
         "fringe_spacing": 40,
-        "coherence": 0,
-        "drift": 400
+        "coherence": 0
       },
       "depth": {
         "coherence": 1
+      },
+      "mods": {
+        "path_offset": {
+          "shape": "sine",
+          "sync": false,
+          "rate": 0.1,
+          "phase": 0.0,
+          "depth": 0.3
+        }
       }
     },
     {
