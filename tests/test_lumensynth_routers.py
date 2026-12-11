@@ -166,16 +166,24 @@ def test_the_grid_lists_outputs_with_what_they_feed_and_show():
     mx, instances = grid_rig()
     assert matrix.grid(mx, instances, {})["outputs"] == [
         {"id": "output1", "number": 1, "feeds": ["Viewer 1", "Viewer 2"], "wired": True, "hidden": False,
-         "live": 2, "pending": None},
+         "live": 2, "pending": None, "held": None},
         {"id": "output2", "number": 2, "feeds": ["Viewer 3"], "wired": True, "hidden": True,
-         "live": 1, "pending": None},
-        {"id": "output3", "number": 3, "feeds": [], "wired": False, "hidden": False, "live": 0, "pending": None}]
+         "live": 1, "pending": None, "held": None},
+        {"id": "output3", "number": 3, "feeds": [], "wired": False, "hidden": False, "live": 0, "pending": None,
+         "held": None}]
 
 
 def test_the_grid_shows_the_crosspoints_waiting_for_the_quantize_point():
     mx, instances = grid_rig()
     outputs = matrix.grid(mx, instances, {"output1": 1.0, "output3": 2.0})["outputs"]
     assert [o["pending"] for o in outputs] == [1, None, 2]
+    assert [o["live"] for o in outputs] == [2, 1, 0]
+
+
+def test_the_grid_shows_the_crosspoints_held_for_take():
+    mx, instances = grid_rig()
+    outputs = matrix.grid(mx, instances, {}, {"output2": 3.0})["outputs"]
+    assert [o["held"] for o in outputs] == [None, 3, None]
     assert [o["live"] for o in outputs] == [2, 1, 0]
 
 
