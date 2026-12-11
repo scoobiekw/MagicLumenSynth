@@ -60,6 +60,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     port, numbered as they are), and each is an ordinary parameter (OSC, MIDI
                     learn, modulators, Presets, patches). The declaration itself isn't one.
                     "tip": a sentence the page shows on the parameter's label (optional).
+                    "shown_by": "<toggle id>": the page shows the parameter only while that
+                    toggle of the module is on (the Matrix's Take, shown by use take).
   mix               true on an Effect (its main input and main output both pictures): the host
                     adds the Mix parameter (MIX, "mix", 0..1, default 1) and blends the pass's
                     main output over its main input by it, in linear light (graph.py). 0 passes
@@ -178,6 +180,7 @@ class Parameter:
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
     tip: str = ""               # what the page shows on its label
+    shown_by: str = None        # a toggle of the module: the page shows it only while that is on
 
 
 MIX = Parameter("mix", "float", 1.0, range=(0.0, 1.0), group="Mix", glide=DEFAULT_GLIDE,
@@ -369,7 +372,7 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_bar=rate == "per_bar",
-                     absorbs=absorbs, tip=str(raw.get("tip", "")))
+                     absorbs=absorbs, tip=str(raw.get("tip", "")), shown_by=raw.get("shown_by"))
 
 
 def _beats(choice):
@@ -398,6 +401,15 @@ def _check_absorbs(params, where):
     for p in params:
         if p.absorbs and not any(c.id == p.absorbs[0] and c.rate for c in params):
             raise ManifestError(f"{where}: parameter {p.id} absorbs a rate parameter, not {p.absorbs[0]!r}")
+
+
+def _check_shown_by(params, where):
+    """What shows a parameter (manifest "shown_by") is another parameter of the module, a toggle."""
+    for p in params:
+        if p.shown_by is not None and not any(c.id == p.shown_by and c.type == "toggle" and c is not p
+                                              for c in params):
+            raise ManifestError(f"{where}: parameter {p.id}'s shown_by must name a toggle parameter, "
+                                f"not {p.shown_by!r}")
 
 
 def _check_quantize(params, where):
@@ -477,6 +489,7 @@ def load_manifest(folder):
     _check_quantize(params, where)
     _check_fades(params, where)
     _check_absorbs(params, where)
+    _check_shown_by(params, where)
     _check_growing_outputs(outputs, params, where)
     inputs = _ports(raw.get("inputs", []), where)
     mix = _check_mix(raw, inputs, outputs, params, where)
