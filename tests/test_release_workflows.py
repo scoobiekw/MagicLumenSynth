@@ -78,3 +78,25 @@ def test_mac_build_says_why_it_uses_the_camera():
     assert sign and plist < sign.start() and "||" in sign.group(1)          # warns, never stops the build
     steps = [s.get("run", "") for job in _load("host-release.yml")["jobs"].values() for s in job["steps"]]
     assert any("plutil -extract NSCameraUsageDescription" in run for run in steps)
+
+
+def test_mac_build_says_why_it_listens_to_audio_inputs():
+    """Audio in (MagicLumenSynth#123) opens an input device, which macOS treats as the microphone:
+    without NSMicrophoneUsageDescription it stops a bundled app that does. Added beside the camera's,
+    before the app is signed again, and checked on the built app."""
+    with open(os.path.join(ROOT, "build_lumensynth_mac.sh"), encoding="utf-8") as f:
+        build = f.read()
+    build = build[build.index("pyinstaller "):]
+    usage = re.search(r'^MICROPHONE_USAGE="([^"]+)"', build, re.M)
+    assert usage and "audio" in usage.group(1).lower()
+    plist = build.index('plutil -replace NSMicrophoneUsageDescription -string "$MICROPHONE_USAGE" "$APP/Contents/Info.plist"')
+    assert plist < build.index('codesign --force --deep --sign - "$APP"')
+    steps = [s.get("run", "") for job in _load("host-release.yml")["jobs"].values() for s in job["steps"]]
+    assert any("plutil -extract NSMicrophoneUsageDescription" in run for run in steps)
+
+
+def test_both_builds_collect_sounddevice():
+    """Audio in needs sounddevice and the PortAudio its wheel carries, in both builds."""
+    for name in ("build_lumensynth.bat", "build_lumensynth_mac.sh"):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            assert "--collect-all sounddevice" in f.read(), name

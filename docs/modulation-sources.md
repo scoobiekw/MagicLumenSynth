@@ -403,6 +403,19 @@ The **Audio** settings are host-wide. They hold:
 
 Then, on any parameter, `~` → **Audio · Low**.
 
+**As built** (scoobiekw/MagicLumenSynth#123; `lumensynth/audio.py`, `settings.check_audio`):
+- The **Audio pane** (Window menu; hidden until shown) holds the settings, kept in `audio.json`
+  in the settings folder, and the four meters.
+- The device starts as **None**: nothing captures, and macOS asks for the microphone only once a
+  device is chosen. A device is kept by its name and PortAudio host API, since its index changes
+  as devices come and go.
+- **The list** has each input once per host API that offers it, best first: WASAPI (full names,
+  the device's own rate), then DirectSound, MME and WDM-KS on Windows, and Core Audio on macOS.
+  The stream opens at the device's own rate, on its first two channels, mixed to mono.
+- **dBFS is sine-referenced** (AES17): a full-scale sine is 0 dBFS, so its level reads 1, and so
+  does the band it is in (the band power is scaled by Parseval to match). The input trim, -24 to
+  +24 dB, is added before the scale.
+
 ### Dependencies and packaging
 
 - **`sounddevice`** (PortAudio; MIT), whose Windows and macOS wheels bundle PortAudio. Each build

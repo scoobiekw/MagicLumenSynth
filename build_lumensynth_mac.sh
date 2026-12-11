@@ -29,20 +29,22 @@ pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --add-data "lumensynth/page.html:lumensynth" --add-data "lumensynth/modules:lumensynth/modules" --add-data "lumensynth/touchosc:lumensynth/touchosc" \
   --add-data "vendor/MagicMoireStudio/shaders/MoireField.glsl:shaders" --add-data "shaders/LumenSource.glsl:shaders" --add-data "shaders/LumenLight.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." --add-data "LICENSE:." --add-data "patches/*.json:patches" \
   --collect-submodules lumensynth \
-  --collect-all syphon --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all link --hidden-import _link \
+  --collect-all syphon --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all sounddevice --collect-all link --hidden-import _link \
   --exclude-module cyndilib --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
   lumensynth_app.py
 
-# macOS stops a bundled app that opens a camera unless its Info.plist says why (Camera In, and the
-# Tracker module later). PyInstaller, run without a .spec, writes no such key, so it is added here,
+# macOS stops a bundled app that opens a camera or a microphone unless its Info.plist says why
+# (Camera In and the Tracker; audio in, which any input device counts as). PyInstaller, run without a .spec, writes no such key, so it is added here,
 # and the app signed again (ad hoc, as PyInstaller signed it): the signature covers Info.plist.
 # Sealing the whole bundle fails, for PyInstaller too (it only warns): the Syphon.framework it
 # collects has unsealed files at its root. 0.2.1 shipped that way and runs, so a failed seal warns
 # here as well and the build carries on; each binary inside keeps its own signature.
 APP="dist/Magic LumenSynth.app"
 CAMERA_USAGE="Magic LumenSynth uses the camera for Camera In, to bring live video into your patch."
-echo "==> Adding the camera usage description and signing again"
+MICROPHONE_USAGE="Magic LumenSynth listens to the audio input you choose in its Audio settings, so the picture can follow the sound."
+echo "==> Adding the camera and microphone usage descriptions and signing again"
 plutil -replace NSCameraUsageDescription -string "$CAMERA_USAGE" "$APP/Contents/Info.plist"
+plutil -replace NSMicrophoneUsageDescription -string "$MICROPHONE_USAGE" "$APP/Contents/Info.plist"
 codesign --force --deep --sign - "$APP" || echo "warning: the bundle couldn't be sealed (Syphon.framework), as before 0.2.2"
 
 echo

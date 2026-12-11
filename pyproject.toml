@@ -27,4 +27,5 @@ ignore = [
 "lumensynth/screens.py" = ["PLC0415"]    # GLFW, SpoutGL and moderngl, on the Full Screen windows' thread only
 "tests/test_lumensynth_sources.py" = ["PLC0415"]   # the real NDI test needs cyndilib, skipped without it
 "lumensynth/midi.py" = ["PLC0415"]   # python-rtmidi (USB MIDI) is optional
+"lumensynth/audio.py" = ["PLC0415"]  # sounddevice (audio in) is optional, and loads PortAudio
 "lumensynth/window.py" = ["PLC0415"]
