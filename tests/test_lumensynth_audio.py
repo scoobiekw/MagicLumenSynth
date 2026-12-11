@@ -217,10 +217,13 @@ def test_a_device_that_isnt_there_or_wont_open_says_why_and_offers_nothing():
 
 
 def test_a_device_that_stops_says_so_and_choosing_it_again_reopens_it(rig):
+    rig.stream.feed(sine(100, n=RATE // 8))
+    rig.settle()
     rig.stream.finished()                     # unplugged
-    assert "stopped" in rig.audio.error
+    assert "stopped" in rig.audio.error and rig.audio.status()["capturing"] is None
+    assert "audio/level" not in rig.store.take()             # Followers read 0, not the last value
     rig.audio.configure({"device": "Voicemeeter Out B1", "api": "Windows WASAPI"})
-    assert len(rig.streams) == 2 and rig.audio.error is None
+    assert len(rig.streams) == 2 and rig.audio.error is None and "audio/level" in rig.store.take()
 
 
 # --- the Audio settings and pane

@@ -183,6 +183,8 @@ class AudioIn:
         self._stop = threading.Event()
         self._thread = None
         self._closing = False
+        self._stopped = False                    # the device stopped by itself (unplugged)
+        self._lock = threading.RLock()           # configure, close and status, from any HTTP thread
         self._meter_lock = threading.Lock()
         self._meters = dict.fromkeys(MEASURES, 0.0)     # the peak since the page last read them
         self._params = (DEFAULT_EDGES, 0.0)      # (edges, trim): the analysis thread reads them whole
@@ -192,6 +194,10 @@ class AudioIn:
 
     def configure(self, settings):
         """Capture as `settings` say (keys left out keep their values)."""
+        with self._lock:
+            self._configure(settings)
+
+    def _configure(self, settings):
         before = self.settings
         self.settings = {**before, **settings}
         s = self.settings
@@ -220,7 +226,8 @@ class AudioIn:
         self._ring[:] = 0
         self._written = self.analysed = 0
         self._ready.clear()
-        self.device, self.samplerate, self._stream, self._closing = device, rate, stream, False
+        self.device, self.samplerate, self._stream = device, rate, stream
+        self._closing = self._stopped = False
         self._start_analysis()
         for key, label in MEASURES.items():
             self.store.offer(measure_name(key), label, "unipolar", group=GROUP, peak=True, owner=self)
@@ -248,9 +255,14 @@ class AudioIn:
         self._ready.set()
 
     def _finished(self):
+        """The stream ended (PortAudio's thread). Unless closed here, the device stopped: its
+        Measurements leave (Followers read 0, not the last value) until it is chosen again."""
         if not self._closing:
-            self.error = f"{self.device['name'] if self.device else 'the audio input'} stopped"
+            device = self.device
+            self._stopped = True
+            self.error = f"{device['name'] if device else 'the audio input'} stopped"
             log.warning("audio: %s", self.error)
+            self.store.withdraw(self)
 
     # the analysis thread
     def _start_analysis(self):
@@ -295,9 +307,10 @@ class AudioIn:
 
     def status(self):
         """{"capturing": the device's {"name", "api"} or None, "samplerate", "error"}."""
-        capturing = self._stream is not None
-        return {"capturing": {"name": self.device["name"], "api": self.device["api"]} if capturing else None,
-                "samplerate": self.samplerate if capturing else None, "error": self.error}
+        with self._lock:
+            device = self.device if self._stream is not None and not self._stopped else None
+            return {"capturing": {"name": device["name"], "api": device["api"]} if device else None,
+                    "samplerate": self.samplerate if device else None, "error": self.error}
 
     def _close_stream(self):
         self._closing = True
@@ -318,4 +331,5 @@ class AudioIn:
             self._meters = dict.fromkeys(MEASURES, 0.0)
 
     def close(self):
-        self._close_stream()
+        with self._lock:
+            self._close_stream()

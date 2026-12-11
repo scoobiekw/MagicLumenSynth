@@ -1643,7 +1643,7 @@ const dmxPanel = (() => {
 // first; none: nothing captures), the input trim, the band edges, and four live meters, Level,
 // Low, Mid and High, each the peak since the last ask on the fixed -60..0 dBFS scale the
 // Measurements audio/level ... audio/high read (0..1). It asks /api/audio only while it's on
-// screen, and lists the devices again when the device list is opened.
+// screen, and lists the devices again each time the device list is left (never while it's open).
 const audioPanel = (() => {
   let box = null, device, trim, edges = [], status, meters = {}, busy = false, asked = 0, listed = null, wantList = true;
   let refused = "";                         // why the last settings weren't kept, until the next change
@@ -1662,7 +1662,7 @@ const audioPanel = (() => {
     box = el("div", {className: "box", id: "audio"});
     box.append(el("h2", {textContent: "Audio"}));
     device = field("Device", el("select"), "The input the audio Measurements come from");
-    device.onmousedown = device.onfocus = () => { wantList = true; };
+    device.onblur = () => { wantList = true; };     // listed again once closed: never while it's open
     trim = field("Input trim dB", el("input", {type: "number", step: 0.5, size: 5}),
                  "Added to every reading: raise a quiet input, lower a hot one (the scale stays -60..0 dBFS)");
     const row = el("label", {className: "edges", title: "Low lies between the first two, Mid the next two, High the last two"});
@@ -1698,8 +1698,8 @@ const audioPanel = (() => {
   async function look() {
     busy = true;
     try {
-      const r = await api("/api/audio" + (wantList ? "?devices=1" : ""));
       const idle = el => document.activeElement !== el;
+      const r = await api("/api/audio" + (wantList && idle(device) ? "?devices=1" : ""));
       const s = r.settings;
       if (r.devices) { wantList = false; listDevices(r.devices, s); }
       if (idle(device) && listed) {
