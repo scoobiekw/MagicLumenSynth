@@ -8,6 +8,7 @@ real on this computer: Spout (Windows, SpoutGL) and NDI (cyndilib), each sending
 skip where the library is missing. The GL tests skip without an OpenGL 3.3 context."""
 import os
 import sys
+import threading
 import time
 
 import numpy as np
@@ -376,3 +377,133 @@ def test_a_usb_webcam_keeps_mjpg_for_hd_and_its_own_format_otherwise():
     mac = FakeCamera(sends={"UYVY", "YUY2"})
     receives.choose_format(mac, "auto", platform="darwin")      # AVFoundation picks for itself
     assert mac.fourcc == "YUY2"
+
+
+# ---- opening off the frame thread (MagicLumenSynth#168)
+
+class Blocked:
+    """Opens Feed receivers whose open blocks until `gate` is set (never, if it isn't): a camera
+    whose driver hangs, as NDI Webcam Video at 2160p does. `opened` gets each once it has."""
+
+    def __init__(self, picture=None):
+        self.gate, self.picture, self.started, self.opened = threading.Event(), picture, [], []
+
+    def __call__(self, system, name, options, receives):
+        self.started.append(options)
+        self.gate.wait()
+        feed = Feed(system, name, options, [] if self.picture is None else [self.picture])
+        self.opened.append(feed)
+        return feed
+
+
+def run_for(host, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        host.set_time(time.monotonic())
+        host.run_frame()
+        time.sleep(0.01)
+
+
+def test_a_source_that_hangs_opening_stops_nothing_and_says_it_is_opening(ctx):
+    receivers = Blocked(np.full((1, 1, 4), 255, np.uint8))
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(rig("camera_in", device="NDI Webcam Video 1", size="2160p"))
+        host.watch(["in1"])
+        start = time.monotonic()
+        for t in range(10):
+            host.set_time(t)
+            host.run_frame()
+        assert time.monotonic() - start < 2         # ten frames, not stuck on the open
+        status = host.status()["sources"]["in1"]
+        assert status["error"].startswith("opening Camera 'NDI Webcam Video 1'") and not status["receiving"]
+        assert host.receives.last_frames["in1"] is None and not host.read_output("in1").any()
+        assert len(receivers.started) == 1          # one open, not one a frame
+        receivers.gate.set()                        # it opens at last: its picture shows
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not host.status()["sources"]["in1"]["receiving"]:
+            run_for(host, 0.02)
+        assert host.status()["sources"]["in1"]["receiving"]
+        assert np.allclose(host.read_output("in1"), 1, atol=1e-3)
+
+
+def test_a_hung_open_doesnt_hold_up_a_reopen_removing_it_or_quitting(ctx):
+    receivers = Blocked()
+    host = Host((2, 2), ctx=ctx, receivers=receivers)
+    try:
+        host.load_patch(rig("camera_in", size="2160p"))
+        host.watch(["in1"])
+        run_for(host, 0.1)
+        start = time.monotonic()
+        host.apply_control_message("/lumensynth/in1/size", ["1080p"])     # reopen with new options
+        run_for(host, 0.1)
+        assert [o["size"] for o in receivers.started] == ["2160p", "1080p"]
+        assert len(host.receives.opening) == 1                  # the 2160p one is let go
+        host.apply_control_message("/lumensynth/in1/size", ["2160p"])     # and wanted again: not reopened
+        run_for(host, 0.1)
+        assert [o["size"] for o in receivers.started] == ["2160p", "1080p"]
+        host.load_patch(rig("ndi_in"))                          # Camera In taken out
+        run_for(host, 0.1)
+        assert not any(k[0] == "camera" for k in host.receives.opening)
+        assert time.monotonic() - start < 2
+    finally:
+        start = time.monotonic()
+        host.release()                                          # quitting doesn't wait on them
+        assert time.monotonic() - start < 2
+    receivers.gate.set()                                        # they open, long after: each is closed
+    deadline = time.monotonic() + 5
+    done = lambda: len(receivers.opened) == len(receivers.started) and all(f.closed for f in receivers.opened)  # noqa: E731
+    while time.monotonic() < deadline and not done():
+        time.sleep(0.01)
+    assert len(receivers.started) == 3 and done()               # two cameras and the NDI In
+
+
+def test_an_open_that_fails_off_the_frame_thread_is_tried_again_after_a_while(ctx):
+    calls = []
+
+    def failing(system, name, options, receives_):
+        calls.append(time.monotonic())
+        time.sleep(0.1)
+        raise RuntimeError("in use")
+
+    with Host((2, 2), ctx=ctx, receivers=failing) as host:
+        host.load_patch(rig("camera_in", device="HDMI"))
+        host.watch(["in1"])
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and "couldn't" not in (host.status()["sources"]["in1"]["error"] or ""):
+            run_for(host, 0.02)
+        assert host.status()["sources"]["in1"]["error"] == "couldn't open Camera 'HDMI': in use"
+        run_for(host, 0.3)
+        assert len(calls) == 1                                  # not again before RETRY_AFTER
+
+
+def test_any_picks_a_real_camera_before_a_virtual_one():
+    names = ["NDI Webcam Video 1", "NDI Webcam Video 2", "OBS Virtual Camera", "HDMI USB Camera ", "USB Camera"]
+    real = receives.virtual_camera
+    assert [n for n in names if not real(n)] == ["HDMI USB Camera ", "USB Camera"]
+    assert pick(names, "any", real) == "HDMI USB Camera "
+    assert pick(names, "camera", real) == "HDMI USB Camera "           # several contain it: real first
+    assert pick(names, "NDI Webcam Video 1", real) == "NDI Webcam Video 1"     # named exactly: picked
+    assert pick(names, "obs virtual camera", real) == "OBS Virtual Camera"
+    assert pick(names, "webcam", real) == "NDI Webcam Video 1"         # only virtual ones match
+    assert pick(names[:3], "any", real) == "NDI Webcam Video 1"        # only virtual ones there
+    assert pick(names, "any") == "NDI Webcam Video 1"                  # other systems: the first
+
+
+def test_camera_in_opens_the_real_camera_for_any(monkeypatch):
+    pytest.importorskip("cv2")
+    names = ["NDI Webcam Video 1", "OBS Virtual Camera", "HDMI USB Camera "]
+    monkeypatch.setattr(receives, "camera_names", lambda: names)
+    asked = []
+
+    class Capture:
+        def __init__(self, index, api):
+            asked.append(index)
+
+        def isOpened(self):
+            return False
+
+    import cv2
+    monkeypatch.setattr(cv2, "VideoCapture", Capture)
+    with pytest.raises(RuntimeError, match="HDMI USB Camera"):
+        receives.CameraReceiver("any")
+    assert asked == [2]                                 # OpenCV's index of the real one

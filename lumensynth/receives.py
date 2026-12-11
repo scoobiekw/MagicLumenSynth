@@ -32,7 +32,8 @@ transparent black.
 
 A source name of "any" takes the first source there is (for Spout, the active sender). Otherwise
 an exact name wins, then one that contains it, ignoring case: "Camera" finds the NDI source
-"STAGE-PC (Camera)".
+"STAGE-PC (Camera)". Camera In picks a real camera before a virtual one (virtual_camera), for
+"any" and for a name that several contain; a virtual camera named exactly is still picked.
 
 Receivers belong to the Host, not to a patch, so loading a patch that receives the same source
 keeps the same receiver. Two modules receiving the same source share one receiver. A module that
@@ -55,24 +56,43 @@ LIVE_FOR = 1.0          # s: a receiver is "receiving" while frames came this re
 RATE_OVER = 1.0         # s: a receiver's rate counts the new frames in this long
 RETRY_AFTER = 2.0       # s: a receiver that failed to open is tried again after this
 LIST_EVERY = 2.0        # s: how long a list of sources is kept before it is asked for again
+OPEN_GRACE = 0.05       # s: the frame thread waits this long for a receiver to open, at most: one that
+                        # opens at once (Spout, NDI) shows on the frame that asked for it
 
 
 class Unavailable(RuntimeError):
     """A receive system this computer can't use (wrong platform, or its library isn't installed)."""
 
 
-def pick(names, wanted):
+def pick(names, wanted, virtual=None):
     """The name in `names` that `wanted` picks: the first for "any", else an exact match, else
-    the first that contains it, ignoring case; None if none does."""
+    the first that contains it, ignoring case; None if none does. Given `virtual` (a name ->
+    bool), "any" and a name that contains `wanted` pick the first that isn't virtual where there
+    is one: an exact name picks itself, virtual or not."""
     names = list(names)
     if not names:
         return None
-    if wanted.strip().lower() in ("", ANY):
-        return names[0]
-    if wanted in names:
-        return wanted
     w = wanted.strip().lower()
-    return next((n for n in names if n.lower() == w), None) or next((n for n in names if w in n.lower()), None)
+    if w not in ("", ANY):
+        if wanted in names:
+            return wanted
+        exact = next((n for n in names if n.lower() == w), None)
+        if exact is not None:
+            return exact
+        names = [n for n in names if w in n.lower()]
+    if virtual is not None:
+        names = sorted(names, key=lambda n: bool(virtual(n)))      # stable: real ones first, in order
+    return names[0] if names else None
+
+
+VIRTUAL_CAMERAS = ("virtual", "ndi webcam", "snap camera", "xsplit", "manycam", "nvidia broadcast")
+
+
+def virtual_camera(name):
+    """Whether a camera is a virtual one (by name: VIRTUAL_CAMERAS), not a device: NDI Webcam
+    Video, OBS Virtual Camera and the like. "any" picks a real camera before them."""
+    n = name.lower()
+    return any(v in n for v in VIRTUAL_CAMERAS)
 
 
 class Receiver:
@@ -332,7 +352,7 @@ class CameraReceiver(CpuReceiver):
 
     def __init__(self, name, size="auto", fps="auto", decoder="auto"):     # decoder: PyAV's only
         names = camera_names()
-        found = pick(names, name)
+        found = pick(names, name, virtual_camera)
         if found is None:
             raise LookupError(f"no camera called {name!r}" if names and name.lower() != ANY else "no camera found")
         import cv2
@@ -632,7 +652,7 @@ class PyavCameraReceiver(Receiver):
         except ImportError as e:
             raise Unavailable(f"PyAV isn't installed ({e})") from e
         names = camera_names()
-        found = pick(names, name)
+        found = pick(names, name, virtual_camera)
         if found is None:
             raise LookupError(f"no camera called {name!r}" if names and name.lower() != ANY else "no camera found")
         super().__init__()
@@ -745,16 +765,73 @@ def list_sources(system, receives):
     raise Unavailable(f"unknown receive system {system!r}")
 
 
+def close_receiver(receiver):
+    """Close a receiver, ignoring its errors: it is going anyway."""
+    try:
+        (getattr(receiver, "close", None) or receiver.release)()
+    except Exception:
+        pass
+
+
+class Opening:
+    """A receiver being opened (`open_receiver(system, name, options, receives)`) on a thread of
+    its own, so a source that is slow to open, or never opens (a camera's driver that hangs),
+    stops nothing else. Once `done` is set, `receiver` is the receiver or `error` why not. A
+    receiver nothing wants any more is abandoned: closed now if it has opened, else as soon as it
+    does, on its own thread (it has given no texture, so it holds nothing of the GL context's). A
+    hung open is never waited for: its thread is a daemon and goes with the app."""
+
+    def __init__(self, open_receiver, system, name, options, receives):
+        self.receiver = self.error = None
+        self.done = threading.Event()
+        self._lock, self._abandoned = threading.Lock(), False
+        threading.Thread(target=self._open, args=(open_receiver, system, name, options, receives),
+                         name=f"open {system} {name}", daemon=True).start()
+
+    def _open(self, open_receiver, system, name, options, receives):
+        receiver = None
+        try:
+            receiver = open_receiver(system, name, options, receives)
+        except Exception as e:
+            self.error = e
+        with self._lock:
+            abandoned = self._abandoned
+            self.receiver = None if abandoned else receiver
+            self.done.set()
+        if abandoned and receiver is not None:
+            close_receiver(receiver)
+
+    def abandon(self):
+        with self._lock:
+            self._abandoned = True
+            receiver, self.receiver = self.receiver, None
+        if receiver is not None:
+            close_receiver(receiver)
+
+    def revive(self):
+        """Want it again, if it is still opening: True, else False (it has been closed)."""
+        with self._lock:
+            if self.done.is_set():
+                return False
+            self._abandoned = False
+            return True
+
+
 class Receives:
     """The host's receivers, by (system, name, options), opened with `open_receiver` when a
-    source module first asks for one. `texture_system` is what Texture In receives over, for
-    `platform` (video_system: Spout on Windows, Syphon on macOS). end_frame() releases the
-    receivers no module used or kept that frame."""
+    source module first asks for one, on a thread of its own (Opening): until it has opened, the
+    module gets no picture and its status says it is opening. `texture_system` is what Texture
+    In receives over, for `platform` (video_system: Spout on Windows, Syphon on macOS).
+    end_frame() releases the receivers no module used or kept that frame."""
 
     def __init__(self, open_receiver=open_receiver, list_sources=list_sources, platform=None):
         self.open_receiver, self.list_sources = open_receiver, list_sources
         self.texture_system = video_system(platform)
         self.receivers = {}         # (system, name, options) -> receiver
+        self.opening = {}           # key -> Opening: a receiver opening on a thread of its own
+        self._abandoned = {}        # key -> Opening let go while it opened: asked for again, it is
+                                    # revived, not opened twice (a hung open holds its device)
+        self._released = False
         self.unavailable = {}       # system -> why (asked once)
         self.failed = {}            # key -> (time.monotonic() it failed, why): tried again later
         self.status = {}            # source module's instance id -> {system, source, receiving, size,
@@ -765,18 +842,23 @@ class Receives:
         self._lists = {}            # system -> (time.monotonic(), names)
         self._finder = None
         self._lock = threading.Lock()       # sources() is asked from the page's thread
+        self._finder_lock = threading.Lock()    # and receivers open on threads of their own
 
     def ndi_finder(self):
         """The NDI finder, opened on first use and shared by NDI In's receivers and lists."""
-        if self._finder is None:
-            try:
-                ndi_runtime.prepare()
-                from cyndilib.finder import Finder
-            except (ImportError, OSError) as e:
-                raise Unavailable(ndi_runtime.missing(e)) from e
-            self._finder = Finder()
-            self._finder.open()
-        return self._finder
+        with self._finder_lock:
+            if self._released:
+                raise Unavailable("the app is closing")
+            if self._finder is None:
+                try:
+                    ndi_runtime.prepare()
+                    from cyndilib.finder import Finder
+                except (ImportError, OSError) as e:
+                    raise Unavailable(ndi_runtime.missing(e)) from e
+                finder = Finder()
+                finder.open()
+                self._finder = finder
+            return self._finder
 
     def _receiver(self, system, name, options, owner):
         key = (system, name, tuple(sorted(options.items())))
@@ -792,17 +874,29 @@ class Receives:
             if when is not None and time.monotonic() - when < RETRY_AFTER:
                 status["error"] = why
                 return None
-            try:
-                self.receivers[key] = self.open_receiver(system, name, dict(options), self)
-                self.failed.pop(key, None)
-            except Unavailable as e:
-                self.unavailable[system] = status["error"] = str(e)
+            opening = self.opening.get(key)
+            if opening is None:
+                old = self._abandoned.pop(key, None)
+                if old is not None and old.revive():
+                    opening = self.opening[key] = old
+            if opening is None:
+                opening = self.opening[key] = Opening(self.open_receiver, system, name, dict(options), self)
+                opening.done.wait(OPEN_GRACE)
+            if not opening.done.is_set():
+                status["error"] = f"opening {SYSTEMS.get(system, system)} {name!r}…"
                 return None
-            except Exception as e:      # a source that won't open mustn't stop the show
+            del self.opening[key]
+            if isinstance(opening.error, Unavailable):
+                self.unavailable[system] = status["error"] = str(opening.error)
+                return None
+            if opening.error is not None:      # a source that won't open mustn't stop the show
+                e = opening.error
                 why = e.args[0] if isinstance(e, LookupError) else f"couldn't open {SYSTEMS.get(system, system)} {name!r}: {e}"
                 self.failed[key] = (time.monotonic(), why)
-                status["error"] = self.failed[key][1]
+                status["error"] = why
                 return None
+            self.receivers[key] = opening.receiver
+            self.failed.pop(key, None)
         return self.receivers[key]
 
     def receive(self, ctx, system, name, owner, options=None):
@@ -867,21 +961,29 @@ class Receives:
         status of modules not in `owners` (the running patch's)."""
         for key in [k for k in self.receivers if k not in self._used]:
             self._close(key)
+        for key in [k for k in self.opening if k not in self._used]:
+            self._abandon(key)
+        self._abandoned = {k: o for k, o in self._abandoned.items() if not o.done.is_set()}
         self._used = set()
         self.status = {k: v for k, v in self.status.items() if k in owners}
         self.last_frames = {k: v for k, v in self.last_frames.items() if k in owners}
 
     def _close(self, key):
-        receiver = self.receivers.pop(key)
-        try:
-            (getattr(receiver, "close", None) or receiver.release)()
-        except Exception:
-            pass
+        close_receiver(self.receivers.pop(key))
+
+    def _abandon(self, key):
+        opening = self._abandoned[key] = self.opening.pop(key)
+        opening.abandon()
 
     def release(self):
         for key in list(self.receivers):
             self._close(key)
+        for key in list(self.opening):
+            self.opening.pop(key).abandon()
+        self._abandoned = {}
         self._used, self.status, self.last_frames = set(), {}, {}
-        if self._finder is not None:
-            self._finder.close()
-            self._finder = None
+        with self._finder_lock:
+            self._released = True
+            if self._finder is not None:
+                self._finder.close()
+                self._finder = None

@@ -47,13 +47,15 @@ class Late(CpuReceiver):
 
 
 class Receivers:
-    """Opens a Late receiver for each camera asked for; `after` is how late its first frame is."""
+    """Opens a Late receiver for each camera asked for; `after` is how late its first frame is,
+    and `opens_in` how long opening it takes (off the frame thread: Receives)."""
 
-    def __init__(self, after):
-        self.after, self.opened = after, []
+    def __init__(self, after, opens_in=0.0):
+        self.after, self.opens_in, self.opened = after, opens_in, []
 
     def __call__(self, system, name, options, receives):
         self.opened.append(options)
+        time.sleep(self.opens_in)
         return Late(self.after)
 
 
@@ -88,6 +90,17 @@ def test_a_source_whose_first_frame_comes_after_the_hold_still_gets_a_thumbnail(
         assert not shown[0][1]                                  # black while it opens
         picture = next(when for when, seen in shown if seen)
         assert shown[-1][0] - picture <= HOLD + 0.3             # then it holds: not until the wait is up
+
+
+def test_a_source_whose_open_takes_most_of_the_wait_still_gets_a_thumbnail(ctx):
+    # PyAV opens a working camera in about 1.3 s, a slow one longer: frames run meanwhile
+    receivers = Receivers(after=HOLD, opens_in=0.7 * WAIT)
+    with Host((4, 4), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(rig(size="2160p"))
+        thumbs = Thumbnails(hold=HOLD, wait=WAIT)
+        shown = thumbnails(host, thumbs, WAIT + 0.5)
+        assert len(shown) > 10, "the frames waited on the open"
+        assert shown[-1][1], "its thumbnail holds black"
 
 
 def test_a_thumbnail_waits_again_for_a_source_reopened_by_an_edit(ctx):
