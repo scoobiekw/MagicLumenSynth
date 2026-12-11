@@ -1,0 +1,21 @@
+{
+  "id": "compositor",
+  "version": "0.1.0",
+  "name": "Compositor",
+  "inputs": [
+    {"id": "layer", "kind": "picture", "name": "Layer", "grows": true, "most": 16}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "opacity", "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "per_port": "layer", "group": "Layers",
+     "tip": "How much of this layer shows: 0 none, 1 all of it"},
+    {"id": "mode", "type": "choice", "choices": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"], "default": "alpha", "per_port": "layer", "group": "Layers",
+     "tip": "How this layer blends onto the layers beneath it (the Mixer's modes)"}
+  ],
+  "passes": [
+    {"fragment": "compositor.frag", "include": ["MoireField.glsl"]}
+  ],
+  "services": ["compositor"]
+}

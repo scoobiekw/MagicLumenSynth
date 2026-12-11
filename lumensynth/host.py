@@ -128,6 +128,9 @@ With its use_take on, those changes are held until its take Trigger lands, and l
                                                else every output's routing; kept in the patch
     /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
     /lumensynth/<matrix>/salvo/remove <name>
+A Compositor's (compositor.py) layers grow the same way, each with its opacity<n> and mode<n>;
+its z order is kept in the patch and set in place (nothing compiles):
+    /lumensynth/<compositor>/order <n> <n> ...  its layers' numbers, bottom first
 New instances added by a live edit without a name get a readable one ("Matrix 2": edits.readable).
 A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
 control message setting that float stops the fade (fades.py).
@@ -172,6 +175,7 @@ from .measurements import Measurements
 from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import PREFIX, address_key, first_number, whole
+from . import compositor as compositor_module
 from . import edits as edits_module
 from . import layout as layout_module
 from . import looks as looks_module
@@ -833,6 +837,9 @@ class Host:
             return pick
         if name in edits_module.ADDRESSES:
             return self._edit_message(name, args)
+        order = self._order_message(name, args)
+        if order is not None:
+            return order
         if name.startswith(PREFIX + "/") and name.endswith(NAME_SUFFIX) and name.count("/") == PREFIX.count("/") + 2:   # /lumensynth/<instance>/name
             if len(args) != 1 or not isinstance(args[0], str):
                 return False, "not a name"
@@ -1052,6 +1059,33 @@ class Host:
         except (OSError, ValueError) as e:
             return False, str(e)
         return True, ""
+
+    def _order_message(self, name, args):
+        """/lumensynth/<compositor>/order <n> <n> ...: its z order, layer numbers bottom first
+        (compositor.py); else None (another instance's parameter may be called order)."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 3 or parts[0] != PREFIX.strip("/") or parts[2] != compositor_module.ORDER:
+            return None
+        inst = self._instance(parts[1])
+        if inst is None or not compositor_module.is_compositor(inst):
+            return None
+        ports = compositor_module.ports_from_numbers(args)
+        if ports is None:
+            return False, "not layer numbers"
+        try:
+            self.apply_edits([{"op": edits_module.ORDER_OP, "id": inst.id, "order": ports}])
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
+
+    def compositor(self, instance_id):
+        """A Compositor's layers as the Parameters pane lists them, top first (compositor.stack).
+        Raises KeyError for an instance that isn't a Compositor."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None or not compositor_module.is_compositor(inst):
+                raise KeyError(f"no Compositor {instance_id!r} in the patch")
+            return compositor_module.stack(inst, self.graph.instances)
 
     def _salvo_message(self, name, args):
         """/lumensynth/<matrix>/salvo/save|load|remove <name>, else None."""
@@ -1288,10 +1322,11 @@ class Host:
                         inst.extra["position"] = raw["position"]
                     else:
                         inst.extra.pop("position", None)
-                    if edits_module.HIDDEN in raw:          # a Matrix's visible points
-                        inst.extra[edits_module.HIDDEN] = list(raw[edits_module.HIDDEN])
-                    else:
-                        inst.extra.pop(edits_module.HIDDEN, None)
+                    for key in (edits_module.HIDDEN, compositor_module.ORDER):   # a Matrix's visible
+                        if key in raw:                      # points, a Compositor's z order
+                            inst.extra[key] = list(raw[key])
+                        else:
+                            inst.extra.pop(key, None)
             elif not self._swap_in(before, edited, edits):
                 return
         self._changed()

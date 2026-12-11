@@ -26,19 +26,23 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         ports are kept in the instance's "hidden" list (omitted when empty); they still route,
         and the node graph shows them. Wiring a port shows it again (a newly wired point is
         visible). Compiles nothing.
+    {"op": "order", "id": "compositor1", "order": ["layer2", "layer1"]}
+        a Compositor's z order (compositor.py): its layer ports, bottom first, kept in the
+        instance's "order" (omitted when empty). Compiles nothing.
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
 an edit that applies, applies, also to what is on air.
 """
 import copy
 import re
 
+from . import compositor
 from .manifest import ManifestError
 from .messages import PREFIX
 
-ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW = (
+ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = (
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
-    "view")                                     # edit ops
-IN_PLACE = (PLACE, NAME, VIEW)                  # edits that change no picture: nothing compiles
+    "view", "order")                            # edit ops
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP)        # edits that compile nothing (an order only rebinds)
 HIDDEN = "hidden"                               # an instance's hidden ports (a Matrix's grid)
 ADD_INSTANCE = PREFIX + "/instance/add"         # <module> [<id>]
 REMOVE_INSTANCE = PREFIX + "/instance/remove"   # <id>
@@ -172,6 +176,17 @@ def apply(patch, edits, main_ports=None):
                 inst[HIDDEN] = sorted({*inst.get(HIDDEN, []), port})
             else:
                 _show(patch, iid, port)
+        elif op == ORDER_OP:
+            iid = _find(patch, edit.get("id"))
+            try:
+                order = compositor.check_order(edit.get("order"))
+            except ValueError as e:
+                raise ManifestError(str(e)) from None
+            inst = next(i for i in patch["instances"] if i["id"] == iid)
+            if order:
+                inst[compositor.ORDER] = order
+            else:
+                inst.pop(compositor.ORDER, None)
         elif op == REMOVE_WIRE_OP:
             dst, inp = _port(edit.get("to"), "to")
             dst = _find(patch, dst)

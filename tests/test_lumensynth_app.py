@@ -318,6 +318,37 @@ def test_the_page_shows_the_mixers_parameters_and_its_auto_fades_the_crossfade(t
     assert value == pytest.approx(1.0)
 
 
+def test_the_page_lists_a_compositors_layers_and_reorders_them_with_an_edit(tmp_path):
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(
+        {"format": 3, "instances": [{"id": "pattern1", "module": "pattern"}, {"id": "color1", "module": "color"},
+                                    {"id": "comp", "module": "compositor", "params": {"opacity2": 0.5}}],
+         "wires": [{"from": ["pattern1", "picture"], "to": ["comp", "layer1"]},
+                   {"from": ["color1", "picture"], "to": ["comp", "layer2"]}]}), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        page = a.get("/")[0].decode("utf-8")
+        assert "function layersList(" in page and '{op: "order", id: inst.id' in page
+        comp = instance(a.json("/api/state"), "comp")
+        names = {i["id"]: i["name"] for i in a.json("/api/state")["instances"]}
+        assert comp["layers"] == [                                      # top first, with the spare
+            {"port": "layer3", "number": 3, "wired": False, "source": None},
+            {"port": "layer2", "number": 2, "wired": True, "source": names["color1"]},
+            {"port": "layer1", "number": 1, "wired": True, "source": names["pattern1"]}]
+        params = {p["id"]: p for p in comp["params"]}
+        assert params["opacity2"]["value"] == 0.5 and params["mode1"]["choices"][0] == "alpha"
+        assert {"opacity3", "mode3"} <= set(params)                    # the spare's, ready
+        # the page's drag: the new order, top first, sent bottom first as an order edit
+        assert a.post("/api/edit", {"edits": [{"op": "order", "id": "comp", "order": ["layer2", "layer1"]}]})["ok"]
+        comp = instance(a.json("/api/state"), "comp")
+        assert [lay["port"] for lay in comp["layers"]] == ["layer3", "layer1", "layer2"]
+        assert a.control("/lumensynth/comp/order", 1, 2)["ok"]         # OSC's form, numbers bottom first
+        assert [lay["port"] for lay in instance(a.json("/api/state"), "comp")["layers"]] == ["layer3", "layer2", "layer1"]
+        assert not a.post("/api/edit", {"edits": [{"op": "order", "id": "comp", "order": 3}]})["ok"]
+    finally:
+        a.close()
+
+
 def test_the_pane_layout_the_page_changes_is_saved_and_reopens_with_the_app(tmp_path):
     needs_gl()
     a = App(tmp_path)

@@ -13,6 +13,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     that always keeps one spare: an instance has them up to the highest one
                     wired, plus one (just <id>1 when none is). Wiring the spare adds another;
                     unwiring the last removes the spares above the new last (grown()).
+                    "most": n caps a growing row at n ports: no spare past the nth (the
+                    Compositor's 16 layers, the samplers a fragment shader is sure of).
                     An output can grow the same way (<id>1, <id>2, ..., one spare; an output
                     is wired when a wire leaves it); a growing output is its module's only
                     output, and its pass is a per-port pass: it declares one output,
@@ -55,10 +57,12 @@ the host reads the manifest and runs the passes. A manifest says:
                     that point on the master clock, as a trigger does (the Router's cuts).
                     "swaps": [a, b] on a trigger swaps the values of parameters a and b (of
                     one type) as it lands (the Router's Take).
-                    "per_port": "<growing output id>" declares a parameter once for a growing
-                    output row: it repeats for each port, as <id>1, <id>2, ... (one per output
-                    port, numbered as they are), and each is an ordinary parameter (OSC, MIDI
-                    learn, modulators, Presets, patches). The declaration itself isn't one.
+                    "per_port": "<growing port id>" declares a parameter once for a growing
+                    row, of outputs or of inputs: it repeats for each port, as <id>1, <id>2, ...
+                    (one per port, numbered as they are), and each is an ordinary parameter (OSC,
+                    MIDI learn, modulators, Presets, patches). The declaration itself isn't one.
+                    On an output row a per-port pass sees it as port_<id>; on an input row (the
+                    Compositor's layers) the module's service reads them (services.py).
                     "tip": a sentence the page shows on the parameter's label (optional).
                     "shown_by": "<toggle id>": the page shows the parameter only while that
                     toggle of the module is on (the Matrix's Take, shown by use take).
@@ -146,6 +150,7 @@ class Port:
     name: str
     pair: object = False        # False, True or (choice parameter id, frozenset of choices)
     grows: bool = False         # a row of ports <id>1, <id>2, ... keeping one spare (manifests only)
+    most: int = None            # a growing row's most ports (manifest "most"), None: no cap
     row: str = None             # a grown port's row (the growing port's id), its number after it
 
     def carries_pair(self, params):
@@ -178,7 +183,7 @@ class Parameter:
     whole: bool = False         # floats: whole numbers only (no glide)
     swaps: tuple = ()           # triggers: the two parameters whose values it swaps as it lands
     fade: tuple = None          # triggers: (float id, choice id of its length in beats) for an Auto
-    per_port: str = None        # declared once for a growing output row (manifests only)
+    per_port: str = None        # declared once for a growing row, out or in (manifests only)
     port: tuple = None          # one port's copy of a per_port parameter: (its declaration's id, n)
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
@@ -235,19 +240,19 @@ class Manifest:
     def grown(self, wired, wired_outputs=()):
         """This module as an instance with the input ports in `wired` and the output ports in
         `wired_outputs` (ids) wired has it: each growing row becomes <id>1 .. <id>n, n the
-        highest wired plus one (a spare), and each per-port parameter one parameter per output
-        port. A module without growing ports is itself."""
+        highest wired plus one (a spare, up to the row's "most"), and each per-port parameter one
+        parameter per port of its row. A module without growing ports is itself."""
         if not any(p.grows for p in self.inputs + self.outputs):
             return self
-        outputs = _grow_row(self.outputs, wired_outputs)
+        inputs, outputs = _grow_row(self.inputs, wired), _grow_row(self.outputs, wired_outputs)
         params = []
         for p in self.parameters:
             if p.per_port is None:
                 params.append(p)
                 continue
-            n = sum(1 for o in outputs if o.row == p.per_port)
+            n = sum(1 for o in inputs + outputs if o.row == p.per_port)
             params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i)) for i in range(1, n + 1)]
-        return replace(self, inputs=_grow_row(self.inputs, wired), outputs=outputs, parameters=tuple(params))
+        return replace(self, inputs=inputs, outputs=outputs, parameters=tuple(params))
 
     @property
     def per_port_pass(self):
@@ -269,6 +274,7 @@ def _grow_row(ports, wired):
             continue
         row = re.compile(rf"^{re.escape(p.id)}([1-9][0-9]*)$")
         n = max((int(m.group(1)) for m in map(row.match, wired) if m), default=0) + 1
+        n = n if p.most is None else min(n, p.most)
         out += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}", row=p.id) for i in range(1, n + 1)]
     return tuple(out)
 
@@ -290,7 +296,10 @@ def _ports(raw, where):
         grows = p.get("grows", False)
         if grows not in (True, False) or (grows and p["kind"] != "picture"):
             raise ManifestError(f"{where}: only a picture port grows ({p['id']})")
-        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows))
+        most = p.get("most")
+        if most is not None and (not grows or isinstance(most, bool) or not isinstance(most, int) or most < 1):
+            raise ManifestError(f"{where}: most caps a growing port, at a whole number 1 or more ({p['id']})")
+        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most))
     return tuple(ports)
 
 
@@ -384,7 +393,7 @@ def _parameter(raw, where):
         absorbs = (absorbs["rate"], float(absorbs["per_turn"]))
     per_port = raw.get("per_port")
     if per_port is not None and (not isinstance(per_port, str) or ptype in ("trigger", "text") or field):
-        raise ManifestError(f"{where}: per_port names a growing output, on a value parameter ({pid})")
+        raise ManifestError(f"{where}: per_port names a growing row, on a value parameter ({pid})")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
@@ -445,14 +454,15 @@ def _check_quantize(params, where):
                                 f"parameter of them, not {p.quantize!r}")
 
 
-def _check_growing_outputs(outputs, params, where):
-    """A growing output is its module's only output; a per-port parameter names one."""
+def _check_growing(inputs, outputs, params, where):
+    """A growing output is its module's only output; a per-port parameter names a growing row
+    (of outputs or inputs)."""
     if any(p.grows for p in outputs) and len(outputs) != 1:
         raise ManifestError(f"{where}: a growing output is its module's only output")
-    rows = {p.id for p in outputs if p.grows}
+    rows = {p.id for p in inputs + outputs if p.grows}
     for p in params:
         if p.per_port is not None and p.per_port not in rows:
-            raise ManifestError(f"{where}: parameter {p.id}'s per_port must name a growing output, "
+            raise ManifestError(f"{where}: parameter {p.id}'s per_port must name a growing output or input, "
                                 f"not {p.per_port!r}")
 
 
@@ -507,8 +517,8 @@ def load_manifest(folder):
     _check_fades(params, where)
     _check_absorbs(params, where)
     _check_shown_by(params, where)
-    _check_growing_outputs(outputs, params, where)
     inputs = _ports(raw.get("inputs", []), where)
+    _check_growing(inputs, outputs, params, where)
     mix = _check_mix(raw, inputs, outputs, params, where)
     if mix:
         params += (MIX,)

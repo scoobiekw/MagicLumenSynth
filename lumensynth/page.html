@@ -112,6 +112,13 @@
   .matrix-popout .matrix { max-height: none; flex: 1; min-height: 0; }
   .salvos { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; margin: 2px 0; }
   .salvos[hidden] { display: none; } .salvos input { width: 9em; }
+  .layer-list { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+  .layer { border: 1px solid #343a43; border-radius: 4px; padding: 2px 4px; background: #15181c; }
+  .layer.unwired { opacity: .55; } .layer.dragging { opacity: .35; }
+  .layer.drop-above { box-shadow: 0 -2px 0 var(--accent); } .layer.drop-below { box-shadow: 0 2px 0 var(--accent); }
+  .layer-head { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+  .layer-head .grip { cursor: grab; color: var(--dim); padding: 0 2px; user-select: none; }
+  .layer-head .layer-name { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .matrix-midi { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
   #fps.amber { color: var(--warn); } #fps.red { color: var(--bad); }
@@ -757,6 +764,90 @@ function salvoRow(inst) {
   };
   return {el, update};
 }
+// A Compositor's layers (#202), top first: what is wired into each, its opacity and its mode. Drag
+// a layer by its grip, or move it with ↑ ↓, to change its place in the stack: an order edit
+// (edits.py), kept in the patch, which compiles nothing. `rows` gets each layer control's updater.
+function layersList(inst, rows) {
+  const group = Object.assign(document.createElement("div"), {className: "group layers"});
+  group.append(Object.assign(document.createElement("h3"), {textContent: "Layers",
+    title: "Top layer first. Drag a layer by its grip to move it up or down the stack"}));
+  const list = Object.assign(document.createElement("div"), {className: "layer-list"});
+  group.append(list);
+  let order = inst.layers.map(l => l.port), dragging = null;      // top first, as shown
+  const items = {};
+  const move = top => api("/api/edit", {edits: [{op: "order", id: inst.id, order: top.slice().reverse()}]});
+  const step = (port, by) => {
+    const o = order.slice(), i = o.indexOf(port), j = i + by;
+    if (i < 0 || j < 0 || j >= o.length) return;
+    [o[i], o[j]] = [o[j], o[i]];
+    move(o);
+  };
+  const unmark = () => list.querySelectorAll(".drop-above, .drop-below").forEach(e => e.classList.remove("drop-above", "drop-below"));
+  for (const layer of inst.layers) {
+    const item = Object.assign(document.createElement("div"), {className: "layer"});
+    item.dataset.port = layer.port;
+    const head = Object.assign(document.createElement("div"), {className: "layer-head"});
+    const grip = Object.assign(document.createElement("span"), {className: "grip", textContent: "⠿", draggable: true,
+      title: "Drag to move this layer up or down the stack"});
+    const name = Object.assign(document.createElement("span"), {className: "layer-name"});
+    const up = Object.assign(document.createElement("button"), {className: "small", textContent: "↑", title: "Up a layer"});
+    const down = Object.assign(document.createElement("button"), {className: "small", textContent: "↓", title: "Down a layer"});
+    up.onclick = () => step(layer.port, -1);
+    down.onclick = () => step(layer.port, 1);
+    head.append(grip, name, up, down);
+    item.append(head);
+    for (const pid of [`opacity${layer.number}`, `mode${layer.number}`]) {
+      const p = inst.params.find(q => q.id === pid);
+      if (!p) continue;
+      const [row, update] = control(inst, {...p, name: pid.replace(/\d+$/, "")});
+      row.classList.add("learnable");
+      row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", pid)));
+      rows[pid] = update;
+      item.append(row);
+    }
+    grip.ondragstart = e => {
+      dragging = layer.port;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", layer.port);
+      e.dataTransfer.setDragImage(item, 12, 12);
+      item.classList.add("dragging");
+    };
+    grip.ondragend = () => { dragging = null; item.classList.remove("dragging"); unmark(); };
+    const above = e => { const r = item.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; };
+    item.ondragover = e => {
+      if (!dragging || dragging === layer.port) return;
+      e.preventDefault();
+      unmark();
+      item.classList.add(above(e) ? "drop-above" : "drop-below");
+    };
+    item.ondrop = e => {
+      if (!dragging || dragging === layer.port) return;
+      e.preventDefault();
+      const o = order.filter(p => p !== dragging);
+      o.splice(o.indexOf(layer.port) + (above(e) ? 0 : 1), 0, dragging);
+      unmark();
+      move(o);
+    };
+    items[layer.port] = {item, name, up, down};
+  }
+  const update = layers => {
+    order = layers.map(l => l.port);
+    const shown = [...list.children].map(c => c.dataset.port);
+    if (shown.join() !== order.join()) list.replaceChildren(...order.filter(p => items[p]).map(p => items[p].item));
+    layers.forEach((l, i) => {
+      const it = items[l.port];
+      if (!it) return;
+      it.name.textContent = `Layer ${l.number}: ${l.wired ? l.source : "nothing wired"}`;
+      it.name.title = `${it.name.textContent} (input layer${l.number})`;
+      it.item.classList.toggle("unwired", !l.wired);
+      it.up.disabled = i === 0;
+      it.down.disabled = i === layers.length - 1;
+    });
+  };
+  update(inst.layers);
+  return {el: group, update};
+}
+
 const matrixOpen = new Set();                   // Matrices whose grid is popped out: rebuilding the pane keeps it open
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { matrixOpen.clear(); document.querySelectorAll(".matrix-popout").forEach(p => { p.hidden = true; }); }
@@ -1014,8 +1105,11 @@ function buildInstances(state) {
     const grid = inst.matrix ? matrixGrid(inst) : null;
     const crosspoints = new Set(inst.matrix ? inst.matrix.outputs.map(o => o.id) : []);
     if (grid) box.append(grid.el);
+    const layers = inst.layers ? layersList(inst, rows) : null;
+    if (layers) box.append(layers.el);
     for (const p of inst.params) {
       if (crosspoints.has(p.id)) { rows[p.id] = () => {}; continue; }     // the grid shows them
+      if (layers && rows[p.id]) continue;                     // the layer list shows them
       if (p.hidden) { rows[p.id] = () => {}; continue; }      // a plugin hid it: still saved and controlled
       const g = p.group || "Other";
       if (!groups[g]) {
@@ -1036,7 +1130,7 @@ function buildInstances(state) {
     }
     const measures = measuresGroup();
     box.append(measures.el);
-    updaters[inst.id] = {rows, err, sends, presets, grid, buses, measures, title: names.firstChild};
+    updaters[inst.id] = {rows, err, sends, presets, grid, layers, buses, measures, title: names.firstChild};
     root.append(box);
   }
 }
@@ -1095,6 +1189,7 @@ function render(s) {
   $("gpuWarning").textContent = s.gpu_warning ? "GPU: " + s.gpu_warning : "";
   $("sessionError").textContent = s.session_error || "";
   const sig = s.instances.map(i => i.id + ":" + i.module + ":" + (i.inputs || []).length       // a Router's inputs grow
+    + ":" + (i.layers ? i.layers.length : "")                     // a Compositor's layers grow
     + ":" + (i.plugin ? i.plugin.shape : "")).join(",");          // a plugin's labels, visibility, options
   if (sig !== structure) { structure = sig; buildInstances(s); }
   for (const inst of s.instances) {
@@ -1137,6 +1232,7 @@ function render(s) {
     }
     for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
     if (u.grid && inst.matrix) u.grid.update(inst.matrix);
+    if (u.layers && inst.layers) u.layers.update(inst.layers);
     if (u.buses) u.buses.update(routerSources(inst, s),
                                 Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])));
     u.presets.update(inst.presets || []);
