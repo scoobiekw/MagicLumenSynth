@@ -675,7 +675,7 @@ class App:
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
             ctx.update(canvas=list(host.size), layout=host.layout())
-            ctx.update(mappings=[{"id": i.id, "name": i.name,
+            ctx.update(projector_outputs=[{"id": i.id, "name": i.name,
                                   "screen": (i.extra.get(mapping_module.FIELD) or {}).get("screen")}
                                  for i in list(host.graph.instances.values()) if mapping_module.is_mapping(i)],
                        projector_screens=host.sends.projectors.screen_list(),

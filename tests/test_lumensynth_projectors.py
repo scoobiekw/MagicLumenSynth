@@ -47,6 +47,12 @@ def test_the_fallbacks_never_pick_the_apps_own_screen():
     assert match([LAPTOP], {**stored, "x": 0}, avoid={"Built-in Display"}) == LAPTOP   # chosen exactly
 
 
+def test_a_splitters_4k_screen_matches_by_the_same_rules():
+    fx4 = Monitor("Datapath FX4", 1920, 0, 3840, 2160)
+    assert match([LAPTOP, fx4], {"name": "Datapath FX4", "x": 1920, "y": 0, "width": 3840, "height": 2160}) == fx4
+    assert match([LAPTOP, fx4], {"name": "FX4", "x": 0, "y": 1080, "width": 3840, "height": 2160}) == fx4
+
+
 def test_no_match_is_a_window():
     stored = {"name": "Gone", "x": 1920, "y": 0, "width": 1280, "height": 800}
     assert match([LAPTOP, PJ], stored) is None
@@ -278,7 +284,7 @@ def test_release_closes_every_window():
 
 # ---------------------------------------------------------------- the View menu
 def test_the_view_menu_offers_each_mapping_its_screens_a_window_identify_and_close():
-    ctx = {"mappings": [{"id": "map1", "name": "Left PJ", "screen": {"name": "EPSON PJ", "window": True}}],
+    ctx = {"projector_outputs": [{"id": "map1", "name": "Left PJ", "screen": {"name": "EPSON PJ", "window": True}}],
            "projector_screens": [{"n": 1, "name": "Built-in Display", "x": 0, "y": 0, "width": 1920, "height": 1080},
                                  {"n": 2, "name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200}]}
     view = menu.build("main", ctx)["menus"][2]["items"]
@@ -300,7 +306,7 @@ def test_without_mappings_the_projector_menu_says_why():
     view = menu.build("main", {})["menus"][2]["items"]
     pw = next(i for i in view if i.get("label") == "Projector window")
     assert not pw["enabled"] and "Mapping" in pw["title"]
-    headless = {"mappings": [{"id": "map1", "name": "Map", "screen": None}], "projector_error": "Windows only"}
+    headless = {"projector_outputs": [{"id": "map1", "name": "Map", "screen": None}], "projector_error": "Windows only"}
     pw = next(i for i in menu.build("main", headless)["menus"][2]["items"] if i.get("label") == "Projector window")
     assert not pw["enabled"] and pw["title"] == "Windows only"
 

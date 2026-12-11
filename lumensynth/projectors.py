@@ -1,6 +1,11 @@
 """A Mapping's projector window (#64, #67): its output, full screen on a screen of its own, with
 no title bar, edges or cursor, at the screen's refresh with vsync.
 
+Nothing here is Mapping-specific: a window shows any Output's full-resolution encoded frame
+(services.SendService.show_projector, with the screen from its projector_screen), so another
+Output (a Combine tiling Mappings for a splitter such as a Datapath FX4, #197) reuses it, a
+3840 x 2160 "screen" matched by the same rules. The Mapping keeps its screen in mapping.screen.
+
 A Mapping keeps the screen it shows on in its `mapping.screen` (mapping.py):
 {"name", "x", "y", "width", "height", "window": true}. The window finds that screen again
 (match) by its position and size, else by its size, else by its name; with none of those

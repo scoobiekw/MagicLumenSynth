@@ -12,7 +12,8 @@ An item is {"separator": true} or
 The page carries out the actions (see ACTIONS); the menu only names them.
 
 context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes": [[w, h]],
-          "mappings": [{"id", "name", "screen"}] (the Mappings, with their mapping.screen),
+          "projector_outputs": [{"id", "name", "screen"}] (the Outputs with a projector window: the
+          Mappings, with their mapping.screen),
           "projector_screens": [{"n", "name", "x", "y", "width", "height"}] (projectors.py),
           "projector_error": why there are no projector windows, or None,
           "canvas": [w, h], "patches": [names], "patch_name": str | None,
@@ -79,12 +80,12 @@ def full_preview_items(outputs, screens):
     return items
 
 
-def projector_items(mappings, screens):
-    """Projector window's submenu: per Mapping, each screen (checked: the one its window is on),
+def projector_items(outputs, screens):
+    """Projector window's submenu: per Output that has one (a Mapping), each screen (checked: the one its window is on),
     an ordinary window, and Close; then Identify, which numbers the screens as listed here."""
     monitors = [Monitor(s["name"], s["x"], s["y"], s["width"], s["height"]) for s in screens]
     items = []
-    for m in mappings:
+    for m in outputs:
         screen, on = m.get("screen"), wanted(m.get("screen"))
         at = match(monitors, screen) if on else None
         sub = [_item(f"{s['n']}: {s['name']} ({s['width']} × {s['height']})", "projector",
@@ -150,7 +151,7 @@ def _panes(ctx):
 
 def _view(window, ctx):
     names = ctx.get("pane_names") or {}
-    mappings = ctx.get("mappings") or []
+    mappings = ctx.get("projector_outputs") or []
     wids = [w["id"] for w in (ctx.get("layout") or {}).get("windows", [])]
     panes = []
     for pane, at in _panes(ctx):

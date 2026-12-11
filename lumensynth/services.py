@@ -254,6 +254,18 @@ class SendService(Service):
         else:
             sends.open(sends.system, params["sender"], inst.id)
 
+    def projector_screen(self, inst):
+        """The screen this Output's projector window is on (projectors.py's stored form), or
+        None for none: an Output that has one (a Mapping's mapping.screen; later a Combine's)
+        says where it keeps it."""
+        return None
+
+    def show_projector(self, inst, on_air):
+        """Hand the frame just encoded (self.texture, at the Output's own size) to its projector
+        window, drawn after every send. Any Output can: it needs only projector_screen."""
+        if on_air:
+            self.graph.sends.projectors.show(inst.id, self.projector_screen(inst), self.texture)
+
     def release(self):
         for obj in (self.vao, self.program, self.fbo, self.texture):
             obj.release()
@@ -408,8 +420,10 @@ class MappingService(SendService):
             sends.send(sends.system, name, self.texture, inst.id)
         else:
             sends.open(sends.system, name, inst.id)
-        if on_air:                              # its projector window (projectors.py), drawn after every send
-            sends.projectors.show(inst.id, (inst.extra.get(mapping_module.FIELD) or {}).get("screen"), self.texture)
+        self.show_projector(inst, on_air)
+
+    def projector_screen(self, inst):
+        return (inst.extra.get(mapping_module.FIELD) or {}).get("screen")
 
     def release(self):
         for obj in (self.surface_vao, self.surface_program, self.sampler,
