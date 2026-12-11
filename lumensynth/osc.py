@@ -35,6 +35,11 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/<matrix>/salvo/save <name>   save a Matrix's Salvo: what is held for Take, else all
     /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
     /lumensynth/<matrix>/salvo/remove <name> remove it
+    /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a Mapping surface's corner pin (0..1, +y down)
+    /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     ... a corner of its input region
+    /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        move its whole pin, in output px
+    /lumensynth/<mapping>/mapping/save <name>  save its calibration as a mapping file
+    /lumensynth/<mapping>/mapping/load <name>  load a mapping file onto it
     /lumensynth/instance/add <module> [<id>]   add an instance (live, at the next frame)
     /lumensynth/instance/remove <id>       remove an instance and its wires
     /lumensynth/instance/rename <id> <new> give an instance a new id (its addresses follow)

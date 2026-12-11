@@ -10,7 +10,7 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         host.run_frame()
         picture = host.read_output("pattern1")     # float32 (height, width, 4), top row first
         host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
-        frame = host.sent_frame("output1")         # what an Output sends: uint8 sRGB RGBA8
+        frame = host.sent_frame("output1")         # what an Output sends: uint8 sRGB RGBA8, at its size
 
 Outputs (Video Out) send every frame run_frame() runs, through the host's senders (sends.py),
 which stay open across patches that keep their names: over Spout on Windows and Syphon on
@@ -72,6 +72,13 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            replacing the chain there, as a live edit (a Trigger
                                            fired with arguments; triggers() lists it)
     /lumensynth/<router>/look/save <n> <name>   save the chain on input n as a Look
+    /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>    a Mapping's surface (mapping.py): a
+    /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>      corner of its corner pin or input
+    /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>         region (frame-relative, +y down;
+                                           feedback sends the corners), or the whole pin moved
+                                           by output px; one live edit each, in place
+    /lumensynth/<mapping>/mapping/save <name>   save its calibration as a mapping file (.lsmap)
+    /lumensynth/<mapping>/mapping/load <name>   load one onto it (one live edit, one undo step)
     /lumensynth/<tracker>/pick <x> <y>     set a Tracker's hue to the dye's at that point of its
                                            picture (-1..+1, +y down; a Viewer pane showing it
                                            sends this when clicked)
@@ -174,6 +181,7 @@ from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import PREFIX, address_key, first_number, whole
 from . import edits as edits_module
 from . import layout as layout_module
+from . import mapping as mapping_module
 from . import looks as looks_module
 from . import node_graph
 from .looks import Looks
@@ -188,6 +196,7 @@ from .patch import PATCH_FORMAT
 from .presets import Presets
 from .receives import Receives, list_sources, open_receiver
 from .sends import Sends, open_sender
+from .services import MappingService
 from .store import read_json, write_json
 from .viewers import LastPreview, is_viewer, shows
 
@@ -229,6 +238,8 @@ LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 PICK = "pick"                       # /lumensynth/<tracker>/pick <x> <y>: its hue from the dye there
 PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
+SURFACE_ADDRESS = PREFIX + "/{instance}/surface/{surface}/{which}/{n}"   # a Mapping's corner (feedback too)
+WHICH_ADDRESS = {"corner": "to", "from": "from"}    # the address's word -> the surface's field
 
 
 def _measure_trigger(raw):
@@ -410,6 +421,8 @@ class Host:
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.looks = Looks(folder)          # the Looks library, in the settings folder (looks.py)
+        self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
+        self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         if self._link_saved():
             self.link.set_enabled(True)
         self.watching = set()               # instance ids the window shows (watch)
@@ -491,6 +504,12 @@ class Host:
                                       name=str(raw.get("name", iid)), seed=seed,
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS},
                                       kept=_kept(raw, m) if m.plugin is not None else {})
+        for inst in instances.values():
+            if inst.manifest.id == mapping_module.MODULE and mapping_module.FIELD in inst.extra:
+                try:
+                    inst.extra[mapping_module.FIELD] = mapping_module.normalize(inst.extra[mapping_module.FIELD])
+                except mapping_module.MappingError as e:
+                    raise ManifestError(f"instance {inst.id}'s mapping: {e}") from None
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -560,6 +579,7 @@ class Host:
             if self.graph is not None:
                 self.graph.release()
             self.graph, self.size = graph, size
+            self._map_history = {}
             self.stage_white = patch.get("stage_white", self.stage_white)
             self.clock.load(patch.get("clock"))
             self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
@@ -583,7 +603,8 @@ class Host:
                     **copy.deepcopy(inst.extra), "id": inst.id, "module": inst.manifest.id,
                     "version": inst.manifest.version, "name": inst.name, "seed": inst.seed,
                     "params": {**copy.deepcopy(kept.get("params", {})),
-                               **{p.id: v.targets[p.id] for p in inst.manifest.parameters if p.type != "trigger"}},
+                               **{p.id: v.targets[p.id] for p in inst.manifest.parameters
+                                  if p.type != "trigger" and (not p.follows or p.id in v.overrides)}},
                     "glide": {**kept.get("glide", {}), **v.glide_override},
                     "depth": {**kept.get("depth", {}), **v.depths},
                     "per_beat": sorted({*kept.get("per_beat", ()), *v.per_beat}), **({"mods": mods} if mods else {})})
@@ -829,6 +850,9 @@ class Host:
         pick = self._pick_message(name, args)
         if pick is not None:
             return pick
+        mapped = self._mapping_message(name, args)
+        if mapped is not None:
+            return mapped
         if name in edits_module.ADDRESSES:
             return self._edit_message(name, args)
         if name.startswith(PREFIX + "/") and name.endswith(NAME_SUFFIX) and name.count("/") == PREFIX.count("/") + 2:   # /lumensynth/<instance>/name
@@ -1210,6 +1234,90 @@ class Host:
             return False, "no colour there"
         return inst.values.set("hue", [hue]), NOT_A_VALUE
 
+    def _mapping_message(self, name, args):
+        """A Mapping's own addresses (mapping.py), else None:
+        /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a corner of its corner pin
+        /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     a corner of its input region
+        /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        the whole pin, in output px
+        /lumensynth/<mapping>/mapping/save <name>, .../mapping/load <name>   mapping files"""
+        parts = name.strip("/").split("/")
+        if len(parts) < 4 or parts[0] != PREFIX.strip("/"):
+            return None
+        inst = self._instance(parts[1])
+        if inst is None or not mapping_module.is_mapping(inst):
+            return None
+        numbers = len(args) == 2 and all(isinstance(a, (int, float)) and not isinstance(a, bool) for a in args)
+        try:
+            if parts[2:3] == ["mapping"] and len(parts) == 4 and parts[3] in ("save", "load"):
+                if len(args) != 1 or not isinstance(args[0], str):
+                    return False, "not a mapping file's name"
+                (self.save_mapping if parts[3] == "save" else self.load_mapping)(inst.id, args[0], notify=False)
+                return True, ""
+            if parts[2] != "surface":
+                return None
+            if len(parts) == 6 and parts[4] in WHICH_ADDRESS and parts[5] in ("1", "2", "3", "4"):
+                if not numbers:
+                    return False, "not a point x y"
+                edit = {"op": mapping_module.MAP_POINTS, "id": inst.id, "surface": parts[3],
+                        "which": WHICH_ADDRESS[parts[4]], "points": [[int(parts[5]), float(args[0]), float(args[1])]]}
+            elif len(parts) == 5 and parts[4] == "nudge":
+                if not numbers:
+                    return False, "not a move dx dy (output px)"
+                surface = mapping_module.find(self.mapping(inst.id)["mapping"], parts[3])
+                size = self.mapping(inst.id)["size"]
+                edit = {"op": mapping_module.MAP_POINTS, "id": inst.id, "surface": surface["id"], "which": "to",
+                        "points": mapping_module.nudge(surface, float(args[0]), float(args[1]), size)}
+            else:
+                return None
+            self.apply_edits([edit])
+        except (OSError, ValueError) as e:              # MappingError and ManifestError are ValueErrors
+            return False, str(e)
+        return True, ""
+
+    def _mapping(self, instance_id):
+        inst = self._known_instance(instance_id)
+        if not mapping_module.is_mapping(inst):
+            raise ValueError(f"{instance_id!r} isn't a Mapping")
+        return inst
+
+    def mapping(self, instance_id):
+        """A Mapping's surfaces as the page draws them: {"mapping" (mapping.py's form, normalized:
+        the default where the patch has none), "size": [width, height] (its output, px)}. Raises
+        ValueError for an instance that isn't a Mapping."""
+        with self.lock:
+            inst = self._mapping(instance_id)
+            size = MappingService.output_size(self.graph.values(inst))
+            return {"mapping": mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), "size": list(size)}
+
+    def mapping_names(self):
+        """The mapping files kept (mapping.Mappings), sorted ignoring case."""
+        return self.mappings.names()
+
+    def save_mapping(self, instance_id, name, notify=True):
+        """Save a Mapping's calibration (its mapping and output size) as a mapping file; returns
+        the name as kept. Raises ValueError (not a Mapping, a name that can't be a file name, no
+        settings folder) or OSError."""
+        with self.lock:
+            state = self.mapping(instance_id)
+        kept = self.mappings.save(name, state["mapping"], *state["size"])
+        if notify:
+            self._changed()
+        return kept
+
+    def load_mapping(self, instance_id, name, notify=True):
+        """Load a mapping file onto a Mapping: its mapping replaces the instance's as one live edit
+        (one undo step), and its output size is set. Raises ValueError: not a Mapping, or no such
+        file."""
+        doc = self.mappings.read(name)
+        with self.lock:
+            inst = self._mapping(instance_id)
+            self.apply_edits([{"op": mapping_module.MAP, "id": inst.id, "mapping": doc["mapping"]}])
+            for key in ("width", "height"):
+                if key in doc:
+                    inst.values.set(key, [doc[key]])
+        if notify:
+            self._changed()
+
     def look_names(self):
         """The Looks in the library (looks.py), sorted ignoring case."""
         return self.looks.names()
@@ -1276,8 +1384,12 @@ class Host:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
+            edits, undoing = self._map_history_edits(before, edits)
+            if edits is None:                   # only a gesture's start or end: nothing to apply
+                return
             edited = edits_module.apply(before, edits, self._main_ports)
             self._rename_sources(before, edited)
+            self._record_mappings(before, edited, undoing)
             if edits and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits):
                 for raw in edited["instances"]:         # boxes moved or named in the node graph:
                     inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
@@ -1290,9 +1402,59 @@ class Host:
                         inst.extra[edits_module.HIDDEN] = list(raw[edits_module.HIDDEN])
                     else:
                         inst.extra.pop(edits_module.HIDDEN, None)
+                    if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
+                        inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
             elif not self._swap_in(before, edited, edits):
                 return
         self._changed()
+
+    def _history(self, iid):
+        return self._map_history.setdefault(iid, {"undo": [], "redo": [], "gesture": False, "pushed": False})
+
+    def _map_history_edits(self, before, edits):
+        """`edits` with a Mapping's undo, redo and gesture marks (mapping.HOST_OPS) turned into
+        the edits they stand for (host locked): (edits, the Mapping ids undone or redone), or
+        (None, ()) when nothing is left to apply. Raises ManifestError."""
+        if not isinstance(edits, (list, tuple)):
+            return edits, ()
+        out, undoing = [], set()
+        for e in edits:
+            op = e.get("op") if isinstance(e, dict) else None
+            if op not in mapping_module.HOST_OPS:
+                out.append(e)
+                continue
+            iid = edits_module._find(before, e.get("id"))
+            raw = next(i for i in before["instances"] if i["id"] == iid)
+            if raw.get("module") != mapping_module.MODULE:
+                raise ManifestError(f"{iid} isn't a Mapping")
+            history = self._history(iid)
+            if op == mapping_module.MAP_GESTURE:
+                if e.get("gesture") not in ("start", "end"):
+                    raise ManifestError(f"a gesture starts or ends, not {e.get('gesture')!r}")
+                history["gesture"], history["pushed"] = e["gesture"] == "start", False
+                continue
+            take, give = ("undo", "redo") if op == mapping_module.MAP_UNDO else ("redo", "undo")
+            if not history[take]:
+                continue                        # nothing to undo (or redo): nothing changes
+            history[give].append(mapping_module.of(raw))
+            out.append({"op": mapping_module.MAP, "id": iid, "mapping": history[take].pop()})
+            undoing.add(iid)
+        return (None if edits and not out else out), undoing
+
+    def _record_mappings(self, before, edited, undoing):
+        """Keep each changed Mapping's mapping as it was, for its undo (host locked): one step
+        per edit, or per gesture (every change between its start and end)."""
+        was = {raw["id"]: raw for raw in before["instances"] if raw.get("module") == mapping_module.MODULE}
+        for raw in edited["instances"]:
+            old = was.get(raw["id"])
+            if old is None or raw["id"] in undoing or old.get(mapping_module.FIELD) == raw.get(mapping_module.FIELD):
+                continue
+            history = self._history(raw["id"])
+            if history["gesture"] and history["pushed"]:
+                continue                        # a drag: its first change kept the step
+            history["undo"] = (history["undo"] + [mapping_module.of(old)])[-mapping_module.UNDO_DEPTH:]
+            history["redo"] = []
+            history["pushed"] = history["gesture"]
 
     def _rename_sources(self, before, edited):
         """Followers of a renamed instance's Measurements follow its new name (host locked)."""
@@ -1488,6 +1650,12 @@ class Host:
                                 for k, v in mod.settings().items()]
                 if routers.of(inst) is not None:    # how many inputs a controller's row offers
                     out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
+                if mapping_module.is_mapping(inst):     # its surfaces' corners
+                    for surface in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
+                        for word, which in WHICH_ADDRESS.items():
+                            out += [(SURFACE_ADDRESS.format(instance=inst.id, surface=surface["id"], which=word,
+                                                            n=n + 1), [float(x), float(y)])
+                                    for n, (x, y) in enumerate(surface[which])]
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
@@ -1645,7 +1813,7 @@ class Host:
         send = inst.send if inst else None
         if send is None:
             raise KeyError(f"{instance_id!r} isn't an Output in the patch")
-        w, h = self.size
+        w, h = send.texture.size                # the canvas's, or the Output's own (a Mapping's)
         return np.frombuffer(send.texture.read(), np.uint8).reshape(h, w, 4)[::-1].copy()
 
     def release(self):

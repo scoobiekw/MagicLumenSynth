@@ -492,7 +492,8 @@ class Graph:
     def values(self, inst):
         """The instance's parameters now (Values.now), with those that follow the host and
         that the instance hasn't set filled in from the host."""
-        follow = {"stage_white": self.stage_white}
+        follow = {"stage_white": self.stage_white, "canvas_width": float(self.size[0]),
+                  "canvas_height": float(self.size[1])}
         values = inst.values.now()
         for p in inst.manifest.parameters:
             if p.follows and p.id not in inst.values.overrides:

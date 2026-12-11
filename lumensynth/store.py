@@ -55,10 +55,12 @@ def check_name(name):
 
 
 class Library:
-    """Named JSON documents in a folder (made on the first write), one <name>.json each."""
+    """Named JSON documents in a folder (made on the first write), one <name>.json each (or
+    <name><ext>: a Mapping's .lsmap files)."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, ext=EXT):
         self.folder = folder
+        self.ext = ext
 
     def names(self):
         """The documents' names, sorted ignoring case."""
@@ -66,7 +68,7 @@ class Library:
             files = os.listdir(self.folder)
         except OSError:
             return []
-        return sorted((f[:-len(EXT)] for f in files if f.lower().endswith(EXT)), key=str.lower)
+        return sorted((f[:-len(self.ext)] for f in files if f.lower().endswith(self.ext)), key=str.lower)
 
     def find(self, name):
         """The stored name matching `name` ignoring case (and spaces around it), or None."""
@@ -76,7 +78,7 @@ class Library:
         return next((n for n in self.names() if n.lower() == key), None)
 
     def _path(self, name):
-        return os.path.join(self.folder, name + EXT)
+        return os.path.join(self.folder, name + self.ext)
 
     def read(self, name):
         """The document called `name`. Raises KeyError if there is none, ValueError if it

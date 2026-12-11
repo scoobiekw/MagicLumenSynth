@@ -1144,3 +1144,36 @@ def test_dmx_settings_are_kept_and_a_watched_universe_listens_and_shows_in_the_m
     assert app.control(spacing + "/mod/shape", "off")["ok"]
     assert app.post("/api/dmx", {"settings": {"universes": []}})["ok"]
     assert app.json("/api/dmx")["status"]["listening"] == {}
+
+
+# --- The Mapping (#65): its surfaces in the state, edited and kept in mapping files over HTTP
+
+MAPPING_PATCH = {"format": 1, "canvas": [64, 48],
+                 "instances": [{"id": "pattern1", "module": "pattern"},
+                               {"id": "map1", "module": "mapping", "name": "Left", "params": {"sender": "Left"}}],
+                 "wires": [{"from": ["pattern1", "picture"], "to": ["map1", "picture1"]}]}
+
+
+def test_the_page_sees_a_mappings_surfaces_edits_them_and_keeps_mapping_files(tmp_path):
+    needs_gl()
+    patch = tmp_path / "mapped.json"
+    patch.write_text(json.dumps(MAPPING_PATCH), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        state = a.json("/api/state")
+        m = instance(state, "map1")["mapping"]
+        assert m["size"] == [64, 48] and [s["id"] for s in m["mapping"]["surfaces"]] == ["surface1"]
+        assert {"id": "map1", "name": "Left"} in state["outputs"]
+        edit = {"op": "map_points", "id": "map1", "surface": "surface1", "points": [[2, 0.75, 0.1]]}
+        assert a.post("/api/edit", {"edits": [edit]})["ok"]
+        assert instance(a.json("/api/state"), "map1")["mapping"]["mapping"]["surfaces"][0]["to"][1] == [0.75, 0.1]
+        assert a.post("/api/mapping", {"action": "save", "instance": "map1", "name": "Venue"})["ok"]
+        assert a.post("/api/mapping", {"action": "list"})["names"] == ["Venue"]
+        assert a.json("/api/state")["mappings"] == ["Venue"]
+        assert a.post("/api/edit", {"edits": [{"op": "map", "id": "map1", "mapping": {"surfaces": []}}]})["ok"]
+        assert a.post("/api/mapping", {"action": "load", "instance": "map1", "name": "venue"})["ok"]
+        assert instance(a.json("/api/state"), "map1")["mapping"]["mapping"]["surfaces"][0]["to"][1] == [0.75, 0.1]
+        assert not a.post("/api/mapping", {"action": "load", "instance": "map1", "name": "Nowhere"})["ok"]
+    finally:
+        a.close()
+    assert (tmp_path / "mappings" / "Venue.lsmap").exists()

@@ -26,19 +26,24 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         ports are kept in the instance's "hidden" list (omitted when empty); they still route,
         and the node graph shows them. Wiring a port shows it again (a newly wired point is
         visible). Compiles nothing.
+    {"op": "map", "id": "mapping1", "mapping": {...}}, and map_points, map_add, map_remove,
+    map_order, map_surface, map_cycle: a Mapping's surfaces (mapping.py has their forms), kept
+    in its "mapping" field. Compile nothing.
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
 an edit that applies, applies, also to what is on air.
 """
 import copy
 import re
 
+from . import mapping
 from .manifest import ManifestError
 from .messages import PREFIX
 
 ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW = (
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
     "view")                                     # edit ops
-IN_PLACE = (PLACE, NAME, VIEW)                  # edits that change no picture: nothing compiles
+IN_PLACE = (PLACE, NAME, VIEW, *mapping.OPS)    # edits that compile nothing (a Mapping's surfaces:
+                                                # its service draws the new ones on the next frame)
 HIDDEN = "hidden"                               # an instance's hidden ports (a Matrix's grid)
 ADD_INSTANCE = PREFIX + "/instance/add"         # <module> [<id>]
 REMOVE_INSTANCE = PREFIX + "/instance/remove"   # <id>
@@ -172,6 +177,15 @@ def apply(patch, edits, main_ports=None):
                 inst[HIDDEN] = sorted({*inst.get(HIDDEN, []), port})
             else:
                 _show(patch, iid, port)
+        elif op in mapping.OPS:
+            iid = _find(patch, edit.get("id"))
+            inst = next(i for i in patch["instances"] if i["id"] == iid)
+            if inst.get("module") != mapping.MODULE:
+                raise ManifestError(f"{iid} isn't a Mapping")
+            try:
+                inst[mapping.FIELD] = mapping.apply(inst.get(mapping.FIELD), edit)
+            except mapping.MappingError as e:
+                raise ManifestError(f"{iid}: {e}") from None
         elif op == REMOVE_WIRE_OP:
             dst, inp = _port(edit.get("to"), "to")
             dst = _find(patch, dst)

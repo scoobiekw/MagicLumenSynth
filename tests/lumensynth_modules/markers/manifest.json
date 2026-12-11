@@ -1,0 +1,13 @@
+{
+  "id": "markers",
+  "version": "1.0.0",
+  "name": "Markers (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [],
+  "passes": [
+    {"fragment": "markers.frag"}
+  ]
+}
