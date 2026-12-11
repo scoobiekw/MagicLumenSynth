@@ -398,13 +398,15 @@ def test_a_patch_opens_at_its_own_canvas_size(ctx):
 @pytest.mark.parametrize("t", [0.0, 1.3])          # 1.3 s: no layer has turned a whole symmetry
 def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
     """patches/magic_moire_studio.json is Magic Moire Studio 1.6's default screen as a patch: its
-    two layers, blend and live output. Its spacing and offsets are relative to the canvas, so at
-    540 px it matches the Studio's default layers scaled to 540 px."""
+    two layers, blend and live output, with white lines (to show on a Viewer) and Layer B's
+    pattern wavy lines. Its spacing and offsets are relative to the canvas, so at 540 px it
+    matches the Studio's default layers so changed, scaled to 540 px."""
     size = 540
     with open(os.path.join(ROOT, "patches", "magic_moire_studio.json"), encoding="utf-8") as f:
         patch = json.load(f)
     patch["canvas"] = [size, size]
     layers = [dict(L, period=L["period"] * size / 2160, x=L["x"] * size / 2160) for L in DEFAULT_LAYERS]
+    layers[1]["kind"] = "wavy_lines"
     canvases = [moire_studio.layer_canvas(L, size, size) for L in layers]
     studio = moire_studio.render_frame(layers, canvases, size, size, t, "alpha")[..., 3] / 255
     with Host((size, size), ctx=ctx, senders=no_senders) as host:
@@ -415,7 +417,7 @@ def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
     # the same lines: under 0.5% of pixels off by more than half (edges differ a little by driver:
     # 0.03% here on NVIDIA; a reversed spin is 3.7%)
     assert (np.abs(ours[..., 3] - studio) > 0.5).mean() < 0.005
-    assert np.abs(ours[..., :3]).max() < 1e-3                     # black on transparent
+    np.testing.assert_allclose(ours[..., :3], ours[..., 3:].repeat(3, axis=-1), atol=1e-3)   # white, premultiplied
 
 
 # --- The bundled patches (bundled.py): File > Open patch lists them under the saved ones

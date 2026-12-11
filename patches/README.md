@@ -52,8 +52,12 @@ front of the camera plays the same patch.
 
 Magic Moire Studio's default screen, built from MagicLumenSynth modules: two Patterns (**Layer A**
 and **Layer B**) into a **Mixer** (**Blend**), sent by a **Video Out** (**Live output**, sender
-"Magic Moire Studio") at 2160 × 2160. It draws the Studio's default look frame for frame:
-`tests/test_lumensynth_patches.py` checks it against the Studio's own `render_frame`.
+"Magic Moire Studio") at 1920 × 1080, and shown on **Viewer 1**. Two changes from the Studio's
+default look make it show on a Viewer's dark background: both layers draw **white** lines (the
+Studio's are black), and Layer B draws **wavy lines** instead of radial ones. Otherwise it draws the
+Studio's look frame for frame: `tests/test_lumensynth_patches.py` checks it against the Studio's own
+`render_frame`, with the same two changes. For the Studio's own default, set the colours to
+`#000000`, Layer B's pattern to radial and the canvas to 2160 × 2160.
 
 ```
 python -m lumensynth --patch patches/magic_moire_studio.json
