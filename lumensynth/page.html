@@ -717,6 +717,10 @@ function updateMidiLearn(midi) {
 // The grid is too big for the Parameters pane, so the pane shows a line saying how many outputs are
 // routed, held and waiting, and Pop out opens the grid in a panel of its own over the page (Done or
 // Escape closes it). The grid is only drawn while that panel is open.
+const matrixOpen = new Set();                   // Matrices whose grid is popped out: rebuilding the pane keeps it open
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { matrixOpen.clear(); document.querySelectorAll(".matrix-popout").forEach(p => { p.hidden = true; }); }
+});
 function matrixGrid(inst) {
   const el = Object.assign(document.createElement("div"), {className: "group"});
   const top = Object.assign(document.createElement("div"), {className: "matrix-head"});
@@ -726,7 +730,7 @@ function matrixGrid(inst) {
                                                                   title: "Show the whole grid in a panel of its own"});
   top.append(Object.assign(document.createElement("h3"), {textContent: "Crosspoints"}), summary, warn, open);
   el.append(top);
-  const pop = Object.assign(document.createElement("div"), {className: "popover matrix-popout", hidden: true});
+  const pop = Object.assign(document.createElement("div"), {className: "popover matrix-popout", hidden: !matrixOpen.has(inst.id)});
   const popHead = Object.assign(document.createElement("div"), {className: "matrix-head"});
   const title = document.createElement("h3");
   const showAll = Object.assign(document.createElement("input"), {type: "checkbox"});
@@ -740,9 +744,8 @@ function matrixGrid(inst) {
   let last = null;
   const redraw = () => { seen = ""; if (last) update(last); };
   showAll.onchange = redraw;
-  open.onclick = () => { pop.hidden = false; redraw(); };
-  close.onclick = () => { pop.hidden = true; };
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && !pop.hidden) pop.hidden = true; });
+  open.onclick = () => { pop.hidden = false; matrixOpen.add(inst.id); redraw(); };
+  close.onclick = () => { pop.hidden = true; matrixOpen.delete(inst.id); };
   const view = (port, hidden) => api("/api/edit", {edits: [{op: "view", id: inst.id, port, hidden}]});
   function label(th, text, title, p) {
     th.append(text);
