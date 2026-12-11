@@ -63,6 +63,16 @@ at once; it is kept in `frame_rate.json`. The status line shows the fps it runs 
 target and each frame's render time against the frame's: amber over the headroom, red when a
 frame takes longer than a frame and the fps drops. `/lumensynth/frame_rate` sets it over OSC.
 
+**Shaders.** ISF shaders (`.fs`, from the [ISF library](https://editor.isf.video/shaders), VDMX,
+Resolume...) and Shadertoy shaders run as modules, their text unchanged: their inputs become
+ports and parameters (so OSC, MIDI learn, Modulators and Presets reach them), and a patch carries
+their text, so it opens on another machine. They are found in the settings folder's `Shaders`
+folder and the standard ISF folders (`%ProgramData%\ISF`; `/Library/Graphics/ISF` on macOS);
+**File > Add shader…** adds one from a file (an ISF `.fs`, or a Shadertoy JSON export) or from
+Shadertoy code pasted tab by tab. The host shows a shader's credit and description and never
+checks its licence: using a shader within it is up to you. `lumensynth/shader_sources.py` says
+how each part of a shader maps onto the graph.
+
 **Tests:**
 
 ```bash
