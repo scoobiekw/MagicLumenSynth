@@ -131,6 +131,7 @@ HTTP API (JSON in and out):
                               {"ok": false, "error"}, keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
+import base64
 import functools
 import importlib.util
 import io
@@ -717,16 +718,19 @@ class App:
     @needs_host
     def add_shader(self, host, body):
         """File > Add shader (POST /api/shader): keep a shader and offer it as a module (Host.add_shader):
-        {"filename": "<name>.fs" or "<name>.json", "text"} for a file, or {"name", "tabs": {"Image":
-        code, "Buffer A": code, ..., "Common": code}} for Shadertoy code pasted tab by tab.
-        {"ok", "module"} or {"ok": false, "error"}."""
+        {"filename": "<name>.fs" or "<name>.json", "text", "files": [{"name", "data": base64}, ...]}
+        for a file (files: an ISF shader's .vs and IMPORTED images, picked with it), or {"name",
+        "tabs": {"Image": code, "Buffer A": code, ..., "Common": code}} for Shadertoy code pasted
+        tab by tab. {"ok", "module"} or {"ok": false, "error"}."""
         try:
             if isinstance(body.get("tabs"), dict):
                 name = str(body.get("name") or "").strip() or "pasted"
                 tabs = {str(k): str(v) for k, v in body["tabs"].items()}
                 module = host.add_shader(name + ".json", shader_sources.pasted(tabs, name))
             else:
-                module = host.add_shader(str(body.get("filename", "")), str(body.get("text", "")))
+                extra = {str(f.get("name", "")): base64.b64decode(str(f.get("data", "")))
+                         for f in body.get("files") or () if isinstance(f, dict)}
+                module = host.add_shader(str(body.get("filename", "")), str(body.get("text", "")), extra)
         except ValueError as e:                             # ManifestError is a ValueError
             return {"ok": False, "error": str(e)}
         except OSError as e:

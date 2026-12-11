@@ -1281,19 +1281,22 @@ const menubar = (() => {
   // File > Add shader (shader_sources.py): an ISF .fs or a Shadertoy .json export from a file, or
   // Shadertoy code pasted tab by tab. Either is kept in the settings folder's Shaders and offered as
   // a module (the node graph's add menu); its text is never changed.
-  function shaderDialog(error) {
+  // An error opens it again with what was pasted (`kept`: {name, tabs}).
+  function shaderDialog(error, kept = {}) {
     const box = document.createElement("div");
-    const file = Object.assign(document.createElement("input"), {type: "file", accept: ".fs,.json", id: "shaderFile"});
+    const file = Object.assign(document.createElement("input"), {type: "file", multiple: true,
+      accept: ".fs,.vs,.json,.png,.jpg,.jpeg,.gif,.bmp,.tif,.tiff", id: "shaderFile"});
     const from = document.createElement("p");
-    from.append("From a file (an ISF .fs, or a Shadertoy JSON export): ", file);
-    const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "Name", id: "shaderName"});
+    from.append("From a file (an ISF .fs, with its .vs and IMPORTED images if it has them; or a Shadertoy JSON export): ", file);
+    const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "Name", id: "shaderName",
+      value: kept.name || ""});
     const tabs = {};
     const pasted = document.createElement("div");
     pasted.append(Object.assign(document.createElement("p"), {textContent:
       "Or paste Shadertoy code, tab by tab (Image is needed; leave the tabs it doesn't have empty):"}), name);
     for (const t of ["Image", "Buffer A", "Buffer B", "Buffer C", "Buffer D", "Common"]) {
       tabs[t] = Object.assign(document.createElement("textarea"), {rows: t === "Image" ? 6 : 2, cols: 70,
-        placeholder: t, spellcheck: false});
+        placeholder: t, spellcheck: false, value: (kept.tabs || {})[t] || ""});
       pasted.append(Object.assign(document.createElement("div"), {textContent: t}), tabs[t]);
     }
     const bad = Object.assign(document.createElement("p"), {className: "bad", textContent: error || ""});
@@ -1301,14 +1304,25 @@ const menubar = (() => {
       "The host doesn't check a shader's licence: using it within its licence is up to you. Its credit shows on the module."}), bad);
     const add = async () => {
       let r;
-      if (file.files.length) {
-        const f = file.files[0];
-        r = await api("/api/shader", {filename: f.name, text: await f.text()});
+      const pastedTabs = Object.fromEntries(Object.entries(tabs).map(([k, el]) => [k, el.value]));
+      const picked = [...file.files];
+      const main = picked.find(f => /\.(fs|json)$/i.test(f.name));
+      if (picked.length && !main) {
+        r = {ok: false, error: "pick the shader itself (.fs or .json) with its other files"};
+      } else if (main) {
+        const base64 = async f => {
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          let text = "";
+          for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          return btoa(text);
+        };
+        const files = await Promise.all(picked.filter(f => f !== main).map(async f => ({name: f.name, data: await base64(f)})));
+        r = await api("/api/shader", {filename: main.name, text: await main.text(), files});
       } else {
-        r = await api("/api/shader", {name: name.value, tabs: Object.fromEntries(Object.entries(tabs).map(([k, el]) => [k, el.value]))});
+        r = await api("/api/shader", {name: name.value, tabs: pastedTabs});
       }
       if (r.ok) return dialog("Add shader", `Added: ${r.module}. It is in the node graph's add menu.`);
-      shaderDialog(r.error);
+      shaderDialog(r.error, {name: name.value, tabs: pastedTabs});
     };
     dialog("Add shader", box, [["Add", add], ["Cancel", null]]);
   }

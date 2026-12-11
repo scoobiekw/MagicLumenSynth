@@ -538,17 +538,18 @@ class Host:
         for versions in shaders.values():
             for raw in (versions.values() if isinstance(versions, dict) else ()):
                 try:
-                    self.registry.add(shader_sources.from_embedded(raw))
+                    self.registry.add(shader_sources.from_embedded(raw, self.registry.shader_dirs))
                 except ManifestError as e:
                     log.warning("a shader the patch carries can't be read: %s", e)
 
-    def add_shader(self, filename, text):
+    def add_shader(self, filename, text, extra=None):
         """Keep a shader (an ISF `.fs`, or a Shadertoy `.json`: its export, or shader_sources.pasted
         tabs) in the settings folder's Shaders and offer it as a module; returns its module id.
+        extra: {file name: bytes}, an ISF shader's .vs and IMPORTED images (shader_sources.add).
         Raises ManifestError (a ValueError) for one that can't be read, OSError if it can't be kept."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep shaders in")
-        m = shader_sources.add(self.folder, filename, text)
+        m = shader_sources.add(self.folder, filename, text, extra)
         with self.lock:
             self.registry.rescan()
         self._changed()
