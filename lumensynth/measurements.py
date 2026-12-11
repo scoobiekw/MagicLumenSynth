@@ -11,6 +11,10 @@ takes Host.lock.
     store.publish({"Tracker 1/x": 0.25})                # any thread
     snap = store.take()                                 # the frame thread, once a frame
     snap.value("Tracker 1/x")                           # 0.25; a name nobody offers reads 0
+    snap.measured("Tracker 1/x")                        # True: published since it was offered
+
+One offered but not yet published also reads 0, but isn't measured (Snapshot.measured): a
+Trigger from a Measurement (measure_triggers.py) waits for a real value before it can arm.
 
 A Measurement's name is "<input>/<what>"; its group (what the page lists it under) defaults to
 the part before the first "/". Its polarity says its range: UNIPOLAR 0..1, BIPOLAR -1..+1.
@@ -48,6 +52,11 @@ class Snapshot:
         """The Measurement's value, 0 if nothing offers it (a deleted Tracker, no audio device)."""
         return self._values.get(name, 0.0) if name in self._offers else 0.0
 
+    def measured(self, name):
+        """True once the Measurement has been published since it was offered (a value() of 0
+        before then means nothing has been measured yet, not a measured 0)."""
+        return name in self._offers and name in self._values
+
     def polarity(self, name):
         """UNIPOLAR or BIPOLAR; None if nothing offers it."""
         offer = self._offers.get(name)
@@ -79,7 +88,6 @@ class Measurements:
         with self._lock:
             self._offers[name] = offer
             self._owners[name] = owner
-            self._latest.setdefault(name, 0.0)
 
     def withdraw(self, owner, names=None):
         """Withdraw what `owner` offered (only `names`, if given) and still owns."""

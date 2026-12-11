@@ -479,6 +479,16 @@ class Graph:
             texture = self.instances[source[0]].outputs[source[1]].texture
         return texture, KINDS.index(self._describe(source)[0])
 
+    def waiting(self, inst, port):
+        """True if the picture into inst's input `port` this frame comes, through anything
+        upstream (on_air's wires: a Router's selected inputs only), from a source that hasn't
+        had a frame yet (a camera starting up: its 1x1 black, source_live 0)."""
+        source = inst.wires.get(port)
+        if source is None:
+            return False
+        found = on_air.reach([source[0]], lambda iid: on_air.reads(self, self.instances[iid]))
+        return any(s.waiting for iid in found for s in self.instances[iid].services)
+
     def values(self, inst):
         """The instance's parameters now (Values.now), with those that follow the host and
         that the instance hasn't set filled in from the host."""

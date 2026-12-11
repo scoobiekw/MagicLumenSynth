@@ -18,7 +18,7 @@ on air is where it would have been had it kept running.
 from . import routers, viewers
 
 
-def _reads(graph, inst):
+def reads(graph, inst):
     """The instance ids inst reads this frame: every wire in, except a Router's unselected inputs;
     a Viewer reads what it shows (viewers.py: its wire or the last Preview)."""
     if viewers.is_viewer(inst):
@@ -44,7 +44,7 @@ def reach(starts, sources):
 
 def upstream(graph, ids):
     """`ids` and every instance whose picture reaches them this frame."""
-    return reach([i for i in ids if i in graph.instances], lambda iid: _reads(graph, graph.instances[iid]))
+    return reach([i for i in ids if i in graph.instances], lambda iid: reads(graph, graph.instances[iid]))
 
 
 def running(graph, watching=()):

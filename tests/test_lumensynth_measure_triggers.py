@@ -2,8 +2,10 @@
 Measurement crossing a level fires a Trigger on the way up past `level`, and re-arms only once it
 falls back below `level - gap`, so it doesn't chatter."""
 import os
+import time
 import sys
 
+import numpy as np
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -15,6 +17,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.measure_triggers import Crossing  # noqa: E402
 from lumensynth.measurements import UNIPOLAR  # noqa: E402
+from test_lumensynth_sources import Receivers  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
@@ -113,3 +116,51 @@ def test_renaming_the_input_moves_its_mappings(ctx):
                       "measure_triggers": [MAPPING]})
         h.apply_control_message("/lumensynth/pads1/name", ["Dish"])
         assert h.patch()["measure_triggers"][0]["measure"] == "Dish/area"
+
+
+# --- A Tracker on a source that is starting up (#186)
+
+def test_a_tracker_on_a_source_starting_up_in_a_bright_scene_fires_nothing_until_a_real_crossing(ctx):
+    """Opening a patch while its camera starts: the source shows 1x1 black until its first frame,
+    which must not arm the mapping, so the bright room appearing fires nothing. A real crossing
+    afterwards (dark, then bright again) still fires."""
+    w, h = 32, 18
+    white, black = np.full((h, w, 4), 255, np.uint8), np.zeros((h, w, 4), np.uint8)
+    black[..., 3] = 255
+    receivers = Receivers()                                 # the source sends nothing yet
+    mapping = {"measure": "Scene/area", "target": NOW, "args": [], "level": 0.15, "gap": 0.05}
+    patch = {"format": 4, "instances": [
+        {"id": "pads1", "module": "pads"},
+        {"id": "in1", "module": "ndi_in", "params": {"fit": "stretch"}},
+        {"id": "tracker1", "module": "tracker", "name": "Scene", "params": {"dish_radius": 2}}],
+        "wires": [{"from": ["in1", "picture"], "to": ["tracker1", "picture"]}],
+        "measure_triggers": [mapping]}
+    with Host((w, h), ctx=ctx, receivers=receivers, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        fired, frame = [], [0]
+        host.trigger_listeners.append(lambda instance, trigger: fired.append(frame[0]))
+
+        def frames(n=1, until=None):
+            """Run n frames, or (until given) frames until until(area) holds, then 4 more."""
+            deadline = time.monotonic() + 5
+            while True:
+                frame[0] += 1
+                host.set_time(frame[0] / 60)
+                host.run_frame()
+                time.sleep(0.01)                            # the Tracker measures on its own thread
+                n -= 1
+                if until is None and n <= 0:
+                    return
+                if until is not None and until(host.measured.value("Scene/area")):
+                    until, n = None, 4
+                assert time.monotonic() < deadline, "the Tracker never measured what was wanted"
+
+        frames(8)                                           # no frame from the source yet
+        receivers.opened[-1].pictures.append(white)         # the bright room appears
+        frames(until=lambda area: area > 0.9)
+        assert fired == []
+        receivers.opened[-1].pictures.append(black)         # a real crossing: dark, then bright
+        frames(until=lambda area: area < 0.05)
+        receivers.opened[-1].pictures.append(white)
+        frames(until=lambda area: area > 0.9)
+        assert len(fired) == 1

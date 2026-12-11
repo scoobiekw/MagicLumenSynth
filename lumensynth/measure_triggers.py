@@ -5,6 +5,9 @@ A mapping fires on the way up past `level`, and re-arms only once the Measuremen
 `level - gap`, so a value jittering around the level fires once. It starts disarmed: a Measurement
 already above its level when the mapping is made or the patch loads fires only after it has
 dropped below `level - gap` and risen past `level` again, so loading a patch never fires anything.
+Nor does a Measurement that has been offered but not yet measured arm it (Snapshot.measured), and
+a Tracker measures nothing while a source its picture comes from has had no frame yet (a camera
+starting up: services.py, "tracker"; #186), so that black doesn't arm it either.
 
 The mappings are the patch's (Host: "measure_triggers"), several per Measurement if wanted:
     [{"measure": "Tracker 1/area", "target": "/lumensynth/router1/take", "args": [],
