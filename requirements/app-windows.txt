@@ -6,7 +6,7 @@ moderngl<6                  # moderngl 6 is a different API
 glcontext
 SpoutGL
 glfw                        # Full Screen's windows
-cyndilib==0.1.4             # NDI In
+cyndilib==0.1.4             # NDI In and NDI Out
 opencv-python-headless      # Camera In
 av                          # Camera In's MJPG cameras at HD and UHD (PyAV, with FFmpeg)
 cv2-enumerate-cameras

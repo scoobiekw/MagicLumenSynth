@@ -12,7 +12,7 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
         frame = host.sent_frame("output1")         # what an Output sends: uint8 sRGB RGBA8
 
-Outputs (Video Out) send every frame run_frame() runs, through the host's senders (sends.py),
+Outputs (Video Out, NDI Out) send every frame run_frame() runs, through the host's senders (sends.py),
 which stay open across patches that keep their names: over Spout on Windows and Syphon on
 macOS, whichever platform the patch was saved on.
 

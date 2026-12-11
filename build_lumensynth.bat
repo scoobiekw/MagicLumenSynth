@@ -1,6 +1,6 @@
 @echo off
-rem Build MagicLumenSynth.exe (Video Out and Texture In over Spout, NDI In, Camera In, the window, USB MIDI). Output goes to .\dist
-rem NDI In uses the NDI runtime installed on the computer: the build leaves cyndilib's copy out (lumensynth/ndi_runtime.py).
+rem Build MagicLumenSynth.exe (Video Out and Texture In over Spout, NDI In and Out, Camera In, the window, USB MIDI). Output goes to .\dist
+rem NDI In and Out use the NDI runtime installed on the computer: the build leaves cyndilib's copy out (lumensynth/ndi_runtime.py).
 rem MoireField.glsl, shared with Magic Moire Studio, comes from the vendor/MagicMoireStudio submodule.
 setlocal
 cd /d "%~dp0"
