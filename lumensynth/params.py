@@ -16,6 +16,9 @@ A float that a weight "weighs" (Geometry's position, rotate and scale) has mass:
 gliding value as a critically damped second-order system (Mass), so a change starts slowly,
 eases in and keeps its momentum into the next one. The weight is seconds: from rest a step is
 90% of the way there after it. Weight 0 is no mass: the value is the glide's, as without one.
+Momentum can carry it a little past its range when it is sent back the other way (it isn't
+clamped), and it takes its glide's value at the end of each frame, so only once the glide is
+done is where it goes independent of the frame rate.
 
 A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
 either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
@@ -353,6 +356,18 @@ class Values:
         if weight is not None and self.modulated(weight) > 0:
             return _real(p, self.masses[p.id].position)
         return self.glides[p.id].value if p.id in self.glides else self.targets[p.id]
+
+    def moving(self):
+        """Whether a weighed float is still on its way (its mass not yet at rest on its glide),
+        to a ten-thousandth of its range in the units it moves in."""
+        for pid, weight in self.weighed_by.items():
+            if self.modulated(weight) <= 0:
+                continue
+            p, mass = self.manifest.parameter(pid), self.masses[pid]
+            near = 1e-4 * (_motion(p, p.range[1]) - _motion(p, p.range[0]))
+            if abs(mass.position - _motion(p, self.glides[pid].value)) > near or abs(mass.velocity) > near:
+                return True
+        return False
 
     def modulated(self, p, base=None):
         """p's value with its modulator applied to `base` (default: where its value is now,
