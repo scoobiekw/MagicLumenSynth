@@ -435,11 +435,11 @@ class MappingService(SendService):
         self._key, self._surfaces = key, out
         return out
 
-    def _draw(self, inst, size, params):
+    def _draw(self, inst, mapping, size, params):
         """Each visible surface in order, times its opacity (its per-surface parameters,
         <surface id>_visible and _opacity), premultiplied over those beneath."""
         ctx, prog = self.graph.ctx, self.surface_program
-        surfaces = self._geometry(mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"])
+        surfaces = self._geometry(mapping["surfaces"])
         prog["out_size"].value = (float(size[0]), float(size[1]))
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
@@ -463,10 +463,11 @@ class MappingService(SendService):
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
 
-    def _masks(self, inst, size):
-        """Multiply the output by its enabled masks' coverage (mapping.py, #71): drawn into
-        self.coverage only when the masks or the size change."""
-        masks = [m for m in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["masks"] if m["enabled"]]
+    def _masks(self, masks, size):
+        """Multiply the output by its enabled masks' coverage (mapping.py, #71; a mask's share of
+        each pixel, not a field's Coverage): drawn into self.coverage only when the masks or the
+        size change."""
+        masks = [m for m in masks if m["enabled"]]
         if not masks:
             return
         ctx = self.graph.ctx
@@ -527,8 +528,9 @@ class MappingService(SendService):
         self.output_fbo.clear()
         if not params["blackout"]:
             inst = self._owner()
-            self._draw(inst, size, params)
-            self._masks(inst, size)
+            mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+            self._draw(inst, mapping, size, params)
+            self._masks(mapping["masks"], size)
         self.output.use(unit)
         return {"mapping_output": unit, "mapping_size": (float(size[0]), float(size[1]))}
 

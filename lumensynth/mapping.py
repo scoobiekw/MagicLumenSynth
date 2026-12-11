@@ -235,10 +235,16 @@ def _is_mask(mapping, mid):
     return isinstance(mid, str) and any(m["id"].lower() == mid.lower() for m in mapping["masks"])
 
 
+OUTLINE_MOST = 1024             # the most points a mask's outline has (a texture's guaranteed width)
+
+
 def outline(m, steps=24):
-    """A mask's edge as a closed polygon, [(x, y), ...] (its curved edges flattened into `steps`
-    straight pieces each): what its coverage is drawn from."""
+    """A mask's edge as a closed polygon, [(x, y), ...] of at most OUTLINE_MOST points: its curved
+    edges flattened into `steps` straight pieces each (fewer where there are many): what its
+    coverage is drawn from."""
     pts, handles = m["points"], m.get("handles") or [None] * len(m["points"])
+    curved = sum(1 for h in handles if h) * 2           # an edge is curved by a handle at either end
+    steps = max(1, min(steps, (OUTLINE_MOST - len(pts)) // max(curved, 1) + 1))
     out = []
     for i, p0 in enumerate(pts):
         j = (i + 1) % len(pts)

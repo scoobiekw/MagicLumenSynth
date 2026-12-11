@@ -11,6 +11,7 @@ centred on the mask's edge, as a share of the output's width, linear in light (0
 -width/2, 0.5 on the edge, untouched at +width/2); a cubic edge from (0.25, 0.25) through handles
 (0.25, 0.05) and (0.75, 0.05) to (0.75, 0.25) is at y = 0.1 in its middle. Pictures come from
 the test-only Swatch (a flat colour) and Markers modules; sends go to a recording stand-in."""
+import math
 import os
 import sys
 
@@ -304,3 +305,11 @@ def test_masks_reopen_with_the_patch_and_travel_in_mapping_files(ctx, tmp_path):
         host.load_patch(mapped(inputs=(WHITE,)))
         host.load_mapping("map1", "Venue")
         assert host.mapping("map1")["mapping"]["masks"] == kept
+
+
+def test_a_mask_of_many_rounded_points_stays_within_a_textures_guaranteed_width():
+    n = mapping.MASK_POINTS
+    points = [[0.5 + 0.4 * math.cos(2 * math.pi * i / n), 0.5 + 0.4 * math.sin(2 * math.pi * i / n)] for i in range(n)]
+    m = mapping.normalize({"surfaces": [], "masks": [{"id": "mask1", "points": points,
+                                                      "handles": [[[x - 0.01, y], [x + 0.01, y]] for x, y in points]}]})["masks"][0]
+    assert len(mapping.outline(m)) <= 1024
