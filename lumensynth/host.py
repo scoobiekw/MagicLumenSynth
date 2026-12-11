@@ -357,6 +357,7 @@ class Host:
             plugin_dirs = ()
         self.plugins = ffgl_sources.Plugins(folder, plugin_dirs)    # FFGL plugins (ffgl_sources.py)
         self.ffgl = ffgl_host.Pool()            # their running instances, kept across live edits
+        self.ffgl.guard = self.plugins.loading  # an instance's start is written down, like a scan's load
         self.ffgl_hints = {}                    # FFGL module id -> what a patch keeps of it (hint)
         self.registry = Registry(module_dirs or (MODULES_DIR,), shader_dirs,
                                  lambda dirs: shader_sources.find(dirs) + self.plugins.modules())
@@ -540,10 +541,18 @@ class Host:
         self.add_plugin_hints(patch.get("ffgl"))
         instances = self._instances(patch)
         graph = self._new_graph(size, instances)
+        saved = self.ffgl.checkpoint()
         self.ffgl.renew()                   # a patch loaded (again) starts its plugins afresh
-        graph.advance(self.time, clock=self.clock.reading(), measures=self.measured)     # rates where they'd be had it run from 0 s: the same
+        try:
+            graph.advance(self.time, clock=self.clock.reading(), measures=self.measured)     # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
-        graph.warm_up(self.time)            # off air: the running patch stays live until now
+            graph.warm_up(self.time)        # off air: the running patch stays live until now
+        except BaseException:
+            try:
+                graph.release()             # its own plugin instances too
+            finally:
+                self.ffgl.restore(saved)    # the running patch's carry on as they were (#180)
+            raise
         with self.lock:
             if self.graph is not None:
                 self.graph.release()

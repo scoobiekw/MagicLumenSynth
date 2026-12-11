@@ -20,6 +20,7 @@ import ctypes
 import re
 import struct
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -232,6 +233,12 @@ def pe_machine(path):
     return {0x8664: "x64", 0x14C: "x86", 0xAA64: "arm64"}.get(machine, hex(machine))
 
 
+LOADING = threading.RLock()
+"""Held while a plugin file loads (Library.load) and while the scan or the host has its
+"loading" note written (ffgl_sources.Plugins.loading): a rescan on the HTTP thread and an
+instance starting on the GL thread take turns (scoobiekw/MagicLumenSynth#181)."""
+
+
 class Library:
     """A loaded plugin file and its plugMain. Plugins stay loaded for the life of the process (a
     plugin that is unloaded while its static state is in use crashes), so there is one per path.
@@ -263,13 +270,14 @@ class Library:
     @classmethod
     def load(cls, path):
         key = str(Path(path).resolve()).lower()
-        lib = cls._loaded.get(key)
-        if lib is None:
-            lib = cls._loaded[key] = cls(path)
-        if not lib.initialised:
-            lib.call(FF_INITIALISE_V2, 0, None, check=True)
-            lib.initialised = True
-        return lib
+        with LOADING:
+            lib = cls._loaded.get(key)
+            if lib is None:
+                lib = cls._loaded[key] = cls(path)
+            if not lib.initialised:
+                lib.call(FF_INITIALISE_V2, 0, None, check=True)
+                lib.initialised = True
+            return lib
 
     @classmethod
     def deinitialise_all(cls):
