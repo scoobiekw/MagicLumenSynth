@@ -1,0 +1,303 @@
+{
+  "format": 4,
+  "name": "Light: thin film, beats and stacked retarders",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.25,
+                0.25,
+                0.25,
+                0.25
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_film"
+                },
+                {
+                  "pane": "viewer:view_beats"
+                },
+                {
+                  "pane": "viewer:view_wedge"
+                },
+                {
+                  "pane": "viewer:view_stack"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "soap",
+      "name": "Soap film",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "wavy_lines",
+        "spacing": 0.5,
+        "zoom": 1.2
+      },
+      "mods": {
+        "offset_y": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 0.08
+        }
+      }
+    },
+    {
+      "id": "film",
+      "name": "Thin film",
+      "module": "interference",
+      "seed": 2,
+      "params": {
+        "light": "white",
+        "nm_per_cycle": 2000
+      }
+    },
+    {
+      "id": "beats",
+      "name": "Two-line beats",
+      "module": "interference",
+      "seed": 3,
+      "params": {
+        "light": "two_lines",
+        "wavelength": 532,
+        "wavelength_2": 600,
+        "fringe_spacing": 40,
+        "tilt_angle": 0
+      },
+      "mods": {
+        "path_offset": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 0.4
+        }
+      }
+    },
+    {
+      "id": "wedge",
+      "name": "One wedge",
+      "module": "polarizer",
+      "seed": 4,
+      "params": {
+        "light": "white",
+        "wedge": 1500,
+        "fast_axis": 45
+      }
+    },
+    {
+      "id": "plate",
+      "name": "Plate",
+      "module": "polarizer",
+      "seed": 5,
+      "params": {
+        "light": "white",
+        "retardance": 450,
+        "fast_axis": 45
+      }
+    },
+    {
+      "id": "reversed",
+      "name": "Reversed wedge",
+      "module": "polarizer",
+      "seed": 6,
+      "params": {
+        "light": "white",
+        "wedge": 1500,
+        "wedge_angle": 180,
+        "fast_axis": 45
+      },
+      "mods": {
+        "wedge": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 0.1
+        }
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 7,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_film",
+      "name": "Thin film",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_beats",
+      "name": "Two-line beats",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_wedge",
+      "name": "One wedge",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_stack",
+      "name": "Wedge, plate, reversed wedge",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "soap",
+        "phase"
+      ],
+      "to": [
+        "film",
+        "path"
+      ]
+    },
+    {
+      "from": [
+        "wedge",
+        "polarization"
+      ],
+      "to": [
+        "plate",
+        "sample"
+      ]
+    },
+    {
+      "from": [
+        "plate",
+        "polarization"
+      ],
+      "to": [
+        "reversed",
+        "sample"
+      ]
+    },
+    {
+      "from": [
+        "film",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "film",
+        "picture"
+      ],
+      "to": [
+        "view_film",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "beats",
+        "picture"
+      ],
+      "to": [
+        "view_beats",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "wedge",
+        "picture"
+      ],
+      "to": [
+        "view_wedge",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "reversed",
+        "picture"
+      ],
+      "to": [
+        "view_stack",
+        "picture"
+      ]
+    }
+  ]
+}

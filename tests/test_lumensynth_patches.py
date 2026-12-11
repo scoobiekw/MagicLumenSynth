@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -23,6 +24,7 @@ from lumensynth.patch import PATCH_FORMAT  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
 import moire_studio  # noqa: E402  (Magic Moire Studio, the submodule: conftest.py)
 from app_state import DEFAULT_LAYERS  # noqa: E402
+from test_lumensynth_sources import Receivers  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 96, 64
@@ -425,10 +427,15 @@ def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
 
 def test_the_bundled_patches_are_the_rig_then_the_named_files():
     assert bundled.names() == ["Starter rig", "Bus Router: Program, Preview and Take",
+                              "Camera: a colour key", "Camera: clean plate, walk in to cut",
+                              "Camera: motion and flow", "Camera: the camera as the light",
+                              "Camera: your hand as a controller",
                               "Color: six grades of one picture", "Effect chain: moire from a turned copy",
                               "Fields: wires into parameters", "Geometry: mirrors, tiles and edges",
-                              "Interference and polarization", "Kaleidoscope", "Magic Moire Studio",
-                              "Matrix router: sources to screens", "Modulation: LFOs and a Tracker"]
+                              "Interference and polarization", "Kaleidoscope",
+                              "Light: thin film, beats and stacked retarders", "Magic Moire Studio",
+                              "Matrix router: sources to screens", "Modulation: LFOs and a Tracker",
+                              "Video effects rack: another app's picture"]
     with pytest.raises(KeyError):
         bundled.read("nobody")
     first = bundled.read("Magic Moire Studio")
@@ -436,9 +443,14 @@ def test_the_bundled_patches_are_the_rig_then_the_named_files():
     assert bundled.read("Magic Moire Studio")["instances"]          # a fresh copy each time
 
 
+def no_devices(system, name, options, receives):
+    """No camera, NDI source or Spout/Syphon sender, as on CI: the source modules show nothing."""
+    raise LookupError(f"no {system} source in the tests")
+
+
 @pytest.mark.parametrize("name", bundled.names())
 def test_every_bundled_patch_opens_and_draws(ctx, name):
-    with Host((96, 54), ctx=ctx, senders=no_senders) as host:
+    with Host((96, 54), ctx=ctx, senders=no_senders, receivers=no_devices) as host:
         host.load_patch(bundled.read(name))
         host.set_time(0.5)
         host.run_frame()
@@ -613,3 +625,198 @@ def test_xor_of_a_pattern_and_its_turned_copy_covers_where_exactly_one_does(ctx)
         lines, turned, moire = frames(host, "lines", "turned", "moire", t=1.0)
     a, b = lines[..., 3], turned[..., 3]
     np.testing.assert_allclose(moire[..., 3], a + b - 2 * a * b, atol=0.02)
+
+
+# --- The camera patches, with a stand-in camera (test_lumensynth_sources.Receivers) showing
+# generated pictures: CI has no camera
+
+CW, CH = 160, 90
+
+
+def room(*shapes, grey=40):
+    """A dim room (an RGBA picture, top row first) with shapes in it: ("disc", (x, y), r, colour)
+    or ("box", (x0, y0, x1, y1), colour), in px."""
+    f = np.zeros((CH, CW, 4), np.uint8)
+    f[...] = (grey, grey, grey, 255)
+    yy, xx = np.mgrid[0:CH, 0:CW]
+    for shape in shapes:
+        if shape[0] == "disc":
+            _, (x, y), r, colour = shape
+            f[(xx + 0.5 - x) ** 2 + (yy + 0.5 - y) ** 2 <= r ** 2] = (*colour, 255)
+        else:
+            _, (x0, y0, x1, y1), colour = shape
+            f[y0:y1, x0:x1] = (*colour, 255)
+    return f
+
+
+WHITE_LIGHT, RED, GREEN = (240, 235, 225), (220, 20, 20), (30, 200, 30)
+
+
+class Camera:
+    """A bundled patch with a stand-in camera ("any") showing `picture`; show() changes it."""
+
+    def __init__(self, ctx, name, picture, system="camera"):
+        self.receivers = Receivers()
+        self.receivers.pictures[(system, "any")] = [picture]
+        self.host = Host((CW, CH), ctx=ctx, senders=no_senders, receivers=self.receivers)
+        self.host.load_patch(bundled.read(name))
+        self.host.watch([i["id"] for i in self.host.patch()["instances"] if i["module"] == "viewer"])
+        self.t = 0.0
+
+    def show(self, picture):
+        self.receivers.opened[-1].pictures.append(picture)
+
+    def run(self, seconds, each=None):
+        """Run frames at 30 fps for `seconds` on the host's clock (the Tracker measures on its
+        own thread, a frame or two behind, so each frame gives it a moment). each(): a picture
+        to show before each frame."""
+        for _ in range(round(seconds * 30)):
+            if each is not None and self.receivers.opened:
+                self.show(each())
+            self.t += 1 / 30
+            self.host.set_time(self.t)
+            self.host.run_frame()
+            time.sleep(0.004)
+
+    def measure(self, name):
+        return self.host.measured.value(name)
+
+    def value(self, instance, param):
+        """A parameter's value now, as modulated."""
+        return dict(self.host.controls())[f"/lumensynth/{instance}/{param}"][0]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.host.release()
+
+
+def test_a_hand_in_front_of_the_camera_steers_the_fringes_and_turns_the_analyser(ctx):
+    """Camera: your hand as a controller. A bright hand (a disc) right of centre makes Hand/x
+    positive, and its Follower moves Fringes' Path offset up from 0; left of centre, down. Its
+    area turns the Wedge's analyser from crossed (90) towards parallel."""
+    name = "Camera: your hand as a controller"
+    with Camera(ctx, name, room()) as cam:
+        cam.run(1.0)
+        assert cam.value("fringes", "path_offset") == pytest.approx(0, abs=1)        # nothing bright: at rest
+        assert cam.value("wedge", "analyser_angle") == pytest.approx(90, abs=0.5)
+        cam.show(room(("disc", (130, 45), 18, WHITE_LIGHT)))
+        cam.run(1.5)
+        assert cam.measure("Hand/x") > 0.5
+        assert cam.value("fringes", "path_offset") > 500
+        assert cam.value("wedge", "analyser_angle") < 85
+        cam.show(room(("disc", (30, 45), 18, WHITE_LIGHT)))
+        cam.run(1.5)
+        assert cam.measure("Hand/x") < -0.5
+        assert cam.value("fringes", "path_offset") < -500
+
+
+def test_more_green_dye_makes_more_kaleidoscope_segments_and_red_counts_for_nothing(ctx):
+    """Camera: a colour key. The Tracker keys green (hue 1/3) and counts the green blobs; its blobs
+    Measurement (out of Most, 6) adds segments to the Kaleidoscope's 3. A red disc (or skin) isn't green."""
+    name = "Camera: a colour key"
+    segments = []
+    pictures = [room(("disc", (40, 45), 10, RED)),
+                room(("disc", (40, 45), 10, RED), ("disc", (80, 20), 10, GREEN)),
+                room(("disc", (40, 45), 10, RED), ("disc", (80, 20), 10, GREEN), ("disc", (120, 70), 10, GREEN),
+                     ("disc", (20, 15), 10, GREEN))]
+    with Camera(ctx, name, pictures[0]) as cam:
+        for greens, pic in zip((0, 1, 3), pictures):
+            cam.show(pic)
+            cam.run(3.0)                    # the Follower's release is 1 s
+            assert cam.measure("Dye/blobs") == pytest.approx(greens / 6, abs=0.01)
+            segments.append(cam.value("kaleido", "segments"))
+    assert segments[0] == pytest.approx(3, abs=0.1)
+    assert segments[0] + 1 < segments[1] < segments[2] - 2
+
+
+def test_moving_across_the_camera_turns_the_rings_flow_and_keeping_still_lets_it_settle(ctx):
+    """Camera: motion and flow. A disc moving right gives a positive flow_x, and the Rings' flow
+    follows it; moving left, the other way. Kept still, the flow eases back (release 1.5 s)."""
+    name = "Camera: motion and flow"
+    with Camera(ctx, name, room()) as cam:
+        for direction in (1, -1):
+            x = [80 - 60 * direction]
+
+            def moving():
+                x[0] += 1.5 * direction
+                return room(("disc", (x[0], 45), 14, WHITE_LIGHT))
+            cam.run(2.5, each=moving)          # long enough to undo the other way's release
+            assert cam.measure("Motion/flow_x") * direction > 0.02
+            assert cam.value("rings", "flow") * direction > 0.1
+        cam.run(6.0)                         # still: nothing moves
+        assert abs(cam.value("rings", "flow")) < 0.05
+
+
+def test_a_clean_plate_keys_only_whats_new_and_walking_in_takes_the_next_look(ctx):
+    """Camera: clean plate, walk in to cut. Without a plate the brightness key takes the lamp; with
+    the empty room kept as the plate, only what has come in since. Someone walking in (a tall box)
+    lifts Scene/area past 0.15, which fires the Looks' Take (the patch's measure_triggers): on the
+    next beat, You, in light goes on air."""
+    name = "Camera: clean plate, walk in to cut"
+    lamp = ("disc", (30, 20), 10, WHITE_LIGHT)
+    with Camera(ctx, name, room(lamp)) as cam:
+        cam.run(1.0)
+        assert cam.host.read_output("scene", "mask")[20, 30, 3] > 0.9        # the lamp, keyed
+        cam.host.apply_control_message("/lumensynth/scene/clean_plate", [])
+        cam.run(0.5)
+        assert cam.value("router", "program") == 1
+        cam.show(room(lamp, ("box", (90, 10, 130, 90), (200, 180, 160))))
+        cam.run(1.5)
+        assert cam.measure("Scene/area") > 0.2
+        mask = cam.host.read_output("scene", "mask")
+        assert mask[20, 30, 3] < 0.1 and mask[50, 110, 3] > 0.9             # not the lamp: the newcomer
+        assert cam.value("router", "program") == 2
+        lit = cam.host.read_output("lit")
+        assert lit[50, 110, 3] > 0.9 and lit[50, 50, 3] < 0.1                # fringes only on them
+
+
+def test_the_camera_lights_the_sheet_and_its_brightness_is_the_films_thickness(ctx):
+    """Camera: the camera as the light. Into the Polarizer's Light, the camera's picture is the
+    light: half as bright a camera, half as bright a picture. Into Interference's Path, its
+    luminance is path difference: dark and bright give different interference colours."""
+    name = "Camera: the camera as the light"
+    got = {}
+    for level in (255, 186):                      # 186: half of 255 in linear light, near enough
+        with Camera(ctx, name, room(grey=level)) as cam:
+            cam.run(0.5)
+            got[level] = cam.host.read_output("sheet")[..., :3], cam.host.read_output("film")[..., :3]
+    sheet_full, sheet_half = got[255][0], got[186][0]
+    lit = sheet_full.max(axis=-1) > 0.1
+    ratio = sheet_half[lit].sum() / sheet_full[lit].sum()
+    assert ratio == pytest.approx(0.5, abs=0.05)
+    assert np.abs(got[255][1].mean(axis=(0, 1)) - got[186][1].mean(axis=(0, 1))).max() > 0.1
+
+
+def test_a_reversed_wedge_cancels_the_first_and_two_lines_beat(ctx):
+    """Light: stacked retarders and two-line beats. At the start (the reversed wedge's LFO at its
+    centre) the reversed wedge takes away the first one's retardance, leaving the plate's own:
+    one flat colour, where one wedge alone runs through its orders. Two lines, 532 and 600 nm,
+    beat: their fringes fall in and out of step across the picture."""
+    w, h = 320, 20
+    with Host((w, h), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read("Light: thin film, beats and stacked retarders"))
+        wedge, stack, beats = frames(host, "wedge", "reversed", "beats", t=0.0)
+    row = h // 2
+    assert np.ptp(stack[row, :, :3], axis=0).max() < 0.02
+    assert np.ptp(wedge[row, :, :3], axis=0).max() > 0.5
+    # red is mostly the 600 nm line's fringes, green the 532's: in step at a beat's peak, out of
+    # step at its null, so over two fringes at a time (16 px) they swing from together to opposite
+    red, green = beats[row, :, 0], beats[row, :, 1]
+    step = [np.corrcoef(red[k:k + 16], green[k:k + 16])[0, 1] for k in range(0, w - 16, 8)]
+    assert max(step) > 0.7 and min(step) < -0.7
+
+
+def test_the_rack_grades_and_mirrors_another_apps_picture(ctx):
+    """Video effects rack: an NDI source (here a stand-in) on the Source router's input 2 goes
+    through the Grade and comes out mirrored left to right: the same both sides of the centre."""
+    name = "Video effects rack: another app's picture"
+    picture = room(("disc", (40, 30), 20, RED), ("box", (100, 50, 150, 80), GREEN), grey=90)
+    with Camera(ctx, name, picture, system="ndi") as cam:
+        cam.host.apply_control_message("/lumensynth/source/program", [2])
+        cam.run(1.0)
+        out, graded = cam.host.read_output("mirror"), cam.host.read_output("grade")
+    assert out[..., :3].max() > 0.3
+    np.testing.assert_allclose(out, out[:, ::-1], atol=0.03)
+    assert np.abs(graded - out).mean() > 0.01            # mirrored: not the graded picture as it was
