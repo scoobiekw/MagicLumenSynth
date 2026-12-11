@@ -136,10 +136,16 @@ class Universes:
     def take(self):
         """(a (universes, 512) uint8 copy in watch order, whether anything changed since the
         last take)."""
+        _, rows, changed = self.take_keyed()
+        return rows, changed
+
+    def take_keyed(self):
+        """take(), with the universes its rows are, read together: (universes, rows, changed)."""
         with self._lock:
+            keys = list(self._rows)
             rows = np.stack(list(self._rows.values())) if self._rows else np.zeros((0, CHANNELS), np.uint8)
             changed, self._changed = self._changed, False
-        return rows, changed
+        return keys, rows, changed
 
     def row(self, universe):
         """A copy of a watched universe's 512 channels (uint8), or None."""
@@ -219,6 +225,7 @@ class DmxIn:
         self._rows = {p: Universes() for p in PROTOCOLS}
         self._seen = {p: {} for p in PROTOCOLS}  # protocol -> universe -> previous row (to diff)
         self._senders = {p: {} for p in PROTOCOLS}   # protocol -> universe -> {key: _Sender}
+        self._version = 0                        # take()'s: changes whenever the channels do
 
     def protocols(self, settings=None):
         """The protocols the settings listen on (none while no universe is watched)."""
@@ -354,6 +361,20 @@ class DmxIn:
             return {"channels": [int(v) for v in row],
                     "senders": [{"name": s.name, "ip": s.ip, "quiet": s.quiet(now),
                                  "rate": sum(1 for t in s.times if t >= now - 1.0)} for s in senders.values()]}
+
+    def take(self):
+        """What a DMX In reads (services.DmxInService), once a frame: (the watched (protocol,
+        universe)s, a (n, 512) uint8 array of their channels in that order, a version that
+        changes whenever they do)."""
+        keys, blocks, changed = [], [], False
+        for p in PROTOCOLS:
+            universes, rows, moved = self._rows[p].take_keyed()
+            keys += [(p, u) for u in universes]
+            blocks.append(rows)
+            changed |= moved
+        if changed:
+            self._version += 1
+        return keys, np.concatenate(blocks), self._version
 
     def status(self):
         """{"listening": {protocol: port}, "error": why one couldn't listen, or None}."""

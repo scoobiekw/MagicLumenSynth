@@ -231,3 +231,15 @@ def test_a_dmx_pane_once_shown_stays_shown():
     panes = layout.panes_for([])
     shown = layout.apply(layout.default(panes), {"op": "show", "pane": "dmx"}, panes)
     assert "dmx" not in layout.hidden(layout.normalize(shown, panes))
+
+
+def test_take_gives_the_watched_universes_rows_and_a_version_that_changes_with_them(din, sender):
+    """What a DMX In's service reads (services.DmxInService): every protocol's watched universes."""
+    din.configure({"protocol": "both", "universes": [1, 2]})
+    keys, rows, version = din.take()
+    assert keys == [("artnet", 1), ("artnet", 2), ("sacn", 1), ("sacn", 2)] and rows.shape == (4, 512)
+    assert din.take()[2] == version                                 # nothing changed
+    sender.sendto(artdmx(net=0, subuni=2, data=[0, 77]), ("127.0.0.1", din.ports["artnet"]))
+    settle(din.store, "dmx/artnet/2/2", 77 / 255)
+    keys, rows, after = din.take()
+    assert after != version and rows[1, 1] == 77
