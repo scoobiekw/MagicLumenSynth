@@ -363,9 +363,9 @@ def test_files_that_are_not_shaders_are_passed_over(ctx, tmp_path):
 
 
 def test_add_shader_keeps_it_in_the_settings_folder(ctx, tmp_path):
-    with make_host(ctx, shader_sources.shader_dirs(str(tmp_path))[:1], folder=str(tmp_path)) as host:
+    with make_host(ctx, shader_sources.shader_dirs(str(tmp_path)), folder=str(tmp_path)) as host:
         mid = host.add_shader("My Glow.fs", '/*{"INPUTS": []}*/\nvoid main() { gl_FragColor = vec4(0.5); }\n')
-        assert mid == "isf_my_glow" and (tmp_path / "Shaders" / "My Glow.fs").is_file()
+        assert mid == "isf_my_glow" and (tmp_path / "Shaders" / "ISF" / "My Glow.fs").is_file()
         assert "isf_my_glow" in host.registry.ids()
         with pytest.raises(ManifestError):
             host.add_shader("nope.fs", "void main() {}")
@@ -411,9 +411,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(logo, vec2(0.5)); }
 def test_add_shader_with_its_vertex_shader_and_images(ctx, tmp_path):
     fs = open(os.path.join(ISF, "Line Screen.fs"), encoding="utf-8").read()
     vs = open(os.path.join(ISF, "Line Screen.vs"), "rb").read()
-    with make_host(ctx, shader_sources.shader_dirs(str(tmp_path))[:1], folder=str(tmp_path)) as host:
+    with make_host(ctx, shader_sources.shader_dirs(str(tmp_path)), folder=str(tmp_path)) as host:
         assert host.add_shader("Line Screen.fs", fs, {"Line Screen.vs": vs}) == "isf_line_screen"
-        assert (tmp_path / "Shaders" / "Line Screen" / "Line Screen.vs").read_bytes() == vs
+        assert (tmp_path / "Shaders" / "ISF" / "Line Screen" / "Line Screen.vs").read_bytes() == vs
         assert host.registry.get("isf_line_screen").shader.source["vertex"] == vs.decode("utf-8").replace("\r\n", "\n")
         imported = '/*{"INPUTS": [], "IMPORTED": {"logo": {"PATH": "red.png"}}}*/\nvoid main() { gl_FragColor = IMG_NORM_PIXEL(logo, vec2(0.5)); }\n'
         with pytest.raises(ManifestError, match="pick its IMPORTED image red.png"):
@@ -421,7 +421,7 @@ def test_add_shader_with_its_vertex_shader_and_images(ctx, tmp_path):
         png = io.BytesIO()
         Image.new("RGB", (2, 2), (255, 0, 0)).save(png, "PNG")
         host.add_shader("Logo.fs", imported, {"red.png": png.getvalue()})
-        assert (tmp_path / "Shaders" / "Logo" / "red.png").is_file()
+        assert (tmp_path / "Shaders" / "ISF" / "Logo" / "red.png").is_file()
         host.load_patch({"instances": [{"id": "logo", "module": "isf_logo"}], "wires": []})
         run(host, 1)
         assert shader_value(host.read_output("logo")[0, 0, :3]) == pytest.approx([1, 0, 0], abs=0.01)

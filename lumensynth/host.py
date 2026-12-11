@@ -167,7 +167,7 @@ from .fades import Fades
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import MODULES_DIR, QUANTIZE, ManifestError, Registry
-from . import ffgl, ffgl_host, ffgl_sources, shader_sources
+from . import ffgl, ffgl_host, ffgl_sources, shader_import, shader_sources
 from .measurements import Measurements
 from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
@@ -345,12 +345,15 @@ class Host:
         link_session(): opens Ableton Link's session the first time Link is switched on
         (link_clock.open_session by default; the App gives its clock; tests give a fake).
         shader_dirs: where ISF and Shadertoy shaders are found (shader_sources.py); by default the
-        settings folder's Shaders and the standard ISF folders, none without a settings folder.
+        settings folder's Shaders/ISF and Shaders/Shadertoy, none without a settings folder.
         plugin_dirs: where FFGL plugins are found (ffgl_sources.py); by default the settings
-        folder's FFGL Plugins and Resolume's Extra Effects folders, none without a settings folder."""
+        folder's Shaders/FFGL, none without a settings folder. With a settings folder, its
+        Shaders folder is set up first (shader_import.prepare: the old layout moved in)."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
+        if folder is not None:
+            shader_import.prepare(folder)
         if shader_dirs is None:
             shader_dirs = shader_sources.shader_dirs(folder) if folder is not None else ()
         if plugin_dirs is None and folder is None:
@@ -627,11 +630,12 @@ class Host:
         self._changed()
 
     def pick_plugin(self, path):
-        """Remember an FFGL plugin file picked by hand, and offer it (rescan_plugins). Returns its
-        module id; raises ffgl.PluginError (why it can't be used)."""
-        self.plugins.pick(path)
+        """Copy an FFGL plugin file picked by hand into the plugins folder, and offer it
+        (rescan_plugins). Returns its module id; raises ffgl.PluginError (why it can't be used)
+        or OSError (it can't be copied)."""
+        kept = self.plugins.pick(path)
         self.rescan_plugins()
-        info = self.plugins.read(str(path))
+        info = self.plugins.read(kept)
         return ffgl_sources.module_id(info.unique_id)
 
     def retry_plugin(self, path):
@@ -652,9 +656,22 @@ class Host:
         """What the last scan made of each plugin file: [{"path", "name", "module", "error", "bad"}]."""
         return [dict(e) for e in self.plugins.found]
 
+    def import_shaders(self, ids=None):
+        """File > Import shaders: with `ids` None, what the usual other places hold to bring in
+        (shader_import.scan); else copy those places' shaders and plugins in (bring_in) and offer
+        them (rescan_plugins), returning {"copied": n}. Raises ManifestError without a settings
+        folder, OSError if a file can't be copied."""
+        if self.folder is None:
+            raise ManifestError("there is no settings folder to keep shaders in")
+        if ids is None:
+            return shader_import.scan(self.folder)
+        copied = shader_import.bring_in(self.folder, set(ids))
+        self.rescan_plugins()
+        return {"copied": copied}
+
     def add_shader(self, filename, text, extra=None):
         """Keep a shader (an ISF `.fs`, or a Shadertoy `.json`: its export, or shader_sources.pasted
-        tabs) in the settings folder's Shaders and offer it as a module; returns its module id.
+        tabs) in the settings folder's Shaders/ISF or Shaders/Shadertoy and offer it as a module; returns its module id.
         extra: {file name: bytes}, an ISF shader's .vs and IMPORTED images (shader_sources.add).
         Raises ManifestError (a ValueError) for one that can't be read, OSError if it can't be kept."""
         if self.folder is None:

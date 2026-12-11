@@ -88,6 +88,10 @@ _Avoid_: shader module (that one is built from a shader's text)
 A module the host builds from an ISF or Shadertoy shader, used unchanged: its inputs become ports and parameters, its passes run as the shader says, and a patch carries its text.
 _Avoid_: plugin, effect (an Effect is any module with a picture main input and output)
 
+**Shaders folder**:
+The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`) that the host reads shader and plugin modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
+_Avoid_: plugins folder, shader library (for other apps' folders)
+
 **Tidy**:
 Lays out the node graph's boxes: wires left to right, fewest crossings, then shortest wires; one-step Undo Tidy puts every box back.
 _Avoid_: auto-layout, arrange

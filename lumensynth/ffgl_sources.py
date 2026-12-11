@@ -1,10 +1,11 @@
 """FFGL plugins as modules (scoobiekw/MagicLumenSynth#175): finding them, and their manifests,
 built from what each plugin reports (ffgl.py); ffgl_host.py runs them.
 
-Where plugins are found (Plugins.dirs): the settings folder's FFGL Plugins folder (our own),
-then Resolume's Extra Effects folders for Arena and Avenue, under the Documents folder Windows
-gives (its known folder, as it is often redirected to OneDrive), then any file picked by hand
-(remembered). Subfolders are searched too, as Resolume does (plugins often come in a folder).
+Where plugins are found (Plugins.dirs): the settings folder's Shaders/FFGL (shader_folders.py,
+docs/adr/0005), subfolders included: each is a submenu of the add menu's Shaders > FFGL. A
+plugin file picked by hand is copied in. Resolume's Extra Effects folders (for Arena and Avenue,
+under the Documents folder Windows gives: its known folder, as it is often redirected to
+OneDrive) are offered by File > Import shaders, not read where they are.
 
 Reading a plugin's info means loading its DLL into this process, so the scan:
   - keeps a cache (ffgl.json in the settings folder) of what each file reported, keyed by its
@@ -37,11 +38,12 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import ffgl
+from . import ffgl, shader_folders
 from .ffgl import NOT_FOUND, Missing, strip_component
 from .declared_inputs import DeclaredInput, to_graph
 from .manifest import GLSL_RESERVED, MIX, Manifest, Port
@@ -49,7 +51,6 @@ from .shader_host import RESULT
 
 log = logging.getLogger("lumensynth.ffgl")
 
-PLUGINS_FOLDER = "FFGL Plugins"         # in the settings folder
 CACHE_FILE = "ffgl.json"                # in the settings folder
 LOADING_FILE = "ffgl_loading.txt"       # in the settings folder, while a plugin loads
 RESOLUME_APPS = ("Resolume Arena", "Resolume Avenue")
@@ -79,9 +80,9 @@ class Plugin:
 
 
 # ---------------------------------------------------------------------------- where they are
-def documents_folder():
-    """The user's Documents folder as Windows gives it (FOLDERID_Documents: often redirected to
-    OneDrive), or None elsewhere or if Windows won't say."""
+def known_folder(guid):
+    """A Windows known folder (guid: (Data1, Data2, Data3, (8 bytes))), or None elsewhere or if
+    Windows won't say."""
     if sys.platform != "win32":
         return None
 
@@ -89,17 +90,23 @@ def documents_folder():
         _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16), ("Data3", ctypes.c_uint16),
                     ("Data4", ctypes.c_ubyte * 8)]
 
-    documents = GUID(0xFDD39AD0, 0x238F, 0x46AF, (ctypes.c_ubyte * 8)(0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7))
+    wanted = GUID(guid[0], guid[1], guid[2], (ctypes.c_ubyte * 8)(*guid[3]))
     path = ctypes.c_wchar_p()
     shell32, ole32 = ctypes.windll.shell32, ctypes.windll.ole32
     shell32.SHGetKnownFolderPath.argtypes = (ctypes.POINTER(GUID), ctypes.c_uint32, ctypes.c_void_p,
                                              ctypes.POINTER(ctypes.c_wchar_p))
     try:
-        if shell32.SHGetKnownFolderPath(ctypes.byref(documents), 0, None, ctypes.byref(path)) != 0:
+        if shell32.SHGetKnownFolderPath(ctypes.byref(wanted), 0, None, ctypes.byref(path)) != 0:
             return None
         return Path(path.value)
     finally:
         ole32.CoTaskMemFree(path)
+
+
+def documents_folder():
+    """The user's Documents folder as Windows gives it (FOLDERID_Documents: often redirected to
+    OneDrive), or None elsewhere or if Windows won't say."""
+    return known_folder((0xFDD39AD0, 0x238F, 0x46AF, (0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7)))
 
 
 def resolume_dirs():
@@ -274,16 +281,15 @@ def placeholder(mid, ver, hint_):
 
 # ---------------------------------------------------------------------------- the scan
 class Plugins:
-    """The plugins the host knows: those in its folders and those picked by hand, scanned as the
-    module docstring says. `folder` is the settings folder (None: no cache and no own folder;
-    tests). `dirs` replaces the folders searched (tests)."""
+    """The plugins the host knows: those in its folder, scanned as the module docstring says.
+    `folder` is the settings folder (None: no cache and no own folder; tests). `dirs` replaces
+    the folders searched (tests); each is a root of the menu's tree (shader_folders.place)."""
 
     def __init__(self, folder=None, dirs=None, reader=ffgl.read_info):
         self.folder = Path(folder) if folder is not None else None
         self._dirs = None if dirs is None else [Path(d) for d in dirs]
         self._read = reader
         self.cache = {}             # path -> {"size", "mtime", "info"} or {..., "error"} or {..., "bad"}
-        self.picked = []            # paths picked by hand
         self.found = []             # the last scan's: [{"path", "name", "module", "error"}]
         self._load_cache()
         self._crashed()
@@ -292,8 +298,7 @@ class Plugins:
     def dirs(self):
         if self._dirs is not None:
             return list(self._dirs)
-        own = [self.folder / PLUGINS_FOLDER] if self.folder is not None else []
-        return own + resolume_dirs()
+        return [shader_folders.folders(self.folder)["FFGL"]] if self.folder is not None else []
 
     def _cache_path(self):
         return self.folder / CACHE_FILE if self.folder is not None else None
@@ -309,7 +314,6 @@ class Plugins:
             return
         if isinstance(raw, dict):
             self.cache = raw.get("cache", {}) if isinstance(raw.get("cache"), dict) else {}
-            self.picked = [str(p) for p in raw.get("picked", []) if isinstance(p, str)]
 
     def _save_cache(self):
         path = self._cache_path()
@@ -318,7 +322,7 @@ class Plugins:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"cache": self.cache, "picked": self.picked}, indent=1), encoding="utf-8")
+            tmp.write_text(json.dumps({"cache": self.cache}, indent=1), encoding="utf-8")
             os.replace(tmp, path)
         except OSError as e:
             log.warning("the FFGL cache can't be kept: %s", e)
@@ -350,7 +354,7 @@ class Plugins:
             return {"size": None, "mtime": None}
 
     def files(self):
-        """Every plugin file in the folders, then those picked, each once."""
+        """Every plugin file in the folders, each once."""
         out, seen = [], set()
         for d in self.dirs:
             if not d.is_dir():
@@ -361,12 +365,12 @@ class Plugins:
                     if key not in seen:
                         seen.add(key)
                         out.append(str(p))
-        for p in self.picked:
-            key = str(Path(p).resolve()).lower()
-            if key not in seen and Path(p).exists():
-                seen.add(key)
-                out.append(p)
         return out
+
+    def _place(self, path):
+        """Where a plugin file sits in the menu's tree (shader_folders.place), from its root folder."""
+        path = Path(path)
+        return next((shader_folders.place(path, d) for d in self.dirs if d in path.parents), ())
 
     def read(self, path):
         """What the file at `path` reports, from the cache while it is unchanged; loads it otherwise
@@ -412,7 +416,7 @@ class Plugins:
             entry = {"path": path, "name": Path(path).stem, "module": None, "error": None,
                      "bad": "bad" in self.cache.get(path, {})}
             try:
-                m = manifest(self.read(path))
+                m = replace(manifest(self.read(path)), folder=self._place(path))
                 entry["name"] = m.name
                 if (m.id, m.version) in ids:
                     entry["error"] = f"another plugin file has its id ({m.id} {m.version})"
@@ -428,13 +432,21 @@ class Plugins:
         return out
 
     def pick(self, path):
-        """Remember a plugin file picked by hand (a rescan offers it). Raises PluginError if it
-        can't be used."""
-        path = str(Path(path))
-        manifest(self.read(path))
-        if path not in self.picked:
-            self.picked.append(path)
-            self._save_cache()
+        """Copy a plugin file picked by hand (or its .bundle) into the plugins folder, so a rescan
+        offers it; returns where it was copied to. Raises PluginError if it can't be used (or
+        there is no plugins folder), OSError if it can't be copied."""
+        src = Path(path)
+        manifest(self.read(str(src)))
+        if not self.dirs:
+            raise ffgl.PluginError("there is no plugins folder to copy it into")
+        dst = self.dirs[0] / src.name
+        if dst.exists():
+            if dst.resolve() == src.resolve():
+                return str(dst)
+            raise ffgl.PluginError(f"there is a {src.name} in {self.dirs[0]} already")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        (shutil.copytree if src.is_dir() else shutil.copy2)(str(src), str(dst))
+        return str(dst)
 
     def retry(self, path):
         """Forget what was cached of `path` (a file marked bad, say): the next scan loads it again."""

@@ -28,7 +28,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 
-from lumensynth import Host, ffgl, ffgl_sources, node_graph  # noqa: E402
+from lumensynth import Host, ffgl, ffgl_sources, node_graph, shader_folders  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
 from lumensynth.declared_inputs import DeclaredInput, to_graph  # noqa: E402
 from lumensynth.ffgl_host import FfglService  # noqa: E402
@@ -118,13 +118,13 @@ def test_a_plugin_reports_what_it_is(plugins):
     assert (pattern.unique_id, pattern.type) == ("MMPE", "effect")
 
 
-def test_plugins_are_found_in_their_folders_and_offered_under_their_own_heading(ctx, plugins):
+def test_plugins_are_found_in_their_folders_and_offered_under_shaders(ctx, plugins):
     with make_host(ctx, [plugins]) as h:
         found = {f["name"]: f for f in h.plugins_found()}
         assert {"Moire Pattern", "Moire Synth", "Lumen Test"} <= set(found)
         assert all(f["module"] and not f["error"] for f in found.values())
         offered = {m["id"]: m["group"] for m in node_graph.describe(h)["modules"]}
-    assert offered[MOIRE_PATTERN] == offered[MOIRE_SYNTH] == offered[LUMEN_TEST] == "FFGL plugins"
+    assert offered[MOIRE_PATTERN] == offered[MOIRE_SYNTH] == offered[LUMEN_TEST] == "Shaders"
 
 
 def test_the_scan_keeps_a_cache_and_loads_a_plugin_only_when_it_changed(tmp_path, plugins):
@@ -135,7 +135,7 @@ def test_the_scan_keeps_a_cache_and_loads_a_plugin_only_when_it_changed(tmp_path
         return ffgl.read_info(path)
 
     folder = tmp_path / "settings"
-    own = folder / ffgl_sources.PLUGINS_FOLDER
+    own = shader_folders.folders(folder)["FFGL"]
     own.mkdir(parents=True)
     shutil.copy(plugins / "LumenTest.dll", own / "LumenTest.dll")
     first = ffgl_sources.Plugins(folder, [own], reader=reader)
@@ -150,7 +150,7 @@ def test_the_scan_skips_a_plugin_that_stopped_the_host_as_it_loaded(tmp_path, pl
     """The scan writes down which file it is about to load; a host that died there finds the
     note on its next start and skips that file until asked to try it again."""
     folder = tmp_path / "settings"
-    own = folder / ffgl_sources.PLUGINS_FOLDER
+    own = shader_folders.folders(folder)["FFGL"]
     own.mkdir(parents=True)
     dll = own / "LumenTest.dll"
     shutil.copy(plugins / "LumenTest.dll", dll)
