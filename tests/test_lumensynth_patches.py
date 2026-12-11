@@ -448,9 +448,13 @@ def no_devices(system, name, options, receives):
     raise LookupError(f"no {system} source in the tests")
 
 
+@pytest.mark.parametrize("devices", ["none", "silent"])
 @pytest.mark.parametrize("name", bundled.names())
-def test_every_bundled_patch_opens_and_draws(ctx, name):
-    with Host((96, 54), ctx=ctx, senders=no_senders, receivers=no_devices) as host:
+def test_every_bundled_patch_opens_and_draws(ctx, name, devices):
+    """With no camera, NDI or Spout/Syphon source at all, and with sources that open but send
+    nothing yet (a camera starting up)."""
+    receivers = no_devices if devices == "none" else Receivers()
+    with Host((96, 54), ctx=ctx, senders=no_senders, receivers=receivers) as host:
         host.load_patch(bundled.read(name))
         host.set_time(0.5)
         host.run_frame()
@@ -660,23 +664,34 @@ class Camera:
         self.receivers.pictures[(system, "any")] = [picture]
         self.host = Host((CW, CH), ctx=ctx, senders=no_senders, receivers=self.receivers)
         self.host.load_patch(bundled.read(name))
-        self.host.watch([i["id"] for i in self.host.patch()["instances"] if i["module"] == "viewer"])
+        instances = self.host.patch()["instances"]
+        self.host.watch([i["id"] for i in instances if i["module"] == "viewer"])
+        self.trackers = [self.host.service(i["id"], "tracker").tracker for i in instances if i["module"] == "tracker"]
         self.t = 0.0
+        deadline = time.monotonic() + 5
+        while not self.receivers.opened:            # the receiver opens on a thread of its own
+            assert time.monotonic() < deadline, "the stand-in source never opened"
+            self.run(1 / 30)
 
     def show(self, picture):
         self.receivers.opened[-1].pictures.append(picture)
 
     def run(self, seconds, each=None):
-        """Run frames at 30 fps for `seconds` on the host's clock (the Tracker measures on its
-        own thread, a frame or two behind, so each frame gives it a moment). each(): a picture
-        to show before each frame."""
+        """Run frames at 30 fps for `seconds` on the host's clock. each(): a picture to show
+        before each frame. The Trackers measure on their own threads a frame behind: each frame
+        waits (up to 0.2 s) for them to measure the frame before, so on a slow machine the
+        Measurements keep up with the host's clock, as they do at 30 fps on a real one."""
         for _ in range(round(seconds * 30)):
             if each is not None and self.receivers.opened:
                 self.show(each())
+            before = [tracker.result() for tracker in self.trackers]
             self.t += 1 / 30
             self.host.set_time(self.t)
             self.host.run_frame()
-            time.sleep(0.004)
+            deadline = time.monotonic() + 0.2
+            while self.receivers.opened and time.monotonic() < deadline and any(
+                    tracker.result() is old for tracker, old in zip(self.trackers, before)):
+                time.sleep(0.001)
 
     def measure(self, name):
         return self.host.measured.value(name)

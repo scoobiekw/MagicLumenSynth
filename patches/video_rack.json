@@ -153,15 +153,6 @@
       }
     },
     {
-      "id": "output1",
-      "name": "Video Out",
-      "module": "video_out",
-      "seed": 6,
-      "params": {
-        "sender": "Magic LumenSynth rack"
-      }
-    },
-    {
       "id": "view_texture",
       "name": "Texture In (Spout, Syphon)",
       "module": "viewer",
@@ -232,16 +223,6 @@
       ],
       "to": [
         "mirror",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "mirror",
-        "picture"
-      ],
-      "to": [
-        "output1",
         "picture"
       ]
     },

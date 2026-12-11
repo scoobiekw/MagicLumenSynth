@@ -64,8 +64,10 @@ The brightness key with **Auto** (Otsu's threshold, so the room's light needn't 
 follows the brightest thing in front of the camera: a hand lit against a dark background, or a
 phone's torch. Followers of `Hand/x` and `Hand/y` move the Fringes' Path offset and turn their tilt;
 `Hand/area` (gain 3) turns the Wedge's analyser from crossed towards parallel, so bringing the hand
-nearer swaps the wedge's colours for their complements. **Lost** is centre: take the hand away and
-the fringes drift back to rest. The Tracker's overlay (its Viewer) marks the centroid it found.
+nearer swaps the wedge's colours for their complements. **Lost** is centre: with nothing keyed the
+fringes drift back to rest. Auto always keys the brighter part of what the camera sees, so against an
+even, dark background that means the hand; in front of a lamp or a window, turn Auto off and set the
+threshold above them. The Tracker's overlay (its Viewer) marks the centroid it found.
 
 ### `camera_colour_key.json`: Camera: a colour key
 
@@ -182,9 +184,10 @@ Another app's video through MagicLumenSynth's effects. **Texture In** takes a Sp
 or Syphon server (macOS), **NDI In** an NDI source on the network; `source` any takes the first one
 found, or type a sender's name. A Bus Router (**Source**, cutting immediately) picks which goes on:
 `/lumensynth/source/program 2` for NDI. **Grade** (Color) saturates and posterizes it and turns its
-hue once every 4 bars; **Mirror** (Geometry) folds it left to right, breathing in and out on an LFO;
-**Video Out** sends the result as "Magic LumenSynth rack", so the other app can take it back. With
-no source the Viewers stay black until one appears.
+hue once every 4 bars; **Mirror** (Geometry) folds it left to right, breathing in and out on an LFO.
+With no source the Viewers stay black until one appears. To send the result back, add a **Video Out**
+after Mirror, and first type the other app's sender into Texture In's `source`: on "any" it could
+take the Video Out's own picture, a feedback loop.
 
 ## `magic_moire_studio.json`: Magic Moire Studio 1.6 as a patch
 

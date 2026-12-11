@@ -89,7 +89,7 @@
       "params": {
         "pattern": "wavy_lines",
         "spacing": 0.5,
-        "zoom": 1.2
+        "zoom": 2.5
       },
       "mods": {
         "offset_y": {
