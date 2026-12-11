@@ -107,6 +107,9 @@
   .matrix .hidden { font-style: italic; opacity: .35; }
   .matrix-head { display: flex; gap: 8px; align-items: center; } .matrix-head h3 { margin-right: auto; }
   .matrix-head label { color: var(--dim); font-size: 11px; } .matrix-head .warn { color: var(--warn); font-size: 11px; }
+  .matrix-head .summary { color: var(--dim); font-size: 11px; }
+  .matrix-popout { top: 60px; left: 4vw; right: 4vw; max-height: calc(100vh - 90px); flex-direction: column; align-items: stretch; }
+  .matrix-popout .matrix { max-height: none; flex: 1; min-height: 0; }
   .matrix-midi { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
   #fps.amber { color: var(--warn); } #fps.red { color: var(--bad); }
@@ -711,17 +714,35 @@ function updateMidiLearn(midi) {
 // Visible points (#88): each label's × hides its row or column (it still routes); "show all" shows
 // every point, hidden ones marked, with a button to show them again. A hidden output that is live
 // is counted, so nothing on air is out of sight unnoticed.
+// The grid is too big for the Parameters pane, so the pane shows a line saying how many outputs are
+// routed, held and waiting, and Pop out opens the grid in a panel of its own over the page (Done or
+// Escape closes it). The grid is only drawn while that panel is open.
 function matrixGrid(inst) {
   const el = Object.assign(document.createElement("div"), {className: "group"});
   const top = Object.assign(document.createElement("div"), {className: "matrix-head"});
+  const summary = Object.assign(document.createElement("span"), {className: "summary"});
+  const warn = Object.assign(document.createElement("span"), {className: "warn"});
+  const open = Object.assign(document.createElement("button"), {className: "small", textContent: "Pop out",
+                                                                  title: "Show the whole grid in a panel of its own"});
+  top.append(Object.assign(document.createElement("h3"), {textContent: "Crosspoints"}), summary, warn, open);
+  el.append(top);
+  const pop = Object.assign(document.createElement("div"), {className: "popover matrix-popout", hidden: true});
+  const popHead = Object.assign(document.createElement("div"), {className: "matrix-head"});
+  const title = document.createElement("h3");
   const showAll = Object.assign(document.createElement("input"), {type: "checkbox"});
   const allLabel = document.createElement("label");
   allLabel.append(showAll, " show all");
-  const warn = Object.assign(document.createElement("span"), {className: "warn"});
-  top.append(Object.assign(document.createElement("h3"), {textContent: "Crosspoints"}), warn, allLabel);
-  el.append(top);
+  const popWarn = Object.assign(document.createElement("span"), {className: "warn"});
+  const close = Object.assign(document.createElement("button"), {textContent: "Done"});
+  popHead.append(title, popWarn, allLabel, close);
+  pop.append(popHead);
+  el.append(pop);
   let last = null;
-  showAll.onchange = () => { seen = ""; if (last) update(last); };
+  const redraw = () => { seen = ""; if (last) update(last); };
+  showAll.onchange = redraw;
+  open.onclick = () => { pop.hidden = false; redraw(); };
+  close.onclick = () => { pop.hidden = true; };
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !pop.hidden) pop.hidden = true; });
   const view = (port, hidden) => api("/api/edit", {edits: [{op: "view", id: inst.id, port, hidden}]});
   function label(th, text, title, p) {
     th.append(text);
@@ -735,17 +756,26 @@ function matrixGrid(inst) {
   }
   const scroll = Object.assign(document.createElement("div"), {className: "matrix"});
   const midi = Object.assign(document.createElement("div"), {className: "matrix-midi midi-buttons"});
-  el.append(scroll, midi);
+  pop.append(scroll, midi);
   const addr = id => CFG.control.param.replace("{instance}", inst.id).replace("{param}", id);
   let seen = "", midiSeen = "";
   const short = names => names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
   function update(m) {
     last = m;
-    const sig = JSON.stringify(m);
+    const count = (n, what) => n ? [`${n} ${what}`] : [];
+    summary.textContent = [...count(m.outputs.filter(o => o.live).length, "routed"),
+                           ...count(m.outputs.filter(o => o.held !== null).length, "held for Take"),
+                           ...count(m.outputs.filter(o => o.pending !== null).length, "waiting")].join(" · ")
+                          || "nothing routed";
+    for (const w of [warn, popWarn]) {
+      w.textContent = m.hidden_live ? `${m.hidden_live} hidden output${m.hidden_live > 1 ? "s" : ""} live` : "";
+      w.title = m.hidden_live ? "Tick show all to see them" : "";
+    }
+    title.textContent = `${inst.name}: crosspoints`;
+    if (pop.hidden) return;                     // drawn only while popped out
+    const sig = JSON.stringify(m) + showAll.checked;
     if (sig === seen) return;
     seen = sig;
-    warn.textContent = m.hidden_live ? `${m.hidden_live} hidden output${m.hidden_live > 1 ? "s" : ""} live` : "";
-    warn.title = m.hidden_live ? "Tick show all to see them" : "";
     const inName = i => i.source || `input ${i.number}`;
     const outName = o => o.feeds.length ? o.feeds.join(", ") : `output ${o.number}`;
     const lastIn = m.inputs.length - 1, lastOut = m.outputs.length - 1;
