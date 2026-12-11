@@ -88,7 +88,8 @@ HTTP API (JSON in and out):
                               every frame after it) or {"ok": false, "error"}: nothing changed
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
-                              "save" | "load", "instance", "name"} -> {"ok", "name", "frame"}
+                              "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
+                              {"action": "identify"}: each screen's number on it -> {"ok"}
   POST /api/graph/tidy        {}: lay out every box of the node graph (node_graph.tidy) as one
                               live edit; {"ok", "frame", "positions", "undo": [place edits]}: posted to
                               /api/edit, the undo puts every box back where it was (Undo Tidy)
@@ -313,7 +314,7 @@ DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in
 class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
                  rtpmidi_port=RTPMIDI_PORT, fps=None, patch=None, draw=True, advertise=True,
-                 port_flags=(), window=False, dmx_ports=None):
+                 port_flags=(), window=False, dmx_ports=None, projector_windows=False):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
         all, as on a computer without GL 3.3, to check the window where drawing can't be;
@@ -321,7 +322,9 @@ class App:
         window: the app will open its own window, so a Full Screen restored on that window's
         display starts switched off (Host.guard_full_screens);
         fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate);
-        dmx_ports: {"artnet", "sacn"} ports to listen for DMX on, for this run (dmx.DmxIn)."""
+        dmx_ports: {"artnet", "sacn"} ports to listen for DMX on, for this run (dmx.DmxIn);
+        projector_windows: the Mappings may open projector windows (projectors.py): the app has
+        screens (its window, or the page in a browser), not --no-window's tests and dev."""
         self.folder, self.size, self.patch_path = folder, size, patch
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
@@ -330,6 +333,7 @@ class App:
         self.fps = fps or (FPS if kept["rate"] == AUTO else kept["rate"])     # the rate now
         self.draw = draw
         self.window = window
+        self.projector_windows = projector_windows
         self.advertiser = Advertiser() if advertise else None
         self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port}
         self.port_flags = set(port_flags)       # the ports the command line gave (File > Settings' are the rest)
@@ -425,6 +429,7 @@ class App:
         previews = readback = None
         try:
             self.host = host
+            host.sends.projectors.enabled = self.projector_windows
             if self.window:                     # before the last patch opens: a Full Screen it
                 host.guard_full_screens()       # restores never covers the app's own window
             print(host.renderer, flush=True)
@@ -676,6 +681,11 @@ class App:
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
             ctx.update(canvas=list(host.size), layout=host.layout())
+            ctx.update(projector_outputs=[{"id": i.id, "name": i.name,
+                                  "screen": (i.extra.get(mapping_module.FIELD) or {}).get("screen")}
+                                 for i in list(host.graph.instances.values()) if mapping_module.is_mapping(i)],
+                       projector_screens=host.sends.projectors.screen_list(),
+                       projector_error=host.sends.projectors.why_not())
         ctx["pane_names"] = names
         return menu.build(str(window or layout.MAIN), ctx)
 
@@ -878,11 +888,15 @@ class App:
     def mapping(self, host, body):
         """A Mapping's mapping files (POST /api/mapping): {"action": "list"} -> {"ok", "names"};
         "save" or "load" with "instance" and "name" (Host.save_mapping, load_mapping) -> {"ok",
-        "name", "frame"} or {"ok": false, "error"}."""
+        "name", "frame"} or {"ok": false, "error"}; "identify": each screen's number on it, for
+        the projector windows (Host.identify_screens) -> {"ok"}."""
         action = body.get("action", "list")
         try:
             if action == "list":
                 return {"ok": True, "names": host.mapping_names()}
+            if action == "identify":
+                host.identify_screens()
+                return {"ok": True}
             if action not in ("save", "load"):
                 return {"ok": False, "error": f"not a mapping file action: {action!r}"}
             iid, name = str(body.get("instance", "")), body.get("name")

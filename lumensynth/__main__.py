@@ -123,7 +123,7 @@ def run_app(args, argv, size):
               rtpmidi_port=ports["rtpmidi"],
               dmx_ports={"artnet": args.artnet_port, "sacn": args.sacn_port}, patch=args.patch, draw=not args.no_gl, port_flags=flags,
               advertise=not (args.no_advertise or args.self_test),     # a self-test isn't a show
-              window=mode == "window")
+              window=mode == "window", projector_windows=mode != "none")
     app.updater.cleanup_old()                   # the exe the last update replaced
     app.start()
     # The update check, on its own thread (the window doesn't wait for GitHub): not in a self-test,

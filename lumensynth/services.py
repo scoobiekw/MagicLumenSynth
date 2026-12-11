@@ -32,7 +32,8 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         (linear filtering) over its input region and lands on its corner pin through a
         homography (regions.py), so no cell creases, composited premultiplied-over. After the
         pass, that texture is encoded as Video Out's frames are (with `highlights`) at its own
-        size and sent under `sender` (empty: nothing). Sets:
+        size and sent under `sender` (empty: nothing), and shown in its projector window when
+        its mapping's `screen` asks for one (projectors.py). Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
           vec2 mapping_size         width, height in px
 ndi_out NDI Out's send: as video, but as the NDI source named by its `sender` (sends.py,
@@ -278,6 +279,18 @@ class SendService(Service):
         else:
             sends.open(system, params["sender"], inst.id)
 
+    def projector_screen(self, inst):
+        """The screen this Output's projector window is on (projectors.py's stored form), or
+        None for none: an Output that has one (a Mapping's mapping.screen; later a Combine's)
+        says where it keeps it."""
+        return None
+
+    def show_projector(self, inst, on_air):
+        """Hand the frame just encoded (self.texture, at the Output's own size) to its projector
+        window, drawn after every send. Any Output can: it needs only projector_screen."""
+        if on_air:
+            self.graph.sends.projectors.show(inst.id, self.projector_screen(inst), self.texture)
+
     def release(self):
         for obj in (self.vao, self.program, self.fbo, self.texture):
             obj.release()
@@ -442,6 +455,10 @@ class MappingService(SendService):
             sends.send(sends.system, name, self.texture, inst.id)
         else:
             sends.open(sends.system, name, inst.id)
+        self.show_projector(inst, on_air)
+
+    def projector_screen(self, inst):
+        return (inst.extra.get(mapping_module.FIELD) or {}).get("screen")
 
     def release(self):
         for obj in (self.surface_vao, self.surface_program, self.sampler,

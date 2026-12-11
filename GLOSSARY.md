@@ -220,6 +220,10 @@ _Avoid_: crop, input selection
 A surface's four corners on the output, mapped with a true perspective (homography), so flat faces stay flat.
 _Avoid_: keystone, quad warp
 
+**Projector window**:
+A borderless window showing a Mapping full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
+_Avoid_: output window, Full Screen (that is the Full Screen Output's window)
+
 **Composition**:
 The picture a patch sends to its Outputs.
 _Avoid_: master, final output
