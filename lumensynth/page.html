@@ -972,9 +972,11 @@ const matrixPane = (() => {
     const w = layout.windows.find(w => has(w.root));
     return w ? w.id : null;
   };
+  const layoutOf = s => s.layout || CFG.layout.default;
   function dockOp() {                       // in the main window: out to one of its own; else back below the Parameters
-    if (windowOf(state.layout, "matrix") === "main") return {op: "window", pane: "matrix", window: null};
-    return windowOf(state.layout, "parameters") === "main" ? {op: "move", pane: "matrix", to: "parameters", side: "bottom"}
+    const layout = layoutOf(state);
+    if (windowOf(layout, "matrix") === "main") return {op: "window", pane: "matrix", window: null};
+    return windowOf(layout, "parameters") === "main" ? {op: "move", pane: "matrix", to: "parameters", side: "bottom"}
                                                             : {op: "window", pane: "matrix", window: "main"};
   }
   function follow(s) {
@@ -1000,11 +1002,9 @@ const matrixPane = (() => {
     const inst = follow(s);
     none.hidden = !!inst;
     for (const e of [summary, warn, showAll.parentNode, salvoSlot, scroll, midi]) e.hidden = !inst;
-    if (s.layout) {
-      const home = windowOf(s.layout, "matrix") === "main";
-      dock.textContent = home ? "Pop out" : "Dock";
-      dock.title = home ? "Open the grid in a window of its own" : "Bring the grid back into the main window";
-    }
+    const home = windowOf(layoutOf(s), "matrix") === "main";
+    dock.textContent = home ? "Pop out" : "Dock";
+    dock.title = home ? "Open the grid in a window of its own" : "Bring the grid back into the main window";
     if (!inst) { nameEl.textContent = "Matrix"; return; }
     const m = inst.matrix;
     nameEl.textContent = inst.name;
@@ -1087,7 +1087,7 @@ const matrixPane = (() => {
     const cell = Math.max(20, Math.min(CFG.matrix.max_cell, Math.floor(Math.min(w, h))));
     scroll.style.setProperty("--cell", cell + "px");
   }
-  // what the self-test and tests read: the Matrix it shows and its grid's size on screen
+  // for looking at it from the console or a driven browser: the Matrix it shows and its grid's size
   window.matrixReport = () => {
     const t = scroll && scroll.querySelector("table");
     return {matrix: mid, cell: t ? parseFloat(scroll.style.getPropertyValue("--cell")) : null,
@@ -2940,10 +2940,16 @@ const tiles = (() => {
     if (WINDOW === "main") return;
     const b = [screenX, screenY, outerWidth, outerHeight].map(Math.round), now = JSON.stringify(b);
     if (now === sentBounds) return;
-    sentBounds = now;
+    // in the app, its frame (window.py): what the page sees of itself is its inside. pywebview
+    // adds its API after the page starts: until then, report nothing (the next poll tries again)
+    const inApp = new URLSearchParams(location.search).has("app");     // window.py opened it
     const app = window.pywebview && window.pywebview.api;
-    // in the app, its frame (window.py): what the page sees of itself is its inside
-    const frame = app && app.window_bounds ? await app.window_bounds(WINDOW) : b;
+    if (inApp && !(app && app.window_bounds)) return;
+    sentBounds = now;
+    let frame = b;
+    if (inApp) {
+      try { frame = await app.window_bounds(WINDOW); } catch (e) { sentBounds = ""; return; }
+    }
     const saved = (layout.windows.find(w => w.id === WINDOW) || {}).bounds;
     if (frame && JSON.stringify(frame) !== JSON.stringify(saved || null)) change({op: "bounds", window: WINDOW, bounds: frame});
   }

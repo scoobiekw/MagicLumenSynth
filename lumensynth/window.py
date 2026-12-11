@@ -61,7 +61,8 @@ class WindowApi:
     def sync_windows(self, windows):
         """The pane layout's windows other than the main one ([{"id", "bounds"?}]): open those
         not open yet (where they were on screen), close those the layout no longer has. Each
-        shows the page with ?window=<id>: that window's panes."""
+        shows the page with ?window=<id>: that window's panes (and &app=1: its frame's bounds
+        come from window_bounds)."""
         import webview
         want = {str(w["id"]): w for w in windows or [] if isinstance(w, dict) and w.get("id")}
         with self._lock:
@@ -74,7 +75,7 @@ class WindowApi:
                 wid = str(w["id"])
                 x, y, width, height = w.get("bounds") or (None, None, 960, 640)
                 self._panes[wid] = webview.create_window(
-                    f"{TITLE} - {wid.replace('window', 'window ')}", f"{self._url}/?window={wid}",
+                    f"{TITLE} - {wid.replace('window', 'window ')}", f"{self._url}/?window={wid}&app=1",
                     x=x, y=y, width=width, height=height, min_size=(240, 160), background_color="#0b0c0e",
                     js_api=self)
                 self._panes[wid].events.closed += functools.partial(self._pane_closed, wid)
