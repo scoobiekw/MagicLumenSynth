@@ -317,7 +317,7 @@ function control(inst, p) {
   const row = document.createElement("div");
   row.className = "param";
   const label = document.createElement("span");
-  label.className = "label"; label.textContent = p.id.replace(/_/g, " ");
+  label.className = "label"; label.textContent = p.name || p.id.replace(/_/g, " ");
   row.append(label);
   // Double-click its label, or the slider, list or checkbox itself, to set it back to its default
   // (a number or text box keeps double-click for selecting what's typed in it).
@@ -982,6 +982,13 @@ function buildInstances(state) {
     names.firstChild.title = `${inst.name}: double-click to rename`;
     names.firstChild.ondblclick = () => renamePanel(names.firstChild, inst.id);
     names.lastChild.textContent = `${inst.module} - ${inst.id}`;
+    if (inst.about) {                     // what a shader says of itself (shader_sources.py): credit first
+      const about = Object.fromEntries(inst.about);
+      const line = Object.assign(document.createElement("div"), {className: "module",
+        textContent: about.credit || about.description || about.categories || about.license || about.needs || ""});
+      line.title = inst.about.map(([k, v]) => `${k[0].toUpperCase() + k.slice(1)}: ${v}`).join("\n");
+      names.append(line);
+    }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
     if (inst.sends_over || inst.receives_over || inst.full_screen) names.append(sends);
     head.append(thumb, names);
@@ -1355,6 +1362,54 @@ const menubar = (() => {
     }
     d.showModal();
   }
+  // File > Add shader (shader_sources.py): an ISF .fs or a Shadertoy .json export from a file, or
+  // Shadertoy code pasted tab by tab. Either is kept in the settings folder's Shaders and offered as
+  // a module (the node graph's add menu); its text is never changed.
+  // An error opens it again with what was pasted (`kept`: {name, tabs}).
+  function shaderDialog(error, kept = {}) {
+    const box = document.createElement("div");
+    const file = Object.assign(document.createElement("input"), {type: "file", multiple: true,
+      accept: ".fs,.vs,.json,.png,.jpg,.jpeg,.gif,.bmp,.tif,.tiff", id: "shaderFile"});
+    const from = document.createElement("p");
+    from.append("From a file (an ISF .fs, with its .vs and IMPORTED images if it has them; or a Shadertoy JSON export): ", file);
+    const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "Name", id: "shaderName",
+      value: kept.name || ""});
+    const tabs = {};
+    const pasted = document.createElement("div");
+    pasted.append(Object.assign(document.createElement("p"), {textContent:
+      "Or paste Shadertoy code, tab by tab (Image is needed; leave the tabs it doesn't have empty):"}), name);
+    for (const t of ["Image", "Buffer A", "Buffer B", "Buffer C", "Buffer D", "Common"]) {
+      tabs[t] = Object.assign(document.createElement("textarea"), {rows: t === "Image" ? 6 : 2, cols: 70,
+        placeholder: t, spellcheck: false, value: (kept.tabs || {})[t] || ""});
+      pasted.append(Object.assign(document.createElement("div"), {textContent: t}), tabs[t]);
+    }
+    const bad = Object.assign(document.createElement("p"), {className: "bad", textContent: error || ""});
+    box.append(from, pasted, Object.assign(document.createElement("p"), {textContent:
+      "The host doesn't check a shader's licence: using it within its licence is up to you. Its credit shows on the module."}), bad);
+    const add = async () => {
+      let r;
+      const pastedTabs = Object.fromEntries(Object.entries(tabs).map(([k, el]) => [k, el.value]));
+      const picked = [...file.files];
+      const main = picked.find(f => /\.(fs|json)$/i.test(f.name));
+      if (picked.length && !main) {
+        r = {ok: false, error: "pick the shader itself (.fs or .json) with its other files"};
+      } else if (main) {
+        const base64 = async f => {
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          let text = "";
+          for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          return btoa(text);
+        };
+        const files = await Promise.all(picked.filter(f => f !== main).map(async f => ({name: f.name, data: await base64(f)})));
+        r = await api("/api/shader", {filename: main.name, text: await main.text(), files});
+      } else {
+        r = await api("/api/shader", {name: name.value, tabs: pastedTabs});
+      }
+      if (r.ok) return dialog("Add shader", `Added: ${r.module}. It is in the node graph's add menu.`);
+      shaderDialog(r.error, {name: name.value, tabs: pastedTabs});
+    };
+    dialog("Add shader", box, [["Add", add], ["Cancel", null]]);
+  }
   // File > Settings: the ports (settings.read_ports), kept for the next start. A port the command
   // line gave this run says so: it wins over the one kept here while it is given. Then the frame
   // rate and its headroom (settings.read_frame_rate), which take effect at once.
@@ -1479,6 +1534,7 @@ const menubar = (() => {
       dialog("Keyboard shortcuts", t);
     },
     settings: () => settingsDialog(),
+    add_shader: () => shaderDialog(),
     check_updates: async () => {
       dialog("Updates", "Checking for updates…");
       const u = await updates.checkNow();

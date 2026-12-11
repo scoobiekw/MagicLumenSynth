@@ -138,6 +138,7 @@ HTTP API (JSON in and out):
                               {"ok": false, "error"}, keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
+import base64
 import functools
 import importlib.util
 import io
@@ -155,7 +156,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-from . import bundled, layout, menu, node_graph, settings, store
+from . import bundled, layout, menu, node_graph, settings, shader_sources, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
@@ -242,7 +243,7 @@ def parameter(p, value, values=None):
     and its value as modulated now ("live"; a rate's speed)."""
     out = {"id": p.id, "type": p.type, "unit": p.unit, "group": p.group, "value": value,
            "default": p.default, "rate": p.rate, "follows": p.follows, "tip": p.tip,
-           "shown_by": p.shown_by}
+           "shown_by": p.shown_by, **({"name": p.name} if p.name else {})}
     if values is not None:
         out["modulatable"] = values.modulatable(p)
         mod = values.mods.get(p.id)
@@ -676,6 +677,7 @@ class App:
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
             system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
+                              **({"about": [list(a) for a in m.about]} if m.about else {}),
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
                               "output": status["outputs"].get(raw["id"]),
@@ -730,6 +732,28 @@ class App:
                         "picks": bool(v["shows"]) and v["shows"][0] in trackers and v["shows"][1] == "picture",
                         **stats.get(vid, {"offered": 0, "sent": 0, "dropped": 0})})
         return out
+
+    @needs_host
+    def add_shader(self, host, body):
+        """File > Add shader (POST /api/shader): keep a shader and offer it as a module (Host.add_shader):
+        {"filename": "<name>.fs" or "<name>.json", "text", "files": [{"name", "data": base64}, ...]}
+        for a file (files: an ISF shader's .vs and IMPORTED images, picked with it), or {"name",
+        "tabs": {"Image": code, "Buffer A": code, ..., "Common": code}} for Shadertoy code pasted
+        tab by tab. {"ok", "module"} or {"ok": false, "error"}."""
+        try:
+            if isinstance(body.get("tabs"), dict):
+                name = str(body.get("name") or "").strip() or "pasted"
+                tabs = {str(k): str(v) for k, v in body["tabs"].items()}
+                module = host.add_shader(name + ".json", shader_sources.pasted(tabs, name))
+            else:
+                extra = {str(f.get("name", "")): base64.b64decode(str(f.get("data", "")))
+                         for f in body.get("files") or () if isinstance(f, dict)}
+                module = host.add_shader(str(body.get("filename", "")), str(body.get("text", "")), extra)
+        except ValueError as e:                             # ManifestError is a ValueError
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            return {"ok": False, "error": f"couldn't keep the shader: {e}"}
+        return {"ok": True, "module": module}
 
     @needs_host
     def choose_preview(self, host, instance_id):
@@ -1087,6 +1111,8 @@ def _handler(app):
                 return self._json(app.new_patch())
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
+            if path == "/api/shader":
+                return self._json(app.add_shader(body))
             if path == "/api/graph/tidy":
                 return self._json(app.tidy())
             if path == "/api/layout":

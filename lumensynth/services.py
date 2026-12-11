@@ -1,7 +1,8 @@
 """Host services: CPU work a module's manifest asks for ("services": ["light"]), since modules
 have no Python of their own. The graph runner makes one of each per instance, giving it the
 graph, and before the instance's pass calls `uniforms(params, unit)` and sets what it returns;
-after the pass it calls `after(instance, params, on_air)` (on_air is False in the warm-up).
+after the pass it calls `after(instance, params, on_air)` (on_air is False in the warm-up);
+after the warm-up, `reset()`.
 `unit` is the first texture unit after the instance's samplers (inputs and field-driven
 parameters), for a service that binds a texture. params are the instance's current values,
 gliding ones included, with parameters that follow the host (the Stage white) filled in.
@@ -37,6 +38,11 @@ matrix  A Matrix router's crosspoints (matrix.py, routers.py): for each output p
           sampler2D source       the selected input's wire (1x1 black when there is none)
           int source_plug        1 when an input is selected and wired
           int source_kind        the wire's KIND_*
+
+shader  An ISF or Shadertoy shader's module (shader_host.py, shader_sources.py): before the pass,
+        runs the shader's own passes and binds what they made. Sets:
+          sampler2D shader_result  the last pass's buffer (sRGB values, straight alpha)
+          int shader_opaque        1 for Shadertoy (its alpha is never shown)
 
 viewer  A Viewer (viewers.py): a module with no pass. Sets nothing.
 
@@ -95,6 +101,7 @@ import numpy as np
 from . import routers, screens, spectral, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
+from .shader_host import ShaderService
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
@@ -112,6 +119,14 @@ class Service:
 
     def after(self, inst, params, on_air):
         pass
+
+    def reset(self):
+        """Forget what the warm-up ran (graph.warm_up), as the wires are cleared: a service that
+        keeps frames (a shader's buffers) starts the first live frame afresh."""
+
+    def take_over(self, old):
+        """Carry on from `old`, this instance's service in the graph a live edit replaces
+        (graph.take_over), which is released after."""
 
     def idle(self, inst):
         """Called instead of the pass on a frame the instance is idle (on_air.py). A live input's
@@ -487,4 +502,4 @@ class DmxInService(Service):
 
 SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
-            "tracker": TrackerService, "dmx_in": DmxInService}
+            "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService}

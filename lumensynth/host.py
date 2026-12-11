@@ -165,7 +165,8 @@ from .link_clock import LinkSource, open_session
 from .fades import Fades
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
-from .manifest import QUANTIZE, ManifestError, Registry
+from .manifest import MODULES_DIR, QUANTIZE, ManifestError, Registry
+from . import shader_sources
 from .measurements import Measurements
 from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
@@ -191,7 +192,7 @@ from .viewers import LastPreview, is_viewer, shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires", "measures_out",
-                "measure_triggers")    # what load_patch reads
+                "measure_triggers", "shaders")    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
@@ -306,7 +307,7 @@ def _wired(wires):
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None,
                  platform=None, folder=None, receivers=open_receiver, sources=list_sources,
-                 link_session=open_session):
+                 link_session=open_session, shader_dirs=None):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
         module_dirs: folders of modules to use instead of the host's own (tests).
@@ -323,11 +324,15 @@ class Host:
         folder: the settings folder (settings.config_dir), where Presets, MIDI mappings and
         whether Link is on are kept; None keeps none (tests that don't need them).
         link_session(): opens Ableton Link's session the first time Link is switched on
-        (link_clock.open_session by default; the App gives its clock; tests give a fake)."""
+        (link_clock.open_session by default; the App gives its clock; tests give a fake).
+        shader_dirs: where ISF and Shadertoy shaders are found (shader_sources.py); by default the
+        settings folder's Shaders and the standard ISF folders, none without a settings folder."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
-        self.registry = Registry(module_dirs) if module_dirs else Registry()
+        if shader_dirs is None:
+            shader_dirs = shader_sources.shader_dirs(folder) if folder is not None else ()
+        self.registry = Registry(module_dirs or (MODULES_DIR,), shader_dirs, shader_sources.find)
         self.graph = None
         self.sends = Sends(senders, platform)   # the Outputs' senders (sends.py), kept across patches
         self.receives = Receives(receivers, sources, platform)  # the source modules' (receives.py), too
@@ -483,6 +488,7 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
+        self.add_shaders(patch.get("shaders"))
         instances = self._instances(patch)
         graph = self._new_graph(size, instances)
         graph.advance(self.time, clock=self.clock.reading(), measures=self.measured)     # rates where they'd be had it run from 0 s: the same
@@ -518,13 +524,45 @@ class Host:
                 for port, (src, out) in inst.wires.items():
                     wires.append({**copy.deepcopy(inst.wire_extra.get(port, {})),
                                   "from": [src, out], "to": [inst.id, port]})
+            shaders = {}
+            for inst in self.graph.instances.values():
+                m = inst.manifest
+                if m.shader is not None:
+                    shaders.setdefault(m.id, {})[m.version] = shader_sources.embedded(m)
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
                     "stage_white": self.stage_white,
                     "clock": {"priority": list(self.clock.priority), "beats_per_bar": self.clock.beats_per_bar},
                     "instances": instances, "wires": wires,
                     **({"measures_out": list(self.measures_out)} if self.measures_out else {}),
                     **({"measure_triggers": [copy.deepcopy(m) for m, _ in self.measure_triggers]}
-                       if self.measure_triggers else {})}
+                       if self.measure_triggers else {}),
+                    **({"shaders": shaders} if shaders else {})}
+
+    def add_shaders(self, shaders):
+        """Register the shaders a patch carries ({module id: {version: embedded}}: shader_sources),
+        so it opens as it was made. One that can't be read is logged and left out (an instance
+        of it then can't load: the patch says which)."""
+        if not isinstance(shaders, dict):
+            return
+        for versions in shaders.values():
+            for raw in (versions.values() if isinstance(versions, dict) else ()):
+                try:
+                    self.registry.add(shader_sources.from_embedded(raw, self.registry.shader_dirs))
+                except ManifestError as e:
+                    log.warning("a shader the patch carries can't be read: %s", e)
+
+    def add_shader(self, filename, text, extra=None):
+        """Keep a shader (an ISF `.fs`, or a Shadertoy `.json`: its export, or shader_sources.pasted
+        tabs) in the settings folder's Shaders and offer it as a module; returns its module id.
+        extra: {file name: bytes}, an ISF shader's .vs and IMPORTED images (shader_sources.add).
+        Raises ManifestError (a ValueError) for one that can't be read, OSError if it can't be kept."""
+        if self.folder is None:
+            raise ManifestError("there is no settings folder to keep shaders in")
+        m = shader_sources.add(self.folder, filename, text, extra)
+        with self.lock:
+            self.registry.rescan()
+        self._changed()
+        return m.id
 
     def new_patch(self):
         """Start a new patch: an empty one, at the host's canvas size (the starter rig is a

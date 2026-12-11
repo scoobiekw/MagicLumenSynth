@@ -78,12 +78,15 @@ the host reads the manifest and runs the passes. A manifest says:
 How the shader sees all this is the graph runner's business (graph.py).
 """
 import json
+import logging
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .prelude import KINDS
 from .services import SERVICES
+
+log = logging.getLogger("lumensynth.manifest")
 
 PARAM_TYPES = ("float", "choice", "toggle", "trigger", "color", "text")
 HOST_UNIFORMS = ("resolution", "time", "seed", "beat", "bpm", "beats_per_bar")   # graph.py sets these
@@ -180,6 +183,7 @@ class Parameter:
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
     tip: str = ""               # what the page shows on its label
+    name: str = ""              # its label, where it isn't its id (a shader's INPUT's LABEL)
     shown_by: str = None        # a toggle of the module: the page shows it only while that is on
 
 
@@ -199,11 +203,16 @@ class Manifest:
     services: tuple = ()
     mix: bool = False           # an Effect the host blends over its main input by MIX (graph.py)
     renamed: tuple = ()         # ((old parameter id, its id now), ...)
+    shader: object = field(default=None, compare=False)     # a shader module's (shader_host.Shader)
+    about: tuple = ()           # ((what, text), ...): what a shader says of itself (shader_sources.py)
 
     def parameter(self, pid):
-        """The parameter `pid`, also by an old id it was renamed from; None if there is none."""
+        """The parameter `pid`, also by an old id it was renamed from, and ignoring case (control
+        addresses are matched lowercase, and a shader's ids keep its NAMEs' capitals); None if
+        there is none."""
         pid = dict(self.renamed).get(pid, pid)
-        return next((p for p in self.parameters if p.id == pid), None)
+        return next((p for p in self.parameters if p.id == pid), None) or next(
+            (p for p in self.parameters if isinstance(pid, str) and p.id.lower() == pid.lower()), None)
 
     def current_ids(self, d):
         """The dict `d`, keyed by parameter id, with old ids (renamed) as their ids now; where
@@ -521,14 +530,39 @@ def load_manifest(folder):
 
 class Registry:
     """The modules the host can run: every folder with a manifest.json under the given folders
-    (the host's own modules by default), by ID and version."""
+    (the host's own modules by default), by ID and version, and the shaders in `shader_dirs`
+    (shader_sources.py) by `find` (shader_sources.find, given by the host: it builds on this
+    module). A shader's newest is the one found first (its file now), not the highest version,
+    which is only a hash of its text."""
 
-    def __init__(self, folders=(MODULES_DIR,)):
+    def __init__(self, folders=(MODULES_DIR,), shader_dirs=(), find=None):
         self._modules = {}
+        self._current = {}          # a shader module's id -> the version a new instance gets
         for root in folders:
             for path in sorted(Path(root).glob("*/manifest.json")):
                 m = load_manifest(path.parent)
                 self._modules.setdefault(m.id, {})[m.version] = m
+        self.shader_dirs, self._find = tuple(shader_dirs), find
+        self.rescan()
+
+    def rescan(self):
+        """Find the shaders in shader_dirs again (one was added or changed): new ones join, and
+        what a new instance of each gets is its file as it is now. Those a patch carries stay."""
+        self._current = {}
+        for m in (self._find(self.shader_dirs) if self._find else ()):
+            try:
+                self.add(m)
+            except ManifestError as e:          # a shader can't take a module's id: passed over
+                log.warning("passed over a shader: %s", e)
+
+    def add(self, m):
+        """Add a module (a shader's, shader_sources.py); the first of an id becomes its current."""
+        if m.id in self._modules and m.shader is None:
+            raise ManifestError(f"a shader can't take the id of the module {m.id!r}")
+        self._modules.setdefault(m.id, {}).setdefault(m.version, m)
+        if m.shader is not None:
+            self._current.setdefault(m.id, m.version)
+        return self._modules[m.id][m.version]
 
     def ids(self):
         """The ids of the modules it has, sorted (replaced ones, RENAMED, aren't modules)."""
@@ -543,7 +577,10 @@ class Registry:
         if not versions:
             raise ManifestError(f"unknown module {module_id!r}")
         if version is None:
-            return versions[max(versions, key=version_key)]
+            return versions[self._current.get(module_id) or max(versions, key=version_key)]
+        if version not in versions and module_id in self._current:
+            raise ManifestError(f"this patch needs the shader {module_id} as it was at {version}, and doesn't "
+                                f"carry its text")
         if version not in versions:
             have = ", ".join(sorted(versions, key=version_key))
             if _VERSION.match(str(version)) and version_key(version) > version_key(max(versions, key=version_key)):

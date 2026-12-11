@@ -1,0 +1,15 @@
+{
+  "id": "testcard",
+  "version": "1.0.0",
+  "name": "Test card (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "shift", "type": "float", "range": [0, 1], "default": 0}
+  ],
+  "passes": [
+    {"fragment": "testcard.frag"}
+  ]
+}

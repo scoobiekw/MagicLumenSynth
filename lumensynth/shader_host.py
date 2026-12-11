@@ -1,0 +1,453 @@
+"""The shader host's runtime (#172): an ISF or Shadertoy shader run as a module, unchanged.
+
+shader_sources.py reads a shader (ISF's `.fs`, Shadertoy's JSON export or pasted tabs) into a
+`Shader`, already wrapped into the host's GLSL 330, and builds the module's manifest from it. The
+module's own pass (RESULT) is one the host writes: the work is done by its host service, "shader"
+(ShaderService), before that pass, each frame the instance runs:
+  1. each picture input's wire (linear light, premultiplied) becomes what such a shader expects
+     to read: sRGB-encoded values with straight alpha, in a texture it can filter (CONVERT);
+  2. the shader's passes run in order (ISF's PASSES; Shadertoy's Buffer A..D then Image), each
+     into its buffer at its size (ISF's WIDTH/HEIGHT expressions), with the built-in variables
+     (TIME, RENDERSIZE...; iTime, iResolution, iMouse...) and the inputs set as uniforms. A buffer
+     is a pair of textures swapped after each pass that writes it, so a pass reading its own
+     buffer reads what it held before (last frame's: ISF's PERSISTENT, Shadertoy's feedback) and
+     a later pass reads this frame's. Buffers persist between frames;
+  3. the last pass's buffer goes to the module's pass as `shader_result`, which decodes it back
+     to linear light, premultiplied (opaque for Shadertoy, whose Image alpha is never shown).
+Time: the shader's TIME (iTime) is how far the module's rate parameter (TIME / iTime: a speed,
+1 by default, so it runs on the master clock, and can be set per beat, modulated or stopped) has
+moved since the instance's first frame: it starts at 0, as in any ISF or Shadertoy host (Life
+seeds itself while TIME < 0.5), and a live edit carries it on; TIMEDELTA (iTimeDelta) is how far it moved since the last run, FRAMEINDEX (iFrame) the
+runs so far, DATE (iDate) the wall clock.
+A shader that doesn't compile raises once (the graph shows the error on the module, which then
+passes its main input through) and does nothing after.
+"""
+import ast
+import datetime
+import math
+import operator
+from dataclasses import dataclass, field
+
+import moderngl
+import numpy as np
+from PIL import Image
+
+from .prelude import PRELUDE
+
+RESULT = """uniform sampler2D shader_result;
+uniform int shader_opaque;
+layout(location = 0) out vec4 picture;
+void main()
+{
+    vec4 c = clamp(texture(shader_result, gl_FragCoord.xy / resolution), 0.0, 1.0);
+    if (shader_opaque == 1) c.a = 1.0;
+    vec3 linear = mix(c.rgb / 12.92, pow((c.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, c.rgb));
+    picture = vec4(linear * c.a, c.a);
+}
+"""
+
+CONVERT = PRELUDE + """uniform sampler2D wire;
+uniform int wire_kind;
+uniform int wire_plug;
+out vec4 converted;
+void main()
+{
+    vec4 v = wire_plug == 1 ? lumen_picture(texelFetch(wire, ivec2(gl_FragCoord.xy), 0), wire_kind) : vec4(0.0);
+    float a = clamp(v.a, 0.0, 1.0);
+    vec3 c = a > 0.0 ? v.rgb / a : vec3(0.0);
+    converted = vec4(lumen_encode_srgb(c), a);
+}
+"""
+
+FULL_SCREEN = """#version 330 core
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+
+@dataclass(frozen=True)
+class Channel:
+    """What a sampler of a pass reads. source: ("input", port id), ("buffer", buffer name),
+    ("image", imported image name), ("choice", parameter id) (a pasted Shadertoy channel: the
+    parameter's choice says which, CHOICE_INPUT for the port `port`), or ("none",)."""
+    uniform: str
+    source: tuple
+    port: str = None                # the input port a choice's CHOICE_INPUT reads
+    filter: str = "linear"          # linear, nearest (mipmap reads as linear)
+    wrap: str = "clamp"             # clamp, repeat
+
+
+CHOICE_INPUT = "input"              # a pasted channel reading the module's input port
+CHOICE_NONE = "none"
+
+
+@dataclass(frozen=True)
+class Pass:
+    vertex: str                     # GLSL 330, whole
+    fragment: str                   # GLSL 330, whole
+    target: str                     # the buffer it writes
+    channels: tuple = ()            # Channel, for each sampler it reads besides the shared ones
+    float: bool = True              # RGBA32F, else RGBA8 (ISF's FLOAT: false)
+    width: str = None               # expressions ($WIDTH, $HEIGHT, input names), None: the canvas
+    height: str = None
+
+
+@dataclass(frozen=True)
+class Input:
+    """An ISF INPUT as its uniform: kind is ISF's TYPE; params the parameter ids it comes from;
+    values a long's VALUES (in its choices' order)."""
+    name: str
+    kind: str
+    params: tuple = ()
+    values: tuple = ()
+
+
+@dataclass(frozen=True)
+class Shader:
+    dialect: str                    # "isf" or "shadertoy"
+    passes: tuple                   # Pass, in order; the last one's buffer is the result
+    inputs: tuple = ()              # Input (ISF)
+    channels: tuple = ()            # Channel read by every pass (ISF's images and imported ones)
+    imported: tuple = ()            # ((name, path), ...): images read from files
+    time: str = "TIME"              # the rate parameter whose position is the shader's time
+    mouse: tuple = ()               # Shadertoy: (x id, y id, pressed id)
+    source: dict = field(default=None, compare=False)   # what it was read from, as a patch carries it
+
+
+# --------------------------------------------------------------------- WIDTH/HEIGHT expressions
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+        ast.Pow: operator.pow, ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos}
+_FUNCS = {"floor": math.floor, "ceil": math.ceil, "round": round, "abs": abs, "min": min, "max": max,
+          "pow": pow, "sqrt": math.sqrt, "log": math.log, "exp": math.exp}
+
+
+def evaluate(expression, names):
+    """An ISF size expression ("$WIDTH/16.0", "floor($blurAmount*2.0)") with `names` ({WIDTH:
+    ..., <input>: ...}, without the $s). Raises ValueError for one it can't evaluate."""
+    text = str(expression).replace("$", "")
+    try:
+        tree = ast.parse(text, mode="eval")
+    except SyntaxError as e:
+        raise ValueError(f"can't read the size expression {expression!r}") from e
+
+    def walk(node):
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.Name) and node.id in names:
+            return names[node.id]
+        if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
+            return _OPS[type(node.op)](walk(node.left), walk(node.right))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
+            return _OPS[type(node.op)](walk(node.operand))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _FUNCS:
+            return _FUNCS[node.func.id](*(walk(a) for a in node.args))
+        raise ValueError(f"can't evaluate {ast.unparse(node)!r} in the size expression {expression!r}")
+
+    try:
+        return float(walk(tree))
+    except (TypeError, ZeroDivisionError, OverflowError) as e:
+        raise ValueError(f"can't evaluate the size expression {expression!r}: {e}") from e
+
+
+def _rgba(hex_color, alpha):
+    return tuple(int(hex_color[i:i + 2], 16) / 255.0 for i in (1, 3, 5)) + (float(alpha),)
+
+
+class Buffer:
+    """A pass's target: two textures, the front one read, the back one drawn into, swapped after."""
+
+    def __init__(self, ctx, size, dtype):
+        self.size, self.dtype = size, dtype
+        self.textures = [ctx.texture(size, 4, dtype=dtype) for _ in range(2)]
+        self.fbos = [ctx.framebuffer(color_attachments=[t]) for t in self.textures]
+        for fbo in self.fbos:
+            fbo.clear()
+
+    @property
+    def front(self):
+        return self.textures[0]
+
+    def swap(self):
+        self.textures.reverse()
+        self.fbos.reverse()
+
+    def release(self):
+        for obj in (*self.fbos, *self.textures):
+            obj.release()
+
+
+class ShaderService:
+    """Runs an instance's shader (manifest.shader) before its pass; see the module docstring."""
+    watched = False
+
+    def __init__(self, graph):
+        self.graph, self.ctx = graph, graph.ctx
+        self.instance = None
+        self.failed = None          # why it couldn't run: it then does nothing
+        self.programs = None        # one per pass, compiled on the first run
+        self.vaos = []
+        self.buffers = {}           # buffer name -> Buffer
+        self.converted = {}         # input port -> its texture, sRGB straight
+        self.images = {}            # imported image name -> texture
+        self.samplers = {}
+        self.black = None
+        self.convert = self.convert_vao = None
+        self.frames = 0             # FRAMEINDEX / iFrame
+        self.last_time = None
+        self.origin = None          # the time parameter's position at its first frame: TIME counts from it
+        self.fired = {}             # an event input's trigger count as last run
+        self.times = []             # times the passes ran (tests)
+        self.first_unit, self.bound = 0, 0      # the texture units it bound samplers to
+
+    # -------------------------------------------------------------------------- set-up
+    def _find_instance(self):
+        if self.instance is None:
+            self.instance = next(i for i in self.graph.instances.values() if self in i.services)
+        return self.instance
+
+    def _compile(self, shader):
+        ctx = self.ctx
+        self.programs, self.vaos = [], []
+        for n, p in enumerate(shader.passes):
+            try:
+                prog = ctx.program(vertex_shader=p.vertex, fragment_shader=p.fragment)
+            except moderngl.Error as e:
+                which = f"pass {n + 1} ({p.target})" if len(shader.passes) > 1 else "the shader"
+                raise moderngl.Error(f"{which} didn't compile: {e}") from None
+            self.programs.append(prog)
+            self.vaos.append(ctx.vertex_array(prog, []))
+        self.graph.compiles += len(self.programs)
+        self.convert = ctx.program(vertex_shader=FULL_SCREEN, fragment_shader=CONVERT)
+        self.convert_vao = ctx.vertex_array(self.convert, [])
+        self.black = ctx.texture((1, 1), 4, dtype="f1", data=bytes(4))
+        for name, path in shader.imported:
+            self.images[name] = self._load_image(name, path)
+
+    def _load_image(self, name, path):
+        """An IMPORTED image as an RGBA8 texture (bottom row first), or a black pixel if it can't
+        be read (the shader still runs)."""
+        try:
+            with Image.open(path) as im:
+                im = im.convert("RGBA").transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                return self.ctx.texture(im.size, 4, im.tobytes())
+        except Exception:                           # a missing or unreadable file reads black
+            return self.ctx.texture((1, 1), 4, dtype="f1", data=bytes(4))
+
+    def _sampler(self, filter_, wrap):
+        key = (filter_, wrap)
+        if key not in self.samplers:
+            f = moderngl.NEAREST if filter_ == "nearest" else moderngl.LINEAR
+            r = wrap == "repeat"
+            self.samplers[key] = self.ctx.sampler(filter=(f, f), repeat_x=r, repeat_y=r)
+        return self.samplers[key]
+
+    # -------------------------------------------------------------------------- each frame
+    def uniforms(self, params, unit):
+        if self.failed is not None:
+            return {}
+        inst = self._find_instance()
+        shader = inst.manifest.shader
+        try:
+            if self.programs is None:
+                self._compile(shader)
+            result = self._run(inst, shader, params, unit + 1)
+        except Exception as e:
+            self.failed = str(e)
+            self.first_unit = unit
+            self.after(inst, params, False)
+            raise
+        sampler = self._sampler("linear", "clamp")
+        result.use(unit)
+        sampler.use(unit)
+        self.first_unit, self.bound = unit, max(self.bound, unit + 1)
+        return {"shader_result": unit, "shader_opaque": int(shader.dialect == "shadertoy")}
+
+    def _convert_inputs(self, inst, unit):
+        """Each wired picture input, as sRGB values with straight alpha (see CONVERT)."""
+        size = self.graph.size
+        for port in inst.manifest.inputs:
+            wire = self.graph.wire_texture(inst, port.id)
+            tex = self.converted.get(port.id)
+            if wire is None:
+                if tex is not None:
+                    tex.release()
+                    self.converted.pop(port.id)
+                continue
+            if tex is None:
+                tex = self.converted[port.id] = self.ctx.texture(size, 4, dtype="f2")
+            fbo = self.ctx.framebuffer(color_attachments=[tex])
+            wire[0].use(unit)
+            self.convert["wire"].value = unit
+            self.convert["wire_kind"].value = wire[1]
+            self.convert["wire_plug"].value = 1
+            fbo.use()
+            self.convert_vao.render(moderngl.TRIANGLES, vertices=3)
+            fbo.release()
+
+    def _sizes(self, shader, params, inputs):
+        w, h = self.graph.size
+        names = {"WIDTH": w, "HEIGHT": h, **inputs}
+        out = []
+        for p in shader.passes:
+            pw = evaluate(p.width, names) if p.width else w
+            ph = evaluate(p.height, names) if p.height else h
+            out.append((max(1, int(pw)), max(1, int(ph))))
+        return out
+
+    def _input_values(self, shader, params):
+        """{uniform name: value} for the ISF inputs, and their values by name for size expressions."""
+        out = {}
+        for i in shader.inputs:
+            if i.kind == "float":
+                out[i.name] = float(params[i.params[0]])
+            elif i.kind == "bool":
+                out[i.name] = bool(params[i.params[0]])
+            elif i.kind == "long":
+                choice = params[i.params[0]]
+                p = self.instance.manifest.parameter(i.params[0])
+                out[i.name] = int(i.values[p.choices.index(choice)])
+            elif i.kind == "color":
+                out[i.name] = _rgba(params[i.params[0]], params[i.params[1]])
+            elif i.kind == "point2D":
+                out[i.name] = (float(params[i.params[0]]), float(params[i.params[1]]))
+            elif i.kind == "event":
+                count = self.instance.values.targets.get(i.params[0], 0)
+                out[i.name] = count != self.fired.get(i.name, count if self.frames else 0)
+                self.fired[i.name] = count
+        return out
+
+    def _run(self, inst, shader, params, unit):
+        ctx = self.ctx
+        self._convert_inputs(inst, unit)
+        position = float(params.get(shader.time, 0.0))
+        if self.origin is None:
+            self.origin = position
+        now = position - self.origin
+        delta = 0.0 if self.last_time is None else now - self.last_time
+        self.last_time = now
+        inputs = self._input_values(shader, params)
+        sizes = self._sizes(shader, params, {k: v for k, v in inputs.items() if isinstance(v, (int, float))})
+        for p, size in zip(shader.passes, sizes):
+            dtype = "f4" if p.float else "f1"
+            have = self.buffers.get(p.target)
+            if have is None or have.size != size or have.dtype != dtype:
+                if have is not None:
+                    have.release()
+                self.buffers[p.target] = Buffer(ctx, size, dtype)
+        today = datetime.datetime.now()
+        seconds = today.hour * 3600 + today.minute * 60 + today.second + today.microsecond / 1e6
+        w, h = self.graph.size
+        mouse = None
+        if shader.mouse:
+            x, y = params[shader.mouse[0]] * w, params[shader.mouse[1]] * h
+            down = bool(params[shader.mouse[2]])
+            mouse = (x, y, x if down else -x, y if down else -y)
+        for index, (p, prog, vao) in enumerate(zip(shader.passes, self.programs, self.vaos)):
+            target = self.buffers[p.target]
+            values = {"TIME": now, "TIMEDELTA": delta, "FRAMEINDEX": self.frames, "PASSINDEX": index,
+                      "DATE": (today.year, today.month, today.day, seconds),
+                      "RENDERSIZE": tuple(float(v) for v in target.size), **inputs,
+                      "iTime": now, "iTimeDelta": delta, "iFrame": self.frames,
+                      "iFrameRate": 1.0 / delta if delta > 0 else 60.0,
+                      "iResolution": (float(target.size[0]), float(target.size[1]), 1.0),
+                      "iDate": (today.year, today.month - 1, today.day, seconds), "iSampleRate": 44100.0,
+                      "iChannelTime": [now] * 4}
+            if mouse is not None:
+                values["iMouse"] = mouse
+            resolutions = [(0.0, 0.0, 0.0)] * 4
+            used = unit
+            for ch in (*shader.channels, *p.channels):
+                tex = self._channel_texture(inst, ch, params)
+                if ch.uniform.startswith("iChannel") and ch.uniform[8:].isdigit():
+                    resolutions[int(ch.uniform[8:])] = (float(tex.size[0]), float(tex.size[1]), 1.0)
+                if ch.uniform in prog:
+                    tex.use(used)
+                    self._sampler(ch.filter, ch.wrap).use(used)
+                    prog[ch.uniform].value = used
+                    used += 1
+                    self.bound = max(self.bound, used)
+            values["iChannelResolution"] = resolutions
+            for name, v in values.items():
+                if name in prog:
+                    prog[name].value = v
+            fbo = target.fbos[1]
+            fbo.use()
+            vao.render(moderngl.TRIANGLES, vertices=3)
+            target.swap()
+        self.frames += 1
+        self.times.append(now)
+        return self.buffers[shader.passes[-1].target].front
+
+    def _channel_texture(self, inst, ch, params):
+        kind = ch.source[0]
+        if kind == "choice":
+            choice = params[ch.source[1]]
+            if choice == CHOICE_INPUT:
+                kind, ch = "input", Channel(ch.uniform, ("input", ch.port))
+            elif choice == CHOICE_NONE:
+                kind = "none"
+            else:
+                kind, ch = "buffer", Channel(ch.uniform, ("buffer", choice))
+        if kind == "input":
+            return self.converted.get(ch.source[1], self.black)
+        if kind == "buffer":
+            buf = self.buffers.get(ch.source[1])
+            return buf.front if buf is not None else self.black
+        if kind == "image":
+            return self.images.get(ch.source[1], self.black)
+        return self.black
+
+    def port_uniforms(self, inst, params, unit, index):
+        return {}
+
+    def after(self, inst, params, on_air):
+        """Unbind its sampler objects: they'd override the filtering of whatever the next pass
+        binds on those units."""
+        if self.samplers:
+            any_sampler = next(iter(self.samplers.values()))
+            for u in range(self.first_unit, self.bound):
+                any_sampler.clear(u)
+        self.bound = 0
+
+    def idle(self, inst):
+        pass
+
+    def take_over(self, old):
+        """A live edit: keep the buffers (a feedback shader's memory), frame count and time of
+        `old`, this instance's service in the graph being replaced (it releases ours)."""
+        if old.failed is None and old.programs is not None:
+            self.buffers, old.buffers = old.buffers, self.buffers
+            self.frames, self.last_time, self.fired = old.frames, old.last_time, dict(old.fired)
+            self.origin = old.origin
+
+    def reset(self):
+        """After the warm-up: buffers cleared, FRAMEINDEX from 0 and no TIMEDELTA, as if it
+        hadn't run."""
+        for buf in self.buffers.values():
+            for fbo in buf.fbos:
+                fbo.clear()
+        self.frames, self.last_time, self.origin, self.fired, self.times = 0, None, None, {}, []
+
+    def release(self):
+        for objs in (self.programs or [], self.vaos, self.converted.values(), self.images.values(),
+                     self.samplers.values()):
+            for obj in objs:
+                obj.release()
+        for buf in self.buffers.values():
+            buf.release()
+        for obj in (self.convert, self.convert_vao, self.black):
+            if obj is not None:
+                obj.release()
+        self.programs, self.vaos, self.buffers, self.converted, self.images, self.samplers = None, [], {}, {}, {}, {}
+
+
+def read_texture(texture):
+    """A texture's RGBA as float32, top row first (tests)."""
+    w, h = texture.size
+    dtype = {"f1": np.uint8, "f2": np.float16, "f4": np.float32}[texture.dtype]
+    data = np.frombuffer(texture.read(), dtype).reshape(h, w, 4).astype(np.float32)
+    return (data / 255.0 if dtype is np.uint8 else data)[::-1]

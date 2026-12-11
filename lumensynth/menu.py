@@ -92,6 +92,8 @@ def _file(ctx):
             SEPARATOR,
             _item("Download TouchOSC layout", "download", {"url": TOUCHOSC_URL}),
             SEPARATOR,
+            _item("Add shader…", "add_shader", title="An ISF or Shadertoy shader, from a file or pasted, as a module"),
+            SEPARATOR,
             _item("Settings…", "settings"),
             SEPARATOR,
             _item("Quit", "quit", app_window=True)]

@@ -360,6 +360,8 @@ class Graph:
         for inst in self.order:
             for fbo in self._framebuffers(inst):
                 fbo.clear()
+            for service in inst.services:
+                service.reset()
         for _, fbo, _ in self.previous.values():
             fbo.clear()
         self.ctx.finish()
@@ -516,6 +518,13 @@ class Graph:
         for iid, n in old.runs.items():
             if iid in self.instances:
                 self.runs[iid] = self.runs.get(iid, 0) + n
+        for iid, inst in self.instances.items():           # services that keep frames keep them
+            was = old.instances.get(iid)
+            if was is None or (was.manifest.id, was.manifest.version) != (inst.manifest.id, inst.manifest.version):
+                continue
+            for service, before in zip(inst.services, was.services):
+                if type(service) is type(before):
+                    service.take_over(before)
         for iid, port in {source for source in self.previous}:
             was = old.instances.get(iid)
             wire = was.outputs.get(port) if was is not None else None
