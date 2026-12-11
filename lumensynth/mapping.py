@@ -17,8 +17,9 @@ the picture [horizontally, vertically] inside the pin, and `turn` turns it 0-3 q
 clockwise (the corner cycle), so `from` and `to` stay in screen order whichever way it is
 pinned. Surfaces draw in order, later ones over
 earlier ones. Absent `mapping`: one surface showing all of picture1 over all of the output
-(default()). Fields this build doesn't read (masks, screen, a surface's mesh or soft edges:
-later tickets) are kept as they are.
+(default()). `screen` is the projector window's
+(map_screen, projectors.py). Fields this build doesn't read (masks, a surface's mesh or soft
+edges: later tickets) are kept as they are.
 
 Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
 the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
@@ -39,6 +40,11 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         cycle which corner is which: the picture turns a quarter turn clockwise inside the pin
         (its top-left goes where the top-right corner is), for a surface pinned rotated; its
         corners keep their places
+    {"op": "map_screen", "id", "screen": {"name"?, "x"?, "y"?, "width"?, "height"?} | null}
+        open the projector window (projectors.py) on that screen (no fields: an ordinary
+        window), kept as `screen` with "window": true; null closes it ("window": false), keeping
+        the screen for next time. The screen is the machine's, not the calibration's: only this
+        edit changes it (a `map`, an undo or a mapping file keeps it), and it is outside the undo
 The Host also takes, for its undo (Host.apply_edits, History):
     {"op": "map_gesture", "id", "gesture": "start" | "end"}   a drag: the map_points edits
                                                               between are one undo step
@@ -64,10 +70,10 @@ from .store import Library
 MODULE = "mapping"              # the Mapping module's id
 FIELD = "mapping"               # the instance field the Host keeps it in
 SURFACES = "surfaces"           # its list of surfaces, which per-surface parameters repeat over
-MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE = (
-    "map", "map_points", "map_add", "map_remove", "map_order", "map_surface", "map_cycle")
+MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN = (
+    "map", "map_points", "map_add", "map_remove", "map_order", "map_surface", "map_cycle", "map_screen")
 MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM = "map_gesture", "map_undo", "map_redo", "map_transform"
-OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE)     # edits.py applies
+OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN)     # edits.py applies
 HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM)                         # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
@@ -195,13 +201,42 @@ def _point(raw):
     return n, raw[1], raw[2]
 
 
+SCREEN_FIELDS = {"name": str, "x": int, "y": int, "width": int, "height": int}
+
+
+def _screen(raw):
+    """A map_screen edit's screen, checked: the fields it gives, as SCREEN_FIELDS."""
+    if not isinstance(raw, dict):
+        raise MappingError(f"a screen is an object (name, x, y, width, height), not {raw!r}")
+    out = {}
+    for key, kind in SCREEN_FIELDS.items():
+        if key in raw:
+            v = raw[key]
+            if isinstance(v, bool) or not isinstance(v, kind):
+                raise MappingError(f"a screen's {key} is {'text' if kind is str else 'a whole number'}, not {v!r}")
+            out[key] = v
+    return out
+
+
 def apply(mapping, edit):
     """`mapping` (normalized, or None for the default) with one edit (OPS) applied, as a new
     normalized mapping. Raises MappingError."""
     op = edit.get("op")
-    if op == MAP:
-        return normalize(edit.get("mapping"))
+    if op == MAP:                               # the screen stays: only map_screen changes it
+        m = normalize(edit.get("mapping"))
+        m.pop("screen", None)
+        if isinstance(mapping, dict) and "screen" in mapping:
+            m["screen"] = copy.deepcopy(mapping["screen"])
+        return m
     m = normalize(mapping)
+    if op == MAP_SCREEN:
+        screen = edit.get("screen")
+        if screen is None:
+            if isinstance(m.get("screen"), dict):
+                m["screen"] = {**m["screen"], "window": False}
+        else:
+            m["screen"] = {**_screen(screen), "window": True}
+        return m
     if op == MAP_ADD:
         sid = free_id(m)
         fields = edit.get("surface") or {}
