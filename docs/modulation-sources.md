@@ -105,6 +105,12 @@ with its level and gap, and ✕ removes it; a new one starts at level 0.5, gap 0
 starts disarmed, so a Measurement already above its level when the patch loads or the mapping
 is made fires only after it has fallen below `level - gap` and risen again: loading a patch
 never fires anything. One Measurement can fire several Triggers, each at its own level.
+A mapping also arms only on a settled Measurement (#190): after the patch loads or the mapping is
+made, and again whenever a source in its Tracker's picture opens or reopens, the Measurement must
+hold within `gap` of one value for a second before the mapping can arm (or, for one that never
+holds still, such as an audio level, five seconds pass). So a camera starting up in a bright room,
+or dark while its exposure settles, fires nothing, and a source that never sends (an NDI In with
+no sender) doesn't stop its Tracker measuring the rest of its picture.
 Controllers reach the same through `/lumensynth/measure/trigger/add <name> <Trigger's address>
 [<args>...]`, `.../set <index> <level> <gap>` and `.../remove <index>`. The patch keeps them as
 `measure_triggers`, and renaming an input moves its mappings with it (`measure_triggers.py`).

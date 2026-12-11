@@ -85,13 +85,16 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
         host's Measurements as "<instance name>/x", "y" (bipolar), "area", "luminance",
         "spread", "blobs" (unipolar), "flow_x", "flow_y" and "swirl" (bipolar), offered under the instance's name (and offered again
         under a new one when it is renamed), and published only once it has measured a frame.
-        While a source its Picture comes from has had no frame yet (a camera starting up shows
-        1x1 black: source_live 0; Graph.waiting), it measures nothing, so a Trigger from its
-        Measurements (measure_triggers.py) can't arm on that black and fire when the room
-        appears (#186). A source that never sends (an NDI In with no sender) holds its Tracker
-        back too, even mixed with other pictures, and a clean_plate pressed while it waits
-        keeps nothing (there is no picture to keep). A Tracker is watched (on_air.py): its chain runs even when nothing on
-        air shows it.
+        It measures whatever its Picture shows, a source that has had no frame yet included
+        (1x1 black), so one that never sends (an NDI In with no sender) doesn't stop it
+        measuring the rest of its picture (#190). When a source its Picture comes from opens or
+        reopens (Graph.openings), it restarts its Measurements (Measurements.restart), so a Trigger
+        from them (measure_triggers.py) disarms and waits for them to settle: a camera starting
+        in a bright room, or dark while its exposure settles, fires nothing (#186). A clean_plate
+        pressed before a camera's first frame keeps the black it shows (press it again once the
+        room is there); one that waited for every source would never keep a picture with a
+        silent source in it. A Tracker is
+        watched (on_air.py): its chain runs even when nothing on air shows it.
         Its clean_plate Trigger keeps the frame as the background: the GPU copies the input
         (sRGB-encoded) into a plate texture at once, and the small frame read back that frame
         becomes the analysis's plate (tracking.plate) when it is mapped; clear_plate forgets
@@ -108,6 +111,8 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
                                    the key is motion (1x1 black otherwise)
           int track_has_previous   1 when track_previous holds the frame before
 """
+import itertools
+
 import moderngl
 import numpy as np
 
@@ -121,9 +126,11 @@ LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavel
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
 
 
+OPENINGS = itertools.count(1)   # numbers each time a source opens, in order (SourceService.opened)
+
+
 class Service:
     watched = False         # True: the instance runs every frame, on air or not (on_air.py)
-    waiting = False         # True: a source that hasn't had a frame yet (Graph.waiting)
 
     def uniforms(self, params, unit):
         return {}
@@ -307,7 +314,8 @@ class SourceService(Service):
 
     def __init__(self, graph):
         self.graph = graph
-        self.waiting = True     # until a frame has come (source_live), as of its last run
+        self.opened = 0         # when a frame last came after none, as an OPENINGS number (Graph.openings)
+        self._live = False      # a frame came as of its last run (source_live)
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -321,7 +329,10 @@ class SourceService(Service):
         system, name, options = self._receive(params)
         texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options)
         (texture or self.graph.empty).use(unit)
-        self.waiting = texture is None
+        live = texture is not None
+        if live and not self._live:
+            self.opened = next(OPENINGS)
+        self._live = live
         receiver_top_first = self.graph.receives.top_first(system, name, options)
         return {"source_frame": unit, "source_size": tuple(float(v) for v in (texture.size if texture else (1, 1))),
                 "source_live": int(texture is not None), "source_top_first": int(receiver_top_first)}
@@ -391,6 +402,7 @@ class TrackerService(Service):
         self._fired = None                      # the plate Triggers' counts, as last seen
         self.last_frame = None                  # the last small frame mapped (BGR), for pick
         self.name = None                        # the instance name its Measurements are under
+        self._openings = {}                     # its picture's sources' openings, as last seen
         self.tracker = tracking.Tracker(self._publish)
 
     def _publish(self, m):                      # the Tracker's thread
@@ -464,7 +476,11 @@ class TrackerService(Service):
             self.tracker.hand(frame, self._settings(params, before))
             self._pending = None
         wire = self.graph.wire_texture(inst, "picture")
-        if wire is None or self.graph.waiting(inst, "picture"):    # a source starting up: #186
+        openings = self.graph.openings(inst, "picture")
+        if any(n > self._openings.get(iid, n) for iid, n in openings.items()):   # one opened: #186, #190
+            self.graph.measurements.restart([f"{self.name}/{k}" for k, _ in self.MEASURES])
+        self._openings.update(openings)
+        if wire is None:
             return
         texture, kind = wire
         if clean:
