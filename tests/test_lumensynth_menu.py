@@ -76,6 +76,16 @@ def test_file_opens_the_saved_patches_and_new_asks_first():
     assert empty[0]["enabled"] is False
 
 
+def test_open_patch_lists_the_bundled_patches_under_the_saved_ones():
+    opens = item(menu_of(menu.build("main", {**CTX, "bundled": ["Starter rig", "Magic Moire Studio"]}), "File"),
+                 "Open patch")["items"]
+    assert [i.get("label") for i in opens[:2]] == ["Gig one", "Rehearsal"]
+    assert opens[2] == menu.SEPARATOR and opens[3]["enabled"] is False          # the heading
+    assert [(i["label"], i["args"]) for i in opens[4:]] == [
+        ("Starter rig", {"name": "Starter rig", "bundled": True}),
+        ("Magic Moire Studio", {"name": "Magic Moire Studio", "bundled": True})]
+
+
 def test_edit_offers_the_canvas_sizes_with_the_current_one_checked():
     sizes = item(menu_of(menu.build("main", CTX), "Edit"), "Canvas size")["items"]
     assert [(i["label"], i["checked"]) for i in sizes] == [("1280 × 720", False), ("1920 × 1080", True)]

@@ -267,7 +267,7 @@ def test_the_real_binding_reads_a_session_without_joining_the_network():
 
 # ------------------------------------------------------------------ through the Host
 pytest.importorskip("moderngl")
-from lumensynth import Host  # noqa: E402
+from lumensynth import Host, rig  # noqa: E402
 from lumensynth.host import LINK_ADDRESS  # noqa: E402
 
 
@@ -319,7 +319,7 @@ def test_a_tap_over_osc_reaches_links_peers(ctx, sessions):
 
 def test_link_being_on_is_kept_in_the_settings_folder_not_the_patch(ctx, sessions, tmp_path):
     with make_host(ctx, sessions, str(tmp_path)) as host:
-        host.new_patch()
+        host.load_patch(rig.starter())
         host.apply_control_message(LINK_ADDRESS, [1])
         assert "enabled" not in str(host.patch())
     assert sessions[-1].closed                             # releasing the Host leaves the session

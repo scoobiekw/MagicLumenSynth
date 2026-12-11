@@ -1,5 +1,24 @@
 # Patches
 
+The patches here ship with MagicLumenSynth: **File > Open patch** lists every file with a `"name"`
+field under your own saved patches (after **Starter rig**, rig.py's), and opens it unsaved, so
+**Save as** keeps your copy. The builds carry this folder (`lumensynth/bundled.py`). **File > New
+patch** starts an empty one.
+
+## `interference_and_polarization.json`: Interference and polarization
+
+Four light effects from the Interference and Polarizer modules, each on a Viewer along the top:
+
+| Viewer | What it shows | How |
+|---|---|---|
+| **Two sources** | Young's fringes: two point sources of a 532 nm laser, hyperbolae between them, drifting as Source B moves | two Patterns (`circles`) give the beams' phases, into Interference (Laser) |
+| **Newton's rings** | a lens on glass in white light: coloured rings that fade outwards as the path difference passes the light's coherence length; they breathe as the gap changes | a Pattern (`zone_plate`, path ∝ r²) into Interference's Path (White) |
+| **Michel-Levy wedge** | a quartz wedge between polarizers: black at zero retardance, then the interference colours' orders; turning the analyser from crossed to parallel swaps each colour for its complement | Polarizer with a 1600 nm wedge, its analyser on a slow LFO |
+| **Photoelasticity** | a point load in a photoelastic disc: isochromatic colour rings and the dark isoclinic cross where the stress lies along the polarizers, turning with them | a Pattern's phase (r) as an Airy stress function into Polarizer (Reading: stress), Spin 6°/s |
+
+The Mixer differences Newton's rings with the disc, crossfading on an 8-bar LFO, into **Video Out**.
+`tests/test_lumensynth_patches.py` checks the cross and the wedge's black.
+
 ## `magic_moire_studio.json`: Magic Moire Studio 1.6 as a patch
 
 Magic Moire Studio's default screen, built from MagicLumenSynth modules: two Patterns (**Layer A**

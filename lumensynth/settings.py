@@ -222,8 +222,8 @@ class Session:
                     os.replace(self.path, os.path.join(os.path.dirname(self.path), UNOPENED))
                 except OSError:
                     pass
-        if self.host.graph is None:
-            self.host.new_patch()
+        if self.host.graph is None:                     # the first start: the starter rig
+            self.host.open_starter_rig()
         self.host.listeners.append(self._changed)
         self._changed()
 

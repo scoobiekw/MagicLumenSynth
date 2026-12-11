@@ -78,8 +78,8 @@ by hand: `gh workflow run host-macos.yml --ref <branch>`.
 
 ## TouchOSC layout
 
-MagicLumenSynth ships a TouchOSC layout, `MagicLumenSynth.tosc`, for its starter rig (what a
-new patch is). One landscape page has:
+MagicLumenSynth ships a TouchOSC layout, `MagicLumenSynth.tosc`, for its starter rig (what the
+app opens first, and File > Open patch > Starter rig). One landscape page has:
 
 - **Router A** and **Router B**: Program and Preview buttons for inputs 1 and 2 (the rig's
   Looks), **Take**, and Quantize (Now, Beat, Bar).

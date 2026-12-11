@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import Host, node_graph  # noqa: E402
+from lumensynth import Host, node_graph, rig  # noqa: E402
 from lumensynth.node_graph import BOX  # noqa: E402
 
 
@@ -171,7 +171,7 @@ def test_the_starter_rig_lays_out_with_no_crossings_or_overlaps():
     ctx = standalone_context(330)
     try:
         with Host((96, 64), ctx=ctx) as host:
-            host.new_patch()
+            host.load_patch(rig.starter())
             g = node_graph.describe(host)
     finally:
         ctx.release()

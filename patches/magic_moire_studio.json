@@ -1,5 +1,6 @@
 {
   "format": 4,
+  "name": "Magic Moire Studio",
   "canvas": [2160, 2160],
   "instances": [
     {"id": "layer_a", "name": "Layer A", "module": "pattern",

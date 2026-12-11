@@ -1,0 +1,56 @@
+{
+  "format": 4,
+  "name": "Interference and polarization",
+  "stage_white": 5200.0,
+  "layout": {"windows": [{"id": "main", "root": {"split": "column", "sizes": [0.4, 0.6], "children": [{"split": "row", "sizes": [0.25, 0.25, 0.25, 0.25], "children": [{"pane": "viewer:view_young"}, {"pane": "viewer:view_newton"}, {"pane": "viewer:view_wedge"}, {"pane": "viewer:view_stress"}]}, {"split": "row", "sizes": [0.8, 0.2], "children": [{"split": "row", "sizes": [0.55, 0.45], "children": [{"pane": "graph"}, {"pane": "parameters"}]}, {"split": "column", "sizes": [0.4, 0.6], "children": [{"pane": "clock"}, {"pane": "looks"}]}]}]}}]},
+  "instances": [
+    {"id": "source_a", "name": "Source A", "module": "pattern", "seed": 1,
+     "params": {"pattern": "circles", "spacing": 0.025, "offset_x": -0.09, "flow": 0.5}},
+    {"id": "source_b", "name": "Source B", "module": "pattern", "seed": 2,
+     "params": {"pattern": "circles", "spacing": 0.025, "offset_x": 0.09, "flow": 0.5},
+     "mods": {"offset_x": {"shape": "sine", "sync": false, "rate": 0.05, "phase": 0.0, "depth": 0.08}}},
+    {"id": "young", "name": "Two sources (laser)", "module": "interference", "seed": 3,
+     "params": {"light": "laser", "wavelength": 532}},
+
+    {"id": "lens", "name": "Lens on glass", "module": "pattern", "seed": 4,
+     "params": {"pattern": "zone_plate", "spacing": 0.008}},
+    {"id": "newton", "name": "Newton's rings (white light)", "module": "interference", "seed": 5,
+     "params": {"light": "white", "nm_per_cycle": 280, "path_offset": 0},
+     "mods": {"path_offset": {"shape": "sine", "sync": false, "rate": 0.07, "phase": 0.0, "depth": 0.12}}},
+
+    {"id": "wedge", "name": "Quartz wedge (Michel-Levy)", "module": "polarizer", "seed": 6,
+     "params": {"light": "white", "polarizer_angle": 0, "analyser_angle": 90, "fast_axis": 45,
+                "wedge": 1600, "wedge_angle": 0},
+     "mods": {"analyser_angle": {"shape": "triangle", "sync": false, "rate": 0.04, "phase": 0.0, "depth": 0.5}}},
+
+    {"id": "load", "name": "Point load", "module": "pattern", "seed": 7,
+     "params": {"pattern": "circles", "spacing": 0.5}},
+    {"id": "photoelastic", "name": "Photoelastic disc", "module": "polarizer", "seed": 8,
+     "params": {"light": "white", "reading": "stress", "stress_scale": 400, "polarizer_angle": 0,
+                "analyser_angle": 90, "spin": 6}},
+
+    {"id": "mixer", "name": "Mixer", "module": "mixer",
+     "params": {"mode": "difference", "crossfade": 0.5},
+     "mods": {"crossfade": {"shape": "sine", "sync": true, "rate": "8 bars", "phase": 0.0, "depth": 0.5}}},
+    {"id": "output1", "name": "Video Out", "module": "video_out", "seed": 9,
+     "params": {"sender": "Magic LumenSynth"}},
+
+    {"id": "view_young", "name": "Two sources", "module": "viewer", "params": {"follows": "its_wire"}},
+    {"id": "view_newton", "name": "Newton's rings", "module": "viewer", "params": {"follows": "its_wire"}},
+    {"id": "view_wedge", "name": "Michel-Levy wedge", "module": "viewer", "params": {"follows": "its_wire"}},
+    {"id": "view_stress", "name": "Photoelasticity", "module": "viewer", "params": {"follows": "its_wire"}}
+  ],
+  "wires": [
+    {"from": ["source_a", "phase"], "to": ["young", "beam_a"]},
+    {"from": ["source_b", "phase"], "to": ["young", "beam_b"]},
+    {"from": ["lens", "phase"], "to": ["newton", "path"]},
+    {"from": ["load", "phase"], "to": ["photoelastic", "sample"]},
+    {"from": ["newton", "picture"], "to": ["mixer", "a"]},
+    {"from": ["photoelastic", "picture"], "to": ["mixer", "b"]},
+    {"from": ["mixer", "picture"], "to": ["output1", "picture"]},
+    {"from": ["young", "picture"], "to": ["view_young", "picture"]},
+    {"from": ["newton", "picture"], "to": ["view_newton", "picture"]},
+    {"from": ["wedge", "picture"], "to": ["view_wedge", "picture"]},
+    {"from": ["photoelastic", "picture"], "to": ["view_stress", "picture"]}
+  ]
+}

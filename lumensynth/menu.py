@@ -13,6 +13,7 @@ The page carries out the actions (see ACTIONS); the menu only names them.
 
 context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes": [[w, h]],
           "canvas": [w, h], "patches": [names], "patch_name": str | None,
+          "bundled": [names] (bundled.py: listed under the saved patches),
           "layout": layout.py's layout, "pane_names": {pane id: name},
           "check_updates_on_start": bool}
 """
@@ -31,7 +32,7 @@ SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "
              "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
 OTHER_KEYS = [("T", "Tap tempo"),
               ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)")]
-NEW_PATCH_CONFIRM = "Start a new patch (the starter rig)? It replaces the patch running now."
+NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
 SEPARATOR = {"separator": True}
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"
 
@@ -77,6 +78,11 @@ def _file(ctx):
     patches = ctx.get("patches") or []
     opens = ([_item(n, "patch_open", {"name": n}, checked=n == ctx.get("patch_name")) for n in patches]
              or [_item("No saved patches", enabled=False, title="Save a patch to find it here")])
+    bundled = ctx.get("bundled") or []
+    if bundled:
+        opens += [SEPARATOR, _item("Bundled with MagicLumenSynth", enabled=False,
+                                   title="They open unsaved: Save as keeps a copy in your patches")]
+        opens += [_item(n, "patch_open", {"name": n, "bundled": True}) for n in bundled]
     return [_item("New patch", "patch_new", confirm=NEW_PATCH_CONFIRM),
             _item("Open patch", items=opens),
             _item("Open file…", "open_file", app_window=True),

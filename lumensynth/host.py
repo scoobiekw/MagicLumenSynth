@@ -16,7 +16,7 @@ Outputs (Video Out) send every frame run_frame() runs, through the host's sender
 which stay open across patches that keep their names: over Spout on Windows and Syphon on
 macOS, whichever platform the patch was saved on.
 
-A patch is JSON (patch.py reads and writes the files; rig.py holds the starter patch):
+A patch is JSON (patch.py reads and writes the files; rig.py holds the starter rig, bundled.py the patches that ship):
     {"format": 1, "canvas": [1920, 1080], "stage_white": 5200,
      "clock": {"priority": ["pulse", "resolume", "tap"], "beats_per_bar": 4},
      "instances": [{"id": "pattern1", "module": "pattern", "version": "0.1.0", "name": "Pattern A",
@@ -518,8 +518,12 @@ class Host:
                        if self.measure_triggers else {})}
 
     def new_patch(self):
-        """Start a new patch: the starter patch (rig.py: the performer's rig), at the host's
-        canvas size."""
+        """Start a new patch: an empty one, at the host's canvas size (the starter rig is a
+        bundled patch: bundled.py)."""
+        self.load_patch({"format": PATCH_FORMAT, "instances": [], "wires": []})
+
+    def open_starter_rig(self):
+        """Open the starter rig (rig.py), at the host's canvas size: what the app opens first."""
         self.load_patch(rig.starter())
 
     def open_patch(self, path):

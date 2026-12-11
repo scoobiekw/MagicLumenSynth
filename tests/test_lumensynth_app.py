@@ -1025,9 +1025,18 @@ def test_the_page_saves_lists_and_opens_patches_and_starts_a_new_one(tmp_path):
 
         new = a.post("/api/patch/new", {})
         assert new["ok"]
-        ids = instance_ids(a)
-        assert ids[:4] == ["routera", "routerb", "mixer", "output1"]           # the rig (rig.py)
+        assert instance_ids(a) == []                                           # a new patch is empty
         assert a.json("/api/state")["patch_name"] is None
+
+        rig = a.post("/api/patch/open", {"name": "Starter rig", "bundled": True})
+        assert rig["ok"] and rig["name"] is None                               # bundled: opened unsaved
+        assert instance_ids(a)[:4] == ["routera", "routerb", "mixer", "output1"]   # the rig (rig.py)
+        assert a.json("/api/state")["patch_name"] is None
+        assert a.post("/api/patch/open", {"name": "Gig one", "bundled": True})["ok"] is False   # not a bundled one
+        menu_file = next(m for m in a.json("/api/menu?window=main")["menus"] if m["id"] == "file")
+        opens = next(i for i in menu_file["items"] if i.get("label") == "Open patch")["items"]
+        assert {"label": "Starter rig", "action": "patch_open", "args": {"name": "Starter rig", "bundled": True}}.items() \
+            <= next(i for i in opens if i.get("label") == "Starter rig").items()
 
         opened = a.post("/api/patch/open", {"name": "GIG one"})
         assert opened["ok"] and opened["name"] == "gig ONE"

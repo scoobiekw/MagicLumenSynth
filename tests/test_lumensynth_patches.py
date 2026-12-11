@@ -16,7 +16,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, ManifestError, settings  # noqa: E402
+from lumensynth import Host, ManifestError, bundled, rig, settings  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.patch import PATCH_FORMAT  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
@@ -287,10 +287,19 @@ def test_a_patch_load_from_another_thread_lands_at_the_next_frame_on_the_hosts_o
 
 # --- The starter patch
 
-def test_a_new_patch_is_the_rig_at_the_hosts_canvas(ctx):
+def test_a_new_patch_is_empty_at_the_hosts_canvas(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(rig.starter())
+        host.new_patch()
+        patch = host.patch()
+    assert patch["instances"] == [] and patch["wires"] == []
+    assert patch["canvas"] == [W, H]
+
+
+def test_the_starter_rig_opens_at_the_hosts_canvas(ctx):
     # what the rig is: tests/test_lumensynth_rig.py
     with make_host(ctx) as host:
-        host.new_patch()
+        host.load_patch(bundled.read(bundled.STARTER))
         patch = host.patch()
     assert {"routera", "routerb", "mixer"} <= {i["id"] for i in patch["instances"]}
     assert patch["canvas"] == [W, H]                  # the host's canvas, not the starter's own
@@ -300,16 +309,16 @@ def test_the_starter_patch_is_the_same_on_windows_and_macos(ctx, monkeypatch, tm
     for platform in ("win32", "darwin"):
         monkeypatch.setattr(sys, "platform", platform)
         with make_host(ctx) as host:
-            host.new_patch()
+            host.load_patch(rig.starter())
             host.save_patch(tmp_path / f"{platform}.json")
     windows, mac = ((tmp_path / f"{p}.json").read_text(encoding="utf-8") for p in ("win32", "darwin"))
     assert windows == mac
     assert '"module": "video_out"' in windows
 
 
-def test_a_new_patch_renders_fringes(ctx):
+def test_the_starter_rig_renders_fringes(ctx):
     with make_host(ctx, size=(192, 108)) as host:
-        host.new_patch()
+        host.load_patch(rig.starter())
         fringes = next(i["id"] for i in host.patch()["instances"] if i["module"] == "interference")
         picture = frames(host, fringes)[0]
     lum = picture[..., :3] @ np.array([0.2126, 0.7152, 0.0722])
@@ -407,3 +416,58 @@ def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
     # 0.03% here on NVIDIA; a reversed spin is 3.7%)
     assert (np.abs(ours[..., 3] - studio) > 0.5).mean() < 0.005
     assert np.abs(ours[..., :3]).max() < 1e-3                     # black on transparent
+
+
+# --- The bundled patches (bundled.py): File > Open patch lists them under the saved ones
+
+def test_the_bundled_patches_are_the_rig_then_the_named_files():
+    assert bundled.names() == ["Starter rig", "Interference and polarization", "Magic Moire Studio"]
+    with pytest.raises(KeyError):
+        bundled.read("nobody")
+    first = bundled.read("Magic Moire Studio")
+    first["instances"].clear()
+    assert bundled.read("Magic Moire Studio")["instances"]          # a fresh copy each time
+
+
+@pytest.mark.parametrize("name", bundled.names())
+def test_every_bundled_patch_opens_and_draws(ctx, name):
+    with Host((96, 54), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read(name))
+        host.set_time(0.5)
+        host.run_frame()
+        status = host.status()
+        assert status["errors"] == {}
+        assert all(np.isfinite(host.read_output(i["id"])).all() for i in host.patch()["instances"]
+                   if i["module"] not in ("viewer", "router", "mixer", "video_out"))
+
+
+def light_patch(size):
+    doc = bundled.read("Interference and polarization")
+    doc["canvas"] = list(size)
+    return doc
+
+
+def test_the_photoelastic_disc_shows_the_dark_cross_of_crossed_polarizers(ctx):
+    """A point load under crossed polarizers (0 and 90 degrees, Spin not yet turned): where the
+    principal stresses lie along the polarizers (the isoclinics, the horizontal and vertical
+    through the load) no light passes; along the diagonals the stress colours do."""
+    w, h = 160, 160
+    with Host((w, h), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(light_patch((w, h)))
+        lum = frames(host, "photoelastic")[0][..., :3] @ np.array([0.2126, 0.7152, 0.0722])
+    c, r = w // 2, 30
+    on_axes = [lum[c, c + r], lum[c, c - r], lum[c + r, c], lum[c - r, c]]
+    diagonals = [lum[c + d, c + e] for d in (-21, 21) for e in (-21, 21)]
+    assert max(on_axes) < 0.05 and min(diagonals) > 0.2
+
+
+def test_the_quartz_wedge_is_dark_at_zero_retardance_and_coloured_away_from_it(ctx):
+    """Michel-Levy: a wedge under crossed polarizers is black where its retardance is zero (the
+    middle of the canvas) and shows interference colours of the first orders beside it."""
+    w, h = 200, 20
+    with Host((w, h), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(light_patch((w, h)))
+        row = frames(host, "wedge")[0][h // 2, :, :3]
+    assert row[w // 2].max() < 0.02
+    spread = row.max(axis=1) - row.min(axis=1)                 # saturation, roughly
+    assert spread[w // 2 + 20:].max() > 0.3
