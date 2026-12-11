@@ -236,6 +236,17 @@
   #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping svg text.corner { fill: var(--accent); }
   #mapping .boxsel { fill: #7fb4ff22; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+  /* masks (#71): output space only */
+  #mapping .maskshape { fill: #ff6a6a14; stroke: #ff8a7a; stroke-width: 1.5; stroke-dasharray: 6 3; cursor: move; }
+  #mapping .maskshape.invert { fill: none; stroke-dasharray: 2 3; }
+  #mapping .maskshape.current { stroke-width: 2.5; fill: #ff6a6a2a; }
+  #mapping .maskshape.off { opacity: .35; }
+  #mapping .handle.maskpt { stroke: #ff8a7a; }
+  #mapping .ctl { fill: #ff8a7a; stroke: #0b0c0e; cursor: pointer; }
+  #mapping .ctl-line { stroke: #ff8a7a99; stroke-width: 1; pointer-events: none; }
+  #mapping .drawing { fill: #ff6a6a14; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 3 3; pointer-events: none; }
+  #mapping .drawing-pt { fill: var(--warn); pointer-events: none; }
+  #mapping .map-list input[type=checkbox] { margin: 0; }
   #mapping .map-side { flex: 0 0 236px; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
   #mapping .map-side h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 0; font-weight: 600; }
   #mapping .map-list { list-style: none; margin: 0; padding: 2px 0; border: 1px solid var(--line); border-radius: 4px; max-height: 40%; overflow: auto; }
@@ -2278,6 +2289,11 @@ const viewerPanes = (() => {
 // a positive angle turning clockwise. Between drags the pane follows the host's state, so changes
 // over OSC or from another window show. The side panel's .map-extras is where the mesh, soft
 // edges and masks (#69-#71) go.
+// Masks (#71) are in the Output view only: Draw mask, then click points and close it with Enter or
+// by clicking the first (Esc cancels, Backspace drops the last). Their points drag, select and
+// nudge as corners do; a rounded point's bezier handles show on the current mask and drag too.
+// The Masks list turns each on and off, picks one, reorders them (drag, ↑ ↓); its fields set the
+// name, feather (output px), invert, and round or sharp points.
 const mappingPane = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
@@ -2292,6 +2308,9 @@ const mappingPane = (() => {
   let shown = {src: null, frame: -1}, loading = false, listSig = "", dragged = null;
   let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
   let fw = 1, fh = 1;                       // the frame on screen, px
+  let curMask = null, focus = "surface";    // the current mask; which the side panel and Delete act on
+  let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
+  let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
 
   async function edit(edits) {
     const r = await api("/api/edit", {edits});
@@ -2301,12 +2320,22 @@ const mappingPane = (() => {
   const surfaces = () => (local ? local.surfaces : []);
   const surface = sid => surfaces().find(x => x.id === sid);
   const size = () => (view === "to" ? info.size : info.input_size);
+  const masks = () => (local && local.masks ? local.masks : []);
+  const mask = id => masks().find(x => x.id === id);
+  const pointsOf = id => {                  // a surface's points in this view, or a mask's (Output only)
+    const s = surface(id);
+    if (s) return s[view];
+    const m = view === "to" ? mask(id) : null;
+    return m ? m.points : null;
+  };
+  const maskKeys = m => m.points.map((_, i) => key(m.id, i + 1));
   const visible = () => {                   // the surfaces this view draws: in Input, those showing its picture
     const cur = surface(current);
     return view === "to" || !cur ? surfaces() : surfaces().filter(x => x.input === cur.input);
   };
   function chosen() {                       // the points an edit moves: the selection, or the current surface
     if (sel.size) return [...sel].map(parse);
+    if (focus === "mask" && view === "to" && mask(curMask)) return maskKeys(mask(curMask)).map(parse);
     return current ? [1, 2, 3, 4].map(n => [current, n]) : [];
   }
 
@@ -2379,6 +2408,7 @@ const mappingPane = (() => {
                       labelled("Input", fields.input, "Which of the Mapping's input pictures it shows (picture n)"),
                       flips, turning, scaling);
     const extras = el("div", {className: "map-extras"});
+    extras.append(buildMasks());
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
     const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
@@ -2393,8 +2423,36 @@ const mappingPane = (() => {
     $("parked").append(box);                // a pane: tiles places it
   }
 
+  function buildMasks() {                   // the side panel's masks (#71)
+    const part = el("div", {className: "map-fields"});
+    maskList = el("ul", {className: "map-list"});
+    const buttons = el("div", {className: "row"});
+    buttons.append(
+      button("Draw mask", "Click points on the output; Enter or clicking the first point closes it, Esc cancels", startDrawing),
+      button("Delete", "Remove the current mask (Ctrl+Z brings it back)", removeMask),
+      button("↑", "Earlier in the list", () => reorderMask(-1)),
+      button("↓", "Later in the list", () => reorderMask(1)));
+    maskFields = {name: el("input", {type: "text", size: 12}), feather: el("input", {type: "number", min: 0, step: 1}),
+                  invert: el("input", {type: "checkbox"}), enabled: el("input", {type: "checkbox"}),
+                  round: button("Round", "Round the selected points of the current mask (or all of them) with bezier handles", () => roundPoints(true)),
+                  sharp: button("Sharp", "Make them sharp corners again", () => roundPoints(false))};
+    const set = fields => curMask && edit([{op: "map_mask", id: mid, mask: curMask, ...fields}]);
+    maskFields.name.onchange = () => set({name: maskFields.name.value});
+    maskFields.feather.onchange = () => set({feather: Math.min(Math.max(Number(maskFields.feather.value) || 0, 0) / info.size[0], 1)});
+    maskFields.invert.onchange = () => set({invert: maskFields.invert.checked});
+    maskFields.enabled.onchange = () => set({enabled: maskFields.enabled.checked});
+    const flags = el("div", {className: "row"}), points = el("div", {className: "row"});
+    flags.append(labelled("Invert", maskFields.invert, "Keep only the inside"), labelled("On", maskFields.enabled, "Off: the mask does nothing"));
+    points.append(el("span", {className: "dim", textContent: "Points"}), maskFields.round, maskFields.sharp);
+    part.append(el("h3", {textContent: "Masks"}), maskList, buttons,
+                labelled("Name", maskFields.name, "The mask's name (its id stays its OSC address)"),
+                labelled("Feather px", maskFields.feather, "The soft edge's width across the mask's edge, in output px"),
+                flags, points);
+    return part;
+  }
+
   // ---- what it shows
-  function setView(v) { if (v !== view) { view = v; sel = new Set(); shown = {src: null, frame: -1}; draw(); } }
+  function setView(v) { if (v !== view) { view = v; sel = new Set(); drawing = null; shown = {src: null, frame: -1}; draw(); } }
   function setMapping(id) {
     if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1};
@@ -2419,11 +2477,15 @@ const mappingPane = (() => {
     const added = before && surfaces().find(x => !before.has(x.id));
     if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
     if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
-    sel = new Set([...sel].filter(k => surface(parse(k)[0])));
+    const addedMask = beforeMasks && masks().find(x => !beforeMasks.has(x.id));
+    if (addedMask) { beforeMasks = null; curMask = addedMask.id; focus = "mask"; sel = new Set(maskKeys(addedMask)); }
+    if (!mask(curMask)) { curMask = masks().length ? masks()[0].id : null; if (!curMask) focus = "surface"; }
+    sel = new Set([...sel].filter(k => { const [id, n] = parse(k), p = pointsOf(id); return p && n <= p.length; }));
     nameEl.textContent = inst.name;
     const n = CFG.mapping.nudge;
     box.hint.textContent = `Drag corners or a surface; Shift-click adds; drag the background to select. `
-      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, Ctrl+Z / Ctrl+Y.`;
+      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, Ctrl+Z / Ctrl+Y. `
+      + `Draw mask: click points, Enter or the first point closes, Esc cancels.`;
     const names = JSON.stringify(s.mappings || []);
     if (files.dataset.names !== names) {
       files.dataset.names = names;
@@ -2441,6 +2503,8 @@ const mappingPane = (() => {
     sizeEl.textContent = `${view === "to" ? "Output" : "Input"} ${w} × ${h}`;
     drawList();
     drawFields();
+    drawMaskList();
+    drawMaskFields();
     fit(w, h);
     drawPicture();
     drawOverlay();
@@ -2507,10 +2571,91 @@ const mappingPane = (() => {
         }
       });
     }
+    if (view === "to") drawMasks();
     if (drag && drag.kind === "box" && drag.moved) {
       const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
       svg.append(svgEl("rect", {x: x0 * fw, y: y0 * fh, width: (x1 - x0) * fw, height: (y1 - y0) * fh, class: "boxsel"}));
     }
+  }
+  function maskPath(m) {                    // its outline as an SVG path: each edge a cubic through its handles
+    const P = ([x, y]) => [x * fw, y * fh], pts = m.points.map(P), hs = m.handles || m.points.map(() => null);
+    let d = `M${pts[0]}`;
+    pts.forEach((p, i) => {
+      const j = (i + 1) % pts.length;
+      d += ` C${hs[i] ? P(hs[i][1]) : p} ${hs[j] ? P(hs[j][0]) : pts[j]} ${pts[j]}`;
+    });
+    return d + " Z";
+  }
+  function drawMasks() {
+    const order = masks().filter(x => x.id !== curMask).concat(masks().filter(x => x.id === curMask));
+    for (const m of order) {
+      const cur = m.id === curMask && focus === "mask";
+      const path = svgEl("path", {d: maskPath(m), class: "maskshape" + (cur ? " current" : "") + (m.invert ? " invert" : "") + (m.enabled ? "" : " off")});
+      path.dataset.mid = m.id;
+      svg.append(path);
+      const label = svgEl("text", {x: m.points[0][0] * fw + 8, y: m.points[0][1] * fh - 8});
+      label.textContent = m.name + (m.enabled ? "" : " (off)");
+      svg.append(label);
+      m.points.forEach(([px, py], i) => {
+        const k = key(m.id, i + 1), h = m.handles && m.handles[i];
+        if (cur && h) {
+          for (const [w, [hx, hy]] of [["in", h[0]], ["out", h[1]]]) {
+            svg.append(svgEl("line", {x1: px * fw, y1: py * fh, x2: hx * fw, y2: hy * fh, class: "ctl-line"}));
+            const c = svgEl("circle", {cx: hx * fw, cy: hy * fh, r: 4, class: "ctl"});
+            c.dataset.handle = `${m.id}/${i + 1}/${w}`;
+            svg.append(c);
+          }
+        }
+        const c = svgEl("circle", {cx: px * fw, cy: py * fh, r: 5, class: "handle maskpt" + (cur ? " current" : "") + (sel.has(k) ? " selected" : "")});
+        c.dataset.key = k;
+        const t = svgEl("title", {});
+        t.textContent = `${m.name}, point ${i + 1}`;
+        c.append(t);
+        svg.append(c);
+      });
+    }
+    if (drawing) {
+      const pts = drawing.points.concat(drawing.hover ? [drawing.hover] : []).map(([x, y]) => `${x * fw},${y * fh}`);
+      if (pts.length > 1) svg.append(svgEl("polygon", {points: pts.join(" "), class: "drawing"}));
+      drawing.points.forEach(([x, y], i) => svg.append(svgEl("circle", {cx: x * fw, cy: y * fh, r: i ? 3 : 6, class: "drawing-pt"})));
+    }
+  }
+  function drawMaskList() {
+    const sig = JSON.stringify([masks().map(x => [x.id, x.name, x.enabled, x.invert]), curMask, focus]);
+    if (sig === maskSig) return;
+    maskSig = sig;
+    maskList.replaceChildren(...masks().map(x => {
+      const li = el("li", {className: x.id === curMask && focus === "mask" ? "current" : "", draggable: true,
+                           title: `${x.id}: click to edit, drag to reorder`});
+      const on = el("input", {type: "checkbox", checked: x.enabled, title: "On: the mask hides (or, inverted, keeps) its part"});
+      on.onclick = e => e.stopPropagation();
+      on.onchange = () => edit([{op: "map_mask", id: mid, mask: x.id, enabled: on.checked}]);
+      li.append(on, el("span", {textContent: x.name}), el("span", {className: "in", textContent: x.invert ? "keeps inside" : "hides inside"}));
+      li.onclick = () => { setView("to"); curMask = x.id; focus = "mask"; sel = new Set(maskKeys(x)); draw(); };
+      li.ondragstart = e => { draggedMask = x.id; e.dataTransfer.setData("text/x-mask", x.id); e.dataTransfer.effectAllowed = "move"; };
+      li.ondragover = e => { if (draggedMask && draggedMask !== x.id) { e.preventDefault(); li.classList.add("over"); } };
+      li.ondragleave = () => li.classList.remove("over");
+      li.ondrop = e => {
+        e.preventDefault(); li.classList.remove("over");
+        const ids = masks().map(m => m.id), from = ids.indexOf(draggedMask);
+        if (from < 0) return;
+        ids.splice(from, 1);
+        ids.splice(ids.indexOf(x.id) + (from <= ids.indexOf(x.id) ? 1 : 0), 0, draggedMask);
+        draggedMask = null;
+        edit([{op: "map_order", id: mid, masks: ids}]);
+      };
+      li.ondragend = () => { draggedMask = null; };
+      return li;
+    }));
+  }
+  function drawMaskFields() {
+    const m = mask(curMask), idle = e => document.activeElement !== e;
+    for (const f of Object.values(maskFields)) f.disabled = !m;
+    if (!m) return;
+    if (idle(maskFields.name)) maskFields.name.value = m.name;
+    if (idle(maskFields.feather)) maskFields.feather.value = Math.round(m.feather * info.size[0] * 10) / 10;
+    maskFields.invert.checked = m.invert;
+    maskFields.enabled.checked = m.enabled;
   }
   function drawList() {
     const sig = JSON.stringify([surfaces().map(x => [x.id, x.name, x.input]), current]);
@@ -2520,7 +2665,7 @@ const mappingPane = (() => {
       const li = el("li", {className: x.id === current ? "current" : "", draggable: true,
                            title: `${x.id}: click to edit, drag to reorder (later surfaces draw over earlier ones)`});
       li.append(el("span", {textContent: x.name}), el("span", {className: "in", textContent: `picture ${x.input}`}));
-      li.onclick = () => { current = x.id; sel = new Set([1, 2, 3, 4].map(n => key(x.id, n))); draw(); };
+      li.onclick = () => { current = x.id; focus = "surface"; sel = new Set([1, 2, 3, 4].map(n => key(x.id, n))); draw(); };
       li.ondragstart = e => { dragged = x.id; e.dataTransfer.setData("text/x-surface", x.id); e.dataTransfer.effectAllowed = "move"; };
       li.ondragover = e => { if (dragged && dragged !== x.id) { e.preventDefault(); li.classList.add("over"); } };
       li.ondragleave = () => li.classList.remove("over");
@@ -2563,7 +2708,50 @@ const mappingPane = (() => {
     [ids[i], ids[j]] = [ids[j], ids[i]];
     edit([{op: "map_order", id: mid, order: ids}]);
   }
+  function startDrawing() {
+    if (!mid) return;
+    setView("to");
+    drawing = {points: [], hover: null};
+    sel = new Set();
+    stage.focus();
+    draw();
+  }
+  async function finishDrawing() {
+    const points = drawing ? drawing.points : [];
+    drawing = null;
+    if (points.length >= 3) {
+      beforeMasks = new Set(masks().map(x => x.id));
+      if (!(await edit([{op: "map_add", id: mid, mask: {points}}])).ok) beforeMasks = null;
+    }
+    draw();
+  }
+  function removeMask() {
+    if (!curMask) return;
+    sel = new Set([...sel].filter(k => parse(k)[0] !== curMask));
+    edit([{op: "map_remove", id: mid, mask: curMask}]);
+  }
+  function reorderMask(d) {
+    const ids = masks().map(x => x.id), i = ids.indexOf(curMask), j = i + d;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    edit([{op: "map_order", id: mid, masks: ids}]);
+  }
+  function roundPoints(round) {             // Catmull-Rom handles: each a sixth of the way along its neighbours' chord
+    const m = mask(curMask);
+    if (!m) return;
+    const picked = [...sel].map(parse).filter(([id]) => id === m.id).map(([, n]) => n - 1);
+    const which = picked.length ? picked : m.points.map((_, i) => i), n = m.points.length;
+    const handles = m.handles ? m.handles.map(h => h && h.map(p => p.slice())) : m.points.map(() => null);
+    for (const i of which) {
+      if (!round) { handles[i] = null; continue; }
+      const [px, py] = m.points[i], [ax, ay] = m.points[(i + n - 1) % n], [bx, by] = m.points[(i + 1) % n];
+      const tx = (bx - ax) / 6, ty = (by - ay) / 6;
+      handles[i] = [[px - tx, py - ty], [px + tx, py + ty]];
+    }
+    edit([{op: "map_mask", id: mid, mask: m.id, handles: handles.some(h => h) ? handles : null}]);
+  }
   function removeCurrent() {
+    if (focus === "mask" && view === "to") { removeMask(); return; }
     if (!current) return;
     sel = new Set([...sel].filter(k => parse(k)[0] !== current));
     edit([{op: "map_remove", id: mid, surface: current}]);
@@ -2591,46 +2779,77 @@ const mappingPane = (() => {
     e.preventDefault();
     stage.focus();
     const [x, y] = at(e), t = e.target;
+    if (drawing) {                          // drawing a mask: a click adds a point, the first closes it
+      const first = drawing.points[0];
+      if (drawing.points.length >= 3 && Math.hypot((x - first[0]) * fw, (y - first[1]) * fh) < 9) finishDrawing();
+      else { drawing.points.push([x, y]); drawOverlay(); }
+      return;
+    }
     let kind = "box";
+    if (t.dataset.handle) {                 // a bezier handle of the current mask
+      const [m, n, which] = t.dataset.handle.split("/"), hs = mask(m) && mask(m).handles, h = hs && hs[Number(n) - 1];
+      if (!h) return;
+      drag = {kind: "ctl", mask: m, n: Number(n), which, start: h[which === "in" ? 0 : 1].slice(), x0: x, y0: y, x, y, moved: false};
+      svg.setPointerCapture(e.pointerId);
+      return;
+    }
     if (t.dataset.key) {
-      const k = t.dataset.key;
-      current = parse(k)[0];
+      const k = t.dataset.key, id = parse(k)[0];
+      if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; }
       kind = "points";
       if (e.shiftKey && sel.has(k)) { sel.delete(k); kind = "none"; }
       else if (e.shiftKey) sel.add(k);
       else if (!sel.has(k)) sel = new Set([k]);
-    } else if (t.dataset.sid) {
-      const ks = [1, 2, 3, 4].map(n => key(t.dataset.sid, n));
-      current = t.dataset.sid;
+    } else if (t.dataset.sid || t.dataset.mid) {
+      const m = t.dataset.mid && mask(t.dataset.mid);
+      const ks = m ? maskKeys(m) : [1, 2, 3, 4].map(n => key(t.dataset.sid, n));
+      if (m) { curMask = m.id; focus = "mask"; } else { current = t.dataset.sid; focus = "surface"; }
       kind = "points";
       if (e.shiftKey) ks.forEach(k => sel.add(k));
       else if (!ks.every(k => sel.has(k))) sel = new Set(ks);
     } else if (!e.shiftKey) sel = new Set();
     const from = {};
-    for (const k of sel) { const [sid, n] = parse(k), s = surface(sid); if (s) from[k] = s[view][n - 1].slice(); }
+    for (const k of sel) { const [id, n] = parse(k), p = pointsOf(id); if (p && p[n - 1]) from[k] = p[n - 1].slice(); }
     drag = {kind, from, x0: x, y0: y, x, y, moved: false, kept: new Set(sel)};
     svg.setPointerCapture(e.pointerId);
     draw();
   }
   function onMove(e) {
+    if (drawing) { drawing.hover = at(e); drawOverlay(); return; }
     if (!drag) return;
     [drag.x, drag.y] = at(e);
     if (!drag.moved && Math.hypot((drag.x - drag.x0) * fw, (drag.y - drag.y0) * fh) < 3) return;
     drag.moved = true;
-    if (drag.kind === "points") {
-      const dx = drag.x - drag.x0, dy = drag.y - drag.y0, by = {};
+    if (drag.kind === "ctl") {
+      const m = mask(drag.mask), h = m && m.handles && m.handles[drag.n - 1];
+      if (!h) return;
+      const p = [drag.start[0] + drag.x - drag.x0, drag.start[1] + drag.y - drag.y0];
+      h[drag.which === "in" ? 0 : 1] = p;
+      pending = [{op: "map_points", id: mid, mask: m.id, which: drag.which, points: [[drag.n, ...p]]}];
+      pump();
+    } else if (drag.kind === "points") {
+      const dx = drag.x - drag.x0, dy = drag.y - drag.y0, by = {}, byMask = {};
       for (const [k, [px, py]] of Object.entries(drag.from)) {
-        const [sid, n] = parse(k), s = surface(sid);
-        if (!s) continue;
-        s[view][n - 1] = [px + dx, py + dy];
-        (by[sid] = by[sid] || []).push([n, px + dx, py + dy]);
+        const [id, n] = parse(k), s = surface(id), m = s ? null : mask(id), to = [px + dx, py + dy];
+        if (s) {
+          s[view][n - 1] = to;
+          (by[id] = by[id] || []).push([n, ...to]);
+        } else if (m) {                     // its handles go with it, as the host moves them
+          const [ox, oy] = m.points[n - 1], h = m.handles && m.handles[n - 1];
+          if (h) m.handles[n - 1] = h.map(([hx, hy]) => [hx + to[0] - ox, hy + to[1] - oy]);
+          m.points[n - 1] = to;
+          (byMask[id] = byMask[id] || []).push([n, ...to]);
+        }
       }
-      pending = Object.entries(by).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: view, points}));
+      pending = Object.entries(by).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: view, points}))
+        .concat(Object.entries(byMask).map(([m, points]) => ({op: "map_points", id: mid, mask: m, points})));
       pump();
     } else if (drag.kind === "box") {
       const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
       sel = new Set(drag.kept);
-      for (const s of visible()) s[view].forEach(([px, py], i) => { if (px >= x0 && px <= x1 && py >= y0 && py <= y1) sel.add(key(s.id, i + 1)); });
+      const inBox = (id, pts) => pts.forEach(([px, py], i) => { if (px >= x0 && px <= x1 && py >= y0 && py <= y1) sel.add(key(id, i + 1)); });
+      for (const s of visible()) inBox(s.id, s[view]);
+      if (view === "to") for (const m of masks()) inBox(m.id, m.points);
     }
     drawOverlay();
   }
@@ -2659,17 +2878,27 @@ const mappingPane = (() => {
 
   // ---- keys, while the view has the focus
   function stepPoint(d) {
-    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n)));
+    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n))).concat(view === "to" ? masks().flatMap(maskKeys) : []);
     if (!all.length) return;
     const at = sel.size ? Math.max(...[...sel].map(k => all.indexOf(k))) : (d > 0 ? -1 : 0);
     const next = all[(at + d + all.length) % all.length];
     sel = new Set([next]);
-    current = parse(next)[0];
+    const id = parse(next)[0];
+    if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; }
     draw();
   }
   function onKey(e) {
     const k = e.key, ctrl = e.ctrlKey || e.metaKey, n = CFG.mapping.nudge;
     if (!mid) return;
+    if (drawing) {                          // drawing a mask
+      if (k === "Enter") finishDrawing();
+      else if (k === "Escape") { drawing = null; draw(); }
+      else if (k === "Backspace") { drawing.points.pop(); drawOverlay(); }
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (k.startsWith("Arrow") && !ctrl) {
       const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step;
       transform({move: {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k]});
@@ -2684,7 +2913,9 @@ const mappingPane = (() => {
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
   window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel],
-                                 surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0});
+                                 surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
+                                 mask: curMask, masks: svg ? svg.querySelectorAll("path.maskshape").length : 0,
+                                 drawing: drawing ? drawing.points.length : null});
   return {update};
 })();
 // ---------------------------------------------------------------- tiles (#76)
