@@ -775,7 +775,10 @@ function layersList(inst, rows) {
   group.append(list);
   let order = inst.layers.map(l => l.port), dragging = null;      // top first, as shown
   const items = {};
-  const move = top => api("/api/edit", {edits: [{op: "order", id: inst.id, order: top.slice().reverse()}]});
+  const move = async top => {
+    const r = await api("/api/edit", {edits: [{op: "order", id: inst.id, order: top.slice().reverse()}]});
+    if (!r.ok) menubar.dialog("Layers", r.error);
+  };
   const step = (port, by) => {
     const o = order.slice(), i = o.indexOf(port), j = i + by;
     if (i < 0 || j < 0 || j >= o.length) return;
@@ -1744,7 +1747,7 @@ const menubar = (() => {
   // A menu at (x, y) that isn't the menu bar's (the node graph's right-click): items as the
   // menu bar's, {label, items} for a submenu, {label, fn} for one that runs fn.
   function popup(items, x, y) { closeMenus(); show(items, x, y, null); }
-  return {start, refresh, popup};
+  return {start, refresh, popup, dialog};
 })();
 // ---------------------------------------------------------------- updates
 // The update check (updater.py) runs in the host when the app starts, on its own thread; the main

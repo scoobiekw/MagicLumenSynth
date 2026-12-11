@@ -184,7 +184,7 @@ class Parameter:
     swaps: tuple = ()           # triggers: the two parameters whose values it swaps as it lands
     fade: tuple = None          # triggers: (float id, choice id of its length in beats) for an Auto
     per_port: str = None        # declared once for a growing row, out or in (manifests only)
-    port: tuple = None          # one port's copy of a per_port parameter: (its declaration's id, n)
+    port: tuple = None          # one port's copy of a per_port parameter: (declaration's id, n, row id)
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
     tip: str = ""               # what the page shows on its label
@@ -251,7 +251,7 @@ class Manifest:
                 params.append(p)
                 continue
             n = sum(1 for o in inputs + outputs if o.row == p.per_port)
-            params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i)) for i in range(1, n + 1)]
+            params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i, p.per_port)) for i in range(1, n + 1)]
         return replace(self, inputs=inputs, outputs=outputs, parameters=tuple(params))
 
     @property

@@ -69,6 +69,7 @@ def test_its_manifest_loads_with_a_capped_growing_layer_row():
     grown = m.grown(["layer1", "layer2"])
     assert [p.id for p in grown.inputs] == ["layer1", "layer2", "layer3"]          # one spare
     assert [p.id for p in grown.parameters] == ["opacity1", "opacity2", "opacity3", "mode1", "mode2", "mode3"]
+    assert grown.parameter("mode2").port == ("mode", 2, "layer")     # its row: not a per-port pass's output
     full = m.grown([f"layer{n}" for n in range(1, compositor.MOST + 1)])
     assert len(full.inputs) == compositor.MOST                                      # no spare past 16
     assert m.parameter("mode").choices == load_manifest(os.path.join(MODULES_DIR, "mixer")).parameter("mode").choices
@@ -156,6 +157,14 @@ def test_new_layers_land_on_top_and_an_order_names_what_it_can(host):
     assert [lay["port"] for lay in host.compositor("comp")] == ["layer4", "layer3", "layer1", "layer2"]
 
 
+def test_a_layer_wired_again_lands_on_top(host):
+    host.load_patch(patch({1: (0.8, 1.0), 2: (0.4, 1.0)}, order=["layer2", "layer1"]))
+    host.remove_wire(("comp", "layer2"))
+    host.add_wire(("grey2", "picture"), ("comp", "layer2"))
+    assert compositor.order(host.graph.instances["comp"]) == ["layer1", "layer2", "layer3"]
+    assert close(composite(host), (0.4, 1.0))
+
+
 def test_its_layers_are_listed_top_first_with_their_sources(host):
     host.load_patch(patch({1: (0.8, 1.0), 2: (0.4, 1.0)}, order=["layer2"]))
     assert host.compositor("comp") == [
@@ -175,6 +184,8 @@ def test_an_order_edit_applies_in_place_and_refuses_what_isnt_one(host):
     assert "order" not in host.patch()["instances"][-1]
     with pytest.raises(ManifestError):
         host.apply_edits([{"op": "order", "id": "comp", "order": "layer1"}])
+    with pytest.raises(ManifestError):                                  # only a Compositor has one
+        host.apply_edits([{"op": "order", "id": "grey1", "order": ["layer1"]}])
     assert not host.apply_control_message("/lumensynth/comp/order", ["up"])
 
 
