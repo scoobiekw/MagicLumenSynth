@@ -162,16 +162,17 @@ def test_graph_paper(ctx):
         assert colours[counts.argmax()][3] == 255
 
 
-@pytest.mark.parametrize("module,name,params,mean", [
-    ("isf_triple_rotate", "triple_rotate", {"angle1": 0.1, "angle2": 0.3, "angle3": 0.6, "radius2": 0.3}, 1.5),
-    # a fine halftone, mostly edges: renderers differ more (Apple's software renderer by 2.06 on CI)
-    ("isf_line_screen", "line_screen", {"sharpness": 0.2, "angle": 0.3}, 2.5),
+@pytest.mark.parametrize("module,name,params,mean,worst", [
+    ("isf_triple_rotate", "triple_rotate", {"angle1": 0.1, "angle2": 0.3, "angle3": 0.6, "radius2": 0.3}, 1.5, 0.02),
+    # a fine halftone, mostly edges: renderers differ more (Apple's software renderer on CI: a mean
+    # of 2.06, and 4.5% of pixels off by more than 24)
+    ("isf_line_screen", "line_screen", {"sharpness": 0.2, "angle": 0.3}, 2.5, 0.06),
 ])
-def test_effects(ctx, module, name, params, mean):
+def test_effects(ctx, module, name, params, mean, worst):
     with make_host(ctx) as host:
         host.load_patch(card_patch({"id": "fx", "module": module, "params": params}, wires=[("card", "fx", "inputImage")]))
         run(host, 2)
-        compare(host.read_output("fx"), name, mean=mean)
+        compare(host.read_output("fx"), name, mean=mean, worst=worst)
         host.apply_control_message("/lumensynth/fx/mix", [0.0])      # an Effect gets Mix: 0 is the input
         run(host, 1, start=10.0)
         assert np.allclose(host.read_output("fx"), host.read_output("card"), atol=1e-4)
