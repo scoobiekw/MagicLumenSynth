@@ -220,6 +220,14 @@ _Avoid_: crop, input selection
 A surface's four corners on the output, mapped with a true perspective (homography), so flat faces stay flat.
 _Avoid_: keystone, quad warp
 
+**Mesh warp**:
+A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69).
+_Avoid_: grid warp, bezier warp
+
+**Weld**:
+Corners of different surfaces joined so they move together; snapping only puts a corner on another, a weld keeps it there (#69).
+_Avoid_: link, glue
+
 **Projector window**:
 A borderless window showing a Mapping full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
