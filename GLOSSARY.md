@@ -210,6 +210,10 @@ _Avoid_: XY router, patchbay, crossbar
 One input-to-output connection inside a Matrix router.
 _Avoid_: route, patch (the whole graph), connection (a wire)
 
+**Salvo**:
+A named set of 1 to n Crosspoints of one Matrix router, saved with the patch and recalled together: held for Take while the Matrix uses Take, otherwise applied at once.
+_Avoid_: preset (one module's settings), look, scene
+
 **Visible point**:
 An input or output a Matrix router shows in its grid. Hidden points still route.
 _Avoid_: enabled, active (a hidden point is still live)

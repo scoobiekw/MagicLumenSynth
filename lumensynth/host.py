@@ -124,6 +124,10 @@ patch needs no more than its wires to reopen with the same inputs.
 A Matrix router's (matrix.py) inputs and outputs grow the same way; each output is a quantized
 parameter, /lumensynth/<matrix>/output<n> <input n> (0: nothing), and matrix() is its grid.
 With its use_take on, those changes are held until its take Trigger lands, and land with it.
+    /lumensynth/<matrix>/salvo/save <name>     save a Salvo (matrix.py): what is held for Take,
+                                               else every output's routing; kept in the patch
+    /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
+    /lumensynth/<matrix>/salvo/remove <name>
 New instances added by a live edit without a name get a readable one ("Matrix 2": edits.readable).
 A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
 control message setting that float stops the fade (fades.py).
@@ -217,6 +221,8 @@ NOT_IN_OSC = re.compile(r"[ #*,?\[\]{}]")       # characters an OSC address can'
 PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
 PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or recall; matched before
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
+SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (matrix.py)
+SALVO_ACTIONS = ("save", "load", "remove")
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name> (looks.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 PICK = "pick"                       # /lumensynth/<tracker>/pick <x> <y>: its hue from the dye there
@@ -649,6 +655,9 @@ class Host:
         preset = self._preset_message(name, args)
         if preset is not None:
             return preset
+        salvo = self._salvo_message(name, args)
+        if salvo is not None:
+            return salvo
         look = self._look_message(name, args)
         if look is not None:
             return look
@@ -876,6 +885,79 @@ class Host:
         except (OSError, ValueError) as e:
             return False, str(e)
         return True, ""
+
+    def _salvo_message(self, name, args):
+        """/lumensynth/<matrix>/salvo/save|load|remove <name>, else None."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] != "salvo" or parts[3] not in SALVO_ACTIONS:
+            return None
+        if len(args) != 1 or not isinstance(args[0], str):
+            return False, "not a Salvo's name"
+        try:
+            {"save": self.save_salvo, "load": self.load_salvo, "remove": self.remove_salvo}[parts[3]](
+                parts[1], args[0], notify=False)            # apply_control_message notifies
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
+
+    def _matrix(self, instance_id):
+        inst = self._known_instance(instance_id)
+        if not matrix_module.is_matrix(inst):
+            raise ValueError(f"{instance_id!r} isn't a Matrix router")
+        return inst
+
+    def save_salvo(self, instance_id, name, notify=True):
+        """Save a Matrix's Salvo (matrix.py), replacing one of that name: the crosspoint changes
+        held for Take, or with none held, every output's routing as it stands. Returns {output
+        port: input number}. Raises ValueError: not a Matrix, or not a Salvo's name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            name = matrix_module.salvo_name(name)
+            held = self._held.get(id(inst), (inst, {}))[1]
+            ports = held or {p.id: inst.values.targets[p.id] for p in inst.manifest.outputs}
+            ports = {pid: int(round(v)) for pid, v in ports.items()}
+            kept = matrix_module.salvos(inst)
+            kept[name] = ports
+            inst.extra[matrix_module.SALVOS] = kept
+        if notify:
+            self._changed()
+        return ports
+
+    def load_salvo(self, instance_id, name, notify=True):
+        """Load a Matrix's Salvo: held for Take while its use_take is on, else applied at once
+        (not waiting for the quantize point). A crosspoint whose output the Matrix no longer has
+        is passed over. Raises ValueError: not a Matrix, or no Salvo of that name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            ports = matrix_module.salvos(inst).get(name.strip() if isinstance(name, str) else name)
+            if ports is None:
+                raise ValueError(f"{inst.name} has no Salvo {name!r}")
+            hold = matrix_module.holds(inst)
+            for pid, n in ports.items():
+                p = inst.manifest.parameter(pid)
+                if p is None or p.port is None or p.port[0] != matrix_module.CROSSPOINT:
+                    continue
+                if hold:
+                    self._hold_value(inst, p, [n])
+                else:
+                    self._queued = [q for q in self._queued if not (q[1] is inst and q[2] == pid)]
+                    inst.values.set(pid, [n])
+        if notify:
+            self._changed()
+
+    def remove_salvo(self, instance_id, name, notify=True):
+        """Remove a Matrix's Salvo. Raises ValueError: not a Matrix, or no Salvo of that name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            kept = matrix_module.salvos(inst)
+            if kept.pop(name.strip() if isinstance(name, str) else name, None) is None:
+                raise ValueError(f"{inst.name} has no Salvo {name!r}")
+            if kept:
+                inst.extra[matrix_module.SALVOS] = kept
+            else:
+                inst.extra.pop(matrix_module.SALVOS, None)
+        if notify:
+            self._changed()
 
     def preset_names(self, instance_id):
         """The names of the Presets that recall onto an instance (its module's), sorted ignoring

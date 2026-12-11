@@ -369,6 +369,106 @@ def test_hidden_points_are_saved_per_matrix_and_reopen(host, ctx):
 # --- The grid in the Parameters pane (#87): what the page reads and what its clicks send.
 # Last in the file: starting the app leaves this module's GL context not current.
 
+# --- Salvos: named sets of crosspoints (matrix.py)
+
+def salvo(host, action, name, ok=True):
+    assert host.apply_control_message(f"/lumensynth/matrix1/salvo/{action}", [name]) is ok
+
+
+def test_a_salvo_saved_with_nothing_held_is_every_outputs_routing(host):
+    salvo(host, "save", "all")
+    assert host.matrix("matrix1")["salvos"] == ["all"]
+    matrix = next(i for i in host.patch()["instances"] if i["id"] == "matrix1")
+    assert matrix["salvos"] == {"all": {"output1": 1, "output2": 2, "output3": 3, "output4": 0}}
+
+
+def test_in_take_mode_a_salvo_saves_what_is_held_and_loads_held_for_take(host):
+    use_take(host)
+    cut(host, 2, 1)
+    cut(host, 3, 1)
+    salvo(host, "save", " Ones ")                       # trimmed
+    matrix = next(i for i in host.patch()["instances"] if i["id"] == "matrix1")
+    assert matrix["salvos"] == {"Ones": {"output2": 1, "output3": 1}}
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    take(host)
+    assert shown(host) == [1, 1, 1]
+    cut(host, 2, 2)
+    cut(host, 3, 3)
+    take(host)
+    assert shown(host) == [1, 2, 3]
+    salvo(host, "load", "Ones")
+    assert shown(host) == [1, 2, 3]                     # held
+    assert [o["held"] for o in host.matrix("matrix1")["outputs"][:3]] == [None, 1, 1]
+    take(host)
+    assert shown(host) == [1, 1, 1]
+
+
+def test_outside_take_mode_a_salvo_loads_at_once_not_at_the_quantize_point(host):
+    shown(host, 1.25)
+    cut(host, 1, 3)                                     # waits for the beat: the salvo replaces it
+    salvo(host, "save", "now")                          # 1, 2, 3 (the change is only waiting)
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    cut(host, 1, 2)
+    cut(host, 3, 2)
+    assert shown(host, 1.3) == [2, 2, 2]
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["next_bar"])
+    salvo(host, "load", "now")
+    assert shown(host, 1.35) == [1, 2, 3]
+    assert shown(host, 4.1) == [1, 2, 3]
+
+
+def test_salvos_are_kept_in_the_patch_and_can_be_removed(host, ctx):
+    salvo(host, "save", "b")
+    salvo(host, "save", "A")
+    assert host.matrix("matrix1")["salvos"] == ["A", "b"]
+    saved = host.patch()
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as again:
+        again.load_patch(saved)
+        assert again.matrix("matrix1")["salvos"] == ["A", "b"]
+    salvo(host, "remove", "A")
+    salvo(host, "remove", "b")
+    assert host.matrix("matrix1")["salvos"] == []
+    assert "salvos" not in next(i for i in host.patch()["instances"] if i["id"] == "matrix1")
+
+
+def test_a_salvo_survives_a_live_edit_and_skips_outputs_that_have_gone(host):
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    salvo(host, "save", "x")                            # 1, 2, 3
+    host.graph.instances["matrix1"].extra["salvos"]["x"]["output9"] = 2    # an output it no longer has
+    assert host.apply_control_message("/lumensynth/instance/add", ["flat", "flat9"])
+    cut(host, 1, 3)
+    assert shown(host) == [3, 2, 3]
+    salvo(host, "load", "x")
+    assert shown(host) == [1, 2, 3]
+    assert ports(host, "outputs") == ["output1", "output2", "output3", "output4"]
+
+
+@pytest.mark.parametrize("action, name", [("load", "nothing"), ("remove", "nothing"), ("save", ""), ("save", "x" * 65)])
+def test_bad_salvo_messages_are_refused(host, action, name):
+    salvo(host, action, name, ok=False)
+
+
+def test_a_patch_salvo_that_isnt_a_number_is_passed_over(host):
+    host.graph.instances["matrix1"].extra["salvos"] = {"x": {"output1": float("nan"), "output2": 3}, "y": "no"}
+    assert host.matrix("matrix1")["salvos"] == ["x"]
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    salvo(host, "load", "x")
+    assert shown(host) == [1, 3, 3]
+
+
+def test_a_salvo_isnt_for_other_modules(host):
+    assert host.apply_control_message("/lumensynth/flat1/salvo/save", ["x"]) is False
+    with pytest.raises(ValueError):
+        host.save_salvo("flat1", "x")
+
+
+def test_the_page_offers_salvos_in_take_mode():
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert "el.hidden = !m.use_take;" in page
+    assert 'CFG.control[`salvo_${action}`]' in page
+
+
 def test_the_page_gets_the_grid_and_a_click_routes(tmp_path):
     # (that a click waits for the quantize point is the Host's: test_changes_wait_for_the_next_beat_by_default)
     needs_gl()

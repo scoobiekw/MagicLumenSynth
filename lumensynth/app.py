@@ -154,10 +154,11 @@ from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
                    MEASURE_TRIGGER,
                    PARAM_ADDRESS, PICK_ADDRESS,
-                   PRESET_ADDRESS,
+                   PRESET_ADDRESS, SALVO_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
+from .matrix import MAX_SALVO_NAME
 from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, fps_readout, run_live
 from .dmx import DmxIn, group_name as dmx_group
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
@@ -201,6 +202,8 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "stage_white": STAGE_WHITE_ADDRESS,
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
+    "salvo_save": SALVO_ADDRESS.replace("{action}", "save"),          # a Matrix's: {instance} to fill in
+    "salvo_load": SALVO_ADDRESS.replace("{action}", "load"),
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # <input> <name>
     "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
 log = logging.getLogger("lumensynth.app")
@@ -556,6 +559,7 @@ class App:
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
+                "matrix": {"max_salvo_name": MAX_SALVO_NAME},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
                                "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS)},
