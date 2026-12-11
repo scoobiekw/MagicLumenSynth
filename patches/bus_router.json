@@ -1,0 +1,360 @@
+{
+  "format": 4,
+  "name": "Bus Router: Program, Preview and Take",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.25,
+                0.25,
+                0.25,
+                0.25
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_program"
+                },
+                {
+                  "pane": "viewer:view_preview"
+                },
+                {
+                  "pane": "viewer:view_fx_preview"
+                },
+                {
+                  "pane": "viewer:view_air"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "fringes",
+      "name": "Fringes",
+      "module": "interference",
+      "seed": 11,
+      "params": {
+        "light": "white",
+        "fringe_spacing": 8,
+        "tilt_angle": 20,
+        "drift": 300
+      }
+    },
+    {
+      "id": "wedge",
+      "name": "Wedge",
+      "module": "polarizer",
+      "seed": 12,
+      "params": {
+        "light": "white",
+        "wedge": 1600,
+        "analyser_angle": 90
+      },
+      "mods": {
+        "analyser_angle": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "4 bars",
+          "phase": 0.0,
+          "depth": 0.5
+        }
+      }
+    },
+    {
+      "id": "load",
+      "name": "Point load",
+      "module": "pattern",
+      "seed": 13,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.5
+      }
+    },
+    {
+      "id": "disc",
+      "name": "Disc",
+      "module": "polarizer",
+      "seed": 14,
+      "params": {
+        "light": "white",
+        "reading": "stress",
+        "stress_scale": 400,
+        "analyser_angle": 90,
+        "spin": 6
+      }
+    },
+    {
+      "id": "spiral",
+      "name": "Spiral",
+      "module": "pattern",
+      "seed": 15,
+      "params": {
+        "pattern": "spiral",
+        "spacing": 0.04,
+        "count": 5,
+        "spin": 12,
+        "color": "#66ccff"
+      }
+    },
+    {
+      "id": "router",
+      "name": "Looks",
+      "module": "router",
+      "seed": 30,
+      "params": {
+        "program": 1,
+        "preview": 3,
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "kaleido",
+      "name": "Kaleidoscope",
+      "module": "geometry",
+      "seed": 31,
+      "params": {
+        "mirror": "kaleidoscope",
+        "segments": 6,
+        "spin": 0.05,
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "fx",
+      "name": "Effect in or out",
+      "module": "router",
+      "seed": 32,
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_beat"
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 33,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_program",
+      "name": "Program",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_preview",
+      "name": "Preview (next on Take)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_fx_preview",
+      "name": "Effect preview",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_air",
+      "name": "On air",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "load",
+        "phase"
+      ],
+      "to": [
+        "disc",
+        "sample"
+      ]
+    },
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "wedge",
+        "picture"
+      ],
+      "to": [
+        "router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "disc",
+        "picture"
+      ],
+      "to": [
+        "router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "spiral",
+        "picture"
+      ],
+      "to": [
+        "router",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "router",
+        "program"
+      ],
+      "to": [
+        "fx",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "router",
+        "program"
+      ],
+      "to": [
+        "kaleido",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "kaleido",
+        "picture"
+      ],
+      "to": [
+        "fx",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "fx",
+        "program"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "router",
+        "program"
+      ],
+      "to": [
+        "view_program",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "router",
+        "preview"
+      ],
+      "to": [
+        "view_preview",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fx",
+        "preview"
+      ],
+      "to": [
+        "view_fx_preview",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fx",
+        "program"
+      ],
+      "to": [
+        "view_air",
+        "picture"
+      ]
+    }
+  ]
+}

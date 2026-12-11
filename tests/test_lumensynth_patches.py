@@ -424,8 +424,10 @@ def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
 # --- The bundled patches (bundled.py): File > Open patch lists them under the saved ones
 
 def test_the_bundled_patches_are_the_rig_then_the_named_files():
-    assert bundled.names() == ["Starter rig", "Fields: wires into parameters", "Interference and polarization",
-                              "Kaleidoscope", "Magic Moire Studio", "Modulation: LFOs and a Tracker"]
+    assert bundled.names() == ["Starter rig", "Bus Router: Program, Preview and Take",
+                              "Fields: wires into parameters", "Interference and polarization", "Kaleidoscope",
+                              "Magic Moire Studio", "Matrix router: sources to screens",
+                              "Modulation: LFOs and a Tracker"]
     with pytest.raises(KeyError):
         bundled.read("nobody")
     first = bundled.read("Magic Moire Studio")
@@ -506,3 +508,55 @@ def test_the_bundled_patches_modulators_name_real_shapes_and_rates():
                 assert mod["shape"] in SHAPES, where
                 if mod.get("sync"):
                     assert mod["rate"] in DIVISIONS, where
+
+
+
+def shows(host, port, sources):
+    """Which of `sources` (instance ids) an output port (instance, port) shows: its 1-based
+    number, or 0 for none of them."""
+    got = host.read_output(*port)
+    diffs = [np.abs(got - host.read_output(s)).mean() for s in sources]
+    return 1 + int(np.argmin(diffs)) if min(diffs) < 1e-3 else 0
+
+
+LIGHTS = ["fringes", "wedge", "disc", "spiral"]          # the router patches' inputs 1-4
+
+
+def test_the_matrix_shows_one_input_on_two_screens_and_steps_the_centre_on_the_beat(ctx):
+    """Matrix router: outputs 1 and 3 both show input 1; an LFO (a rising saw over 4 bars,
+    2 +- 1.4) moves output 2 through inputs 1, 2 and 3, each change landing on a beat (the
+    Matrix's quantize, next_beat: at 120 BPM every half second)."""
+    with Host((64, 36), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read("Matrix router: sources to screens"))
+        centre, changes = [], []
+        for k in range(161):                             # 16 s: two of the LFO's cycles
+            host.set_time(k / 10)
+            host.run_frame()
+            assert shows(host, ("matrix", "output1"), LIGHTS) == shows(host, ("matrix", "output3"), LIGHTS) == 1
+            now = shows(host, ("matrix", "output2"), LIGHTS)
+            if centre and now != centre[-1]:
+                changes.append(k / 10)
+            centre.append(now)
+    assert set(centre) == {1, 2, 3}
+    assert changes and all(t % 0.5 < 0.15 for t in changes)          # on a beat (seen within a frame of it)
+
+
+def test_a_take_swaps_program_and_preview_on_the_next_bar_and_the_second_router_adds_the_effect(ctx):
+    """Bus Router: Program shows input 1 and Preview input 3. A Take waits for the next bar
+    (quantize next_bar: 4 beats, 2 s at 120 BPM), then swaps them. The second router puts
+    Program on air clean; its Take puts the kaleidoscoped Program on air instead."""
+    with Host((64, 36), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read("Bus Router: Program, Preview and Take"))
+        frames(host, "router", t=0.5)
+        assert shows(host, ("router", "program"), LIGHTS) == 1
+        assert shows(host, ("router", "preview"), LIGHTS) == 3
+        np.testing.assert_allclose(host.read_output("fx", "program"), host.read_output("router", "program"), atol=1e-6)
+        host.apply_control_message("/lumensynth/router/take", [])
+        frames(host, "router", t=1.5)                    # not yet: the bar starts at 2 s
+        assert shows(host, ("router", "program"), LIGHTS) == 1
+        frames(host, "router", t=2.1)
+        assert shows(host, ("router", "program"), LIGHTS) == 3
+        assert shows(host, ("router", "preview"), LIGHTS) == 1
+        host.apply_control_message("/lumensynth/fx/take", [])
+        frames(host, "router", t=2.6)                    # the effect's router cuts on the beat
+        np.testing.assert_allclose(host.read_output("fx", "program"), host.read_output("kaleido"), atol=1e-6)
