@@ -501,20 +501,15 @@ class Host:
             iid = raw.get("id")
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
-            m = self.module_of(raw)
-            m = m.grown(wired_in.get(iid, ()), wired_out.get(iid, ()))    # growing rows, as wired
+            m = self._grown(raw, wired_in, wired_out)
             seed = _seed(raw.get("seed"), iid)
             instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
                                                      _per_beat(raw), raw.get("mods"), seed),
                                       name=str(raw.get("name", iid)), seed=seed,
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS},
                                       kept=_kept(raw, m) if m.plugin is not None else {})
-        for inst in instances.values():
-            if inst.manifest.id == mapping_module.MODULE and mapping_module.FIELD in inst.extra:
-                try:
-                    inst.extra[mapping_module.FIELD] = mapping_module.normalize(inst.extra[mapping_module.FIELD])
-                except mapping_module.MappingError as e:
-                    raise ManifestError(f"instance {inst.id}'s mapping: {e}") from None
+            if m.id == mapping_module.MODULE and mapping_module.FIELD in raw:
+                instances[iid].extra[mapping_module.FIELD] = mapping_module.of(raw)     # checked by _grown
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -525,6 +520,19 @@ class Host:
             instances[dst].wires[inp] = (src, out)
             instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
         return instances
+
+    def _grown(self, raw, wired_in, wired_out):
+        """A patch instance's module as it has it (Manifest.grown): its growing rows as wired
+        (wired_in, wired_out: _wired's), and its per-item parameters, one set per item it holds (a
+        Mapping's surfaces). Raises ManifestError."""
+        iid, m = raw.get("id"), self.module_of(raw)
+        items = {}
+        if m.id == mapping_module.MODULE:
+            try:
+                items = mapping_module.items(mapping_module.of(raw))
+            except mapping_module.MappingError as e:
+                raise ManifestError(f"instance {iid}'s mapping: {e}") from None
+        return m.grown(wired_in.get(iid, ()), wired_out.get(iid, ()), items)
 
     def module_of(self, raw):
         """The module a patch instance names. An FFGL plugin's (ffgl_...) that isn't installed is a
@@ -1268,10 +1276,8 @@ class Host:
             elif len(parts) == 5 and parts[4] == "nudge":
                 if not numbers:
                     return False, "not a move dx dy (output px)"
-                state = self.mapping(inst.id)
-                surface, size = mapping_module.find(state["mapping"], parts[3]), state["size"]
-                edit = {"op": mapping_module.MAP_POINTS, "id": inst.id, "surface": surface["id"], "which": "to",
-                        "points": mapping_module.nudge(surface, float(args[0]), float(args[1]), size)}
+                edit = {"op": mapping_module.MAP_TRANSFORM, "id": inst.id, "which": "to",
+                        "points": [[parts[3], n] for n in (1, 2, 3, 4)], "move": [float(args[0]), float(args[1])]}
             else:
                 return None
             self.apply_edits([edit])
@@ -1287,12 +1293,14 @@ class Host:
 
     def mapping(self, instance_id):
         """A Mapping's surfaces as the page draws them: {"mapping" (mapping.py's form, normalized:
-        the default where the patch has none), "size": [width, height] (its output, px)}. Raises
-        ValueError for an instance that isn't a Mapping."""
+        the default where the patch has none), "size": [width, height] (its output, px),
+        "input_size": [width, height] (its input pictures': the canvas, px)}. Raises ValueError
+        for an instance that isn't a Mapping."""
         with self.lock:
             inst = self._mapping(instance_id)
             size = MappingService.output_size(self.graph.values(inst))
-            return {"mapping": mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), "size": list(size)}
+            return {"mapping": mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), "size": list(size),
+                    "input_size": list(self.size)}
 
     def _projector_closed(self, instance_id):
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
@@ -1427,9 +1435,34 @@ class Host:
                         inst.extra.pop(edits_module.HIDDEN, None)
                     if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                         inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
+                self._regrow_mappings(edited)
             elif not self._swap_in(before, edited, edits):
                 return
+            self._forget_surfaces(before, edited)
         self._changed()
+
+    def _regrow_mappings(self, edited):
+        """After in-place edits (host locked): each Mapping's per-surface parameters follow its
+        surfaces, added at their defaults or dropped (modulators too), nothing compiling."""
+        wired_in, wired_out = _wired(edited.get("wires", []))
+        for raw in edited["instances"]:
+            if raw.get("module") == mapping_module.MODULE:
+                inst, m = self.graph.instances[raw["id"]], self._grown(raw, wired_in, wired_out)
+                if m != inst.manifest:              # surfaces added or removed (not a drag)
+                    inst.manifest = m
+                    inst.values.adopt(m)
+
+    def _forget_surfaces(self, before, edited):
+        """A surface an edit removed from a Mapping that stays takes the MIDI mappings of its
+        parameters with it, as its id may come back for a new surface (host locked)."""
+        after = {raw["id"]: raw for raw in edited["instances"]}
+        for raw in before["instances"]:
+            if raw.get("module") != mapping_module.MODULE or raw["id"] not in after:
+                continue
+            gone = set(mapping_module.items(mapping_module.of(raw))[mapping_module.SURFACES]) - set(
+                mapping_module.items(mapping_module.of(after[raw["id"]]))[mapping_module.SURFACES])
+            per_item = [p.id for p in self.module_of(raw).parameters if p.per_item == mapping_module.SURFACES]
+            self.midi_map.forget([f"{PREFIX}/{raw['id']}/{sid}_{pid}" for sid in sorted(gone) for pid in per_item])
 
     def _history(self, iid):
         if iid not in self._map_history:
@@ -1437,8 +1470,9 @@ class Host:
         return self._map_history[iid]
 
     def _map_history_edits(self, before, edits):
-        """`edits` with a Mapping's undo, redo and gesture marks (mapping.HOST_OPS) turned into
-        the edits they stand for (host locked): (edits, the Mapping ids undone or redone), or
+        """`edits` with a Mapping's undo, redo and gesture marks and transforms (mapping.HOST_OPS)
+        turned into the edits they stand for (host locked; a transform reads the mapping as it was
+        before the batch): (edits, the Mapping ids undone or redone), or
         (None, ()) when nothing is left to apply. Raises ManifestError."""
         if not isinstance(edits, (list, tuple)):
             return edits, ()
@@ -1451,6 +1485,16 @@ class Host:
             raw = edits_module.instance(before, e.get("id"))
             if raw.get("module") != mapping_module.MODULE:
                 raise ManifestError(f"{raw['id']} isn't a Mapping")
+            if op == mapping_module.MAP_TRANSFORM:     # px: of the output, or of the input (the canvas)
+                inst = self.graph.instances[raw["id"]]
+                size = (MappingService.output_size(self.graph.values(inst)) if e.get("which", "to") == "to"
+                        else self.size)
+                try:
+                    moves = mapping_module.transform(mapping_module.of(raw), e, size)
+                except mapping_module.MappingError as err:
+                    raise ManifestError(f"{raw['id']}: {err}") from None
+                out += [{**m, "id": raw["id"]} for m in moves]
+                continue
             history = self._history(raw["id"])
             if op == mapping_module.MAP_GESTURE:
                 if e.get("gesture") not in ("start", "end"):
@@ -1787,8 +1831,9 @@ class Host:
         return out
 
     def _panes(self):
-        viewers = [i.id for i in self.graph.instances.values() if is_viewer(i)] if self.graph else []
-        return layout_module.panes_for(viewers)
+        instances = list(self.graph.instances.values()) if self.graph else []
+        return layout_module.panes_for([i.id for i in instances if is_viewer(i)],
+                                       mapping=any(mapping_module.is_mapping(i) for i in instances))
 
     def viewers(self):
         """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":

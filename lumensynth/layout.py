@@ -15,7 +15,8 @@ screen (bounds, in screen pixels) when there is one. The panes are the master cl
 the Looks ("looks"), the instances' parameters ("parameters"), the node graph ("graph", #77:
 node_graph.py), DMX in's settings and monitor ("dmx", #121: a layout without it gains it hidden,
 for the Window menu to show), audio in's settings and meters ("audio", MagicLumenSynth#123: the
-same) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
+same), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
+the parameters) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
 gets its pane at the bottom of the main window; one saved with the old main view ("view", which
 Viewers replaced) opens without it, as with any pane that is gone.
 
@@ -35,9 +36,12 @@ import math
 
 MAIN = "main"
 FIXED = ("clock", "looks", "parameters", "graph", "dmx", "audio")
+OPTIONAL = ("mapping",)             # panes only some patches have (the Mapping editor: one with a Mapping)
 PANE_NAMES = {"clock": "Master clock", "looks": "Looks", "parameters": "Parameters",
-              "graph": "Node graph", "dmx": "DMX", "audio": "Audio"}     # what the page calls FIXED's panes
+              "graph": "Node graph", "dmx": "DMX", "audio": "Audio",
+              "mapping": "Mapping"}     # what the page calls FIXED's and OPTIONAL's panes
 STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom")}  # a layout gains these hidden, shown beside
+JOINS_BESIDE = {"mapping": ("parameters", "right")}     # a layout gains these beside that pane, where it shows
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
@@ -50,9 +54,9 @@ class LayoutError(ValueError):
     """A layout change that can't apply."""
 
 
-def panes_for(viewer_ids):
-    """The panes a patch with these Viewers has."""
-    return list(FIXED) + [VIEWER_PANE_PREFIX + v for v in viewer_ids]
+def panes_for(viewer_ids, mapping=False):
+    """The panes a patch with these Viewers has (and the Mapping editor, for one with a Mapping)."""
+    return list(FIXED) + (["mapping"] if mapping else []) + [VIEWER_PANE_PREFIX + v for v in viewer_ids]
 
 
 def _pane(p):
@@ -217,6 +221,9 @@ def normalize(layout, panes):
         if p not in placed and p in STARTS_HIDDEN:     # a layout without it: shown from Window
             near, side = STARTS_HIDDEN[p]
             hidden.append({"pane": p, "window": MAIN, "near": near, "side": side})
+            placed.add(p)
+        elif p not in placed and p in JOINS_BESIDE and _find_any({"windows": windows}, JOINS_BESIDE[p][0]):
+            _beside({"windows": windows}, p, *JOINS_BESIDE[p])
             placed.add(p)
         elif p not in placed:
             windows[0]["root"] = _join(windows[0]["root"], p)

@@ -302,6 +302,7 @@ uniform mat3 to_unit;       // an output point (frame-relative, +y down) -> the 
 uniform mat3 to_input;      // the unit square -> the input region (frame-relative, +y down)
 uniform ivec2 flip;
 uniform int turn;           // quarter turns clockwise
+uniform float opacity;      // the surface's (premultiplied: it scales all four)
 out vec4 picture;
 void main() {
     vec2 p = vec2(gl_FragCoord.x / out_size.x, 1.0 - gl_FragCoord.y / out_size.y);
@@ -313,7 +314,7 @@ void main() {
     for (int i = 0; i < turn; i++) uv = vec2(uv.y, 1.0 - uv.x);     // what the turned picture shows here
     vec3 r = to_input * vec3(uv, 1.0);
     vec2 at = r.xy / r.z;
-    picture = lumen_picture(texture(source, vec2(at.x, 1.0 - at.y)), source_kind);
+    picture = lumen_picture(texture(source, vec2(at.x, 1.0 - at.y)), source_kind) * opacity;
 }
 """
 
@@ -365,7 +366,9 @@ class MappingService(SendService):
         self._key, self._surfaces = key, out
         return out
 
-    def _draw(self, inst, size):
+    def _draw(self, inst, size, params):
+        """Each visible surface in order, times its opacity (its per-surface parameters,
+        <surface id>_visible and _opacity), premultiplied over those beneath."""
         ctx, prog = self.graph.ctx, self.surface_program
         surfaces = self._geometry(mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"])
         prog["out_size"].value = (float(size[0]), float(size[1]))
@@ -373,14 +376,16 @@ class MappingService(SendService):
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
         try:
             for s, box, to_unit, to_input in surfaces:
+                opacity = params.get(f"{s['id']}_opacity", 1.0) if params.get(f"{s['id']}_visible", True) else 0.0
                 wire = self.graph.wire_texture(inst, f"picture{s['input']}")
-                if wire is None:
+                if wire is None or opacity <= 0.0:
                     continue
                 texture, kind = wire
                 texture.use(0)
                 self.sampler.use(0)
                 for name, value in (("source", 0), ("source_kind", kind), ("box", box), ("to_unit", to_unit),
-                                    ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"])):
+                                    ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
+                                    ("opacity", float(min(opacity, 1.0)))):
                     if name in prog:
                         prog[name].value = value
                 self.surface_vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
@@ -402,7 +407,7 @@ class MappingService(SendService):
         self.output_fbo.use()
         self.output_fbo.clear()
         if not params["blackout"]:
-            self._draw(self._owner(), size)
+            self._draw(self._owner(), size, params)
         self.output.use(unit)
         return {"mapping_output": unit, "mapping_size": (float(size[0]), float(size[1]))}
 

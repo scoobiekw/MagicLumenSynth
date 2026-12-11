@@ -197,7 +197,7 @@ An Output that places parts of its input pictures onto a projector's output, at 
 _Avoid_: mapper, warp output
 
 **Surface**:
-One region of a Mapping's input placed, warped, on its output; later surfaces draw over earlier ones.
+One region of a Mapping's input placed, warped, on its output; later surfaces draw over earlier ones. Each has its own `opacity` and `visible` parameters, `<surface id>_opacity` and `<surface id>_visible`.
 _Avoid_: slice, layer, quad
 
 **Input region**:
