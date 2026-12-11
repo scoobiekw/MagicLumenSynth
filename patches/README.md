@@ -67,6 +67,40 @@ in or out on the next beat, whichever Look is on air. The Viewers show both Prev
 what each Take will bring. Over OSC: `/lumensynth/router/take`, `/lumensynth/fx/take`, and
 `/lumensynth/router/preview 4` to line up the Spiral.
 
+## `color_grades.json`: Color: six grades of one picture
+
+One photoelastic disc into six **Color** modules side by side, one technique each:
+
+| Viewer | Settings |
+|---|---|
+| **Duotone** | Saturation 0, then Tint A (dark purple) to Tint B (gold) at Tint amount 1: the darks take A, the lights B |
+| **Posterize** | Posterize 4 (four levels per channel), Saturation 1.4 |
+| **Threshold** | Threshold on: black or white by luminance, the level swinging on an LFO, so the mask grows and shrinks |
+| **Channel swap** | brg: the colours change places, the light and dark stay |
+| **Levels** | In black 0.25, In white 0.75, Levels gamma 0.6: a harder, darker picture |
+| **Hue cycle** | Hue shift on a rising-saw LFO over 4 bars, round the colour wheel once |
+
+## `geometry.json`: Geometry: mirrors, tiles and edges
+
+Two-line light (532 and 633 nm) from two off-centre sources gives a full-frame, lopsided **Source**, so
+each **Geometry** shows what it does:
+
+| Viewer | Settings |
+|---|---|
+| **Quad mirror** | Mirror quad: the top-left quarter folded into all four |
+| **Tiles, mirrored** | Tiles 4 with Edge mirror: each tile the mirror of its neighbour, no seams |
+| **Spin off-centre** | Pivot (0.25, 0.3), Scale 0.6, Spin a quarter turn a bar, Edge repeat: the picture turns round a point that isn't the centre and fills in with copies |
+| **Stretch, clamped edges** | Scale X 0.35, Flip H, Edge clamp, Position X on an LFO: past the picture's edge, its last column smears out |
+| **Sliding mirror** | Mirror left to right, Position X on an LFO: the fold line stays put while the picture slides through it |
+
+## `effect_chain.json`: Effect chain: moire from a turned copy
+
+The moire technique from one Pattern: **Lines** (fine circles) and a **Geometry** copy of them, turned
+2°, scaled 1.04 and shifted (its position and scale on slow LFOs), into a **Mixer** in **xor**: it
+covers where exactly one of the two has a line, so the beats between them show as the moire. A
+**Color** duotone grades it, its **Mix** (wet and dry, every Effect has one) swinging on an LFO
+between the plain moire and the graded one.
+
 ## `magic_moire_studio.json`: Magic Moire Studio 1.6 as a patch
 
 Magic Moire Studio's default screen, built from MagicLumenSynth modules: two Patterns (**Layer A**
