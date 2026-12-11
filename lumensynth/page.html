@@ -235,6 +235,8 @@
   #mapping .handle.selected { fill: var(--warn); stroke: var(--warn); }
   #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping svg text.corner { fill: var(--accent); }
+  #mapping .soft { fill: #ffb44a2e; stroke: #ffb44a; stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+  #mapping .blend-list { display: flex; flex-wrap: wrap; gap: 2px 8px; }
   #mapping .boxsel { fill: #7fb4ff22; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
   #mapping .map-side { flex: 0 0 236px; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
   #mapping .map-side h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 0; font-weight: 600; }
@@ -247,6 +249,7 @@
   #mapping label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
   #mapping .map-fields { display: flex; flex-direction: column; gap: 4px; }
   #mapping input[type=number] { width: 4.5em; }
+  #mapping input.soft-in { width: 3.3em; }
   #mapping .bad { color: var(--bad); font-size: 12px; }
   #mapping .bad:empty { display: none; }
   #mapping { container-type: size; }
@@ -2270,6 +2273,9 @@ const viewerPanes = (() => {
 // corner pin. Input view: the picture wired into the current surface's input, with the input
 // region of each surface that shows it. Drag a corner, or a surface's inside to move all four;
 // Shift-click adds to the selection; drag the background to select in a box. Arrows nudge the
+// Soft edges (#70) are shaded in both views: in the input region's own space, so in the Output
+// view through the corner pin, flips and turn as the shader takes them. The blend helper sets the
+// checked Mappings' input regions and soft edges for a row or grid (map_blend).
 // selection by CFG.mapping.nudge px of the view's frame (Shift: more, Alt: less), Tab steps
 // through the corners, Ctrl+Z / Ctrl+Y undo and redo (the host keeps each Mapping's undo),
 // Delete removes the current surface. A drag is one gesture (map_gesture start ... end) around
@@ -2285,6 +2291,7 @@ const mappingPane = (() => {
   const key = (sid, n) => `${sid}/${n}`;
   const parse = k => { const i = k.lastIndexOf("/"); return [k.slice(0, i), Number(k.slice(i + 1))]; };
   let box = null, nameEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
+  let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
   let mid = null, seen = null, view = "to", local = null, info = null, current = null, state = null;
   let sel = new Set();                      // the selected points ("surface id/n") of this view
   let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept}
@@ -2305,6 +2312,30 @@ const mappingPane = (() => {
     const cur = surface(current);
     return view === "to" || !cur ? surfaces() : surfaces().filter(x => x.input === cur.input);
   };
+  // a quad's homography from the unit square (corners TL, TR, BR, BL): (u, v) -> [x, y]
+  function fromUnit(q) {
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+    const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    const det = dx1 * dy2 - dx2 * dy1;
+    const g = det ? (dx3 * dy2 - dx2 * dy3) / det : 0, h = det ? (dx1 * dy3 - dx3 * dy1) / det : 0;
+    const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+    return (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; };
+  }
+  // a surface's soft edges as quads in this view's frame (0..1): each edge's strip of its input
+  // region, taken back through the turn and flips onto the corner pin in the Output view
+  function softZones(x) {
+    const [l, r, t, b] = x.soft || [0, 0, 0, 0], strips = [];
+    if (l > 0) strips.push([[0, 0], [l, 0], [l, 1], [0, 1]]);
+    if (r > 0) strips.push([[1 - r, 0], [1, 0], [1, 1], [1 - r, 1]]);
+    if (t > 0) strips.push([[0, 0], [1, 0], [1, t], [0, t]]);
+    if (b > 0) strips.push([[0, 1 - b], [1, 1 - b], [1, 1], [0, 1]]);
+    const place = fromUnit(x[view]);
+    const toPin = ([u, v]) => {             // the shader turns, then flips, the pin's uv; undo that
+      for (let i = 0; i < (x.turn || 0); i++) [u, v] = [1 - v, u];
+      return [x.flip[0] ? 1 - u : u, x.flip[1] ? 1 - v : v];
+    };
+    return strips.map(q => q.map(p => place(...(view === "to" ? toPin(p) : p))));
+  }
   function chosen() {                       // the points an edit moves: the selection, or the current surface
     if (sel.size) return [...sel].map(parse);
     return current ? [1, 2, 3, 4].map(n => [current, n]) : [];
@@ -2359,7 +2390,12 @@ const mappingPane = (() => {
     fields = {name: el("input", {type: "text", size: 12}), input: el("input", {type: "number", min: 1, max: 64, step: 1}),
               flipH: el("input", {type: "checkbox"}), flipV: el("input", {type: "checkbox"}),
               turn: button("Cycle corners", "Turn the picture a quarter turn clockwise inside its corners", () => current && edit([{op: "map_cycle", id: mid, surface: current}])),
-              rotate: el("input", {type: "number", value: 90, step: 1}), scale: el("input", {type: "number", value: 110, min: 1, step: 1})};
+              rotate: el("input", {type: "number", value: 90, step: 1}), scale: el("input", {type: "number", value: 110, min: 1, step: 1}),
+              soft: ["Left", "Right", "Top", "Bottom"].map(side => el("input", {type: "number", className: "soft-in", min: 0, max: 50, step: 1, title: `${side} soft edge, % of the input region`}))};
+    fields.soft.forEach(f => {
+      f.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current,
+                                           soft: fields.soft.map(g => Math.min(Math.max(Number(g.value) || 0, 0), 50) / 100)}]);
+    });
     fields.name.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current, name: fields.name.value}]);
     fields.input.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current, input: Number(fields.input.value)}]);
     const flip = () => current && edit([{op: "map_surface", id: mid, surface: current, flip: [fields.flipH.checked, fields.flipV.checked]}]);
@@ -2375,9 +2411,23 @@ const mappingPane = (() => {
     const scaling = el("div", {className: "row"});
     scaling.append(labelled("Scale %", fields.scale, "Grow or shrink the selection (or the current surface) about its centre"),
                    button("Scale", "Scale the selection by this much", () => transform({scale: Number(fields.scale.value) / 100})));
+    const softRow = el("div", {className: "row"});
+    softRow.append(el("span", {className: "dim", textContent: "Soft % L R T B",
+                               title: "Soft edges: how far in from each side of its input region the picture fades out, "
+                                      + "through the Mapping's blend curve (its Blend parameters). Overlapping projectors' soft edges add up to even light"}),
+                   ...fields.soft);
     surfaceBox.append(labelled("Name", fields.name, "The surface's name (its id stays its OSC address)"),
                       labelled("Input", fields.input, "Which of the Mapping's input pictures it shows (picture n)"),
-                      flips, turning, scaling);
+                      flips, turning, scaling, softRow);
+    blendBox = el("div", {className: "blend-list"});
+    blendFields = {columns: el("input", {type: "number", min: 1, max: 16, step: 1, value: 2}),
+                   rows: el("input", {type: "number", min: 1, max: 16, step: 1, value: 1}),
+                   overlap: el("input", {type: "number", min: 0, max: 50, step: 1, value: 15})};
+    const blendRow = el("div", {className: "row"});
+    blendRow.append(labelled("Across", blendFields.columns, "How many Mappings side by side"),
+                    labelled("Down", blendFields.rows, "How many rows of them"),
+                    labelled("Overlap %", blendFields.overlap, "How much of each Mapping's part of the picture it shares with its neighbours: 10-20 % suits most projectors"),
+                    button("Blend", "Set the checked Mappings' input regions and soft edges, in reading order: across, then down", blendSet));
     const extras = el("div", {className: "map-extras"});
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
@@ -2386,7 +2436,8 @@ const mappingPane = (() => {
     saveRow.append(fileName, button("Save", "Keep this Mapping's surfaces and size as a mapping file", saveFile));
     msg = el("div", {className: "bad"});
     const hint = el("div", {className: "hint"});                          // its steps: from CFG, in update
-    side.append(list, listButtons, surfaceBox, extras, el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
+    side.append(list, listButtons, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
+                el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
     body.append(stage, side);
     box.append(head, body);
     box.hint = hint;
@@ -2431,8 +2482,33 @@ const mappingPane = (() => {
       files.replaceChildren(...(s.mappings || []).map(m => new Option(m)));
       if ((s.mappings || []).includes(was)) files.value = was;
     }
+    drawBlend(s.instances.filter(i => i.mapping));
     if (box.offsetParent === null) return;  // not on screen: nothing to draw
     draw();
+  }
+  function drawBlend(all) {                 // the blend helper's Mappings, every one checked at first
+    const sig = JSON.stringify(all.map(i => [i.id, i.name]));
+    if (sig === blendSig) return;
+    blendSig = sig;
+    const was = blendIds;
+    blendIds = new Set(all.map(i => i.id).filter(id => !was || was.has(id) || !blendBox.dataset.known?.split(" ").includes(id)));
+    blendBox.dataset.known = all.map(i => i.id).join(" ");
+    blendBox.replaceChildren(...all.map(i => {
+      const c = el("input", {type: "checkbox", checked: blendIds.has(i.id)});
+      c.onchange = () => { if (c.checked) blendIds.add(i.id); else blendIds.delete(i.id); };
+      return labelled(i.name, c, `Blend ${i.name} with the others checked`);
+    }));
+  }
+  function blendSet() {
+    const order = state.instances.filter(i => i.mapping && blendIds.has(i.id)).map(i => i.id);
+    if (!order.length) return;
+    let columns = Math.round(Number(blendFields.columns.value)) || 1, rows = Math.round(Number(blendFields.rows.value)) || 1;
+    if (columns * rows !== order.length) {  // as many as are checked: all across, unless the rows fit
+      rows = order.length % rows === 0 ? rows : 1;
+      columns = order.length / rows;
+      blendFields.columns.value = columns; blendFields.rows.value = rows;
+    }
+    edit([{op: "map_blend", ids: order, columns, rows, overlap: Math.min(Math.max(Number(blendFields.overlap.value) || 0, 0), 50) / 100}]);
   }
   function draw() {
     if (!box || !info || !local) return;
@@ -2489,6 +2565,8 @@ const mappingPane = (() => {
       const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf" + (cur ? " current" : "")});
       poly.dataset.sid = x.id;
       svg.append(poly);
+      for (const q of softZones(x))
+        svg.append(svgEl("polygon", {points: q.map(([px, py]) => `${px * fw},${py * fh}`).join(" "), class: "soft"}));
       const label = svgEl("text", {x: pts[0][0] + 8, y: pts[0][1] + 16});
       label.textContent = x.name;
       svg.append(label);
@@ -2546,6 +2624,7 @@ const mappingPane = (() => {
     if (idle(fields.input)) fields.input.value = cur.input;
     fields.flipH.checked = cur.flip[0]; fields.flipV.checked = cur.flip[1];
     fields.turn.textContent = `Cycle corners (${(cur.turn || 0) * 90}°)`;
+    fields.soft.forEach((f, i) => { if (idle(f)) f.value = Math.round((cur.soft || [0, 0, 0, 0])[i] * 1000) / 10; });
   }
 
   // ---- edits
@@ -2684,7 +2763,8 @@ const mappingPane = (() => {
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
   window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel],
-                                 surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0});
+                                 surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
+                                 soft_zones: svg ? svg.querySelectorAll("polygon.soft").length : 0});
   return {update};
 })();
 // ---------------------------------------------------------------- tiles (#76)

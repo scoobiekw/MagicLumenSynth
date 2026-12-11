@@ -1352,12 +1352,14 @@ class Host:
         return self.mappings.names()
 
     def save_mapping(self, instance_id, name, notify=True):
-        """Save a Mapping's calibration (its mapping and output size) as a mapping file; returns
+        """Save a Mapping's calibration (its mapping, output size and blend parameters) as a mapping file; returns
         the name as kept. Raises ValueError (not a Mapping, a name that can't be a file name, no
         settings folder) or OSError."""
         with self.lock:
             state = self.mapping(instance_id)
-        kept = self.mappings.save(name, state["mapping"], *state["size"])
+            values = self.graph.values(self._mapping(instance_id))
+        kept = self.mappings.save(name, state["mapping"], *state["size"],
+                                  blend={k: values[k] for k in mapping_module.BLEND_PARAMETERS})
         if notify:
             self._changed()
         return kept
@@ -1374,6 +1376,9 @@ class Host:
             for key in ("width", "height"):
                 if key in doc:
                     inst.values.set(key, [doc[key]])
+            for key, value in doc.get("blend", {}).items():     # its blend curve and black level
+                if inst.manifest.parameter(key) is not None:
+                    inst.values.set(key, [value])
         if notify:
             self._changed()
 
@@ -1519,6 +1524,9 @@ class Host:
             if op not in mapping_module.HOST_OPS:
                 out.append(e)
                 continue
+            if op == mapping_module.MAP_BLEND:        # several Mappings: a `map` edit each
+                out += self._blend_edits(before, e)
+                continue
             raw = edits_module.instance(before, e.get("id"))
             if raw.get("module") != mapping_module.MODULE:
                 raise ManifestError(f"{raw['id']} isn't a Mapping")
@@ -1543,6 +1551,26 @@ class Host:
                 out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})
                 undoing.add(raw["id"])
         return (None if edits and not out else out), undoing
+
+    @staticmethod
+    def _blend_edits(before, e):
+        """The blend helper's edit (mapping.MAP_BLEND) as one `map` edit per Mapping it names
+        (host locked): each is its own Mapping's undo step. Raises ManifestError."""
+        ids = e.get("ids")
+        if not isinstance(ids, list) or not ids:
+            raise ManifestError(f"the blend helper's ids are a list of Mappings, not {ids!r}")
+        raws = [edits_module.instance(before, iid) for iid in ids]
+        for raw in raws:
+            if raw.get("module") != mapping_module.MODULE:
+                raise ManifestError(f"{raw['id']} isn't a Mapping")
+        if len({raw["id"] for raw in raws}) != len(raws):
+            raise ManifestError("the blend helper names each Mapping once")
+        try:
+            blended = mapping_module.blend([mapping_module.of(raw) for raw in raws], e.get("columns"),
+                                           e.get("rows"), e.get("overlap", mapping_module.OVERLAP))
+        except mapping_module.MappingError as err:
+            raise ManifestError(str(err)) from None
+        return [{"op": mapping_module.MAP, "id": raw["id"], "mapping": m} for raw, m in zip(raws, blended)]
 
     def _record_mappings(self, before, edited, edits, undoing):
         """Keep each changed Mapping's mapping as it was, for its undo (host locked)."""

@@ -1,0 +1,274 @@
+"""Soft edges, the blend curve, black level and the blend helper (#70, spec #64 stories 17-21),
+through the headless Host seam.
+
+A surface's `soft` is its left, right, top and bottom soft width as a share of its input region
+(0-0.5). Across a soft width the picture is multiplied by the Mapping's blend curve: with `t` the
+distance share (0 at the edge, 1 at the inner end of the soft width), power p, centre luminance L
+and gamma g,
+
+    f(t) = L·(2t)^p              for t < 0.5
+           1 − (1 − L)·(2 − 2t)^p  otherwise,   then f^(1/g), per channel with g·g_r (g, b)
+
+`black_level` lifts the output outside the soft zones. The blend helper sets several Mappings'
+input regions and soft edges for a row or grid with an overlap. Expected numbers are the
+formula's worked values and layouts worked by hand, not the module's own maths.
+
+Pictures come from the test-only Flat module (a uniform grey of linear light). What a Mapping
+sends is sRGB RGBA8: the tests decode it back to linear light. Sends go to a recording stand-in
+for Spout and Syphon, as in test_lumensynth_mapping.py."""
+import os
+import sys
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
+from lumensynth.manifest import MODULES_DIR, ManifestError  # noqa: E402
+from test_lumensynth_mapping import Senders  # noqa: E402
+
+TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
+OUT_W, OUT_H = 1000, 4          # a wide, short output: fine steps across the soft widths
+FULL = [[0, 0], [1, 0], [1, 1], [0, 1]]
+TOL = 0.01                      # linear light, after 8-bit sRGB
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+@pytest.fixture
+def host(ctx, tmp_path):
+    with Host((64, 64), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=Senders(),
+              folder=str(tmp_path)) as h:
+        yield h
+
+
+def patch(*maps, level=1.0):
+    """A Flat grey (`level` of linear light) into Mappings map1, map2, ...: each (surfaces,
+    params), at OUT_W x OUT_H."""
+    instances = [{"id": "src1", "module": "flat", "params": {"level": level}}]
+    wires = []
+    for n, (surfaces, params) in enumerate(maps, 1):
+        inst = {"id": f"map{n}", "module": "mapping",
+                "params": {"sender": f"Map {n}", "width": OUT_W, "height": OUT_H, **params}}
+        if surfaces is not None:
+            inst["mapping"] = {"surfaces": [{"id": f"surface{i}", **s} for i, s in enumerate(surfaces, 1)]}
+        instances.append(inst)
+        wires.append({"from": ["src1", "picture"], "to": [f"map{n}", "picture1"]})
+    return {"format": 1, "instances": instances, "wires": wires}
+
+
+def one(soft=None, level=1.0, **params):
+    """One Mapping, one surface over the whole output with these soft edges."""
+    return patch(([{"soft": soft}] if soft is not None else None, params), level=level)
+
+
+def linear(frame):
+    """An sRGB RGBA8 frame's colour, decoded to linear light."""
+    c = frame[..., :3].astype(float) / 255.0
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def at(frame, x, channel=0):
+    """The linear light at frame-relative x (between pixel centres: interpolated), mid-height."""
+    row = linear(frame)[frame.shape[0] // 2, :, channel]
+    return float(np.interp(x * frame.shape[1] - 0.5, np.arange(frame.shape[1]), row))
+
+
+def frame(host, p, instance="map1"):
+    host.load_patch(p)
+    host.run_frame()
+    return host.sent_frame(instance)
+
+
+# --- The soft-edge ramp and the blend curve
+
+def test_with_the_defaults_the_ramp_is_linear_and_half_at_the_middle_of_the_soft_width(host):
+    f = frame(host, one(soft=[0, 0.5, 0, 0]))           # right soft edge: x 0.5 .. 1
+    assert at(f, 0.25) == pytest.approx(1.0, abs=TOL)   # outside the soft zone: untouched
+    assert at(f, 0.75) == pytest.approx(0.5, abs=TOL)   # t = 0.5
+    assert at(f, 0.625) == pytest.approx(0.75, abs=TOL)     # t = 0.75
+    assert at(f, 0.875) == pytest.approx(0.25, abs=TOL)     # t = 0.25
+    assert at(f, 0.999) < 0.02                          # at the edge: black
+
+
+def test_each_side_ramps_from_its_own_edge(host):
+    f = frame(host, one(soft=[0.2, 0, 0, 0]))           # left: x 0 .. 0.2
+    assert at(f, 0.1) == pytest.approx(0.5, abs=TOL)
+    assert at(f, 0.5) == pytest.approx(1.0, abs=TOL)
+    host.load_patch(patch(([{"soft": [0, 0, 0.5, 0]}], {"height": 1000, "width": 4})))   # top, on a tall output
+    host.run_frame()
+    tall = linear(host.sent_frame("map1"))[:, 2, 0]
+    assert float(np.interp(0.25 * 1000 - 0.5, np.arange(1000), tall)) == pytest.approx(0.5, abs=TOL)
+    assert tall[-1] == pytest.approx(1.0, abs=TOL)
+
+
+@pytest.mark.parametrize("params, x, expected", [
+    ({"blend_power": 2}, 0.75, 0.5),                    # f(0.5) = L
+    ({"blend_power": 2}, 0.875, 0.125),                 # t = 0.25: 0.5 · 0.5² = 0.125
+    ({"blend_power": 2}, 0.625, 0.875),                 # t = 0.75: 1 − 0.5 · 0.5² = 0.875
+    ({"blend_luminance": 0.3}, 0.75, 0.3),              # f(0.5) = L
+    ({"blend_luminance": 0.3}, 0.875, 0.15),            # t = 0.25: 0.3 · 0.5 = 0.15
+    ({"blend_luminance": 0.3}, 0.625, 0.65),            # t = 0.75: 1 − 0.7 · 0.5 = 0.65
+    ({"blend_gamma": 2}, 0.75, 0.5 ** 0.5),             # f^(1/g): 0.7071
+    ({"blend_gamma": 2}, 0.875, 0.25 ** 0.5),           # 0.5
+])
+def test_power_luminance_and_gamma_follow_the_formulas_worked_values(host, params, x, expected):
+    f = frame(host, one(soft=[0, 0.5, 0, 0], **params))
+    for channel in range(3):
+        assert at(f, x, channel) == pytest.approx(expected, abs=TOL)
+
+
+def test_a_channel_gamma_multiplies_the_gamma_for_that_channel_only(host):
+    f = frame(host, one(soft=[0, 0.5, 0, 0], blend_gamma_r=2))
+    assert at(f, 0.75, 0) == pytest.approx(0.5 ** 0.5, abs=TOL)     # red: g · g_r = 2
+    assert at(f, 0.75, 1) == pytest.approx(0.5, abs=TOL)            # green, blue: as they were
+    assert at(f, 0.75, 2) == pytest.approx(0.5, abs=TOL)
+    f = frame(host, one(soft=[0, 0.5, 0, 0], blend_gamma=2, blend_gamma_b=2))
+    assert at(f, 0.75, 2) == pytest.approx(0.5 ** 0.25, abs=TOL)    # 0.8409
+    assert at(f, 0.75, 0) == pytest.approx(0.5 ** 0.5, abs=TOL)
+
+
+def test_the_soft_edge_follows_the_content_through_the_pin_and_flips(host):
+    # pinned onto the left half: the input region's right soft half lands at output x 0.25 .. 0.5
+    pinned = one(soft=[0, 0.5, 0, 0])
+    pinned["instances"][1]["mapping"]["surfaces"][0]["to"] = [[0, 0], [0.5, 0], [0.5, 1], [0, 1]]
+    f = frame(host, pinned)
+    assert at(f, 0.375) == pytest.approx(0.5, abs=TOL)
+    assert at(f, 0.125) == pytest.approx(1.0, abs=TOL)
+    # flipped left to right: the input's right edge, and its soft edge, are on the output's left
+    flipped = one(soft=[0, 0.5, 0, 0])
+    flipped["instances"][1]["mapping"]["surfaces"][0]["flip"] = [True, False]
+    f = frame(host, flipped)
+    assert at(f, 0.25) == pytest.approx(0.5, abs=TOL)
+    assert at(f, 0.75) == pytest.approx(1.0, abs=TOL)
+
+
+# --- Two projectors over the same content
+
+def test_two_mappings_with_opposite_soft_edges_sum_to_the_input_in_linear_light(host):
+    # map1 shows input x 0 .. 0.6 with its right third soft, map2 x 0.4 .. 1 with its left third:
+    # the overlap is input x 0.4 .. 0.6, and both ramps run across exactly that
+    left = [{"from": [[0, 0], [0.6, 0], [0.6, 1], [0, 1]], "soft": [0, 1 / 3, 0, 0]}]
+    right = [{"from": [[0.4, 0], [1, 0], [1, 1], [0.4, 1]], "soft": [1 / 3, 0, 0, 0]}]
+    host.load_patch(patch((left, {}), (right, {}), level=0.6))
+    host.run_frame()
+    f1, f2 = host.sent_frame("map1"), host.sent_frame("map2")
+    for x in np.linspace(0.41, 0.59, 10):              # input x: map1 shows it at x / 0.6, map2 at (x − 0.4) / 0.6
+        a, b = at(f1, x / 0.6), at(f2, (x - 0.4) / 0.6)
+        assert 0.0 < a < 0.6 and 0.0 < b < 0.6
+        assert a + b == pytest.approx(0.6, abs=TOL)
+    assert at(f1, 0.3 / 0.6) == pytest.approx(0.6, abs=TOL)        # outside the overlap: each alone
+    assert at(f2, 0.7 / 0.6 - 0.4 / 0.6) == pytest.approx(0.6, abs=TOL)
+
+
+# --- Black level
+
+def test_black_level_lifts_only_outside_the_soft_zones(host):
+    f = frame(host, one(soft=[0.1, 0.2, 0, 0], level=0.0, black_level=0.05))
+    assert at(f, 0.5) == pytest.approx(0.05, abs=0.004)      # outside: lifted
+    assert at(f, 0.15) == pytest.approx(0.05, abs=0.004)
+    assert at(f, 0.05) == pytest.approx(0.0, abs=0.002)      # left soft zone: as it was
+    assert at(f, 0.95) == pytest.approx(0.0, abs=0.002)      # right soft zone
+    assert at(f, 0.85) == pytest.approx(0.0, abs=0.002)
+
+
+def test_black_level_off_is_the_default_and_blackout_still_sends_black(host):
+    f = frame(host, one(soft=[0, 0.2, 0, 0], level=0.0))
+    assert f[..., :3].max() == 0
+    f = frame(host, one(soft=[0, 0.2, 0, 0], level=0.0, black_level=0.05, blackout=True))
+    assert f[..., :3].max() == 0
+
+
+# --- Soft edges as data
+
+def test_soft_edges_default_to_none_and_are_kept_by_edits_and_patches(host):
+    host.load_patch(one())
+    assert host.mapping("map1")["mapping"]["surfaces"][0]["soft"] == [0, 0, 0, 0]
+    host.apply_edits([{"op": "map_surface", "id": "map1", "surface": "surface1", "soft": [0, 0.15, 0, 0.1]}])
+    saved = host.patch()
+    host.apply_edits([{"op": "map_undo", "id": "map1"}])
+    assert host.mapping("map1")["mapping"]["surfaces"][0]["soft"] == [0, 0, 0, 0]
+    host.load_patch(saved)
+    assert host.mapping("map1")["mapping"]["surfaces"][0]["soft"] == [0, 0.15, 0, 0.1]
+
+
+@pytest.mark.parametrize("soft", [[0, 0.6, 0, 0], [0, -0.1, 0, 0], [0, 0, 0], "wide", [0, True, 0, 0]])
+def test_a_soft_edge_is_a_share_from_0_to_one_half(host, soft):
+    host.load_patch(one())
+    with pytest.raises(ManifestError):
+        host.apply_edits([{"op": "map_surface", "id": "map1", "surface": "surface1", "soft": soft}])
+    assert host.mapping("map1")["mapping"]["surfaces"][0]["soft"] == [0, 0, 0, 0]
+
+
+def test_a_mapping_file_keeps_the_soft_edges_and_the_blend_parameters(host):
+    host.load_patch(one(soft=[0, 0.2, 0, 0], blend_power=2, blend_gamma_g=1.5, black_level=0.02))
+    host.save_mapping("map1", "edge blend")
+    host.load_patch(one())
+    host.load_mapping("map1", "edge blend")
+    assert host.mapping("map1")["mapping"]["surfaces"][0]["soft"] == [0, 0.2, 0, 0]
+    values = next(i for i in host.patch()["instances"] if i["id"] == "map1")["params"]
+    assert (values["blend_power"], values["blend_gamma_g"], values["black_level"]) == pytest.approx((2, 1.5, 0.02))
+
+
+# --- The blend helper
+
+W2 = 1 / 1.85           # two regions overlapping by 15 % of their own width: 2w − 0.15w = 1
+STEP = 1 - W2           # where the second one starts
+
+
+def regions(host, ids):
+    return {i: (host.mapping(i)["mapping"]["surfaces"][0]["from"], host.mapping(i)["mapping"]["surfaces"][0]["soft"])
+            for i in ids}
+
+
+def test_the_helper_sets_a_row_of_two_with_the_default_overlap(host):
+    host.load_patch(patch((None, {}), (None, {})))
+    host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1}])
+    got = regions(host, ["map1", "map2"])
+    assert np.allclose(got["map1"][0], [[0, 0], [W2, 0], [W2, 1], [0, 1]], atol=1e-6)
+    assert got["map1"][1] == pytest.approx([0, 0.15, 0, 0])
+    assert np.allclose(got["map2"][0], [[STEP, 0], [1, 0], [1, 1], [STEP, 1]], atol=1e-6)
+    assert got["map2"][1] == pytest.approx([0.15, 0, 0, 0])
+    # and what they send sums to the input across the overlap (input x STEP .. W2)
+    host.run_frame()
+    f1, f2 = host.sent_frame("map1"), host.sent_frame("map2")
+    for x in np.linspace(STEP + 0.005, W2 - 0.005, 8):
+        assert at(f1, x / W2) + at(f2, (x - STEP) / W2) == pytest.approx(1.0, abs=TOL)
+
+
+def test_the_helper_sets_a_two_by_two_grid_in_reading_order(host):
+    host.load_patch(patch(*[(None, {})] * 4))
+    host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2", "map3", "map4"], "columns": 2, "rows": 2,
+                       "overlap": 0.15}])
+    got = regions(host, ["map1", "map2", "map3", "map4"])
+    lo, hi = (0, W2), (STEP, 1)
+    for iid, (xs, ys), soft in (("map1", (lo, lo), [0, 0.15, 0, 0.15]),     # top left
+                                ("map2", (hi, lo), [0.15, 0, 0, 0.15]),     # top right
+                                ("map3", (lo, hi), [0, 0.15, 0.15, 0]),     # bottom left
+                                ("map4", (hi, hi), [0.15, 0, 0.15, 0])):    # bottom right
+        (x0, x1), (y0, y1) = xs, ys
+        assert np.allclose(got[iid][0], [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], atol=1e-6), iid
+        assert got[iid][1] == pytest.approx(soft), iid
+
+
+def test_the_helper_is_undone_per_mapping_and_checks_what_it_is_given(host):
+    host.load_patch(patch((None, {}), (None, {})))
+    host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1, "overlap": 0.2}])
+    host.apply_edits([{"op": "map_undo", "id": "map1"}])
+    assert regions(host, ["map1"])["map1"] == (FULL, [0, 0, 0, 0])
+    assert regions(host, ["map2"])["map2"][1] == pytest.approx([0.2, 0, 0, 0])
+    for bad in ({"columns": 3, "rows": 1}, {"columns": 2, "rows": 1, "overlap": 0.6},
+                {"columns": 0, "rows": 1}, {"ids": ["map1", "src1"]}):
+        with pytest.raises(ManifestError):
+            host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1, **bad}])
