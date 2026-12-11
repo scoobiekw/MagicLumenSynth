@@ -11,7 +11,7 @@
      "params": {"pattern": "wavy_lines", "spacing": 0.03888889, "weight": 0.5, "count": 36, "curl": 1,
                 "zoom": 1, "angle": 0, "spin": -6, "offset_x": 0.05555556, "offset_y": 0,
                 "color": "#ffffff", "opacity": 1}},
-    {"id": "blend", "name": "Blend", "module": "mixer", "params": {"mode": "alpha", "crossfade": 0.529}},
+    {"id": "blend", "name": "Blend", "module": "mixer", "params": {"mode": "alpha", "crossfade": 0.5}},
     {"id": "live", "name": "Live output", "module": "video_out", "params": {"sender": "Magic Moire Studio"},
      "position": [551, 1127]},
     {"id": "viewer1", "name": "Viewer 1", "module": "viewer", "params": {"follows": "its_wire"},
