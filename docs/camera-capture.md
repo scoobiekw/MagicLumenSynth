@@ -1,6 +1,7 @@
 # Camera capture at UHD 60
 
-Status: **proposed; the PyAV spike is done (section 8), nothing built** (2026-12-10).
+Status: **steps 1–4 built** (#155, in 0.2.8, 2026-12-10); steps 5 and 6 and the show laptop's
+measurements are still to do. Where the build differs from this plan, section 4 says so (**Built:**).
 
 Camera In should take a USB camera's UHD picture at 60 frames a second. Today it gets 20 at
 UHD, and costs a whole CPU core plus a third of each frame's time on the frame thread. This plan
@@ -78,9 +79,14 @@ picture. So the bytes have to come from somewhere else.
 
 ## 4. What to build (with option A)
 
+Built in #155 (`lumensynth/receives.py`: `open_camera`, `PyavCameraReceiver`, `DecodePool`,
+`YuvUpload`), except hardware decoding. On Windows, Camera In reads with PyAV at 720p, 1080p and
+2160p; Auto size and the Mac read with OpenCV as before.
+
 **Keep today's path as the fallback.** Cameras that don't send MJPG at the size asked, NDI
 Webcam (UYVY), Auto size and Macs until step 5 keep using OpenCV as now. So does any computer
-without PyAV, with the reason in the source's status.
+without PyAV, with the reason in the source's status. **Built:** as planned; the status reads
+`OpenCV (not PyAV: <why>)`.
 
 **A capture thread and a decode pool.**
 - The capture thread reads MJPG packets and hands each to a free decoder. When every decoder is
@@ -90,6 +96,9 @@ without PyAV, with the reason in the source's status.
   MJPG to YUV at 73 fps on one thread and 118 on two (section 8), so two leave headroom. A frame carries its packet's number, and `latest()` never goes
   backwards: a frame older than the last one handed over is dropped.
 - The frame thread never waits, as today: `latest()` gives the newest finished frame or None.
+- **Built:** as planned (`DecodePool`, K = `DECODERS` = 2). A newer frame finishing before the
+  last was taken counts as dropped too. At start-up the camera's buffered frames arrive at once,
+  so about 20 show as dropped; none after.
 
 **Upload YUV, convert on the GPU.**
 - The decoder's own output, YUV 4:2:0 planes, goes up as three one-channel textures (or two for
@@ -98,10 +107,18 @@ without PyAV, with the reason in the source's status.
   labels it), BT.709 where a stream says so. The sRGB decode and `fit` stay as they are.
 - `CpuReceiver` learns a second frame layout (planes) beside today's (h, w, c) array, so Spout,
   NDI and the OpenCV path are untouched.
+- **Built differently:** the conversion is a pass of its own in the receiver (`YuvUpload`), not
+  in `LumenSource.glsl`: it uploads the Y, U and V planes and renders an RGBA texture, which the
+  source modules then read as any other. So `LumenSource.glsl` and `CpuReceiver` are unchanged,
+  and the PyAV receiver is a `Receiver` of its own. It takes 4:2:0, 4:2:2 and 4:4:4, and video
+  range with BT.709 where the frame says so. With the HDMI camera at UHD, taking the frame,
+  uploading and converting it costs about 2 ms on the frame thread (was 55 ms of CPU through
+  OpenCV).
 
 **Show what it's doing.** The source's status gains the frames it actually receives a second
 and the frames dropped, beside its size, so a camera sending 25 or a slow decoder shows on the
-page.
+page. **Built:** every source's status has `rate` (frames a second), `dropped` (None where
+the receiver can't tell) and `via` (how it receives), shown after its size on the page.
 
 **Hardware decoding, later and optional.** NVDEC, D3D11 or VideoToolbox through PyAV, chosen
 in Camera In's settings, once the CPU path works. Through PyAV, NVIDIA's (`cuda`) gave 137 UHD frames a
@@ -109,7 +126,8 @@ second as NV12 at half the CPU of software decoding; `d3d11va` and `dxva2` fell 
 for MJPG on this PC. The show laptop's GPU decides whether it's worth it.
 
 **Frame rates.** Camera In offers auto, 30 and 60. PAL-region cameras send 25 or 50: add those,
-so a camera set to 50p can be asked for 50.
+so a camera set to 50p can be asked for 50. **Built:** 25 and 50 come after 30 and 60, so a
+choice's number over OSC stays what it was.
 
 ## 5. Tests
 
@@ -123,21 +141,27 @@ PyAV opens a recorded MJPG file the same way as a camera, so the tests need no c
 Plus a timing check on the maintainer's PC: UHD MJPG at 60 from a recording, frame-thread upload
 under 1.5 ms.
 
+**Built** (`tests/test_lumensynth_camera_pyav.py`): the tests make JPEGs with OpenCV and decode
+them with PyAV, so they need no recording. They cover the pool's order and dropping, a source
+that stops, YUV against `cv2.imdecode` at 4:2:0, 4:2:2 and 4:4:4 and odd sizes (mean within 1
+step), when PyAV is tried and the fallback, and the rate. The timing check isn't a test: it was
+measured by hand with the camera (about 2 ms, above).
+
 ## 6. Steps
 
 | # | Step | Size |
 |---|---|---|
 | 1 | Spike (shared with the media server's step 1): PyAV in a scratch venv. **Done on this PC** (section 8); the show laptop and macOS still to measure | S |
-| 2 | YUV planes in `CpuReceiver` and `LumenSource.glsl`, with the colour test | S |
-| 3 | The PyAV MJPG path in Camera In: capture thread, decode pool, fallback, status | M |
-| 4 | 25 and 50 fps choices | XS |
+| 2 | YUV planes, with the colour test. **Built** (#155), as a pass in the receiver | S |
+| 3 | The PyAV MJPG path in Camera In: capture thread, decode pool, fallback, status. **Built** (#155) | M |
+| 4 | 25 and 50 fps choices. **Built** (#155) | XS |
 | 5 | macOS: `avfoundation` through the same path | S |
 | 6 | Optional hardware decoding | S |
 
 ## 7. Open questions
 
-1. ~~Is a new package acceptable?~~ Yes, for the spike (2026-12-10). Adding it to the app is
-   decided with section 8's size and licence findings.
+1. ~~Is a new package acceptable?~~ Yes (2026-12-10). PyAV is in the Windows app from 0.2.8: it
+   adds about 28 MB, and its licences are in THIRD_PARTY_NOTICES.md.
 2. How much CPU may Camera In use on the show laptop? It decides K, and whether hardware
    decoding comes first.
 3. Is UHD 60 needed live, or is UHD 30 / 1080p 60 enough? 1080p already decodes fast enough on
@@ -176,7 +200,7 @@ PyAV on one thread already passes 60: most of OpenCV's cost was its conversion t
 **Bundling.** A one-file PyInstaller exe with `--collect-all av` runs and decodes (92 fps). The
 wheel is 28 MB to download and 70 MB installed (FFmpeg's DLLs are 65 MB); the test exe was
 49 MB against about 15 MB for Python and numpy alone, so the app (84 MB today) would grow by
-about 35 MB.
+about 35 MB. Built, it grew by 28 MB: 0.2.8's exe is 112 MB.
 
 **Licence.** PyAV is BSD-3-Clause. Its FFmpeg reports "LGPL version 3 or later"
 (`--enable-version3`), but the wheel's build also links libx264 and libx265 (GPL v2 or later)
