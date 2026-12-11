@@ -99,9 +99,6 @@ release is long (1.5 to 2 s), so a stir carries on after you stop, like a spoon 
    (you, in light) on air. Walk out and in again to take the camera back.
 
 Until you keep a plate, the key takes everything brighter than its threshold, most of a lit room.
-Camera In shows black until the camera's first frame, so opening the patch in a lit room can fire
-one Take as the picture arrives: keep the plate, then press the Looks' **Take** to put the camera
-back on air.
 
 ### `camera_light.json`: Camera: the camera as the light
 

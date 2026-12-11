@@ -81,8 +81,14 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
         before it (for the motion key and optical flow). The Tracker publishes them to the
         host's Measurements as "<instance name>/x", "y" (bipolar), "area", "luminance",
         "spread", "blobs" (unipolar), "flow_x", "flow_y" and "swirl" (bipolar), offered under the instance's name (and offered again
-        under a new one when it is renamed). A Tracker is watched (on_air.py): its chain runs
-        even when nothing on air shows it.
+        under a new one when it is renamed), and published only once it has measured a frame.
+        While a source its Picture comes from has had no frame yet (a camera starting up shows
+        1x1 black: source_live 0; Graph.waiting), it measures nothing, so a Trigger from its
+        Measurements (measure_triggers.py) can't arm on that black and fire when the room
+        appears (#186). A source that never sends (an NDI In with no sender) holds its Tracker
+        back too, even mixed with other pictures, and a clean_plate pressed while it waits
+        keeps nothing (there is no picture to keep). A Tracker is watched (on_air.py): its chain runs even when nothing on
+        air shows it.
         Its clean_plate Trigger keeps the frame as the background: the GPU copies the input
         (sRGB-encoded) into a plate texture at once, and the small frame read back that frame
         becomes the analysis's plate (tracking.plate) when it is mapped; clear_plate forgets
@@ -114,6 +120,7 @@ LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavel
 
 class Service:
     watched = False         # True: the instance runs every frame, on air or not (on_air.py)
+    waiting = False         # True: a source that hasn't had a frame yet (Graph.waiting)
 
     def uniforms(self, params, unit):
         return {}
@@ -290,6 +297,7 @@ class SourceService(Service):
 
     def __init__(self, graph):
         self.graph = graph
+        self.waiting = True     # until a frame has come (source_live), as of its last run
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -303,6 +311,7 @@ class SourceService(Service):
         system, name, options = self._receive(params)
         texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options)
         (texture or self.graph.empty).use(unit)
+        self.waiting = texture is None
         receiver_top_first = self.graph.receives.top_first(system, name, options)
         return {"source_frame": unit, "source_size": tuple(float(v) for v in (texture.size if texture else (1, 1))),
                 "source_live": int(texture is not None), "source_top_first": int(receiver_top_first)}
@@ -389,7 +398,8 @@ class TrackerService(Service):
         if self.name is not None and self.name != name:
             store.withdraw(self, [f"{self.name}/{k}" for k, _ in self.MEASURES])
         self.name = name
-        self._publish(self.tracker.result())
+        if self.tracker.measured():             # nothing measured yet: nothing to publish
+            self._publish(self.tracker.result())
 
     def uniforms(self, params, unit):
         m = self.tracker.result()
@@ -444,7 +454,7 @@ class TrackerService(Service):
             self.tracker.hand(frame, self._settings(params, before))
             self._pending = None
         wire = self.graph.wire_texture(inst, "picture")
-        if wire is None:
+        if wire is None or self.graph.waiting(inst, "picture"):    # a source starting up: #186
             return
         texture, kind = wire
         if clean:

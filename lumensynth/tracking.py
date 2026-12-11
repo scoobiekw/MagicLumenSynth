@@ -269,6 +269,7 @@ class Tracker:
         self._cond = threading.Condition()
         self._frame = self._settings = None
         self._latest = Measurement()
+        self._measured = False                  # a frame has been measured
         self._stopping = False
         self._thread = threading.Thread(target=self._run, name="tracker", daemon=True)
         self._thread.start()
@@ -284,6 +285,11 @@ class Tracker:
         """The latest Measurement."""
         with self._cond:
             return self._latest
+
+    def measured(self):
+        """True once it has measured a frame (before then, result() is an empty Measurement)."""
+        with self._cond:
+            return self._measured
 
     def stop(self):
         with self._cond:
@@ -308,5 +314,5 @@ class Tracker:
             with self._cond:
                 if self._stopping:
                     return
-                self._latest = m
+                self._latest, self._measured = m, True
             self._publish(m)

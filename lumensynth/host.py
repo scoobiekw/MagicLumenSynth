@@ -716,7 +716,7 @@ class Host:
             self.clock.update(seconds)
             self.measured = self.measurements.take()
             crossed = [(m["target"], list(m["args"])) for m, crossing in self.measure_triggers
-                       if m["measure"] in self.measured and crossing.step(self.measured.value(m["measure"]))]
+                       if self.measured.measured(m["measure"]) and crossing.step(self.measured.value(m["measure"]))]
             if self.graph is not None:
                 self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading(), self.measured)
             self.time = seconds
