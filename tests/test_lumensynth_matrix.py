@@ -423,4 +423,5 @@ def test_the_page_hides_a_parameter_while_its_toggle_is_off_and_the_grid_shows_h
     with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
         page = f.read()
     assert "row.hidden = !liveValue(inst, p.shown_by);" in page
+    assert ".param[hidden] { display: none; }" in page        # .param's display: grid would show it
     assert 'held ? "held" : ""' in page
