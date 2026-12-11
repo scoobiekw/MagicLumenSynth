@@ -26,6 +26,14 @@ def test_sacn_packets_read_back_as_their_universe_and_channels():
     assert list(channels) == data
 
 
+def test_a_full_sacn_packet_has_the_lengths_e131_gives():
+    # E1.31 for 512 slots: a 638-byte packet; root, framing and DMP flags-and-length 0x726E,
+    # 0x7258, 0x720B (our own parser doesn't read them; other receivers may)
+    p = dmx_send.e131(1, [0] * 512)
+    assert len(p) == 638
+    assert (p[16:18], p[38:40], p[115:117]) == (b"\x72\x6e", b"\x72\x58", b"\x72\x0b")
+
+
 def test_a_map_runs_into_the_next_universe_without_splitting_a_pixel():
     universes = dmx_send.pixel_map(0.0, 10)          # 100 pixels: 170 a universe
     assert len(universes) == 1

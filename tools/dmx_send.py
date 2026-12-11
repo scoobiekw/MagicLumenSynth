@@ -18,7 +18,6 @@ import socket
 import time
 
 CHANNELS = 512
-PORTS = {"artnet": 6454, "sacn": 5568}
 
 
 def fader(t):
@@ -51,7 +50,7 @@ def artdmx(universe, data, sequence=0):
 
 def e131(universe, data, sequence=0, name=b"dmx_send", cid=bytes(range(16)), priority=100):
     """An E1.31 (sACN) data packet."""
-    dmp = (bytes([0x72 | ((10 + len(data)) >> 8), (10 + len(data)) & 0xFF, 0x02, 0xA1, 0, 0, 0, 1])
+    dmp = ((0x7000 | (11 + len(data))).to_bytes(2, "big") + bytes([0x02, 0xA1, 0, 0, 0, 1])
            + (len(data) + 1).to_bytes(2, "big") + bytes([0]) + bytes(data))
     framing_len = 77 + len(dmp)
     framing = ((0x7000 | framing_len).to_bytes(2, "big") + (2).to_bytes(4, "big") + name[:63].ljust(64, b"\0")
@@ -62,10 +61,14 @@ def e131(universe, data, sequence=0, name=b"dmx_send", cid=bytes(range(16)), pri
     return root + framing + dmp
 
 
+# protocol: (its port, its first universe, its packet)
+PROTOCOLS = {"artnet": (6454, 0, artdmx), "sacn": (5568, 1, e131)}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("mode", choices=("fader", "map"))
-    ap.add_argument("--protocol", choices=tuple(PORTS), default="artnet")
+    ap.add_argument("--protocol", choices=tuple(PROTOCOLS), default="artnet")
     ap.add_argument("--universe", type=int, default=None, help="the first universe (Art-Net 0, sACN 1)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=None, help="default: the protocol's own (6454, 5568)")
@@ -73,9 +76,9 @@ def main(argv=None):
     ap.add_argument("--seconds", type=float, default=10.0)
     ap.add_argument("--rate", type=float, default=30.0, help="packets a second, per universe")
     a = ap.parse_args(argv)
-    first = a.universe if a.universe is not None else (0 if a.protocol == "artnet" else 1)
-    to = (a.host, a.port or PORTS[a.protocol])
-    build = artdmx if a.protocol == "artnet" else e131
+    port, first, build = PROTOCOLS[a.protocol]
+    first = a.universe if a.universe is not None else first
+    to = (a.host, a.port or port)
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     start = time.monotonic()
     seq = 0
