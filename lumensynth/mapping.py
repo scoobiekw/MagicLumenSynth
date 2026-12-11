@@ -18,8 +18,11 @@ clockwise (the corner cycle), so `from` and `to` stay in screen order whichever 
 pinned. Surfaces draw in order, later ones over
 earlier ones. Absent `mapping`: one surface showing all of picture1 over all of the output
 (default()). `screen` is the projector window's
-(map_screen, projectors.py). Fields this build doesn't read (masks, a surface's mesh or soft
-edges: later tickets) are kept as they are.
+(map_screen, projectors.py). A surface may have a `mesh` (#69): a grid of points inside its
+corner pin, kept in the pin's own unit square (mesh.py says how it is kept and drawn). `welds`
+lists groups of welded corners, [[surface id, n], ...]: corners of different surfaces that move
+together (map_weld). Fields this build doesn't read (masks, soft edges: later tickets) are kept as
+they are.
 
 Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
 the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
@@ -28,8 +31,21 @@ patches). The service multiplies each surface by its opacity and skips hidden on
 
 Edits (edits.py's form; the Host applies them in place: nothing compiles):
     {"op": "map", "id": "mapping1", "mapping": {...}}     replace the whole mapping
-    {"op": "map_points", "id", "surface", "which": "to" | "from", "points": [[n, x, y], ...]}
-        set corners n (1-4) of one surface's corner pin or input region
+    {"op": "map_points", "id", "surface", "which": "to" | "from", "points": [[n, x, y], ...],
+     "snap"?: [rx, ry]}
+        set corners n (1-4) of one surface's corner pin or input region. A corner of the pin
+        carries the corners welded to it. With "snap" (radii, frame-relative: the editor's snap
+        distance in output px over the output's size), the moved corner nearest another surface's
+        corner, within the radii, lands on it, and the edit's other corners move as far with it
+    {"op": "map_points", "id", "surface", "which": "mesh", "points": [[row, col, x, y], ...]}
+        move points of its mesh to (x, y) on the output (a corner of the mesh is the pin's own)
+    {"op": "map_mesh", "id", "surface", "rows"?, "cols"?, "smooth"?, "reset"?, "remove"?}
+        give it a mesh (rows x cols, the regular grid: 2 x 2 unless given), or resize its mesh
+        keeping its shape, set smooth, flatten it back to the regular grid (reset), or remove it
+    {"op": "map_weld", "id", "points": [[surface id, n], ...]}
+        weld corners of different surfaces (one each): they move onto the first named, and from
+        then on together; welding a corner already welded joins the two welds
+    {"op": "map_unweld", "id", "points": [[surface id, n], ...]}    those corners move alone
     {"op": "map_add", "id", "surface": {fields}?, "copy": "<surface id>"?}
         a new surface at the end (a copy of another, with "copy"); it gets the next free id
         (surface<n>) and a name ("Surface <n>", or "<name> copy")
@@ -53,7 +69,8 @@ The Host also takes, for its undo (Host.apply_edits, History):
      "scale"?, "about"?}
         move, turn (clockwise) and scale a selection of points, in px of the output ("to") or of
         the input picture ("from"): transform() makes it map_points edits (the editor pane's
-        nudge, rotate and scale, and OSC's nudge)
+        nudge, rotate and scale, and OSC's nudge). On the output, a point may also be a mesh
+        point, [surface id, row, col]
 
 Mapping files (Mappings): a calibration kept on its own, `<name>.lsmap` in the settings
 folder's `mappings` folder: {"format": 1, "mapping": {...}, "width", "height"}.
@@ -64,6 +81,9 @@ import os
 import re
 import time
 
+import numpy as np
+
+from . import mesh as meshes
 from . import regions
 from .store import Library
 
@@ -73,10 +93,14 @@ SURFACES = "surfaces"           # its list of surfaces, which per-surface parame
 MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN = (
     "map", "map_points", "map_add", "map_remove", "map_order", "map_surface", "map_cycle", "map_screen")
 MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM = "map_gesture", "map_undo", "map_redo", "map_transform"
-OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN)     # edits.py applies
+MAP_MESH, MAP_WELD, MAP_UNWELD = "map_mesh", "map_weld", "map_unweld"
+OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN,     # edits.py applies
+       MAP_MESH, MAP_WELD, MAP_UNWELD)
 HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM)                         # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
+MESH = "mesh"                   # map_points' third kind of point: its mesh's, on the output
+MESH_FEEDBACK_MOST = 17 * 17    # OSC feedback reports the points of meshes up to this many
 UNDO_DEPTH = 200                # undo steps kept per Mapping
 GESTURE_IDLE = 5.0              # s: a gesture with no edit for this long has ended (its end was lost)
 MAPPINGS = "mappings"           # the settings folder's folder of mapping files
@@ -117,7 +141,7 @@ def _surface(raw):
     sid = raw.get("id")
     if not isinstance(sid, str) or not _SURFACE_ID.match(sid):
         raise MappingError(f"a surface's id is lowercase letters, digits and _, not {sid!r}")
-    out = copy.deepcopy(raw)
+    out = copy.deepcopy({k: v for k, v in raw.items() if k != "mesh"})     # a mesh's points: _mesh copies
     name = raw.get("name", _readable(sid))
     if not isinstance(name, str):
         raise MappingError(f"surface {sid}'s name is text, not {name!r}")
@@ -139,6 +163,84 @@ def _surface(raw):
     if isinstance(turn, bool) or not isinstance(turn, int) or not 0 <= turn <= 3:
         raise MappingError(f"surface {sid}'s turn is 0-3 quarter turns, not {turn!r}")
     out["turn"] = turn
+    if "mesh" in raw:
+        out["mesh"] = _mesh(raw["mesh"], f"surface {sid}'s mesh")
+    return out
+
+
+def _whole(v, what, low, high):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not low <= v <= high:
+        raise MappingError(f"{what} is a whole number {low}-{high}, not {v!r}")
+    return int(v)
+
+
+def _xy(p, what):
+    """A point [x, y], checked: finite numbers within regions.REACH frames of the frame."""
+    if not (isinstance(p, (list, tuple)) and len(p) == 2) or not all(
+            not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+            and -regions.REACH <= v <= 1.0 + regions.REACH for v in p):
+        raise MappingError(f"{what} is [x, y], within {regions.REACH} frames of the frame, not {p!r}")
+    return [float(p[0]), float(p[1])]
+
+
+def _corner(mesh, r, c):
+    """The pin corner (1-4) that mesh point (r, c) is, or None."""
+    return {(0, 0): 1, (0, mesh["cols"]): 2, (mesh["rows"], mesh["cols"]): 3, (mesh["rows"], 0): 4}.get((r, c))
+
+
+def _mesh(raw, what):
+    """A surface's mesh, checked (mesh.py): rows, cols, smooth, and its points (absent: the
+    regular grid), with its corners the pin's. Fields it doesn't know are kept."""
+    if not isinstance(raw, dict):
+        raise MappingError(f"{what} is an object (rows, cols, smooth, points), not {raw!r}")
+    out = copy.deepcopy({k: v for k, v in raw.items() if k != "points"})
+    rows = _whole(raw.get("rows"), f"{what}'s rows", 1, meshes.MOST)
+    cols = _whole(raw.get("cols"), f"{what}'s columns", 1, meshes.MOST)
+    smooth = raw.get("smooth", False)
+    if not isinstance(smooth, bool):
+        raise MappingError(f"{what}'s smooth is true or false, not {smooth!r}")
+    points = raw.get("points")
+    if points is None:
+        points = meshes.regular_list(rows, cols)
+    elif not isinstance(points, list) or len(points) != (rows + 1) * (cols + 1):
+        raise MappingError(f"{what} has (rows + 1) x (cols + 1) = {(rows + 1) * (cols + 1)} points")
+    else:
+        points = [_xy(p, f"{what}'s point") for p in points]     # new lists: a copy
+    for r, c in ((0, 0), (0, cols), (rows, cols), (rows, 0)):
+        points[r * (cols + 1) + c] = [float(c != 0), float(r != 0)]
+    out.update(rows=rows, cols=cols, smooth=smooth, points=points)
+    return out
+
+
+def mesh_output(surface):
+    """Where a surface's mesh points are on the output: rows of [x, y] (frame-relative), or None
+    with no mesh (or a pin too degenerate to place one)."""
+    mesh, pin = surface.get("mesh"), regions.homography(regions.UNIT, surface["to"])
+    if not mesh or pin is None:
+        return None
+    return [[[float(x), float(y)] for x, y in row] for row in meshes.through(pin, meshes.grid(mesh))]
+
+
+def _welds(raw, ids):
+    """`welds`, checked: groups of [surface id, n], each of two or more corners of different
+    surfaces. Corners of surfaces that aren't there are dropped (a removed surface's)."""
+    if not isinstance(raw, list):
+        raise MappingError(f"welds are a list of groups of [surface id, n], not {raw!r}")
+    out = []
+    for group in raw:
+        if not isinstance(group, list):
+            raise MappingError(f"a weld is a list of [surface id, n], not {group!r}")
+        kept = []
+        for ref in group:
+            if not (isinstance(ref, (list, tuple)) and len(ref) == 2 and isinstance(ref[0], str)):
+                raise MappingError(f"a welded corner is [surface id, n], not {ref!r}")
+            n = _point([ref[1], 0, 0])[0]
+            if ref[0] in ids and [ref[0], n] not in kept:
+                kept.append([ref[0], n])
+        if len({sid for sid, _ in kept}) != len(kept):
+            raise MappingError(f"a weld joins one corner of each surface, not {group!r}")
+        if len(kept) >= 2:
+            out.append(kept)
     return out
 
 
@@ -149,7 +251,7 @@ def normalize(raw):
         return default()
     if not isinstance(raw, dict):
         raise MappingError(f"a mapping is an object, not {raw!r}")
-    out = copy.deepcopy(raw)
+    out = copy.deepcopy({k: v for k, v in raw.items() if k != "surfaces"})     # _surface copies each
     surfaces = raw.get("surfaces", [])
     if not isinstance(surfaces, list):
         raise MappingError("a mapping's surfaces are a list")
@@ -161,6 +263,8 @@ def normalize(raw):
     if not isinstance(masks, list):
         raise MappingError("a mapping's masks are a list")
     out["masks"] = masks
+    if "welds" in raw:
+        out["welds"] = _welds(raw["welds"], set(ids))
     return out
 
 
@@ -256,19 +360,32 @@ def apply(mapping, edit):
             raise MappingError("an order lists every surface once")
         m["surfaces"] = surfaces
         return m
+    if op in (MAP_WELD, MAP_UNWELD):
+        _weld(m, edit, op == MAP_WELD)
+        return m
     s = find(m, edit.get("surface"))
     if op == MAP_REMOVE:
         m["surfaces"] = [x for x in m["surfaces"] if x is not s]
+        if "welds" in m:
+            m["welds"] = _welds(m["welds"], {x["id"] for x in m["surfaces"]})
     elif op == MAP_POINTS:
         which, points = edit.get("which", "to"), edit.get("points")
-        if which not in WHICH:
-            raise MappingError(f"points are a surface's {WHICH}, not {which!r}")
+        if which not in (*WHICH, MESH):
+            raise MappingError(f"points are a surface's {(*WHICH, MESH)}, not {which!r}")
         if not isinstance(points, list):
-            raise MappingError(f"points are a list of [n, x, y], not {points!r}")
-        corners = [list(p) for p in s[which]]
-        for n, x, y in map(_point, points):
-            corners[n - 1] = [x, y]
-        s[which] = corners
+            raise MappingError(f"points are a list of [n, x, y] (a mesh's: [row, col, x, y]), not {points!r}")
+        if which == MESH:
+            _move_mesh(m, s, points, edit.get("snap"))
+        else:
+            moved = {}
+            for n, x, y in map(_point, points):
+                moved[n] = _xy([x, y], f"surface {s['id']}'s corner {n}")
+            if which == "to":
+                _move_corners(m, s, moved, edit.get("snap"))
+            else:
+                s[which] = [moved.get(n, list(p)) for n, p in enumerate(s[which], 1)]
+    elif op == MAP_MESH:
+        _set_mesh(s, edit)
     elif op == MAP_SURFACE:
         for key in ("name", "input", "flip", "turn"):
             if key in edit:
@@ -281,6 +398,120 @@ def apply(mapping, edit):
     if index is not None:
         m["surfaces"][index] = _surface(s)
     return m
+
+
+def _set_mesh(s, edit):
+    """A map_mesh edit on surface s (in place)."""
+    if edit.get("remove"):
+        s.pop("mesh", None)
+        return
+    old = s.get("mesh")
+    rows = _whole(edit.get("rows", old["rows"] if old else 2), "a mesh's rows", 1, meshes.MOST)
+    cols = _whole(edit.get("cols", old["cols"] if old else 2), "a mesh's columns", 1, meshes.MOST)
+    smooth = edit.get("smooth", old["smooth"] if old else False)
+    if not isinstance(smooth, bool):
+        raise MappingError(f"a mesh's smooth is true or false, not {smooth!r}")
+    if old is None or edit.get("reset"):
+        points = meshes.regular_list(rows, cols)
+    elif (rows, cols) != (old["rows"], old["cols"]):
+        points = meshes.resample(old, rows, cols)       # its shape, as it is drawn now
+    else:
+        points = old["points"]
+    s["mesh"] = {**(old or {}), "rows": rows, "cols": cols, "smooth": smooth, "points": points}
+
+
+def _partners(m, sid, n):
+    """The corners welded to corner n of surface sid: [[surface id, n], ...]."""
+    return [ref for group in m.get("welds", []) if [sid, n] in group for ref in group if ref != [sid, n]]
+
+
+def _move_corners(m, s, moved, snap):
+    """Move corners of surface s's pin ({n: [x, y]}, checked), snapping (map_points' "snap")
+    and carrying the corners welded to them (in place)."""
+    if snap is not None:
+        rx, ry = _pair(snap, "snap")
+        if rx <= 0 or ry <= 0:
+            raise MappingError(f"a snap is two radii over 0, not {snap!r}")
+        own = {(s["id"], n) for n in moved} | {tuple(ref) for n in moved for ref in _partners(m, s["id"], n)}
+        targets = [xy for o in m["surfaces"] if o["id"] != s["id"]
+                   for k, xy in enumerate(o["to"], 1) if (o["id"], k) not in own]
+        best = None                             # (how near, the corner, where it lands)
+        for n, (x, y) in moved.items():
+            for tx, ty in targets:
+                d = ((tx - x) / rx) ** 2 + ((ty - y) / ry) ** 2
+                if d <= 1 and (best is None or d < best[0]):
+                    best = (d, n, [float(tx), float(ty)])
+        if best is not None:
+            _, nearest, (tx, ty) = best
+            dx, dy = tx - moved[nearest][0], ty - moved[nearest][1]
+            moved = {n: ([tx, ty] if n == nearest else [x + dx, y + dy]) for n, (x, y) in moved.items()}
+    s["to"] = [list(moved.get(n, p)) for n, p in enumerate(s["to"], 1)]
+    for n, xy in moved.items():
+        for sid, k in _partners(m, s["id"], n):
+            other = find(m, sid)
+            other["to"] = [list(xy) if j == k else p for j, p in enumerate(other["to"], 1)]
+
+
+def _move_mesh(m, s, points, snap):
+    """Move mesh points of surface s ([[row, col, x, y]] on the output; in place): a corner is
+    the pin's, so it moves first, then the others land where they are told on the new pin."""
+    mesh = s.get("mesh")
+    if not mesh:
+        raise MappingError(f"surface {s['id']} has no mesh")
+    rows, cols = mesh["rows"], mesh["cols"]
+    corners, inner = {}, []
+    for p in points:
+        if not (isinstance(p, (list, tuple)) and len(p) == 4):
+            raise MappingError(f"a mesh point is [row, col, x, y], not {p!r}")
+        r, c = _whole(p[0], "a mesh point's row", 0, rows), _whole(p[1], "a mesh point's column", 0, cols)
+        xy = _xy(p[2:], f"surface {s['id']}'s mesh point {r}, {c}")
+        n = _corner(mesh, r, c)
+        if n is not None:
+            corners[n] = xy
+        else:
+            inner.append((r, c, xy))
+    if corners:
+        _move_corners(m, s, corners, snap)
+    if inner:
+        pin = regions.homography(regions.UNIT, s["to"])
+        if pin is None:
+            raise MappingError(f"surface {s['id']}'s corner pin is too out of shape to place mesh points in")
+        unit = meshes.through(np.linalg.inv(pin), [xy for _, _, xy in inner])
+        moved = [list(p) for p in mesh["points"]]
+        for (r, c, _), (x, y) in zip(inner, unit):
+            moved[r * (cols + 1) + c] = [float(x), float(y)]
+        s["mesh"] = {**mesh, "points": moved}
+
+
+def _weld(m, edit, weld):
+    """A map_weld (weld) or map_unweld edit (in place)."""
+    chosen = edit.get("points")
+    if not isinstance(chosen, list) or not chosen:
+        raise MappingError(f"welded corners are [[surface id, n], ...], not {chosen!r}")
+    refs = []
+    for p in chosen:
+        if not (isinstance(p, (list, tuple)) and len(p) == 2):
+            raise MappingError(f"a welded corner is [surface id, n], not {p!r}")
+        ref = [find(m, p[0])["id"], _point([p[1], 0, 0])[0]]
+        if ref not in refs:
+            refs.append(ref)
+    welds = m.get("welds", [])
+    if not weld:
+        m["welds"] = _welds([[ref for ref in g if ref not in refs] for g in welds], {x["id"] for x in m["surfaces"]})
+        return
+    touched = [g for g in welds if any(ref in g for ref in refs)]
+    group = []
+    for ref in refs + [ref for g in touched for ref in g]:
+        if ref not in group:
+            group.append(ref)
+    if len(group) < 2 or len({sid for sid, _ in group}) != len(group):
+        raise MappingError("a weld joins corners of two or more surfaces, one corner of each")
+    sid, n = refs[0]
+    x, y = find(m, sid)["to"][n - 1]
+    for sid, n in group:
+        other = find(m, sid)
+        other["to"] = [[x, y] if k == n else p for k, p in enumerate(other["to"], 1)]
+    m["welds"] = [g for g in welds if g not in touched] + [group]
 
 
 def _number(v, what):
@@ -311,14 +542,23 @@ def transform(mapping, edit, size):
     if not isinstance(chosen, list) or not chosen:
         raise MappingError(f"a transform's points are [[surface id, n], ...], not {chosen!r}")
     w, h = size
-    picked = {}                     # surface id -> {n: (x, y) px}, in the order named
+    picked = {}                     # surface id -> {n or (row, col): (x, y) px}, in the order named
     for p in chosen:
-        if not (isinstance(p, (list, tuple)) and len(p) == 2):
-            raise MappingError(f"a transform's point is [surface id, n], not {p!r}")
+        if not (isinstance(p, (list, tuple)) and len(p) in (2, 3)):
+            raise MappingError(f"a transform's point is [surface id, n] (a mesh's: [surface id, row, col]), not {p!r}")
         s = find(mapping, p[0])
-        n = _point([p[1], 0, 0])[0]
-        x, y = s[which][n - 1]
-        picked.setdefault(s["id"], {})[n] = (x * w, y * h)
+        if len(p) == 2:
+            at = _point([p[1], 0, 0])[0]
+            x, y = s[which][at - 1]
+        elif which != "to" or not s.get("mesh"):
+            raise MappingError(f"mesh points are moved on the output, on a surface with a mesh, not {p!r}")
+        else:
+            mesh = s["mesh"]
+            r = _whole(p[1], "a mesh point's row", 0, mesh["rows"])
+            c = _whole(p[2], "a mesh point's column", 0, mesh["cols"])
+            at = _corner(mesh, r, c) or (r, c)
+            x, y = s["to"][at - 1] if isinstance(at, int) else mesh_output(s)[r][c]
+        picked.setdefault(s["id"], {})[at] = (x * w, y * h)
     if edit.get("about") is not None:
         ax, ay = _pair(edit["about"], "about")
         cx, cy = ax * w, ay * h
@@ -330,14 +570,21 @@ def transform(mapping, edit, size):
     k = _number(edit.get("scale", 1), "scale")
     turn = math.radians(_number(edit.get("rotate", 0), "rotate"))
     cos, sin = math.cos(turn), math.sin(turn)
-    out = []
+    def moved(x, y):
+        ox, oy = (x - cx) * k, (y - cy) * k                 # +y is down, so this turns clockwise
+        return [(cx + ox * cos - oy * sin + dx) / w, (cy + ox * sin + oy * cos + dy) / h]
+
+    out, mesh_out = [], []          # the corners first: mesh points land on the moved pins
     for sid, pts in picked.items():
-        moved = []
-        for n, (x, y) in sorted(pts.items()):
-            ox, oy = (x - cx) * k, (y - cy) * k             # +y is down, so this turns clockwise
-            moved.append([n, (cx + ox * cos - oy * sin + dx) / w, (cy + ox * sin + oy * cos + dy) / h])
-        out.append({"op": MAP_POINTS, "surface": sid, "which": which, "points": moved})
-    return out
+        corners = sorted(n for n in pts if isinstance(n, int))
+        inner = [rc for rc in pts if not isinstance(rc, int)]
+        if corners:
+            out.append({"op": MAP_POINTS, "surface": sid, "which": which,
+                        "points": [[n, *moved(*pts[n])] for n in corners]})
+        if inner:
+            mesh_out.append({"op": MAP_POINTS, "surface": sid, "which": MESH,
+                             "points": [[r, c, *moved(*pts[(r, c)])] for r, c in inner]})
+    return out + mesh_out
 
 
 class Mappings:

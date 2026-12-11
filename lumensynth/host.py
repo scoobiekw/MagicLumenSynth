@@ -244,6 +244,7 @@ PICK = "pick"                       # /lumensynth/<tracker>/pick <x> <y>: its hu
 PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
 SURFACE_ADDRESS = PREFIX + "/{instance}/surface/{surface}/{which}/{n}"   # a Mapping's corner (feedback too)
 WHICH_ADDRESS = {"corner": "to", "from": "from"}    # the address's word -> the surface's field
+MESH_ADDRESS = PREFIX + "/{instance}/surface/{surface}/mesh/{row}/{col}"   # a mesh point, on the output (feedback too)
 
 
 def _measure_trigger(raw):
@@ -1288,6 +1289,7 @@ class Host:
         /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a corner of its corner pin
         /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     a corner of its input region
         /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        the whole pin, in output px
+        /lumensynth/<mapping>/surface/<id>/mesh/<row>/<col> <x> <y>   a mesh point, on the output
         /lumensynth/<mapping>/mapping/save <name>, .../mapping/load <name>   mapping files"""
         parts = name.strip("/").split("/")
         if len(parts) < 4 or parts[0] != PREFIX.strip("/"):
@@ -1309,6 +1311,11 @@ class Host:
                     return False, "not a point x y"
                 edit = {"op": mapping_module.MAP_POINTS, "id": inst.id, "surface": parts[3],
                         "which": WHICH_ADDRESS[parts[4]], "points": [[int(parts[5]), float(args[0]), float(args[1])]]}
+            elif len(parts) == 7 and parts[4] == "mesh" and parts[5].isdigit() and parts[6].isdigit():
+                if not numbers:
+                    return False, "not a point x y"
+                edit = {"op": mapping_module.MAP_POINTS, "id": inst.id, "surface": parts[3], "which": mapping_module.MESH,
+                        "points": [[int(parts[5]), int(parts[6]), float(args[0]), float(args[1])]]}
             elif len(parts) == 5 and parts[4] == "nudge":
                 if not numbers:
                     return False, "not a move dx dy (output px)"
@@ -1750,12 +1757,16 @@ class Host:
                                 for k, v in mod.settings().items()]
                 if routers.of(inst) is not None:    # how many inputs a controller's row offers
                     out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
-                if mapping_module.is_mapping(inst):     # its surfaces' corners
+                if mapping_module.is_mapping(inst):     # its surfaces' corners and mesh points
                     for surface in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
                         for word, which in WHICH_ADDRESS.items():
                             out += [(SURFACE_ADDRESS.format(instance=inst.id, surface=surface["id"], which=word,
                                                             n=n + 1), [float(x), float(y)])
                                     for n, (x, y) in enumerate(surface[which])]
+                        mesh = surface.get("mesh")      # its mesh points, unless there are very many
+                        if mesh and (mesh["rows"] + 1) * (mesh["cols"] + 1) <= mapping_module.MESH_FEEDBACK_MOST:
+                            out += [(MESH_ADDRESS.format(instance=inst.id, surface=surface["id"], row=r, col=c), xy)
+                                    for r, row in enumerate(mapping_module.mesh_output(surface) or []) for c, xy in enumerate(row)]
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))

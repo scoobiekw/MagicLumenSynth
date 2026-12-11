@@ -139,7 +139,7 @@ import itertools
 import moderngl
 import numpy as np
 
-from . import compositor, mapping as mapping_module, regions, routers, screens, spectral, tracking
+from . import compositor, mapping as mapping_module, mesh as meshes, regions, routers, screens, spectral, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .ffgl_host import FfglService
@@ -319,7 +319,13 @@ class FullScreenService(SendService):
 
 SURFACE_VERTEX = """#version 330 core
 uniform vec4 box;       // the surface's bounding box on the output: x0, y0, x1, y1, GL's 0..1 (y up)
+uniform int meshed;     // 1: a mesh's triangles (mesh.triangles), from its vertices
+in vec4 in_position;    // a mesh vertex: its clip position, homogeneous (the pin's perspective)
+in vec2 in_grid;        // ... and the picture's grid position there
+out vec2 mesh_grid;
 void main() {
+    mesh_grid = in_grid;
+    if (meshed == 1) { gl_Position = in_position; return; }
     vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);
     gl_Position = vec4(mix(box.xy, box.zw, c) * 2.0 - 1.0, 0.0, 1.0);
 }
@@ -333,13 +339,19 @@ uniform mat3 to_input;      // the unit square -> the input region (frame-relati
 uniform ivec2 flip;
 uniform int turn;           // quarter turns clockwise
 uniform float opacity;      // the surface's (premultiplied: it scales all four)
+uniform int meshed;         // 1: drawn as its mesh, which gives the picture's position
+in vec2 mesh_grid;
 out vec4 picture;
 void main() {
-    vec2 p = vec2(gl_FragCoord.x / out_size.x, 1.0 - gl_FragCoord.y / out_size.y);
-    vec3 q = to_unit * vec3(p, 1.0);
-    if (q.z <= 0.0) discard;
-    vec2 uv = q.xy / q.z;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
+    vec2 uv;
+    if (meshed == 1) uv = clamp(mesh_grid, 0.0, 1.0);
+    else {
+        vec2 p = vec2(gl_FragCoord.x / out_size.x, 1.0 - gl_FragCoord.y / out_size.y);
+        vec3 q = to_unit * vec3(p, 1.0);
+        if (q.z <= 0.0) discard;
+        uv = q.xy / q.z;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
+    }
     uv = mix(uv, 1.0 - uv, vec2(flip));
     for (int i = 0; i < turn; i++) uv = vec2(uv.y, 1.0 - uv.x);     // what the turned picture shows here
     vec3 r = to_input * vec3(uv, 1.0);
@@ -365,7 +377,8 @@ class MappingService(SendService):
         self.surface_program = ctx.program(vertex_shader=SURFACE_VERTEX, fragment_shader=PRELUDE + SURFACE)
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
-        self._key, self._surfaces = None, []    # the surfaces as last drawn, and their matrices
+        self._raw, self._surfaces = None, None  # the mapping as last drawn, and its surfaces' geometry
+        self._meshes = []                       # the mesh vertex buffers and arrays it made
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -375,13 +388,17 @@ class MappingService(SendService):
         """The Mapping's output, (width, height) px."""
         return max(1, int(round(params["width"]))), max(1, int(round(params["height"])))
 
-    def _geometry(self, surfaces):
-        """[(surface, box, to_unit, to_input)] for the surfaces that can be drawn, as matrices."""
-        key = repr(surfaces)
-        if key == self._key:
+    def _geometry(self, raw):
+        """[(surface, box, to_unit, to_input, mesh vertex array or None)] for the surfaces of the
+        instance's mapping field `raw` that can be drawn. Made again only when the Host gives the
+        field a new value (an edit), so a dense mesh costs nothing on a frame it doesn't change."""
+        if raw is self._raw and self._surfaces is not None:
             return self._surfaces
+        for obj in self._meshes:
+            obj.release()
+        self._meshes = []
         out = []
-        for s in surfaces:
+        for s in mapping_module.normalize(raw)["surfaces"]:
             pin, region = regions.homography(regions.UNIT, s["to"]), regions.homography(regions.UNIT, s["from"])
             if pin is None or region is None:
                 continue                        # a degenerate quad: nothing to draw
@@ -391,21 +408,26 @@ class MappingService(SendService):
                 to_unit = -to_unit              # w > 0 inside the pin (the shader discards w <= 0)
             xs, ys = [p[0] for p in s["to"]], [p[1] for p in s["to"]]
             box = tuple(min(max(v, 0.0), 1.0) for v in (min(xs), 1.0 - max(ys), max(xs), 1.0 - min(ys)))
-            if box[0] < box[2] and box[1] < box[3]:
-                out.append((s, box, _gl_matrix(to_unit), _gl_matrix(region)))
-        self._key, self._surfaces = key, out
+            vao = None
+            if s.get("mesh"):                   # its triangles, through the pin (mesh.py)
+                buffer = self.graph.ctx.buffer(meshes.triangles(pin, *meshes.fine(s["mesh"])).tobytes())
+                vao = self.graph.ctx.vertex_array(self.surface_program, [(buffer, "4f 2f", "in_position", "in_grid")])
+                self._meshes += [vao, buffer]
+            if vao is not None or (box[0] < box[2] and box[1] < box[3]):
+                out.append((s, box, _gl_matrix(to_unit), _gl_matrix(region), vao))
+        self._raw, self._surfaces = raw, out
         return out
 
     def _draw(self, inst, size, params):
         """Each visible surface in order, times its opacity (its per-surface parameters,
         <surface id>_visible and _opacity), premultiplied over those beneath."""
         ctx, prog = self.graph.ctx, self.surface_program
-        surfaces = self._geometry(mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"])
+        surfaces = self._geometry(inst.extra.get(mapping_module.FIELD))
         prog["out_size"].value = (float(size[0]), float(size[1]))
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
         try:
-            for s, box, to_unit, to_input in surfaces:
+            for s, box, to_unit, to_input, mesh_vao in surfaces:
                 opacity = params.get(f"{s['id']}_opacity", 1.0) if params.get(f"{s['id']}_visible", True) else 0.0
                 wire = self.graph.wire_texture(inst, f"picture{s['input']}")
                 if wire is None or opacity <= 0.0:
@@ -415,10 +437,13 @@ class MappingService(SendService):
                 self.sampler.use(0)
                 for name, value in (("source", 0), ("source_kind", kind), ("box", box), ("to_unit", to_unit),
                                     ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
-                                    ("opacity", float(min(opacity, 1.0)))):
+                                    ("opacity", float(min(opacity, 1.0))), ("meshed", int(mesh_vao is not None))):
                     if name in prog:
                         prog[name].value = value
-                self.surface_vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
+                if mesh_vao is not None:
+                    mesh_vao.render(moderngl.TRIANGLES)
+                else:
+                    self.surface_vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
         finally:
             self.sampler.clear(0)
             ctx.blend_func = moderngl.DEFAULT_BLENDING
@@ -461,7 +486,7 @@ class MappingService(SendService):
         return (inst.extra.get(mapping_module.FIELD) or {}).get("screen")
 
     def release(self):
-        for obj in (self.surface_vao, self.surface_program, self.sampler,
+        for obj in (*self._meshes, self.surface_vao, self.surface_program, self.sampler,
                     self.output_fbo, self.output):
             if obj is not None:
                 obj.release()
