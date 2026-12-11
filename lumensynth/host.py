@@ -123,6 +123,11 @@ A Router's inputs grow with its wires (inputs(): up to the highest wired, plus o
 patch needs no more than its wires to reopen with the same inputs.
 A Matrix router's (matrix.py) inputs and outputs grow the same way; each output is a quantized
 parameter, /lumensynth/<matrix>/output<n> <input n> (0: nothing), and matrix() is its grid.
+With its use_take on, those changes are held until its take Trigger lands, and land with it.
+    /lumensynth/<matrix>/salvo/save <name>     save a Salvo (matrix.py): what is held for Take,
+                                               else every output's routing; kept in the patch
+    /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
+    /lumensynth/<matrix>/salvo/remove <name>
 New instances added by a live edit without a name get a readable one ("Matrix 2": edits.readable).
 A Trigger with a fade (an Auto, such as the Mixer's) fades a float over beats as it lands; a
 control message setting that float stops the fade (fades.py).
@@ -217,6 +222,8 @@ NOT_IN_OSC = re.compile(r"[ #*,?\[\]{}]")       # characters an OSC address can'
 PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
 PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or recall; matched before
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
+SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (matrix.py)
+SALVO_ACTIONS = ("save", "load", "remove")
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name> (looks.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 PICK = "pick"                       # /lumensynth/<tracker>/pick <x> <y>: its hue from the dye there
@@ -350,6 +357,8 @@ class Host:
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
         self._queued = []                   # waiting to land, as fired: [(beat, instance, trigger or
                                             # quantized parameter, its new value or None)]
+        self._held = {}                     # a Matrix's changes held for Take (matrix.py):
+                                            # {id(instance): (instance, {crosspoint: value})}
         self._pending_edits = []            # edits (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
@@ -655,6 +664,8 @@ class Host:
                 elif suffix.startswith("mod/"):
                     setting = suffix.split("/")[1]
                     ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
+                elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
+                    ok = self._hold_value(inst, p, args, norm=suffix == "norm")     # waits for Take
                 elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
                     ok = self._queue_value(inst, p, args, norm=suffix == "norm")
                 elif suffix == "depth":
@@ -663,6 +674,8 @@ class Host:
                     ok = inst.values.set(p.id, args, norm=suffix == "norm")
                     if ok:
                         self.fades.stop(inst, p.id)         # a hand on it stops an Auto
+                    if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
+                        self._release_held(set(map(id, self.graph.instances.values())))
                 why = NOT_A_VALUE
         if not ok:
             log.warning("ignored control message %s %s: %s", address, list(args), why)
@@ -680,6 +693,9 @@ class Host:
         preset = self._preset_message(name, args)
         if preset is not None:
             return preset
+        salvo = self._salvo_message(name, args)
+        if salvo is not None:
+            return salvo
         look = self._look_message(name, args)
         if look is not None:
             return look
@@ -831,11 +847,38 @@ class Host:
         v = inst.values.coerce(p, args, norm)
         return v is not None and self._fire(inst, p, value=v)
 
+    def _hold_value(self, inst, p, args, norm=False):
+        """A change to a Matrix's crosspoint while it uses Take: checked now, and held until its
+        take Trigger lands (the last change to each crosspoint wins). A change to it still waiting
+        for the quantize point from before use take was on is dropped: this one replaces it."""
+        if norm and p.type not in ("float", "choice"):
+            return False
+        v = inst.values.coerce(p, args, norm)
+        if v is None:
+            return False
+        self._held.setdefault(id(inst), (inst, {}))[1][p.id] = v
+        self._queued = [q for q in self._queued if not (q[1] is inst and q[2] == p.id)]   # it replaces
+        return True
+
+    def _release_held(self, live):
+        """Drop what instances that have gone held, and send on, as ordinary quantized changes, what
+        a Matrix that has stopped using Take held."""
+        for key, (inst, ports) in list(self._held.items()):
+            if id(inst) not in live:
+                del self._held[key]
+            elif not matrix_module.holds(inst):
+                del self._held[key]
+                for pid, value in ports.items():
+                    p = inst.manifest.parameter(pid)
+                    if p is not None:
+                        self._fire(inst, p, value=value)
+
     def _land_triggers(self):
         """Land the Triggers whose point the master clock has reached, in the order they were
         fired: each one's count, as the shader sees it, goes up, and the parameters it swaps
         (manifest "swaps": a Router's Take) swap. Quantized parameter changes land with them."""
         beat, live = self.clock.beat, set(map(id, self.graph.instances.values()))
+        self._release_held(live)
         due = [q for q in self._queued if q[0] <= beat + BEAT_EPSILON]
         self._queued = [q for q in self._queued if q[0] > beat + BEAT_EPSILON and id(q[1]) in live]
         changed = False
@@ -856,6 +899,10 @@ class Host:
                 inst.values.set(p.swaps[0], [b])
                 inst.values.set(p.swaps[1], [a])
                 changed = True
+            if tid == matrix_module.TAKE and matrix_module.is_matrix(inst):    # a Matrix's Take
+                for pid, value in self._held.pop(id(inst), (inst, {}))[1].items():
+                    if inst.manifest.parameter(pid) is not None:
+                        changed = inst.values.set(pid, [value]) or changed
             for fn in list(self.trigger_listeners):
                 fn(inst.id, tid)
         if changed:
@@ -876,6 +923,79 @@ class Host:
         except (OSError, ValueError) as e:
             return False, str(e)
         return True, ""
+
+    def _salvo_message(self, name, args):
+        """/lumensynth/<matrix>/salvo/save|load|remove <name>, else None."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] != "salvo" or parts[3] not in SALVO_ACTIONS:
+            return None
+        if len(args) != 1 or not isinstance(args[0], str):
+            return False, "not a Salvo's name"
+        try:
+            {"save": self.save_salvo, "load": self.load_salvo, "remove": self.remove_salvo}[parts[3]](
+                parts[1], args[0], notify=False)            # apply_control_message notifies
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
+
+    def _matrix(self, instance_id):
+        inst = self._known_instance(instance_id)
+        if not matrix_module.is_matrix(inst):
+            raise ValueError(f"{instance_id!r} isn't a Matrix router")
+        return inst
+
+    def save_salvo(self, instance_id, name, notify=True):
+        """Save a Matrix's Salvo (matrix.py), replacing one of that name: the crosspoint changes
+        held for Take, or with none held, every output's routing as it stands. Returns {output
+        port: input number}. Raises ValueError: not a Matrix, or not a Salvo's name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            name = matrix_module.salvo_name(name)
+            held = self._held.get(id(inst), (inst, {}))[1]
+            ports = held or {p.id: inst.values.targets[p.id] for p in inst.manifest.outputs}
+            ports = {pid: int(round(v)) for pid, v in ports.items()}
+            kept = matrix_module.salvos(inst)
+            kept[name] = ports
+            inst.extra[matrix_module.SALVOS] = kept
+        if notify:
+            self._changed()
+        return ports
+
+    def load_salvo(self, instance_id, name, notify=True):
+        """Load a Matrix's Salvo: held for Take while its use_take is on, else applied at once
+        (not waiting for the quantize point). A crosspoint whose output the Matrix no longer has
+        is passed over. Raises ValueError: not a Matrix, or no Salvo of that name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            ports = matrix_module.salvos(inst).get(name.strip() if isinstance(name, str) else name)
+            if ports is None:
+                raise ValueError(f"{inst.name} has no Salvo {name!r}")
+            hold = matrix_module.holds(inst)
+            for pid, n in ports.items():
+                p = inst.manifest.parameter(pid)
+                if p is None or p.port is None or p.port[0] != matrix_module.CROSSPOINT:
+                    continue
+                if hold:
+                    self._hold_value(inst, p, [n])
+                else:
+                    self._queued = [q for q in self._queued if not (q[1] is inst and q[2] == pid)]
+                    inst.values.set(pid, [n])
+        if notify:
+            self._changed()
+
+    def remove_salvo(self, instance_id, name, notify=True):
+        """Remove a Matrix's Salvo. Raises ValueError: not a Matrix, or no Salvo of that name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            kept = matrix_module.salvos(inst)
+            if kept.pop(name.strip() if isinstance(name, str) else name, None) is None:
+                raise ValueError(f"{inst.name} has no Salvo {name!r}")
+            if kept:
+                inst.extra[matrix_module.SALVOS] = kept
+            else:
+                inst.extra.pop(matrix_module.SALVOS, None)
+        if notify:
+            self._changed()
 
     def preset_names(self, instance_id):
         """The names of the Presets that recall onto an instance (its module's), sorted ignoring
@@ -1145,6 +1265,8 @@ class Host:
         self._queued = [(point, graph.instances[q.id], pid, value)    # waiting Triggers and cuts
                         for point, q, pid, value in self._queued      # stay with the instances
                         if graph.instances.get(q.id) is not None]     # the edit keeps
+        self._held = {id(graph.instances[q.id]): (graph.instances[q.id], ports)  # and so do held
+                      for q, ports in self._held.values() if graph.instances.get(q.id) is not None}
         old.release()
         return True
 
@@ -1296,14 +1418,15 @@ class Host:
 
     def matrix(self, instance_id):
         """A Matrix router's grid, as the Parameters pane draws it (matrix.grid), with the
-        crosspoints waiting for its quantize point. Raises KeyError for an instance that isn't a
-        Matrix."""
+        crosspoints waiting for its quantize point and those held for its Take. Raises KeyError
+        for an instance that isn't a Matrix."""
         with self.lock:
             inst = self._instance(instance_id)
             if inst is None or not matrix_module.is_matrix(inst):
                 raise KeyError(f"no Matrix router {instance_id!r} in the patch")
             pending = {pid: value for _, q, pid, value in self._queued if q is inst}     # the last one wins
-            return matrix_module.grid(inst, self.graph.instances, pending)
+            held = self._held.get(id(inst), (inst, {}))[1]
+            return matrix_module.grid(inst, self.graph.instances, pending, held)
 
     def watch(self, instance_ids):
         """Set the instances the window shows (Viewers; an Output's full preview): from the next frame they
