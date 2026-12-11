@@ -48,6 +48,70 @@ those Measurements steer the optics: x moves Interference's Path offset and the 
 angle, y turns the fringes' tilt. Replace the spot with a Camera In, and a hand or a light moved in
 front of the camera plays the same patch.
 
+## The camera patches
+
+Five patches play from a **Camera In** (the first camera, `device` any; type a camera's name to
+choose another). Each feeds a **Tracker**, or uses the camera's picture as light, and each opens
+without a camera: Camera In then shows nothing, the Tracker measures an empty picture and the
+optics sit at rest, so the patch is ready for when you plug one in. The Trackers' dish is 2 (half
+heights), so it takes in the whole of a 16:9 camera picture; at 1 it would leave out the sides. A
+Tracker's Measurements are named after it (`Hand/x`, `Dye/blobs`): rename the Tracker and its
+Followers follow. `tests/test_lumensynth_patches.py` plays each one from generated pictures.
+
+### `camera_hand.json`: Camera: your hand as a controller
+
+The brightness key with **Auto** (Otsu's threshold, so the room's light needn't be set by hand)
+follows the brightest thing in front of the camera: a hand lit against a dark background, or a
+phone's torch. Followers of `Hand/x` and `Hand/y` move the Fringes' Path offset and turn their tilt;
+`Hand/area` (gain 3) turns the Wedge's analyser from crossed towards parallel, so bringing the hand
+nearer swaps the wedge's colours for their complements. **Lost** is centre: with nothing keyed the
+fringes drift back to rest. Auto always keys the brighter part of what the camera sees, so against an
+even, dark background that means the hand; in front of a lamp or a window, turn Auto off and set the
+threshold above them. The Tracker's overlay (its Viewer) marks the centroid it found.
+
+### `camera_colour_key.json`: Camera: a colour key
+
+The colour key follows a **dye**: pixels whose hue is within **Tolerance** of **Hue** (green here,
+which skin and warm room light seldom are; click a colour in the Tracker's Viewer to pick another).
+Greys, black and white never match. The **Mask** output is the camera's picture where the dye is,
+transparent elsewhere. `Dye/blobs` counts the dye's separate patches, reading 1 at **Most** (6):
+each green thing shown adds segments to the Kaleidoscope's 3, and `Dye/x` turns it. Hold up green
+cards one at a time.
+
+### `camera_motion.json`: Camera: motion and flow
+
+The motion key keys what changed since the frame before, and the Tracker's optical flow measures
+which way it moved: `Motion/flow_x` and `flow_y` (across and up and down) and `Motion/swirl`
+(round). Moving across the camera turns the Rings' **Flow** (rings grow or shrink), up and down
+tilts the Film's fringes, and a circling hand spins the kaleidoscope (**Stir**). The Followers'
+release is long (1.5 to 2 s), so a stir carries on after you stop, like a spoon in a cup.
+
+### `camera_clean_plate.json`: Camera: clean plate, walk in to cut
+
+1. Empty the scene and press the Tracker's **Clean plate** (Parameters, Key): the brightness key
+   then measures only what is brighter than that picture, so the room, its lamps and windows drop
+   out. **Clear plate** forgets it.
+2. Walk in. **What's new** (the Mask) is you; **You, in light** puts laser fringes only there
+   (a Mixer in Intersect: the Mask's coverage, the fringes' colour).
+3. The patch's **Measurement trigger** (`measure_triggers`; the **Measurements** list shows it under
+   `area`, where **+ Trigger…** adds another) fires the Looks' **Take** when `Scene/area` rises past 0.15,
+   and re-arms once it falls below 0.10. The Take waits for the next beat, then puts the Preview
+   (you, in light) on air. Walk out and in again to take the camera back.
+
+Until you keep a plate, the key takes everything brighter than its threshold, most of a lit room.
+Camera In shows black until the camera's first frame, so opening the patch in a lit room can fire
+one Take as the picture arrives: keep the plate, then press the Looks' **Take** to put the camera
+back on air.
+
+### `camera_light.json`: Camera: the camera as the light
+
+The camera's picture as light, not as a picture to measure. Into a Polarizer's **Light**, the camera
+shines through a strained sheet (a point load, read as stress) between parallel polarizers: the
+stress's colours over the room, turning with Spin. Into Interference's **Path**, each pixel's
+brightness is a path difference (Path scale 1200 nm), so the camera's picture comes out in thin-film
+colours: dark things black and white, bright things through the orders. An 8-bar LFO crossfades the
+two into Video Out.
+
 ## `matrix_router.json`: Matrix router: sources to screens
 
 Four light sources (Fringes, a Michel-Levy Wedge, a photoelastic Disc and a Spiral) into a **Matrix**,
@@ -100,6 +164,30 @@ The moire technique from one Pattern: **Lines** (fine circles) and a **Geometry*
 covers where exactly one of the two has a line, so the beats between them show as the moire. A
 **Color** duotone grades it, its **Mix** (wet and dry, every Effect has one) swinging on an LFO
 between the plain moire and the graded one.
+
+## `light_physics.json`: Light: thin film, beats and stacked retarders
+
+| Viewer | What it shows | How |
+|---|---|---|
+| **Thin film** | a draining soap film's bands: bright at the thinnest, then the orders' colours, fading to pastel where it is thicker than white light's coherence length | wavy lines' phase into Interference's Path (white light), 2000 nm a cycle; an LFO slides the film up and down |
+| **Two-line beats** | two spectral lines, 532 and 600 nm, each with its own fringes: where they are in step the fringes are sharp, where out of step they blur into each other's colours, every λ₁λ₂/Δλ (about 4700 nm) of path | Interference (Two lines) with 40 tilt fringes across, its Path offset on an LFO so the beats slide |
+| **One wedge** | a 1500 nm quartz wedge between crossed polarizers: black at zero retardance, the orders either side | Polarizer, Wedge 1500 |
+| **Wedge, plate, reversed wedge** | three retarders stacked through **Polarization**: the same wedge, a uniform 450 nm plate, and the wedge turned round (Wedge angle 180). The wedges cancel, leaving the plate's one flat colour; an LFO on the reversed wedge's thickness pulls them out of step, and bands sweep across | Polarizer → Polarizer → Polarizer, each one's Polarization into the next one's Sample |
+
+Retardances along the same fast axis add, and a wedge turned round has the opposite slope, so it
+takes away what the first one adds. `tests/test_lumensynth_patches.py` checks the flat colour and
+the beats.
+
+## `video_rack.json`: Video effects rack: another app's picture
+
+Another app's video through MagicLumenSynth's effects. **Texture In** takes a Spout sender (Windows)
+or Syphon server (macOS), **NDI In** an NDI source on the network; `source` any takes the first one
+found, or type a sender's name. A Bus Router (**Source**, cutting immediately) picks which goes on:
+`/lumensynth/source/program 2` for NDI. **Grade** (Color) saturates and posterizes it and turns its
+hue once every 4 bars; **Mirror** (Geometry) folds it left to right, breathing in and out on an LFO.
+With no source the Viewers stay black until one appears. To send the result back, add a **Video Out**
+after Mirror, and first type the other app's sender into Texture In's `source`: on "any" it could
+take the Video Out's own picture, a feedback loop.
 
 ## `magic_moire_studio.json`: Magic Moire Studio 1.6 as a patch
 
