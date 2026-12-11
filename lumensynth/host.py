@@ -1263,10 +1263,8 @@ class Host:
             elif len(parts) == 5 and parts[4] == "nudge":
                 if not numbers:
                     return False, "not a move dx dy (output px)"
-                state = self.mapping(inst.id)
-                surface, size = mapping_module.find(state["mapping"], parts[3]), state["size"]
-                edit = {"op": mapping_module.MAP_POINTS, "id": inst.id, "surface": surface["id"], "which": "to",
-                        "points": mapping_module.nudge(surface, float(args[0]), float(args[1]), size)}
+                edit = {"op": mapping_module.MAP_TRANSFORM, "id": inst.id, "which": "to",
+                        "points": [[parts[3], n] for n in (1, 2, 3, 4)], "move": [float(args[0]), float(args[1])]}
             else:
                 return None
             self.apply_edits([edit])
@@ -1282,12 +1280,14 @@ class Host:
 
     def mapping(self, instance_id):
         """A Mapping's surfaces as the page draws them: {"mapping" (mapping.py's form, normalized:
-        the default where the patch has none), "size": [width, height] (its output, px)}. Raises
-        ValueError for an instance that isn't a Mapping."""
+        the default where the patch has none), "size": [width, height] (its output, px),
+        "input_size": [width, height] (its input pictures': the canvas, px)}. Raises ValueError
+        for an instance that isn't a Mapping."""
         with self.lock:
             inst = self._mapping(instance_id)
             size = MappingService.output_size(self.graph.values(inst))
-            return {"mapping": mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), "size": list(size)}
+            return {"mapping": mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), "size": list(size),
+                    "input_size": list(self.size)}
 
     def mapping_names(self):
         """The mapping files kept (mapping.Mappings), sorted ignoring case."""
@@ -1423,8 +1423,9 @@ class Host:
         return self._map_history[iid]
 
     def _map_history_edits(self, before, edits):
-        """`edits` with a Mapping's undo, redo and gesture marks (mapping.HOST_OPS) turned into
-        the edits they stand for (host locked): (edits, the Mapping ids undone or redone), or
+        """`edits` with a Mapping's undo, redo and gesture marks and transforms (mapping.HOST_OPS)
+        turned into the edits they stand for (host locked; a transform reads the mapping as it was
+        before the batch): (edits, the Mapping ids undone or redone), or
         (None, ()) when nothing is left to apply. Raises ManifestError."""
         if not isinstance(edits, (list, tuple)):
             return edits, ()
@@ -1437,6 +1438,16 @@ class Host:
             raw = edits_module.instance(before, e.get("id"))
             if raw.get("module") != mapping_module.MODULE:
                 raise ManifestError(f"{raw['id']} isn't a Mapping")
+            if op == mapping_module.MAP_TRANSFORM:     # px: of the output, or of the input (the canvas)
+                inst = self.graph.instances[raw["id"]]
+                size = (MappingService.output_size(self.graph.values(inst)) if e.get("which", "to") == "to"
+                        else self.size)
+                try:
+                    moves = mapping_module.transform(mapping_module.of(raw), e, size)
+                except mapping_module.MappingError as err:
+                    raise ManifestError(f"{raw['id']}: {err}") from None
+                out += [{**m, "id": raw["id"]} for m in moves]
+                continue
             history = self._history(raw["id"])
             if op == mapping_module.MAP_GESTURE:
                 if e.get("gesture") not in ("start", "end"):
@@ -1771,8 +1782,9 @@ class Host:
         return out
 
     def _panes(self):
-        viewers = [i.id for i in self.graph.instances.values() if is_viewer(i)] if self.graph else []
-        return layout_module.panes_for(viewers)
+        instances = list(self.graph.instances.values()) if self.graph else []
+        return layout_module.panes_for([i.id for i in instances if is_viewer(i)],
+                                       mapping=any(mapping_module.is_mapping(i) for i in instances))
 
     def viewers(self):
         """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":

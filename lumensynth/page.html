@@ -206,6 +206,48 @@
   #graph .wire.selected { stroke-width: 4; }
   #graph .wire.target { stroke-width: 5; }
   #graph .hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+  /* the Mapping editor (#66) */
+  #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
+  #mapping .map-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #mapping .map-head .name { font-weight: 600; }
+  #mapping .map-head button.on { border-color: var(--accent); color: var(--accent); }
+  #mapping .dim, #mapping .hint { color: var(--dim); font-size: 11px; }
+  #mapping .map-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
+  #mapping .map-stage { flex: 1; min-width: 0; min-height: 120px; display: flex; align-items: center; justify-content: center;
+                        background: #0e1013; outline: none; overflow: hidden; }
+  #mapping .map-stage:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+  #mapping .map-frame { position: relative; background: #000; outline: 1px solid #343a43; }
+  #mapping .map-frame .clip { position: absolute; inset: 0; overflow: hidden; }
+  #mapping .map-frame img { position: absolute; max-width: none; }
+  #mapping .map-frame .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+  #mapping .map-frame svg { position: absolute; left: 0; top: 0; overflow: visible; user-select: none; touch-action: none; }
+  #mapping .surf { fill: #7fb4ff0d; stroke: var(--dim); stroke-width: 1.5; cursor: move; }
+  #mapping .surf.current { fill: #7fb4ff22; stroke: var(--accent); stroke-width: 2; }
+  #mapping .handle { fill: #0b0c0e; stroke: var(--text); stroke-width: 1.5; cursor: pointer; }
+  #mapping .handle.current { stroke: var(--accent); }
+  #mapping .handle.selected { fill: var(--warn); stroke: var(--warn); }
+  #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+  #mapping svg text.corner { fill: var(--accent); }
+  #mapping .boxsel { fill: #7fb4ff22; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+  #mapping .map-side { flex: 0 0 236px; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
+  #mapping .map-side h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 0; font-weight: 600; }
+  #mapping .map-list { list-style: none; margin: 0; padding: 2px 0; border: 1px solid var(--line); border-radius: 4px; max-height: 40%; overflow: auto; }
+  #mapping .map-list li { display: flex; gap: 6px; padding: 2px 6px; cursor: pointer; }
+  #mapping .map-list li.current { background: #22262d; color: var(--accent); }
+  #mapping .map-list li.over { outline: 1px dashed var(--accent); }
+  #mapping .map-list .in { margin-left: auto; color: var(--dim); font-size: 11px; }
+  #mapping .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  #mapping label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
+  #mapping .map-fields { display: flex; flex-direction: column; gap: 4px; }
+  #mapping input[type=number] { width: 4.5em; }
+  #mapping .bad { color: var(--bad); font-size: 12px; }
+  #mapping .bad:empty { display: none; }
+  #mapping { container-type: size; }
+  @container (max-width: 620px) {         /* a narrow pane: the side panel under the view */
+    #mapping .map-body { flex-direction: column; }
+    #mapping .map-stage { flex: 1 1 55%; }
+    #mapping .map-side { flex: 1 1 45%; }
+  }
 </style>
 </head>
 <body>
@@ -233,7 +275,7 @@
       <div>Leader: <span id="leader">-</span></div>
       <ul class="sources" id="sources"></ul>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
-      <button id="tap" title="Tap tempo (T)">Tap</button>
+      <button id="tap" title="Tap tempo">Tap</button>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
         <input type="checkbox" id="link"> Ableton Link</label> <span id="linkPeers"></span></div>
     </div>
@@ -1162,6 +1204,7 @@ function render(s) {
   looksPanel.update(s);
   dmxPanel.update(s);
   audioPanel.update();
+  mappingPane.update(s);
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);
@@ -1206,7 +1249,6 @@ async function boot() {
   $("tap").onclick = () => send(CFG.control.tap);
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
-  document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "t" && !/INPUT|SELECT/.test(e.target.tagName)) send(CFG.control.tap); });
   document.addEventListener("keydown", e => {         // Full Screen off, and on again (Resolume's key)
     if (e.key.toLowerCase() === "d" && e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey) {
       e.preventDefault();
@@ -2115,6 +2157,430 @@ const viewerPanes = (() => {
   });
   return {update, box: id => panes[id] ? panes[id].box : null};
 })();
+// ---------------------------------------------------------------- Mapping editor (#66)
+// The Mapping pane (mapping.py; MagicLumenSynth#64, "The editor pane") edits one Mapping's
+// surfaces: the one last selected in a node graph, else the one it showed, else the patch's first.
+// Output view: the Mapping's output (its wire's picture, cut to its own size) with each surface's
+// corner pin. Input view: the picture wired into the current surface's input, with the input
+// region of each surface that shows it. Drag a corner, or a surface's inside to move all four;
+// Shift-click adds to the selection; drag the background to select in a box. Arrows nudge the
+// selection by CFG.mapping.nudge px of the view's frame (Shift: more, Alt: less), Tab steps
+// through the corners, Ctrl+Z / Ctrl+Y undo and redo (the host keeps each Mapping's undo),
+// Delete removes the current surface. A drag is one gesture (map_gesture start ... end) around
+// map_points edits sent one at a time, each the latest position (so no faster than the host takes
+// them): one undo step. Nudge, rotate and scale are map_transform edits: the host does the maths,
+// a positive angle turning clockwise. Between drags the pane follows the host's state, so changes
+// over OSC or from another window show. The side panel's .map-extras is where the mesh, soft
+// edges and masks (#69-#71) go.
+const mappingPane = (() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const key = (sid, n) => `${sid}/${n}`;
+  const parse = k => { const i = k.lastIndexOf("/"); return [k.slice(0, i), Number(k.slice(i + 1))]; };
+  let box = null, nameEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
+  let mid = null, seen = null, view = "to", local = null, info = null, current = null, state = null;
+  let sel = new Set();                      // the selected points ("surface id/n") of this view
+  let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept}
+  let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
+  let shown = {src: null, frame: -1}, loading = false, listSig = "", dragged = null;
+  let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
+  let fw = 1, fh = 1;                       // the frame on screen, px
+
+  async function edit(edits) {
+    const r = await api("/api/edit", {edits});
+    msg.textContent = r.ok ? "" : r.error || "That edit can't apply";
+    return r;
+  }
+  const surfaces = () => (local ? local.surfaces : []);
+  const surface = sid => surfaces().find(x => x.id === sid);
+  const size = () => (view === "to" ? info.size : info.input_size);
+  const visible = () => {                   // the surfaces this view draws: in Input, those showing its picture
+    const cur = surface(current);
+    return view === "to" || !cur ? surfaces() : surfaces().filter(x => x.input === cur.input);
+  };
+  function chosen() {                       // the points an edit moves: the selection, or the current surface
+    if (sel.size) return [...sel].map(parse);
+    return current ? [1, 2, 3, 4].map(n => [current, n]) : [];
+  }
+
+  // ---- building
+  function button(text, title, fn) {
+    const b = el("button", {className: "small", textContent: text, title});
+    b.onclick = fn;
+    return b;
+  }
+  function labelled(text, input, title) {
+    const l = el("label", {title});
+    l.append(text, input);
+    return l;
+  }
+  function build() {
+    box = el("div", {className: "box", id: "mapping"});
+    box.append(el("h2", {textContent: "Mapping"}));
+    const head = el("div", {className: "map-head"});
+    nameEl = el("span", {className: "name"});
+    sizeEl = el("span", {className: "dim"});
+    viewBtns = {to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
+                from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from"))};
+    head.append(nameEl, viewBtns.to, viewBtns.from, sizeEl,
+                button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
+                button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
+    const body = el("div", {className: "map-body"});
+    stage = el("div", {className: "map-stage", tabIndex: 0});
+    frame = el("div", {className: "map-frame"});
+    clip = el("div", {className: "clip"});
+    img = el("img", {alt: ""});
+    none = el("div", {className: "none"});
+    clip.append(img, none);
+    svg = svgEl("svg", {});
+    frame.append(clip, svg);
+    stage.append(frame);
+    stage.onkeydown = onKey;
+    svg.addEventListener("pointerdown", onDown);
+    svg.addEventListener("pointermove", onMove);
+    svg.addEventListener("pointerup", onUp);
+    svg.addEventListener("pointercancel", onUp);
+    const side = el("div", {className: "map-side"});
+    list = el("ul", {className: "map-list"});
+    const listButtons = el("div", {className: "row"});
+    listButtons.append(
+      button("Add", "A new surface: all of picture 1 over the whole output", () => add({})),
+      button("Duplicate", "A copy of the current surface", () => current && add({copy: current})),
+      button("Delete", "Remove the current surface (Delete; Ctrl+Z brings it back)", removeCurrent),
+      button("↑", "Draw the current surface earlier (under the others)", () => reorder(-1)),
+      button("↓", "Draw the current surface later (over the others)", () => reorder(1)));
+    fields = {name: el("input", {type: "text", size: 12}), input: el("input", {type: "number", min: 1, max: 64, step: 1}),
+              flipH: el("input", {type: "checkbox"}), flipV: el("input", {type: "checkbox"}),
+              turn: button("Cycle corners", "Turn the picture a quarter turn clockwise inside its corners", () => current && edit([{op: "map_cycle", id: mid, surface: current}])),
+              rotate: el("input", {type: "number", value: 90, step: 1}), scale: el("input", {type: "number", value: 110, min: 1, step: 1})};
+    fields.name.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current, name: fields.name.value}]);
+    fields.input.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current, input: Number(fields.input.value)}]);
+    const flip = () => current && edit([{op: "map_surface", id: mid, surface: current, flip: [fields.flipH.checked, fields.flipV.checked]}]);
+    fields.flipH.onchange = fields.flipV.onchange = flip;
+    const surfaceBox = el("div", {className: "map-fields"});
+    const flips = el("div", {className: "row"});
+    flips.append(labelled("Flip H", fields.flipH, "Mirror the picture left to right"),
+                 labelled("Flip V", fields.flipV, "Mirror the picture top to bottom"), fields.turn);
+    const turning = el("div", {className: "row"});
+    turning.append(labelled("Rotate", fields.rotate, "Degrees; a positive angle turns clockwise"),
+                   button("↻", "Turn the selection (or the current surface) clockwise about its centre", () => transform({rotate: Number(fields.rotate.value)})),
+                   button("↺", "Turn it anticlockwise", () => transform({rotate: -Number(fields.rotate.value)})));
+    const scaling = el("div", {className: "row"});
+    scaling.append(labelled("Scale %", fields.scale, "Grow or shrink the selection (or the current surface) about its centre"),
+                   button("Scale", "Scale the selection by this much", () => transform({scale: Number(fields.scale.value) / 100})));
+    surfaceBox.append(labelled("Name", fields.name, "The surface's name (its id stays its OSC address)"),
+                      labelled("Input", fields.input, "Which of the Mapping's input pictures it shows (picture n)"),
+                      flips, turning, scaling);
+    const extras = el("div", {className: "map-extras"});
+    files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
+    fileName = el("input", {type: "text", size: 10, placeholder: "name"});
+    const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
+    fileRow.append(files, button("Load", "Replace this Mapping's surfaces and size with the file's (Ctrl+Z undoes the surfaces)", loadFile));
+    saveRow.append(fileName, button("Save", "Keep this Mapping's surfaces and size as a mapping file", saveFile));
+    msg = el("div", {className: "bad"});
+    const hint = el("div", {className: "hint"});                          // its steps: from CFG, in update
+    side.append(list, listButtons, surfaceBox, extras, el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
+    body.append(stage, side);
+    box.append(head, body);
+    box.hint = hint;
+    $("parked").append(box);                // a pane: tiles places it
+  }
+
+  // ---- what it shows
+  function setView(v) { if (v !== view) { view = v; sel = new Set(); shown = {src: null, frame: -1}; draw(); } }
+  function setMapping(id) {
+    if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
+    mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1};
+  }
+  function follow(s) {
+    const all = s.instances.filter(i => i.mapping);
+    const pick = s.selection;
+    if (pick && pick.n !== seen) {
+      seen = pick.n;
+      if (all.some(i => i.id === pick.instance)) setMapping(pick.instance);
+    }
+    if (!all.some(i => i.id === mid)) setMapping(all.length ? all[0].id : null);
+    return all.find(i => i.id === mid) || null;
+  }
+  function update(s) {
+    if (!box) build();
+    state = s;
+    const inst = follow(s);
+    if (!inst) { nameEl.textContent = "No Mapping in this patch"; return; }
+    info = inst.mapping;
+    if (!drag && !inflight && !pending) local = JSON.parse(JSON.stringify(info.mapping));    // OSC, another window
+    const added = before && surfaces().find(x => !before.has(x.id));
+    if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
+    if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
+    sel = new Set([...sel].filter(k => surface(parse(k)[0])));
+    nameEl.textContent = inst.name;
+    const n = CFG.mapping.nudge;
+    box.hint.textContent = `Drag corners or a surface; Shift-click adds; drag the background to select. `
+      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, Ctrl+Z / Ctrl+Y.`;
+    const names = JSON.stringify(s.mappings || []);
+    if (files.dataset.names !== names) {
+      files.dataset.names = names;
+      const was = files.value;
+      files.replaceChildren(...(s.mappings || []).map(m => new Option(m)));
+      if ((s.mappings || []).includes(was)) files.value = was;
+    }
+    if (box.offsetParent === null) return;  // not on screen: nothing to draw
+    draw();
+  }
+  function draw() {
+    if (!box || !info || !local) return;
+    for (const v in viewBtns) viewBtns[v].classList.toggle("on", v === view);
+    const [w, h] = size();
+    sizeEl.textContent = `${view === "to" ? "Output" : "Input"} ${w} × ${h}`;
+    drawList();
+    drawFields();
+    fit(w, h);
+    drawPicture();
+    drawOverlay();
+  }
+  function fit(w, h) {                      // the frame: the view's aspect, as large as the stage allows
+    const pad = 16, sw = Math.max(stage.clientWidth - 2 * pad, 10), sh = Math.max(stage.clientHeight - 2 * pad, 10);
+    const k = Math.min(sw / w, sh / h);
+    fw = Math.max(1, Math.round(w * k)); fh = Math.max(1, Math.round(h * k));
+    Object.assign(frame.style, {width: fw + "px", height: fh + "px"});
+    svg.setAttribute("width", fw); svg.setAttribute("height", fh);
+    svg.setAttribute("viewBox", `0 0 ${fw} ${fh}`);
+  }
+  function drawPicture() {
+    const canvas = state.canvas;
+    let src = null, text = "";
+    if (view === "to") src = mid;
+    else {
+      const cur = surface(current), port = cur ? `picture${cur.input}` : null;
+      const w = ((state.graph && state.graph.wires) || []).find(w => w.to[0] === mid && w.to[1] === port);
+      src = w ? w.from[0] : null;
+      text = cur ? `Nothing is wired into picture ${cur.input}` : "";
+    }
+    none.textContent = src ? "" : text;
+    img.hidden = !src;
+    if (!src) { shown = {src: null, frame: -1}; return; }
+    if (view === "to") {                    // the wire shows the output fitted into the canvas: cut it out
+      const [ow, oh] = info.size, k = Math.min(canvas[0] / ow, canvas[1] / oh);
+      const sx = fw / (ow * k), sy = fh / (oh * k);
+      Object.assign(img.style, {width: canvas[0] * sx + "px", height: canvas[1] * sy + "px",
+                                left: -(canvas[0] - ow * k) / 2 * sx + "px", top: -(canvas[1] - oh * k) / 2 * sy + "px"});
+    } else Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
+    const inst = state.instances.find(i => i.id === src);
+    const f = inst ? inst.thumb_frame : -1;
+    if (loading || f < 0 || (src === shown.src && f === shown.frame)) return;
+    loading = true;
+    const next = new Image();
+    next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; };
+    next.onerror = () => { loading = false; };
+    next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
+  }
+  function drawOverlay() {
+    svg.replaceChildren();
+    const order = visible().filter(x => x.id !== current).concat(visible().filter(x => x.id === current));
+    for (const x of order) {
+      const pts = x[view].map(([px, py]) => [px * fw, py * fh]), cur = x.id === current;
+      const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf" + (cur ? " current" : "")});
+      poly.dataset.sid = x.id;
+      svg.append(poly);
+      const label = svgEl("text", {x: pts[0][0] + 8, y: pts[0][1] + 16});
+      label.textContent = x.name;
+      svg.append(label);
+      pts.forEach(([px, py], i) => {
+        const k = key(x.id, i + 1);
+        const c = svgEl("circle", {cx: px, cy: py, r: 6, class: "handle" + (cur ? " current" : "") + (sel.has(k) ? " selected" : "")});
+        c.dataset.key = k;
+        const t = svgEl("title", {});
+        t.textContent = `${x.name}, corner ${i + 1}`;
+        c.append(t);
+        svg.append(c);
+        if (cur) {
+          const n = svgEl("text", {x: px + 9, y: py - 7, class: "corner"});
+          n.textContent = i + 1;
+          svg.append(n);
+        }
+      });
+    }
+    if (drag && drag.kind === "box" && drag.moved) {
+      const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
+      svg.append(svgEl("rect", {x: x0 * fw, y: y0 * fh, width: (x1 - x0) * fw, height: (y1 - y0) * fh, class: "boxsel"}));
+    }
+  }
+  function drawList() {
+    const sig = JSON.stringify([surfaces().map(x => [x.id, x.name, x.input]), current]);
+    if (sig === listSig) return;
+    listSig = sig;
+    list.replaceChildren(...surfaces().map(x => {
+      const li = el("li", {className: x.id === current ? "current" : "", draggable: true,
+                           title: `${x.id}: click to edit, drag to reorder (later surfaces draw over earlier ones)`});
+      li.append(el("span", {textContent: x.name}), el("span", {className: "in", textContent: `picture ${x.input}`}));
+      li.onclick = () => { current = x.id; sel = new Set([1, 2, 3, 4].map(n => key(x.id, n))); draw(); };
+      li.ondragstart = e => { dragged = x.id; e.dataTransfer.setData("text/x-surface", x.id); e.dataTransfer.effectAllowed = "move"; };
+      li.ondragover = e => { if (dragged && dragged !== x.id) { e.preventDefault(); li.classList.add("over"); } };
+      li.ondragleave = () => li.classList.remove("over");
+      li.ondrop = e => {
+        e.preventDefault(); li.classList.remove("over");
+        const ids = surfaces().map(s => s.id), from = ids.indexOf(dragged);
+        if (from < 0) return;
+        ids.splice(from, 1);
+        ids.splice(ids.indexOf(x.id) + (from <= ids.indexOf(x.id) ? 1 : 0), 0, dragged);
+        dragged = null;
+        edit([{op: "map_order", id: mid, order: ids}]);
+      };
+      li.ondragend = () => { dragged = null; };
+      return li;
+    }));
+  }
+  function drawFields() {
+    const cur = surface(current), idle = e => document.activeElement !== e;
+    for (const f of Object.values(fields)) f.disabled = !cur;
+    fields.rotate.disabled = fields.scale.disabled = false;
+    if (!cur) return;
+    if (idle(fields.name)) fields.name.value = cur.name;
+    if (idle(fields.input)) fields.input.value = cur.input;
+    fields.flipH.checked = cur.flip[0]; fields.flipV.checked = cur.flip[1];
+    fields.turn.textContent = `Cycle corners (${(cur.turn || 0) * 90}°)`;
+  }
+
+  // ---- edits
+  function transform(how) {
+    const points = chosen();
+    if (points.length && mid) edit([{op: "map_transform", id: mid, which: view, points, ...how}]);
+  }
+  async function add(how) {
+    before = new Set(surfaces().map(x => x.id));
+    if (!(await edit([{op: "map_add", id: mid, ...how}])).ok) before = null;
+  }
+  function reorder(d) {
+    const ids = surfaces().map(x => x.id), i = ids.indexOf(current), j = i + d;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    edit([{op: "map_order", id: mid, order: ids}]);
+  }
+  function removeCurrent() {
+    if (!current) return;
+    sel = new Set([...sel].filter(k => parse(k)[0] !== current));
+    edit([{op: "map_remove", id: mid, surface: current}]);
+  }
+  async function loadFile() {
+    if (!files.value || !mid) return;
+    const r = await api("/api/mapping", {action: "load", instance: mid, name: files.value});
+    msg.textContent = r.ok ? "" : r.error;
+  }
+  async function saveFile() {
+    const name = fileName.value.trim();
+    if (!name || !mid) return;
+    const r = await api("/api/mapping", {action: "save", instance: mid, name});
+    msg.textContent = r.ok ? "" : r.error;
+    if (r.ok) { fileName.value = ""; files.dataset.names = ""; }
+  }
+
+  // ---- dragging: one gesture, the latest position sent each time the last one is in
+  function at(e) {
+    const r = frame.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+  }
+  function onDown(e) {
+    if (e.button !== 0 || !mid) return;
+    e.preventDefault();
+    stage.focus();
+    const [x, y] = at(e), t = e.target;
+    let kind = "box";
+    if (t.dataset.key) {
+      const k = t.dataset.key;
+      current = parse(k)[0];
+      kind = "points";
+      if (e.shiftKey && sel.has(k)) { sel.delete(k); kind = "none"; }
+      else if (e.shiftKey) sel.add(k);
+      else if (!sel.has(k)) sel = new Set([k]);
+    } else if (t.dataset.sid) {
+      const ks = [1, 2, 3, 4].map(n => key(t.dataset.sid, n));
+      current = t.dataset.sid;
+      kind = "points";
+      if (e.shiftKey) ks.forEach(k => sel.add(k));
+      else if (!ks.every(k => sel.has(k))) sel = new Set(ks);
+    } else if (!e.shiftKey) sel = new Set();
+    const from = {};
+    for (const k of sel) { const [sid, n] = parse(k), s = surface(sid); if (s) from[k] = s[view][n - 1].slice(); }
+    drag = {kind, from, x0: x, y0: y, x, y, moved: false, kept: new Set(sel)};
+    svg.setPointerCapture(e.pointerId);
+    draw();
+  }
+  function onMove(e) {
+    if (!drag) return;
+    [drag.x, drag.y] = at(e);
+    if (!drag.moved && Math.hypot((drag.x - drag.x0) * fw, (drag.y - drag.y0) * fh) < 3) return;
+    drag.moved = true;
+    if (drag.kind === "points") {
+      const dx = drag.x - drag.x0, dy = drag.y - drag.y0, by = {};
+      for (const [k, [px, py]] of Object.entries(drag.from)) {
+        const [sid, n] = parse(k), s = surface(sid);
+        if (!s) continue;
+        s[view][n - 1] = [px + dx, py + dy];
+        (by[sid] = by[sid] || []).push([n, px + dx, py + dy]);
+      }
+      pending = Object.entries(by).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: view, points}));
+      pump();
+    } else if (drag.kind === "box") {
+      const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
+      sel = new Set(drag.kept);
+      for (const s of visible()) s[view].forEach(([px, py], i) => { if (px >= x0 && px <= x1 && py >= y0 && py <= y1) sel.add(key(s.id, i + 1)); });
+    }
+    drawOverlay();
+  }
+  function onUp() {
+    if (!drag) return;
+    drag = null;
+    if (gesture && !inflight && !pending) endGesture();     // else the last send ends it
+    draw();
+  }
+  async function pump() {
+    if (inflight || !pending) return;
+    const edits = pending, id = mid;
+    pending = null; inflight = true;
+    const start = gesture ? [] : [{op: "map_gesture", id, gesture: "start"}];
+    gesture = id;
+    try { await edit(start.concat(edits)); } catch (err) { /* the app is stopping */ }
+    inflight = false;
+    if (pending) pump();
+    else if (!drag && gesture) endGesture();
+  }
+  function endGesture() {
+    const id = gesture;
+    gesture = null;
+    edit([{op: "map_gesture", id, gesture: "end"}]);
+  }
+
+  // ---- keys, while the view has the focus
+  function stepPoint(d) {
+    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n)));
+    if (!all.length) return;
+    const at = sel.size ? Math.max(...[...sel].map(k => all.indexOf(k))) : (d > 0 ? -1 : 0);
+    const next = all[(at + d + all.length) % all.length];
+    sel = new Set([next]);
+    current = parse(next)[0];
+    draw();
+  }
+  function onKey(e) {
+    const k = e.key, ctrl = e.ctrlKey || e.metaKey, n = CFG.mapping.nudge;
+    if (!mid) return;
+    if (k.startsWith("Arrow") && !ctrl) {
+      const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step;
+      transform({move: {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k]});
+    } else if (k === "Tab" && !ctrl) stepPoint(e.shiftKey ? -1 : 1);
+    else if (ctrl && k.toLowerCase() === "z") edit([{op: e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
+    else if (ctrl && k.toLowerCase() === "y") edit([{op: "map_redo", id: mid}]);
+    else if ((k === "Delete" || k === "Backspace") && !ctrl) removeCurrent();     // not the node graph's box
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  addEventListener("resize", () => draw());
+  // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
+  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel],
+                                 surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0});
+  return {update};
+})();
 // ---------------------------------------------------------------- tiles (#76)
 // Every pane tiled by the patch's layout (layout.py, in /api/state): splits of panes with shared
 // gutters. This page shows one window's panes (?window=<id>; the host's own is "main"); the rest
@@ -2132,7 +2598,7 @@ const tiles = (() => {
   const change = op => api("/api/layout", op);
   function element(id) {
     if (id.startsWith(L().viewer_prefix)) return viewerPanes.box(id.slice(L().viewer_prefix.length));
-    return L().fixed.includes(id) ? $(DOM[id] || id) : null;
+    return L().fixed.includes(id) || L().optional.includes(id) ? $(DOM[id] || id) : null;
   }
   function name(id, s) {
     if (!id.startsWith(L().viewer_prefix)) return L().names[id] || id;

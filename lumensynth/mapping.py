@@ -38,11 +38,17 @@ The Host also takes, for its undo (Host.apply_edits, History):
     {"op": "map_gesture", "id", "gesture": "start" | "end"}   a drag: the map_points edits
                                                               between are one undo step
     {"op": "map_undo", "id"}, {"op": "map_redo", "id"}
+    {"op": "map_transform", "id", "which", "points": [[surface id, n], ...], "move"?, "rotate"?,
+     "scale"?, "about"?}
+        move, turn (clockwise) and scale a selection of points, in px of the output ("to") or of
+        the input picture ("from"): transform() makes it map_points edits (the editor pane's
+        nudge, rotate and scale, and OSC's nudge)
 
 Mapping files (Mappings): a calibration kept on its own, `<name>.lsmap` in the settings
 folder's `mappings` folder: {"format": 1, "mapping": {...}, "width", "height"}.
 """
 import copy
+import math
 import os
 import re
 import time
@@ -54,9 +60,10 @@ MODULE = "mapping"              # the Mapping module's id
 FIELD = "mapping"               # the instance field the Host keeps it in
 MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE = (
     "map", "map_points", "map_add", "map_remove", "map_order", "map_surface", "map_cycle")
-MAP_GESTURE, MAP_UNDO, MAP_REDO = "map_gesture", "map_undo", "map_redo"
+MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM = "map_gesture", "map_undo", "map_redo", "map_transform"
 OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE)     # edits.py applies
-HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO)                                        # the Host's own
+HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM)                         # the Host's own
+NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 UNDO_DEPTH = 200                # undo steps kept per Mapping
 GESTURE_IDLE = 5.0              # s: a gesture with no edit for this long has ended (its end was lost)
@@ -229,11 +236,61 @@ def apply(mapping, edit):
     return m
 
 
-def nudge(surface_, dx, dy, size):
-    """The map_points edit's points moving a surface's corner pin by (dx, dy) output pixels, on
-    an output `size` (width, height) px."""
+def _number(v, what):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise MappingError(f"a transform's {what} is a number, not {v!r}")
+    return float(v)
+
+
+def _pair(v, what):
+    if not (isinstance(v, (list, tuple)) and len(v) == 2):
+        raise MappingError(f"a transform's {what} is [x, y], not {v!r}")
+    return _number(v[0], what), _number(v[1], what)
+
+
+def transform(mapping, edit, size):
+    """The map_points edits (without "id") that move, turn and scale some points of a mapping
+    (normalized), one per surface they touch, in the order first named:
+        {"which": "to" | "from", "points": [[surface id, n 1-4], ...],
+         "move": [dx, dy] px, "rotate": degrees, "scale": factor, "about": [x, y]}
+    `size` is the frame the points are in, (width, height) px: the output for "to", the input
+    picture (the canvas) for "from". The points scale and turn about `about` (frame-relative;
+    absent: the centre of the box around them), a positive angle clockwise on screen, then move.
+    The turn is in px, so a square stays square on a frame that isn't. Raises MappingError."""
+    which = edit.get("which", "to")
+    if which not in WHICH:
+        raise MappingError(f"points are a surface's {WHICH}, not {which!r}")
+    chosen = edit.get("points")
+    if not isinstance(chosen, list) or not chosen:
+        raise MappingError(f"a transform's points are [[surface id, n], ...], not {chosen!r}")
     w, h = size
-    return [[n + 1, x + dx / w, y + dy / h] for n, (x, y) in enumerate(surface_["to"])]
+    picked = {}                     # surface id -> {n: (x, y) px}, in the order named
+    for p in chosen:
+        if not (isinstance(p, (list, tuple)) and len(p) == 2):
+            raise MappingError(f"a transform's point is [surface id, n], not {p!r}")
+        s = find(mapping, p[0])
+        n = _point([p[1], 0, 0])[0]
+        x, y = s[which][n - 1]
+        picked.setdefault(s["id"], {})[n] = (x * w, y * h)
+    if edit.get("about") is not None:
+        ax, ay = _pair(edit["about"], "about")
+        cx, cy = ax * w, ay * h
+    else:
+        every = [xy for pts in picked.values() for xy in pts.values()]
+        xs, ys = [x for x, _ in every], [y for _, y in every]
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    dx, dy = _pair(edit.get("move", [0, 0]), "move")
+    k = _number(edit.get("scale", 1), "scale")
+    turn = math.radians(_number(edit.get("rotate", 0), "rotate"))
+    cos, sin = math.cos(turn), math.sin(turn)
+    out = []
+    for sid, pts in picked.items():
+        moved = []
+        for n, (x, y) in sorted(pts.items()):
+            ox, oy = (x - cx) * k, (y - cy) * k             # +y is down, so this turns clockwise
+            moved.append([n, (cx + ox * cos - oy * sin + dx) / w, (cy + ox * sin + oy * cos + dy) / h])
+        out.append({"op": MAP_POINTS, "surface": sid, "which": which, "points": moved})
+    return out
 
 
 class Mappings:
