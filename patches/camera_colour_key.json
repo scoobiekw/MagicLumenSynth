@@ -1,0 +1,281 @@
+{
+  "format": 4,
+  "name": "Camera: a colour key",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.3333,
+                0.3333,
+                0.3333
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_dye"
+                },
+                {
+                  "pane": "viewer:view_mask"
+                },
+                {
+                  "pane": "viewer:view_kaleido"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "camera",
+      "name": "Camera",
+      "module": "camera_in",
+      "seed": 1,
+      "params": {
+        "device": "any",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "dye",
+      "name": "Dye",
+      "module": "tracker",
+      "seed": 2,
+      "params": {
+        "key": "colour",
+        "hue": 0.333,
+        "tolerance": 0.06,
+        "most": 6,
+        "dish_radius": 2.0
+      }
+    },
+    {
+      "id": "source_a",
+      "name": "Source A",
+      "module": "pattern",
+      "seed": 3,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.04,
+        "offset_x": -0.3,
+        "offset_y": -0.12
+      }
+    },
+    {
+      "id": "source_b",
+      "name": "Source B",
+      "module": "pattern",
+      "seed": 4,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.04,
+        "offset_x": -0.1,
+        "offset_y": 0.15
+      }
+    },
+    {
+      "id": "light",
+      "name": "Light",
+      "module": "interference",
+      "seed": 5,
+      "params": {
+        "light": "two_lines",
+        "wavelength": 532,
+        "wavelength_2": 633
+      }
+    },
+    {
+      "id": "kaleido",
+      "name": "Kaleidoscope",
+      "module": "geometry",
+      "seed": 6,
+      "params": {
+        "mirror": "kaleidoscope",
+        "segments": 3,
+        "edge": "mirror"
+      },
+      "mods": {
+        "segments": {
+          "source": "Dye/blobs",
+          "gain": 1,
+          "attack": 0.2,
+          "release": 1.0,
+          "depth": 0.75
+        },
+        "rotate": {
+          "source": "Dye/x",
+          "gain": 1,
+          "attack": 0.1,
+          "release": 0.5,
+          "depth": 0.25
+        }
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 7,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_dye",
+      "name": "Dye (the Tracker)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_mask",
+      "name": "Mask",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_kaleido",
+      "name": "Kaleidoscope (segments follow blobs)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "camera",
+        "picture"
+      ],
+      "to": [
+        "dye",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "source_a",
+        "phase"
+      ],
+      "to": [
+        "light",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "source_b",
+        "phase"
+      ],
+      "to": [
+        "light",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "light",
+        "picture"
+      ],
+      "to": [
+        "kaleido",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "kaleido",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "dye",
+        "picture"
+      ],
+      "to": [
+        "view_dye",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "dye",
+        "mask"
+      ],
+      "to": [
+        "view_mask",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "kaleido",
+        "picture"
+      ],
+      "to": [
+        "view_kaleido",
+        "picture"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,270 @@
+{
+  "format": 4,
+  "name": "Video effects rack: another app's picture",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.25,
+                0.25,
+                0.25,
+                0.25
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_texture"
+                },
+                {
+                  "pane": "viewer:view_ndi"
+                },
+                {
+                  "pane": "viewer:view_grade"
+                },
+                {
+                  "pane": "viewer:view_out"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "texture",
+      "name": "Texture In",
+      "module": "texture_in",
+      "seed": 1,
+      "params": {
+        "source": "any",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "ndi",
+      "name": "NDI In",
+      "module": "ndi_in",
+      "seed": 2,
+      "params": {
+        "source": "any",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "source",
+      "name": "Source",
+      "module": "router",
+      "seed": 3,
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "immediate"
+      }
+    },
+    {
+      "id": "grade",
+      "name": "Grade",
+      "module": "color",
+      "seed": 4,
+      "params": {
+        "saturation": 1.6,
+        "posterize": 6,
+        "contrast": 1.2
+      },
+      "mods": {
+        "hue_shift": {
+          "shape": "saw_up",
+          "sync": true,
+          "rate": "4 bars",
+          "phase": 0.0,
+          "depth": 1.0
+        }
+      }
+    },
+    {
+      "id": "mirror",
+      "name": "Mirror",
+      "module": "geometry",
+      "seed": 5,
+      "params": {
+        "mirror": "left_to_right",
+        "edge": "mirror",
+        "scale": 1.2
+      },
+      "mods": {
+        "scale": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 0.02
+        }
+      }
+    },
+    {
+      "id": "view_texture",
+      "name": "Texture In (Spout, Syphon)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_ndi",
+      "name": "NDI In",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_grade",
+      "name": "Graded",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_out",
+      "name": "Mirrored (on air)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "texture",
+        "picture"
+      ],
+      "to": [
+        "source",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "ndi",
+        "picture"
+      ],
+      "to": [
+        "source",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "source",
+        "program"
+      ],
+      "to": [
+        "grade",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "grade",
+        "picture"
+      ],
+      "to": [
+        "mirror",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "texture",
+        "picture"
+      ],
+      "to": [
+        "view_texture",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "ndi",
+        "picture"
+      ],
+      "to": [
+        "view_ndi",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "grade",
+        "picture"
+      ],
+      "to": [
+        "view_grade",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "mirror",
+        "picture"
+      ],
+      "to": [
+        "view_out",
+        "picture"
+      ]
+    }
+  ]
+}

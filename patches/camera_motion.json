@@ -1,0 +1,264 @@
+{
+  "format": 4,
+  "name": "Camera: motion and flow",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.3333,
+                0.3333,
+                0.3333
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_motion"
+                },
+                {
+                  "pane": "viewer:view_film"
+                },
+                {
+                  "pane": "viewer:view_stir"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "camera",
+      "name": "Camera",
+      "module": "camera_in",
+      "seed": 1,
+      "params": {
+        "device": "any",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "module": "tracker",
+      "seed": 2,
+      "params": {
+        "key": "motion",
+        "threshold": 0.08,
+        "dish_radius": 2.0
+      }
+    },
+    {
+      "id": "rings",
+      "name": "Rings",
+      "module": "pattern",
+      "seed": 3,
+      "params": {
+        "pattern": "zone_plate",
+        "spacing": 0.06
+      },
+      "mods": {
+        "flow": {
+          "source": "Motion/flow_x",
+          "gain": 4,
+          "attack": 0.1,
+          "release": 1.5,
+          "depth": 0.5
+        }
+      }
+    },
+    {
+      "id": "film",
+      "name": "Film",
+      "module": "interference",
+      "seed": 4,
+      "params": {
+        "light": "white"
+      },
+      "mods": {
+        "tilt_angle": {
+          "source": "Motion/flow_y",
+          "gain": 4,
+          "attack": 0.1,
+          "release": 1.5,
+          "depth": 0.25
+        }
+      }
+    },
+    {
+      "id": "stir",
+      "name": "Stir",
+      "module": "geometry",
+      "seed": 5,
+      "params": {
+        "mirror": "kaleidoscope",
+        "segments": 8,
+        "edge": "mirror"
+      },
+      "mods": {
+        "spin": {
+          "source": "Motion/swirl",
+          "gain": 4,
+          "attack": 0.1,
+          "release": 2.0,
+          "depth": 0.5
+        }
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 6,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_motion",
+      "name": "Motion (the Tracker)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_film",
+      "name": "Film (flow follows flow x)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_stir",
+      "name": "Stir (spin follows swirl)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "camera",
+        "picture"
+      ],
+      "to": [
+        "motion",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "rings",
+        "phase"
+      ],
+      "to": [
+        "film",
+        "path"
+      ]
+    },
+    {
+      "from": [
+        "film",
+        "picture"
+      ],
+      "to": [
+        "stir",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "stir",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "motion",
+        "picture"
+      ],
+      "to": [
+        "view_motion",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "film",
+        "picture"
+      ],
+      "to": [
+        "view_film",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "stir",
+        "picture"
+      ],
+      "to": [
+        "view_stir",
+        "picture"
+      ]
+    }
+  ]
+}
