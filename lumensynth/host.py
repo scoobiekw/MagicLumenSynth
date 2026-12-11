@@ -149,6 +149,7 @@ Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them to
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
 import copy
+import dataclasses
 import logging
 import math
 import os
@@ -166,7 +167,7 @@ from .fades import Fades
 from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
 from .graph import STAGE_WHITE, Graph, Instance
 from .manifest import MODULES_DIR, QUANTIZE, ManifestError, Registry
-from . import shader_sources
+from . import ffgl, ffgl_host, ffgl_sources, shader_sources
 from .measurements import Measurements
 from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
@@ -192,7 +193,7 @@ from .viewers import LastPreview, is_viewer, shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires", "measures_out",
-                "measure_triggers", "shaders")    # what load_patch reads
+                "measure_triggers", "shaders", "ffgl")    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
@@ -282,6 +283,24 @@ def _per_beat(raw):
     return [k for k, v in (raw.get("sync") or {}).items() if v == "beat"]
 
 
+def _kept(raw, m):
+    """What a patch instance of an FFGL plugin's module holds for parameters the module doesn't
+    have (a placeholder has none; another version of the plugin may lack some): kept as it is,
+    so saving the patch keeps it ({"params": {...}, "glide": ..., "depth": ..., "mods": ...,
+    "per_beat": [...]})."""
+    out = {}
+    for key in ("params", "glide", "depth", "mods"):
+        d = raw.get(key)
+        if isinstance(d, dict):
+            unknown = {k: copy.deepcopy(v) for k, v in d.items() if m.parameter(k) is None}
+            if unknown:
+                out[key] = unknown
+    per_beat = [k for k in (_per_beat(raw) or ()) if isinstance(k, str) and m.parameter(k) is None]
+    if per_beat:
+        out["per_beat"] = per_beat
+    return out
+
+
 def _seed(seed, iid):
     """An instance's seed: the patch's, else one made from its id (so a patch without seeds
     still gives the same frames every time)."""
@@ -307,7 +326,7 @@ def _wired(wires):
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None,
                  platform=None, folder=None, receivers=open_receiver, sources=list_sources,
-                 link_session=open_session, shader_dirs=None):
+                 link_session=open_session, shader_dirs=None, plugin_dirs=None):
         """size: the canvas, (width, height) in px. ctx: a moderngl context to render on (else
         the host makes a standalone GL 3.3 one, and releases it when it is released).
         module_dirs: folders of modules to use instead of the host's own (tests).
@@ -326,13 +345,21 @@ class Host:
         link_session(): opens Ableton Link's session the first time Link is switched on
         (link_clock.open_session by default; the App gives its clock; tests give a fake).
         shader_dirs: where ISF and Shadertoy shaders are found (shader_sources.py); by default the
-        settings folder's Shaders and the standard ISF folders, none without a settings folder."""
+        settings folder's Shaders and the standard ISF folders, none without a settings folder.
+        plugin_dirs: where FFGL plugins are found (ffgl_sources.py); by default the settings
+        folder's FFGL Plugins and Resolume's Extra Effects folders, none without a settings folder."""
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
         if shader_dirs is None:
             shader_dirs = shader_sources.shader_dirs(folder) if folder is not None else ()
-        self.registry = Registry(module_dirs or (MODULES_DIR,), shader_dirs, shader_sources.find)
+        if plugin_dirs is None and folder is None:
+            plugin_dirs = ()
+        self.plugins = ffgl_sources.Plugins(folder, plugin_dirs)    # FFGL plugins (ffgl_sources.py)
+        self.ffgl = ffgl_host.Pool()            # their running instances, kept across live edits
+        self.ffgl_hints = {}                    # FFGL module id -> what a patch keeps of it (hint)
+        self.registry = Registry(module_dirs or (MODULES_DIR,), shader_dirs,
+                                 lambda dirs: shader_sources.find(dirs) + self.plugins.modules())
         self.graph = None
         self.sends = Sends(senders, platform)   # the Outputs' senders (sends.py), kept across patches
         self.receives = Receives(receivers, sources, platform)  # the source modules' (receives.py), too
@@ -452,13 +479,14 @@ class Host:
             iid = raw.get("id")
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
-            m = self.registry.get(raw.get("module"), raw.get("version"))
+            m = self.module_of(raw)
             m = m.grown(wired_in.get(iid, ()), wired_out.get(iid, ()))    # growing rows, as wired
             seed = _seed(raw.get("seed"), iid)
             instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
                                                      _per_beat(raw), raw.get("mods"), seed),
                                       name=str(raw.get("name", iid)), seed=seed,
-                                      extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS})
+                                      extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS},
+                                      kept=_kept(raw, m) if m.plugin is not None else {})
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -470,6 +498,25 @@ class Host:
             instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
         return instances
 
+    def module_of(self, raw):
+        """The module a patch instance names. An FFGL plugin's (ffgl_...) that isn't installed is a
+        placeholder; one installed at another version is that version, with a note."""
+        mid, version = raw.get("module"), raw.get("version")
+        if not (isinstance(mid, str) and mid.startswith(ffgl_sources.PREFIX)):
+            return self.registry.get(mid, version)
+        try:
+            return self.registry.get(mid, version)
+        except ManifestError:
+            pass
+        try:
+            m = self.registry.get(mid)
+        except ManifestError:
+            return ffgl_sources.placeholder(mid, version, self.ffgl_hints.get(mid))
+        if m.plugin is None or version is None:
+            return m
+        note = f"this patch was made with version {version} of the plugin; version {m.version} is installed"
+        return dataclasses.replace(m, about=(*m.about, ("note", note)))
+
     def _new_graph(self, size, instances):
         """A Graph of `instances` (by id) at `size`, given what the host owns: its senders,
         receivers, Measurements, DMX and Stage white. Patch loads and live edits both build here, so a
@@ -477,6 +524,7 @@ class Host:
         graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements,
                       lambda: self.dmx)
         graph.stage_white = self._stage_white     # a patch load sets its own over it (stage_white's setter)
+        graph.ffgl = self.ffgl
         return graph
 
     def load_patch(self, patch):
@@ -489,8 +537,10 @@ class Host:
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
         self.add_shaders(patch.get("shaders"))
+        self.add_plugin_hints(patch.get("ffgl"))
         instances = self._instances(patch)
         graph = self._new_graph(size, instances)
+        self.ffgl.renew()                   # a patch loaded (again) starts its plugins afresh
         graph.advance(self.time, clock=self.clock.reading(), measures=self.measured)     # rates where they'd be had it run from 0 s: the same
                                             # patch and clock give the same frames
         graph.warm_up(self.time)            # off air: the running patch stays live until now
@@ -515,20 +565,28 @@ class Host:
             instances, wires = [], []
             for inst in self.graph.instances.values():
                 v = inst.values
+                kept = inst.kept
+                mods = {**kept.get("mods", {}), **v.mod_settings()}
                 instances.append({
                     **copy.deepcopy(inst.extra), "id": inst.id, "module": inst.manifest.id,
                     "version": inst.manifest.version, "name": inst.name, "seed": inst.seed,
-                    "params": {p.id: v.targets[p.id] for p in inst.manifest.parameters if p.type != "trigger"},
-                    "glide": dict(v.glide_override), "depth": dict(v.depths),
-                    "per_beat": sorted(v.per_beat), **({"mods": v.mod_settings()} if v.mods else {})})
+                    "params": {**copy.deepcopy(kept.get("params", {})),
+                               **{p.id: v.targets[p.id] for p in inst.manifest.parameters if p.type != "trigger"}},
+                    "glide": {**kept.get("glide", {}), **v.glide_override},
+                    "depth": {**kept.get("depth", {}), **v.depths},
+                    "per_beat": sorted({*kept.get("per_beat", ()), *v.per_beat}), **({"mods": mods} if mods else {})})
                 for port, (src, out) in inst.wires.items():
                     wires.append({**copy.deepcopy(inst.wire_extra.get(port, {})),
                                   "from": [src, out], "to": [inst.id, port]})
-            shaders = {}
+            shaders, plugins = {}, {}
             for inst in self.graph.instances.values():
                 m = inst.manifest
                 if m.shader is not None:
                     shaders.setdefault(m.id, {})[m.version] = shader_sources.embedded(m)
+                if isinstance(m.plugin, ffgl_sources.Plugin):
+                    plugins[m.id] = ffgl_sources.hint(m)
+                elif m.plugin is not None:              # a placeholder keeps the hint it was given
+                    plugins[m.id] = copy.deepcopy(m.plugin.hint)
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
                     "stage_white": self.stage_white,
                     "clock": {"priority": list(self.clock.priority), "beats_per_bar": self.clock.beats_per_bar},
@@ -536,7 +594,8 @@ class Host:
                     **({"measures_out": list(self.measures_out)} if self.measures_out else {}),
                     **({"measure_triggers": [copy.deepcopy(m) for m, _ in self.measure_triggers]}
                        if self.measure_triggers else {}),
-                    **({"shaders": shaders} if shaders else {})}
+                    **({"shaders": shaders} if shaders else {}),
+                    **({"ffgl": plugins} if plugins else {})}
 
     def add_shaders(self, shaders):
         """Register the shaders a patch carries ({module id: {version: embedded}}: shader_sources),
@@ -550,6 +609,48 @@ class Host:
                     self.registry.add(shader_sources.from_embedded(raw))
                 except ManifestError as e:
                     log.warning("a shader the patch carries can't be read: %s", e)
+
+    def add_plugin_hints(self, hints):
+        """Keep what a patch says of the FFGL plugins it uses ({module id: hint}: ffgl_sources), for
+        the placeholders of those that aren't installed."""
+        if isinstance(hints, dict):
+            self.ffgl_hints.update({k: dict(v) for k, v in hints.items() if isinstance(k, str) and isinstance(v, dict)})
+
+    def rescan_plugins(self):
+        """Look for FFGL plugins (and shaders) again: new ones join the module list, and instances
+        of a plugin that has turned up stop being placeholders (the patch is rebuilt)."""
+        with self.lock:
+            self.registry.rescan()
+        if self.graph is not None and any(isinstance(i.manifest.plugin, ffgl.Missing)
+                                          for i in self.graph.instances.values()):
+            self.apply_edits([])
+        self._changed()
+
+    def pick_plugin(self, path):
+        """Remember an FFGL plugin file picked by hand, and offer it (rescan_plugins). Returns its
+        module id; raises ffgl.PluginError (why it can't be used)."""
+        self.plugins.pick(path)
+        self.rescan_plugins()
+        info = self.plugins.read(str(path))
+        return ffgl_sources.module_id(info.unique_id)
+
+    def retry_plugin(self, path):
+        """Try a plugin file again that was marked bad (it stopped the host as it loaded), or
+        that failed to load: a rescan loads it again."""
+        self.plugins.retry(str(path))
+        self.rescan_plugins()
+
+    def reload_plugin(self, instance_id):
+        """Reload: a fresh instance of the FFGL plugin an instance runs (one that was disabled
+        runs again). Raises ManifestError for an unknown instance."""
+        if self.graph is None or instance_id not in self.graph.instances:
+            raise ManifestError(f"no instance {instance_id!r}")
+        self.ffgl.renew([instance_id])
+        self.apply_edits([])
+
+    def plugins_found(self):
+        """What the last scan made of each plugin file: [{"path", "name", "module", "error", "bad"}]."""
+        return [dict(e) for e in self.plugins.found]
 
     def add_shader(self, filename, text):
         """Keep a shader (an ISF `.fs`, or a Shadertoy `.json`: its export, or shader_sources.pasted
@@ -1271,7 +1372,7 @@ class Host:
 
     def _main_ports(self, raw):
         """(main input, main output) port ids of a patch instance's module (node_graph.main_ports)."""
-        return node_graph.main_ports(self.registry.get(raw.get("module"), raw.get("version")))
+        return node_graph.main_ports(self.module_of(raw))
 
     def add_instance(self, instance):
         """Add an instance (a patch's instance dict; without an id it gets one) to the running

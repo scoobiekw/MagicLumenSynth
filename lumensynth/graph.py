@@ -173,6 +173,8 @@ class Instance:
     fbo: moderngl.Framebuffer = None
     port_fbos: dict = field(default_factory=dict)   # a per-port pass's: output port -> its framebuffer
     error: str = None                               # why its pass failed (it passes its main input through)
+    kept: dict = field(default_factory=dict)        # an FFGL plugin's saved values its module has no
+                                                    # parameter for, saved back as they were (host._kept)
 
     @property
     def send(self):
@@ -254,6 +256,8 @@ class Graph:
                          if i.manifest.outputs}                                                 # the previews
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         self.time = None        # the time of the last frame run
+        self.frame_time = 0.0   # the time of the frame running now (services read it)
+        self.ffgl = None        # the host's running FFGL plugin instances (ffgl_host.Pool)
         self.clock = ClockReading()     # and the master clock's then
         self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
         self.runs = {}          # instance id -> passes run, warm-up included
@@ -371,6 +375,7 @@ class Graph:
         """Run a frame at `time` seconds, the master clock reading `clock` (a ClockReading): what
         is on air or watched (on_air.py), or `everything` (the warm-up)."""
         self.clock = clock
+        self.frame_time = time
         active = set(self.instances) if everything else on_air.running(self, self.watching)
         self._run_these(active, time)
         for inst in self.order:

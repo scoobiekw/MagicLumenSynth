@@ -13,16 +13,25 @@ ignoring case, Manifest.parameter), a kind, a label and its default, range and c
   color             a colour (#rrggbb, sRGB) and <id>.alpha, a 0..1 float: the host's colours
                     carry no alpha, so the alpha has a home of its own
   point2D           two floats, <id>.x and <id>.y (no max: the canvas in px, as ISF hosts give)
+  integer           a float of whole numbers over [min, max] (0..1 if absent)
+  option            a choice of labels (an FFGL option's element names), each standing for the
+                    number at its place in values: the plugin is sent that number
+  hsb               a colour as `color`, sent as hue, saturation and brightness (an FFGL plugin's)
+  text              a text parameter (default: the text, "" allowed), sent as it is
+A colour's alpha (<id>.alpha) is left out when `alpha` is false (an FFGL red, green, blue with
+no alpha after them). `group` puts an input in a group of its own (an FFGL 2 parameter group)
+instead of the one to_graph is given.
 Ids are checked: a GLSL identifier (an ISF NAME is a uniform's name), not a GLSL reserved word,
 and unique ignoring case, the derived ones (.x, .y, .alpha) and the host's own (`taken`) included.
 """
 import re
 from dataclasses import dataclass
 
-from .manifest import DEFAULT_GLIDE, GLSL_RESERVED, ManifestError, Parameter, Port
+from .manifest import DEFAULT_GLIDE, GLSL_RESERVED, MAX_TEXT, ManifestError, Parameter, Port
 from .shader_host import Input
 
-KINDS = ("image", "audio", "audioFFT", "float", "bool", "event", "long", "color", "point2D")
+KINDS = ("image", "audio", "audioFFT", "float", "bool", "event", "long", "color", "point2D", "integer", "option",
+         "hsb", "text")
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -34,9 +43,11 @@ class DeclaredInput:
     default: object = None       # float/bool/long: a value; color: [r, g, b, a]; point2D: [x, y]
     min: object = None           # float/long: a number; point2D: [x, y]
     max: object = None
-    values: tuple = ()           # long
-    labels: tuple = ()           # long
+    values: tuple = ()           # long, option
+    labels: tuple = ()           # long, option
     tip: str = ""
+    group: str = ""              # its own group, else to_graph's
+    alpha: bool = True           # color, hsb: with <id>.alpha
 
 
 def number(v, default):
@@ -61,9 +72,22 @@ def _hex(rgba):
     return "#" + "".join(f"{round(c * 255):02x}" for c in rgb)
 
 
+def _choices(labels, values):
+    """A choice's choices: `labels` (else the values), each one unique."""
+    labels = list(labels)
+    choices = []
+    for lab, v in zip(labels + list(values[len(labels):]), values):
+        c = str(lab)
+        while c in choices:
+            c += f" ({v:g})" if isinstance(v, float) else f" ({v})"
+        choices.append(c)
+    return choices
+
+
 def _one(d, group):
     """(ports, parameters, Input) for one DeclaredInput."""
     name, kind, label = d.id, d.kind, d.label or d.id
+    group = d.group or group
     tip = d.tip or f"input {name}"
     if kind in ("image", "audio", "audioFFT"):
         port_name = label if kind == "image" else f"{label} (needs an audio module: not yet)"
@@ -84,24 +108,38 @@ def _one(d, group):
         if not values:
             lo, hi = int(number(d.min, 0)), int(number(d.max, 1))
             values = list(range(lo, max(hi, lo) + 1))
-        labels = list(d.labels) or values
-        choices = []
-        for lab, v in zip(labels + values[len(labels):], values):
-            c = str(lab)
-            while c in choices:
-                c += f" ({v})"
-            choices.append(c)
+        choices = _choices(d.labels, values)
         dv = int(number(d.default, values[0]))
         default = choices[values.index(dv)] if dv in values else choices[0]
         return [], [Parameter(name, "choice", default, group=group, choices=tuple(choices), name=label, tip=tip)], \
             Input(name, kind, (name,), tuple(values))
-    if kind == "color":
+    if kind == "integer":
+        dv = number(d.default, 0.0)
+        lo, hi = _range(d.min, d.max, dv)
+        lo, hi = float(round(lo)), float(max(round(hi), round(lo) + 1))
+        return [], [Parameter(name, "float", float(round(min(max(dv, lo), hi))), range=(lo, hi), group=group,
+                              whole=True, name=label, tip=tip)], Input(name, kind, (name,))
+    if kind == "option":
+        values = tuple(float(number(v, n)) for n, v in enumerate(d.values))
+        if not values:
+            raise ManifestError(f"input {name} is an option with no choices")
+        choices = _choices(d.labels, values)
+        dv = number(d.default, values[0])
+        at = min(range(len(values)), key=lambda n: abs(values[n] - dv))
+        return [], [Parameter(name, "choice", choices[at], group=group, choices=tuple(choices), name=label,
+                              tip=tip)], Input(name, kind, (name,), values)
+    if kind == "text":
+        default = d.default if isinstance(d.default, str) else ""
+        return [], [Parameter(name, "text", default[:MAX_TEXT], group=group, name=label, tip=tip)], \
+            Input(name, kind, (name,))
+    if kind in ("color", "hsb"):
         rgba = list(d.default) if isinstance(d.default, (list, tuple)) else [0, 0, 0, 1]
-        alpha = min(max(number(rgba[3] if len(rgba) > 3 else 1.0, 1.0), 0.0), 1.0)
-        return [], [Parameter(name, "color", _hex(rgba), group=group, name=label, tip=tip),
-                    Parameter(name + ".alpha", "float", alpha, range=(0.0, 1.0), group=group, glide=DEFAULT_GLIDE,
-                              name=label + " alpha", tip=tip + "'s alpha")], \
-            Input(name, kind, (name, name + ".alpha"))
+        params = [Parameter(name, "color", _hex(rgba), group=group, name=label, tip=tip)]
+        if d.alpha:
+            alpha = min(max(number(rgba[3] if len(rgba) > 3 else 1.0, 1.0), 0.0), 1.0)
+            params.append(Parameter(name + ".alpha", "float", alpha, range=(0.0, 1.0), group=group,
+                                    glide=DEFAULT_GLIDE, name=label + " alpha", tip=tip + "'s alpha"))
+        return [], params, Input(name, kind, tuple(p.id for p in params))
     if kind == "point2D":
         dv = list(d.default) if isinstance(d.default, (list, tuple)) else [0, 0]
         lo = list(d.min) if isinstance(d.min, (list, tuple)) else []
