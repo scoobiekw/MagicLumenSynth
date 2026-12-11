@@ -1357,17 +1357,17 @@ class Host:
         settings folder) or OSError."""
         with self.lock:
             state = self.mapping(instance_id)
-            values = self.graph.values(self._mapping(instance_id))
+            targets = self._mapping(instance_id).values.targets     # not mid-glide
         kept = self.mappings.save(name, state["mapping"], *state["size"],
-                                  blend={k: values[k] for k in mapping_module.BLEND_PARAMETERS})
+                                  blend={k: targets[k] for k in mapping_module.BLEND_PARAMETERS})
         if notify:
             self._changed()
         return kept
 
     def load_mapping(self, instance_id, name, notify=True):
         """Load a mapping file onto a Mapping: its mapping replaces the instance's as one live edit
-        (one undo step, which brings the surfaces back), and its output size parameters are set
-        (as a control message sets them: outside the undo). Raises ValueError: not a Mapping, or
+        (one undo step, which brings the surfaces back), and its output size and blend parameters
+        are set (as a control message sets them: outside the undo). Raises ValueError: not a Mapping, or
         no such file."""
         doc = self.mappings.read(name)
         with self.lock:

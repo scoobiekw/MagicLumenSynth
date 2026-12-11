@@ -183,6 +183,13 @@ def test_black_level_lifts_only_outside_the_soft_zones(host):
     assert at(f, 0.85) == pytest.approx(0.0, abs=0.002)
 
 
+def test_a_surface_drawn_over_a_soft_edge_is_lifted_as_it_shows(host):
+    # surface2, opaque and without soft edges, covers surface1's right soft edge: what shows there
+    # is no soft edge, so black level lifts it
+    f = frame(host, patch(([{"soft": [0, 0.2, 0, 0]}, {}], {"black_level": 0.05}), level=0.0))
+    assert at(f, 0.9) == pytest.approx(0.05, abs=0.004)
+
+
 def test_black_level_off_is_the_default_and_blackout_still_sends_black(host):
     f = frame(host, one(soft=[0, 0.2, 0, 0], level=0.0))
     assert f[..., :3].max() == 0

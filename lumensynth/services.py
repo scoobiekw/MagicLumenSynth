@@ -337,7 +337,7 @@ uniform vec4 soft;          // its soft edges, left, right, top, bottom: shares 
 uniform vec2 blend_curve;   // the Mapping's blend power p and centre luminance L
 uniform vec3 blend_gamma;   // its gamma times each channel's, r, g, b
 layout(location = 0) out vec4 picture;
-layout(location = 1) out vec4 zone;     // 1 in a soft edge: no black level there (MappingService)
+layout(location = 1) out vec4 zone;     // r 1 in a soft edge: no black level there (MappingService)
 
 // The soft-edge ramp at distance d from an edge, for a soft width w (#64's blend curve, before
 // its gamma): t = d / w, f(t) = L·(2t)^p below the middle, 1 − (1 − L)·(2 − 2t)^p above it.
@@ -366,7 +366,8 @@ void main() {
     float f = ramp(uv.x, soft.x) * ramp(1.0 - uv.x, soft.y) * ramp(uv.y, soft.z) * ramp(1.0 - uv.y, soft.w);
     picture.rgb *= pow(vec3(f), 1.0 / blend_gamma);
     bool soft_here = uv.x < soft.x || 1.0 - uv.x < soft.y || uv.y < soft.z || 1.0 - uv.y < soft.w;
-    zone = vec4(soft_here ? 1.0 : 0.0);
+    // premultiplied over, as the picture: what covers a soft edge decides whether one shows there
+    zone = vec4(soft_here ? 1.0 : 0.0, 0.0, 0.0, picture.a);
 }
 """
 

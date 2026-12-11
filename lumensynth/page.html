@@ -2427,12 +2427,13 @@ const mappingPane = (() => {
     blendRow.append(labelled("Across", blendFields.columns, "How many Mappings side by side"),
                     labelled("Down", blendFields.rows, "How many rows of them"),
                     labelled("Overlap %", blendFields.overlap, "How much of each Mapping's part of the picture it shares with its neighbours: 10-20 % suits most projectors"),
-                    button("Blend", "Set the checked Mappings' input regions and soft edges, in reading order: across, then down", blendSet));
+                    button("Blend", "Set the checked Mappings' input regions and soft edges, in reading order: across, then down. "
+                           + "Every surface of each takes its part (Ctrl+Z on a Mapping brings its own back)", blendSet));
     const extras = el("div", {className: "map-extras"});
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
     const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
-    fileRow.append(files, button("Load", "Replace this Mapping's surfaces and size with the file's (Ctrl+Z undoes the surfaces)", loadFile));
+    fileRow.append(files, button("Load", "Replace this Mapping's surfaces, size and blend parameters with the file's (Ctrl+Z undoes the surfaces)", loadFile));
     saveRow.append(fileName, button("Save", "Keep this Mapping's surfaces and size as a mapping file", saveFile));
     msg = el("div", {className: "bad"});
     const hint = el("div", {className: "hint"});                          // its steps: from CFG, in update
@@ -2503,10 +2504,9 @@ const mappingPane = (() => {
     const order = state.instances.filter(i => i.mapping && blendIds.has(i.id)).map(i => i.id);
     if (!order.length) return;
     let columns = Math.round(Number(blendFields.columns.value)) || 1, rows = Math.round(Number(blendFields.rows.value)) || 1;
-    if (columns * rows !== order.length) {  // as many as are checked: all across, unless the rows fit
-      rows = order.length % rows === 0 ? rows : 1;
-      columns = order.length / rows;
-      blendFields.columns.value = columns; blendFields.rows.value = rows;
+    if (columns * rows !== order.length) {
+      msg.textContent = `${columns} across × ${rows} down is ${columns * rows} Mappings, but ${order.length} are checked`;
+      return;
     }
     edit([{op: "map_blend", ids: order, columns, rows, overlap: Math.min(Math.max(Number(blendFields.overlap.value) || 0, 0), 50) / 100}]);
   }
