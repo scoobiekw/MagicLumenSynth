@@ -26,6 +26,16 @@ video   An Output's send (sends.py): after the pass, the instance's main output 
         Syphon on macOS (Sends.system, from the platform the host runs on; a patch never says
         which). Sets nothing.
 
+mapping A Mapping's output (mapping.py; #64): before the pass, draws the instance's surfaces, in
+        order, into a linear, premultiplied texture at its own size (`width` x `height`, which
+        follow the canvas until set; `blackout` draws none): each samples its input picture<n>
+        (linear filtering) over its input region and lands on its corner pin through a
+        homography (regions.py), so no cell creases, composited premultiplied-over. After the
+        pass, that texture is encoded as Video Out's frames are (with `highlights`) at its own
+        size and sent under `sender` (empty: nothing). Sets:
+          sampler2D mapping_output  the output, width x height, linear filtering
+          vec2 mapping_size         width, height in px
+
 router  A Bus router's buses (bus_router.py, routers.py): binds the wires into the inputs its `program` and
         `preview` select, from unit on. Sets, for each bus <b> in program, preview:
           sampler2D bus_<b>      the selected input's wire (1x1 black when it is empty)
@@ -108,7 +118,7 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
 import moderngl
 import numpy as np
 
-from . import routers, screens, spectral, tracking
+from . import mapping as mapping_module, regions, routers, screens, spectral, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .ffgl_host import FfglService
@@ -190,11 +200,18 @@ class LightService(Service):
 
 ENCODE = """#version 330 core
 uniform sampler2D picture;
+uniform int highlights;     // 1: roll off above the knee, as Video Out's shader (a Mapping's send)
 out vec4 sent;
+const float KNEE = 0.5;
 void main() {
     vec4 v = texelFetch(picture, ivec2(gl_FragCoord.xy), 0);
     float a = clamp(v.a, 0.0, 1.0);
-    vec3 c = a > 0.0 ? clamp(v.rgb / a, 0.0, 1.0) : vec3(0.0);
+    vec3 c = a > 0.0 ? max(v.rgb / a, 0.0) : vec3(0.0);
+    if (highlights == 1) {
+        vec3 e = max(c - KNEE, 0.0);
+        c = mix(c, KNEE + (1.0 - KNEE) * e / (e + 1.0 - KNEE), step(KNEE, c));
+    }
+    c = min(c, 1.0);
     c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
     sent = vec4(c, a);
 }
@@ -208,10 +225,22 @@ class SendService(Service):
     def __init__(self, graph):
         self.graph = graph
         ctx = graph.ctx
-        self.texture = ctx.texture(graph.size, 4, dtype="f1")
-        self.fbo = ctx.framebuffer(color_attachments=[self.texture])
+        self.texture = self.fbo = None
+        self.resize(graph.size)
         self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=ENCODE)
         self.vao = ctx.vertex_array(self.program, [])
+
+    def resize(self, size):
+        """Send frames of `size` (width, height) px from now on: the canvas's, or an Output's own
+        (a Mapping's). The texture is made again only when the size changes."""
+        size = (int(size[0]), int(size[1]))
+        if self.texture is not None and self.texture.size == size:
+            return
+        for obj in (self.fbo, self.texture):
+            if obj is not None:
+                obj.release()
+        self.texture = self.graph.ctx.texture(size, 4, dtype="f1")
+        self.fbo = self.graph.ctx.framebuffer(color_attachments=[self.texture])
 
     def after(self, inst, params, on_air):
         inst.outputs[inst.manifest.outputs[0].id].texture.use(0)
@@ -243,6 +272,148 @@ class FullScreenService(SendService):
             name = screens.sender_name(inst.id)
             sends.send("spout", name, self.texture, inst.id)
             sends.screens.show(inst.id, params["display"], params["scaling"], name)
+
+
+SURFACE_VERTEX = """#version 330 core
+uniform vec4 box;       // the surface's bounding box on the output: x0, y0, x1, y1, GL's 0..1 (y up)
+void main() {
+    vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    gl_Position = vec4(mix(box.xy, box.zw, c) * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+SURFACE = """uniform sampler2D source;
+uniform int source_kind;
+uniform vec2 out_size;
+uniform mat3 to_unit;       // an output point (frame-relative, +y down) -> the corner pin's unit square
+uniform mat3 to_input;      // the unit square -> the input region (frame-relative, +y down)
+uniform ivec2 flip;
+uniform int turn;           // quarter turns clockwise
+out vec4 picture;
+void main() {
+    vec2 p = vec2(gl_FragCoord.x / out_size.x, 1.0 - gl_FragCoord.y / out_size.y);
+    vec3 q = to_unit * vec3(p, 1.0);
+    if (q.z <= 0.0) discard;
+    vec2 uv = q.xy / q.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
+    uv = mix(uv, 1.0 - uv, vec2(flip));
+    for (int i = 0; i < turn; i++) uv = vec2(uv.y, 1.0 - uv.x);     // what the turned picture shows here
+    vec3 r = to_input * vec3(uv, 1.0);
+    vec2 at = r.xy / r.z;
+    picture = lumen_picture(texture(source, vec2(at.x, 1.0 - at.y)), source_kind);
+}
+"""
+
+def _gl_matrix(h):
+    """A numpy 3x3 (row-major) as a GLSL mat3 uniform's value (column-major)."""
+    return tuple(float(v) for v in h.T.flatten())
+
+
+class MappingService(SendService):
+    """A Mapping's output (mapping.py): before its pass, draws its surfaces at its own size into
+    a linear, premultiplied texture, which its pass fits into the canvas; after it, encodes that
+    as Video Out's frames are and sends it under `sender` (empty: nothing is sent)."""
+
+    def __init__(self, graph):
+        super().__init__(graph)
+        ctx = graph.ctx
+        self.output = self.output_fbo = None
+        self.surface_program = ctx.program(vertex_shader=SURFACE_VERTEX, fragment_shader=PRELUDE + SURFACE)
+        self.surface_vao = ctx.vertex_array(self.surface_program, [])
+        self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
+        self._key, self._surfaces = None, []    # the surfaces as last drawn, and their matrices
+
+    def _owner(self):
+        return next(i for i in self.graph.instances.values() if self in i.services)
+
+    @staticmethod
+    def output_size(params):
+        """The Mapping's output, (width, height) px."""
+        return max(1, int(round(params["width"]))), max(1, int(round(params["height"])))
+
+    def _geometry(self, surfaces):
+        """[(surface, box, to_unit, to_input)] for the surfaces that can be drawn, as matrices."""
+        key = repr(surfaces)
+        if key == self._key:
+            return self._surfaces
+        out = []
+        for s in surfaces:
+            pin, region = regions.homography(regions.UNIT, s["to"]), regions.homography(regions.UNIT, s["from"])
+            if pin is None or region is None:
+                continue                        # a degenerate quad: nothing to draw
+            to_unit = np.linalg.inv(pin)
+            cx, cy = np.mean(s["to"], axis=0)
+            if (to_unit @ (cx, cy, 1.0))[2] < 0:
+                to_unit = -to_unit              # w > 0 inside the pin (the shader discards w <= 0)
+            xs, ys = [p[0] for p in s["to"]], [p[1] for p in s["to"]]
+            box = tuple(min(max(v, 0.0), 1.0) for v in (min(xs), 1.0 - max(ys), max(xs), 1.0 - min(ys)))
+            if box[0] < box[2] and box[1] < box[3]:
+                out.append((s, box, _gl_matrix(to_unit), _gl_matrix(region)))
+        self._key, self._surfaces = key, out
+        return out
+
+    def _draw(self, inst, size):
+        ctx, prog = self.graph.ctx, self.surface_program
+        surfaces = self._geometry(mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"])
+        prog["out_size"].value = (float(size[0]), float(size[1]))
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
+        try:
+            for s, box, to_unit, to_input in surfaces:
+                wire = self.graph.wire_texture(inst, f"picture{s['input']}")
+                if wire is None:
+                    continue
+                texture, kind = wire
+                texture.use(0)
+                self.sampler.use(0)
+                for name, value in (("source", 0), ("source_kind", kind), ("box", box), ("to_unit", to_unit),
+                                    ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"])):
+                    if name in prog:
+                        prog[name].value = value
+                self.surface_vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
+        finally:
+            self.sampler.clear(0)
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+
+    def uniforms(self, params, unit):
+        size = self.output_size(params)
+        if self.output is None or self.output.size != size:
+            for obj in (self.output_fbo, self.output):
+                if obj is not None:
+                    obj.release()
+            self.output = self.graph.ctx.texture(size, 4, dtype="f2")
+            self.output.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            self.output.repeat_x = self.output.repeat_y = False
+            self.output_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output])
+        self.output_fbo.use()
+        self.output_fbo.clear()
+        if not params["blackout"]:
+            self._draw(self._owner(), size)
+        self.output.use(unit)
+        return {"mapping_output": unit, "mapping_size": (float(size[0]), float(size[1]))}
+
+    def after(self, inst, params, on_air):
+        self.resize(self.output.size)
+        self.output.use(0)
+        self.program["picture"].value = 0
+        self.program["highlights"].value = int(params["highlights"] == "roll_off")
+        self.fbo.use()
+        self.vao.render(moderngl.TRIANGLES, vertices=3)
+        name, sends = params["sender"].strip(), self.graph.sends
+        if not name:                            # no sender name: nothing is sent
+            sends.status.pop(inst.id, None)
+        elif on_air:
+            sends.send(sends.system, name, self.texture, inst.id)
+        else:
+            sends.open(sends.system, name, inst.id)
+
+    def release(self):
+        for obj in (self.surface_vao, self.surface_program, self.sampler,
+                    self.output_fbo, self.output):
+            if obj is not None:
+                obj.release()
+        super().release()
 
 
 def _bind(graph, inst, port, unit):
@@ -515,6 +686,6 @@ class DmxInService(Service):
             self.texture = None
 
 
-SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
+SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "mapping": MappingService, "router": RouterService, "matrix": MatrixService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService}

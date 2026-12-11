@@ -1,0 +1,25 @@
+{
+  "id": "mapping",
+  "version": "0.1.0",
+  "name": "Mapping",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture", "grows": true}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "sender", "type": "text", "default": "Magic LumenSynth Mapping", "group": "Output",
+     "tip": "The Spout (Windows) or Syphon (macOS) name the output is sent under; empty sends nothing"},
+    {"id": "width", "type": "float", "whole": true, "range": [1, 16384], "default": 1920, "unit": "px",
+     "follows": "canvas_width", "group": "Output", "tip": "The output's width: your projector's (the canvas's until set)"},
+    {"id": "height", "type": "float", "whole": true, "range": [1, 16384], "default": 1080, "unit": "px",
+     "follows": "canvas_height", "group": "Output", "tip": "The output's height: your projector's (the canvas's until set)"},
+    {"id": "blackout", "type": "toggle", "default": false, "group": "Output", "tip": "Send black"},
+    {"id": "highlights", "type": "choice", "choices": ["clip", "roll_off"], "default": "clip", "group": "Output"}
+  ],
+  "passes": [
+    {"fragment": "mapping.frag"}
+  ],
+  "services": ["mapping"]
+}

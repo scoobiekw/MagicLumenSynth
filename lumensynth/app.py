@@ -85,6 +85,9 @@ HTTP API (JSON in and out):
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
                               every frame after it) or {"ok": false, "error"}: nothing changed
+  POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
+                              mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
+                              "save" | "load", "instance", "name"} -> {"ok", "name", "frame"}
   POST /api/graph/tidy        {}: lay out every box of the node graph (node_graph.tidy) as one
                               live edit; {"ok", "frame", "positions", "undo": [place edits]}: posted to
                               /api/edit, the undo puts every box back where it was (Undo Tidy)
@@ -156,7 +159,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-from . import bundled, layout, menu, node_graph, settings, shader_sources, store
+from . import bundled, layout, mapping as mapping_module, menu, node_graph, settings, shader_sources, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
@@ -682,6 +685,7 @@ class App:
             is_output = inst is not None and inst.send is not None
             full_screen = is_output and isinstance(inst.send, FullScreenService)
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
+            now = host.graph.values(inst) if inst else {}
             system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
                               **({"about": [list(a) for a in m.about]} if m.about else {}),
@@ -696,12 +700,16 @@ class App:
                                   "receives_over": RECEIVE_SYSTEMS[system],
                                   "sources": host.receives.sources(system),
                                   "names_source": source.name} if source else {}),
-                              "params": [parameter(p, raw["params"].get(p.id), inst.values if inst else None)
+                              "params": [parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),
+                                                   inst.values if inst else None)
                                          for p in (inst.manifest if inst else m).parameters],   # rows grown
+                                                                # (one following the host: the host's)
                               "presets": host.presets.names(m.id),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"])} if inst and is_bus_router(inst) else {}),
-                              **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {})})
+                              **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {}),
+                              **({"mapping": host.mapping(raw["id"])}
+                                 if inst and mapping_module.is_mapping(inst) else {})})
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
@@ -711,7 +719,7 @@ class App:
                 "dmx": self.dmx_state(),
                 "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
                 "frame": self.frame, "fps": dict(self.meter.status(), setting=self.setting()),
-                "looks": host.look_names(),
+                "looks": host.look_names(), "mappings": host.mapping_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
@@ -851,6 +859,26 @@ class App:
             return self.frame
         ok, result = self.on_frame_thread(resize)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
+
+    @needs_host
+    def mapping(self, host, body):
+        """A Mapping's mapping files (POST /api/mapping): {"action": "list"} -> {"ok", "names"};
+        "save" or "load" with "instance" and "name" (Host.save_mapping, load_mapping) -> {"ok",
+        "name", "frame"} or {"ok": false, "error"}."""
+        action = body.get("action", "list")
+        try:
+            if action == "list":
+                return {"ok": True, "names": host.mapping_names()}
+            if action not in ("save", "load"):
+                return {"ok": False, "error": f"not a mapping file action: {action!r}"}
+            iid, name = str(body.get("instance", "")), body.get("name")
+            if action == "save":
+                name = host.save_mapping(iid, name)
+            else:
+                host.load_mapping(iid, name)        # in place: from any thread
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "name": name, "frame": self.frame}
 
     # ------------------------------------------------------------ patches
     @needs_host
@@ -1169,6 +1197,8 @@ def _handler(app):
                 return self._json(app.tidy())
             if path == "/api/layout":
                 return self._json(app.edit_layout(body))
+            if path == "/api/mapping":
+                return self._json(app.mapping(body))
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/dmx":

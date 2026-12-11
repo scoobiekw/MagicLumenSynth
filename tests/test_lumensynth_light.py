@@ -318,6 +318,17 @@ def test_the_table_is_rebuilt_only_when_a_light_parameter_changes(ctx):
         assert light.builds == gliding + 1
 
 
+def test_a_saved_patch_keeps_a_white_following_the_stage_white(ctx):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch({"light": "white"}))
+        saved = host.patch()
+        saved.pop("stage_white")                    # reopened where the Stage white is another
+        host.stage_white = 2400.0
+        host.load_patch(saved)
+        host.run_frame()
+        assert chromaticity(host.read_output("fringes")[0, 0, :3]) == pytest.approx(planckian_xy(2400.0), abs=5e-3)
+
+
 def test_a_white_set_over_control_messages_stops_following_the_stage_white(ctx):
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
         host.load_patch(patch({"light": "white"}))

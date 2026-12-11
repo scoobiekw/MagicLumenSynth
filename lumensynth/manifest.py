@@ -48,7 +48,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     drive_<id>(<id>) (graph.py).
                     "follows": "stage_white" marks a float that takes the host's Stage white
                     (Kelvin) until the instance sets its own value; `default` is then only the
-                    value shown where there is no host.
+                    value shown where there is no host. "canvas_width" and "canvas_height"
+                    take the canvas's size in px the same way (a Mapping's output size).
                     "whole": true marks a float that only takes whole numbers (an index, such
                     as the Router's program input): values round, and it doesn't glide.
                     "quantize" on a parameter other than a trigger makes its changes wait for
@@ -113,7 +114,7 @@ QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next b
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
 DEFAULT_GLIDE = 0.1          # seconds
 CURVES = ("linear", "log")
-FOLLOWS = ("stage_white",)      # host-wide values a parameter can follow
+FOLLOWS = ("stage_white", "canvas_width", "canvas_height")     # host-wide values a parameter can follow
 _ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")

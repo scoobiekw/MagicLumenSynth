@@ -192,6 +192,22 @@ _Avoid_: clip (a span on a Show), player, movie
 One of the host's modules that sends a picture from a patch to other visual software over Spout, Syphon or NDI; a patch can have several.
 _Avoid_: sender, sink, destination
 
+**Mapping**:
+An Output that places parts of its input pictures onto a projector's output, at the projector's own resolution (#64). One Mapping drives one projector.
+_Avoid_: mapper, warp output
+
+**Surface**:
+One region of a Mapping's input placed, warped, on its output; later surfaces draw over earlier ones.
+_Avoid_: slice, layer, quad
+
+**Input region**:
+The part of an input picture a surface (and, later, any Output) shows: four corners, frame-relative.
+_Avoid_: crop, input selection
+
+**Corner pin**:
+A surface's four corners on the output, mapped with a true perspective (homography), so flat faces stay flat.
+_Avoid_: keystone, quad warp
+
 **Composition**:
 The picture a patch sends to its Outputs.
 _Avoid_: master, final output
