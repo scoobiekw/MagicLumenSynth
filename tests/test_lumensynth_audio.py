@@ -1,6 +1,8 @@
-"""Audio in (docs/modulation-sources.md, section 3; MagicLumenSynth#123): the analysis as a pure
-function on synthetic buffers, the capture fed by a stand-in stream (no audio device in CI), the
-Audio settings and pane, and a real device where there is one."""
+"""Audio in (docs/modulation-sources.md, section 3; MagicLumenSynth#123, #124): the analysis as a
+pure function on synthetic buffers, the capture fed by a stand-in stream (no audio device in CI),
+output devices read through a stand-in for soundcard's WASAPI loopback, the Audio settings and
+pane, and a real device where there is one."""
+import threading
 import os
 import sys
 import time
@@ -96,6 +98,7 @@ DEVICES = [{"name": "Speakers", "hostapi": 0, "max_input_channels": 0, "max_outp
            {"name": "Mic", "hostapi": 1, "max_input_channels": 1, "max_output_channels": 0, "default_samplerate": 44100.0}]
 APIS = [{"name": "Windows WASAPI"}, {"name": "MME"}]
 QUERY = (lambda: DEVICES, lambda: APIS)
+OUTPUTS = [{"name": "Speakers", "channels": 2}, {"name": "Voicemeeter Input", "channels": 8}]
 
 
 class Rig:
@@ -104,7 +107,7 @@ class Rig:
     def __init__(self):
         self.store = Measurements()
         self.streams = []
-        self.audio = AudioIn(self.store, stream_factory=self.open, query=QUERY)
+        self.audio = AudioIn(self.store, stream_factory=self.open, query=QUERY, outputs=lambda: OUTPUTS)
 
     def open(self, *args):
         self.streams.append(StandIn(*args))
@@ -130,14 +133,42 @@ def rig():
     r.audio.close()
 
 
-def test_devices_list_inputs_only_best_host_api_first():
-    listed = audio.devices(QUERY)
-    assert [(d["name"], d["api"]) for d in listed] == [
-        ("Voicemeeter Out B1", "Windows WASAPI"), ("Voicemeeter Out B1", "MME"), ("Mic", "MME")]
-    assert all(d["kind"] == "input" for d in listed)
+def test_devices_list_inputs_best_host_api_first_then_output_devices():
+    listed = audio.devices(QUERY, lambda: OUTPUTS)
+    assert [(d["name"], d["api"], d["kind"]) for d in listed] == [
+        ("Voicemeeter Out B1", "Windows WASAPI", "input"), ("Voicemeeter Out B1", "MME", "input"), ("Mic", "MME", "input"),
+        ("Speakers", "Windows WASAPI", "output"), ("Voicemeeter Input", "Windows WASAPI", "output")]
+    assert listed[3]["samplerate"] == 48000.0 and listed[3]["channels"] == 2     # its rate as PortAudio lists it
+    assert listed[4]["samplerate"] == audio.LOOPBACK_RATE                         # one it doesn't list
     assert audio.find("Voicemeeter Out B1", "MME", listed) == 1
     assert audio.find("Voicemeeter Out B1", "", listed) == 0          # any API: the best
-    assert audio.find("Speakers", "", listed) is None                  # an output isn't an input (yet: #124)
+    assert audio.find("Speakers", "", listed) is None                  # an output isn't an input
+    assert audio.find("Speakers", "", listed, "output") == 3
+    assert audio.find("Mic", "", listed, "output") is None
+
+
+def test_outputs_are_listed_without_sounddevice_and_inputs_without_outputs():
+    def broken():
+        raise RuntimeError("no WASAPI")
+    assert [d["kind"] for d in audio.devices((lambda: [], lambda: []), lambda: OUTPUTS)] == ["output", "output"]
+    assert [d["kind"] for d in audio.devices(QUERY, broken)] == ["input"] * 3
+
+
+def test_an_output_device_is_captured_like_an_input():
+    r = Rig()
+    try:
+        r.audio.configure({"device": "Speakers", "api": "Windows WASAPI", "kind": "output"})
+        assert r.audio.error is None and r.stream.device["kind"] == "output" and r.stream.channels == 2
+        assert r.audio.status()["capturing"] == {"name": "Speakers", "api": "Windows WASAPI", "kind": "output"}
+        r.stream.feed(sine(6000, n=RATE // 8))
+        r.settle()
+        assert r.store.take().value("audio/high") > 0.95
+        r.audio.configure({"device": "Speakers", "api": "Windows WASAPI", "kind": "input"})   # no such input
+        assert "no audio input called 'Speakers'" in r.audio.error and r.streams[0].closed
+        r.audio.configure({"device": "Gone", "api": "", "kind": "output"})
+        assert "no output device called 'Gone'" in r.audio.error
+    finally:
+        r.audio.close()
 
 
 def test_capturing_offers_the_four_measurements_as_peaks_and_stopping_withdraws_them(rig):
@@ -145,7 +176,7 @@ def test_capturing_offers_the_four_measurements_as_peaks_and_stopping_withdraws_
     assert set(offers) == {"audio/level", "audio/low", "audio/mid", "audio/high"}
     assert all(o.peak and o.group == "Audio" and o.polarity == "unipolar" for o in offers.values())
     assert rig.stream.started and rig.stream.rate == 48000.0 and rig.stream.channels == 2
-    assert rig.audio.status() == {"capturing": {"name": "Voicemeeter Out B1", "api": "Windows WASAPI"},
+    assert rig.audio.status() == {"capturing": {"name": "Voicemeeter Out B1", "api": "Windows WASAPI", "kind": "input"},
                                   "samplerate": 48000.0, "error": None}
     rig.audio.configure({"device": ""})
     assert rig.stream.closed and not rig.store.take().offers() and rig.audio.status()["capturing"] is None
@@ -226,20 +257,131 @@ def test_a_device_that_stops_says_so_and_choosing_it_again_reopens_it(rig):
     assert len(rig.streams) == 2 and rig.audio.error is None and "audio/level" in rig.store.take()
 
 
+# --- LoopbackStream: soundcard's WASAPI loopback, here a stand-in
+
+class StandInRecorder:
+    """soundcard's loopback recorder: a context manager whose record() gives what has come in."""
+
+    def __init__(self, card, samplerate, channels, blocksize):
+        self.card, self.samplerate, self.channels, self.blocksize = card, samplerate, channels, blocksize
+
+    def __enter__(self):
+        self.card.entered.set()
+        return self
+
+    def __exit__(self, *exc):
+        self.card.exited = True
+
+    def record(self, numframes=None):
+        if self.card.fail_reading:
+            raise RuntimeError("Error 0x88890004")        # AUDCLNT_E_DEVICE_INVALIDATED: unplugged
+        return np.full((480, self.channels), 0.5, np.float32)
+
+
+class StandInMic:
+    def __init__(self, card, name, isloopback):
+        self.card, self.name, self.isloopback = card, name, isloopback
+
+    def recorder(self, samplerate, channels, blocksize):
+        if self.card.refuse:
+            raise RuntimeError("Error 0x8889000a")        # AUDCLNT_E_DEVICE_IN_USE: held exclusively
+        self.card.opened = StandInRecorder(self.card, samplerate, channels, blocksize)
+        return self.card.opened
+
+
+class StandInSoundcard:
+    """The bit of soundcard LoopbackStream uses: all_microphones(include_loopback=True)."""
+
+    def __init__(self, refuse=False, fail_reading=False):
+        self.refuse, self.fail_reading = refuse, fail_reading
+        self.entered, self.exited, self.opened = threading.Event(), False, None
+
+    def all_microphones(self, include_loopback=False):
+        assert include_loopback
+        return [StandInMic(self, "Speakers", False), StandInMic(self, "Speakers", True)]
+
+
+def loopback(card, name="Speakers"):
+    got, finished = [], threading.Event()
+    device = {"name": name, "api": audio.LOOPBACK_API, "kind": "output", "channels": 2, "samplerate": 48000.0}
+    stream = audio.LoopbackStream(device, 48000.0, 2, lambda block, n, t, s: got.append((block, n)), finished.set,
+                                  module=card)
+    return stream, got, finished
+
+
+def test_a_loopback_stream_opens_the_outputs_loopback_and_calls_back_with_blocks_once_started():
+    card = StandInSoundcard()
+    stream, got, finished = loopback(card)
+    assert card.opened.samplerate == 48000 and card.opened.channels == 2
+    assert card.opened.blocksize == int(48000 * audio.LOOPBACK_BUFFER)
+    time.sleep(0.05)
+    assert not got and not card.entered.is_set()           # nothing before start()
+    stream.start()
+    end = time.monotonic() + 3
+    while len(got) < 3 and time.monotonic() < end:
+        time.sleep(0.005)
+    block, n = got[0]
+    assert n == 480 and block.shape == (480, 2) and block.dtype == np.float32
+    stream.stop()
+    assert finished.is_set() and card.exited
+    count = len(got)
+    time.sleep(0.05)
+    assert len(got) == count                                # nothing after stop()
+
+
+def test_a_loopback_stream_on_a_device_thats_gone_or_held_raises_as_portaudio_would():
+    with pytest.raises(RuntimeError, match="no output device called 'Gone'"):
+        loopback(StandInSoundcard(), "Gone")
+    with pytest.raises(RuntimeError, match="0x8889000a"):
+        loopback(StandInSoundcard(refuse=True))
+
+
+def test_a_loopback_stream_closed_unstarted_ends_without_finishing():
+    card = StandInSoundcard()
+    stream, got, finished = loopback(card)
+    stream.close()
+    assert not stream._thread.is_alive() and not finished.is_set() and not got
+
+
+def test_an_output_device_that_goes_away_finishes_its_stream_and_audio_in_says_it_stopped():
+    store = Measurements()
+    card = StandInSoundcard(fail_reading=True)
+    a = AudioIn(store, stream_factory=lambda *args: audio.LoopbackStream(*args, module=card),
+                query=QUERY, outputs=lambda: OUTPUTS)
+    try:
+        a.configure({"device": "Speakers", "api": "Windows WASAPI", "kind": "output"})
+        end = time.monotonic() + 3
+        while a.error is None and time.monotonic() < end:
+            time.sleep(0.005)
+        assert "Speakers stopped" in a.error and a.status()["capturing"] is None
+        assert "audio/level" not in store.take()
+    finally:
+        a.close()
+
+
 # --- the Audio settings and pane
 
 def test_the_audio_settings_are_checked_kept_and_read_back(tmp_path):
     assert settings.read_audio(str(tmp_path)) == settings.DEFAULT_AUDIO
     assert settings.DEFAULT_AUDIO["edges"] == [20.0, 250.0, 4000.0, 16000.0] and settings.DEFAULT_AUDIO["device"] == ""
     kept = settings.write_audio(str(tmp_path), {"device": " Voicemeeter Out B1 ", "api": "MME", "trim": "6", "edges": [30, 200, "5000", 15000]})
-    assert kept == {"device": "Voicemeeter Out B1", "api": "MME", "trim": 6.0, "edges": [30.0, 200.0, 5000.0, 15000.0]}
+    assert kept == {"device": "Voicemeeter Out B1", "api": "MME", "kind": "input", "trim": 6.0,
+                    "edges": [30.0, 200.0, 5000.0, 15000.0]}
     assert settings.read_audio(str(tmp_path)) == kept
+    out = settings.write_audio(str(tmp_path), {"device": "Speakers", "api": "Windows WASAPI", "kind": "output"})
+    assert out["kind"] == "output" and settings.read_audio(str(tmp_path)) == out
+    assert settings.check_audio({"device": "", "kind": "output"})["kind"] == "input"     # no device: none to read
+
+
+def test_audio_settings_kept_before_output_devices_read_as_an_input(tmp_path):
+    (tmp_path / settings.AUDIO).write_text('{"device": "Mic", "api": "MME", "trim": 0, "edges": [20, 250, 4000, 16000]}')
+    assert settings.read_audio(str(tmp_path))["kind"] == "input"
 
 
 @pytest.mark.parametrize("bad", [
     {"trim": 30}, {"trim": "loud"}, {"trim": True}, {"edges": [20, 250, 4000]}, {"edges": [20, 4000, 250, 16000]},
     {"edges": [20, 250, 250, 16000]}, {"edges": [5, 250, 4000, 16000]}, {"edges": [20, 250, 4000, "nan"]},
-    {"device": 3}, {"gain": 1}, []])
+    {"device": 3}, {"gain": 1}, {"device": "Speakers", "kind": "speaker"}, []])
 def test_audio_settings_that_wont_do_are_refused_and_nothing_is_kept(tmp_path, bad):
     with pytest.raises(ValueError):
         settings.write_audio(str(tmp_path), bad)
@@ -261,6 +403,32 @@ def test_the_audio_pane_starts_hidden_and_shows_from_the_window_menu():
 
 
 # --- a real device, where there is one
+
+def test_a_real_output_device_is_read_through_wasapi_loopback():
+    """What an output plays (#124), on Windows with soundcard: silence too (soundcard pads it), so
+    any output that opens will do. Skips elsewhere, and where none opens (held exclusively)."""
+    if audio._soundcard() is None:
+        pytest.skip("no soundcard here (Windows only)")
+    outputs = [d for d in audio.devices() if d["kind"] == "output"]
+    if not outputs:
+        pytest.skip("no output device here")
+    store = Measurements()
+    a = AudioIn(store)
+    try:
+        for d in outputs:
+            a.configure({"device": d["name"], "api": d["api"], "kind": "output"})
+            if not a.error:
+                break
+        else:
+            pytest.skip(f"no output device would open: {a.error}")
+        end = time.monotonic() + 3
+        while a.analysed < HOP and time.monotonic() < end:
+            time.sleep(0.01)
+        assert a.analysed >= HOP and "audio/level" in store.take()
+        assert a.status()["capturing"]["kind"] == "output"
+    finally:
+        a.close()
+
 
 def test_a_real_input_device_captures():
     sd = audio._sounddevice()

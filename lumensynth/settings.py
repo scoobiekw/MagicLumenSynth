@@ -40,10 +40,11 @@ DEFAULT_DMX = {"protocol": "both", "interface": "", "universes": [], "answer_art
 DMX_PROTOCOLS = ("artnet", "sacn", "both")
 DMX_UNIVERSES = {"artnet": (0, 0x7FFF), "sacn": (1, 63999)}     # Art-Net's Port-Address; E1.31's
 HEADROOM_RANGE = (0.5, 1.0)
-# Audio in (audio.py's AudioIn): the input device by name and PortAudio host API ("" device: none,
-# nothing captures), the input trim in dB, and the four band edges in Hz (low, mid and high lie
-# between them).
-DEFAULT_AUDIO = {"device": "", "api": "", "trim": 0.0, "edges": [20.0, 250.0, 4000.0, 16000.0]}
+# Audio in (audio.py's AudioIn): the device by name and PortAudio host API ("" device: none,
+# nothing captures) and its kind, an input or an output device (what it plays: audio.KINDS), the
+# input trim in dB, and the four band edges in Hz (low, mid and high lie between them).
+DEFAULT_AUDIO = {"device": "", "api": "", "kind": "input", "trim": 0.0, "edges": [20.0, 250.0, 4000.0, 16000.0]}
+AUDIO_KINDS = ("input", "output")
 AUDIO_TRIM = (-24.0, 24.0)
 AUDIO_EDGES = (10.0, 24000.0)
 
@@ -203,8 +204,9 @@ def _number(v, what):
 
 
 def check_audio(doc):
-    """The Audio settings as they will be kept (audio.py's AudioIn): {"device": the input's name,
-    "" for none; "api": its PortAudio host API, "" for any; "trim": dB added to every reading, in
+    """The Audio settings as they will be kept (audio.py's AudioIn): {"device": the device's name,
+    "" for none; "api": its PortAudio host API, "" for any; "kind": "input", or "output" for what an
+    output device plays (an input when there is no device); "trim": dB added to every reading, in
     AUDIO_TRIM; "edges": four frequencies in Hz, rising, in AUDIO_EDGES}. A key left out keeps its
     default. Raises ValueError saying what's wrong."""
     if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_AUDIO):
@@ -213,6 +215,8 @@ def check_audio(doc):
     for key in ("device", "api"):
         if not isinstance(doc[key], str):
             raise ValueError(f"the audio {key} must be a name")
+    if doc["kind"] not in AUDIO_KINDS:
+        raise ValueError(f"the audio device's kind must be one of {list(AUDIO_KINDS)}")
     trim = _number(doc["trim"], "the input trim")
     if not AUDIO_TRIM[0] <= trim <= AUDIO_TRIM[1]:
         raise ValueError(f"the input trim must be from {AUDIO_TRIM[0]:g} to {AUDIO_TRIM[1]:+g} dB, not {trim:g}")
@@ -224,7 +228,8 @@ def check_audio(doc):
         raise ValueError(f"a band edge must be from {low:g} to {high:g} Hz")
     if not all(a < b for a, b in zip(edges, edges[1:])):
         raise ValueError("the band edges must rise: low's bottom, low to mid, mid to high, high's top")
-    return {"device": doc["device"].strip(), "api": doc["api"].strip() if doc["device"].strip() else "",
+    device = doc["device"].strip()
+    return {"device": device, "api": doc["api"].strip() if device else "", "kind": doc["kind"] if device else "input",
             "trim": trim, "edges": edges}
 
 
