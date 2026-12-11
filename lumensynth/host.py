@@ -12,7 +12,7 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
         frame = host.sent_frame("output1")         # what an Output sends: uint8 sRGB RGBA8
 
-Outputs (Video Out) send every frame run_frame() runs, through the host's senders (sends.py),
+Outputs (Video Out, NDI Out) send every frame run_frame() runs, through the host's senders (sends.py),
 which stay open across patches that keep their names: over Spout on Windows and Syphon on
 macOS, whichever platform the patch was saved on.
 
@@ -715,8 +715,10 @@ class Host:
             beat = self.clock.beat
             self.clock.update(seconds)
             self.measured = self.measurements.take()
+            snap = self.measured
             crossed = [(m["target"], list(m["args"])) for m, crossing in self.measure_triggers
-                       if m["measure"] in self.measured and crossing.step(self.measured.value(m["measure"]))]
+                       if snap.measured(m["measure"])
+                       and crossing.step(snap.value(m["measure"]), seconds, snap.restarts(m["measure"]))]
             if self.graph is not None:
                 self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading(), self.measured)
             self.time = seconds

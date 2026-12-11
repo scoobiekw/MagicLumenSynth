@@ -1,5 +1,5 @@
 # What the macOS app needs: the build installs this (build_lumensynth_mac.sh). Running from source
-# can add cyndilib for NDI In; the app leaves it out. Each package here must have its section in
+# can add cyndilib for NDI In and NDI Out; the app leaves it out. Each package here must have its section in
 # THIRD_PARTY_NOTICES.md (a test checks).
 numpy
 pillow

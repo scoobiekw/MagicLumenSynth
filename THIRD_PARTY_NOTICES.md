@@ -5506,7 +5506,7 @@ SOFTWARE.
 
 ## cyndilib 0.1.4 (MIT)
 
-Used by NDI In, in the Windows build, without the NDI runtime its wheel carries.
+Used by NDI In and NDI Out, in the Windows build, without the NDI runtime its wheel carries.
 
 ```
 Copyright (c) 2022 Matthew Reid
@@ -5532,10 +5532,10 @@ DEALINGS IN THE SOFTWARE.
 
 ## NDI runtime (not included)
 
-NDI In receives through the NDI runtime installed on the computer (the NDI 6 Runtime,
+NDI In receives and NDI Out sends through the NDI runtime installed on the computer (the NDI 6 Runtime,
 https://ndi.link/NDIRedistV6, which NDI Tools also installs). The builds don't include one: the
 copy inside cyndilib's wheel is left out of the Windows build, and the macOS builds leave out
-cyndilib, so they have no NDI In yet. NDI(R) is a registered trademark of Vizrt NDI AB
+cyndilib, so they have no NDI yet. NDI(R) is a registered trademark of Vizrt NDI AB
 (https://ndi.video).
 
 ## opencv-python-headless 5.1.0.95 (Apache-2.0; bundled libraries as listed)

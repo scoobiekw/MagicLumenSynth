@@ -11,6 +11,14 @@ takes Host.lock.
     store.publish({"Tracker 1/x": 0.25})                # any thread
     snap = store.take()                                 # the frame thread, once a frame
     snap.value("Tracker 1/x")                           # 0.25; a name nobody offers reads 0
+    snap.measured("Tracker 1/x")                        # True: published since it was offered
+
+One offered but not yet published also reads 0, but isn't measured (Snapshot.measured): a
+Trigger from a Measurement (measure_triggers.py) waits for a real value before it can arm.
+
+An owner whose input starts again (a source in a Tracker's picture opens or reopens) calls
+restart(names): Snapshot.restarts(name) counts it, and such a Trigger waits for the Measurement to
+settle again (#190).
 
 A Measurement's name is "<input>/<what>"; its group (what the page lists it under) defaults to
 the part before the first "/". Its polarity says its range: UNIPOLAR 0..1, BIPOLAR -1..+1.
@@ -46,9 +54,10 @@ class Offer:
 class Snapshot:
     """The Measurements as one frame sees them: frozen."""
 
-    def __init__(self, values=None, offers=None, samples=None):
+    def __init__(self, values=None, offers=None, restarts=None, samples=None):
         self._values = MappingProxyType(dict(values or {}))
         self._offers = MappingProxyType(dict(offers or {}))
+        self._restarts = MappingProxyType(dict(restarts or {}))
         self._samples = MappingProxyType(dict(samples or {}))
 
     def samples(self, name):
@@ -58,6 +67,15 @@ class Snapshot:
     def value(self, name):
         """The Measurement's value, 0 if nothing offers it (a deleted Tracker, no audio device)."""
         return self._values.get(name, 0.0) if name in self._offers else 0.0
+
+    def measured(self, name):
+        """True once the Measurement has been published since it was offered (a value() of 0
+        before then means nothing has been measured yet, not a measured 0)."""
+        return name in self._offers and name in self._values
+
+    def restarts(self, name):
+        """How many times the Measurement's input has started again (Measurements.restart)."""
+        return self._restarts.get(name, 0)
 
     def polarity(self, name):
         """UNIPOLAR or BIPOLAR; None if nothing offers it."""
@@ -82,6 +100,7 @@ class Measurements:
         self._owners = {}           # name -> who offered it
         self._latest = {}           # name -> the last value published
         self._peaks = {}            # name -> the largest since the last take (peak offers only)
+        self._restarts = {}         # name -> how many times its input has started again
         self._samples = {}          # name -> (owner, the latest block of samples)
 
     def offer(self, name, label, polarity, group=None, peak=False, owner=None):
@@ -91,13 +110,12 @@ class Measurements:
         with self._lock:
             self._offers[name] = offer
             self._owners[name] = owner
-            self._latest.setdefault(name, 0.0)
 
     def withdraw(self, owner, names=None):
         """Withdraw what `owner` offered (only `names`, if given) and still owns."""
         with self._lock:
             for name in [n for n, o in self._owners.items() if o is owner and (names is None or n in names)]:
-                for d in (self._offers, self._owners, self._latest, self._peaks):
+                for d in (self._offers, self._owners, self._latest, self._peaks, self._restarts):
                     d.pop(name, None)
             for name in [n for n, (o, _) in self._samples.items() if o is owner and (names is None or n in names)]:
                 del self._samples[name]
@@ -110,9 +128,17 @@ class Measurements:
                 moved = new + name[len(old):]
                 o = self._offers.pop(name)
                 self._offers[moved] = Offer(moved, o.label, o.polarity, new if o.group == old else o.group, o.peak)
-                for d in (self._owners, self._latest, self._peaks):
+                for d in (self._owners, self._latest, self._peaks, self._restarts):
                     if name in d:
                         d[moved] = d.pop(name)
+
+    def restart(self, names):
+        """The input behind `names` has started again (a source in its picture has opened):
+        what it measures from now is new, so a Trigger from it settles again (#190)."""
+        with self._lock:
+            for name in names:
+                if name in self._offers:
+                    self._restarts[name] = self._restarts.get(name, 0) + 1
 
     def publish(self, values):
         """New values, {name: value}; names nobody offers are ignored."""
@@ -142,4 +168,4 @@ class Measurements:
         with self._lock:
             values = {**self._latest, **self._peaks}
             self._peaks = {}
-            return Snapshot(values, self._offers, {n: b for n, (_, b) in self._samples.items()})
+            return Snapshot(values, self._offers, self._restarts, {n: b for n, (_, b) in self._samples.items()})

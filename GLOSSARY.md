@@ -197,7 +197,7 @@ A source module that plays a video, still or audio file. The host owns its posit
 _Avoid_: clip (a span on a Show), player, movie
 
 **Output**:
-One of the host's modules that sends a picture from a patch to other visual software over Spout, Syphon or NDI; a patch can have several.
+One of the host's modules that sends a picture from a patch to other visual software; a patch can have several. Video Out sends over the platform's video system (Spout on Windows, Syphon on macOS), NDI Out sends it as an NDI source on either, and Full Screen shows it on a display. An Output's sender name is what receivers list it as (NDI shows it as "COMPUTER (name)"); two Outputs can share a name only over different systems.
 _Avoid_: sender, sink, destination
 
 **Composition**:

@@ -37,7 +37,7 @@ HTTP API (JSON in and out):
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
-                              (sends_over: "Spout" or "Syphon"), for a source module (Texture In, NDI In, Camera In) its
+                              (sends_over: "Spout", "Syphon" or "NDI"), for a source module (Texture In, NDI In, Camera In) its
                               receive status ("source": Host.status's), what it receives over
                               (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
                               found ("sources", names) and the parameter that names one
@@ -621,6 +621,7 @@ class App:
             self.meter.retarget(rate)
         if self.host is not None:
             self.host.fps_readout = fps_readout(self.meter.status(), self._auto)
+            self.host.sends.frame_rate = rate           # what NDI Out's stream declares
         return rate
 
     def settings_state(self):
@@ -689,7 +690,7 @@ class App:
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
                               "output": status["outputs"].get(raw["id"]),
-                              "sends_over": SYSTEMS[host.sends.system] if is_output and not full_screen else None,
+                              "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,
                               **({"full_screen": True, "names_display": "display",
                                   "displays": host.sends.screens.display_list()} if full_screen else {}),
                               **({"source": status["sources"].get(raw["id"]),

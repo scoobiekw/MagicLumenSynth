@@ -26,6 +26,9 @@ video   An Output's send (sends.py): after the pass, the instance's main output 
         Syphon on macOS (Sends.system, from the platform the host runs on; a patch never says
         which). Sets nothing.
 
+ndi_out NDI Out's send: as video, but as the NDI source named by its `sender` (sends.py,
+        NdiSender), on any platform. Sets nothing.
+
 router  A Bus router's buses (bus_router.py, routers.py): binds the wires into the inputs its `program` and
         `preview` select, from unit on. Sets, for each bus <b> in program, preview:
           sampler2D bus_<b>      the selected input's wire (1x1 black when it is empty)
@@ -85,8 +88,17 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
         before it (for the motion key and optical flow). The Tracker publishes them to the
         host's Measurements as "<instance name>/x", "y" (bipolar), "area", "luminance",
         "spread", "blobs" (unipolar), "flow_x", "flow_y" and "swirl" (bipolar), offered under the instance's name (and offered again
-        under a new one when it is renamed). A Tracker is watched (on_air.py): its chain runs
-        even when nothing on air shows it.
+        under a new one when it is renamed), and published only once it has measured a frame.
+        It measures whatever its Picture shows, a source that has had no frame yet included
+        (1x1 black), so one that never sends (an NDI In with no sender) doesn't stop it
+        measuring the rest of its picture (#190). When a source its Picture comes from opens or
+        reopens (Graph.openings), it restarts its Measurements (Measurements.restart), so a Trigger
+        from them (measure_triggers.py) disarms and waits for them to settle: a camera starting
+        in a bright room, or dark while its exposure settles, fires nothing (#186). A clean_plate
+        pressed before a camera's first frame keeps the black it shows (press it again once the
+        room is there); one that waited for every source would never keep a picture with a
+        silent source in it. A Tracker is
+        watched (on_air.py): its chain runs even when nothing on air shows it.
         Its clean_plate Trigger keeps the frame as the background: the GPU copies the input
         (sRGB-encoded) into a plate texture at once, and the small frame read back that frame
         becomes the analysis's plate (tracking.plate) when it is mapped; clear_plate forgets
@@ -103,6 +115,8 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
                                    the key is motion (1x1 black otherwise)
           int track_has_previous   1 when track_previous holds the frame before
 """
+import itertools
+
 import moderngl
 import numpy as np
 
@@ -115,6 +129,9 @@ from .shader_host import ShaderService
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
+
+
+OPENINGS = itertools.count(1)   # numbers each time a source opens, in order (SourceService.opened)
 
 
 class Service:
@@ -201,7 +218,8 @@ void main() {
 
 class SendService(Service):
     """Encodes an Output's picture into an RGBA8 texture (the frame it sends) and sends it over
-    the host's video system."""
+    `system`: None, the host's video system (Spout or Syphon)."""
+    system = None
 
     def __init__(self, graph):
         self.graph = graph
@@ -217,14 +235,20 @@ class SendService(Service):
         self.fbo.use()
         self.vao.render(moderngl.TRIANGLES, vertices=3)
         sends = self.graph.sends
+        system = sends.system if self.system is None else self.system
         if on_air:
-            sends.send(sends.system, params["sender"], self.texture, inst.id)
+            sends.send(system, params["sender"], self.texture, inst.id)
         else:
-            sends.open(sends.system, params["sender"], inst.id)
+            sends.open(system, params["sender"], inst.id)
 
     def release(self):
         for obj in (self.vao, self.program, self.fbo, self.texture):
             obj.release()
+
+
+class NdiSendService(SendService):
+    """NDI Out: sends over NDI, whatever the platform."""
+    system = "ndi"
 
 
 class FullScreenService(SendService):
@@ -295,6 +319,8 @@ class SourceService(Service):
 
     def __init__(self, graph):
         self.graph = graph
+        self.opened = 0         # when a frame last came after none, as an OPENINGS number (Graph.openings)
+        self._live = False      # a frame came as of its last run (source_live)
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -308,6 +334,10 @@ class SourceService(Service):
         system, name, options = self._receive(params)
         texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options)
         (texture or self.graph.empty).use(unit)
+        live = texture is not None
+        if live and not self._live:
+            self.opened = next(OPENINGS)
+        self._live = live
         receiver_top_first = self.graph.receives.top_first(system, name, options)
         return {"source_frame": unit, "source_size": tuple(float(v) for v in (texture.size if texture else (1, 1))),
                 "source_live": int(texture is not None), "source_top_first": int(receiver_top_first)}
@@ -377,6 +407,7 @@ class TrackerService(Service):
         self._fired = None                      # the plate Triggers' counts, as last seen
         self.last_frame = None                  # the last small frame mapped (BGR), for pick
         self.name = None                        # the instance name its Measurements are under
+        self._openings = {}                     # its picture's sources' openings, as last seen
         self.tracker = tracking.Tracker(self._publish)
 
     def _publish(self, m):                      # the Tracker's thread
@@ -394,7 +425,8 @@ class TrackerService(Service):
         if self.name is not None and self.name != name:
             store.withdraw(self, [f"{self.name}/{k}" for k, _ in self.MEASURES])
         self.name = name
-        self._publish(self.tracker.result())
+        if self.tracker.measured():             # nothing measured yet: nothing to publish
+            self._publish(self.tracker.result())
 
     def uniforms(self, params, unit):
         m = self.tracker.result()
@@ -449,6 +481,10 @@ class TrackerService(Service):
             self.tracker.hand(frame, self._settings(params, before))
             self._pending = None
         wire = self.graph.wire_texture(inst, "picture")
+        openings = self.graph.openings(inst, "picture")
+        if any(n > self._openings.get(iid, n) for iid, n in openings.items()):   # one opened: #186, #190
+            self.graph.measurements.restart([f"{self.name}/{k}" for k, _ in self.MEASURES])
+        self._openings.update(openings)
         if wire is None:
             return
         texture, kind = wire
@@ -510,7 +546,7 @@ class DmxInService(Service):
             self.texture = None
 
 
-SERVICES = {"light": LightService, "video": SendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
+SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService}
