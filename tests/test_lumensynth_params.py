@@ -197,3 +197,18 @@ def test_glide_and_field_are_for_floats_only(tmp_path):
         ' "passes": [{"fragment": "x.frag"}]}')
     with pytest.raises(ManifestError, match="only float"):
         load_manifest(folder)
+
+
+
+@pytest.mark.parametrize("word", ["smooth", "active", "sample"])
+def test_a_glsl_reserved_word_isnt_a_parameter_id(tmp_path, word):
+    # a parameter id is its uniform's name: a reserved word fails at load, naming it, rather
+    # than as a shader compile error (ports are safe: their uniforms are in_<id>)
+    folder = tmp_path / "bad"
+    folder.mkdir()
+    (folder / "manifest.json").write_text(
+        '{"id": "bad", "version": "1.0.0", "outputs": [{"id": "o", "kind": "picture"}],'
+        f' "parameters": [{{"id": "{word}", "type": "toggle", "default": false}}],'
+        ' "passes": [{"fragment": "x.frag"}]}')
+    with pytest.raises(ManifestError, match=f"{word!r} is a GLSL reserved word"):
+        load_manifest(folder)
