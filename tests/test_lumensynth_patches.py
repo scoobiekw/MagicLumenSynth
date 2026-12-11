@@ -506,3 +506,13 @@ def test_the_bundled_patches_modulators_name_real_shapes_and_rates():
                 assert mod["shape"] in SHAPES, where
                 if mod.get("sync"):
                     assert mod["rate"] in DIVISIONS, where
+
+
+
+def test_no_bundled_patch_drifts_a_light_that_isnt_a_laser():
+    """Drift adds path difference for ever: past a white or band light's coherence length its
+    fringes fade to flat colour within seconds. Only a laser's keep going."""
+    for name in bundled.names():
+        for inst in bundled.read(name)["instances"]:
+            if inst["module"] == "interference" and inst["params"].get("drift"):
+                assert inst["params"].get("light") == "laser", f"{name}: {inst['id']}"
