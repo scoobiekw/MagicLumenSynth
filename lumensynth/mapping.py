@@ -54,6 +54,9 @@ The Host also takes, for its undo (Host.apply_edits, History):
         move, turn (clockwise) and scale a selection of points, in px of the output ("to") or of
         the input picture ("from"): transform() makes it map_points edits (the editor pane's
         nudge, rotate and scale, and OSC's nudge)
+    {"op": "map_select", "id", "surface": "<surface id>" | null}
+        the surface the editor pane has selected, which edit mode highlights on the output (#68):
+        the Host's, for the running patch only (not in the patch, not an undo step)
 
 Mapping files (Mappings): a calibration kept on its own, `<name>.lsmap` in the settings
 folder's `mappings` folder: {"format": 1, "mapping": {...}, "width", "height"}.
@@ -73,8 +76,9 @@ SURFACES = "surfaces"           # its list of surfaces, which per-surface parame
 MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN = (
     "map", "map_points", "map_add", "map_remove", "map_order", "map_surface", "map_cycle", "map_screen")
 MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM = "map_gesture", "map_undo", "map_redo", "map_transform"
+MAP_SELECT = "map_select"
 OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN)     # edits.py applies
-HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM)                         # the Host's own
+HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT)             # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 UNDO_DEPTH = 200                # undo steps kept per Mapping

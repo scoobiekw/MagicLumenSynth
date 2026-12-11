@@ -2272,7 +2272,10 @@ const viewerPanes = (() => {
 // Shift-click adds to the selection; drag the background to select in a box. Arrows nudge the
 // selection by CFG.mapping.nudge px of the view's frame (Shift: more, Alt: less), Tab steps
 // through the corners, Ctrl+Z / Ctrl+Y undo and redo (the host keeps each Mapping's undo),
-// Delete removes the current surface. A drag is one gesture (map_gesture start ... end) around
+// Delete removes the current surface. E and T (or the Edit and Test card buttons) flip the
+// Mapping's edit and test_card parameters, which draw the outlines and the test card into its
+// output (#68); the pane tells the host its current surface (map_select), which edit mode
+// highlights. A drag is one gesture (map_gesture start ... end) around
 // map_points edits sent one at a time, each the latest position (so no faster than the host takes
 // them): one undo step. Nudge, rotate and scale are map_transform edits: the host does the maths,
 // a positive angle turning clockwise. Between drags the pane follows the host's state, so changes
@@ -2292,6 +2295,8 @@ const mappingPane = (() => {
   let shown = {src: null, frame: -1}, loading = false, listSig = "", dragged = null;
   let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
   let fw = 1, fh = 1;                       // the frame on screen, px
+  let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent ("mid/sid")
+  let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
 
   async function edit(edits) {
     const r = await api("/api/edit", {edits});
@@ -2332,6 +2337,9 @@ const mappingPane = (() => {
     head.append(nameEl, viewBtns.to, viewBtns.from, sizeEl,
                 button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
+    toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
+               test_card: button("Test card", "Show the test card on the output in place of the picture (T)", () => flip("test_card"))};
+    head.append(toggles.edit, toggles.test_card);
     const body = el("div", {className: "map-body"});
     stage = el("div", {className: "map-stage", tabIndex: 0});
     frame = el("div", {className: "map-frame"});
@@ -2419,11 +2427,12 @@ const mappingPane = (() => {
     const added = before && surfaces().find(x => !before.has(x.id));
     if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
     if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
+    if (!telling && (info.selected || null) !== (current || null)) told = null;   // the host forgot it (a reload)
     sel = new Set([...sel].filter(k => surface(parse(k)[0])));
     nameEl.textContent = inst.name;
     const n = CFG.mapping.nudge;
     box.hint.textContent = `Drag corners or a surface; Shift-click adds; drag the background to select. `
-      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, Ctrl+Z / Ctrl+Y.`;
+      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, Ctrl+Z / Ctrl+Y, E edit on the output, T test card.`;
     const names = JSON.stringify(s.mappings || []);
     if (files.dataset.names !== names) {
       files.dataset.names = names;
@@ -2434,9 +2443,29 @@ const mappingPane = (() => {
     if (box.offsetParent === null) return;  // not on screen: nothing to draw
     draw();
   }
+  function param(pid) {                     // a parameter of the Mapping shown, as the host state has it
+    const inst = state && state.instances.find(i => i.id === mid);
+    return inst && inst.params.find(q => q.id === pid);
+  }
+  function flip(pid) {
+    const p = param(pid);
+    if (!p) return;
+    const was = pid in flipped && flipped[pid].at > Date.now() - 1000 ? flipped[pid].value : !!p.value;
+    flipped[pid] = {value: !was, at: Date.now()};       // a second press before the state comes flips it back
+    send(CFG.control.param.replace("{instance}", mid).replace("{param}", pid), was ? 0 : 1);
+  }
+  async function tell() {                   // the host highlights the current surface in edit mode
+    const now = mid ? `${mid}/${current}` : null;
+    if (!mid || now === told) return;
+    told = now; telling = true;
+    try { await api("/api/edit", {edits: [{op: "map_select", id: mid, surface: current}]}); } catch (err) { /* stopping */ }
+    telling = false;
+  }
   function draw() {
     if (!box || !info || !local) return;
+    tell();
     for (const v in viewBtns) viewBtns[v].classList.toggle("on", v === view);
+    for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
     const [w, h] = size();
     sizeEl.textContent = `${view === "to" ? "Output" : "Input"} ${w} × ${h}`;
     drawList();
@@ -2677,6 +2706,8 @@ const mappingPane = (() => {
     else if (ctrl && k.toLowerCase() === "z") edit([{op: e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
     else if (ctrl && k.toLowerCase() === "y") edit([{op: "map_redo", id: mid}]);
     else if ((k === "Delete" || k === "Backspace") && !ctrl) removeCurrent();     // not the node graph's box
+    else if (!ctrl && !e.altKey && k.toLowerCase() === "e") flip("edit");
+    else if (!ctrl && !e.altKey && k.toLowerCase() === "t") flip("test_card");
     else return;
     e.preventDefault();
     e.stopPropagation();
