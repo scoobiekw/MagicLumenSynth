@@ -53,7 +53,8 @@ GROUP_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's outlin
 SERVICE_GROUPS = {"light": "Sources",                            # Interference, Polarizer: they make their light
                   "router": "Mix and route", "matrix": "Mix and route",
                   "compositor": "Mix and route",
-                  "video": "Outputs", "ndi_out": "Outputs", "fullscreen": "Outputs", "viewer": "Outputs"}
+                  "video": "Outputs", "ndi_out": "Outputs", "fullscreen": "Outputs", "mapping": "Outputs",
+                  "viewer": "Outputs"}
 
 
 def group(m):

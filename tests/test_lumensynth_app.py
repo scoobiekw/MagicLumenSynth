@@ -562,7 +562,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     panes = config["layout"]
     assert panes["fixed"] == ["clock", "looks", "parameters", "graph", "dmx", "audio"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
-    assert set(panes["names"]) == set(panes["fixed"])
+    assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Mapping pane (#66)
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
     assert config["router"]["buses"] == ["program", "preview"]
     assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}
@@ -1187,3 +1187,91 @@ def test_dmx_settings_are_kept_and_a_watched_universe_listens_and_shows_in_the_m
     assert app.control(spacing + "/mod/shape", "off")["ok"]
     assert app.post("/api/dmx", {"settings": {"universes": []}})["ok"]
     assert app.json("/api/dmx")["status"]["listening"] == {}
+
+
+# --- The Mapping (#65): its surfaces in the state, edited and kept in mapping files over HTTP
+
+MAPPING_PATCH = {"format": 1, "canvas": [64, 48],
+                 "instances": [{"id": "pattern1", "module": "pattern"},
+                               {"id": "map1", "module": "mapping", "name": "Left", "params": {"sender": "Left"}}],
+                 "wires": [{"from": ["pattern1", "picture"], "to": ["map1", "picture1"]}]}
+
+
+def test_the_page_sees_a_mappings_surfaces_edits_them_and_keeps_mapping_files(tmp_path):
+    needs_gl()
+    patch = tmp_path / "mapped.json"
+    patch.write_text(json.dumps(MAPPING_PATCH), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        state = a.json("/api/state")
+        m = instance(state, "map1")["mapping"]
+        assert m["size"] == [64, 48] and [s["id"] for s in m["mapping"]["surfaces"]] == ["surface1"]
+        assert {"id": "map1", "name": "Left"} in state["outputs"]
+        edit = {"op": "map_points", "id": "map1", "surface": "surface1", "points": [[2, 0.75, 0.1]]}
+        assert a.post("/api/edit", {"edits": [edit]})["ok"]
+        assert instance(a.json("/api/state"), "map1")["mapping"]["mapping"]["surfaces"][0]["to"][1] == [0.75, 0.1]
+        assert a.post("/api/mapping", {"action": "save", "instance": "map1", "name": "Venue"})["ok"]
+        assert a.post("/api/mapping", {"action": "list"})["names"] == ["Venue"]
+        assert a.json("/api/state")["mappings"] == ["Venue"]
+        assert a.post("/api/edit", {"edits": [{"op": "map", "id": "map1", "mapping": {"surfaces": []}}]})["ok"]
+        assert a.post("/api/mapping", {"action": "load", "instance": "map1", "name": "venue"})["ok"]
+        assert instance(a.json("/api/state"), "map1")["mapping"]["mapping"]["surfaces"][0]["to"][1] == [0.75, 0.1]
+        assert not a.post("/api/mapping", {"action": "load", "instance": "map1", "name": "Nowhere"})["ok"]
+    finally:
+        a.close()
+    assert (tmp_path / "mappings" / "Venue.lsmap").exists()
+
+
+def test_the_mapping_pane_follows_the_selected_mapping_and_its_drags_undo_in_one_step(tmp_path):
+    # the editor pane (#66): its pane and nudge steps come from the host, a selected Mapping's tab
+    # shows, a drag (a gesture around throttled point moves) undoes in one step, a nudge moves by
+    # output px, and a corner set over OSC shows in the state the pane draws from
+    needs_gl()
+    patch = tmp_path / "mapped.json"
+    patch.write_text(json.dumps(MAPPING_PATCH), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        config = a.json("/api/config")
+        assert "mapping" in config["layout"]["optional"] and config["layout"]["names"]["mapping"] == "Mapping"
+        assert config["mapping"]["nudge"] == {"step": 1, "shift": 10, "alt": 0.1}
+        assert a.post("/api/layout", {"op": "tab", "pane": "mapping", "to": "parameters"})["ok"]
+        assert a.post("/api/layout", {"op": "activate", "pane": "parameters"})["ok"]
+        assert a.post("/api/select", {"instance": "map1"})["ok"]
+        group = next(n for n in tab_groups(a.json("/api/state")["layout"]) if "mapping" in n["tabs"])
+        assert group["active"] == "mapping"
+        assert a.post("/api/select", {"instance": "pattern1"})["ok"]          # not a Mapping: Parameters
+        group = next(n for n in tab_groups(a.json("/api/state")["layout"]) if "mapping" in n["tabs"])
+        assert group["active"] == "parameters"
+
+        def corners():
+            return instance(a.json("/api/state"), "map1")["mapping"]["mapping"]["surfaces"][0]["to"]
+        start = corners()
+        drag = [{"op": "map_gesture", "id": "map1", "gesture": "start"}]
+        for x in (0.1, 0.2, 0.3):
+            assert a.post("/api/edit", {"edits": drag + [{"op": "map_points", "id": "map1", "surface": "surface1",
+                                                          "points": [[1, x, 0.05]]}]})["ok"]
+            drag = []
+        assert a.post("/api/edit", {"edits": [{"op": "map_gesture", "id": "map1", "gesture": "end"}]})["ok"]
+        assert corners()[0] == [0.3, 0.05]
+        assert a.post("/api/edit", {"edits": [{"op": "map_undo", "id": "map1"}]})["ok"]
+        assert corners() == start
+        assert a.post("/api/edit", {"edits": [{"op": "map_transform", "id": "map1", "which": "to",
+                                               "points": [["surface1", 2]], "move": [-16, 0]}]})["ok"]
+        assert corners()[1] == [0.75, 0]                                       # 16 px of the 64 px output
+        assert a.control("/lumensynth/map1/surface/surface1/corner/3", 0.5, 0.5)["ok"]
+        assert corners()[2] == [0.5, 0.5]
+        state = instance(a.json("/api/state"), "map1")["mapping"]
+        assert state["input_size"] == [64, 48]
+    finally:
+        a.close()
+
+
+def tab_groups(layout):
+    def walk(node):
+        if node is None:
+            return
+        if "tabs" in node:
+            yield node
+        for c in node.get("children", []):
+            yield from walk(c)
+    return [n for w in layout["windows"] for n in walk(w["root"])]

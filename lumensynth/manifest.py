@@ -56,7 +56,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     drive_<id>(<id>) (graph.py).
                     "follows": "stage_white" marks a float that takes the host's Stage white
                     (Kelvin) until the instance sets its own value; `default` is then only the
-                    value shown where there is no host.
+                    value shown where there is no host. "canvas_width" and "canvas_height"
+                    take the canvas's size in px the same way (a Mapping's output size).
                     "whole": true marks a float that only takes whole numbers (an index, such
                     as the Router's program input): values round, and it doesn't glide.
                     "quantize" on a parameter other than a trigger makes its changes wait for
@@ -69,6 +70,11 @@ the host reads the manifest and runs the passes. A manifest says:
                     MIDI learn, modulators, Presets, patches). The declaration itself isn't one.
                     On an output row a per-port pass sees it as port_<id>; on an input row (the
                     Compositor's layers) the module's service reads them (services.py).
+                    "per_item": "<list>" declares a parameter once for each item of a list the
+                    instance holds (ITEM_LISTS: a Mapping's "surfaces", mapping.py), as
+                    <item id>_<id> (surface1_opacity), each an ordinary parameter as above. They
+                    come and go with their items (grown()); an item's id is stable, so renaming
+                    it changes nothing. Not in the shader: the host's service reads them.
                     "tip": a sentence the page shows on the parameter's label (optional).
                     "shown_by": "<toggle id>": the page shows the parameter only while that
                     toggle of the module is on (the Matrix's Take, shown by use take).
@@ -122,8 +128,9 @@ QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on
 QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
 DEFAULT_GLIDE = 0.1          # seconds
+ITEM_LISTS = ("surfaces",)  # the lists an instance holds that a parameter repeats over ("per_item")
 CURVES = ("linear", "log")
-FOLLOWS = ("stage_white",)      # host-wide values a parameter can follow
+FOLLOWS = ("stage_white", "canvas_width", "canvas_height")     # host-wide values a parameter can follow
 _ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -190,6 +197,8 @@ class Parameter:
     swaps: tuple = ()           # triggers: the two parameters whose values it swaps as it lands
     fade: tuple = None          # triggers: (float id, choice id of its length in beats) for an Auto
     per_port: str = None        # declared once for a growing row, out or in (manifests only)
+    per_item: str = None        # declared once for each item of an instance's list (manifests only)
+    item: tuple = None          # one item's copy of a per_item parameter: (its declaration's id, item id)
     port: tuple = None          # one port's copy of a per_port parameter: (declaration's id, n, row id)
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
@@ -244,21 +253,30 @@ class Manifest:
         out.update((k, v) for k, v in d.items() if k not in renamed)
         return out
 
-    def grown(self, wired, wired_outputs=()):
+    def grown(self, wired, wired_outputs=(), items=None):
         """This module as an instance with the input ports in `wired` and the output ports in
-        `wired_outputs` (ids) wired has it: each growing row becomes <id>1 .. <id>n, n the
-        highest wired plus one (a spare, up to the row's "most"), and each per-port parameter one
-        parameter per port of its row. A module without growing ports is itself."""
-        if not any(p.grows for p in self.inputs + self.outputs):
+        `wired_outputs` (ids) wired has it, holding `items` ({list: [item ids]}, ITEM_LISTS):
+        each growing row becomes <id>1 .. <id>n, n the highest wired plus one (a spare, up to the
+        row's "most"), each per-port parameter one parameter per port of its row, and each
+        per-item parameter one per item of its list, item by item. A module with neither is
+        itself."""
+        if not any(p.grows for p in self.inputs + self.outputs) and not any(p.per_item for p in self.parameters):
             return self
         inputs, outputs = _grow_row(self.inputs, wired), _grow_row(self.outputs, wired_outputs)
-        params = []
+        params, per_item = [], [p for p in self.parameters if p.per_item is not None]
         for p in self.parameters:
+            if p.per_item is not None:
+                continue                        # after the ports, item by item (below)
             if p.per_port is None:
                 params.append(p)
                 continue
             n = sum(1 for o in inputs + outputs if o.row == p.per_port)
             params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i, p.per_port)) for i in range(1, n + 1)]
+        taken = {p.id for p in params}
+        for lst in dict.fromkeys(p.per_item for p in per_item):
+            for item in (items or {}).get(lst, ()):
+                params += [replace(p, id=f"{item}_{p.id}", per_item=None, item=(p.id, item)) for p in per_item
+                           if p.per_item == lst and f"{item}_{p.id}" not in taken]
         return replace(self, inputs=inputs, outputs=outputs, parameters=tuple(params))
 
     @property
@@ -405,10 +423,15 @@ def _parameter(raw, where):
     per_port = raw.get("per_port")
     if per_port is not None and (not isinstance(per_port, str) or ptype in ("trigger", "text") or field):
         raise ManifestError(f"{where}: per_port names a growing row, on a value parameter ({pid})")
+    per_item = raw.get("per_item")
+    if per_item is not None and (per_item not in ITEM_LISTS or ptype in ("trigger", "text") or field or rate
+                                 or follows or per_port is not None):
+        raise ManifestError(f"{where}: per_item names a list an instance holds ({', '.join(ITEM_LISTS)}), "
+                            f"on a plain value parameter ({pid})")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
-                     whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_bar=rate == "per_bar",
+                     whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
                      absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=raw.get("shown_by"))
 
 

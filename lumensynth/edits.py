@@ -26,6 +26,9 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         ports are kept in the instance's "hidden" list (omitted when empty); they still route,
         and the node graph shows them. Wiring a port shows it again (a newly wired point is
         visible). Compiles nothing.
+    {"op": "map", "id": "mapping1", "mapping": {...}}, and map_points, map_add, map_remove,
+    map_order, map_surface, map_cycle: a Mapping's surfaces (mapping.py has their forms), kept
+    in its "mapping" field. Compile nothing.
     {"op": "order", "id": "compositor1", "order": ["layer2", "layer1"]}
         a Compositor's z order (compositor.py): its layer ports, bottom first, kept in the
         instance's "order" (omitted when empty). Compiles nothing. Wiring a layer takes it out of
@@ -36,14 +39,16 @@ an edit that applies, applies, also to what is on air.
 import copy
 import re
 
-from . import compositor
+from . import compositor, mapping
 from .manifest import ManifestError
 from .messages import PREFIX
 
 ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = (
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
     "view", "order")                            # edit ops
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP)        # edits that compile nothing (an order only rebinds)
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, *mapping.OPS)  # edits that compile nothing (an order only
+                                                # rebinds; a Mapping's surfaces: its service draws
+                                                # the new ones on the next frame)
 HIDDEN = "hidden"                               # an instance's hidden ports (a Matrix's grid)
 ADD_INSTANCE = PREFIX + "/instance/add"         # <module> [<id>]
 REMOVE_INSTANCE = PREFIX + "/instance/remove"   # <id>
@@ -60,6 +65,12 @@ def _find(patch, iid):
             if str(inst.get("id", "")).lower() == iid.lower():
                 return inst["id"]
     raise ManifestError(f"no instance {iid!r} in the patch")
+
+
+def instance(patch, iid):
+    """The patch's instance dict with id `iid`, ignoring case. Raises ManifestError."""
+    found = _find(patch, iid)
+    return next(i for i in patch["instances"] if i["id"] == found)
 
 
 def _port(value, what):
@@ -178,6 +189,15 @@ def apply(patch, edits, main_ports=None):
                 inst[HIDDEN] = sorted({*inst.get(HIDDEN, []), port})
             else:
                 _show(patch, iid, port)
+        elif op in mapping.OPS:
+            inst = instance(patch, edit.get("id"))
+            iid = inst["id"]
+            if inst.get("module") != mapping.MODULE:
+                raise ManifestError(f"{iid} isn't a Mapping")
+            try:
+                inst[mapping.FIELD] = mapping.apply(inst.get(mapping.FIELD), edit)
+            except mapping.MappingError as e:
+                raise ManifestError(f"{iid}: {e}") from None
         elif op == ORDER_OP:
             iid = _find(patch, edit.get("id"))
             try:

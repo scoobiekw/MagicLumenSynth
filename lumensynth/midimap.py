@@ -144,6 +144,20 @@ class MidiMap:
             self._write()
             return True
 
+    def forget(self, addresses):
+        """Remove every mapping to the parameters at `addresses` (their values, modulator settings
+        and /norm too): parameters that went for good, such as a removed surface's, whose address
+        could come back for another."""
+        keys = {address_key(str(a)) for a in addresses}
+        if not keys:
+            return
+        with self.host.lock:
+            kept = [m for m in self._mappings if not any(m["target"] == k or m["target"].startswith(k + "/")
+                                                         for k in keys)]
+            if len(kept) != len(self._mappings):
+                self._mappings = kept
+                self._write()
+
     def mappings(self):
         """The mappings, in the order they were learned: [{"target", "port", "message",
         "channel", "number"}, with "args" for a Trigger fired with arguments or "value" for a
