@@ -90,8 +90,9 @@ picture, back to front. Outputs and Mappings take regions of the Stage.
 ### Space B: layers as a Compositor module in the graph (recommended)
 
 A new module in the Router and Mixer family, the **Compositor** (name to settle). Its picture
-inputs grow (as the Matrix router's do). Input *n* is layer *n*: the higher the number, the
-nearer the front. Each input has per-port parameters:
+inputs grow (as the Matrix router's do). Input *n* is layer *n*. Z order is the Compositor's
+own order, starting as input order (the higher the number, the nearer the front; ADR 0001 as
+amended by #202). Each input has per-port parameters:
 - `x`, `y`, `width`, `height` (canvas-relative, 0..1, +y down) and `rotate`;
 - `opacity`, `blend` (Magic Moire Studio's `blendLayers()` modes) and `visible`.
 
@@ -106,7 +107,7 @@ modules, and an Output or Mapping takes regions of the Compositor's output.
   - The node graph still shows the truth: the media-server view is another window onto the same
     patch.
   - Idle rules fall out of `on_air.py`: a hidden layer reads nothing, so its chain idles.
-  - Z order is input order, and reordering is a live edit.
+  - Z order is one list kept with the instance; reordering changes it in place and compiles nothing.
   - Effects after compositing are ordinary Effects wired after it.
 - **Against:**
   - Each layer still arrives as a canvas-sized wire, so memory grows with layer count (the
@@ -268,8 +269,7 @@ Put to the user as questions and answered:
 | Audio | The host plays Media audio to one device, through `sounddevice` | 0003 |
 | Outputs smaller than the canvas | One input region, shared by Mapping, Video Out and Full Screen | 0004 |
 | Glossary | Compositor, Transport, Show, Cue, Media and Clip are added | - |
+| A Compositor's inputs in the UI | Layers; Magic Moire Studio's sense becomes **Pattern layer** (#202) | - |
 
 Still open:
-- whether a Compositor's inputs are called "layers" in the UI. The glossary's **Layer** is Magic
-  Moire Studio's word for one pattern drawn in the app, so a second sense needs a decision;
 - the video decoder (spike, step 1).

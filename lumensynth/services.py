@@ -42,6 +42,15 @@ matrix  A Matrix router's crosspoints (matrix.py, routers.py): for each output p
           int source_plug        1 when an input is selected and wired
           int source_kind        the wire's KIND_*
 
+compositor
+        A Compositor's layers (compositor.py): binds its wired layers in z order, bottom first,
+        from unit on. Sets:
+          sampler2D layer_1 .. layer_16   the k-th wired layer up (layer_1 the bottom)
+          int layer_count                 how many are wired (bound)
+          int layer_kind[16]              each one's wire's KIND_*
+          float layer_opacity[16]         its opacity<n>
+          int layer_mode[16]              its mode<n>, an index into the manifest's choices
+
 shader  An ISF or Shadertoy shader's module (shader_host.py, shader_sources.py): before the pass,
         runs the shader's own passes and binds what they made. Sets:
           sampler2D shader_result  the last pass's buffer (sRGB values, straight alpha)
@@ -120,7 +129,7 @@ import itertools
 import moderngl
 import numpy as np
 
-from . import routers, screens, spectral, tracking
+from . import compositor, routers, screens, spectral, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .ffgl_host import FfglService
@@ -301,6 +310,32 @@ class MatrixService(Service):
         port = routers.selected(inst, params)[inst.manifest.outputs[index - 1].id]
         plug, kind = _bind(self.graph, inst, port, unit)
         return {"source": unit, "source_plug": plug, "source_kind": kind}
+
+
+class CompositorService(Service):
+    """Binds a Compositor's wired layers (compositor.py) in z order for its pass."""
+
+    def __init__(self, graph):
+        self.graph = graph
+
+    def uniforms(self, params, unit):
+        inst = next(i for i in self.graph.instances.values() if self in i.services)
+        kinds, opacities, modes = [0] * compositor.MOST, [0.0] * compositor.MOST, [0] * compositor.MOST
+        out, n = {}, 0
+        for port in compositor.order(inst):
+            wire = self.graph.wire_texture(inst, port)
+            if wire is None or n == compositor.MOST:        # an unwired layer is passed over
+                continue
+            texture, kinds[n] = wire
+            texture.use(unit + n)
+            number = port[len(compositor.LAYER):]
+            mode = inst.manifest.parameter(compositor.MODE + number)
+            opacities[n] = float(params[compositor.OPACITY + number])
+            modes[n] = mode.choices.index(params[mode.id])
+            out[f"layer_{n + 1}"] = unit + n
+            n += 1
+        out.update(layer_count=n, layer_kind=kinds, layer_opacity=opacities, layer_mode=modes)
+        return out
 
 
 class ViewerService(Service):
@@ -547,6 +582,7 @@ class DmxInService(Service):
 
 
 SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendService, "fullscreen": FullScreenService, "router": RouterService, "matrix": MatrixService,
+            "compositor": CompositorService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService}

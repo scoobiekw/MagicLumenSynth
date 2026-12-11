@@ -179,6 +179,7 @@ from .params import to_norm
 from .preview import Previews
 from .manifest import QUANTIZE_LABELS
 from .bus_router import BUS_NAMES, BUSES, is_bus_router
+from .compositor import is_compositor
 from .matrix import is_matrix
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
@@ -702,7 +703,8 @@ class App:
                               "presets": host.presets.names(m.id),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"])} if inst and is_bus_router(inst) else {}),
-                              **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {})})
+                              **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {}),
+                              **({"layers": self._layers(host, raw["id"])} if inst and is_compositor(inst) else {})})
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
@@ -919,6 +921,14 @@ class App:
             return {"ok": False, "error": result}
         self.patch_name = name
         return {"ok": True, "name": name, "frame": result}
+
+    @staticmethod
+    def _layers(host, instance_id):
+        """A Compositor's layers for the state (Host.compositor), or [] if a patch loaded since."""
+        try:
+            return host.compositor(instance_id)
+        except KeyError:
+            return []
 
     def edit(self, edits):
         if not isinstance(edits, list):

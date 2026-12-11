@@ -13,11 +13,15 @@ patch as it plays).
 ## Decision
 
 - Layers are a **Compositor** module in the patch graph. Its growing picture inputs are the
-  layers, in Z order (the higher the input, the nearer the front). Each layer's placement,
+  layers. Their Z order is the Compositor's own order, kept in the patch with the instance and
+  starting as input order (the higher the input, the nearer the front); a new layer goes on top
+  (amended 2026-12-11, #202: reordering changes that order in place and compiles nothing, where
+  moving wires between inputs would recompile the patch and leave a layer's MIDI and OSC
+  mappings on its old slot). Each layer's placement,
   opacity, blend mode and visibility are per-port Parameters. The canvas view is an editor pane
   over a Compositor instance.
 - The **Show** (the patch's timeline section) drives a fixed patch: its tracks map one to one to
-  a Compositor's inputs, and a **Clip** is a span of time during which one chain feeds that
+  a Compositor's inputs, shown in the Compositor's order, and a **Clip** is a span of time during which one chain feeds that
   layer. Keyframes set Parameters and **Cues** fire Triggers.
 - No scenes. #15's decision stands: a Cue fires existing Triggers (Take, load a Look, play
   Media), and keyframes set values. There is no saved state of many parameters recalled at

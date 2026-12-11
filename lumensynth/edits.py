@@ -26,19 +26,24 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         ports are kept in the instance's "hidden" list (omitted when empty); they still route,
         and the node graph shows them. Wiring a port shows it again (a newly wired point is
         visible). Compiles nothing.
+    {"op": "order", "id": "compositor1", "order": ["layer2", "layer1"]}
+        a Compositor's z order (compositor.py): its layer ports, bottom first, kept in the
+        instance's "order" (omitted when empty). Compiles nothing. Wiring a layer takes it out of
+        the order, so it lands on top.
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
 an edit that applies, applies, also to what is on air.
 """
 import copy
 import re
 
+from . import compositor
 from .manifest import ManifestError
 from .messages import PREFIX
 
-ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW = (
+ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = (
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
-    "view")                                     # edit ops
-IN_PLACE = (PLACE, NAME, VIEW)                  # edits that change no picture: nothing compiles
+    "view", "order")                            # edit ops
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP)        # edits that compile nothing (an order only rebinds)
 HIDDEN = "hidden"                               # an instance's hidden ports (a Matrix's grid)
 ADD_INSTANCE = PREFIX + "/instance/add"         # <module> [<id>]
 REMOVE_INSTANCE = PREFIX + "/instance/remove"   # <id>
@@ -163,6 +168,7 @@ def apply(patch, edits, main_ports=None):
             patch["wires"].append({"from": [src, out], "to": [dst, inp]})
             _show(patch, dst, inp)                  # a newly wired point is visible
             _show(patch, src, out)
+            _unorder(patch, dst, inp)               # a newly wired layer goes on top
         elif op == VIEW:
             iid, port, hide = _find(patch, edit.get("id")), edit.get("port"), edit.get("hidden")
             if not isinstance(port, str) or not isinstance(hide, bool):
@@ -172,6 +178,19 @@ def apply(patch, edits, main_ports=None):
                 inst[HIDDEN] = sorted({*inst.get(HIDDEN, []), port})
             else:
                 _show(patch, iid, port)
+        elif op == ORDER_OP:
+            iid = _find(patch, edit.get("id"))
+            try:
+                order = compositor.check_order(edit.get("order"))
+            except ValueError as e:
+                raise ManifestError(str(e)) from None
+            inst = next(i for i in patch["instances"] if i["id"] == iid)
+            if inst.get("module") != compositor.SERVICE:
+                raise ManifestError(f"{iid} isn't a Compositor: only a Compositor has an order")
+            if order:
+                inst[compositor.ORDER] = order
+            else:
+                inst.pop(compositor.ORDER, None)
         elif op == REMOVE_WIRE_OP:
             dst, inp = _port(edit.get("to"), "to")
             dst = _find(patch, dst)
@@ -182,6 +201,17 @@ def apply(patch, edits, main_ports=None):
         else:
             raise ManifestError(f"not an edit: {edit!r}")
     return patch
+
+
+def _unorder(patch, iid, port):
+    """Take `port` out of instance iid's order (a Compositor's; the key goes when none are left),
+    so a layer wired again lands on top rather than where it was."""
+    inst = next(i for i in patch["instances"] if i["id"] == iid)
+    order = inst.get(compositor.ORDER)
+    if isinstance(order, list) and port in order:
+        inst[compositor.ORDER] = [p for p in order if p != port]
+        if not inst[compositor.ORDER]:
+            del inst[compositor.ORDER]
 
 
 def _show(patch, iid, port):

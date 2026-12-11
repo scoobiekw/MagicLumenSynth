@@ -456,7 +456,7 @@ class Graph:
             index = int(port[len(m.outputs[0].row):])
             self._set(inst, "port_index", index)
             for p in m.parameters:
-                if p.port is not None and p.port[1] == index:
+                if p.port is not None and p.port[1] == index and p.port[2] == m.outputs[0].row:
                     self._set(inst, "port_" + p.port[0], _uniform(p, values[p.id]))
             for service in inst.services:
                 for name, v in service.port_uniforms(inst, values, unit, index).items():

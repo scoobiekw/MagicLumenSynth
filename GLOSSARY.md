@@ -36,11 +36,11 @@ _Avoid_: oscillator, generator, texture
 
 **Carrier**:
 A pattern instance feeding a mix, as Moire Synth's carriers A and B do.
-_Avoid_: oscillator, layer (in Moire Synth)
+_Avoid_: oscillator, layer (in Moire Synth; a Layer is a Compositor's)
 
-**Layer**:
-One pattern drawn in the app, blended over the layers beneath it.
-_Avoid_: carrier (in the app)
+**Pattern layer**:
+One pattern drawn in Magic Moire Studio, blended over the pattern layers beneath it. Magic Moire Studio's own screens and code call it a layer; here that word is the Compositor's.
+_Avoid_: layer (a Compositor's), carrier (in the app)
 
 **Field**:
 A per-pixel quantity that is not colour, such as phase, coordinates or polarization, computed inside a pattern or passed between modules.
@@ -179,7 +179,7 @@ The show position, in seconds, that a Show and Media follow: it plays, pauses, l
 _Avoid_: playhead (the Transport's position as drawn), timecode (one way to show or follow it), master clock
 
 **Show**:
-A patch's timeline: tracks that match a Compositor's inputs in Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport.
+A patch's timeline: tracks that match a Compositor's inputs, in its Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport.
 _Avoid_: scene, sequence, project, cue list
 
 **Clip**:
@@ -255,8 +255,12 @@ Swapping a Bus router's Program and Preview, as a hard cut; on a Matrix with use
 _Avoid_: cut (a direct cut to Program skips Preview), transition
 
 **Compositor**:
-A module that draws its picture inputs over each other in order, the highest input nearest the front, each placed on the canvas with its own position, size, rotation, opacity and blend mode.
+A module that draws its picture inputs, its Layers, over each other in its own order (at first the highest input nearest the front), each with its own opacity and blend mode; later also placed on the canvas with its own position, size and rotation.
 _Avoid_: layer stack, mixer (two pictures, crossfaded), stage
+
+**Layer**:
+One picture input of a Compositor, with its place in the stack, its opacity and its blend mode.
+_Avoid_: track (the Show's, which feeds a layer), pattern layer (Magic Moire Studio's), input (its port)
 
 **Mixer**:
 A module that combines two pictures, A and B, by a blend mode and a crossfade.
