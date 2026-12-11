@@ -223,7 +223,8 @@ def mesh_output(surface):
 
 def _welds(raw, ids):
     """`welds`, checked: groups of [surface id, n], each of two or more corners of different
-    surfaces. Corners of surfaces that aren't there are dropped (a removed surface's)."""
+    surfaces. Corners of surfaces that aren't there are dropped (a removed surface's), and so is
+    a group that joins two corners of one surface (a hand-edited patch still opens)."""
     if not isinstance(raw, list):
         raise MappingError(f"welds are a list of groups of [surface id, n], not {raw!r}")
     out = []
@@ -237,9 +238,7 @@ def _welds(raw, ids):
             n = _point([ref[1], 0, 0])[0]
             if ref[0] in ids and [ref[0], n] not in kept:
                 kept.append([ref[0], n])
-        if len({sid for sid, _ in kept}) != len(kept):
-            raise MappingError(f"a weld joins one corner of each surface, not {group!r}")
-        if len(kept) >= 2:
+        if len(kept) >= 2 and len({sid for sid, _ in kept}) == len(kept):     # else not a weld: dropped
             out.append(kept)
     return out
 
