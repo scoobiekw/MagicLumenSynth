@@ -1,8 +1,8 @@
 # MagicLumenSynth
 
 MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
-modules (Pattern, Interference, Polarizer, Mixer, Router, Matrix, Color, Geometry, sources and outputs) patched
-together and played live, sending pictures to other visual software over Spout and Syphon, and receiving NDI, Spout,
+modules (Pattern, Interference, Polarizer, Mixer, Compositor, Router, Matrix, Color, Geometry, sources and outputs) patched
+together and played live, sending pictures to other visual software over Spout, Syphon and NDI, and receiving NDI, Spout,
 Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md).
@@ -44,10 +44,15 @@ python -m lumensynth --browser       # the page in the browser instead
 python -m lumensynth --help          # headless runs, one-frame renders, ports
 ```
 
-**NDI In** needs the NDI 6 Runtime installed on the computer
+**NDI In** and **NDI Out** need the NDI 6 Runtime installed on the computer
 ([download](https://ndi.link/NDIRedistV6); NDI Tools installs it too). The app doesn't include it,
 because NDI's SDK licence can't be combined with the GPL. Windows builds use the installed runtime.
-Running from source falls back to the copy inside cyndilib. The macOS app has no NDI In yet. NDI®
+Running from source falls back to the copy inside cyndilib. The macOS app has no NDI yet.
+
+**Video Out** sends over Spout on Windows and Syphon on macOS; **NDI Out** sends the same picture
+as an NDI source, listed on the network as "COMPUTER (sender name)". Both send at the canvas size;
+NDI Out's stream declares the frame rate the app runs at, and reopens (receivers reconnect by
+themselves) when the canvas size or the rate changes. NDI®
 is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)).
 
 Its settings live in its own folder (`LUMENSYNTH_CONFIG_DIR` overrides it, for tests and
@@ -88,6 +93,21 @@ switched off on its own (its module's **Reload** tries it again), and one that c
 loading is skipped on the next start. The host never checks a plugin's licence.
 `lumensynth/ffgl_sources.py` says how a plugin maps onto the graph; the tests build their own
 plugins with `tools/build_ffgl.py` (CMake and Visual Studio's C++ tools).
+
+**MilkDrop presets** (`.milk`, the presets NestDrop, Winamp's MilkDrop 2, projectM and BeatDrop
+play; MilkDrop 3's `.milk2` as its first preset) run as modules, drawn by the host itself
+(docs/adr/0006): their per-frame and per-pixel equations, warp mesh, custom waves and shapes,
+and their HLSL warp and composite shaders, translated to GLSL. Their base values (zoom, rotation,
+warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**; `bass`, `mid`
+and `treb` and the waves come from the audio input (File > Settings, Audio). A picture wired to
+**Picture in** is drawn into the preset's feedback, as NestDrop's sprites are. They live in the
+settings folder's `Shaders\MilkDrop` (subfolders are submenus of **Shaders > MilkDrop**), with the
+images their shaders read beside them or in a `textures` folder; **File > Import shaders…** copies
+them in from NestDrop's presets (`Plugins\Milkdrop2\Presets` in a NestDrop folder in Program Files,
+your home folder, Documents, Desktop or Downloads), Winamp's, projectM's and the Downloads folder,
+zips included, with the textures folder beside them. A patch carries a preset's text. To use
+NestDrop itself instead, receive its Spout output with **Texture In**. `lumensynth/milkdrop_sources.py`
+says how a preset maps onto the graph, and the ADR what the renderer can't do yet.
 
 **Tests:**
 
@@ -203,5 +223,5 @@ useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTA
 FOR A PARTICULAR PURPOSE. See [`LICENSE`](LICENSE) for the full text.
 
 Copyright (C) 2026 scoobiekw. The libraries the builds include keep their own licences, listed in
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The NDI runtime isn't one of them: NDI In uses
-the runtime installed on the computer.
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The NDI runtime isn't one of them: NDI In and NDI
+Out use the runtime installed on the computer.

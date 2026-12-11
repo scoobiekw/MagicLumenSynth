@@ -9,6 +9,7 @@ transparent black, with a 2x2 white marker in the top-left corner. The frame is 
 read top row first, so the marker starts at rows 0-1, columns 0-1. As the shared contract
 (CODING_STANDARDS.md) says, positive angles turn clockwise and positive positions move right and
 down; the pivot is measured from the top-left."""
+import math
 import os
 import sys
 
@@ -204,3 +205,84 @@ def test_the_default_preset_brings_geometry_back_to_how_it_starts(ctx):
         host.recall_preset("geometry1", "Default")
         assert host.patch()["instances"][1]["params"] == fresh
         assert np.allclose(frame(host), start)
+
+
+# Weight (scoobiekw/MagicLumenSynth#201): inertia on position, rotate and scale. Its mass is
+# critically damped, w = 4 / weight a second, so from rest a change is at 1 - (1 + w t) e^(-w t)
+# of the way: with weight 1 s, 1 - 2/e (26.4%) after 0.25 s. The scales move in log units.
+EASED = 1 - 2 / math.e
+
+
+def weighed_host(ctx, **geometry):
+    """A Host whose Geometry has `geometry` set and no glide on what weight weighs, at 1 s."""
+    p = patch(**geometry)
+    p["instances"][1]["glide"] = {k: 0 for k in ("position_x", "position_y", "rotate", "scale")}
+    host = Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES])
+    host.load_patch(p)
+    host.set_time(1.0)
+    return host
+
+
+def still(ctx, **params):
+    """geometry1's output with `params` set and no weight: where a weighed move should be."""
+    with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch(**params))
+        host.run_frame()
+        return host.read_output("geometry1")
+
+
+def test_weight_starts_a_move_slowly_and_eases_it_in(ctx):
+    with weighed_host(ctx, weight=1) as host:
+        start = frame(host)
+        host.apply_control_message("/lumensynth/geometry1/position_x", [0.5])
+        host.run_frame()
+        assert np.allclose(host.read_output("geometry1"), start)              # nothing moves at once
+        host.set_time(host.time + 0.25)
+        host.run_frame()
+        assert np.allclose(host.read_output("geometry1"), still(ctx, position_x=0.5 * EASED), atol=1e-4)
+        assert marker(frame(host)) == [(0, 4)]                                 # and arrives
+
+
+def test_weight_eases_a_zoom_in_log_units(ctx):
+    with weighed_host(ctx, weight=1) as host:
+        host.apply_control_message("/lumensynth/geometry1/scale", [4])
+        host.set_time(host.time + 0.25)
+        host.run_frame()
+        assert np.allclose(host.read_output("geometry1"), still(ctx, scale=4 ** EASED), atol=1e-4)
+
+
+def test_an_old_patch_has_weight_0_which_is_todays_glide(ctx):
+    with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch())                                # no weight: the default glide, 0.1 s
+        assert host.patch()["instances"][1]["params"]["weight"] == 0
+        host.set_time(1.0)
+        host.apply_control_message("/lumensynth/geometry1/position_x", [0.5])
+        host.set_time(1.05)                                     # half way, in a straight line
+        host.run_frame()
+        assert np.allclose(host.read_output("geometry1"), still(ctx, position_x=0.25), atol=1e-4)
+
+
+def test_setting_rotate_with_weight_during_a_spin_never_jumps(ctx):
+    with weighed_host(ctx, spin=1, weight=1) as host:
+        host.set_time(1.5)
+        host.run_frame()
+        before = host.read_output("geometry1")
+        host.apply_control_message("/lumensynth/geometry1/rotate", [45])
+        host.run_frame()                                        # spin folds into the mass too
+        assert np.allclose(host.read_output("geometry1"), before, atol=1e-5)
+        frame(host, spin=0)
+        assert marker(frame(host, rotate=0)) == [(0, 0)]        # upright once it settles
+
+
+def test_a_preset_recalled_with_weight_travels_there(ctx, tmp_path):
+    p = patch(weight=1)
+    p["instances"][1]["glide"] = {"position_x": 0}
+    with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=tmp_path) as host:
+        host.load_patch(p)
+        frame(host, position_x=0.5)
+        host.save_preset("geometry1", "Right")
+        frame(host, position_x=0)
+        host.recall_preset("geometry1", "Right")
+        host.set_time(host.time + 0.25)
+        host.run_frame()
+        assert np.allclose(host.read_output("geometry1"), still(ctx, position_x=0.5 * EASED), atol=1e-4)

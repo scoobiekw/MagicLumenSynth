@@ -32,3 +32,13 @@ no indentation, so the lines start at the margin; GLSL doesn't mind, and nothing
 
 None of the MIT-licensed shaders with a Common tab could be read whole: the page's editor shows
 only the lines in view. Common is tested with code written for the tests.
+
+## MilkDrop (`milkdrop/`), written for these tests
+
+Presets written for `tests/test_lumensynth_milkdrop.py` (docs/adr/0006), in MilkDrop 2's format,
+so none of them is anyone else's work:
+
+| File | What it tests |
+|---|---|
+| LumenSynth - Spiral Bloom.milk | per-frame and per-pixel equations, `megabuf` and `loop`, the circular default wave, a custom wave carrying a variable from point to point, a custom shape drawn three times, the outer border, the darkened centre |
+| Tests/LumenSynth - Shader Tide.milk | a warp and a composite shader in HLSL (a function, a noise texture, `GetBlur1`, implicit `float4` to `float3`), the line wave, a subfolder as a submenu |

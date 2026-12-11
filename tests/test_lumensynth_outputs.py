@@ -1,9 +1,10 @@
 """Outputs (#55) through the headless Host seam: Video Out sends the frame a receiving app would
 see, sRGB RGBA8 with straight alpha, under the sender names the patch gives, over Spout on
-Windows and Syphon on macOS, whatever platform the patch was saved on.
+Windows and Syphon on macOS, whatever platform the patch was saved on; NDI Out (#188) sends the
+same frame over NDI on both.
 
-Sends go to a recording stand-in for Spout and Syphon (the Host's `senders`), so these run where
-neither library exists. The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux
+Sends go to a recording stand-in for Spout, Syphon and NDI (the Host's `senders`), so these run
+where no library exists; NDI's real send is tested too, where cyndilib is installed. The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux
 (Mesa llvmpipe) and macOS. The Syphon test needs syphon-python: the macOS CI job installs it."""
 import importlib
 import json
@@ -12,6 +13,9 @@ import re
 import subprocess
 import sys
 import threading
+import time
+import types
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -23,6 +27,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host, live  # noqa: E402
+from lumensynth import ndi_runtime  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.sends import open_sender  # noqa: E402
 
@@ -263,6 +268,164 @@ def test_syphon_out_publishes_a_frame_on_macos():
         sender.send_image(image[::-1])
     finally:
         sender.release()
+
+
+# --- NDI Out (#188): the same frame, as an NDI source, on every platform
+
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_ndi_out_sends_the_frame_video_out_sends_over_ndi_on_every_platform(ctx, platform):
+    senders = Senders()
+    patch = flat_into_output(0.2, coverage=0.25, module="ndi_out", sender="Stage")
+    with make_host(ctx, senders, platform) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        status = host.status()["outputs"]["out1"]
+    assert [(s.system, s.name, len(s.frames)) for s in senders.opened] == [("ndi", "Stage", 1)]
+    assert (senders.opened[0].frames[0] == [124, 124, 124, 64]).all()
+    assert status == {"system": "ndi", "sender": "Stage", "sending": True, "error": None}
+
+
+def test_video_out_and_ndi_out_can_send_under_the_same_name(ctx):
+    patch = flat_into_output(0.2, sender="Stage")
+    patch["instances"].append({"id": "out2", "module": "ndi_out", "params": {"sender": "Stage"}})
+    patch["wires"].append({"from": ["flat1", "picture"], "to": ["out2", "picture"]})
+    senders = Senders()
+    with make_host(ctx, senders) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        outputs = host.status()["outputs"]
+    assert sorted((s.system, s.name) for s in senders.opened) == [("ndi", "Stage"), ("spout", "Stage")]
+    assert outputs["out1"]["sending"] and outputs["out2"]["sending"]
+
+
+def test_ndi_out_renders_where_cyndilib_is_missing_and_says_why(ctx, monkeypatch):
+    monkeypatch.setitem(sys.modules, "cyndilib", None)          # import cyndilib raises ImportError
+    monkeypatch.setitem(sys.modules, "cyndilib.sender", None)
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:     # the real senders
+        host.load_patch(flat_into_output(0.2, module="ndi_out"))
+        host.run_frame()
+        status, frame = host.status()["outputs"]["out1"], host.sent_frame("out1")
+    assert (frame == [124, 124, 124, 255]).all()
+    assert not status["sending"] and status["error"].startswith("NDI Out")
+
+
+class FakeNdi:
+    """Stands in for cyndilib's Sender and VideoSendFrame: records each stream opened (its name,
+    size, rate, whether it is clocked) and the frames written to it."""
+
+    def __init__(self):
+        self.streams = []
+        fake = self
+
+        class VideoSendFrame:
+            def set_resolution(self, w, h):
+                self.size = (w, h)
+
+            def set_frame_rate(self, rate):
+                self.rate = rate
+
+            def set_fourcc(self, fourcc):
+                self.fourcc = fourcc
+
+        class Sender:
+            def __init__(self, name, clock_video=True):
+                self.name, self.clock_video, self.frames, self.closed = name, clock_video, [], False
+                fake.streams.append(self)
+
+            def set_video_frame(self, frame):
+                self.frame = frame
+
+            def open(self):
+                pass
+
+            def write_video_async(self, data):
+                w, h = self.frame.size
+                self.frames.append(np.array(data).reshape(h, w, 4))
+
+            def close(self):
+                self.closed = True
+
+        self.Sender, self.VideoSendFrame = Sender, VideoSendFrame
+
+
+def fake_cyndilib(monkeypatch):
+    fake = FakeNdi()
+    modules = {"cyndilib": types.ModuleType("cyndilib"),
+               "cyndilib.sender": types.SimpleNamespace(Sender=fake.Sender),
+               "cyndilib.video_frame": types.SimpleNamespace(VideoSendFrame=fake.VideoSendFrame),
+               "cyndilib.wrapper": types.ModuleType("cyndilib.wrapper"),
+               "cyndilib.wrapper.ndi_structs": types.SimpleNamespace(FourCC=types.SimpleNamespace(RGBA="RGBA"))}
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(ndi_runtime, "load", lambda: None)
+    return fake
+
+
+def test_an_ndi_stream_goes_a_frame_late_right_way_up_and_reopens_for_a_new_size_or_rate(ctx, monkeypatch):
+    fake = fake_cyndilib(monkeypatch)
+    patch = {"format": 1, "wires": [{"from": ["card", "picture"], "to": ["out1", "picture"]}],
+             "instances": [{"id": "card", "module": "testcard"},       # green rises bottom to top
+                           {"id": "out1", "module": "ndi_out", "params": {"sender": "Stage"}}]}
+
+    def frames(n):          # each sent before the next (a newer frame replaces one still waiting)
+        for _ in range(n):
+            host.run_frame()
+            host.sends.senders[("ndi", "Stage")].flush()
+
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:     # the real senders
+        host.load_patch(patch)
+        frames(3)
+        assert [(s.name, s.clock_video, s.frame.size, s.frame.rate, s.frame.fourcc, len(s.frames))
+                for s in fake.streams] == [("Stage", False, (W, H), Fraction(60), "RGBA", 2)]   # unclocked, a frame late
+        sent = fake.streams[0].frames[-1]
+        np.testing.assert_array_equal(sent, host.sent_frame("out1"))      # the picture doesn't move
+        assert sent[0, 0, 1] > 200 and sent[-1, 0, 1] < 50                 # top row first
+        host.sends.frame_rate = 30                      # the app's rate (Automatic chose it)
+        frames(1)
+        host.load_patch({**patch, "canvas": [W * 2, H]})         # same sender name: the same sender
+        frames(2)
+        assert host.status()["outputs"]["out1"]["sending"]
+    assert [(s.frame.size, s.frame.rate, len(s.frames), s.closed) for s in fake.streams] == [
+        ((W, H), Fraction(60), 2, True), ((W, H), Fraction(30), 1, True), ((W * 2, H), Fraction(30), 1, True)]
+
+
+def test_an_ndi_send_that_fails_says_why(ctx, monkeypatch):
+    fake = fake_cyndilib(monkeypatch)
+
+    def refuse(self, data):
+        raise RuntimeError("no room")
+    monkeypatch.setattr(fake.Sender, "write_video_async", refuse)
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(flat_into_output(0.2, module="ndi_out", sender="Stage"))
+        host.run_frame()
+        host.run_frame()
+        host.sends.senders[("ndi", "Stage")].flush()
+        host.run_frame()
+        status = host.status()["outputs"]["out1"]
+    assert not status["sending"] and status["error"] == "NDI send failed: no room"
+
+
+def test_ndi_out_sends_a_source_ndi_in_receives_on_this_computer(ctx):
+    """NDI itself, both ways: NDI Out's source, received by NDI In in the same Host. Skips where
+    there is no cyndilib, or no NDI source shows up (no network)."""
+    pytest.importorskip("cyndilib")
+    name = f"LumenSynth NDI Out test {os.getpid()}"
+    patch = flat_into_output(0.2, module="ndi_out", sender=name)
+    patch["instances"].append({"id": "in1", "module": "ndi_in", "params": {"source": name}})
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        host.watch(["in1"])
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not host.status()["sources"]["in1"]["receiving"]:
+            time.sleep(1 / 30)
+            host.set_time(time.monotonic())
+            host.run_frame()
+        outputs, status, out = host.status()["outputs"]["out1"], host.status()["sources"]["in1"], host.read_output("in1")
+    assert outputs["sending"], outputs["error"]
+    if not status["receiving"]:
+        pytest.skip(f"NDI Out sent, but no NDI source showed up on this computer's network: {status['error']}")
+    assert status["source"].endswith(f"({name})") and status["size"] == [W, H]
+    assert np.allclose(out[H // 2, W // 2], (0.2, 0.2, 0.2, 1), atol=0.03)       # back to linear light
 
 
 # --- Running live

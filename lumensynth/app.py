@@ -38,7 +38,7 @@ HTTP API (JSON in and out):
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
-                              (sends_over: "Spout" or "Syphon"), for a source module (Texture In, NDI In, Camera In) its
+                              (sends_over: "Spout", "Syphon" or "NDI"), for a source module (Texture In, NDI In, Camera In) its
                               receive status ("source": Host.status's), what it receives over
                               (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
                               found ("sources", names) and the parameter that names one
@@ -184,6 +184,7 @@ from .params import to_norm
 from .preview import Previews
 from .manifest import QUANTIZE_LABELS
 from .bus_router import BUS_NAMES, BUSES, is_bus_router
+from .compositor import is_compositor
 from .matrix import is_matrix
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
@@ -628,6 +629,7 @@ class App:
             self.meter.retarget(rate)
         if self.host is not None:
             self.host.fps_readout = fps_readout(self.meter.status(), self._auto)
+            self.host.sends.frame_rate = rate           # what NDI Out's stream declares
         return rate
 
     def settings_state(self):
@@ -697,7 +699,7 @@ class App:
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
                               "output": status["outputs"].get(raw["id"]),
-                              "sends_over": SYSTEMS[host.sends.system] if is_output and not full_screen else None,
+                              "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,
                               **({"full_screen": True, "names_display": "display",
                                   "displays": host.sends.screens.display_list()} if full_screen else {}),
                               **({"source": status["sources"].get(raw["id"]),
@@ -713,7 +715,8 @@ class App:
                               **({"inputs": host.inputs(raw["id"])} if inst and is_bus_router(inst) else {}),
                               **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {}),
                               **({"mapping": host.mapping(raw["id"])}
-                                 if inst and mapping_module.is_mapping(inst) else {})})
+                                 if inst and mapping_module.is_mapping(inst) else {}),
+                              **({"layers": self._layers(host, raw["id"])} if inst and is_compositor(inst) else {})})
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
@@ -957,6 +960,14 @@ class App:
             return {"ok": False, "error": result}
         self.patch_name = name
         return {"ok": True, "name": name, "frame": result}
+
+    @staticmethod
+    def _layers(host, instance_id):
+        """A Compositor's layers for the state (Host.compositor), or [] if a patch loaded since."""
+        try:
+            return host.compositor(instance_id)
+        except KeyError:
+            return []
 
     def edit(self, edits):
         if not isinstance(edits, list):

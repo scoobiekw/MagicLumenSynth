@@ -40,6 +40,7 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        move its whole pin, in output px
     /lumensynth/<mapping>/mapping/save <name>  save its calibration as a mapping file
     /lumensynth/<mapping>/mapping/load <name>  load a mapping file onto it
+    /lumensynth/<compositor>/order <n> <n> ...  its layers' z order: layer numbers, bottom first
     /lumensynth/instance/add <module> [<id>]   add an instance (live, at the next frame)
     /lumensynth/instance/remove <id>       remove an instance and its wires
     /lumensynth/instance/rename <id> <new> give an instance a new id (its addresses follow)

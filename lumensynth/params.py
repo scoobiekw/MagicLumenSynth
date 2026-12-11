@@ -12,6 +12,14 @@ makes per bar ("rate": "per_bar") is a speed per bar of it. A float that "absorb
 starts the rate again from 0, so its value is where it goes whatever the rate has done (and a
 rate that is stopping stops at once).
 
+A float that a weight "weighs" (Geometry's position, rotate and scale) has mass: it follows its
+gliding value as a critically damped second-order system (Mass), so a change starts slowly,
+eases in and keeps its momentum into the next one. The weight is seconds: from rest a step is
+90% of the way there after it. Weight 0 is no mass: the value is the glide's, as without one.
+Momentum can carry it a little past its range when it is sent back the other way (it isn't
+clamped), and it takes its glide's value at the end of each frame, so only once the glide is
+done is where it goes independent of the frame rate.
+
 A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
 either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
 characters, spaces trimmed. A whole float (an index) rounds to the nearest whole number, modulated or not. Field-driven depths are in the parameter's units per
@@ -97,6 +105,42 @@ class Glide:
         return area
 
 
+WEIGHT_RATE = 4.0     # the mass's natural frequency is this over the weight: 1 - 5/e^4, 90% there
+
+
+def _motion(p, v):
+    """Real units -> the units a weighed float moves in: log units on a log curve."""
+    return math.log(v) if p.curve == "log" else v
+
+
+def _real(p, m):
+    return math.exp(m) if p.curve == "log" else m
+
+
+class Mass:
+    """A weighed float: a critically damped follower of its glide, x'' = w^2 (u - x) - 2w x',
+    with w = WEIGHT_RATE / weight, in the float's motion units (_motion)."""
+
+    def __init__(self, value):
+        self.position = float(value)
+        self.velocity = 0.0
+
+    def advance(self, target, dt, weight):
+        """Move on dt seconds towards `target` (held over them), by the exact solution: x - u is
+        (a + b t) e^(-w t), so a frame rate doesn't change where it goes. Weight 0: at target."""
+        if weight <= 0:
+            self.position, self.velocity = float(target), 0.0
+            return
+        if dt <= 0:
+            return
+        w = WEIGHT_RATE / weight
+        a = self.position - target
+        b = self.velocity + w * a
+        fall = math.exp(-w * dt)
+        self.position = target + (a + b * dt) * fall
+        self.velocity = (self.velocity - w * b * dt) * fall
+
+
 class Values:
     """One instance's parameters: targets (what was set), glides and rate positions.
     `overrides` are the parameters the patch or a control message has set: one that follows a
@@ -113,6 +157,8 @@ class Values:
         self.glide_override = {k: float(v) for k, v in (glide or {}).items() if self._float(k)}
         self.targets = {}
         self.glides = {}
+        self.masses = {}                # weighed float id -> its Mass
+        self.weighed_by = {}            # weighed float id -> its weight parameter
         self.positions = {}
         self.depths = {}
         self.overrides = {k for k in (params or {}) if manifest.parameter(k) is not None}
@@ -127,6 +173,10 @@ class Values:
             if p.field:
                 d = self._depth(p, (depth or {}).get(p.id, 0.0))
                 self.depths[p.id] = 0.0 if d is None else d
+        for p in manifest.parameters:
+            for pid in p.weighs:
+                self.weighed_by[pid] = p
+                self.masses[pid] = Mass(_motion(manifest.parameter(pid), self.targets[pid]))
         self.seed = seed
         self.clock = ClockReading()     # the master clock as of the last advance
         self.measures = EMPTY           # the Measurements as of the last advance
@@ -141,11 +191,12 @@ class Values:
             return
         fresh = Values(manifest, seed=self.seed)
         ids = {p.id for p in manifest.parameters}
-        for store in ("targets", "glides", "positions", "depths"):
+        for store in ("targets", "glides", "masses", "positions", "depths"):
             mine, theirs = getattr(self, store), getattr(fresh, store)
             setattr(self, store, {k: mine.get(k, v) for k, v in theirs.items()})
         self.mods = {k: v for k, v in self.mods.items() if k in ids}
         self.overrides &= ids
+        self.weighed_by = fresh.weighed_by
         self.manifest = manifest
 
     def set_mods(self, mods):
@@ -235,7 +286,12 @@ class Values:
         if self.targets.get(rate) == 0:
             self.glides[rate] = Glide(0.0)
         g = self.glides[pid]
-        g.start = g.value + (turns - round(turns)) * per_turn
+        fold = (turns - round(turns)) * per_turn
+        mass = self.masses.get(pid)
+        if mass is not None:                # moves by the fold too, keeping its speed
+            p = self.manifest.parameter(pid)
+            mass.position = _motion(p, _real(p, mass.position) + fold)
+        g.start = g.value + fold
         g.target, g.elapsed, g.duration = g.start, 0.0, 0.0
 
     def set_depth(self, pid, args):
@@ -294,11 +350,30 @@ class Values:
         """{parameter id: its modulator's settings}, as a patch keeps them."""
         return {pid: mod.settings() for pid, mod in self.mods.items()}
 
+    def base(self, p):
+        """Where p's value is now before its modulator: weighed, gliding, or as set."""
+        weight = self.weighed_by.get(p.id)
+        if weight is not None and self.modulated(weight) > 0:
+            return _real(p, self.masses[p.id].position)
+        return self.glides[p.id].value if p.id in self.glides else self.targets[p.id]
+
+    def moving(self):
+        """Whether a weighed float is still on its way (its mass not yet at rest on its glide),
+        to a ten-thousandth of its range in the units it moves in."""
+        for pid, weight in self.weighed_by.items():
+            if self.modulated(weight) <= 0:
+                continue
+            p, mass = self.manifest.parameter(pid), self.masses[pid]
+            near = 1e-4 * (_motion(p, p.range[1]) - _motion(p, p.range[0]))
+            if abs(mass.position - _motion(p, self.glides[pid].value)) > near or abs(mass.velocity) > near:
+                return True
+        return False
+
     def modulated(self, p, base=None):
         """p's value with its modulator applied to `base` (default: where its value is now,
         gliding; a rate's speed, not its position); without a modulator, the base."""
         if base is None:
-            base = self.glides[p.id].value if p.id in self.glides else self.targets[p.id]
+            base = self.base(p)
         mod = self.mods.get(p.id)
         if mod is None:
             return base
@@ -339,6 +414,12 @@ class Values:
                     area /= self.clock.beats_per_bar
             if pid in self.positions:
                 self.positions[pid] += area
+        for weight in self.manifest.parameters:
+            if weight.weighs:
+                seconds = max(self.modulated(weight), 0.0)
+                for pid in weight.weighs:
+                    p = p_of(pid)
+                    self.masses[pid].advance(_motion(p, self.glides[pid].value), dt, seconds)
 
     def now(self):
         """Every parameter's current value, by id (see current)."""

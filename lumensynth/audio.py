@@ -14,7 +14,9 @@ last frame: a one-block click between two frames still moves a Follower.
 
     analyse(window, samplerate, edges, trim_db) -> {"level", "low", "mid", "high"}
 
-is the analysis, a pure function of one window of WINDOW mono samples. AudioIn runs it:
+is the analysis, a pure function of one window of WINDOW mono samples. Each window is also
+published as it is (audio/wave, Measurements.publish_samples): the waveform MilkDrop presets draw
+(milkdrop_host.py). AudioIn runs it:
 
 - **Capture.** The stream's callback runs on PortAudio's thread and never blocks: it mixes each
   block to mono straight into a preallocated ring buffer, moves the count of samples written on
@@ -50,6 +52,7 @@ DEFAULT_EDGES = (20.0, 250.0, 4000.0, 16000.0)
 BANDS = ("low", "mid", "high")
 GROUP = "Audio"
 MEASURES = {"level": "Level", "low": "Low", "mid": "Mid", "high": "High"}     # audio/<key>: its label
+WAVE = "audio/wave"     # the latest window's samples (measurements.publish_samples), MilkDrop's waveform
 _HANN = np.hanning(WINDOW).astype(np.float32)
 _HANN_POWER = float(np.sum(_HANN.astype(np.float64) ** 2))
 _TINY = 1e-12           # a power below this is silence (-120 dB)
@@ -485,6 +488,7 @@ class AudioIn:
                     log.exception("audio: the analysis")
                     continue
                 self.store.publish({measure_name(k): v for k, v in got.items()})
+                self.store.publish_samples(WAVE, window, owner=self)
                 with self._meter_lock:
                     for k, v in got.items():
                         self._meters[k] = max(self._meters[k], v)
