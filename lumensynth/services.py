@@ -85,7 +85,9 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
         While a source its Picture comes from has had no frame yet (a camera starting up shows
         1x1 black: source_live 0; Graph.waiting), it measures nothing, so a Trigger from its
         Measurements (measure_triggers.py) can't arm on that black and fire when the room
-        appears (#186). A Tracker is watched (on_air.py): its chain runs even when nothing on
+        appears (#186). A source that never sends (an NDI In with no sender) holds its Tracker
+        back too, even mixed with other pictures, and a clean_plate pressed while it waits
+        keeps nothing (there is no picture to keep). A Tracker is watched (on_air.py): its chain runs even when nothing on
         air shows it.
         Its clean_plate Trigger keeps the frame as the background: the GPU copies the input
         (sRGB-encoded) into a plate texture at once, and the small frame read back that frame
