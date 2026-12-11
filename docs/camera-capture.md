@@ -163,7 +163,7 @@ measured by hand with the camera (about 2 ms, above).
 1. ~~Is a new package acceptable?~~ Yes (2026-12-10). PyAV is in the Windows app from 0.2.8: it
    adds about 28 MB, and its licences are in THIRD_PARTY_NOTICES.md.
 2. How much CPU may Camera In use on the show laptop? It decides K, and whether hardware
-   decoding comes first.
+   decoding comes first. Its GPU is NVIDIA, so hardware decoding is open to it (section 9).
 3. Is UHD 60 needed live, or is UHD 30 / 1080p 60 enough? 1080p already decodes fast enough on
    one thread, so steps 2 and 4 alone would cover 1080p60.
 
@@ -261,3 +261,5 @@ thirds.
 well past 60, for about two thirds of a core at 60 fps. Hardware decoding halves that CPU, so
 it's worth building only if the show laptop has an NVIDIA GPU and its CPU is tight with a UHD
 camera at 60 (open question 2). Intel and AMD GPUs give nothing for MJPG through this FFmpeg.
+The show laptop has an NVIDIA GPU (2026-12-10), so step 6 would help there; a laptop's CPU is
+usually the tighter one.
