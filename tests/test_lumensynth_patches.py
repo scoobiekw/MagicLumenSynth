@@ -18,6 +18,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host, ManifestError, bundled, rig, settings  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.modulators import DIVISIONS, SHAPES  # noqa: E402
 from lumensynth.patch import PATCH_FORMAT  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
 import moire_studio  # noqa: E402  (Magic Moire Studio, the submodule: conftest.py)
@@ -423,7 +424,8 @@ def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
 # --- The bundled patches (bundled.py): File > Open patch lists them under the saved ones
 
 def test_the_bundled_patches_are_the_rig_then_the_named_files():
-    assert bundled.names() == ["Starter rig", "Interference and polarization", "Magic Moire Studio"]
+    assert bundled.names() == ["Starter rig", "Fields: wires into parameters", "Interference and polarization",
+                              "Kaleidoscope", "Magic Moire Studio", "Modulation: LFOs and a Tracker"]
     with pytest.raises(KeyError):
         bundled.read("nobody")
     first = bundled.read("Magic Moire Studio")
@@ -473,3 +475,44 @@ def test_the_quartz_wedge_is_dark_at_zero_retardance_and_coloured_away_from_it(c
     assert row[w // 2].max() < 0.02
     spread = row.max(axis=1) - row.min(axis=1)                 # saturation, roughly
     assert spread[w // 2 + 20:].max() > 0.3
+
+
+def test_a_phase_wired_into_the_fast_axis_makes_a_vortex_plate_with_four_dark_brushes(ctx):
+    """Fields: a radial Pattern's phase (two cycles a turn) wired into Polarizer's Fast axis at
+    depth 180 turns the axis with the angle round the centre (a q-plate). Under crossed
+    polarizers it is dark where the axis lies along one of them: four brushes, along the canvas's
+    axes before Spin has turned anything; bright between them."""
+    w = h = 160
+    doc = bundled.read("Fields: wires into parameters")
+    doc["canvas"] = [w, h]
+    with Host((w, h), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(doc)
+        lum = frames(host, "qplate")[0][..., :3] @ np.array([0.2126, 0.7152, 0.0722])
+    c, r, d = w // 2, 40, 28
+    on_axes = [lum[c, c + r], lum[c, c - r], lum[c + r, c], lum[c - r, c]]
+    diagonals = [lum[c + a, c + b] for a in (-d, d) for b in (-d, d)]
+    assert max(on_axes) < 0.05 and min(diagonals) > 0.15
+
+
+def test_the_bundled_patches_modulators_name_real_shapes_and_rates():
+    """A modulator with a shape or rate the host doesn't know falls back to a sine quietly: a
+    bundled patch must name ones it knows."""
+    for name in bundled.names():
+        for inst in bundled.read(name)["instances"]:
+            for param, mod in (inst.get("mods") or {}).items():
+                where = f"{name}: {inst['id']}.{param}"
+                if "source" in mod:                                 # a Follower
+                    continue
+                assert mod["shape"] in SHAPES, where
+                if mod.get("sync"):
+                    assert mod["rate"] in DIVISIONS, where
+
+
+
+def test_no_bundled_patch_drifts_a_light_that_isnt_a_laser():
+    """Drift adds path difference for ever: past a white or band light's coherence length its
+    fringes fade to flat colour within seconds. Only a laser's keep going."""
+    for name in bundled.names():
+        for inst in bundled.read(name)["instances"]:
+            if inst["module"] == "interference" and inst["params"].get("drift"):
+                assert inst["params"].get("light") == "laser", f"{name}: {inst['id']}"

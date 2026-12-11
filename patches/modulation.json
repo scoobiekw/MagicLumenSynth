@@ -1,0 +1,302 @@
+{
+  "format": 4,
+  "name": "Modulation: LFOs and a Tracker",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.25,
+                0.25,
+                0.25,
+                0.25
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_track"
+                },
+                {
+                  "pane": "viewer:view_fringes"
+                },
+                {
+                  "pane": "viewer:view_wedge"
+                },
+                {
+                  "pane": "viewer:view_out"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "spot",
+      "name": "Moving spot",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "dots_square",
+        "spacing": 0.5,
+        "weight": 0.12,
+        "zoom": 2.5
+      },
+      "mods": {
+        "offset_x": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "2 bars",
+          "phase": 0.0,
+          "depth": 0.08
+        },
+        "offset_y": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "2 bars",
+          "phase": 0.25,
+          "depth": 0.08
+        }
+      }
+    },
+    {
+      "id": "tracker",
+      "name": "Tracker",
+      "module": "tracker",
+      "seed": 2,
+      "params": {
+        "key": "brightness",
+        "threshold": 0.5,
+        "dish_radius": 1.0
+      }
+    },
+    {
+      "id": "fringes",
+      "name": "Fringes",
+      "module": "interference",
+      "seed": 3,
+      "params": {
+        "light": "white",
+        "fringe_spacing": 6
+      },
+      "mods": {
+        "path_offset": {
+          "source": "Tracker/x",
+          "gain": 1,
+          "attack": 0.05,
+          "release": 0.3,
+          "depth": 0.3
+        },
+        "tilt_angle": {
+          "source": "Tracker/y",
+          "gain": 1,
+          "attack": 0.05,
+          "release": 0.3,
+          "depth": 0.25
+        }
+      }
+    },
+    {
+      "id": "wedge",
+      "name": "Wedge",
+      "module": "polarizer",
+      "seed": 4,
+      "params": {
+        "light": "white",
+        "wedge": 2000,
+        "analyser_angle": 90
+      },
+      "mods": {
+        "wedge_angle": {
+          "source": "Tracker/x",
+          "gain": 1,
+          "attack": 0.1,
+          "release": 0.5,
+          "depth": 0.5
+        }
+      }
+    },
+    {
+      "id": "mixer",
+      "name": "Mixer",
+      "module": "mixer",
+      "params": {
+        "mode": "difference",
+        "crossfade": 0.5
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 5,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_track",
+      "name": "Tracker",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_fringes",
+      "name": "Fringes (follow x, y)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_wedge",
+      "name": "Wedge (follows x)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_out",
+      "name": "Output",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "spot",
+        "picture"
+      ],
+      "to": [
+        "tracker",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "mixer",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "wedge",
+        "picture"
+      ],
+      "to": [
+        "mixer",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "mixer",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "tracker",
+        "picture"
+      ],
+      "to": [
+        "view_track",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "view_fringes",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "wedge",
+        "picture"
+      ],
+      "to": [
+        "view_wedge",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "mixer",
+        "picture"
+      ],
+      "to": [
+        "view_out",
+        "picture"
+      ]
+    }
+  ]
+}
