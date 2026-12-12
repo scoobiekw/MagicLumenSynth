@@ -134,6 +134,10 @@ _Avoid_: LOD, resolution
 A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
 
+**Window** (a Modulator's Min and Max):
+The part of a parameter's range, Min to Max along its curve, that its Modulator's value is rescaled onto, so the modulated value never leaves it; the whole range by default.
+_Avoid_: clip, limits (it rescales rather than clips)
+
 **Measurement**:
 A number an input keeps up to date, such as a Tracker's x, an audio band, a DMX channel or a Media's time remaining.
 _Avoid_: signal, reading, sensor value
@@ -259,8 +263,20 @@ Any module with a Picture input and a Picture output; it can sit anywhere in a c
 _Avoid_: filter, FX
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Geometry).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Geometry, Key).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
+
+**Key**:
+An Effect that makes part of its picture transparent: by a screen's colour (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Mapping puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
+_Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
+
+**Matte**:
+A grey picture saying how much of each pixel a Key keeps: white is kept, black keyed out. The Key's `matte` output is its picture's alpha (before its Mix).
+_Avoid_: mask, alpha channel (where it ends up), stencil
+
+**Clean plate**:
+A frame kept as the background, with the scene empty, so that what differs from it can be found: what a Key's difference key keeps and a Tracker's brightness key measures.
+_Avoid_: background plate, reference frame
 
 **Router**:
 The family of modules that send pictures from their inputs to their outputs: the Bus router and the Matrix router.

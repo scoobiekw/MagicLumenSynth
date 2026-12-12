@@ -13,7 +13,7 @@
 # the Visual Studio C++ tools (tools/build_ffgl.py); build/ffgl is cached by their sources. Linux runs the suite on GitHub's runner with Mesa's llvmpipe (software
 # rendering), also with REQUIRE_GL.
 #
-# macOS runs in host-macos.yml, on the same events (and by hand).
+# macOS runs in host-macos.yml, by hand only; a Mac tester checks Mac builds.
 name: Tests
 
 on:

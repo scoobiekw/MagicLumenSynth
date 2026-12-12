@@ -11,7 +11,8 @@
 //   around   Coordinates: each pixel's position from the centroid (origin there, y down, the
 //            canvas's long side 1, as Pattern's coordinates); as a scalar, the distance from it
 //
-// The key is the service's (tracking.py), on the picture over black, sRGB-encoded, inside the
+// The key is the service's (tracking.py), in the definitions it shares with the Key module
+// (shaders/LumenKey.glsl), on the picture over black, sRGB-encoded, inside the
 // dish: `key` brightness is Rec.709 luminance over track_threshold (the threshold the service
 // used: Otsu's with `auto`), or with invert under it; with a clean plate (track_plated), the
 // luminance's difference from the plate over it (brighter than the plate; with invert, darker).
@@ -48,8 +49,6 @@ layout(location = 2) out vec4 around;
 const vec3 KEYED = vec3(1.0, 0.1, 0.6);
 const vec3 DISH = vec3(0.1, 0.9, 1.0);
 const vec3 CROSS = vec3(1.0, 1.0, 0.2);
-const vec3 REC709 = vec3(0.2126, 0.7152, 0.0722);
-const float MIN_CHROMA = 0.15;      // tracking.MIN_CHROMA
 const int TAPS = 24;                // the feather's taps, on a Vogel spiral
 
 vec4 input_at(ivec2 px)
@@ -64,25 +63,18 @@ bool keyed(ivec2 px, vec4 v)
     vec2 p = vec2((float(px.x) + 0.5) / resolution.x * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / resolution.y * 2.0);
     if (length(vec2((p.x - dish_x) * resolution.x / resolution.y, p.y - dish_y)) > dish_radius) return false;
     vec3 c = lumen_encode_srgb(v.rgb);
-    if (key == 1) {
-        float mx = max(c.r, max(c.g, c.b)), chroma = mx - min(c.r, min(c.g, c.b));
-        if (chroma < MIN_CHROMA) return false;
-        float h = mx == c.r ? mod((c.g - c.b) / chroma, 6.0)
-                : mx == c.g ? (c.b - c.r) / chroma + 2.0 : (c.r - c.g) / chroma + 4.0;
-        float d = abs(h / 6.0 - fract(hue));
-        return min(d, 1.0 - d) <= tolerance;
-    }
-    float y = dot(c, REC709);
+    if (key == 1) return lumen_key_hue(c, hue, tolerance);
     if (key == 2) {
         if (track_has_previous == 0) return false;
-        float was = dot(texelFetch(track_previous, clamp(px, ivec2(0), ivec2(resolution) - 1), 0).rgb, REC709);
-        return invert == 1 ? abs(y - was) < track_threshold : abs(y - was) > track_threshold;
+        vec3 was = texelFetch(track_previous, clamp(px, ivec2(0), ivec2(resolution) - 1), 0).rgb;
+        float change = abs(lumen_key_luminance(c) - lumen_key_luminance(was));
+        return (invert == 1 ? lumen_key_under(change, track_threshold, 0.0) : lumen_key_over(change, track_threshold, 0.0)) > 0.5;
     }
     if (track_plated == 1) {
-        float was = dot(texelFetch(track_plate, clamp(px, ivec2(0), ivec2(resolution) - 1), 0).rgb, REC709);
-        return clamp(invert == 1 ? was - y : y - was, 0.0, 1.0) > track_threshold;
+        vec3 was = texelFetch(track_plate, clamp(px, ivec2(0), ivec2(resolution) - 1), 0).rgb;
+        return lumen_key_over(lumen_key_plate_level(c, was, invert == 1), track_threshold, 0.0) > 0.5;
     }
-    return invert == 1 ? y < track_threshold : y > track_threshold;
+    return lumen_key_band(lumen_key_luminance(c), track_threshold, 1.0, 0.0, 0.0, invert == 1) > 0.5;
 }
 
 void main()

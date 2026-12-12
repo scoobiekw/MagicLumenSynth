@@ -119,7 +119,7 @@ HTTP API (JSON in and out):
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
   POST /api/select            {"instance"}: a box selected in a node graph (App.select): the last
                               Preview too, and the Parameters pane's tab shows (a Mapping's:
-                              the Mapping pane's); state's
+                              the Mapping pane's; a Matrix's: the Matrix pane's); state's
                               "selection" ({"instance", "n"}) tells every window, which scrolls its
                               Parameters pane to it
   GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
@@ -172,13 +172,13 @@ from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRE
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
-from .matrix import MAX_SALVO_NAME
+from .matrix import MAX_CELL, MAX_SALVO_NAME
 from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, fps_readout, run_live
 from .audio import AudioIn
 from .dmx import DmxIn, group_name as dmx_group
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
-from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES
+from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES, WINDOW, WINDOW_DEFAULT
 from .advertise import Advertiser
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
@@ -258,7 +258,7 @@ def parameter(p, value, values=None):
         mod = values.mods.get(p.id)
         if mod is not None:
             live = values.modulated(p)
-            out.update(mod=mod.settings(), live=live)
+            out.update(mod=mod.shown(), live=live)
             if p.type == "float":
                 out["live_norm"] = float(to_norm(p, live))
     if p.type == "float":
@@ -593,10 +593,11 @@ class App:
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
-                "matrix": {"max_salvo_name": MAX_SALVO_NAME},
+                "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
-                               "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS)},
+                               "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS),
+                               "window": list(WINDOW), "window_default": dict(WINDOW_DEFAULT)},
                 "midi_learn": learnable(),
                 "layout": {"fixed": list(layout.FIXED), "optional": list(layout.OPTIONAL),
                            "viewer_prefix": layout.VIEWER_PANE_PREFIX,
@@ -753,19 +754,22 @@ class App:
 
     def viewer_state(self, host):
         """The patch's Viewers as the page shows them: [{"id", "name", "follows", "refresh_cap"
-        (fps, capped at the Output rate), "shows" (an instance id or None), "picks" (it shows a
-        Tracker's picture: a click on its pane picks the dye, /lumensynth/<tracker>/pick),
+        (fps, capped at the Output rate), "shows" (an instance id or None), "picks" ("hue" when it
+        shows a Tracker's picture, "colour" a Key's, else False: a click on its pane picks the
+        dye's hue or the key colour, /lumensynth/<instance>/pick),
         "offered", "sent", "dropped" (viewer_feed.py)}]."""
-        stats, names, trackers = self.viewer_feed.status(), {}, set()
+        stats, names, pickers = self.viewer_feed.status(), {}, {}
         if host.graph is not None:
             names = {i.id: i.name for i in host.graph.instances.values()}
-            trackers = {i.id for i in host.graph.instances.values() if "tracker" in i.manifest.services}
+            for i in host.graph.instances.values():
+                if "tracker" in i.manifest.services or "key" in i.manifest.services:
+                    pickers[i.id] = "hue" if "tracker" in i.manifest.services else "colour"
         out = []
         for vid, v in host.viewers().items():
             out.append({"id": vid, "name": names.get(vid, vid), "follows": v["follows"],
                         "refresh_cap": min(float(v["refresh_cap"]), float(self.fps)),
                         "shows": v["shows"][0] if v["shows"] else None,
-                        "picks": bool(v["shows"]) and v["shows"][0] in trackers and v["shows"][1] == "picture",
+                        "picks": pickers.get(v["shows"][0], False) if v["shows"] and v["shows"][1] == "picture" else False,
                         **stats.get(vid, {"offered": 0, "sent": 0, "dropped": 0})})
         return out
 
@@ -848,17 +852,23 @@ class App:
     @needs_host
     def select(self, host, instance_id):
         """A box selected in a node graph: it becomes the last Preview, the Parameters pane's tab
-        (a Mapping's: the Mapping pane's, which edits it) shows if it is in a tab group (a hidden
+        (a Mapping's: the Mapping pane's, which edits it; a Matrix's: the Matrix pane's) shows if it is in a tab group (a hidden
         pane stays hidden), and every window's page sees
         the selection ("selection" in state: n counts them) and scrolls its Parameters pane to it."""
         answer = self.choose_preview(instance_id)
         if not answer["ok"]:
             return answer
+        panes = ("parameters",)
         try:
             host.mapping(str(instance_id))
             panes = ("parameters", "mapping")            # a Mapping's pane last: it wins in one group
         except (KeyError, ValueError):
-            panes = ("parameters",)
+            pass
+        try:
+            host.matrix(str(instance_id))
+            panes = ("parameters", "matrix")             # a Matrix's grid: the same
+        except (KeyError, ValueError):
+            pass
         for pane in panes:
             if pane not in layout.hidden(host.layout()):
                 host.edit_layout({"op": "activate", "pane": pane})
