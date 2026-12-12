@@ -224,6 +224,14 @@ _Avoid_: crop, input selection
 A surface's four corners on the output, mapped with a true perspective (homography), so flat faces stay flat.
 _Avoid_: keystone, quad warp
 
+**Mesh warp**:
+A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69).
+_Avoid_: grid warp, bezier warp
+
+**Weld**:
+Corners of different surfaces joined so they move together; snapping only puts a corner on another, a weld keeps it there (#69).
+_Avoid_: link, glue
+
 **Soft edge**:
 A surface edge feathered to blend with an overlapping projector: a share of its input region (`soft`: left, right, top, bottom) across which the picture fades out through the Mapping's **blend curve** (`blend_power`, `blend_luminance`, `blend_gamma` and a gamma per channel), so two projectors' opposite soft edges add up to even light (#70).
 _Avoid_: edge blend (for one edge), feather (that is a mask's)

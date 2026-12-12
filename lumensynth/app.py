@@ -162,7 +162,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-from . import bundled, layout, mapping as mapping_module, menu, node_graph, settings, shader_sources, store
+from . import bundled, layout, mapping as mapping_module, menu, mesh as mesh_module, node_graph, settings, shader_sources, store
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
@@ -603,7 +603,8 @@ class App:
                            "viewer_prefix": layout.VIEWER_PANE_PREFIX,
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
-                "mapping": {"nudge": dict(mapping_module.NUDGE)},      # the Mapping pane's arrow keys
+                "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
+                            "mesh_most": mesh_module.MOST},           # and its mesh's rows and columns
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
