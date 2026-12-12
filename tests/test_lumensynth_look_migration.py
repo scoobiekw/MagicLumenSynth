@@ -81,3 +81,12 @@ def test_looks_saved_after_the_copy_are_not_copied(tmp_path):
 
 def test_the_looks_go_into_the_group_librarys_own_folder():
     assert looks.GROUPS == group_library.FOLDER
+
+
+def test_a_copy_that_stopped_partway_finishes_without_copying_any_look_twice(tmp_path):
+    a_look(tmp_path, "One")
+    a_look(tmp_path, "Two", LOOKS["Grid"])
+    os.makedirs(tmp_path / "Groups")
+    (tmp_path / "Groups" / "One.json").write_bytes((tmp_path / "looks" / "One.json").read_bytes())   # no marker yet
+    assert looks.copy_into_groups(str(tmp_path)) == ["Two"]
+    assert sorted(os.listdir(tmp_path / "Groups")) == [".looks-copied", "One.json", "Two.json"]

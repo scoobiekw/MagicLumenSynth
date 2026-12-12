@@ -1531,15 +1531,27 @@ class Host:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             target = self._look_target(router_id, input_)
+            group_library_module.check(name)                # refused before the patch changes
+            if self.group_library.folder is None:
+                raise ValueError("there is no settings folder to keep Groups in")
             patch = self.patch()
             gid = swap_module.feeding(patch, target)
-            if gid is None:
-                ids = looks_module.upstream(patch, target)
-                if not ids:
-                    raise ManifestError(f"nothing is wired into {target[0]}/{target[1]}")
-                gid = edits_module.free_id(patch, groups_module.PREFIX)
-                self.apply_edits([{"op": groups_module.GROUP, "ids": ids, "id": gid, "name": name.strip()}])
-            return node_graph.save_group(self, gid, name, replace=True)
+            if gid is not None:
+                return node_graph.save_group(self, gid, name, replace=True)
+            ids = looks_module.upstream(patch, target)
+            if not ids:
+                raise ManifestError(f"nothing is wired into {target[0]}/{target[1]}")
+            inside = next((g for g in groups_module.of(patch) if set(g["members"]) & set(ids)), None)
+            if inside is not None:
+                raise ManifestError(f"the chain on {target[0]}/{target[1]} holds part of {inside.get('name')}, and "
+                                    "Groups don't nest yet: save that Group, or group the chain by hand")
+            gid = edits_module.free_id(patch, groups_module.PREFIX)
+            self.apply_edits([{"op": groups_module.GROUP, "ids": ids, "id": gid, "name": name.strip()}])
+            try:
+                return node_graph.save_group(self, gid, name, replace=True)
+            except Exception:
+                self.undo()                                 # the grouping too: nothing changes
+                raise
 
     def load_look(self, router_id, input_, name):
         """The deprecated Look alias: the library Group `name` onto a Router input (n, or its

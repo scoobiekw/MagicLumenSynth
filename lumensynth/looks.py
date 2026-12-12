@@ -253,6 +253,15 @@ GROUPS = "Groups"                   # the Group library's folder in the settings
 COPIED = ".looks-copied"            # in it: the Looks were copied in (copy_into_groups), so never again
 
 
+def _same(folder, name, data):
+    """Whether folder/<name>.json holds exactly `data`."""
+    try:
+        with open(os.path.join(folder, name + ".json"), "rb") as f:
+            return f.read() == data
+    except OSError:
+        return False
+
+
 def copy_into_groups(folder):
     """Copy the performer's saved Looks, looks/<name>.json in the settings folder `folder`, into
     the Group library's folder once (scoobiekw/MagicLumenSynth#246): the Group library reads a
@@ -270,11 +279,13 @@ def copy_into_groups(folder):
     os.makedirs(dest, exist_ok=True)
     groups_there, copied = Library(dest), []
     for name in own:
-        kept = name if groups_there.find(name) is None else f"{name} (Look)"
-        if groups_there.find(kept) is not None:
-            continue                                    # copied before the marker was written
         with open(os.path.join(source, name + ".json"), "rb") as f:
             data = f.read()
+        if any(_same(dest, n, data) for n in (name, f"{name} (Look)")):
+            continue                                    # copied by a start that stopped before the marker
+        kept = name if groups_there.find(name) is None else f"{name} (Look)"
+        if groups_there.find(kept) is not None:
+            continue
         tmp = os.path.join(dest, kept + ".json.tmp")
         with open(tmp, "wb") as f:
             f.write(data)

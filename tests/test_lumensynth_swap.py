@@ -294,6 +294,33 @@ def test_look_onto_a_hand_built_chain_is_undone_as_adding_the_group(ctx, tmp_pat
         assert h.history()["undo"] == "Add Grid on Router 1 input1"
 
 
+def test_a_save_chain_that_cant_save_leaves_the_patch_as_it_was(ctx, tmp_path):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as h:      # no settings folder
+        h.load_patch(copy.deepcopy(PATTERNS))
+        h.apply_edits([{"op": "add_instance", "instance": {"id": "router1", "module": "router"}},
+                       {"op": "add_wire", "from": ["fringes", "picture"], "to": ["router1", "input1"]}])
+        before = h.patch()
+        assert not h.apply_control_message("/lumensynth/router1/look/save", [1, "Circles"])
+        assert h.patch() == before
+    with make_host(ctx, tmp_path) as h:
+        h.load_patch(copy.deepcopy(PATTERNS))
+        h.apply_edits([{"op": "add_instance", "instance": {"id": "router1", "module": "router"}},
+                       {"op": "add_wire", "from": ["fringes", "picture"], "to": ["router1", "input1"]}])
+        before = h.patch()
+        assert not h.apply_control_message("/lumensynth/router1/look/save", [1, "a:b"])     # not a file name
+        assert h.patch() == before
+
+
+def test_save_chain_on_a_chain_holding_part_of_a_group_says_why(ctx, tmp_path):
+    with make_host(ctx, tmp_path) as h:
+        h.load_patch(copy.deepcopy(PATTERNS))
+        h.apply_edits([{"op": "add_instance", "instance": {"id": "router1", "module": "router"}},
+                       {"op": "add_wire", "from": ["fringes", "picture"], "to": ["router1", "input1"]},
+                       {"op": "group", "ids": ["left", "right"], "name": "Pair"}])
+        with pytest.raises(ManifestError, match="holds part of Pair"):
+            h.save_look("router1", 1, "Circles")
+
+
 def test_saved_looks_are_in_the_group_library_after_the_first_start(ctx, tmp_path):
     os.makedirs(tmp_path / "looks")
     (tmp_path / "looks" / "My look.json").write_text(json.dumps(LOOKS["Spirals"]), "utf-8")

@@ -3,7 +3,7 @@ JSON documents, written atomically so a crash mid-save never leaves half a file.
 
     write_json(path, doc) / read_json(path, default)   one document (MIDI mappings, say)
     Library(folder)                                    named documents, one file per name
-                                                       (Presets per module, the Looks library)
+                                                       (Presets per module, Mappings)
 
 A Library's names are what the performer typed: kept as typed, matched ignoring case (so
 "Big hit" and "big hit" are one document on every system), 1-64 characters that can be a

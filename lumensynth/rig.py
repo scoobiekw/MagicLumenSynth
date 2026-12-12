@@ -14,9 +14,10 @@ Look on air; the Mixer starts on A. The chains are copies of the built-in Looks,
 module in rig order (Fringes is interference1, pattern1 and pattern2, as the starter patch was
 before the rig).
 
-LOOKS are the built-in Looks (looks.py's format): every Looks library has them beside the
-performer's own (looks.Looks), and a Look the performer saves under one of their names is the
-one loaded. Fringes is the starter patch before the rig, without its Output.
+LOOKS are the built-in Looks (looks.py's format), retired into the Group library (#246): they are
+built-in Groups there (group_library.BUILT_IN), beside the performer's own, and a Group the
+performer saves under one of their names is the one used. Each chain of the rig is a Group of
+its Look's instances. Fringes is the starter patch before the rig, without its Output.
 """
 import copy
 
