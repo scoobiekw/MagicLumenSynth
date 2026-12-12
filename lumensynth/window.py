@@ -29,6 +29,9 @@ import urllib.parse
 TITLE = "Magic LumenSynth"
 PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
 TOUCHOSC_FILE_TYPES = ("TouchOSC layouts (*.tosc)", "All files (*.*)")
+MEDIA_FILE_TYPES = ("Media (*.mov;*.avi;*.mp4;*.mkv;*.webm;*.mxf;*.m4v;*.wav;*.flac;*.mp3;*.aac;*.m4a;*.ogg;"
+                    "*.opus;*.aif;*.aiff;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.qoi;*.tga;*.gif;*.exr)",
+                    "All files (*.*)")
 NO_WINDOW_ENV = "LUMENSYNTH_NO_WINDOW"
 
 
@@ -151,6 +154,18 @@ class WindowApi:
         if not chosen:
             return None
         return self._patches.open_patch_file(chosen[0] if isinstance(chosen, (list, tuple)) else chosen)
+
+    def pick_media(self, folder=False):
+        """Choose a Media's file (folder: a folder of images, an image sequence) in the system's
+        dialog: its path, or None (cancelled). The page sets the instance's `file` to it."""
+        import webview
+        if folder:
+            chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
+        else:
+            chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=MEDIA_FILE_TYPES)
+        if not chosen:
+            return None
+        return chosen if isinstance(chosen, str) else chosen[0]
 
     def save_patch_file(self, name=None):
         """Choose where to save the running patch in the system's dialog; {"ok"...} (None: cancelled)."""

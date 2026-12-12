@@ -27,7 +27,7 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         and the node graph shows them. Wiring a port shows it again (a newly wired point is
         visible). Compiles nothing.
     {"op": "map", "id": "mapping1", "mapping": {...}}, and map_points, map_add, map_remove,
-    map_order, map_surface, map_cycle: a Mapping's surfaces (mapping.py has their forms), kept
+    map_order, map_surface, map_cycle, map_mask: a Mapping's surfaces and masks (mapping.py has their forms), kept
     in its "mapping" field. Compile nothing.
     {"op": "order", "id": "compositor1", "order": ["layer2", "layer1"]}
         a Compositor's z order (compositor.py): its layer ports, bottom first, kept in the

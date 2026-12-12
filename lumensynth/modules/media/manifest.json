@@ -1,0 +1,38 @@
+{
+  "id": "media",
+  "version": "0.1.0",
+  "name": "Media",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "file", "type": "text", "default": "none", "group": "Media",
+     "tip": "A video, audio or image file, or a folder of numbered images (an image sequence). Motion JPEG, DXV, HAP and ProRes play backwards and scrub instantly; H.264 and H.265 do both slowly"},
+    {"id": "playing", "type": "toggle", "default": true, "group": "Transport"},
+    {"id": "play", "type": "trigger", "group": "Transport", "tip": "Play (at its end, with loop once, from the start again)"},
+    {"id": "pause", "type": "trigger", "group": "Transport"},
+    {"id": "stop", "type": "trigger", "group": "Transport", "tip": "Pause at the start: in_point, or out_point when the speed is negative"},
+    {"id": "restart", "type": "trigger", "group": "Transport", "tip": "Play from the start: in_point, or out_point when the speed is negative"},
+    {"id": "speed", "type": "float", "range": [-4, 4], "default": 1, "glide": 0, "group": "Transport",
+     "tip": "1 plays at the file's own speed; negative plays backwards"},
+    {"id": "loop", "type": "choice", "choices": ["loop", "ping_pong", "once"], "default": "loop", "group": "Transport"},
+    {"id": "scrub", "type": "float", "range": [0, 1], "default": 0, "glide": 0, "group": "Transport",
+     "tip": "Moving it jumps the play head there, from in_point (0) to out_point (1)"},
+    {"id": "in_point", "type": "float", "range": [0, 1], "default": 0, "glide": 0, "group": "Transport",
+     "tip": "Where the part that plays starts, as a fraction of the file"},
+    {"id": "out_point", "type": "float", "range": [0, 1], "default": 1, "glide": 0, "group": "Transport",
+     "tip": "Where the part that plays ends, as a fraction of the file"},
+    {"id": "sync", "type": "toggle", "default": false, "group": "Transport",
+     "tip": "Follow the master clock: in_point to out_point lasts beats beats, times speed"},
+    {"id": "beats", "type": "float", "range": [1, 64], "default": 4, "whole": true, "group": "Transport"},
+    {"id": "volume", "type": "float", "range": [0, 1], "default": 1, "group": "Media", "tip": "An audio file's level, played to the default output device"},
+    {"id": "sequence_fps", "type": "float", "range": [1, 120], "default": 30, "glide": 0, "group": "Media",
+     "tip": "Frames a second for a folder of images"},
+    {"id": "fit", "type": "choice", "choices": ["fit", "fill", "stretch", "native"], "default": "fit", "group": "Media"}
+  ],
+  "passes": [
+    {"fragment": "media.frag", "include": ["LumenSource.glsl"]}
+  ],
+  "services": ["media"]
+}

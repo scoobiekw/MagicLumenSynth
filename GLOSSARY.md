@@ -135,7 +135,7 @@ A moving source the host attaches to a parameter, such as an LFO, an audio band 
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
 
 **Measurement**:
-A number an input keeps up to date, such as a Tracker's x, an audio band or a DMX channel.
+A number an input keeps up to date, such as a Tracker's x, an audio band, a DMX channel or a Media's time remaining.
 _Avoid_: signal, reading, sensor value
 
 **Follower**:
@@ -197,7 +197,7 @@ A picture arriving in real time from outside, over NDI, Spout, Syphon or a webca
 _Avoid_: camera feed, source (ambiguous with Resolume's sources)
 
 **Media**:
-A source module that plays a video, still or audio file. The host owns its position, which follows the Transport or runs free, and its duration (its run time); it plays the file's audio to the host's audio device.
+A source module that plays a video, audio or still file, or a folder of numbered images (#218). The host owns its play head, which runs free until a Show's Transport exists for it to follow, at a speed (negative plays backwards) between in and out points, looping, ping-ponging or once. Intra-frame video (Motion JPEG, DXV, HAP, ProRes) plays backwards and scrubs instantly; long-GOP video (H.264) does both slowly. It publishes its total run time and time remaining, in seconds, as Measurements, and plays an audio file to the host's audio device.
 _Avoid_: clip (a span on a Show), player, movie
 
 **Output**:
@@ -232,9 +232,21 @@ _Avoid_: black compensation, pedestal
 The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap (default 15 %).
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
 
+**Mask**:
+A shape on a Mapping's output, after the warp, that blacks out its inside (or, inverted, keeps only its inside), with a feather, an on/off and rounded (bezier) points (#71). Moving a surface never moves a mask. What it leaves of each pixel is the mask's own coverage, not a field's **Coverage**.
+_Avoid_: matte, cut-out
+
 **Projector window**:
 A borderless window showing a Mapping full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
+
+**Edit mode**:
+A Mapping's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Mapping pane highlighted, so you align by watching the wall (#68).
+_Avoid_: overlay mode, calibration mode
+
+**Test card**:
+A Mapping's `test_card` toggle: a grid, circles, colour bars and the Mapping's name and output size, shown on its output in place of the picture, masks still applied (#68, #71).
+_Avoid_: test pattern, test image
 
 **Composition**:
 The picture a patch sends to its Outputs.

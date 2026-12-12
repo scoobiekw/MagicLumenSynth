@@ -21,8 +21,13 @@ its input region (0-0.5) across which the picture fades out through the Mapping'
 content through the pin. Surfaces draw in order, later ones over
 earlier ones. Absent `mapping`: one surface showing all of picture1 over all of the output
 (default()). `screen` is the projector window's
-(map_screen, projectors.py). Fields this build doesn't read (masks, a surface's mesh: later
-tickets) are kept as they are.
+(map_screen, projectors.py). Fields this build doesn't read (a surface's mesh: a later ticket)
+are kept as they are.
+
+`masks` (#71) are shapes in the output, after the warp (_mask() has their form): each blacks out
+its inside, or with `invert` keeps only its inside, ramping over its `feather`; enabled masks
+multiply the whole output after the surfaces, so moving a surface never moves a mask. Surface
+and mask ids are one namespace (surface<n>, mask<n>), since both are OSC address parts.
 
 Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
 the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
@@ -43,6 +48,11 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         cycle which corner is which: the picture turns a quarter turn clockwise inside the pin
         (its top-left goes where the top-right corner is), for a surface pinned rotated; its
         corners keep their places
+    {"op": "map_points", "id", "mask", "which": "points" | "in" | "out", "points": [[n, x, y], ...]}
+        move mask points n (1-based; a point's handles go with it), or set their bezier handles
+    {"op": "map_add", "id", "mask": {fields}?, "copy": "<mask id>"?}, {"op": "map_remove", "id", "mask"},
+    {"op": "map_order", "id", "masks": [mask ids]}: a mask's, as for surfaces
+    {"op": "map_mask", "id", "mask", "name"?, "points"?, "handles"?, "feather"?, "invert"?, "enabled"?}
     {"op": "map_screen", "id", "screen": {"name"?, "x"?, "y"?, "width"?, "height"?} | null}
         open the projector window (projectors.py) on that screen (no fields: an ordinary
         window), kept as `screen` with "window": true; null closes it ("window": false), keeping
@@ -57,6 +67,9 @@ The Host also takes, for its undo (Host.apply_edits, History):
         move, turn (clockwise) and scale a selection of points, in px of the output ("to") or of
         the input picture ("from"): transform() makes it map_points edits (the editor pane's
         nudge, rotate and scale, and OSC's nudge)
+    {"op": "map_select", "id", "surface": "<surface id>" | null}
+        the surface the editor pane has selected, which edit mode highlights on the output (#68):
+        the Host's, for the running patch only (not in the patch, not an undo step)
     {"op": "map_blend", "ids": [Mapping ids], "columns", "rows", "overlap"?}
         the blend helper (#70): Mappings side by side, or in a grid, in reading order, each
         showing its part of the input with `overlap` (a share of each part, default OVERLAP)
@@ -79,10 +92,13 @@ FIELD = "mapping"               # the instance field the Host keeps it in
 SURFACES = "surfaces"           # its list of surfaces, which per-surface parameters repeat over
 MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN = (
     "map", "map_points", "map_add", "map_remove", "map_order", "map_surface", "map_cycle", "map_screen")
+MAP_MASK = "map_mask"           # a mask's other fields (#71)
 MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM = "map_gesture", "map_undo", "map_redo", "map_transform"
+MAP_SELECT = "map_select"
 MAP_BLEND = "map_blend"
-OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN)     # edits.py applies
-HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_BLEND)              # the Host's own
+OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN,
+       MAP_MASK)                                                                    # edits.py applies
+HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEND)  # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 UNDO_DEPTH = 200                # undo steps kept per Mapping
@@ -163,6 +179,176 @@ def _surface(raw):
     return out
 
 
+MASK_DEFAULT = [[0.375, 0.375], [0.625, 0.375], [0.625, 0.625], [0.375, 0.625]]   # a new mask: a square in the middle
+MASK_POINTS = 256               # the most points a mask has
+MASK_WHICH = ("points", "in", "out")    # a mask's map_points: its points, or their bezier handles
+
+
+def mask(mid, name=None, **fields):
+    """A mask with its defaults: a small square in the middle of the output, blacked out."""
+    return {"id": mid, "name": name or _readable(mid), "points": copy.deepcopy(MASK_DEFAULT), "handles": None,
+            "feather": 0.0, "invert": False, "enabled": True, **fields}
+
+
+def _xy(raw, what):
+    if not (isinstance(raw, (list, tuple)) and len(raw) == 2 and all(
+            not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v) for v in raw)):
+        raise MappingError(f"{what} is [x, y], not {raw!r}")
+    return [raw[0], raw[1]]
+
+
+def _mask(raw):
+    """A mask (#71) checked, with every field filled in:
+        {"id", "name", "points": [[x, y], ...] (3 or more, output space),
+         "handles": null | [null | [[in x, in y], [out x, out y]], ...] (one per point),
+         "feather" (the ramp's full width across the edge, a share of the output's width, 0-1),
+         "invert" (keep only its inside), "enabled"}
+    An edge from point n to n + 1 is a cubic through n's out handle and n + 1's in handle; a
+    point without handles is sharp (its handles are itself)."""
+    if not isinstance(raw, dict):
+        raise MappingError(f"a mask is an object, not {raw!r}")
+    mid = raw.get("id")
+    if not isinstance(mid, str) or not _SURFACE_ID.match(mid):
+        raise MappingError(f"a mask's id is lowercase letters, digits and _, not {mid!r}")
+    out = copy.deepcopy(raw)
+    name = raw.get("name", _readable(mid))
+    if not isinstance(name, str):
+        raise MappingError(f"mask {mid}'s name is text, not {name!r}")
+    out["name"] = name.strip() or _readable(mid)
+    points = raw.get("points", MASK_DEFAULT)
+    if not isinstance(points, list) or not 3 <= len(points) <= MASK_POINTS:
+        raise MappingError(f"mask {mid}'s points are a list of 3 to {MASK_POINTS} [x, y]")
+    out["points"] = [_xy(p, f"mask {mid}'s point") for p in points]
+    handles = raw.get("handles")
+    if handles is not None:
+        if not isinstance(handles, list) or len(handles) != len(points):
+            raise MappingError(f"mask {mid}'s handles are null or one per point (null, or [in, out])")
+        out["handles"] = [None if h is None else [_xy(p, f"mask {mid}'s handle") for p in _pair_of(h, mid)]
+                          for h in handles]
+        if all(h is None for h in out["handles"]):
+            out["handles"] = None
+    else:
+        out["handles"] = None
+    feather = raw.get("feather", 0.0)
+    if isinstance(feather, bool) or not isinstance(feather, (int, float)) or not 0 <= feather <= 1:
+        raise MappingError(f"mask {mid}'s feather is 0-1 (a share of the output's width), not {feather!r}")
+    out["feather"] = float(feather)
+    for key, default in (("invert", False), ("enabled", True)):
+        v = raw.get(key, default)
+        if not isinstance(v, bool):
+            raise MappingError(f"mask {mid}'s {key} is true or false, not {v!r}")
+        out[key] = v
+    return out
+
+
+def _pair_of(h, mid):
+    if not (isinstance(h, (list, tuple)) and len(h) == 2):
+        raise MappingError(f"mask {mid}'s point handles are [[in x, in y], [out x, out y]], not {h!r}")
+    return h
+
+
+def find_mask(mapping, mid):
+    """The mask with id `mid` (ignoring case). Raises MappingError."""
+    if isinstance(mid, str):
+        for m in mapping["masks"]:
+            if m["id"].lower() == mid.lower():
+                return m
+    raise MappingError(f"no mask {mid!r}")
+
+
+def _is_mask(mapping, mid):
+    return isinstance(mid, str) and any(m["id"].lower() == mid.lower() for m in mapping["masks"])
+
+
+OUTLINE_MOST = 1024             # the most points a mask's outline has (a texture's guaranteed width)
+
+
+def outline(m, steps=24):
+    """A mask's edge as a closed polygon, [(x, y), ...] of at most OUTLINE_MOST points: its curved
+    edges flattened into `steps` straight pieces each (fewer where there are many): what its
+    coverage is drawn from."""
+    pts, handles = m["points"], m.get("handles") or [None] * len(m["points"])
+    curved = sum(1 for h in handles if h) * 2           # an edge is curved by a handle at either end
+    steps = max(1, min(steps, (OUTLINE_MOST - len(pts)) // max(curved, 1) + 1))
+    out = []
+    for i, p0 in enumerate(pts):
+        j = (i + 1) % len(pts)
+        p3 = pts[j]
+        c1 = handles[i][1] if handles[i] else p0
+        c2 = handles[j][0] if handles[j] else p3
+        out.append(tuple(p0))
+        if c1 == p0 and c2 == p3:
+            continue                    # a straight edge
+        for k in range(1, steps):
+            t = k / steps
+            a, b, c, d = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3
+            out.append((a * p0[0] + b * c1[0] + c * c2[0] + d * p3[0], a * p0[1] + b * c1[1] + c * c2[1] + d * p3[1]))
+    return out
+
+
+def _apply_mask(m, op, edit):
+    """A mask edit (one naming "mask", or map_order with "masks") applied to `m` (normalized, a
+    copy): the mapping it leaves, normalized."""
+    if op == MAP_ADD:
+        fields = edit.get("mask") or {}
+        if not isinstance(fields, dict):
+            raise MappingError(f"a new mask's fields are an object, not {fields!r}")
+        if edit.get("copy") is not None:
+            base = copy.deepcopy(find_mask(m, edit["copy"]))
+            fields = {**base, "name": f"{base['name']} copy", **fields}
+        mid = free_id(m, "mask")
+        m["masks"].append({**mask(mid), **fields, "id": mid})
+        return normalize(m)
+    if op == MAP_ORDER:
+        order = edit.get("masks")
+        if not isinstance(order, list):
+            raise MappingError(f"an order of masks is a list of mask ids, not {order!r}")
+        masks = [find_mask(m, mid) for mid in order]
+        if sorted(x["id"] for x in masks) != sorted(x["id"] for x in m["masks"]):
+            raise MappingError("an order lists every mask once")
+        m["masks"] = masks
+        return m
+    x = find_mask(m, edit.get("mask"))
+    index = next(i for i, y in enumerate(m["masks"]) if y is x)
+    if op == MAP_REMOVE:
+        del m["masks"][index]
+        return m
+    if op == MAP_POINTS:
+        which, points = edit.get("which", "points"), edit.get("points")
+        if which not in MASK_WHICH:
+            raise MappingError(f"a mask's points are its {MASK_WHICH}, not {which!r}")
+        if not isinstance(points, list):
+            raise MappingError(f"points are a list of [n, x, y], not {points!r}")
+        pts = [list(p) for p in x["points"]]
+        handles = copy.deepcopy(x["handles"]) or [None] * len(pts)
+        for raw in points:
+            if not (isinstance(raw, (list, tuple)) and len(raw) == 3):
+                raise MappingError(f"a point is [n, x, y], not {raw!r}")
+            n = raw[0]
+            if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= len(pts):
+                raise MappingError(f"mask {x['id']} has points 1-{len(pts)}, not {n!r}")
+            xy = _xy(raw[1:], f"mask {x['id']}'s point")
+            if which == "points":       # its handles go with it
+                dx, dy = xy[0] - pts[n - 1][0], xy[1] - pts[n - 1][1]
+                if handles[n - 1]:
+                    handles[n - 1] = [[hx + dx, hy + dy] for hx, hy in handles[n - 1]]
+                pts[n - 1] = xy
+            else:
+                h = handles[n - 1] or [list(pts[n - 1]), list(pts[n - 1])]
+                h[MASK_WHICH.index(which) - 1] = xy
+                handles[n - 1] = h
+        x = {**x, "points": pts, "handles": handles}
+    elif op == MAP_MASK:
+        fields = {k: edit[k] for k in ("name", "points", "handles", "feather", "invert", "enabled") if k in edit}
+        if isinstance(fields.get("points"), list) and len(fields["points"]) != len(x["points"]):
+            fields.setdefault("handles", None)      # a new count of points: the old handles don't fit
+        x = {**x, **fields}
+    else:
+        raise MappingError(f"not a mask edit: {edit!r}")
+    m["masks"][index] = _mask(x)
+    return m
+
+
 def normalize(raw):
     """A mapping as the Host keeps it: checked, with every surface field filled in. Raises
     MappingError. Fields it doesn't know are kept."""
@@ -181,7 +367,10 @@ def normalize(raw):
     masks = raw.get("masks", [])
     if not isinstance(masks, list):
         raise MappingError("a mapping's masks are a list")
-    out["masks"] = masks
+    out["masks"] = [_mask(m) for m in masks]
+    ids = [s["id"] for s in out["surfaces"]] + [m["id"] for m in out["masks"]]
+    if len(set(ids)) != len(ids):
+        raise MappingError(f"every surface and mask needs its own id (got {ids})")
     return out
 
 
@@ -206,7 +395,7 @@ def find(mapping, sid):
 
 
 def free_id(mapping, prefix="surface"):
-    taken = {s["id"] for s in mapping["surfaces"]}
+    taken = {s["id"] for s in mapping["surfaces"]} | {m["id"] for m in mapping.get("masks", [])}
     n = 1
     while f"{prefix}{n}" in taken:
         n += 1
@@ -250,6 +439,8 @@ def apply(mapping, edit):
             m["screen"] = copy.deepcopy(mapping["screen"])
         return m
     m = normalize(mapping)
+    if "mask" in edit or (op == MAP_ORDER and "masks" in edit) or (op == MAP_ADD and _is_mask(m, edit.get("copy"))):
+        return _apply_mask(m, op, edit)
     if op == MAP_SCREEN:
         screen = edit.get("screen")
         if screen is None:
@@ -332,13 +523,22 @@ def transform(mapping, edit, size):
     if not isinstance(chosen, list) or not chosen:
         raise MappingError(f"a transform's points are [[surface id, n], ...], not {chosen!r}")
     w, h = size
-    picked = {}                     # surface id -> {n: (x, y) px}, in the order named
+    picked = {}                     # surface or mask id -> {n: (x, y) px}, in the order named
+    masks = set()                   # those that are masks (in the output: "to")
     for p in chosen:
         if not (isinstance(p, (list, tuple)) and len(p) == 2):
-            raise MappingError(f"a transform's point is [surface id, n], not {p!r}")
-        s = find(mapping, p[0])
-        n = _point([p[1], 0, 0])[0]
-        x, y = s[which][n - 1]
+            raise MappingError(f"a transform's point is [surface or mask id, n], not {p!r}")
+        if which == "to" and _is_mask(mapping, p[0]):
+            s = find_mask(mapping, p[0])
+            n = p[1]
+            if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= len(s["points"]):
+                raise MappingError(f"mask {s['id']} has points 1-{len(s['points'])}, not {n!r}")
+            x, y = s["points"][n - 1]
+            masks.add(s["id"])
+        else:
+            s = find(mapping, p[0])
+            n = _point([p[1], 0, 0])[0]
+            x, y = s[which][n - 1]
         picked.setdefault(s["id"], {})[n] = (x * w, y * h)
     if edit.get("about") is not None:
         ax, ay = _pair(edit["about"], "about")
@@ -357,7 +557,8 @@ def transform(mapping, edit, size):
         for n, (x, y) in sorted(pts.items()):
             ox, oy = (x - cx) * k, (y - cy) * k             # +y is down, so this turns clockwise
             moved.append([n, (cx + ox * cos - oy * sin + dx) / w, (cy + ox * sin + oy * cos + dy) / h])
-        out.append({"op": MAP_POINTS, "surface": sid, "which": which, "points": moved})
+        out.append({"op": MAP_POINTS, "mask": sid, "points": moved} if sid in masks else
+                   {"op": MAP_POINTS, "surface": sid, "which": which, "points": moved})
     return out
 
 

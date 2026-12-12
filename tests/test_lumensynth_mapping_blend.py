@@ -190,6 +190,16 @@ def test_a_surface_drawn_over_a_soft_edge_is_lifted_as_it_shows(host):
     assert at(f, 0.9) == pytest.approx(0.05, abs=0.004)
 
 
+def test_a_masked_pixel_stays_black_with_black_level_on(host):
+    # black level evens out the overlap's seams; a mask marks where no light may land, so it is after
+    p = one(level=0.0, black_level=0.05)
+    p["instances"][1]["mapping"] = {"surfaces": [{"id": "surface1"}],
+                                    "masks": [{"id": "mask1", "points": [[0, 0], [0.5, 0], [0.5, 1], [0, 1]]}]}
+    f = frame(host, p)
+    assert at(f, 0.25) == 0 and (f[:, :400, 3] == 0).all()     # masked: no light at all
+    assert at(f, 0.75) == pytest.approx(0.05, abs=0.004)        # unmasked: lifted
+
+
 def test_black_level_off_is_the_default_and_blackout_still_sends_black(host):
     f = frame(host, one(soft=[0, 0.2, 0, 0], level=0.0))
     assert f[..., :3].max() == 0
