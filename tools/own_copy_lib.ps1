@@ -68,11 +68,35 @@ function New-OwnCopyFolder([string]$TempRoot = $env:TEMP) {
     return $path
 }
 
-function Set-OwnCopyOwner([string]$Folder, [int]$ProcessId) {
-    # The pid and its start time, so a later pid of the same number isn't taken for it.
+function Get-OwnCopyStartTicks([int]$ProcessId) {
+    # Its start time in UTC ticks, or 0 if it isn't running.
     $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
-    $ticks = if ($p) { $p.StartTime.ToUniversalTime().Ticks } else { 0 }   # 0: it has exited already
-    Set-Content -Path "$Folder.owner" -Value "$ProcessId $ticks" -Encoding ascii
+    if ($p) { try { return $p.StartTime.ToUniversalTime().Ticks } catch { return -1 } }   # -1: can't read it
+    return 0
+}
+
+function Set-OwnCopyOwner([string]$Folder, [int]$ProcessId, [int]$ServerId = 0) {
+    # A line for each process, "<pid> <start time>", so a later pid of the same number isn't taken
+    # for it: the one Start-Process started, then (scoobiekw/MagicLumenSynth#255) the one serving the
+    # page if that is another (the venv launcher's python, a one-file exe's child).
+    $lines = @("$ProcessId $([Math]::Max([long]0, (Get-OwnCopyStartTicks $ProcessId)))")   # 0: it has exited already
+    if ($ServerId -gt 0 -and $ServerId -ne $ProcessId) {
+        $lines += "$ServerId $([Math]::Max([long]0, (Get-OwnCopyStartTicks $ServerId)))"
+    }
+    Set-Content -Path "$Folder.owner" -Value $lines -Encoding ascii
+}
+
+function Get-OwnCopyOwnerIds([string]$OwnerFile, [switch]$Exact) {
+    # The processes the owner file names that are still running as the same process (same start time),
+    # or, without -Exact, that it can't read the start time of.
+    foreach ($line in @(Get-Content -LiteralPath $OwnerFile -ErrorAction SilentlyContinue)) {
+        $id, $ticks = 0, [long]0
+        $fields = "$line" -split " "
+        if ($fields.Count -eq 2 -and [int]::TryParse($fields[0], [ref]$id) -and [long]::TryParse($fields[1], [ref]$ticks) -and $id -gt 0) {
+            $now = Get-OwnCopyStartTicks $id
+            if (($now -eq -1 -and -not $Exact) -or ($now -gt 0 -and $now -eq $ticks)) { $id }
+        }
+    }
 }
 
 function Test-OwnCopyHeld([string]$Folder) {
@@ -85,16 +109,8 @@ function Test-OwnCopyHeld([string]$Folder) {
     if (Test-Path -LiteralPath $owner) {
         $ownerWritten = (Get-Item -LiteralPath $owner).LastWriteTime
         if ($ownerWritten -gt $written) { $written = $ownerWritten }
-        $id, $ticks = 0, [long]0
-        $fields = "$(Get-Content -LiteralPath $owner -TotalCount 1)" -split " "
-        if ($fields.Count -eq 2 -and [int]::TryParse($fields[0], [ref]$id) -and [long]::TryParse($fields[1], [ref]$ticks) -and $id -gt 0) {
-            $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-            if ($p) {
-                try { if ($p.StartTime.ToUniversalTime().Ticks -eq $ticks) { return $true } }
-                catch { return $true }               # can't read its start time: leave it be
-            }
-        }                                            # an owner file it can't read: judged by age alone
-    }
+        if (@(Get-OwnCopyOwnerIds $owner).Count -gt 0) { return $true }   # can't read a start time: held too
+    }                                                # an owner file it can't read: judged by age alone
     return ((Get-Date) - $written) -lt $OwnCopyKeepDead
 }
 
@@ -119,4 +135,68 @@ function Enter-OwnCopyLock([int]$TimeoutSeconds = 120) {
 
 function Exit-OwnCopyLock($Lock) {
     if ($Lock) { $Lock.ReleaseMutex(); $Lock.Dispose() }
+}
+
+function Get-OwnCopyTree([int]$RootId) {
+    # The process and all its descendants, parents before children. A child counts only if it started
+    # after its parent, so a process whose parent id has since been reused by another isn't taken in.
+    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate)
+    $root = $all | Where-Object { $_.ProcessId -eq $RootId } | Select-Object -First 1
+    if (-not $root) { return @() }
+    $tree = New-Object Collections.Generic.List[object]
+    $tree.Add($root)
+    $seen = New-Object Collections.Generic.HashSet[int]
+    [void]$seen.Add([int]$root.ProcessId)
+    for ($i = 0; $i -lt $tree.Count; $i++) {
+        $parent = $tree[$i]
+        foreach ($c in $all) {
+            if ($c.ParentProcessId -eq $parent.ProcessId -and $c.ProcessId -ne $parent.ProcessId -and
+                $c.CreationDate -ge $parent.CreationDate -and $seen.Add([int]$c.ProcessId)) {
+                $tree.Add($c)
+            }
+        }
+    }
+    return @($tree | ForEach-Object { [int]$_.ProcessId })
+}
+
+function Find-OwnCopyServer([int]$RootId, [int]$Port) {
+    # The process in $RootId's tree listening on the page port: the one that serves the copy (#255).
+    # $RootId if none is (it has exited, or Get-NetTCPConnection can't say).
+    $tree = @(Get-OwnCopyTree $RootId)
+    $listening = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+                   ForEach-Object { [int]$_.OwningProcess } | Sort-Object -Unique)
+    foreach ($id in $listening) { if ($tree -contains $id) { return $id } }
+    return $RootId
+}
+
+function Find-OwnCopyOwnerFile([int]$ProcessId, [string]$TempRoot = $env:TEMP) {
+    # The owner file of the run whose copy is $ProcessId (the pid own_copy.ps1 printed, or its
+    # launcher's), or nothing: then it isn't one of this script's copies.
+    Get-ChildItem -LiteralPath $TempRoot -File -Filter "$OwnCopyPrefix*.owner" -ErrorAction SilentlyContinue |
+        Where-Object { @(Get-OwnCopyOwnerIds $_.FullName -Exact) -contains $ProcessId } |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+
+function Stop-OwnCopy([int]$ProcessId, [string]$TempRoot = $env:TEMP, [int]$TimeoutSeconds = 15) {
+    # Stop one of own_copy.ps1's copies and every process it started (#255): stopping only the pid
+    # Start-Process gave left a one-file exe's child running with the copy's ports. Refuses a pid
+    # no owner file names, so it never stops the user's copy or anything else. Returns the ids stopped.
+    $owner = Find-OwnCopyOwnerFile $ProcessId $TempRoot
+    if (-not $owner) {
+        throw "Process $ProcessId is not a running copy started by tools\own_copy.ps1 (no $OwnCopyPrefix*.owner in $TempRoot names it; a copy started from a shell with another TEMP isn't seen); left it alone."
+    }
+    $ids = New-Object Collections.Generic.List[int]
+    foreach ($top in @(Get-OwnCopyOwnerIds $owner -Exact)) {
+        foreach ($id in @(Get-OwnCopyTree $top)) { if (-not $ids.Contains($id)) { $ids.Add($id) } }
+    }
+    for ($i = $ids.Count - 1; $i -ge 0; $i--) {          # children first, so none is left without its parent
+        Stop-Process -Id $ids[$i] -Force -ErrorAction SilentlyContinue
+    }
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        $left = @($ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+        if ($left.Count -eq 0) { return @($ids) }
+        Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $deadline)
+    throw "Processes $($left -join ', ') of the copy were still running $TimeoutSeconds s after being stopped."
 }
