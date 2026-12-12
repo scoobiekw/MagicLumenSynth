@@ -11,8 +11,9 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/<instance>/<param>/mod/<setting>   its LFO: shape (sine, triangle, saw_up, saw_down,
                                            square, random_step, smooth_random; off removes it),
                                            sync 1/0, rate (a division such as "1/4" or "2 bars",
-                                           or Hz when free), phase 0..1, depth -1..1
-    /lumensynth/<instance>/<param>/mod/<setting>/norm   rate, phase or depth as 0..1
+                                           or Hz when free), phase 0..1, depth -1..1, min and
+                                           max 0..1 (the window it swings in)
+    /lumensynth/<instance>/<param>/mod/<setting>/norm   rate, phase, depth, min or max as 0..1
     /lumensynth/<router>/program <n>       cut input n straight to a Router's Program (at its quantize)
     /lumensynth/<router>/preview <n>       line input n up on its Preview (at once)
     /lumensynth/<router>/take              swap Program and Preview (a Trigger, at its quantize)

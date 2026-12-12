@@ -178,7 +178,7 @@ from .audio import AudioIn
 from .dmx import DmxIn, group_name as dmx_group
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
-from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES
+from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES, WINDOW, WINDOW_DEFAULT
 from .advertise import Advertiser
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
@@ -258,7 +258,7 @@ def parameter(p, value, values=None):
         mod = values.mods.get(p.id)
         if mod is not None:
             live = values.modulated(p)
-            out.update(mod=mod.settings(), live=live)
+            out.update(mod=mod.shown(), live=live)
             if p.type == "float":
                 out["live_norm"] = float(to_norm(p, live))
     if p.type == "float":
@@ -596,7 +596,8 @@ class App:
                 "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
-                               "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS)},
+                               "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS),
+                               "window": list(WINDOW), "window_default": dict(WINDOW_DEFAULT)},
                 "midi_learn": learnable(),
                 "layout": {"fixed": list(layout.FIXED), "optional": list(layout.OPTIONAL),
                            "viewer_prefix": layout.VIEWER_PANE_PREFIX,

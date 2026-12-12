@@ -7,16 +7,23 @@ master clock's beat count over the division's length, so it stays in step throug
 clock source; free, it accumulates time x Hz, so a change of rate never jumps. `phase` (0..1
 cycles) offsets it.
 
-The applied value is clamp(curve(norm(base) + depth x lfo)), depth -1 .. +1 (params.Values does
-it): the performer's value sets the centre and the LFO swings around it along the parameter's
-curve. Glide acts on the base only. A modulator's settings, as control messages and in a patch:
+The applied value is curve(min + (max - min) x clamp01(norm(base) + depth x lfo)), depth -1 .. +1
+(params.Values does it): the performer's value sets the centre and the LFO swings around it along
+the parameter's curve, and Min..Max (0..1 along the curve) is the window that whole line is
+rescaled onto. With the defaults, 0 and 1, that is clamp(curve(norm(base) + depth x lfo)). With
+Min 0.2 and Max 0.6 the modulated value stays within 0.2..0.6 of the range: the base's own range
+maps onto it (base at the bottom of its range sits at Min), and depth still scales the swing,
+in proportion, inside it. Min above Max turns it upside down. Glide acts on the base only. A
+modulator's settings, as control messages and in a patch:
     shape   one of SHAPES ("off" takes the modulator away)
     sync    1: synced to the beat, 0: free
     rate    synced: a division's name (or its index in DIVISIONS); free: Hz, FREE_HZ
     phase   0..1 cycles
     depth   -1 .. +1
+    min     0..1 along the parameter's curve, default 0 (a patch keeps it only when it isn't)
+    max     0..1, default 1 (likewise)
 rate, phase and depth also take 0..1 through /norm (MIDI controllers): rate across DIVISIONS or
-FREE_HZ (log), depth from -1 to +1.
+FREE_HZ (log), depth from -1 to +1; min and max are 0..1 either way.
 
 A Follower (docs/modulation-sources.md, section 0) has these settings instead of shape, sync,
 rate and phase:
@@ -25,10 +32,12 @@ rate and phase:
     attack  seconds to rise: a one-pole filter's time constant on the way up, 0 .. 10
     release seconds to fall: the same on the way down
     depth   -1 .. +1, as the LFO's
+    min     as the LFO's
+    max     as the LFO's
 Its shaped value is the Measurement times gain, clamped to the Measurement's polarity (0..1 or
 -1..+1), through the filter: each Follower shapes its own copy. A Measurement nobody offers reads
 0, and the Follower keeps its source for when the input returns. Setting source on an LFO, or
-shape on a Follower, swaps one for the other, keeping depth. gain, attack and release take 0..1
+shape on a Follower, swaps one for the other, keeping depth, min and max. gain, attack and release take 0..1
 through /norm: gain linearly, attack and release on a log curve over FOLLOW_SECONDS.
 """
 import math
@@ -39,10 +48,12 @@ from .measurements import EMPTY, RANGES
 from .messages import number
 
 SHAPES = ("sine", "triangle", "saw_up", "saw_down", "square", "random_step", "smooth_random")
-LFO_SETTINGS = ("shape", "sync", "rate", "phase", "depth")
-FOLLOWER_SETTINGS = ("source", "gain", "attack", "release", "depth")
-SETTINGS = ("shape", "sync", "rate", "phase", "depth", "source", "gain", "attack", "release")   # either's
-NORM_SETTINGS = ("rate", "phase", "depth", "gain", "attack", "release")     # those that take 0..1 through /norm
+WINDOW = ("min", "max")                         # both's: the window the modulated value stays in
+LFO_SETTINGS = ("shape", "sync", "rate", "phase", "depth", *WINDOW)
+FOLLOWER_SETTINGS = ("source", "gain", "attack", "release", "depth", *WINDOW)
+SETTINGS = ("shape", "sync", "rate", "phase", "depth", "source", "gain", "attack", "release", *WINDOW)   # either's
+NORM_SETTINGS = ("rate", "phase", "depth", "gain", "attack", "release", *WINDOW)   # those that take 0..1 through /norm
+WINDOW_DEFAULT = {"min": 0.0, "max": 1.0}
 LFO = "lfo"                                     # a Follower's source that makes it an LFO
 GAIN = (0.0, 4.0)
 FOLLOW_SECONDS = (0.001, 10.0)                  # attack and release through /norm (log)
@@ -113,7 +124,30 @@ def wave(shape, cycles, seed=0):
     return a + (b - a) * (1 - math.cos(math.pi * f)) / 2
 
 
-class Lfo:
+class _Windowed:
+    """What LFOs and Followers share: depth, and the Min..Max window (WINDOW) their modulated
+    value is rescaled onto."""
+    min, max = WINDOW_DEFAULT["min"], WINDOW_DEFAULT["max"]
+
+    def _window_settings(self):
+        """min and max as a patch keeps them: only those that aren't the default, so a patch
+        saved without them is saved the same."""
+        return {k: getattr(self, k) for k in WINDOW if getattr(self, k) != WINDOW_DEFAULT[k]}
+
+    def shown(self):
+        """Its settings as the page and OSC feedback show them: min and max always."""
+        return {**self.settings(), "min": self.min, "max": self.max}
+
+    def _set_window(self, setting, v):
+        setattr(self, setting, min(max(v, 0.0), 1.0))
+
+    def window(self, v):
+        """A parameter's 0..1 place along its curve, base and swing added, clamped to 0..1 and
+        rescaled onto Min..Max."""
+        return self.min + (self.max - self.min) * min(max(v, 0.0), 1.0)
+
+
+class Lfo(_Windowed):
     """One parameter's LFO. `seed` makes its random shapes repeatable."""
 
     def __init__(self, settings=None, seed=0):
@@ -127,7 +161,7 @@ class Lfo:
 
     def settings(self):
         return {"shape": self.shape, "sync": self.sync, "rate": self.division if self.sync else self.hz,
-                "phase": self.phase, "depth": self.depth}
+                "phase": self.phase, "depth": self.depth, **self._window_settings()}
 
     def set(self, setting, args, norm=False):
         """Apply a control value to a setting; True if it was one. ("off" for shape is the
@@ -152,9 +186,11 @@ class Lfo:
         if setting == "rate":
             return self._set_rate(arg, norm)
         v = number(arg)
-        if v is None or setting not in ("phase", "depth"):
+        if v is None or setting not in ("phase", "depth", *WINDOW):
             return False
-        if setting == "phase":
+        if setting in WINDOW:
+            self._set_window(setting, v)
+        elif setting == "phase":
             self.phase = v % 1.0
         else:
             self.depth = min(max(2 * v - 1 if norm else v, -1.0), 1.0)
@@ -184,6 +220,8 @@ class Lfo:
         feedback); None for one it doesn't have (a Follower's gain)."""
         if setting == "depth":
             return (self.depth + 1) / 2
+        if setting in WINDOW:
+            return getattr(self, setting)
         if setting == "phase":
             return self.phase
         if setting != "rate":
@@ -205,7 +243,7 @@ class Lfo:
         return wave(self.shape, cycles + self.phase, self.seed)
 
 
-class Follower:
+class Follower(_Windowed):
     """One parameter's Follower of the Measurement `source`."""
 
     def __init__(self, settings=None):
@@ -217,7 +255,7 @@ class Follower:
 
     def settings(self):
         return {"source": self.source, "gain": self.gain, "attack": self.attack, "release": self.release,
-                "depth": self.depth}
+                "depth": self.depth, **self._window_settings()}
 
     def set(self, setting, args, norm=False):
         """Apply a control value to a setting; True if it was one. (source "lfo" and shape are
@@ -229,9 +267,11 @@ class Follower:
             self.source = arg.strip()
             return True
         v = number(arg)
-        if v is None or setting not in ("gain", "attack", "release", "depth"):
+        if v is None or setting not in ("gain", "attack", "release", "depth", *WINDOW):
             return False
-        if setting == "depth":
+        if setting in WINDOW:
+            self._set_window(setting, v)
+        elif setting == "depth":
             self.depth = min(max(2 * v - 1 if norm else v, -1.0), 1.0)
         elif setting == "gain":
             lo, hi = GAIN
@@ -247,6 +287,8 @@ class Follower:
         one it doesn't have (an LFO's rate)."""
         if setting == "depth":
             return (self.depth + 1) / 2
+        if setting in WINDOW:
+            return getattr(self, setting)
         if setting == "gain":
             lo, hi = GAIN
             return (self.gain - lo) / (hi - lo)

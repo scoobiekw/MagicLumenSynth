@@ -134,6 +134,10 @@ _Avoid_: LOD, resolution
 A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
 
+**Window** (a Modulator's Min and Max):
+The part of a parameter's range, Min to Max along its curve, that its Modulator's value is rescaled onto, so the modulated value never leaves it; the whole range by default.
+_Avoid_: clip, limits (it rescales rather than clips)
+
 **Measurement**:
 A number an input keeps up to date, such as a Tracker's x, an audio band, a DMX channel or a Media's time remaining.
 _Avoid_: signal, reading, sensor value
