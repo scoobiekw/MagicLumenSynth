@@ -2319,13 +2319,14 @@ function autoButton(b, fade) {
 // A plain pane per Viewer. Its pictures come over a WebSocket (viewer_feed.py) as raw RGB, bottom
 // row first, and are drawn with WebGL. The page tells the host which panes it shows and at what
 // size: those run (Host.watch); a hidden page shows none. Clicking an instance's head makes it the
-// last Preview. Clicking a pane that shows a Tracker's picture picks the dye's hue there
+// last Preview. Clicking a pane that shows a Tracker's picture picks the dye's hue there (a Key's
+// picture: its key colour)
 // (the host's pick address, x y, -1..+1 across the picture, +y down; the picture is drawn
 // whole, letterboxed by object-fit: contain). window.viewerReport() is what the self-test reads.
 const viewerPanes = (() => {
   const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap, tracker}
   let ws = null, root = null, sig = "", sentShow = "";
-  function pick(p, e) {                     // a click on a pane: the point of the picture, to its Tracker
+  function pick(p, e) {                     // a click on a pane: the point of the picture, to its Tracker or Key
     if (!p.tracker || !p.canvas.width) return;
     const r = p.canvas.getBoundingClientRect(), cw = p.canvas.width, ch = p.canvas.height;
     const k = Math.min(r.width / cw, r.height / ch), w = cw * k, h = ch * k;
@@ -2415,7 +2416,8 @@ const viewerPanes = (() => {
       p.cap = v.refresh_cap;
       p.tracker = v.picks ? v.shows : null;
       p.canvas.classList.toggle("picks", !!p.tracker);
-      p.canvas.title = p.tracker ? "Click the dye to set this Tracker's hue" : "";
+      p.canvas.title = !p.tracker ? "" : v.picks === "colour" ? "Click the screen to set this Key's key colour"
+                                                             : "Click the dye to set this Tracker's hue";
       const what = choiceLabel(v.follows);
       p.label.textContent = v.name;
       p.label.append(Object.assign(document.createElement("span"), {className: "unit",

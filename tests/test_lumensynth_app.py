@@ -919,7 +919,24 @@ def test_a_viewer_showing_a_trackers_picture_picks_its_dye(tmp_path):
             {"op": "add_wire", "from": ["tracker1", "mask"], "to": ["viewer2", "picture"]}]})
         assert done["ok"], done
         picks = {v["id"]: v["picks"] for v in a.json("/api/state")["viewers"]}
-        assert picks["viewer1"] and not picks["viewer2"]
+        assert picks["viewer1"] == "hue" and not picks["viewer2"]
+    finally:
+        a.close()
+
+
+def test_a_viewer_showing_a_keys_picture_picks_its_key_colour(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        done = a.post("/api/edit", {"edits": [
+            {"op": "add_instance", "instance": {"module": "key", "id": "key1"}},
+            {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer1"}},
+            {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer2"}},
+            {"op": "add_wire", "from": ["key1", "picture"], "to": ["viewer1", "picture"]},
+            {"op": "add_wire", "from": ["key1", "matte"], "to": ["viewer2", "picture"]}]})
+        assert done["ok"], done
+        picks = {v["id"]: v["picks"] for v in a.json("/api/state")["viewers"]}
+        assert picks["viewer1"] == "colour" and not picks["viewer2"]
     finally:
         a.close()
 
