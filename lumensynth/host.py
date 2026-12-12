@@ -202,6 +202,8 @@ from . import mapping as mapping_module
 from . import looks as looks_module
 from . import node_graph
 from .looks import Looks
+from . import group_library as group_library_module
+from .group_library import GroupLibrary
 from . import matrix as matrix_module, routers
 from .bus_router import is_bus_router
 from . import patch as patch_file
@@ -448,6 +450,7 @@ class Host:
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.looks = Looks(folder)          # the Looks library, in the settings folder (looks.py)
+        self.group_library = GroupLibrary(folder)   # saved Groups, in the settings folder (group_library.py)
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
@@ -910,6 +913,8 @@ class Host:
             return mapped
         if name in edits_module.ADDRESSES:
             return self._edit_message(name, args)
+        if name in (group_library_module.PLACE_ADDRESS, group_library_module.SAVE_ADDRESS):
+            return self._library_message(name, args)
         order = self._order_message(name, args)
         if order is not None:
             return order
@@ -1913,6 +1918,24 @@ class Host:
                 self.apply_edits(edits, label)
             except ValueError as e:                         # the patch changed since they were checked
                 log.warning("ignored live edit %s: %s", edits, e)
+
+    def _library_message(self, name, args):
+        """/lumensynth/library/place <name> [<instance> <input>], /lumensynth/library/save <group>
+        <name> (group_library.py)."""
+        if not args or not all(isinstance(a, str) and a for a in args):
+            return False, "not a Group's name"
+        try:
+            if name == group_library_module.SAVE_ADDRESS:
+                if len(args) != 2:
+                    return False, "not a Group and the name to save it as"
+                node_graph.save_group(self, args[0], args[1])
+            elif len(args) in (1, 3):
+                node_graph.place_group(self, args[0], on=list(args[1:]) if len(args) == 3 else None)
+            else:
+                return False, "not a Group's name, and the instance and input whose wire it goes onto"
+        except (ValueError, OSError) as e:                  # GroupExists and ManifestError are ValueErrors
+            return False, f"can't: {e}"
+        return True, ""
 
     def _edit_message(self, name, args):
         """/lumensynth/instance/add|remove|rename, /lumensynth/wire/add|remove (edits.py)."""

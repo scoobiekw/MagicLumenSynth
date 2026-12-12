@@ -201,6 +201,11 @@
   #audio .meter .bar { height: 10px; background: #000; outline: 1px solid #333; position: relative; }
   #audio .meter .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
   #audio .meter span:last-child { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+  #groups .grouplist { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; align-items: center; }
+  #groups .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
+  #groups .chip.on { outline: 1px solid var(--accent); }
+  #groups .folder { flex-basis: 100%; color: var(--dim); font-size: 11px; margin-top: 3px; }
+  #groups .msg { color: var(--dim); font-size: 12px; }
   #looks .lookdrop { border: 1px dashed var(--dim); border-radius: 3px; padding: 1px 6px; font-size: 12px; }
   .lookdrop.over, #graph .port.lookover { outline: 2px solid var(--accent); stroke: var(--accent); }
   #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
@@ -1584,6 +1589,7 @@ function render(s) {
   $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi);
   looksPanel.update(s);
+  groupLibraryPanel.update(s);
   dmxPanel.update(s);
   audioPanel.update();
   mappingPane.update(s);
@@ -2016,6 +2022,12 @@ const menubar = (() => {
     graph_duplicate: () => { if (window.graphDuplicate) window.graphDuplicate(); },
     graph_group: () => { if (window.graphGroup) window.graphGroup(); },
     graph_ungroup: () => { if (window.graphUngroup) window.graphUngroup(); },
+    group_import: async () => {
+      const r = await importGroupFile();
+      if (r && r.ok) dialog("Group imported", `${r.name} is in the Group library (Window > Group library).`);
+      else if (r) done(r.exists ? {ok: false, error: `There is a Group called "${r.exists}" already.`} : r);
+    },
+    group_export: a => exportGroupFile(a.name).then(done),
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
     graph_undo: () => { if (window.graphUndo) window.graphUndo(); },
@@ -2422,6 +2434,113 @@ const looksPanel = (() => {
     learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
     learn.title = learning ? "Press a note or button on your MIDI controller (click to stop)"
                            : "MIDI learn: a note or button that loads this Look onto this input";
+  }
+  return {update};
+})();
+// ---------------------------------------------------------------- Group library (#244)
+// The Group library (group_library.py: the settings folder's Groups folder, and the Groups that
+// ship with the host). The pane lists them, a folder's together; drag one onto the node graph (its
+// canvas, a wire or an input port) or choose one and Add it. File > Import Group… and Export Group
+// read and write a Group file (the app window's file dialogs; a browser's file picker and download).
+const GROUP_DRAG = "text/x-group";
+function pickTextFile() {                   // a browser's file picker: the file's text
+  return new Promise(resolve => {
+    const input = Object.assign(document.createElement("input"), {type: "file", accept: ".json,application/json"});
+    input.onchange = () => { const f = input.files && input.files[0]; f ? f.text().then(resolve) : resolve(null); };
+    input.click();
+  });
+}
+async function importGroupFile() {          // {"ok", "name"...}, {"ok": false, ...}, or null (cancelled)
+  const win = window.pywebview && window.pywebview.api;
+  let text = null;
+  if (win && win.open_group_file) {
+    const r = await win.open_group_file();
+    if (!r || !r.ok) return r;
+    text = r.text;
+  } else text = await pickTextFile();
+  if (text == null) return null;
+  let r = await api("/api/groups", {action: "import", text});
+  if (r.ok === false && r.exists) {
+    const name = prompt(`There is a Group called "${r.exists}" in the library already. Keep the same name to replace it, or give another:`, r.exists);
+    if (name === null || !name.trim()) return null;
+    r = await api("/api/groups", {action: "import", text, name, replace: name.trim().toLowerCase() === r.exists.toLowerCase()});
+  }
+  return r;
+}
+async function exportGroupFile(name) {
+  const r = await api("/api/groups", {action: "export", name});
+  if (!r.ok) return r;
+  const win = window.pywebview && window.pywebview.api;
+  if (win && win.save_group_file) return (await win.save_group_file(r.file, r.text)) || {ok: true};
+  const a = Object.assign(document.createElement("a"), {download: r.file,
+    href: URL.createObjectURL(new Blob([r.text], {type: "application/json"}))});
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return {ok: true};
+}
+const groupLibraryPanel = (() => {
+  let box = null, list, add, exp, del, msg, shown = "", chosen = null, groups = [];
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const say = t => { msg.textContent = t || ""; };
+  function build() {
+    box = el("div", {className: "box", id: "groups"});
+    box.append(el("h2", {textContent: "Group library"}));
+    list = el("div", {className: "grouplist", title: "Drag a Group onto the node graph: its canvas, a wire or an input port"});
+    add = el("button", {textContent: "Add", title: "Add the chosen Group to the node graph"});
+    add.onclick = () => { if (chosen && window.graphPlaceGroup) window.graphPlaceGroup(chosen); };
+    exp = el("button", {textContent: "Export…", title: "The chosen Group as a file, to take to another computer"});
+    exp.onclick = async () => { if (chosen) { const r = await exportGroupFile(chosen); say(r && r.ok === false ? r.error : ""); } };
+    const imp = el("button", {textContent: "Import…", title: "A Group file into the library"});
+    imp.onclick = async () => {
+      const r = await importGroupFile();
+      if (r) say(r.ok ? `Imported ${r.name}` : r.exists ? `There is a Group called "${r.exists}" already` : r.error);
+      if (r && r.ok) chosen = r.name;
+    };
+    del = el("button", {className: "small", textContent: "Delete", title: "Remove the chosen Group of yours from the library"});
+    del.onclick = async () => {
+      if (!chosen || !confirm(`Remove "${chosen}" from the Group library? Its file is deleted.`)) return;
+      const r = await api("/api/groups", {action: "delete", name: chosen});
+      say(r.ok ? "" : r.error);
+    };
+    const bar = el("div", {className: "presets"});
+    bar.append(add, exp, imp, del);
+    msg = el("div", {className: "msg"});
+    box.append(list, bar, msg);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  function fill() {
+    list.textContent = "";
+    const key = g => [g.folder.join("/").toLowerCase(), g.label.toLowerCase()];
+    const sorted = groups.slice().sort((a, b) => key(a)[0].localeCompare(key(b)[0]) || key(a)[1].localeCompare(key(b)[1]));
+    let folder = "";
+    for (const g of sorted) {
+      const f = g.folder.join("/");
+      if (f && f !== folder) list.append(el("div", {className: "folder", textContent: f}));
+      folder = f;
+      const chip = el("button", {className: "chip" + (g.name === chosen ? " on" : ""), textContent: g.label, draggable: true,
+        title: `${g.description || g.name}${g.builtin ? " (built in)" : g.look ? " (a Look)" : ""}: drag it onto the node graph, a wire or an input port`});
+      chip.onclick = () => { chosen = g.name; fill(); buttons(); };
+      chip.ondragstart = e => { e.dataTransfer.setData(GROUP_DRAG, g.name); e.dataTransfer.effectAllowed = "copy"; };
+      list.append(chip);
+    }
+    if (!sorted.length) list.append(el("span", {className: "msg", textContent: "No Groups yet: right-click a Group in the node graph > Save to Group library"}));
+  }
+  function buttons() {
+    const g = groups.find(g => g.name === chosen);
+    add.disabled = exp.disabled = !g;
+    del.disabled = !g || g.builtin;
+  }
+  function update(s) {
+    if (!box) build();
+    const sig = JSON.stringify(s.group_library || []);
+    if (sig !== shown) {
+      shown = sig;
+      groups = s.group_library || [];
+      if (chosen && !groups.some(g => g.name.toLowerCase() === chosen.toLowerCase())) chosen = null;
+      else if (chosen) chosen = groups.find(g => g.name.toLowerCase() === chosen.toLowerCase()).name;
+      fill();
+    }
+    buttons();
   }
   return {update};
 })();
@@ -3856,6 +3975,17 @@ const graphPane = (() => {
       e.preventDefault();
       addMenu(e);
     });
+    view.addEventListener("dragover", e => {
+      if (graph && e.dataTransfer.types.includes(GROUP_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+    });
+    view.addEventListener("drop", e => {    // a Group from the Group library pane
+      const name = e.dataTransfer.getData(GROUP_DRAG);
+      if (!name || !graph) return;
+      e.preventDefault();
+      const p = point(e), target = groupDrop(e.target);
+      if (target === null) return say("Drop a Group on the canvas, a wire or an input port");
+      placeGroup(name, [Math.round(p.x), Math.round(p.y)], target);
+    });
     svg.addEventListener("mousedown", e => {
       if (e.target === svg && e.button === 0) { e.preventDefault(); (e.shiftKey ? marquee : pan)(e); }
     });
@@ -3885,8 +4015,8 @@ const graphPane = (() => {
     $("parked").append(root);               // a pane: tiles places it
   }
   // Right-click on the canvas: the modules by group (node_graph.add_menu: Shaders by kind, their
-  // folders nested); the one picked is added where the click was, or onto the wire clicked (main
-  // input to main output).
+  // folders nested), then the Group library's Groups; the one picked is added where the click was,
+  // or onto the wire clicked (main input to main output; a Group's first input and output port).
   function addMenu(e) {
     const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
@@ -3895,7 +4025,10 @@ const graphPane = (() => {
       const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
       edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}]);
     };
+    const at = [Math.round(p.x), Math.round(p.y)];
     const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
+                                         : it.library_group ? {label: it.label, title: it.title,     // a library Group
+                                                               fn: () => placeGroup(it.library_group, at, wire ? {on: wire} : {})}
                                          : it.items ? {...it, items: items(it.items)} : it);
     menubar.popup(items(graph.menu || []), e.clientX, e.clientY);
   }
@@ -3968,6 +4101,7 @@ const graphPane = (() => {
     head.append(tip);
     if (!edge) head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
     if (b.members) g.addEventListener("dblclick", e => { if (!e.target.classList.contains("port")) openGroup(b.id); });
+    if (b.members) g.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); groupMenu(e, b); });
     g.append(head, title, module, img);
     let y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
@@ -4073,6 +4207,44 @@ const graphPane = (() => {
     if (!ids.length) return say("Select a Group to ungroup");
     const members = ids.flatMap(id => groupById(id).members);
     edit(ids.map(id => ({op: "ungroup", id}))).then(r => { if (r.ok) { opened = null; pending = members; } });
+  }
+  // The Group library (#244, group_library.py): right-click a Group > Save to Group library; a
+  // library Group is placed from the add menu or dropped from the Group library pane: on the
+  // canvas, onto a wire (wired through) or onto an input port (its first output feeds it).
+  function groupMenu(e, b) {
+    menubar.popup([{label: "Open", fn: () => openGroup(b.id)},
+                   {label: "Save to Group library…", title: "Keep it in the Group library, to add to any patch",
+                    fn: () => saveGroup(b.id)},
+                   {label: "Ungroup", fn: () => edit([{op: "ungroup", id: b.id}])}], e.clientX, e.clientY);
+  }
+  async function saveGroup(id) {
+    const g = groupById(id);
+    if (!g) return say("Select a Group to save to the Group library");
+    const name = prompt("Save the Group to the Group library as (Folder/Name puts it in a folder):",
+                        (g.library && g.library.name) || g.name);
+    if (name === null || !name.trim()) return;
+    const description = prompt("A line about it, for its tooltip (optional):", "");
+    if (description === null) return;
+    const body = {action: "save", group: id, name, description};
+    let r = await api("/api/groups", body);
+    if (r.ok === false && r.exists) {
+      if (!confirm(`There is a Group called "${r.exists}" in the Group library already. Replace it?`)) return;
+      r = await api("/api/groups", {...body, replace: true});
+    }
+    say(r.ok ? `Saved to the Group library as ${r.name}` : (r.error || "Can't save that Group"));
+  }
+  async function placeGroup(name, at, target) {     // target: {on: a wire's [instance, input]} or {into: an input}
+    pasted(await api("/api/groups", {action: "place", name, at, ...(target || {})}));
+  }
+  function groupDrop(t) {                   // where a dragged library Group lands: {} the canvas, {on}, {into}, or null
+    if (t.classList.contains("hit")) return {on: t.dataset.to.split("/")};
+    if (!(t.classList.contains("port") && t.dataset.dir === "in")) return {};
+    const [id, port] = t.dataset.key.split("/");
+    if (id === IN || id === OUT) return null;
+    const g = groupById(id);
+    if (!g) return {into: [id, port]};
+    const p = g.inputs.find(p => p.id === port);   // a Group's input port: the member's it stands for
+    return p ? {into: p.port} : null;
   }
   function build() {
     shown = scene();
@@ -4258,6 +4430,8 @@ const graphPane = (() => {
   window.graphUndo = () => undo();
   window.graphGroup = () => groupSelected();
   window.graphUngroup = () => ungroupSelected();
+  window.graphPlaceGroup = name => placeGroup(name, pasteAt(), {});     // the Group library pane's Add
+  window.graphSaveGroup = id => saveGroup(id || [...selected].find(groupById));
   window.graphOpen = id => openGroup(id || null);   // a Group's id; null: back to the top level
   window.graphRedo = () => redo();
   window.graphExercise = () => {            // click the first box with an output, as a performer would

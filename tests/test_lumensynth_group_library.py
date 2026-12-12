@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import Host, edits, group_library, groups, layout, node_graph  # noqa: E402
+from lumensynth import Host, edits, group_library, groups, layout, menu, node_graph  # noqa: E402
 from lumensynth.group_library import FORMAT, GroupExists, GroupLibrary  # noqa: E402
 from lumensynth.manifest import MODULES_DIR, ManifestError  # noqa: E402
 from lumensynth.rig import LOOKS  # noqa: E402
@@ -386,6 +386,24 @@ def test_pasting_a_group_files_text_places_it(ctx, tmp_path):
         assert groups.of(h.patch())[0]["library"]["name"] == "Layer FX" and len(ids) == 4
 
 
+def test_osc_saves_a_group_and_places_one_onto_a_wire(ctx, tmp_path):
+    with make_host(ctx, tmp_path) as h:
+        h.load_patch(copy.deepcopy(PATTERNS))
+        h.apply_edits([{"op": "group", "ids": ["left"]}])
+        assert h.apply_control_message("/lumensynth/library/save", ["group1", "Lefty"])
+        assert (tmp_path / "Groups" / "Lefty.json").is_file()
+        assert not h.apply_control_message("/lumensynth/library/save", ["group1", "lefty"])   # never over one
+        assert h.apply_control_message("/lumensynth/library/place", ["Lefty"])
+        assert len(groups.of(h.patch())) == 2
+        h.apply_edits([{"op": "add_instance", "instance": {"id": "color1", "module": "color"}},
+                       {"op": "add_instance", "instance": {"id": "color2", "module": "color"}},
+                       {"op": "add_wire", "from": ["color1", "picture"], "to": ["color2", "picture"]}])
+        assert h.apply_control_message("/lumensynth/library/place", ["Layer FX", "color2", "picture"])
+        g = next(g for g in groups.of(h.patch()) if g["library"]["name"] == "Layer FX")
+        assert {"from": [g["members"][2], "picture"], "to": ["color2", "picture"]} in h.patch()["wires"]
+        assert not h.apply_control_message("/lumensynth/library/place", ["No such group"])
+
+
 # --- The page
 
 def page():
@@ -402,9 +420,8 @@ def test_the_page_saves_places_drags_imports_and_exports_groups():
 
 
 def test_the_file_menu_has_import_and_export_group():
-    from lumensynth import menu
     labels = [i.get("label") for i in menu._file({})]
-    assert "Import Group…" in labels and "Export Group…" in labels
+    assert "Import Group…" in labels and "Export Group" in labels
     assert "group_import" in menu.ACTIONS and "group_export" in menu.ACTIONS
 
 
