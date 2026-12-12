@@ -7,9 +7,11 @@ import json
 import os
 import queue
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -63,10 +65,33 @@ def needs_gl():
 STARTUP = 90            # seconds the app may take to start: macOS CI draws the rig on a software renderer
 REQUEST_TIMEOUT = 30    # seconds a request may wait (an edit recompiles the patch there at a few frames a second)
 
+PORT_TRIES = 5          # launches on fresh ports when another process takes one first (#285)
+
+
 class App:
-    """python -m lumensynth --no-window, and its URL once it serves."""
+    """python -m lumensynth --no-window, and its URL once it serves. Its UDP ports are picked
+    free here but bound only as the app starts, so another process (another test run, a copy
+    of the app) can take one in between: the app then says it can't listen, and this starts it
+    again on other ports, so OSC and rtpMIDI run on the ports the tests know."""
 
     def __init__(self, folder, port=None, *extra):
+        with tempfile.TemporaryDirectory() as kept:
+            before = os.path.join(kept, "settings") if os.path.isdir(folder) else None
+            if before:
+                shutil.copytree(folder, before)     # what the test put there: each launch starts from it
+            for _ in range(PORT_TRIES):
+                self._launch(folder, port, extra)
+                clash = [line for line in self.output if re.search(r"can't listen on UDP", line, re.I)]
+                if not clash:
+                    return
+                self.proc.kill()                    # no quit: it would keep the patch it opened
+                self.proc.wait()
+                shutil.rmtree(folder, ignore_errors=True)
+                if before:
+                    shutil.copytree(before, folder, dirs_exist_ok=True)
+        raise AssertionError(f"no free UDP ports in {PORT_TRIES} launches: {clash}")
+
+    def _launch(self, folder, port, extra):
         self.osc_port, self.feedback_port = free_udp_port(), free_udp_port()
         self.rtpmidi_port = free_udp_port(2)
         env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(folder)}
