@@ -1,0 +1,17 @@
+{
+  "id": "repeat_pass",
+  "version": "1.0.0",
+  "name": "Repeated pass (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "out", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "times", "type": "float", "whole": true, "range": [0, 16], "default": 3}
+  ],
+  "passes": [
+    {"fragment": "seed.frag", "target": "n", "format": "rgba32f"},
+    {"fragment": "count.frag", "target": "n", "repeat": "times", "max_repeat": 16},
+    {"fragment": "show.frag"}
+  ]
+}

@@ -61,6 +61,16 @@ port's wire. On each run it also sees
   per per-port parameter <id>: port_<id>, that port's copy of it (as any parameter's type)
 and each host service's port_uniforms for that port.
 
+A module with several passes (manifest "passes") runs those before its own first, in order, each
+into its target: two textures (16- or 32-bit float, linear filtering, edges clamped) made with the
+instance and kept, so a pass that reads its own target reads it as the run before left it
+(ping-pong). Each sees what the module's own pass sees (above), plus
+  uniform int pass_index, pass_count    which run this is (0 ..) of how many this frame
+and every pass, the module's own included, reads the targets as
+  uniform sampler2D pass_<target>       what was last drawn into it (transparent black at first)
+A pass with when_wired runs only while that output of the module is drawn (it is read, as above);
+skipped, its target holds what it last drew. Graph.pre_runs counts their runs.
+
 A module's histories are rings of textures on its instance (Instance.histories, history.Ring),
 made on its first frame that isn't the warm-up and counted against history_budget (bytes, the
 host's: File > Settings). A module they would take the total over gets none: it passes its main
@@ -115,6 +125,8 @@ def _variant(fragment, n_outputs, rendered):
                              "as layout(location = i) out vec4 <name>;")
     return fragment
 
+
+PASS_RUN = "uniform int pass_index;\nuniform int pass_count;\n"   # a pass before a module's own: its run, of how many
 
 _MAIN = re.compile(r"\bvoid\s+main\s*\(\s*(?:void\s*)?\)")
 
@@ -187,6 +199,8 @@ class Instance:
                                                     # parameter for, saved back as they were (host._kept)
     histories: dict = field(default_factory=dict)   # history id -> its frames (history.Ring)
     refused: str = None                             # why it holds no history: over the budget
+    prepasses: list = field(default_factory=list)   # (program, vao) of each pass before its own (manifest "passes")
+    targets: dict = field(default_factory=dict)     # target -> Target: what those passes draw into
 
     @property
     def send(self):
@@ -198,6 +212,26 @@ class Instance:
         """The module as an error names it: "Interference (interference 0.2.0)"."""
         m = self.manifest
         return f"{m.name} ({m.id} {m.version})"
+
+
+@dataclass
+class Target:
+    """What a module's passes before its own draw into (manifest "passes"' "target"): two textures
+    at the canvas's size, so a pass reading its own target reads it as it was (ping-pong)."""
+    textures: list
+    fbos: list
+    current: int = 0            # the one holding what was last drawn
+
+    @property
+    def texture(self):
+        return self.textures[self.current]
+
+    def release(self):
+        for obj in (*self.fbos, *self.textures):
+            obj.release()
+
+
+TARGET_DTYPES = {"rgba16f": "f2", "rgba32f": "f4"}
 
 
 def _passthrough(main_input, n_outputs):
@@ -274,6 +308,7 @@ class Graph:
         self.clock = ClockReading()     # and the master clock's then
         self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
         self.runs = {}          # instance id -> passes run, warm-up included
+        self.pre_runs = {}      # instance id -> runs of the passes before its own (manifest "passes")
         self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
         self.ran = set()        # the instance ids the last frame ran (the others were idle)
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
@@ -310,12 +345,25 @@ class Graph:
             try:
                 drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
                 drives += history.declarations(m.history)
+                drives += "".join(f"uniform sampler2D pass_{t};\n" for t in m.targets)
                 fragment = (_variant(m.fragment, 1, [0]) if m.per_port_pass
                             else _variant(_mixed(m.fragment) if m.mix else m.fragment, len(m.outputs), rendered))
                 self.compiles += 1
                 inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + fragment)
+                for n, p in enumerate(m.prepasses, 1):
+                    try:
+                        self.compiles += 1
+                        prog = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + PASS_RUN
+                                                + _variant(p.fragment, 1, [0]))
+                    except moderngl.Error as e:
+                        raise moderngl.Error(f"pass {n} ({p.target}): {e}") from e
+                    inst.prepasses.append((prog, self.ctx.vertex_array(prog, [])))
+                for t, fmt in m.targets.items():
+                    if t not in inst.targets:
+                        inst.targets[t] = self._target(fmt)
             except moderngl.Error as e:
                 inst.error = f"{inst.label} didn't compile: {e}"
+                self._release_pass(inst)
         if inst.error is not None or inst.refused is not None:
             self.compiles += 1
             inst.program = self.ctx.program(vertex_shader=VERTEX,
@@ -333,6 +381,8 @@ class Graph:
             inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
         for unit, name in enumerate(self._samplers(m)):
             self._set(inst, name, unit)
+        for k, t in enumerate(m.targets):
+            self._set(inst, "pass_" + t, len(self._samplers(m)) + len(m.history) + k)
         if m.mix:
             self._set(inst, "lumen_dry", 0)         # the main input's unit (in_<main input> is first)
 
@@ -343,11 +393,12 @@ class Graph:
 
     @staticmethod
     def _release_pass(inst):
-        for obj in (inst.fbo, inst.vao, inst.program, *inst.port_fbos.values()):
+        for obj in (inst.fbo, inst.vao, inst.program, *inst.port_fbos.values(),
+                    *(o for pair in inst.prepasses for o in reversed(pair))):
             if obj is not None:
                 obj.release()
         inst.fbo = inst.vao = inst.program = None
-        inst.port_fbos = {}
+        inst.port_fbos, inst.prepasses = {}, []
 
     @staticmethod
     def _framebuffers(inst):
@@ -359,10 +410,19 @@ class Graph:
         tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
         return tex
 
+    def _target(self, fmt):
+        textures = [self.ctx.texture(self.size, 4, dtype=TARGET_DTYPES[fmt]) for _ in range(2)]
+        for tex in textures:
+            tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            tex.repeat_x = tex.repeat_y = False
+        return Target(textures, [self.ctx.framebuffer(color_attachments=[tex]) for tex in textures])
+
     @staticmethod
     def _set(inst, name, value):
-        if name in inst.program:
-            inst.program[name].value = value
+        """Set a uniform of inst's pass, and of each pass before it that has it."""
+        for program in (inst.program, *(p for p, _ in inst.prepasses)):
+            if program is not None and name in program:
+                program[name].value = value
 
     def advance(self, dt, beats=0.0, clock=None, measures=None):
         """Move every glide, rate parameter and modulator on by dt seconds, over which the master
@@ -384,6 +444,9 @@ class Graph:
         for inst in self.order:
             for fbo in self._framebuffers(inst):
                 fbo.clear()
+            for t in inst.targets.values():
+                for fbo in t.fbos:
+                    fbo.clear()
             for service in inst.services:
                 service.reset()
         for _, fbo, _ in self.previous.values():
@@ -555,9 +618,14 @@ class Graph:
             for name, v in found.items():
                 self._set(inst, name, v)
         unit += len(m.history)
+        targets = unit
+        self._bind_targets(inst, targets)
+        unit += len(m.targets)
         for service in inst.services:
             for name, v in service.uniforms(values, unit).items():
                 self._set(inst, name, v)
+        if inst.prepasses:
+            self._prepasses(inst, values, targets)
         if inst.fbo is not None:
             inst.fbo.use()
             inst.fbo.clear()
@@ -579,6 +647,32 @@ class Graph:
         for service in inst.services:
             service.after(inst, values, self.on_air)
         self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
+
+    @staticmethod
+    def _bind_targets(inst, unit):
+        for k, t in enumerate(inst.manifest.targets):
+            if t in inst.targets:               # a failed module may have none
+                inst.targets[t].texture.use(unit + k)
+
+    def _prepasses(self, inst, values, unit):
+        """Run inst's passes before its own, each into its target (manifest "passes"), skipping
+        one whose when_wired output isn't drawn; a repeated pass reads its target as the run
+        before left it. Leaves every target's latest bound for inst's own pass, from `unit` on."""
+        for p, (program, vao) in zip(inst.manifest.prepasses, inst.prepasses):
+            if p.when_wired is not None and (inst.id, p.when_wired) not in self.watched:
+                continue
+            target, runs = inst.targets[p.target], p.runs(values)
+            if "pass_count" in program:
+                program["pass_count"].value = runs
+            for k in range(runs):
+                if "pass_index" in program:
+                    program["pass_index"].value = k
+                self._bind_targets(inst, unit)
+                target.fbos[1 - target.current].use()
+                vao.render(moderngl.TRIANGLES, vertices=3)
+                target.current = 1 - target.current
+                self.pre_runs[inst.id] = self.pre_runs.get(inst.id, 0) + 1
+        self._bind_targets(inst, unit)
 
     def wire_texture(self, inst, port):
         """(texture, kind) of the wire into inst's input `port` as inst's pass reads it this
@@ -724,6 +818,8 @@ class Graph:
         for inst in self.instances.values():
             self._release_pass(inst)
             self._drop_history(inst)
+            for t in inst.targets.values():
+                t.release()
             for w in inst.outputs.values():
                 w.texture.release()
             for service in inst.services:

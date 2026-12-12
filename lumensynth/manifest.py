@@ -86,7 +86,18 @@ the host reads the manifest and runs the passes. A manifest says:
   renamed           {"<old parameter id>": "<its id now>"}: a parameter that was renamed still
                     answers to its old id, in patches, Presets, modulators, OSC and MIDI maps
                     (Color's amount became mix).
-  passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]; one for now.
+  passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]: the last is the
+                    module's own pass, drawing its outputs. Any before it (scoobiekw/MagicLumenSynth#291)
+                    each draw into a named picture of the canvas's size, "target" (an id, not
+                    index or count), which later passes, the module's own included, read as
+                    sampler2D pass_<target>; each declares one output, layout(location = 0).
+                    One may also say "format" (TARGET_FORMATS: "rgba16f" as it comes, or "rgba32f"
+                    for positions and the like; one format a target), "repeat" (runs a frame: a
+                    whole number 1 .. MAX_REPEAT, or a float parameter's id with "max_repeat"; a
+                    parameter may make it 0) and "when_wired" (an output of the module: it runs
+                    only while that output is drawn). A pass reads only targets drawn before it or
+                    its own, which it reads as the run before left it (ping-pong); a repeated pass
+                    sees int pass_index (0 ..) and pass_count. A per-port pass runs alone (graph.py).
                     A module with no outputs has no pass ("passes": []): it sends nothing on,
                     and the host reads its input itself (the Viewer: viewers.py).
   services          host services the module needs, by name (services.py), e.g. ["light"].
@@ -144,6 +155,9 @@ CURVES = ("linear", "log")
 FOLLOWS = ("stage_white", "canvas_width", "canvas_height")     # host-wide values a parameter can follow
 _ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
+_READS = re.compile(r"\bpass_([a-z][a-z0-9_]*)\b")
+TARGET_FORMATS = ("rgba16f", "rgba32f")     # a pass's target: 16-bit float as it comes, or 32-bit
+MAX_REPEAT = 64                             # the most runs of a repeated pass
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 # Modules that were replaced: old id -> (the id and version that replaced it). Old patches name
@@ -183,6 +197,23 @@ class Port:
     def number(self):
         """A grown port's number in its row ("input3": 3), or None for a port that didn't grow."""
         return int(self.id[len(self.row):]) if self.row else None
+
+
+@dataclass(frozen=True)
+class PrePass:
+    """A pass before a module's own (manifest "passes", all but the last): it draws into `target`."""
+    target: str
+    fragment: str               # its GLSL, includes resolved
+    repeat: object = 1          # runs a frame: a whole number, or the id of the float parameter that sets it
+    max_repeat: int = 1         # the most runs
+    when_wired: str = None      # an output of the module: it runs only while that one is drawn
+    format: str = "rgba16f"     # its target's (TARGET_FORMATS)
+
+    def runs(self, values):
+        """How many times it runs this frame, for an instance's parameter values (0 .. max_repeat)."""
+        if isinstance(self.repeat, int):
+            return self.repeat
+        return min(max(int(round(values[self.repeat])), 0), self.max_repeat)
 
 
 @dataclass(frozen=True)
@@ -242,6 +273,12 @@ class Manifest:
     plugin: object = field(default=None, compare=False)     # an FFGL plugin's (ffgl_sources.Plugin or Missing)
     folder: tuple = field(default=(), compare=False)        # a shader's or plugin's submenus (shader_folders.place)
     history: tuple = ()         # (history.History, ...): the past frames its shader reads
+    prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
+
+    @property
+    def targets(self):
+        """{target: format} of the passes before its own, in the order they're first drawn."""
+        return {p.target: p.format for p in self.prepasses}
 
     @property
     def hosted(self):
@@ -588,6 +625,62 @@ def _history(raw, inputs, outputs, params, where):
     return tuple(out)
 
 
+def _pass_source(raw, folder, where):
+    """A pass's GLSL: its includes, then its fragment."""
+    src = [_include(name, folder) for name in raw.get("include", [])]
+    try:
+        src.append((folder / raw["fragment"]).read_text(encoding="utf-8"))
+    except (KeyError, OSError, TypeError) as e:
+        raise ManifestError(f"{where}: pass fragment: {e}") from e
+    return "\n".join(src)
+
+
+def _reads(src):
+    """The targets a pass's GLSL reads (the pass_<target> it names)."""
+    return set(_READS.findall(src)) - {"index", "count"}
+
+
+def _prepasses(found, last, folder, outputs, params, where):
+    """The passes before a module's own (all but the last of "passes"), checked: each draws into a
+    target and reads only targets drawn before it or by itself; the last draws into none."""
+    out, formats = [], {}
+    for n, raw in enumerate(found, 1):
+        target = raw.get("target")
+        if not isinstance(target, str) or not _ID.match(target) or target in ("index", "count"):
+            raise ManifestError(f"{where}: pass {n} draws into a target, named as an id (not index or count), "
+                                f"not {target!r}")
+        fmt = raw.get("format", formats.get(target, TARGET_FORMATS[0]))
+        if fmt not in TARGET_FORMATS:
+            raise ManifestError(f"{where}: pass {n}'s format is one of {', '.join(TARGET_FORMATS)}, not {fmt!r}")
+        if formats.setdefault(target, fmt) != fmt:
+            raise ManifestError(f"{where}: target {target} has one format: pass {n} gives it {fmt}, "
+                                f"an earlier pass {formats[target]}")
+        repeat, most = raw.get("repeat", 1), raw.get("max_repeat")
+        if _whole(repeat):
+            if not 1 <= repeat <= MAX_REPEAT:
+                raise ManifestError(f"{where}: pass {n}'s repeat is 1 .. {MAX_REPEAT}, not {repeat}")
+            most = repeat
+        elif not any(p.id == repeat and p.type == "float" and p.per_port is None and p.per_item is None
+                     for p in params):
+            raise ManifestError(f"{where}: pass {n}'s repeat is a whole number or a float parameter's id, "
+                                f"not {repeat!r}")
+        elif not _whole(most) or not 1 <= most <= MAX_REPEAT:
+            raise ManifestError(f"{where}: pass {n} repeats by a parameter, so it needs max_repeat, "
+                                f"a whole number 1 .. {MAX_REPEAT}")
+        wired = raw.get("when_wired")
+        if wired is not None and not any(o.id == wired for o in outputs):
+            raise ManifestError(f"{where}: pass {n}'s when_wired is one of its outputs, not {wired!r}")
+        src = _pass_source(raw, folder, where)
+        early = _reads(src) - set(formats)
+        if early:
+            raise ManifestError(f"{where}: pass {n} reads pass_{sorted(early)[0]} before any pass draws it")
+        out.append(PrePass(target, src, repeat, most, wired, fmt))
+    unknown = _reads(last) - set(formats)
+    if unknown:
+        raise ManifestError(f"{where}: the last pass reads pass_{sorted(unknown)[0]}, which no pass draws")
+    return tuple(out)
+
+
 def _whole(n):
     return isinstance(n, int) and not isinstance(n, bool)
 
@@ -634,23 +727,25 @@ def load_manifest(folder):
     if len(set(ids)) != len(ids):
         raise ManifestError(f"{where}: input and parameter ids must be unique")
     passes = raw.get("passes", [])
+    if not isinstance(passes, list) or not all(isinstance(p, dict) for p in passes):
+        raise ManifestError(f"{where}: passes is a list of {{fragment, include, target, ...}}")
     if not outputs:
         if passes:
             raise ManifestError(f"{where}: a module with no outputs has no pass")
-    elif len(passes) != 1:
-        raise ManifestError(f"{where}: a module has exactly one pass (multi-pass modules aren't supported yet)")
-    src = [_include(name, folder) for name in passes[0].get("include", [])] if passes else []
-    try:
-        if passes:
-            src.append((folder / passes[0]["fragment"]).read_text(encoding="utf-8"))
-    except (KeyError, OSError) as e:
-        raise ManifestError(f"{where}: pass fragment: {e}") from e
+    elif not passes:
+        raise ManifestError(f"{where}: a module with outputs has a pass")
+    if passes and "target" in passes[-1]:
+        raise ManifestError(f"{where}: the last pass is the module's own: it draws its outputs, not a target")
+    src = _pass_source(passes[-1], folder, where) if passes else ""
+    prepasses = _prepasses(passes[:-1], src, folder, outputs, params, where) if passes else ()
+    if prepasses and any(p.grows for p in outputs):
+        raise ManifestError(f"{where}: a per-port pass (a growing output row) runs alone: no passes before it")
     services = tuple(raw.get("services", []))
     unknown = [s for s in services if s not in SERVICES]
     if unknown:
         raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
-                    outputs, params, "\n".join(src), services, mix, renamed, history=histories)
+                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses)
 
 
 class Registry:

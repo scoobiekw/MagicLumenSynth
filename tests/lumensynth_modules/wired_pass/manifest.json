@@ -1,0 +1,15 @@
+{
+  "id": "wired_pass",
+  "version": "1.0.0",
+  "name": "Pass when wired (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "out", "kind": "picture"},
+    {"id": "extra", "kind": "picture"}
+  ],
+  "parameters": [],
+  "passes": [
+    {"fragment": "costly.frag", "target": "costly", "when_wired": "extra"},
+    {"fragment": "main.frag"}
+  ]
+}
