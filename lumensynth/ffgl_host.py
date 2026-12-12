@@ -24,7 +24,7 @@ While an instance starts and draws its first frames (GUARDED_FRAMES), the Pool's
 ffgl_sources.Plugins.loading) has the plugin's file, module and instance written down, so a plugin
 that kills the host there (an abort, a fail-fast, a stack overflow: nothing ctypes can catch) is
 skipped on the next start, and its patch opens with a placeholder that says so
-(scoobiekw/MagicLumenSynth#182, #210). After those frames nothing is written as it draws.
+(scoobiekw/MagicLumenSynth#182, scoobiekw/MagicLumenSynth#210). After those frames nothing is written as it draws.
 """
 import colorsys
 import contextlib

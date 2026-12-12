@@ -356,7 +356,8 @@ class Plugins:
             if note is not None:
                 try:
                     note.parent.mkdir(parents=True, exist_ok=True)
-                    lines = [str(path)] + ([str(module or ""), str(instance or "")] if module or instance else [])
+                    extra = [" ".join(str(x or "").split()) for x in (module, instance)] if module or instance else []
+                    lines = [str(path)] + extra     # one per line: no line breaks inside
                     note.write_text("\n".join(lines), encoding="utf-8")
                 except OSError as e:
                     log.warning("the FFGL loading note can't be written: %s", e)
@@ -393,7 +394,7 @@ class Plugins:
     def crash(self, mid):
         """For a plugin module marked bad because the host stopped as an instance of it started:
         {"path", "instance"}; else None."""
-        for path, entry in self.cache.items():
+        for path, entry in list(self.cache.items()):        # a copy: a rescan may change it meanwhile
             if entry.get("module") == mid and "bad" in entry:
                 return {"path": path, "instance": entry.get("instance") or ""}
         return None
