@@ -9,7 +9,8 @@ the target, binds it, and stops learning (cancel() stops it without binding).
       does.
   a toggle (/lumensynth/<instance>/<param>): the next note or CC press. A note on then flips
       it; a CC sets it on above 0 and off at 0 (a latching switch, or held while pressed).
-  a Trigger (/lumensynth/<instance>/<trigger>, or /lumensynth/tap): the next note or CC press.
+  a Trigger (/lumensynth/<instance>/<trigger>, or /lumensynth/tap), or a rate's ÷2 or ×2 button
+      (/lumensynth/<instance>/<rate>/halve or /double): the next note or CC press.
       A note on (velocity above 0) or a CC above 0 then fires it, with the Trigger's own quantize;
       note offs and a button's release (CC 0) do nothing. A Trigger fired with arguments
       (Host.triggers() "args": a Group's swap, the library Group's name; a Router's look, its input
@@ -55,7 +56,7 @@ from typing import NamedTuple
 
 from .messages import address_key
 from .modulators import NORM_SETTINGS
-from .params import to_norm
+from .params import SCALES, to_norm
 from .store import read_json, write_json
 
 log = logging.getLogger("lumensynth.midi")
@@ -123,7 +124,7 @@ class MidiMap:
                     given, value = value, inst.values.coerce(p, [value]) if suffix == "" else None
                     if value is None:
                         raise ValueError(f"{given!r} isn't a value of {address}")
-                elif self._kind(target) not in ("norm", "toggle"):
+                elif self._kind(target) not in ("norm", "toggle", "trigger"):
                     raise ValueError(f"MIDI can't set {address}")
             self.learning = Learning(target, args, value)
 
@@ -293,6 +294,8 @@ class MidiMap:
         if found is None:
             return None
         _, p, suffix = found
+        if suffix in SCALES:            # a rate's ÷2 or ×2 (a Group's Control's too): pressed, as a Trigger
+            return "trigger"
         if suffix in [f"mod/{k}" for k in LEARNABLE_MOD] or (suffix == "" and p.type in NORM_TYPES):
             return "norm"
         if suffix == "":
