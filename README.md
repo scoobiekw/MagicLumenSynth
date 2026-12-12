@@ -187,6 +187,10 @@ checked on a Mac"); without one the script asks, and refuses to go on without an
 Publishing starts the **MagicLumenSynth release builds** workflow
 (`.github/workflows/host-release.yml`), which attaches `MagicLumenSynth-mac-arm64.zip` and
 `MagicLumenSynth-mac-x86_64.zip`; the script waits for it and checks all three files are there.
+So that a broken Mac build shows up before a release stalls on it, a pull request that changes the
+Mac build (`build_lumensynth_mac.sh`, `requirements/app-macos.txt`, `host-release.yml`,
+`lumensynth_app.py` or `icon.icns`) runs the same workflow's Mac jobs as its **Mac app build**
+checks: they build and self-test the pull request's code and attach nothing.
 The update check (`lumensynth/updater.py`) looks only at `magiclumensynth-v*` releases and
 finds them by these file names. It runs when the app starts (in the background; not with
 `--no-window` or `--self-test`) and offers a newer release in a banner in the window, with a link
@@ -206,7 +210,7 @@ settings folder's `updates.json`); **Help > Check for updates…** checks now.
 | `build_lumensynth.bat` / `build_lumensynth_mac.sh` | Build scripts |
 | `release.ps1` | Releases a version: CI, build, self-test, publish (see Releasing) |
 | `.github/workflows/tests.yml` | Runs `ruff` and `pytest` on pushes to main and pull requests |
-| `.github/workflows/host-release.yml` | Builds the Mac apps (and checks the Windows exe) for each release |
+| `.github/workflows/host-release.yml` | Builds the Mac apps (and checks the Windows exe) for each release, and the Mac apps for pull requests that change their build |
 | `lumensynth/touchosc/MagicLumenSynth.tosc` / `tools/touchosc_layout.py` | The TouchOSC layout for the starter rig, and the script that writes it |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |

@@ -24,15 +24,15 @@ def _load(name):
     return wf
 
 
-def _evaluate(expression, github):
-    """A job's `if:` as GitHub evaluates it, for the operators these workflows use."""
+def _evaluate(expression, github, inputs=None):
+    """A job's or step's `if:` as GitHub evaluates it, for the operators these workflows use."""
     expr = expression.strip()
     if expr.startswith("${{") and expr.endswith("}}"):
         expr = expr[3:-2]
     expr = expr.replace("||", " or ").replace("&&", " and ")
     expr = re.sub(r"!(?!=)", " not ", expr)
     return bool(eval(expr, {"__builtins__": {}},
-                     {"github": github, "startsWith": lambda s, p: str(s).lower().startswith(p.lower())}))
+                     {"github": github, "inputs": inputs or SimpleNamespace(ref=""), "startsWith": lambda s, p: str(s).lower().startswith(p.lower())}))
 
 
 def _jobs_on_release(name, tag):
@@ -109,3 +109,69 @@ def test_the_windows_build_collects_soundcard():
         assert "--collect-all soundcard" in f.read()
     with open(os.path.join(ROOT, "requirements", "app-windows.txt"), encoding="utf-8") as f:
         assert any(line.split("#")[0].strip() == "soundcard" for line in f)
+
+
+def _jobs_on_pull_request(name):
+    """The jobs of workflow `name` that run on a pull request, with the workflow."""
+    wf = _load(name)
+    if "pull_request" not in (wf["on"] or {}):
+        return wf, {}
+    github = SimpleNamespace(event_name="pull_request", event=SimpleNamespace(release=SimpleNamespace(tag_name="")))
+    return wf, {job: spec for job, spec in wf["jobs"].items() if _evaluate(spec.get("if", "true"), github)}
+
+
+def _step_runs(spec, event_name, ref=""):
+    """Whether a step with this spec runs on `event_name`, given the workflow input `ref`."""
+    github = SimpleNamespace(event_name=event_name, event=SimpleNamespace(release=SimpleNamespace(tag_name="")))
+    return _evaluate(str(spec.get("if", "true")), github, SimpleNamespace(ref=ref))
+
+
+def test_a_pull_request_that_changes_the_mac_build_builds_the_mac_app():
+    """MagicLumenSynth#229: a pull request that changes the Mac build gets the Mac jobs as its check.
+    The paths are the files build_lumensynth_mac.sh and this workflow read besides lumensynth/."""
+    wf, jobs = _jobs_on_pull_request("host-release.yml")
+    assert list(jobs) == ["mac"]                                  # not the Windows job
+    paths = wf["on"]["pull_request"]["paths"]
+    with open(os.path.join(ROOT, "build_lumensynth_mac.sh"), encoding="utf-8") as f:
+        build = f.read()
+    read = {"build_lumensynth_mac.sh", ".github/workflows/host-release.yml"}
+    read |= set(re.findall(r"-r (requirements/\S+)", build))      # what it installs
+    read |= set(re.findall(r"--icon (\S+)", build))
+    read |= set(re.findall(r"^\s*(\w+\.py)\s*$", build, re.M))    # PyInstaller's entry point
+    assert "requirements/app-macos.txt" in read and "lumensynth_app.py" in read
+    assert read <= set(paths), sorted(read - set(paths))
+    for path in paths:
+        assert os.path.exists(os.path.join(ROOT, path)), path
+
+
+def test_a_pull_request_never_uploads_to_a_release():
+    """The pull-request check is a trial run: no step that runs on a pull request may upload. The
+    upload still runs on a release, and not on a trial run started by hand with a ref."""
+    _, jobs = _jobs_on_pull_request("host-release.yml")
+    uploads = 0
+    for spec in _load("host-release.yml")["jobs"].values():
+        for step in spec["steps"]:
+            run, uses = step.get("run", ""), step.get("uses", "")
+            if "gh release" in run or "release" in uses.lower():
+                uploads += 1
+                assert not _step_runs(step, "pull_request")
+                assert not _step_runs(step, "workflow_dispatch", ref="some-branch")
+                assert _step_runs(step, "release")
+                assert _step_runs(step, "workflow_dispatch")      # a tag alone: attach to it
+    assert uploads == 1
+    for spec in jobs.values():                                    # nor a step without an if
+        for step in spec["steps"]:
+            if "if" not in step:
+                assert "gh release" not in step.get("run", "")
+
+
+def test_a_forks_pull_request_reaches_no_secrets_or_self_hosted_runner():
+    """A fork's pull_request gets a read-only token and no secrets; pull_request_target would run
+    with the base repo's. The jobs run on GitHub's runners, never the self-hosted one."""
+    wf, jobs = _jobs_on_pull_request("host-release.yml")
+    assert "pull_request_target" not in wf["on"]
+    with open(os.path.join(WORKFLOWS, "host-release.yml"), encoding="utf-8") as f:
+        assert "secrets." not in f.read()
+    for spec in jobs.values():
+        runners = [m["runner"] for m in spec["strategy"]["matrix"]["include"]]
+        assert runners and all(r.startswith("macos-") for r in runners), runners

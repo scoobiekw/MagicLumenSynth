@@ -10,6 +10,9 @@
 # builds -> Run workflow, and give the tag. To try a change to the builds or the self-test without
 # touching the release, give a ref (a branch or commit) too: it builds that and attaches nothing.
 #   gh workflow run host-release.yml --ref <branch> -f tag=magiclumensynth-v0.2.0 -f ref=<branch>
+# A pull request that changes the Mac build (the files under pull_request: paths) gets the same trial
+# run of the Mac jobs, as its "Mac app build" checks: they build the pull request's code, self-test
+# it and attach nothing (MagicLumenSynth#229). The Windows job doesn't run there.
 name: MagicLumenSynth release builds
 
 on:
@@ -24,13 +27,31 @@ on:
         description: Build this branch or commit instead of the tag, and attach nothing (a trial run)
         required: false
         default: ""
+  # The files the Mac build reads besides the app's own code: its script, the requirements it
+  # installs, this workflow, PyInstaller's entry point and the app icon. lumensynth/ is left out:
+  # the tests cover it, and nearly every pull request changes it.
+  # pull_request, never pull_request_target: a fork's pull request gets a read-only token and no
+  # secrets, and these jobs run on GitHub's own runners, never the self-hosted one.
+  pull_request:
+    paths:
+      - build_lumensynth_mac.sh
+      - requirements/app-macos.txt
+      - .github/workflows/host-release.yml
+      - lumensynth_app.py
+      - icon.icns
+
+# A pull request's newer push cancels its older check; each release run has a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: write          # upload release assets
 
 jobs:
   mac:
-    # Releases: MagicLumenSynth's (magiclumensynth-v*) only.
+    name: Mac app build (${{ matrix.arch }})
+    # Releases: MagicLumenSynth's (magiclumensynth-v*) only. Pull requests: a trial run, as with a ref.
     if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'magiclumensynth-v')
     strategy:
       fail-fast: false
@@ -45,6 +66,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      # Empty on a pull request: checkout then takes the pull request's merge commit.
       REF: ${{ inputs.ref || github.event.release.tag_name || inputs.tag }}
       ZIP: MagicLumenSynth-mac-${{ matrix.arch }}.zip
       APP: dist/Magic LumenSynth.app
@@ -80,7 +102,8 @@ jobs:
         run: ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
       - name: Attach to the release
-        if: ${{ !inputs.ref }}       # a trial run (a ref given) attaches nothing
+        # A trial run (a ref given) and a pull request attach nothing (tests/test_release_workflows.py)
+        if: ${{ github.event_name != 'pull_request' && !inputs.ref }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "$ZIP" --clobber --repo "$GITHUB_REPOSITORY"
@@ -135,7 +158,8 @@ jobs:
           if-no-files-found: ignore
 
   windows:
-    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'magiclumensynth-v')
+    # Not on pull requests: their check is the Mac build's (the Tests workflow runs on Windows).
+    if: github.event_name != 'pull_request' && (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'magiclumensynth-v'))
     runs-on: windows-latest
     env:
       REF: ${{ inputs.ref || github.event.release.tag_name || inputs.tag }}
