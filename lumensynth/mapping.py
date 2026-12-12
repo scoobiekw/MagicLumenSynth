@@ -7,7 +7,7 @@ the node graph's `position`) and its service (services.MappingService) draws it.
         {"id": "surface1", "name": "Left wall", "input": 1,
          "from": [[0, 0], [0.5, 0], [0.5, 1], [0, 1]],
          "to":   [[0.02, 0.05], [0.97, 0.0], [1.0, 0.96], [0.0, 1.0]],
-         "flip": [false, false], "turn": 0}],
+         "flip": [false, false], "turn": 0, "soft": [0, 0.15, 0, 0]}],
       "masks": [], "screen": {...}}
 
 Every point is frame-relative 0..1, origin top-left, +y down (regions.py); corners run top-left,
@@ -15,11 +15,14 @@ top-right, bottom-right, bottom-left. `from` is the surface's input region in it
 (`input`: the Mapping's input picture<n>), `to` its corner pin on the output. `flip` mirrors
 the picture [horizontally, vertically] inside the pin, and `turn` turns it 0-3 quarter turns
 clockwise (the corner cycle), so `from` and `to` stay in screen order whichever way it is
-pinned. Surfaces draw in order, later ones over
+pinned. `soft` is the surface's soft edges (#70): left, right, top and bottom, each a share of
+its input region (0-0.5) across which the picture fades out through the Mapping's blend curve
+(services.MappingService), measured in the input region's own space so the blend follows the
+content through the pin. Surfaces draw in order, later ones over
 earlier ones. Absent `mapping`: one surface showing all of picture1 over all of the output
 (default()). `screen` is the projector window's
-(map_screen, projectors.py). Fields this build doesn't read (a surface's mesh or soft edges:
-later tickets) are kept as they are.
+(map_screen, projectors.py). Fields this build doesn't read (a surface's mesh: a later ticket)
+are kept as they are.
 
 `masks` (#71) are shapes in the output, after the warp (_mask() has their form): each blacks out
 its inside, or with `invert` keeps only its inside, ramping over its `feather`; enabled masks
@@ -40,7 +43,7 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         (surface<n>) and a name ("Surface <n>", or "<name> copy")
     {"op": "map_remove", "id", "surface"}
     {"op": "map_order", "id", "order": [surface ids]}     every surface, in its new order
-    {"op": "map_surface", "id", "surface", "name"?, "input"?, "flip"?, "turn"?}   its other fields
+    {"op": "map_surface", "id", "surface", "name"?, "input"?, "flip"?, "turn"?, "soft"?}   its other fields
     {"op": "map_cycle", "id", "surface"}
         cycle which corner is which: the picture turns a quarter turn clockwise inside the pin
         (its top-left goes where the top-right corner is), for a surface pinned rotated; its
@@ -67,6 +70,10 @@ The Host also takes, for its undo (Host.apply_edits, History):
     {"op": "map_select", "id", "surface": "<surface id>" | null}
         the surface the editor pane has selected, which edit mode highlights on the output (#68):
         the Host's, for the running patch only (not in the patch, not an undo step)
+    {"op": "map_blend", "ids": [Mapping ids], "columns", "rows", "overlap"?}
+        the blend helper (#70): Mappings side by side, or in a grid, in reading order, each
+        showing its part of the input with `overlap` (a share of each part, default OVERLAP)
+        shared with its neighbours, soft across it: blend() makes it one `map` edit per Mapping
 
 Mapping files (Mappings): a calibration kept on its own, `<name>.lsmap` in the settings
 folder's `mappings` folder: {"format": 1, "mapping": {...}, "width", "height"}.
@@ -88,9 +95,10 @@ MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCR
 MAP_MASK = "map_mask"           # a mask's other fields (#71)
 MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM = "map_gesture", "map_undo", "map_redo", "map_transform"
 MAP_SELECT = "map_select"
+MAP_BLEND = "map_blend"
 OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN,
        MAP_MASK)                                                                    # edits.py applies
-HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT)             # the Host's own
+HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEND)  # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 UNDO_DEPTH = 200                # undo steps kept per Mapping
@@ -98,6 +106,12 @@ GESTURE_IDLE = 5.0              # s: a gesture with no edit for this long has en
 MAPPINGS = "mappings"           # the settings folder's folder of mapping files
 EXT = ".lsmap"
 FILE_FORMAT = 1
+NO_SOFT = [0, 0, 0, 0]          # a surface's soft edges, left, right, top, bottom: none
+SOFT_MOST = 0.5                 # a soft edge's widest, as a share of its input region
+OVERLAP = 0.15                  # the blend helper's overlap, as a share of each Mapping's part
+# The Mapping's blend parameters, which a mapping file keeps with the calibration (#70)
+BLEND_PARAMETERS = ("blend_power", "blend_luminance", "blend_gamma", "blend_gamma_r", "blend_gamma_g",
+                    "blend_gamma_b", "black_level")
 _SURFACE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -113,7 +127,8 @@ def is_mapping(inst):
 def surface(sid, name=None, **fields):
     """A surface with its defaults: all of picture1 over the whole output."""
     return {"id": sid, "name": name or _readable(sid), "input": 1, "from": regions.as_list(regions.FULL),
-            "to": regions.as_list(regions.FULL), "flip": [False, False], "turn": 0, **fields}
+            "to": regions.as_list(regions.FULL), "flip": [False, False], "turn": 0, "soft": list(NO_SOFT),
+            **fields}
 
 
 def default():
@@ -155,6 +170,12 @@ def _surface(raw):
     if isinstance(turn, bool) or not isinstance(turn, int) or not 0 <= turn <= 3:
         raise MappingError(f"surface {sid}'s turn is 0-3 quarter turns, not {turn!r}")
     out["turn"] = turn
+    soft = raw.get("soft", NO_SOFT)
+    if not (isinstance(soft, (list, tuple)) and len(soft) == 4 and all(
+            not isinstance(v, bool) and isinstance(v, (int, float)) and 0 <= v <= SOFT_MOST for v in soft)):
+        raise MappingError(f"surface {sid}'s soft edges are [left, right, top, bottom], each 0-{SOFT_MOST} "
+                           f"of its input region, not {soft!r}")
+    out["soft"] = list(soft)
     return out
 
 
@@ -461,7 +482,7 @@ def apply(mapping, edit):
             corners[n - 1] = [x, y]
         s[which] = corners
     elif op == MAP_SURFACE:
-        for key in ("name", "input", "flip", "turn"):
+        for key in ("name", "input", "flip", "turn", "soft"):
             if key in edit:
                 s[key] = edit[key]
     elif op == MAP_CYCLE:
@@ -541,6 +562,36 @@ def transform(mapping, edit, size):
     return out
 
 
+def blend(mappings, columns, rows, overlap=OVERLAP):
+    """The blend helper (#70): `mappings` (normalized, columns × rows of them in reading order)
+    with every surface of each showing its part of the input picture and soft across the parts it
+    shares. Each part overlaps its neighbours by `overlap` of its own width (height), so n parts
+    across are w = 1 / (n − (n − 1)·overlap) wide, at steps of w·(1 − overlap); a shared side is
+    soft by `overlap`, an outer side not at all. Raises MappingError."""
+    for v, what in ((columns, "columns"), (rows, "rows")):
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 16:
+            raise MappingError(f"the blend helper's {what} are a whole number 1-16, not {v!r}")
+    if isinstance(overlap, bool) or not isinstance(overlap, (int, float)) or not 0 <= overlap <= SOFT_MOST:
+        raise MappingError(f"the blend helper's overlap is a share 0-{SOFT_MOST}, not {overlap!r}")
+    if len(mappings) != columns * rows:
+        raise MappingError(f"{columns} × {rows} is {columns * rows} Mappings, not {len(mappings)}")
+
+    def spans(n):           # [(start, end, soft before, soft after)] along one side
+        w = 1 / (n - (n - 1) * overlap)
+        return [(i * w * (1 - overlap), min(1.0, i * w * (1 - overlap) + w),
+                 overlap if i > 0 else 0, overlap if i < n - 1 else 0) for i in range(n)]
+
+    out = []
+    for i, m in enumerate(mappings):
+        (x0, x1, left, right), (y0, y1, top, bottom) = spans(columns)[i % columns], spans(rows)[i // columns]
+        m = normalize(m)
+        for s in m["surfaces"]:
+            s["from"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            s["soft"] = [left, right, top, bottom]
+        out.append(m)
+    return out
+
+
 class Mappings:
     """Mapping files in the settings folder's `mappings` folder (store.Library, as `.lsmap`)."""
 
@@ -555,14 +606,17 @@ class Mappings:
     def names(self):
         return [] if self.folder is None else self.library().names()
 
-    def save(self, name, mapping, width, height):
-        """Keep a calibration; returns its name as kept. Raises ValueError or OSError."""
+    def save(self, name, mapping, width, height, blend=None):
+        """Keep a calibration, with its blend parameters (BLEND_PARAMETERS: values); returns its
+        name as kept. Raises ValueError or OSError."""
         doc = {"format": FILE_FORMAT, "mapping": normalize(mapping), "width": int(width), "height": int(height)}
+        if blend:
+            doc["blend"] = {k: float(blend[k]) for k in BLEND_PARAMETERS if k in blend}
         return self.library().write(name, doc)
 
     def read(self, name):
-        """{"mapping" (normalized), "width", "height"} of a mapping file. Raises ValueError (no
-        such file, or one that isn't a mapping)."""
+        """{"mapping" (normalized), "width", "height", "blend"?} of a mapping file. Raises
+        ValueError (no such file, or one that isn't a mapping)."""
         try:
             doc = self.library().read(name)
         except KeyError:
@@ -579,6 +633,12 @@ class Mappings:
                 if isinstance(v, bool) or not isinstance(v, int) or v < 1:
                     raise MappingError(f"the mapping file's {key} is a whole number of px, not {v!r}")
                 out[key] = v
+        blend = doc.get("blend")
+        if blend is not None:
+            if not isinstance(blend, dict):
+                raise MappingError(f"the mapping file's blend is an object, not {blend!r}")
+            out["blend"] = {k: blend[k] for k in BLEND_PARAMETERS
+                            if not isinstance(blend.get(k), bool) and isinstance(blend.get(k), (int, float))}
         return out
 
 
