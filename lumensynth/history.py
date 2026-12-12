@@ -23,6 +23,10 @@ first frame it sees (an input history reads the input now until it holds more); 
 patch switch or a canvas resize (a patch load), and a change of length or precision start it
 again. A live edit keeps it (Graph.take_over).
 
+A module's service can hold its histories for a frame (services.Service.holds_history: a Delay's
+Freeze): nothing is written, so they neither move on nor fill, and age 1 stays the last frame
+written (an input history's age 0, not written, reads as 1).
+
 The shader sees, for each history <id> (graph.py puts this in front of its GLSL):
   vec4 history_<id>(float age)            this pixel, `age` frames ago: 1 is the last frame, 2 the
                                           one before (an input history's 0 is the input now). A
@@ -269,7 +273,7 @@ class Ring:
         self.texture.use(unit)
         return {f"lumen_history_{hid}": unit, f"history_{hid}_count": self.count,
                 f"lumen_history_{hid}_now": self.now, f"lumen_history_{hid}_layers": self.layers,
-                f"lumen_history_{hid}_least": 1 if self.of == "output" else 0,
+                f"lumen_history_{hid}_least": 1 if self.of == "output" or not self.wrote else 0,
                 f"lumen_history_{hid}_srgb": int(srgb(self.precision))}
 
     def release(self):

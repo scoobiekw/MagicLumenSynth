@@ -310,9 +310,22 @@ def parameter(p, value, values=None):
 
 def _history_memory(host, inst):
     """What the page shows beside a module's history precision: the GPU memory its histories hold,
-    or, holding none (refused, or not run yet), what they need."""
+    with how long a history that follows a parameter is (frames, and seconds at the frame rate
+    set in Settings, unless that is auto); or, holding none (refused, or not run yet), what they
+    need, and whether that is over the budget."""
+    g = host.graph
     held = sum(r.bytes for r in list(inst.histories.values()))     # a copy: the frame thread changes it
-    return history_module.readable(held) if held else f"needs {history_module.readable(host.graph.history_need(inst))}"
+    if not held:
+        need = g.history_need(inst)
+        over = g.history_used + need > g.history_budget
+        return f"needs {history_module.readable(need)}" + (": over the budget" if over else "")
+    lengths = [h.length(g.values(inst)) for h in inst.manifest.history if not isinstance(h.frames, int)]
+    if len(lengths) != 1:
+        return history_module.readable(held)
+    rate = host.frame_rate["rate"]
+    seconds = (", " + f"{lengths[0] / rate:.1f}".rstrip("0").rstrip(".") + f" s at {rate} fps"
+               if isinstance(rate, int) else "")
+    return f"{history_module.readable(held)}: {lengths[0]} frames{seconds}"
 
 
 def _status_memory(mem):

@@ -307,7 +307,7 @@ Any module with a Picture input and a Picture output; it can sit anywhere in a c
 _Avoid_: filter, FX
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Edges, Feedback, Geometry, Key).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Delay, Edges, Feedback, Geometry, Key).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **Key**:
@@ -329,6 +329,18 @@ _Avoid_: edge detect, outline (a Mapping's), sketch
 **Steady**:
 An Edges' anti-shimmer: each edge's strength eases in and out over time, the same at any frame rate, so live video's noise averages away before the threshold, and a line holds down to a lower threshold where its edge was strong last frame (hysteresis). 0 is off.
 _Avoid_: denoise, temporal filter, smoothing (Edges' blur before it finds edges)
+
+**Delay**:
+An Effect that shows its picture from some time ago: one delay (**All**) or a delay each for red, green and blue (**RGB**), in beats of the master clock (the default: a change of tempo changes the time), seconds or frames. A change of delay **sweeps**, blending between frames, never cutting to black; a wire plugged into a delay gives each pixel its own (**Time displacement**). It keeps its **Record** (its `record` output, a History of up to Max length frames) and reads it back by the delay.
+_Avoid_: delay line, echo (Regeneration's repeats), buffer, time machine
+
+**Freeze** (Delay):
+A Trigger that stops a Delay recording: its History keeps the frames it holds, and the delay then **scrubs** back through them. Press again to record again. (A Feedback's Freeze holds its Loop the same way.)
+_Avoid_: pause, hold, stop
+
+**Regeneration**:
+A Delay's echo: the delayed picture, faded by this much, goes back into its Record, so each echo comes round again a delay later, beyond Max length. 0 is off.
+_Avoid_: feedback (the Effect), decay (a Feedback's)
 
 **Clean plate**:
 A frame kept as the background, with the scene empty, so that what differs from it can be found: what a Key's difference key keeps and a Tracker's brightness key measures.
