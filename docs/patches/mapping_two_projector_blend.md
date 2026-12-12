@@ -45,7 +45,8 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
   > Projector window).
 - **The blend helper made the surfaces.** In the Mapping pane, **Blend helper** with both
   Mappings checked, Across 2, Down 1 and Overlap 43.75 % sets each one's input region and soft
-  edges. Only the sides they share are soft; the outer edges stay hard.
+  edges (type 43.75 in full: 44 would no longer map one to one). Only the sides they share are
+  soft; the outer edges stay hard.
 - **Soft edges dim the light, not the picture's coverage.** Across the overlap the left
   projector's light falls from all of it to none, through the **blend curve**, and the right's
   rises the same way. At the default curve (Blend luminance 0.5, Blend power 1) the two always
@@ -57,7 +58,9 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
 - **A Wall you can see without projectors.** Two Geometries put each Mapping's picture where
   its projector lands, and a Mixer in add sums the light, as the wall would. Without it, the
   patch would only show two dimmed halves; with it you can check the blend on one screen. On a
-  real rig, the wall itself does this: you don't need these three modules.
+  real rig, the wall itself does this: you don't need these three modules. The Wall is set up
+  for the patch's own 3000 × 1080 canvas: at another Canvas size (Edit > Canvas size) its
+  Geometries no longer line up, and it shows a seam the projectors wouldn't.
 - **A large overlap.** 840 px is more than most rigs use (10 to 20 % is usual), because it is
   what fits two 1920 projectors onto 3000 px. A wider overlap hides small differences between
   the projectors better; a narrower one keeps more of each projector's pixels.
@@ -67,9 +70,10 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
 - Select **Left projector**, and in its Parameters turn **Blend luminance** up to 0.7: the
   Wall's middle gets brighter than the rest, a bright band. Turn it down to 0.3: a dark band.
   Put it back to 0.5.
-- Raise **Blend power** to 3: the fades get steeper in the middle and flatter at the ends. The
-  Wall stays even (the two still add up), but on real projectors that don't line up perfectly,
-  a steeper curve hides the misalignment differently. Try it on both Mappings together.
+- Raise **Blend power** to 3 on both Mappings: the fades get steeper in the middle and flatter
+  at the ends. The Wall stays even (the two still add up), but on real projectors that don't
+  line up perfectly, a steeper curve hides the misalignment differently. On one Mapping alone
+  the two fades no longer match, and the Wall shows a band.
 - Turn on **Test card** on both Mappings (T in the Mapping pane): each projector shows a grid,
   circles and its name and size, for lining the two up on a wall.
 - Turn on **Edit** (E): each surface's outline and corner handles are drawn into its output.
