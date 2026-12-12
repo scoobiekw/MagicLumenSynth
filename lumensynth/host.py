@@ -430,6 +430,7 @@ class Host:
         self.looks = Looks(folder)          # the Looks library, in the settings folder (looks.py)
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
+        self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
         if self._link_saved():
             self.link.set_enabled(True)
         self.watching = set()               # instance ids the window shows (watch)
@@ -565,6 +566,7 @@ class Host:
                       lambda: self.dmx)
         graph.stage_white = self._stage_white     # a patch load sets its own over it (stage_white's setter)
         graph.ffgl = self.ffgl
+        graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
         return graph
 
     def load_patch(self, patch):
@@ -597,6 +599,7 @@ class Host:
                 self.graph.release()
             self.graph, self.size = graph, size
             self._map_history = {}
+            self._map_selected.clear()
             self.stage_white = patch.get("stage_white", self.stage_white)
             self.clock.load(patch.get("clock"))
             self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
@@ -1330,13 +1333,16 @@ class Host:
     def mapping(self, instance_id):
         """A Mapping's surfaces as the page draws them: {"mapping" (mapping.py's form, normalized:
         the default where the patch has none), "size": [width, height] (its output, px),
-        "input_size": [width, height] (its input pictures': the canvas, px)}. Raises ValueError
-        for an instance that isn't a Mapping."""
+        "input_size": [width, height] (its input pictures': the canvas, px), "selected": the
+        surface its editor has selected (map_select), None for none}. Raises ValueError for an
+        instance that isn't a Mapping."""
         with self.lock:
             inst = self._mapping(instance_id)
             size = MappingService.output_size(self.graph.values(inst))
-            return {"mapping": mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), "size": list(size),
-                    "input_size": list(self.size)}
+            mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+            selected = self._map_selected.get(inst.id)
+            return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
+                    "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None}
 
     def _projector_closed(self, instance_id):
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
@@ -1444,6 +1450,7 @@ class Host:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
             saved = {iid: h.saved() for iid, h in self._map_history.items()}
+            selected = dict(self._map_selected)
             try:
                 edits, undoing = self._map_history_edits(before, edits)
                 if edits is None:               # only a gesture's start or end: nothing to apply
@@ -1455,6 +1462,8 @@ class Host:
                     self._map_history[iid].restore(state)
                 for iid in set(self._map_history) - set(saved):
                     del self._map_history[iid]
+                self._map_selected.clear()
+                self._map_selected.update(selected)
                 raise
             self._rename_sources(before, edited)
             if edits and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits):
@@ -1522,6 +1531,14 @@ class Host:
             raw = edits_module.instance(before, e.get("id"))
             if raw.get("module") != mapping_module.MODULE:
                 raise ManifestError(f"{raw['id']} isn't a Mapping")
+            if op == mapping_module.MAP_SELECT:        # the editor's selection: nothing to apply
+                sid = e.get("surface")
+                try:
+                    self._map_selected[raw["id"]] = None if sid is None else mapping_module.find(
+                        mapping_module.of(raw), sid)["id"]
+                except mapping_module.MappingError as err:
+                    raise ManifestError(f"{raw['id']}: {err}") from None
+                continue
             if op == mapping_module.MAP_TRANSFORM:     # px: of the output, or of the input (the canvas)
                 inst = self.graph.instances[raw["id"]]
                 size = (MappingService.output_size(self.graph.values(inst)) if e.get("which", "to") == "to"
