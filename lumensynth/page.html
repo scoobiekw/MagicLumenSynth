@@ -1915,6 +1915,8 @@ const menubar = (() => {
     rename_selected: () => { if (window.graphRename) window.graphRename(); },
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
+    graph_undo: () => { if (window.graphUndo) window.graphUndo(); },
+    graph_redo: () => { if (window.graphRedo) window.graphRedo(); },
     midi_learn: () => showMidiLearn(!midiLearnShown()),
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
@@ -3561,24 +3563,22 @@ const tiles = (() => {
 // address. Drag the background to pan, the wheel zooms about the pointer, Fit (F) shows every box;
 // that view is this window's own. Boxes are drawn where node_graph.places puts them (a box without
 // a position: the layout's place, below the placed ones). Tidy (View > Tidy node graph) lays out
-// every box (POST /api/graph/tidy) and fits the view; the button then reads Undo Tidy, which puts
-// every box back, until the next edit of any kind. Boxes show static thumbnails (thumbs.py), dimmed while idle.
+// every box (POST /api/graph/tidy) and fits the view. Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), while the
+// pane has the focus, and Edit > Undo / Redo undo and redo node graph edits, a Tidy too: the host
+// keeps the history (graph_history.py). Boxes show static thumbnails (thumbs.py), dimmed while idle.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
   let W, HEAD, THUMB_H, PORTS, ROW, PAD;     // the boxes' geometry: CFG.graph_box (node_graph.BOX)
   let root = null, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
-  // Undo Tidy (this window's): the place edits that put every box back, offered until the next
-  // edit of any kind; tidied: the positions the Tidy gave, tidySig: the graph it made
-  let undo = null, tidied = null, tidySig = null, fitNext = false;
+  let fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   let selected = null, busy = false, clicked = null;
   const node = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const colour = kind => KIND_COLOURS[kind] || "#8a919c";
   async function edit(edits) {
-    dropUndo();
     msg.textContent = "";
     const r = await api("/api/edit", {edits});
     if (!r.ok) msg.textContent = r.error || "That edit can't apply";
@@ -3653,24 +3653,17 @@ const graphPane = (() => {
     place();
     input.focus(); input.select();
   }
-  function dropUndo() {
-    undo = tidied = tidySig = null;
-    if (tidyBtn) { tidyBtn.textContent = "Tidy"; tidyBtn.title = CFG.graph_tidy_tip; }
-  }
   const samePlace = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  async function tidy() {
-    if (undo) {                             // Undo Tidy: every box back where it was
-      const back = undo;
-      return edit(back);
-    }
+  async function tidy() {                   // one undo step (Ctrl+Z puts every box back)
     msg.textContent = "";
+    const was = graph ? graph.instances : [];
     const r = await api("/api/graph/tidy", {});
     if (!r.ok) { msg.textContent = r.error || "Can't tidy"; return; }
-    if (r.undo.every(e => samePlace(e.position, r.positions[e.id]))) return fitAll();     // already tidy: nothing moves
+    if (was.every(b => samePlace(b.position, r.positions[b.id]))) return fitAll();     // already tidy: nothing moves
     fitNext = true;                         // when the tidied graph arrives
-    undo = r.undo; tidied = r.positions; tidySig = null;
-    tidyBtn.textContent = "Undo Tidy"; tidyBtn.title = "Put every box back where it was before Tidy";
   }
+  const undo = () => edit([{op: "undo"}]);  // the host's history: what Edit > Undo names
+  const redo = () => edit([{op: "redo"}]);
   function make() {
     ({width: W, head: HEAD, thumb: THUMB_H, ports: PORTS, row: ROW, pad: PAD} = CFG.graph_box);
     root = el("div", {id: "graph"});
@@ -3702,6 +3695,12 @@ const graphPane = (() => {
       if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
         e.preventDefault(); e.stopPropagation(); fitAll();
       }
+    });
+    root.addEventListener("keydown", e => {   // the pane's own Undo and Redo (a Mapping's are its pane's)
+      const k = e.key.toLowerCase();
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
     });
     root.append(bar, view);
     view.addEventListener("contextmenu", e => {
@@ -3883,11 +3882,6 @@ const graphPane = (() => {
     const now = JSON.stringify([graph.instances, graph.wires]);
     if (now !== sig && !busy) {
       sig = now; build();
-      if (undo) {                           // the Tidy's own graph, or the next edit (anyone's)
-        const same = graph.instances.every(b => samePlace(b.position, tidied[b.id]));
-        if (tidySig === null && same) tidySig = now;
-        else if (now !== tidySig) dropUndo();
-      }
       if (fitNext) { fitNext = false; fitAll(); }
     }
     removeBtn.disabled = !selected;
@@ -3921,6 +3915,8 @@ const graphPane = (() => {
   window.graphRename = () => { if (selected && selected.box) rename(selected.box); };
   window.graphFit = () => fitAll();
   window.graphTidy = () => tidy();
+  window.graphUndo = () => undo();
+  window.graphRedo = () => redo();
   window.graphExercise = () => {            // click the first box with an output, as a performer would
     const b = graph && graph.instances.find(b => b.outputs.length);
     const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);

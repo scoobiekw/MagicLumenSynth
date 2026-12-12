@@ -138,3 +138,15 @@ def test_a_pane_window_can_hide_itself():
     hide = item(menu_of(menu.build("window2", CTX), "Window"), "Hide this window")
     assert (hide["action"], hide["args"]) == ("hide_window", {"window": "window2"})
     assert "Hide this window" not in [i.get("label") for i in menu_of(menu.build("main", CTX), "Window")]
+
+
+def test_edit_starts_with_undo_and_redo_naming_the_node_graph_step_they_take():
+    # #247: what Ctrl+Z / Ctrl+Y in the node graph pane do, named (the host's history)
+    edit = menu_of(menu.build("main", {**CTX, "history": {"undo": "Remove Pattern 3", "redo": None}}), "Edit")
+    undo, redo = edit[0], edit[1]
+    assert (undo["label"], undo["action"], undo["shortcut"], undo.get("enabled", True)) == (
+        "Undo Remove Pattern 3", "graph_undo", "Ctrl+Z", True)
+    assert (redo["label"], redo["action"], redo["shortcut"], redo["enabled"]) == ("Redo", "graph_redo", "Ctrl+Y", False)
+    assert edit[2] == menu.SEPARATOR
+    nothing = menu_of(menu.build("main", CTX), "Edit")
+    assert nothing[0]["label"] == "Undo" and nothing[0]["enabled"] is False

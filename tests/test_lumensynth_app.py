@@ -729,8 +729,9 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
 
 
 def test_tidy_lays_out_every_box_and_its_undo_puts_back_exactly_what_was_there(tmp_path):
-    # #131: Tidy is one edit of place ops; its undo, posted as a live edit, restores every
-    # position, taking it away from the boxes that had none; Tidy on a tidy patch changes nothing
+    # #131: Tidy is one edit of place ops; since #247 it is one ordinary undo step (Edit > Undo
+    # Tidy, Ctrl+Z, posted as {"op": "undo"}), restoring every position, taking it away from the
+    # boxes that had none; Tidy on a tidy patch changes nothing
     needs_gl()
     a = App(tmp_path)
     try:
@@ -741,17 +742,34 @@ def test_tidy_lays_out_every_box_and_its_undo_puts_back_exactly_what_was_there(t
         assert before["pattern1"] == [900, 700] and None in before.values()      # the rig places none
         done = a.post("/api/graph/tidy", {})
         assert done["ok"], done
+        assert "undo" not in done                               # no Undo Tidy of its own
         tidy = positions()
         assert None not in tidy.values() and tidy["pattern1"] != [900, 700]
         assert done["positions"] == tidy                        # so the page knows its Tidy's own change
-        assert {e["id"]: e["position"] for e in done["undo"]} == before
-        assert all(e["op"] == "place" for e in done["undo"])
+        edit_menu = next(m for m in a.json("/api/menu?window=main")["menus"] if m["id"] == "edit")["items"]
+        undo = next(i for i in edit_menu if i.get("label") == "Undo Tidy")
+        assert (undo["action"], undo.get("enabled", True)) == ("graph_undo", True)
         again = a.post("/api/graph/tidy", {})
         assert again["ok"] and positions() == tidy                               # already tidy
-        assert a.post("/api/edit", {"edits": done["undo"]})["ok"]
+        assert a.post("/api/edit", {"edits": [{"op": "undo"}]})["ok"]
         assert positions() == before
+        assert a.json("/api/state")["history"] == {"undo": "Move Pattern 1", "redo": "Tidy"}
+        assert a.post("/api/edit", {"edits": [{"op": "redo"}]})["ok"]
+        assert positions() == tidy
     finally:
         a.close()
+
+
+def test_the_node_graph_pane_undoes_on_ctrl_z_and_its_tidy_button_always_tidies():
+    # #247: the graph pane's keys send the host's undo and redo; the old Undo Tidy button is gone
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    start = page.index("const graphPane = (() => {")
+    pane = page[start:page.index("\n})();", start)]
+    assert "Undo Tidy" not in page
+    assert 'edit([{op: "undo"}])' in pane and 'edit([{op: "redo"}])' in pane
+    assert re.search(r'k === "y"', pane) and re.search(r"e\.shiftKey", pane)
+    assert 'graph_undo:' in page and 'graph_redo:' in page     # Edit > Undo / Redo
 
 
 # --- What runs (#69): static thumbnails, dimmed while idle

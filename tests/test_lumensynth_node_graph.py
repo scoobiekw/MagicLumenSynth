@@ -220,7 +220,7 @@ def test_a_box_can_be_placed_above_and_left_of_the_others(ctx):
 
 
 def test_placing_a_box_at_null_takes_its_position_away(ctx):
-    # Undo Tidy (#131) puts back a box that had no position as having none
+    # Undo (of a Tidy, #131) puts back a box that had no position as having none
     with make_host(ctx) as h:
         h.load_patch(FRINGES)
         compiles = h.status()["compiles"]
@@ -249,10 +249,11 @@ def test_tidy_places_every_box_in_one_edit_that_compiles_nothing_and_its_undo_re
         h.load_patch(FRINGES)
         frame(h, "fringes")
         compiles, before = h.status()["compiles"], h.patch()
-        positions, undo = node_graph.tidy(h)
+        positions = node_graph.tidy(h)
         assert h.status()["compiles"] == compiles
         assert {b["id"]: b["position"] for b in node_graph.describe(h)["instances"]} == positions
-        h.apply_edits(undo)
+        h.undo()                                    # one ordinary undo step (#247)
+        assert h.status()["compiles"] == compiles
         assert h.patch() == before
 
 

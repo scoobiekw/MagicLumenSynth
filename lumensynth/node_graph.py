@@ -29,7 +29,7 @@ instance the last Preview (Host.choose_preview).
 The layout (Tidy, #131): layout(boxes, wires) gives every box a place, wires left to right, with
 the fewest crossings, then the shortest wires. A box without a position is drawn at the layout's
 place among the boxes without one, below every placed box (places); Tidy (tidy) gives every box
-its layout place, as one live edit, and returns the place edits that undo it. The layout:
+its layout place, as one live edit: one step of the node graph's Undo (graph_history.py). The layout:
 - Bands: each connected chain is a band, stacked top to bottom in the patch order of its first
   box; boxes with no wires go side by side in a last band. Only wires count (not Followers),
   and a feedback wire (graph.feedback) runs right to left and is otherwise left out.
@@ -346,12 +346,11 @@ def places(boxes, wires):
 
 
 def tidy(host):
-    """Tidy: lay out every box (layout) as one live edit of place ops. Returns ({box id: its new
-    position}, the edits that put every box back where it was, a box without a position back to
-    none: Undo Tidy)."""
+    """Tidy: lay out every box (layout) as one live edit of place ops, one step of the node
+    graph's history (Undo Tidy puts every box back, graph_history.py). Returns {box id: its new
+    position}."""
     with host.lock:
         shown = describe(host)
         laid = layout(shown["instances"], shown["wires"])
-        undo = [{"op": "place", "id": b["id"], "position": b["position"]} for b in shown["instances"]]
-        host.apply_edits([{"op": "place", "id": i, "position": p} for i, p in laid.items()])
-    return laid, undo
+        host.apply_edits([{"op": "place", "id": i, "position": p} for i, p in laid.items()], label="Tidy")
+    return laid

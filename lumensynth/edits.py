@@ -34,7 +34,10 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         instance's "order" (omitted when empty). Compiles nothing. Wiring a layer takes it out of
         the order, so it lands on top.
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
-an edit that applies, applies, also to what is on air.
+an edit that applies, applies, also to what is on air. Each batch that changes the graph is one
+step of the node graph's Undo (graph_history.py): the Host takes [{"op": "undo"}] and
+[{"op": "redo"}] too, each a batch of its own; Mapping ops are left out of it (a Mapping keeps its
+own undo).
 """
 import copy
 import re

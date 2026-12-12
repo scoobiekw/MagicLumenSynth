@@ -59,7 +59,8 @@ HTTP API (JSON in and out):
                               the Viewers ("viewers": App.viewer_state) and the instance the last
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
                               Host.layout), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
-                              ports by kind, wires, feedback wires, the modules a new box can be)
+                              ports by kind, wires, feedback wires, the modules a new box can be),
+                              what its Undo and Redo would take ("history": Host.history)
                               and each instance's "thumb_frame" (the frame its thumbnail is from)
   GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
                               (touchosc/; README's "TouchOSC layout")
@@ -85,14 +86,15 @@ HTTP API (JSON in and out):
                               display names, and whether the app's own window is on it
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame"} (in
-                              every frame after it) or {"ok": false, "error"}: nothing changed
+                              every frame after it) or {"ok": false, "error"}: nothing changed.
+                              [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
+                              (graph_history.py; state's "history" names their steps)
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
                               {"action": "identify"}: each screen's number on it -> {"ok"}
   POST /api/graph/tidy        {}: lay out every box of the node graph (node_graph.tidy) as one
-                              live edit; {"ok", "frame", "positions", "undo": [place edits]}: posted to
-                              /api/edit, the undo puts every box back where it was (Undo Tidy)
+                              live edit, one undo step ("Tidy"); {"ok", "frame", "positions"}
   POST /api/layout            a change to the pane layout ({"op": ...}: layout.apply), saved in the
                               patch; {"ok", "layout"} or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
@@ -683,7 +685,7 @@ class App:
                "check_updates_on_start": self.updater.check_on_start}
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
-            ctx.update(canvas=list(host.size), layout=host.layout())
+            ctx.update(canvas=list(host.size), layout=host.layout(), history=host.history())
             ctx.update(projector_outputs=[{"id": i.id, "name": i.name,
                                   "screen": (i.extra.get(mapping_module.FIELD) or {}).get("screen")}
                                  for i in list(host.graph.instances.values()) if mapping_module.is_mapping(i)],
@@ -745,6 +747,7 @@ class App:
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
+                "history": host.history(),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None}
                 if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
@@ -1008,16 +1011,15 @@ class App:
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
 
     def tidy(self):
-        """Tidy the node graph (node_graph.tidy): {"ok", "frame", "positions": {box id: [x, y]},
-        "undo": the place edits that put every box back} or {"ok": false, "error"}."""
+        """Tidy the node graph (node_graph.tidy, one undo step): {"ok", "frame", "positions": {box
+        id: [x, y]}} or {"ok": false, "error"}."""
         def run():
-            positions, undo = node_graph.tidy(self.host)
-            return self.frame, positions, undo
+            return self.frame, node_graph.tidy(self.host)
         ok, result = self.on_frame_thread(run)
         if not ok:
             return {"ok": False, "error": result}
-        frame, positions, undo = result
-        return {"ok": True, "frame": frame, "positions": positions, "undo": undo}
+        frame, positions = result
+        return {"ok": True, "frame": frame, "positions": positions}
 
     @needs_host
     def edit_layout(self, host, op):
