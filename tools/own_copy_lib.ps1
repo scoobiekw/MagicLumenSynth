@@ -145,11 +145,13 @@ function Get-OwnCopyTree([int]$RootId) {
     if (-not $root) { return @() }
     $tree = New-Object Collections.Generic.List[object]
     $tree.Add($root)
+    $seen = New-Object Collections.Generic.HashSet[int]
+    [void]$seen.Add([int]$root.ProcessId)
     for ($i = 0; $i -lt $tree.Count; $i++) {
         $parent = $tree[$i]
         foreach ($c in $all) {
             if ($c.ParentProcessId -eq $parent.ProcessId -and $c.ProcessId -ne $parent.ProcessId -and
-                $c.CreationDate -ge $parent.CreationDate -and -not ($tree | Where-Object { $_.ProcessId -eq $c.ProcessId })) {
+                $c.CreationDate -ge $parent.CreationDate -and $seen.Add([int]$c.ProcessId)) {
                 $tree.Add($c)
             }
         }
@@ -181,7 +183,7 @@ function Stop-OwnCopy([int]$ProcessId, [string]$TempRoot = $env:TEMP, [int]$Time
     # no owner file names, so it never stops the user's copy or anything else. Returns the ids stopped.
     $owner = Find-OwnCopyOwnerFile $ProcessId $TempRoot
     if (-not $owner) {
-        throw "Process $ProcessId is not a running copy started by tools\own_copy.ps1 (no $OwnCopyPrefix*.owner in $TempRoot names it); left it alone."
+        throw "Process $ProcessId is not a running copy started by tools\own_copy.ps1 (no $OwnCopyPrefix*.owner in $TempRoot names it; a copy started from a shell with another TEMP isn't seen); left it alone."
     }
     $ids = New-Object Collections.Generic.List[int]
     foreach ($top in @(Get-OwnCopyOwnerIds $owner -Exact)) {
