@@ -26,6 +26,11 @@ main output), add_wire and remove_wire, remove_instance, and place for a moved b
 "position" in the patch, which compiles nothing; null takes it away). Clicking a box makes its
 instance the last Preview (Host.choose_preview).
 
+Copy, Paste and Duplicate (#242): copy_text gives the selected boxes as the clipboard's text
+(looks.cut: JSON in a Look's shape, with "inputs", the wires into them from outside), paste adds
+such text back, from this patch or another, and duplicate does both in place; each paste is one
+live edit (one undo step, #247) of fresh copies (looks.paste_edits). MIDI maps aren't copied.
+
 The layout (Tidy, #131): layout(boxes, wires) gives every box a place, wires left to right, with
 the fewest crossings, then the shortest wires. A box without a position is drawn at the layout's
 place among the boxes without one, below every placed box (places); Tidy (tidy) gives every box
@@ -43,8 +48,8 @@ its layout place, as one live edit: one step of the node graph's Undo (graph_his
   heights of the boxes it's wired to, so wires run as straight as they can.
 BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_box").
 """
-from . import shader_folders
-from .manifest import KINDS
+from . import looks, shader_folders
+from .manifest import KINDS, ManifestError
 
 GROUPS = ("Sources", "Process", "Mix and route", "Shaders", "Outputs")     # the add menu's, in its order
 GROUP_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's outline: clear of the page's
@@ -354,3 +359,56 @@ def tidy(host):
         laid = layout(shown["instances"], shown["wires"])
         host.apply_edits([{"op": "place", "id": i, "position": p} for i, p in laid.items()], label="Tidy")
     return laid
+
+
+# ------------------------------------------------------------ Copy, Paste and Duplicate (#242)
+DUPLICATE_OFFSET = (40, 40)         # where Duplicate puts the copies: right and down of the boxes
+
+
+def _clip(host, ids):
+    """looks.cut of the boxes `ids`, each with its position: where the graph draws it (host locked)."""
+    clip = looks.cut(host.patch(), ids)
+    drawn = {b["id"]: b["place"] for b in describe(host)["instances"]}
+    for inst in clip["instances"]:
+        inst["position"] = [round(v) for v in drawn[inst["id"]]]
+    return clip
+
+
+def copy_text(host, ids):
+    """Copy: the boxes `ids` as the clipboard's text (looks.clipboard_text), positions included.
+    Raises ManifestError for none, or one the patch hasn't."""
+    with host.lock:
+        return looks.clipboard_text(_clip(host, ids))
+
+
+def _paste(host, clip, at, offset, inputs, label):
+    if at is not None and not looks._point(list(at) if isinstance(at, (list, tuple)) else at):
+        raise ManifestError(f"paste at [x, y], not {at!r}")
+    batch, ids = looks.paste_edits(host.patch(), clip, at=at, offset=offset, inputs=inputs)
+    # an input from an instance of this patch without that output (another patch's, same id) is left out
+    outputs = {iid: {p.id for p in inst.manifest.outputs} for iid, inst in host.graph.instances.items()}
+    batch = [e for e in batch if not (e["op"] == "add_wire" and e["from"][0] in outputs
+                                      and e["from"][1] not in outputs[e["from"][0]])]
+    # the copies have positions, so the boxes without one would move below them: pin those where
+    # they are drawn, in the same edit (so they keep those positions from now on, as if moved)
+    pins = [{"op": "place", "id": b["id"], "position": [round(v) for v in b["place"]]}
+            for b in describe(host)["instances"] if b["position"] is None]
+    host.apply_edits(pins + batch, label=label)    # one live edit: one undo step (#247)
+    return ids
+
+
+def paste(host, text, at=None, inputs=False):
+    """Paste the clipboard's `text` (copy_text's, from this patch or another) as one live edit:
+    its top-left box at `at` ([x, y], or where it was copied from); inputs: its wires in from
+    outside too (Ctrl+Shift+V). Returns the pasted boxes' ids. Raises ManifestError for text that
+    isn't boxes to paste, or that the patch can't take; nothing changes then."""
+    with host.lock:
+        return _paste(host, looks.read_clipboard(text), at, (0, 0), inputs,
+                      "Paste with inputs" if inputs else "Paste")
+
+
+def duplicate(host, ids):
+    """Duplicate the boxes `ids` in place, DUPLICATE_OFFSET from them, as one live edit. Returns
+    the copies' ids."""
+    with host.lock:
+        return _paste(host, _clip(host, ids), None, DUPLICATE_OFFSET, False, "Duplicate")

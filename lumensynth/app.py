@@ -95,6 +95,13 @@ HTTP API (JSON in and out):
                               {"action": "identify"}: each screen's number on it -> {"ok"}
   POST /api/graph/tidy        {}: lay out every box of the node graph (node_graph.tidy) as one
                               live edit, one undo step ("Tidy"); {"ok", "frame", "positions"}
+  POST /api/graph/copy        {"ids"}: Copy (node_graph.copy_text): {"ok", "text"}, the boxes as
+                              the clipboard's JSON text (looks.cut), or {"ok": false, "error"}
+  POST /api/graph/paste       {"text", "at"?: [x, y], "inputs"?: bool}: Paste that text as one live
+                              edit (node_graph.paste); {"ok", "frame", "ids"} or {"ok": false,
+                              "error"}: nothing changed (text that isn't boxes, say)
+  POST /api/graph/duplicate   {"ids"}: Duplicate those boxes (node_graph.duplicate) as one live edit;
+                              {"ok", "frame", "ids"} or {"ok": false, "error"}
   POST /api/layout            a change to the pane layout ({"op": ...}: layout.apply), saved in the
                               patch; {"ok", "layout"} or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
@@ -1021,6 +1028,26 @@ class App:
         frame, positions = result
         return {"ok": True, "frame": frame, "positions": positions}
 
+    def graph_copy(self, ids):
+        """Copy (node_graph.copy_text): {"ok", "text"} or {"ok": false, "error"}."""
+        ok, result = self.on_frame_thread(lambda: node_graph.copy_text(self.host, ids))
+        return {"ok": True, "text": result} if ok else {"ok": False, "error": result}
+
+    def graph_paste(self, text, at=None, inputs=False):
+        """Paste (node_graph.paste): {"ok", "frame", "ids"} or {"ok": false, "error"}."""
+        return self._pasted(lambda: node_graph.paste(self.host, text, at, bool(inputs)))
+
+    def graph_duplicate(self, ids):
+        """Duplicate (node_graph.duplicate): {"ok", "frame", "ids"} or {"ok": false, "error"}."""
+        return self._pasted(lambda: node_graph.duplicate(self.host, ids))
+
+    def _pasted(self, paste):
+        ok, result = self.on_frame_thread(lambda: (paste(), self.frame))
+        if not ok:
+            return {"ok": False, "error": result}
+        ids, frame = result
+        return {"ok": True, "frame": frame, "ids": ids}
+
     @needs_host
     def edit_layout(self, host, op):
         """A change to the pane layout (Host.edit_layout); {"ok", "layout"} or {"ok": false, "error"}."""
@@ -1247,6 +1274,12 @@ def _handler(app):
                 return self._json(app.ffgl(body))
             if path == "/api/graph/tidy":
                 return self._json(app.tidy())
+            if path == "/api/graph/copy":
+                return self._json(app.graph_copy(body.get("ids")))
+            if path == "/api/graph/paste":
+                return self._json(app.graph_paste(body.get("text"), body.get("at"), body.get("inputs")))
+            if path == "/api/graph/duplicate":
+                return self._json(app.graph_duplicate(body.get("ids")))
             if path == "/api/layout":
                 return self._json(app.edit_layout(body))
             if path == "/api/mapping":

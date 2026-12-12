@@ -19,9 +19,11 @@ glides, depths and modulators, so a Look made with an older module version opens
 does. `output` is the instance and output port wired into the Router input.
 """
 import copy
+import json
 import os
 
-from .edits import ADD, ADD_WIRE_OP, REMOVE, renumber
+from . import edits as edits_module
+from .edits import ADD, ADD_WIRE_OP, REMOVE, readable, renumber
 from .manifest import ManifestError
 from .on_air import reach
 from .rig import looks as built_in_looks
@@ -47,16 +49,49 @@ def upstream(patch, target):
     return [i["id"] for i in patch["instances"] if i["id"] in found]
 
 
+def _cut(patch, ids):
+    """The instances `ids` (patch order), the wires between them, and the wires into them from
+    outside, all copies of the patch's."""
+    ids = set(ids)
+    inside = lambda end: end[0] in ids      # noqa: E731
+    return ([copy.deepcopy(i) for i in patch["instances"] if i["id"] in ids],
+            [copy.deepcopy(w) for w in patch["wires"] if inside(w["from"]) and inside(w["to"])],
+            [copy.deepcopy(w) for w in patch["wires"] if not inside(w["from"]) and inside(w["to"])])
+
+
 def chain(patch, target):
     """The Look of the chain upstream of `target` ([instance, input]) in `patch` (as
     Host.patch() gives). Raises ManifestError if nothing is wired into it."""
     wire = _wire_into(patch, target)
     if wire is None:
         raise ManifestError(f"nothing is wired into {target[0]}/{target[1]}")
-    ids = set(upstream(patch, target))
-    return {"format": LOOK_FORMAT, "output": list(wire["from"]),
-            "instances": [copy.deepcopy(i) for i in patch["instances"] if i["id"] in ids],
-            "wires": [copy.deepcopy(w) for w in patch["wires"] if w["from"][0] in ids and w["to"][0] in ids]}
+    instances, wires, _ = _cut(patch, upstream(patch, target))
+    return {"format": LOOK_FORMAT, "output": list(wire["from"]), "instances": instances, "wires": wires}
+
+
+def cut(patch, ids):
+    """The clipboard's copy of the instances `ids` (matched ignoring case) in `patch` (as
+    Host.patch() gives): the Look's shape without an output, plus "inputs", the wires into them
+    from instances not copied (Paste with inputs repeats them). Raises ManifestError for no ids
+    or one the patch hasn't."""
+    if not isinstance(ids, (list, tuple)) or not ids:
+        raise ManifestError("select one or more boxes to copy")
+    instances, wires, inputs = _cut(patch, [edits_module.instance(patch, i)["id"] for i in ids])
+    return {"format": LOOK_FORMAT, "instances": instances, "wires": wires, "inputs": inputs}
+
+
+def clipboard_text(clip):
+    """A clip (cut) as the clipboard's text: JSON, indented to read in a text editor."""
+    return json.dumps(clip, indent=1)
+
+
+def read_clipboard(text):
+    """The clip in a clipboard's text. Raises ManifestError for text that isn't JSON (paste_edits
+    checks its shape)."""
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        raise ManifestError("the clipboard has no boxes to paste: copy boxes in the node graph first") from None
 
 
 def _replaced(patch, target):
@@ -70,29 +105,115 @@ def _replaced(patch, target):
         gone -= keep
 
 
-def load_edits(patch, look, target):
-    """The live edits (edits.py) that load `look` onto `target` ([instance, input]) in `patch`.
-    Raises ManifestError for a Look that isn't one."""
-    fmt = look.get("format", LOOK_FORMAT)
-    if not isinstance(fmt, int) or fmt > LOOK_FORMAT:
-        raise ManifestError(f"this Look is format {fmt}, from a newer MagicLumenSynth; update it to load it")
-    instances, wires, output = look.get("instances"), look.get("wires", []), look.get("output")
-    if not (isinstance(instances, list) and instances and all(isinstance(i, dict) for i in instances)
-            and isinstance(wires, list) and isinstance(output, list) and len(output) == 2):
-        raise ManifestError("a Look has instances, wires and the output wired into the Router input")
+def _point(p):
+    return (isinstance(p, list) and len(p) == 2
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in p))
+
+
+def _fresh_name(inst, new_id, taken):
+    """A pasted instance's display name: a default one ("Key 1") follows its new id ("Key 2");
+    the performer's own gets a number while another instance has it ("Grade 2")."""
+    old = inst.get("name")
+    if not isinstance(old, str) or not old.strip() or old == readable(str(inst.get("id"))) or old == inst.get("id"):
+        old = readable(new_id)
+    name, n = old, 2
+    while name.lower() in taken:
+        name, n = f"{old} {n}", n + 1
+    return name
+
+
+def _add_edits(patch, instances, wires, fresh_names=False, offset=(0, 0)):
+    """The add_instance and add_wire edits that add copies of `instances` and the `wires` between
+    them to `patch` with new ids (renumber), and {old id: new id}. fresh_names: new display names
+    too (_fresh_name), and Followers of a copied instance's Measurements follow the copy; offset:
+    added to each position. Raises ManifestError for instances or wires that can't be added."""
+    if not (isinstance(instances, list) and instances and isinstance(wires, list)
+            and all(isinstance(i, dict) and isinstance(i.get("id"), str) and isinstance(i.get("module"), str)
+                    and isinstance(i.get("mods", {}), dict) for i in instances)):
+        raise ManifestError("there are no boxes to add: instances, each with an id and a module, and the wires "
+                            "between them")
     names = renumber(instances, patch["instances"])      # new names: none the patch has, or had
-    if output[0] not in names:
-        raise ManifestError(f"the Look's output {output[0]!r} isn't one of its instances")
-    edits = [{"op": REMOVE, "id": iid} for iid in _replaced(patch, target)]
-    edits += [{"op": ADD, "instance": {**copy.deepcopy(i), "id": names[i.get("id")]}} for i in instances]
+    if len(names) != len(instances):
+        raise ManifestError("two of the boxes to add have the same id")
+    copies = [{**copy.deepcopy(i), "id": names[i.get("id")]} for i in instances]
+    if fresh_names:
+        taken = {str(i.get("name", i.get("id"))).lower() for i in patch["instances"]}
+        shown = {}                                       # {old display name: new}
+        for inst, new in zip(instances, copies):
+            new["name"] = _fresh_name(inst, new["id"], taken)
+            taken.add(new["name"].lower())
+            shown[str(inst.get("name", inst.get("id")))] = new["name"]
+        for new in copies:
+            for mod in (new.get("mods") or {}).values():
+                source = mod.get("source") if isinstance(mod, dict) else None
+                owner = source.rsplit("/", 1)[0] if isinstance(source, str) and "/" in source else None
+                if owner in shown:
+                    mod["source"] = shown[owner] + source[len(owner):]
+    if any(offset):
+        for new in copies:
+            p = new.get("position")
+            if _point(p):
+                new["position"] = [round(p[0] + offset[0]), round(p[1] + offset[1])]
+    edits = [{"op": ADD, "instance": new} for new in copies]
     for w in wires:
         try:
             edits.append({"op": ADD_WIRE_OP, "from": [names[w["from"][0]], w["from"][1]],
                           "to": [names[w["to"][0]], w["to"][1]]})
         except (KeyError, TypeError, IndexError):
-            raise ManifestError(f"a Look's wire joins its own instances, not {w!r}") from None
+            raise ManifestError(f"a wire to add joins the boxes added, not {w!r}") from None
+    return edits, names
+
+
+def _check_format(thing, what):
+    fmt = thing.get("format", LOOK_FORMAT)
+    if not isinstance(fmt, int) or fmt > LOOK_FORMAT:
+        raise ManifestError(f"this {what} is format {fmt}, from a newer MagicLumenSynth; update it to load it")
+
+
+def load_edits(patch, look, target):
+    """The live edits (edits.py) that load `look` onto `target` ([instance, input]) in `patch`.
+    Raises ManifestError for a Look that isn't one."""
+    _check_format(look, "Look")
+    instances, wires, output = look.get("instances"), look.get("wires", []), look.get("output")
+    if not (isinstance(instances, list) and instances and all(isinstance(i, dict) for i in instances)
+            and isinstance(wires, list) and isinstance(output, list) and len(output) == 2):
+        raise ManifestError("a Look has instances, wires and the output wired into the Router input")
+    if output[0] not in {i.get("id") for i in instances}:
+        raise ManifestError(f"the Look's output {output[0]!r} isn't one of its instances")
+    added, names = _add_edits(patch, instances, wires)
+    edits = [{"op": REMOVE, "id": iid} for iid in _replaced(patch, target)] + added
     edits.append({"op": ADD_WIRE_OP, "from": [names[output[0]], output[1]], "to": list(target)})
     return edits
+
+
+def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False):
+    """The live edits (edits.py) that paste `clip` (cut, or a Look) into `patch`, as one batch,
+    and the pasted instances' new ids in the clip's order. The copies get new ids and display
+    names, and keep the wires between them, their values, glides, depths and modulators; a
+    Follower of a copied instance's Measurement follows the copy's. at: [x, y] where the clip's
+    top-left box goes; else each box moves by offset. inputs: the clip's inputs are wired into the
+    copies too, from the same sources (those the patch has). Raises ManifestError for a clip
+    that isn't one."""
+    if not isinstance(clip, dict):
+        raise ManifestError("the clipboard has no boxes to paste: copy boxes in the node graph first")
+    _check_format(clip, "copy")
+    instances, wires = clip.get("instances"), clip.get("wires", [])
+    if at is not None:
+        placed = [i["position"] for i in instances or [] if isinstance(i, dict) and _point(i.get("position"))]
+        if placed:
+            offset = (at[0] - min(p[0] for p in placed), at[1] - min(p[1] for p in placed))
+    edits, names = _add_edits(patch, instances, wires, fresh_names=True, offset=offset)
+    if inputs:
+        here = {str(i.get("id")).lower(): i["id"] for i in patch["instances"]}
+        for w in clip.get("inputs") or []:
+            try:
+                source, into = here.get(str(w["from"][0]).lower()), names[w["to"][0]]
+                port, to = w["from"][1], w["to"][1]
+            except (KeyError, TypeError, IndexError):
+                raise ManifestError(f"an input to paste goes into a pasted box, not {w!r}") from None
+            if source is not None:
+                edits.append({"op": ADD_WIRE_OP, "from": [source, port], "to": [into, to]})
+    return edits, [names[i["id"]] for i in instances]
 
 
 class Looks:

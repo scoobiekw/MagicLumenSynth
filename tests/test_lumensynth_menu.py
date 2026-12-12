@@ -150,3 +150,16 @@ def test_edit_starts_with_undo_and_redo_naming_the_node_graph_step_they_take():
     assert edit[2] == menu.SEPARATOR
     nothing = menu_of(menu.build("main", CTX), "Edit")
     assert nothing[0]["label"] == "Undo" and nothing[0]["enabled"] is False
+
+
+def test_edit_copies_pastes_and_duplicates_the_node_graphs_selection():
+    # #242: the node graph pane takes the keys itself (Ctrl+C in a text box still copies text);
+    # the menu shows them
+    edit = menu_of(menu.build("main", CTX), "Edit")
+    found = {label: (item(edit, label)["action"], item(edit, label)["shortcut"])
+             for label in ("Copy", "Paste", "Paste with inputs", "Duplicate")}
+    assert found == {"Copy": ("graph_copy", "Ctrl+C"), "Paste": ("graph_paste", "Ctrl+V"),
+                     "Paste with inputs": ("graph_paste_inputs", "Ctrl+Shift+V"),
+                     "Duplicate": ("graph_duplicate", "Ctrl+D")}
+    assert item(edit, "Delete selected")["shortcut"] == "Del"
+    assert {"graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate"} <= set(menu.ACTIONS)

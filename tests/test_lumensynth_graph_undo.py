@@ -242,3 +242,35 @@ def test_a_projector_window_closed_by_esc_still_applies_at_the_next_frame(ctx):
         h._projector_closed("map1")
         h.run_frame()
         assert h.mapping("map1")["mapping"]["screen"]["window"] is False
+
+
+@pytest.mark.parametrize("act, label", [
+    (lambda h, text: node_graph.paste(h, text), "Paste"),
+    (lambda h, text: node_graph.paste(h, text, inputs=True), "Paste with inputs"),
+    (lambda h, text: node_graph.duplicate(h, ["left", "right"]), "Duplicate"),
+])
+def test_paste_paste_with_inputs_and_duplicate_are_one_named_step_each(ctx, act, label):
+    # scoobiekw/MagicLumenSynth#242's actions on the history: one Ctrl+Z takes back every box they add
+    with loaded(ctx) as h:
+        text = node_graph.copy_text(h, ["left", "right"])
+        before = h.patch()
+        ids = act(h, text)
+        assert len(ids) == 2 and h.history() == {"undo": label, "redo": None}
+        h.undo()
+        assert h.patch() == before
+        h.redo()
+        assert {i["id"] for i in h.patch()["instances"]} >= set(ids)
+
+
+def test_deleting_or_moving_several_boxes_is_one_step_each(ctx):
+    # the page posts each as one /api/edit batch
+    with loaded(ctx) as h:
+        start = h.patch()
+        h.apply_edits([{"op": "place", "id": i, "position": [10 * n, 5]} for n, i in enumerate(("left", "right"))])
+        moved = h.patch()
+        h.apply_edits([{"op": "remove_instance", "id": i} for i in ("left", "right")])
+        assert h.history()["undo"] == "Remove 2 boxes"
+        h.undo()
+        assert h.patch() == moved and h.history()["undo"] == "Move 2 boxes"
+        h.undo()
+        assert h.patch() == start
