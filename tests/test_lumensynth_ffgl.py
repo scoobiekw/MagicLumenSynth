@@ -545,6 +545,27 @@ def test_a_failed_patch_load_leaves_the_running_plugins_as_they_were(ctx, plugin
         assert running(h, "t") is before and before.frames == frames + 1 and before.context is not None
 
 
+@pytest.mark.parametrize("bad", [{"clock": {"beats_per_bar": "many"}}, {"clock": 5}, {"stage_white": "warm"},
+                                 {"measures_out": 5}, {"measure_triggers": 5}],
+                         ids=["beats_per_bar", "clock", "stage_white", "measures_out", "measure_triggers"])
+def test_a_patch_load_that_fails_after_its_warm_up_keeps_the_running_plugins(ctx, plugins, bad):
+    """scoobiekw/MagicLumenSynth#208: a field read after the new graph warmed up (its plugins
+    renewed) that the host can't take fails the load before anything changes, so the running
+    patch carries on with the same plugin instance, its state and all."""
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST, "params": {"Steps": 7}}]})
+        run(h, 2)
+        before, graph, beats = running(h, "t"), h.graph, h.clock.beats_per_bar
+        with pytest.raises((ValueError, TypeError, AttributeError)):
+            h.load_patch({**h.patch(), **bad})
+        assert h.graph is graph and h.clock.beats_per_bar == beats and not h.ffgl.stale
+        assert running(h, "t") is before and before.context is not None
+        frames = before.frames
+        run(h, 1, 1.0)
+        assert running(h, "t") is before and before.frames == frames + 1
+        assert plugin_value(h, "t", 2) == 7.0                    # what it held, it still holds
+
+
 def test_loading_a_plugin_waits_while_another_is_loading_or_starting(plugins):
     """#181: Library.load and the loading note (Plugins.loading) take turns, so a rescan on the
     HTTP thread and an instance starting on the GL thread never load a plugin at once."""

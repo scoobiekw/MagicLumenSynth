@@ -280,10 +280,19 @@ class MasterClock:
     def load(self, settings):
         """A patch's "clock": {"priority": [ids], "beats_per_bar": n}; missing ones default
         (DEFAULT_PRIORITY, DEFAULT_BEATS_PER_BAR)."""
+        priority, beats = self.read(settings)
+        self.set_priority(priority)
+        self.set_beats_per_bar(beats)
+
+    @staticmethod
+    def read(settings):
+        """What load would set from `settings`, changing nothing: (priority, beats_per_bar).
+        Raises (ValueError, TypeError, AttributeError) where load would, so a patch load can find
+        out before it changes anything (scoobiekw/MagicLumenSynth#208)."""
         settings = settings or {}
-        self.set_priority(settings.get("priority", DEFAULT_PRIORITY))
-        if not self.set_beats_per_bar(settings.get("beats_per_bar", DEFAULT_BEATS_PER_BAR)):
-            self.set_beats_per_bar(DEFAULT_BEATS_PER_BAR)
+        priority = list(settings.get("priority", DEFAULT_PRIORITY))
+        beats = int(settings.get("beats_per_bar", DEFAULT_BEATS_PER_BAR))
+        return priority, beats if 1 <= beats <= MAX_BEATS_PER_BAR else DEFAULT_BEATS_PER_BAR
 
     # ------------------------------------------------------------ running
     def tap_tempo(self, now):
