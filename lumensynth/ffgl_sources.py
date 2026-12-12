@@ -287,7 +287,12 @@ def placeholder(mid, ver, hint_):
 class Plugins:
     """The plugins the host knows: those in its folder, scanned as the module docstring says.
     `folder` is the settings folder (None: no cache and no own folder; tests). `dirs` replaces
-    the folders searched (tests); each is a root of the menu's tree (shader_folders.place)."""
+    the folders searched (tests); each is a root of the menu's tree (shader_folders.place).
+
+    The HTTP threads (a rescan, a file picked, a retry) and the GL thread (an instance starting,
+    the Pool's guard: loading) use it at once, so its tables, `cache` and the cache file, change
+    only with ffgl.LOADING held: the lock a plugin's load takes too (scoobiekw/MagicLumenSynth#209).
+    Nothing holding it waits on the GL thread or the host's lock, so a frame never deadlocks on it."""
 
     def __init__(self, folder=None, dirs=None, reader=ffgl.read_info):
         self.folder = Path(folder) if folder is not None else None
@@ -323,13 +328,14 @@ class Plugins:
         path = self._cache_path()
         if path is None:
             return
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"cache": self.cache}, indent=1), encoding="utf-8")
-            os.replace(tmp, path)
-        except OSError as e:
-            log.warning("the FFGL cache can't be kept: %s", e)
+        with ffgl.LOADING:          # one writer of the file, and the cache not changing as it's written
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"cache": self.cache}, indent=1), encoding="utf-8")
+                os.replace(tmp, path)
+            except OSError as e:
+                log.warning("the FFGL cache can't be kept: %s", e)
 
     def _loading_path(self):
         return self.folder / LOADING_FILE if self.folder is not None else None
@@ -401,7 +407,12 @@ class Plugins:
     def read(self, path):
         """What the file at `path` reports, from the cache while it is unchanged; loads it otherwise
         (writing down that it is loading it first). Returns a PluginInfo, or raises PluginError
-        (with why it can't be used)."""
+        (with why it can't be used). Under ffgl.LOADING throughout, so a file is loaded once however
+        many threads ask for it at once."""
+        with ffgl.LOADING:
+            return self._read_locked(path)
+
+    def _read_locked(self, path):
         stamp = self._stamp(path)
         cached = self.cache.get(path)
         if cached and cached.get("size") == stamp["size"] and cached.get("mtime") == stamp["mtime"]:
@@ -430,10 +441,12 @@ class Plugins:
         `found` says what became of every file."""
         out, found, ids = [], [], set()
         for path in self.files():
-            entry = {"path": path, "name": Path(path).stem, "module": None, "error": None,
-                     "bad": "bad" in self.cache.get(path, {})}
+            entry = {"path": path, "name": Path(path).stem, "module": None, "error": None}
             try:
-                m = replace(manifest(self.read(path)), folder=self._place(path))
+                with ffgl.LOADING:      # what is cached of it as it's read (a retry may be clearing it)
+                    entry["bad"] = "bad" in self.cache.get(path, {})
+                    info = self.read(path)
+                m = replace(manifest(info), folder=self._place(path))
                 entry["name"] = m.name
                 if (m.id, m.version) in ids:
                     entry["error"] = f"another plugin file has its id ({m.id} {m.version})"
@@ -463,12 +476,14 @@ class Plugins:
             raise ffgl.PluginError(f"there is a {src.name} in {self.dirs[0]} already")
         dst.parent.mkdir(parents=True, exist_ok=True)
         (shutil.copytree if src.is_dir() else shutil.copy2)(str(src), str(dst))
-        if str(src) in self.cache and self._stamp(str(dst)) == self._stamp(str(src)):
-            self.cache[str(dst)] = dict(self.cache[str(src)])     # the same file: not loaded again
-            self._save_cache()
+        with ffgl.LOADING:
+            if str(src) in self.cache and self._stamp(str(dst)) == self._stamp(str(src)):
+                self.cache[str(dst)] = dict(self.cache[str(src)])     # the same file: not loaded again
+                self._save_cache()
         return str(dst)
 
     def retry(self, path):
         """Forget what was cached of `path` (a file marked bad, say): the next scan loads it again."""
-        if self.cache.pop(path, None) is not None:
-            self._save_cache()
+        with ffgl.LOADING:
+            if self.cache.pop(path, None) is not None:
+                self._save_cache()

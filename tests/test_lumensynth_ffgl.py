@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import threading
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -565,6 +566,78 @@ def test_loading_a_plugin_waits_while_another_is_loading_or_starting(plugins):
     t.join(10)
     assert not t.is_alive() and done and done[0].initialised
     assert ffgl.Library.load(path) is done[0]                    # loaded once
+
+
+def test_a_rescan_racing_an_instance_start_loads_the_plugin_once(ctx, plugins, tmp_path, monkeypatch, caplog):
+    """#209: the HTTP threads (a rescan, File > FFGL plugins…, a retry) and the GL thread (an
+    instance starting) all reach the plugin and the scan's tables at once, many times over: the
+    plugin loads and initialises once, nothing raises, and the cache stays whole."""
+    folder, plugin_dir = tmp_path / "settings", tmp_path / "plugins"
+    plugin_dir.mkdir()
+    dll = plugin_dir / "LumenTestRace.dll"                   # a path no other test has loaded
+    shutil.copy(plugins / "LumenTest.dll", dll)
+    key = str(dll.resolve()).lower()
+    made, inits = [], []
+    init, call = ffgl.Library.__init__, ffgl.Library.call
+
+    def counting_init(self, path):
+        if str(Path(path).resolve()).lower() == key:
+            made.append(threading.current_thread().name)
+        init(self, path)
+
+    def counting_call(self, code, *args, **kwargs):
+        if code == ffgl.FF_INITIALISE_V2 and str(Path(self.path).resolve()).lower() == key:
+            inits.append(threading.current_thread().name)
+        return call(self, code, *args, **kwargs)
+
+    monkeypatch.setattr(ffgl.Library, "__init__", counting_init)
+    monkeypatch.setattr(ffgl.Library, "call", counting_call)
+    rounds, errors, stop = 40, [], threading.Event()
+    with make_host(ctx, [plugin_dir], folder=folder) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST, "params": {"Mix": 0.0}}]})
+
+        def http(work):
+            def loop():
+                while not stop.is_set():
+                    try:
+                        work()
+                    except Exception as e:                  # noqa: BLE001 (any is the bug)
+                        errors.append(repr(e))
+                        return
+            return threading.Thread(target=loop, daemon=True)
+
+        def rescan():
+            h.plugins.retry(str(dll))                        # loaded afresh by the scan
+            h.rescan_plugins()
+            assert [e["module"] for e in h.plugins_found()] == [LUMEN_TEST]
+
+        def pick():
+            assert h.pick_plugin(str(dll)) == LUMEN_TEST     # File > FFGL plugins…, the same file
+
+        def read():
+            h.plugins.retry(str(dll))
+            assert ffgl_sources.module_id(h.plugins.read(str(dll)).unique_id) == LUMEN_TEST
+
+        threads = [http(rescan), http(pick), http(read)]
+        for t in threads:
+            t.start()
+        try:
+            for n in range(rounds):                          # the GL thread: a fresh instance each frame
+                h.reload_plugin("t")
+                run(h, 1, n / 10)
+                assert "t" not in h.status()["errors"], h.status()["errors"]
+                assert running(h, "t").frames >= 1
+        finally:
+            stop.set()
+            for t in threads:
+                t.join(30)
+        assert not any(t.is_alive() for t in threads)
+        h.rescan_plugins()
+        kept = json.loads((folder / ffgl_sources.CACHE_FILE).read_text(encoding="utf-8"))["cache"]
+        assert kept == h.plugins.cache and "info" in kept[str(dll)]     # no write lost or torn
+    assert errors == []
+    assert len(made) == 1 and len(inits) == 1, (made, inits)
+    assert not [r for r in caplog.records if "can't be kept" in r.getMessage()]
 
 
 def test_a_plugin_that_stops_the_host_as_it_starts_is_skipped_next_time(ctx, plugins, tmp_path, monkeypatch):
