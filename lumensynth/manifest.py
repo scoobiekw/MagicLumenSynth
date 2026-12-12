@@ -99,7 +99,7 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .prelude import KINDS
+from .prelude import KINDS, SHADERS_DIRS
 from .services import SERVICES
 
 log = logging.getLogger("lumensynth.manifest")
@@ -141,11 +141,7 @@ _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 RENAMED = {"spout_out": ("video_out", "0.1.0"), "syphon_out": ("video_out", "0.1.0")}
 
 MODULES_DIR = Path(__file__).resolve().parent / "modules"
-_ROOT = Path(__file__).resolve().parent.parent
-# Where includes are found after the module's own folder: this repo's shaders (LumenSource.glsl),
-# then Magic Moire Studio's (MoireField.glsl, shared with it, from the vendor/MagicMoireStudio
-# submodule). A built app carries both in its own shaders/.
-SHADERS_DIRS = (_ROOT / "shaders", _ROOT / "vendor" / "MagicMoireStudio" / "shaders")
+# Includes are found in the module's own folder, then in SHADERS_DIRS (prelude.py).
 
 
 class ManifestError(ValueError):

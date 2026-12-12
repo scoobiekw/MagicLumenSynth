@@ -1,0 +1,57 @@
+{
+  "id": "key",
+  "version": "0.1.0",
+  "name": "Key",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "matte", "kind": "picture", "name": "Matte"}
+  ],
+  "mix": true,
+  "parameters": [
+    {"id": "key", "type": "choice", "choices": ["chroma", "luma", "difference"], "default": "chroma", "group": "Key",
+     "tip": "What is keyed out: a screen's colour (chroma), the bright or the dark (luma), or what hasn't changed from a clean plate (difference)"},
+    {"id": "tolerance", "type": "float", "range": [0, 0.5], "default": 0.15, "group": "Key",
+     "tip": "How near a colour must be to the key colour (or, for difference, to the clean plate's) to be keyed out"},
+    {"id": "softness", "type": "float", "range": [0, 0.5], "default": 0.1, "group": "Key",
+     "tip": "How wide the ramp from keyed out to kept is, centred on the tolerance"},
+    {"id": "screen", "type": "choice", "choices": ["green", "blue", "picked"], "default": "green", "group": "Chroma",
+     "tip": "The key colour: a green or a blue screen, or key colour (clicking the screen in a Viewer showing this Key picks it)"},
+    {"id": "key_colour", "type": "color", "default": "#00b140", "group": "Chroma",
+     "tip": "The colour keyed out when screen is picked; clicking the screen in a Viewer showing this Key sets it"},
+    {"id": "spill", "type": "float", "range": [0, 1], "default": 0.5, "group": "Chroma",
+     "tip": "Spill suppression: how much of the key colour is taken out of what is kept (a green fringe turns grey)"},
+    {"id": "low", "type": "float", "range": [0, 1], "default": 0.5, "group": "Luma",
+     "tip": "The luma key keeps what is brighter than this (with keep outside, darker)"},
+    {"id": "low_soft", "type": "float", "range": [0, 1], "default": 0.05, "group": "Luma",
+     "tip": "How wide the ramp at low is"},
+    {"id": "high", "type": "float", "range": [0, 1], "default": 1, "group": "Luma",
+     "tip": "The luma key keeps what is darker than this (with keep outside, brighter)"},
+    {"id": "high_soft", "type": "float", "range": [0, 1], "default": 0, "group": "Luma",
+     "tip": "How wide the ramp at high is"},
+    {"id": "keep", "type": "choice", "choices": ["inside", "outside"], "default": "inside", "group": "Luma",
+     "tip": "Keep the levels between low and high, or those outside them"},
+    {"id": "auto", "type": "toggle", "default": false, "group": "Luma",
+     "tip": "Otsu's level in place of low: the level that best splits the picture in two, as the Tracker's auto"},
+    {"id": "clean_plate", "type": "trigger", "group": "Difference",
+     "tip": "Keep the current frame as the clean plate: the difference key then keeps only what differs from it"},
+    {"id": "clear_plate", "type": "trigger", "group": "Difference", "tip": "Forget the clean plate"},
+    {"id": "clip_black", "type": "float", "range": [0, 1], "default": 0, "group": "Matte",
+     "tip": "Matte under this goes to 0 (keyed out)"},
+    {"id": "clip_white", "type": "float", "range": [0, 1], "default": 1, "group": "Matte",
+     "tip": "Matte over this goes to 1 (kept)"},
+    {"id": "grow", "type": "float", "range": [-0.1, 0.1], "default": 0, "group": "Matte",
+     "tip": "Moves the matte's edge out (or, under 0, chokes it in), in half the picture's height"},
+    {"id": "blur", "type": "float", "range": [0, 0.1], "default": 0, "group": "Matte",
+     "tip": "Softens the matte: averaged over a box this far each way, in half the picture's height"},
+    {"id": "invert", "type": "toggle", "default": false, "group": "Matte"},
+    {"id": "view", "type": "choice", "choices": ["result", "matte", "checkerboard"], "default": "result", "group": "View",
+     "tip": "What the picture output shows: the keyed picture, the matte, or the key over a checkerboard to tune against"}
+  ],
+  "passes": [
+    {"fragment": "key.frag", "include": ["LumenKey.glsl"]}
+  ],
+  "services": ["key"]
+}
