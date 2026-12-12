@@ -751,7 +751,7 @@ class App:
                 "dmx": self.dmx_state(),
                 "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
                 "frame": self.frame, "fps": dict(self.meter.status(), setting=self.setting()),
-                "looks": host.look_names(), "mappings": host.mapping_names(),
+                "looks": host.group_library.names(), "mappings": host.mapping_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),

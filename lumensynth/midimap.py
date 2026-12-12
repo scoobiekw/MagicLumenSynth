@@ -12,8 +12,8 @@ the target, binds it, and stops learning (cancel() stops it without binding).
   a Trigger (/lumensynth/<instance>/<trigger>, or /lumensynth/tap): the next note or CC press.
       A note on (velocity above 0) or a CC above 0 then fires it, with the Trigger's own quantize;
       note offs and a button's release (CC 0) do nothing. A Trigger fired with arguments
-      (Host.triggers() "args": a Router's look, its input and the Look's name) is learned with
-      them, and each set of arguments is a target of its own.
+      (Host.triggers() "args": a Group's swap, the library Group's name; a Router's look, its input
+      and the name) is learned with them, and each set of arguments is a target of its own.
   one value of a parameter (learn(address, value=v), e.g. a Router's /program 3: a button that
       cuts input 3 to Program): the next note or CC press. Pressing it then sets that value.
 The message that binds a control only binds it. One control drives one target (a target being

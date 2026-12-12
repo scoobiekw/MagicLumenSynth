@@ -125,7 +125,7 @@ native-size sampling, which B can get back later with a cheaper wire format.
 
 ### Time T1: the timeline owns the clips (Watchout, disguise)
 
-Tracks hold clips with a start and a length. A clip *is* content: a media file or a Look, which
+Tracks hold clips with a start and a length. A clip *is* content: a media file or a Group, which
 the timeline creates and destroys as the playhead moves. Track order is Z order.
 
 - **For:** it is the mental model of a media server; TRT falls out.
@@ -142,7 +142,7 @@ section in the patch has:
 - per track, clips. A clip is a span of time during which one chain feeds that layer. The track
   is in effect a Bus router whose Program the timeline sets, so a clip off the timeline is idle;
 - per track, lanes of keyframes on any parameter (by its OSC address) and cue points that fire
-  Triggers (Take, load a Look, play a media module).
+  Triggers (Take, a Group's Swap, play a media module).
 
 - **For:**
   - Everything the timeline does is something the control path already does: set a value, fire

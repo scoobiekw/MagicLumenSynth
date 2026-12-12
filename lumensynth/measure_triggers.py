@@ -1,5 +1,5 @@
 """Triggers from Measurements (docs/modulation-sources.md, "Triggers from Measurements"; #120): a
-Measurement crossing a level fires a Trigger, such as a Take, a Look or an Auto.
+Measurement crossing a level fires a Trigger, such as a Take, a Swap or an Auto.
 
 A mapping fires on the way up past `level`, and re-arms only once the Measurement falls back below
 `level - gap`, so a value jittering around the level fires once. It starts disarmed: a Measurement
