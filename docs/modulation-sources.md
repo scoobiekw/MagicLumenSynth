@@ -66,10 +66,10 @@ Modulator**, either an LFO or a Follower; stacking them stays out of scope.
   Tracker's `x` one-to-one.
 - The filters run in `Values.advance` with the frame's `dt`, so each Follower shapes its own
   copy: one parameter can follow a band tightly while another follows it lazily.
-- A missing Measurement reads 0. That covers a deleted Tracker, a Look loaded where its Tracker
-  isn't, or no audio device. The page shows the source as missing, and the setting is kept for
+- A missing Measurement reads 0. That covers a deleted Tracker, a library Group placed or swapped in
+  where its Tracker isn't, or no audio device. The page shows the source as missing, and the setting is kept for
   when the input returns.
-- A Follower names a Tracker by its **instance name**, not its id. So a Look that carries one
+- A Follower names a Tracker by its **instance name**, not its id. So a library Group that carries one
   finds whichever Tracker of that name the patch has, and renaming a Tracker updates the
   Followers that follow it.
 - **Saving and control** work as they do for LFOs:
@@ -98,14 +98,15 @@ sender's per-target cap, to the same targets as the parameter feedback.
 
 ### Triggers from Measurements
 
-A Measurement crossing a level can **fire a Trigger**, such as a Take, a Look or an Auto. It
+A Measurement crossing a level can **fire a Trigger**, such as a Take, a Group's Swap or an Auto. It
 fires on the way up past `level`, and re-arms only once the Measurement falls back below
 `level - gap`, so it doesn't chatter. Examples: the red dye covering 40% of the dish fires a
-Take; the artist walking into the PTZ's view loads a Look. Each such Trigger is a
+Take; the artist walking into the PTZ's view swaps a Group. Each such Trigger is a
 host-level mapping, kept in the patch, beside the MIDI ones.
 
 Built (#120): each Measurement's row on an input's panel has a **+ Trigger…** picker listing every
-Trigger in the patch (a Router's Look once per input and Look). Each mapping shows under the row
+Trigger in the patch (a Group's Swap once per library Group; the deprecated Router look once per input and
+library Group). Each mapping shows under the row
 with its level and gap, and ✕ removes it; a new one starts at level 0.5, gap 0.05. A mapping
 starts disarmed, so a Measurement already above its level when the patch loads or the mapping
 is made fires only after it has fallen below `level - gap` and risen again: loading a patch

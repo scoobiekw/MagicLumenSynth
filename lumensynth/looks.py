@@ -1,22 +1,19 @@
-"""Looks (#74): a saved chain of instances ending in one picture, loaded onto a Router input to
-replace the chain there.
+"""Looks (#74), retired into the Group library (scoobiekw/MagicLumenSynth#246), and the shapes they
+leave behind.
 
-Saving takes the chain upstream of a Router input: the instance wired into it, and every
-instance feeding those, through any wire (field-driven parameters' too), but never the Router
-itself (a wire from it back into the chain, a feedback loop, isn't kept). Loading onto an input
-removes that input's chain, the instances in it that feed nothing outside it, and adds a fresh
-copy with new instance names (<module><n>, never a name the patch had), wired into the input; the
-Host applies it as one live edit (Host.apply_edits), compiled and run once off air.
+A Look was a saved chain of instances ending in one picture, loaded onto a Bus router input to
+replace the chain there. Its file (format 1) is now read as a Group with one output
+(group_library.to_clip), the performer's saved Looks (looks/<name>.json in the settings folder)
+are copied into the Group library once (copy_into_groups), the built-in ones are built-in Groups,
+and loading one is a Group's Swap (swap.py), whose deprecated /look alias still replaces a
+hand-built chain by the walk upstream kept here (upstream, replaced).
 
-Looks are kept in the settings folder's library, looks/<name>.json (store.Library), shared by
-every patch, beside the Looks that ship with the host (rig.LOOKS: the starter rig's, Fringes
-the old starter patch's chain); one the performer saves under a built-in's name is loaded instead:
-    {"format": 1, "output": ["fringes", "picture"],
-     "instances": [{"id": "fringes", "module": "interference", "version": "0.2.0", ...}, ...],
+What stays here is the Look's shape, which the clipboard and the Group library use:
+    {"format": 1, "instances": [{"id": "fringes", "module": "interference", "version": "0.2.0", ...}, ...],
      "wires": [{"from": ["left", "phase"], "to": ["fringes", "beam_a"]}, ...]}
 instances and wires are as in a patch (host.py's docstring): versions pinned, parameter values,
-glides, depths and modulators, so a Look made with an older module version opens as a patch
-does. `output` is the instance and output port wired into the Router input.
+glides, depths and modulators, so a copy made with an older module version opens as a patch
+does. cut and paste_edits are Copy and Paste's (node_graph.py, #242).
 """
 import copy
 import json
@@ -25,10 +22,9 @@ import re
 
 from . import edits as edits_module
 from . import groups as groups_module
-from .edits import ADD, ADD_WIRE_OP, REMOVE, readable, renumber
+from .edits import ADD, ADD_WIRE_OP, readable, renumber
 from .manifest import ManifestError
 from .on_air import reach
-from .rig import looks as built_in_looks
 from .store import Library
 
 LOOKS = "looks"                 # the folder in the settings folder
@@ -59,16 +55,6 @@ def _cut(patch, ids):
     return ([copy.deepcopy(i) for i in patch["instances"] if i["id"] in ids],
             [copy.deepcopy(w) for w in patch["wires"] if inside(w["from"]) and inside(w["to"])],
             [copy.deepcopy(w) for w in patch["wires"] if not inside(w["from"]) and inside(w["to"])])
-
-
-def chain(patch, target):
-    """The Look of the chain upstream of `target` ([instance, input]) in `patch` (as
-    Host.patch() gives). Raises ManifestError if nothing is wired into it."""
-    wire = _wire_into(patch, target)
-    if wire is None:
-        raise ManifestError(f"nothing is wired into {target[0]}/{target[1]}")
-    instances, wires, _ = _cut(patch, upstream(patch, target))
-    return {"format": LOOK_FORMAT, "output": list(wire["from"]), "instances": instances, "wires": wires}
 
 
 def cut(patch, ids):
@@ -108,7 +94,7 @@ def read_clipboard(text):
         raise ManifestError("the clipboard has no boxes to paste: copy boxes in the node graph first") from None
 
 
-def _replaced(patch, target):
+def replaced(patch, target):
     """The instances upstream of `target` that feed nothing but the chain and the target."""
     gone = set(upstream(patch, target))
     while True:
@@ -183,22 +169,6 @@ def _check_format(thing, what):
     fmt = thing.get("format", LOOK_FORMAT)
     if not isinstance(fmt, int) or fmt > LOOK_FORMAT:
         raise ManifestError(f"this {what} is format {fmt}, from a newer MagicLumenSynth; update it to load it")
-
-
-def load_edits(patch, look, target):
-    """The live edits (edits.py) that load `look` onto `target` ([instance, input]) in `patch`.
-    Raises ManifestError for a Look that isn't one."""
-    _check_format(look, "Look")
-    instances, wires, output = look.get("instances"), look.get("wires", []), look.get("output")
-    if not (isinstance(instances, list) and instances and all(isinstance(i, dict) for i in instances)
-            and isinstance(wires, list) and isinstance(output, list) and len(output) == 2):
-        raise ManifestError("a Look has instances, wires and the output wired into the Router input")
-    if output[0] not in {i.get("id") for i in instances}:
-        raise ManifestError(f"the Look's output {output[0]!r} isn't one of its instances")
-    added, names = _add_edits(patch, instances, wires)
-    edits = [{"op": REMOVE, "id": iid} for iid in _replaced(patch, target)] + added
-    edits.append({"op": ADD_WIRE_OP, "from": [names[output[0]], output[1]], "to": list(target)})
-    return edits
 
 
 def _next_name(old, taken):
@@ -279,38 +249,48 @@ def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False, group=None):
     return edits + grouped, [names[i["id"]] for i in instances] + list(new_groups.values())
 
 
-class Looks:
-    """The Looks library in the settings folder."""
+GROUPS = "Groups"                   # the Group library's folder in the settings folder (group_library.py)
+COPIED = ".looks-copied"            # in it: the Looks were copied in (copy_into_groups), so never again
 
-    def __init__(self, folder):
-        """folder: the settings folder; None keeps no Looks (saving one raises ValueError)."""
-        self.library = None if folder is None else Library(os.path.join(folder, LOOKS))
 
-    def names(self):
-        """The Looks' names, the built-in ones included, sorted ignoring case."""
-        own = [] if self.library is None else self.library.names()
-        taken = {n.lower() for n in own}
-        return sorted(own + [n for n in built_in_looks() if n.lower() not in taken], key=str.lower)
+def _same(folder, name, data):
+    """Whether folder/<name>.json holds exactly `data`."""
+    try:
+        with open(os.path.join(folder, name + ".json"), "rb") as f:
+            return f.read() == data
+    except OSError:
+        return False
 
-    def save(self, name, look):
-        """Keep a Look as `name`, replacing one of that name; returns the name as kept. Raises
-        ValueError (no settings folder, a name that can't be a file name) or OSError."""
-        if self.library is None:
-            raise ValueError("there is no settings folder to keep Looks in")
-        return self.library.write(name, look)
 
-    def read(self, name):
-        """The Look called `name` (ignoring case). Raises ValueError if there is none or it
-        can't be read."""
-        try:
-            if self.library is None:
-                raise KeyError(name)
-            return self.library.read(name)
-        except KeyError:
-            key = name.strip().lower() if isinstance(name, str) else None
-            look = next((v for n, v in built_in_looks().items() if n.lower() == key), None)
-            if look is None:
-                raise ValueError(f'there is no Look called "{name}"') from None
-            return look
-        except OSError as e:
-            raise ValueError(f'can\'t read the Look "{name}": {e}') from None
+def copy_into_groups(folder):
+    """Copy the performer's saved Looks, looks/<name>.json in the settings folder `folder`, into
+    the Group library's folder once (scoobiekw/MagicLumenSynth#246): the Group library reads a
+    Look file as a Group with one output. Each is copied byte for byte; one whose name a Group
+    there already has (ignoring case) is copied as "<name> (Look)". The looks folder is left as it
+    was, and a marker file in the Groups folder keeps a later start from copying anything again.
+    Returns the names copied (as kept), in order; [] without a settings folder or a looks folder."""
+    if folder is None:
+        return []
+    source, dest = os.path.join(folder, LOOKS), os.path.join(folder, GROUPS)
+    marker = os.path.join(dest, COPIED)
+    if not os.path.isdir(source) or os.path.exists(marker):
+        return []
+    own = Library(source).names()
+    os.makedirs(dest, exist_ok=True)
+    groups_there, copied = Library(dest), []
+    for name in own:
+        with open(os.path.join(source, name + ".json"), "rb") as f:
+            data = f.read()
+        if any(_same(dest, n, data) for n in (name, f"{name} (Look)")):
+            continue                                    # copied by a start that stopped before the marker
+        kept = name if groups_there.find(name) is None else f"{name} (Look)"
+        if groups_there.find(kept) is not None:
+            continue
+        tmp = os.path.join(dest, kept + ".json.tmp")
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, os.path.join(dest, kept + ".json"))
+        copied.append(kept)
+    with open(marker, "w", encoding="utf-8") as f:
+        json.dump({"copied": copied}, f)
+    return copied

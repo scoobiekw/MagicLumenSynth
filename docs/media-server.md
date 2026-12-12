@@ -18,7 +18,7 @@ clock**. The user wants an optional second way of working, the way a media serve
    does the show.
 
 The media-server mode is a way of *using* the host, not a second host. A show built on the
-timeline must still be a patch that OSC, MIDI, Modulators, Looks and the node graph can reach.
+timeline must still be a patch that OSC, MIDI, Modulators, Groups and the node graph can reach.
 
 ## 1. How things work today, and where it would pinch
 
@@ -82,7 +82,7 @@ picture, back to front. Outputs and Mappings take regions of the Stage.
   - It is a second rendering model beside the graph, with its own control path, its own
     parameters and its own idle rules.
   - Layer properties would not be Parameters, so OSC, MIDI learn, Modulators, glide, Presets and
-    Looks don't reach them, unless all of that is built a second time.
+    Groups don't reach them, unless all of that is built a second time.
   - Effects on the whole stage need the Stage back in the graph as a source, which creates a
     loop between the two models.
   - Blend modes must still agree with `blend.py`, a second place to keep in step.
@@ -103,7 +103,7 @@ modules, and an Output or Mapping takes regions of the Compositor's output.
 
 - **For:**
   - One model. Every layer property is a Parameter, so OSC addresses, MIDI learn, Modulators,
-    Followers, glide, Presets, Looks and TouchOSC come for free.
+    Followers, glide, Presets, Groups and TouchOSC come for free.
   - The node graph still shows the truth: the media-server view is another window onto the same
     patch.
   - Idle rules fall out of `on_air.py`: a hidden layer reads nothing, so its chain idles.
@@ -125,7 +125,7 @@ native-size sampling, which B can get back later with a cheaper wire format.
 
 ### Time T1: the timeline owns the clips (Watchout, disguise)
 
-Tracks hold clips with a start and a length. A clip *is* content: a media file or a Look, which
+Tracks hold clips with a start and a length. A clip *is* content: a media file or a Group, which
 the timeline creates and destroys as the playhead moves. Track order is Z order.
 
 - **For:** it is the mental model of a media server; TRT falls out.
@@ -142,7 +142,7 @@ section in the patch has:
 - per track, clips. A clip is a span of time during which one chain feeds that layer. The track
   is in effect a Bus router whose Program the timeline sets, so a clip off the timeline is idle;
 - per track, lanes of keyframes on any parameter (by its OSC address) and cue points that fire
-  Triggers (Take, load a Look, play a media module).
+  Triggers (Take, a Group's Swap, play a media module).
 
 - **For:**
   - Everything the timeline does is something the control path already does: set a value, fire

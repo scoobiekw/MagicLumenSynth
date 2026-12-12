@@ -23,7 +23,9 @@ A Group file:
   part of its library name). description: a line for the add menu's and the pane's tooltips.
 - format: FORMAT. A file of a higher format, from a newer build, is refused with a message.
 A Look file (looks.py, format 1: "output", no "group") reads as a Group with one output port, its
-output, and no inputs or Controls, so the Looks library can fold into this one (#246).
+output, and no inputs or Controls: Looks are retired into this library (#246). The performer's
+saved Looks are copied in once (looks.copy_into_groups), and the built-in Looks (rig.LOOKS:
+Fringes, Rings, Spirals, Grid) are built-in Groups here.
 
 Placing (place_edits) pastes the file's instances as Paste does (looks.paste_edits: fresh ids
 and names, its top-left box at the point given) with a Group record over them, as one live edit,
@@ -47,6 +49,7 @@ from . import looks
 from .edits import ADD_WIRE_OP, MARK
 from .manifest import ManifestError
 from .messages import PREFIX
+from .rig import looks as built_in_looks
 from .store import check_name, read_json, write_json
 
 FOLDER = "Groups"                   # in the settings folder
@@ -88,6 +91,9 @@ BUILT_IN = {
                                {"id": "position_y", "name": "Y", "param": ["geometry1", "position_y"]},
                                {"id": "scale", "name": "Scale", "param": ["geometry1", "scale"]}]}},
 }
+for _name, _look in built_in_looks().items():   # the retired Looks (#246): Look files, one output each
+    BUILT_IN[_name] = {**_look, "name": _name, "revision": 1,
+                       "description": f"{_name}: two Patterns' phases into Interference (once a built-in Look)"}
 
 
 # ------------------------------------------------------------------ the file

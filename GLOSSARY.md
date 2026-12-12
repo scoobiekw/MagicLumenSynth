@@ -104,6 +104,10 @@ _Avoid_: plugins folder, shader library (for other apps' folders)
 Several instances shown as one box in the node graph (Ctrl+G), with the Group ports and Controls chosen for it; double-click it (or Tab) to open it and edit inside, Ctrl+Shift+G to ungroup. A Group is a view: its instances keep their ids, wires, OSC addresses and MIDI maps, so the patch runs the same. Its id comes from the instances' pool (`group1`), and its Controls answer at `/lumensynth/<group>/<control>` too. The add menu's headings (Sources, Process...) are its **categories**, not groups.
 _Avoid_: module group (a Group has no manifest), subpatch, macro, block, category (the add menu's headings)
 
+**Swap**:
+A Trigger on every Group, `/lumensynth/<group>/swap <name>`, that replaces the Group's inside with a Group from the Group library (or drag one onto it), as one live edit and one undo step. The Group keeps its id, name, position and the wires on its Group ports, so its Controls' addresses and MIDI maps keep working; Controls take the library Group's values.
+_Avoid_: load (what Looks did: it renamed every instance), replace, recall (a Preset's)
+
 **Group port**:
 An input or output on a Group's box, standing for one port of an instance inside it; grouping makes one for each wire crossing the selection's edge, named after the inner port.
 _Avoid_: inlet, outlet, pin, socket
@@ -167,7 +171,7 @@ A module that measures the picture wired into it, such as where the liquid in a 
 _Avoid_: detector, blob tracker
 
 **Trigger**:
-A one-shot action rather than a value, such as Take, loading a Look or tapping the tempo, fired by a button, a MIDI note or OSC.
+A one-shot action rather than a value, such as Take, a Group's Swap or tapping the tempo, fired by a button, a MIDI note or OSC.
 _Avoid_: event, cue (a point on a Show that fires Triggers), bang
 
 **Preset**:
@@ -207,7 +211,7 @@ A span of a Show's track during which one chain feeds that track's Compositor in
 _Avoid_: look (a saved chain), media (the module that plays a file), cue
 
 **Cue**:
-A point on a Show that fires Triggers, such as a Take, loading a Look or playing Media, and can hold the Transport there until Go.
+A point on a Show that fires Triggers, such as a Take, a Swap or playing Media, and can hold the Transport there until Go.
 _Avoid_: scene (a cue recalls no saved state), trigger (what a cue fires), marker
 
 ## Inputs and outputs
@@ -330,9 +334,9 @@ _Avoid_: enabled, active (a hidden point is still live)
 One of a Bus router's two outputs: Program, the input on air, or Preview, the input lined up next.
 _Avoid_: deck, side, channel
 
-**Look**:
-A saved chain of instances ending in one picture, loaded onto a Bus router input to replace the chain there.
-_Avoid_: preset (one module's settings), patch (the whole graph), scene, clip (a span on a Show)
+**Look** (retired):
+Formerly a saved chain on a Bus router input: see **Group** and **Swap**. Saved Looks are now Groups in the Group library, the built-in ones (Fringes, Rings, Spirals, Grid) included, and `/lumensynth/<router>/look <n> <name>` is kept only as a deprecated alias that swaps the Group feeding input n.
+_Avoid_: in new text, for a saved chain: say Group (in the Group library)
 
 **Take**:
 Swapping a Bus router's Program and Preview, as a hard cut; on a Matrix with use take on, landing every Crosspoint change held since the last Take, together.

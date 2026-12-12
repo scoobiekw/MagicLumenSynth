@@ -129,7 +129,7 @@ MagicLumenSynth ships a TouchOSC layout, `MagicLumenSynth.tosc`, for its starter
 app opens first, and File > Open patch > Starter rig). One landscape page has:
 
 - **Router A** and **Router B**: Program and Preview buttons for inputs 1 and 2 (the rig's
-  Looks), **Take**, and Quantize (Now, Beat, Bar).
+  Groups), **Take**, and Quantize (Now, Beat, Bar).
 - **Mixer**: the A–B crossfade, **Auto** with its length in beats, and the blend Mode.
 - **Clock**: **Tap** (tap tempo) and the clock source (Link, Pulse, Resolume, rtpMIDI, USB MIDI): the
   one picked leads the master clock when it is there. Tap tempo always comes last, so it isn't one

@@ -1,0 +1,103 @@
+"""Swap (scoobiekw/MagicLumenSynth#246): replace a Group's inside with a Group from the Group
+library, as one live edit (so one undo step, compiled off air).
+
+    /lumensynth/<group>/swap <name>     a Trigger on every Group (Host.triggers: args ["name"])
+
+The Group keeps its id, its name and its position, so its Controls' addresses
+(/lumensynth/<group>/<control>) and MIDI maps learned on them keep working wherever the library
+Group has a Control of the same id. Its members are removed and the library Group's instances
+added with fresh ids (group_library.place_edits); its Group ports become the library Group's, and
+the wires on the old ones move to the new port of the same direction and id. A Group port the
+library Group lacks loses its wires. Controls take the library Group's values. A Compositor whose
+layer was rewired keeps its order. The Group records the library Group it now holds ("library").
+
+Looks are retired into this (looks.py): the Look alias, /lumensynth/<router>/look <n> <name>
+(deprecated), swaps the Group whose output port feeds Router input n (feeding); where none does,
+it replaces the input's chain as loading a Look did and places the library Group there as a
+Group, so the next load swaps it (look_edits).
+"""
+from . import group_library
+from . import groups as groups_module
+from .edits import ADD_WIRE_OP, ORDER_OP, REMOVE, readable
+from .looks import replaced
+from .manifest import ManifestError
+
+SWAP = "swap"                       # the Trigger: /lumensynth/<group>/swap <name>
+
+
+def _known(patch, gid):
+    g = groups_module.find(patch, gid)
+    if g is None:
+        raise ManifestError(f"no Group {gid!r} in the patch")
+    return g
+
+
+def label(patch, gid, name):
+    """The undo label of a Swap."""
+    g = groups_module.find(patch, gid)
+    return f"Swap {g.get('name') if g else gid} to {name}"
+
+
+def _outside_wires(patch, group):
+    """{(dir, port id): [the far ends of the wires on that Group port]}."""
+    members = set(group["members"])
+    found = {}
+    for p in group.get("ports", []):
+        key = (p["dir"], str(p["id"]).lower())
+        for w in patch["wires"]:
+            if p["dir"] == groups_module.IN and list(w["to"]) == list(p["port"]) and w["from"][0] not in members:
+                found.setdefault(key, []).append(list(w["from"]))
+            elif p["dir"] == groups_module.OUT and list(w["from"]) == list(p["port"]) and w["to"][0] not in members:
+                found.setdefault(key, []).append(list(w["to"]))
+    return found
+
+
+def swap_edits(patch, gid, doc, name=None):
+    """The live edits that swap Group gid's inside in `patch` (Host.patch()'s) for the Group file
+    (or Look file) `doc`, its library name `name`. Raises ManifestError (nothing to apply)."""
+    group = _known(patch, gid)
+    gid = group["id"]
+    at = group.get("position")
+    placed, _ = group_library.place_edits(patch, doc, name=name, at=at)
+    new = next(e for e in placed if e.get("op") == groups_module.GROUP)
+    placed_id = new["id"]
+    new.update({"id": gid, "name": group.get("name") or readable(gid)})
+    if at is not None:
+        new["position"] = list(at)
+    for e in placed:
+        if e.get("op") != groups_module.GROUP and e.get("id") == placed_id:
+            e["id"] = gid                                   # the library mark
+    batch = [{"op": groups_module.UNGROUP, "id": gid}] + [{"op": REMOVE, "id": m} for m in group["members"]]
+    batch += placed
+    ends = _outside_wires(patch, group)
+    for p in new.get("ports") or []:
+        for far in ends.get((p["dir"], str(p["id"]).lower()), []):
+            if p["dir"] == groups_module.IN:
+                batch.append({"op": ADD_WIRE_OP, "from": far, "to": list(p["port"])})
+            else:
+                batch.append({"op": ADD_WIRE_OP, "from": list(p["port"]), "to": far})
+    rewired = {tuple(far)[0] for (d, _), fars in ends.items() if d == groups_module.OUT for far in fars}
+    for inst in patch["instances"]:
+        if inst["id"] in rewired and isinstance(inst.get("order"), list) and inst["order"]:
+            batch.append({"op": ORDER_OP, "id": inst["id"], "order": list(inst["order"])})
+    return batch
+
+
+def feeding(patch, target):
+    """The id of the Group whose output port feeds `target` ([instance, input]), or None."""
+    wire = next((w for w in patch["wires"] if list(w["to"]) == list(target)), None)
+    if wire is None:
+        return None
+    return next((g["id"] for g in groups_module.of(patch) for p in g.get("ports", [])
+                 if p["dir"] == groups_module.OUT and list(p["port"]) == list(wire["from"])), None)
+
+
+def look_edits(patch, doc, target, name):
+    """The Look alias's live edits: the library Group `doc` (called `name`) onto `target`
+    ([router, input]): a Swap of the Group feeding it, else its chain replaced by the Group placed
+    there. Raises ManifestError."""
+    gid = feeding(patch, target)
+    if gid is not None:
+        return swap_edits(patch, gid, doc, name)
+    placed, _ = group_library.place_edits(patch, doc, name=name, into=list(target))
+    return [{"op": REMOVE, "id": iid} for iid in replaced(patch, target)] + placed

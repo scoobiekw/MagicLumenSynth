@@ -186,8 +186,6 @@
   #graph { display: flex; flex-direction: column; height: 100%; }
   #graph .graph-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid var(--line); }
   #graph .graph-bar .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
-  #looks .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
-  #looks .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
   #dmx label { display: block; margin: 3px 0; }
   #dmx .dmx-grid { display: grid; grid-template-columns: repeat(32, 1fr); gap: 1px; margin-top: 4px; }
   #dmx .dmx-grid span { height: 10px; background: #000; outline: 1px solid #333; }
@@ -206,8 +204,7 @@
   #groups .chip.on { outline: 1px solid var(--accent); }
   #groups .folder { flex-basis: 100%; color: var(--dim); font-size: 11px; margin-top: 3px; }
   #groups .msg { color: var(--dim); font-size: 12px; }
-  #looks .lookdrop { border: 1px dashed var(--dim); border-radius: 3px; padding: 1px 6px; font-size: 12px; }
-  .lookdrop.over, #graph .port.lookover { outline: 2px solid var(--accent); stroke: var(--accent); }
+  #graph .node.group-box.swapover .frame { stroke: var(--accent); stroke-width: 2; }   /* a library Group dragged onto it: Swap */
   #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
   #graph .graph-bar .legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   #graph .graph-bar .msg { color: var(--bad); font-size: 12px; }
@@ -1196,16 +1193,26 @@ function measuresGroup() {
   const triggerLabel = t => {
     const inst = t.instance && STATE.instances.find(i => i.id === t.instance);
     const who = inst ? inst.name : "Host";
-    return t.trigger === "look" ? `${who}: Look "${t.args[1]}" on ${t.args[0]}` : `${who}: ${t.trigger}`;
+    if (t.trigger === "swap") {
+      const g = ((STATE.graph || {}).groups || []).find(g => g.id === t.instance);
+      return `${g ? g.name : t.instance}: Swap to "${t.args[0]}"`;
+    }
+    return t.trigger === "look" ? `${who}: ${t.args[1]} on ${t.args[0]} (Look, deprecated)` : `${who}: ${t.trigger}`;
   };
-  const choices = () => {                     // every Trigger, a Router's look once per input and Look
+  const libraryNames = () => (STATE.group_library || []).map(g => g.name);
+  const choices = () => {                     // every Trigger, a Group's swap once per library Group
     const out = [];
     for (const t of STATE.triggers || []) {
       if (!t.args) { out.push({target: t.address, args: [], label: triggerLabel(t)}); continue; }
-      const inst = STATE.instances.find(i => i.id === t.instance);
+      if (t.trigger === "swap") {
+        for (const name of libraryNames())
+          out.push({target: t.address, args: [name], label: triggerLabel({...t, args: [name]})});
+        continue;
+      }
+      const inst = STATE.instances.find(i => i.id === t.instance);   // the Look alias: per input, per name
       for (const input of (inst && inst.inputs) || [])
-        for (const look of STATE.looks || [])
-          out.push({target: t.address, args: [input, look], label: triggerLabel({...t, args: [input, look]})});
+        for (const name of libraryNames())
+          out.push({target: t.address, args: [input, name], label: triggerLabel({...t, args: [input, name]})});
     }
     return out;
   };
@@ -1217,7 +1224,7 @@ function measuresGroup() {
   };
   const update = list => {
     const sig = JSON.stringify([list.map(m => [m.name, m.triggers.map(t => [t.index, t.target, t.args])]),
-                                (STATE.triggers || []).map(t => t.address), STATE.looks]);
+                                (STATE.triggers || []).map(t => t.address), libraryNames()]);
     if (sig !== names) {
       names = sig;
       levels.length = 0;
@@ -1588,7 +1595,6 @@ function render(s) {
                               : "USB MIDI needs python-rtmidi";
   $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi);
-  looksPanel.update(s);
   groupLibraryPanel.update(s);
   dmxPanel.update(s);
   audioPanel.update();
@@ -2144,11 +2150,6 @@ const updates = (() => {
   function start() { if (WINDOW === "main") poll(); }
   return {start, checkNow, describe, openPage, install};
 })();
-// ---------------------------------------------------------------- Looks
-// The Looks library (looks.py): load a Look onto a Router input (replacing the chain there), save
-// the chain on an input as a Look, and learn a MIDI note or button that loads it. A Look can also
-// be dragged from the pane onto a Router input: one of the pane's own input targets, or the
-// Router's input port in the node graph.
 // The DMX pane (#121; dmx.py, settings.check_dmx): which protocol, network and universes DMX in
 // listens on, whether it answers ArtPoll, and a monitor of one universe: its 512 channels (32 a
 // row, brighter for more; hover for the number) and who sends it, how often, and who went quiet.
@@ -2321,128 +2322,22 @@ const audioPanel = (() => {
   return {update};
 })();
 
-const looksPanel = (() => {
-  let box = null, look, input, load, learn, name, save, chips, drops, shown = "";
-  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
-  const target = () => { const [router, n] = (input.value || "/").split("/"); return {router, n: Number(n)}; };
-  const address = key => CFG.control[key].replace("{instance}", target().router);
-  function build() {
-    box = el("div", {className: "box", id: "looks"});
-    box.append(el("h2", {textContent: "Looks"}));
-    look = el("select", {title: "The Looks library"});
-    input = el("select", {title: "The Router input a Look loads onto, or saves from"});
-    load = el("button", {textContent: "Load", title: "Load the Look onto the input, replacing its chain"});
-    load.onclick = () => { if (look.value && input.value) send(address("look"), target().n, look.value); };
-    learn = el("button", {className: "small", textContent: "MIDI"});
-    learn.onclick = () => {
-      if (!look.value || !input.value) return;
-      const learning = learn.classList.contains("learning");
-      api("/api/midi/learn", learning ? {address: null} : {address: address("look"), args: [target().n, look.value]});
-    };
-    name = el("input", {type: "text", placeholder: "name"});
-    save = el("button", {textContent: "Save", title: "Save the input's chain as a Look (replaces one of that name)"});
-    save.onclick = async () => {
-      const n = name.value.trim();
-      if (!n) return name.focus();
-      if (!input.value) return;
-      const r = await send(address("look_save"), target().n, n);
-      if (r.ok) { name.value = ""; look.dataset.want = n; }
-    };
-    name.onkeydown = e => { if (e.key === "Enter") save.onclick(); };
-    const row = cls => el("div", {className: cls || "presets"});
-    const r1 = row(), r2 = row(), r3 = row();
-    r1.append(look, load, learn);
-    r2.append(el("span", {className: "unit", textContent: "onto"}), input);
-    r3.append(name, save);
-    chips = el("div", {className: "chips", title: "Drag a Look onto a Router input: below, or its port in the node graph"});
-    drops = el("div", {className: "chips"});
-    box.append(r1, r2, r3, chips, drops);
-    $("parked").append(box);                // a pane: tiles places it
-    document.addEventListener("dragover", e => {
-      if (!e.dataTransfer.types.includes(LOOK_DRAG)) return;
-      mark(dropTarget(e.target));
-      if (dropTarget(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
-    });
-    document.addEventListener("dragend", () => mark(null));
-    document.addEventListener("drop", e => {
-      const look = e.dataTransfer.getData(LOOK_DRAG), to = look && dropTarget(e.target);
-      mark(null);
-      if (!to) return;
-      e.preventDefault();
-      send(CFG.control.look.replace("{instance}", to.router), to.n, look);
-    });
-  }
-  // Where a dragged Look would load: {router, n} for a Router input under the pointer, else null.
-  const LOOK_DRAG = "text/x-look";
-  function dropTarget(node) {
-    const t = node && node.closest ? node.closest("[data-look-drop], #graph .port[data-dir='in']") : null;
-    if (!t) return null;
-    if (t.dataset.lookDrop) { const [router, n] = t.dataset.lookDrop.split("/"); return {router, n: Number(n), el: t}; }
-    const [id, port] = t.dataset.key.split("/");
-    const inst = ((STATE || {}).instances || []).find(i => i.id === id);
-    const i = inst && inst.inputs ? inst.inputs.indexOf(port) : -1;
-    return i < 0 ? null : {router: id, n: i + 1, el: t};
-  }
-  let marked = null;
-  function mark(to) {
-    const over = to ? to.el : null;
-    if (over === marked) return;
-    if (marked) marked.classList.remove("over", "lookover");
-    marked = over;
-    if (over) over.classList.add(over.dataset.lookDrop ? "over" : "lookover");
-  }
-  function fillDrag(looks, inputs) {
-    chips.textContent = ""; drops.textContent = "";
-    for (const n of looks) {
-      const chip = el("button", {className: "chip", textContent: n, draggable: true, title: `Drag ${n} onto a Router input`});
-      chip.ondragstart = e => { e.dataTransfer.setData(LOOK_DRAG, n); e.dataTransfer.effectAllowed = "copy"; };
-      chips.append(chip);
-    }
-    for (const [value, label] of inputs) {
-      const d = el("span", {className: "lookdrop", textContent: label, title: `Drop a Look here to load it onto ${label}`});
-      d.dataset.lookDrop = value;
-      drops.append(d);
-    }
-  }
-  function fill(select, options) {
-    const keep = select.dataset.want || select.value;
-    select.textContent = "";
-    for (const [value, label] of options) select.append(new Option(label, value));
-    const match = options.find(([v]) => v.toLowerCase() === (keep || "").toLowerCase());
-    if (match) select.value = match[0];
-    delete select.dataset.want;
-  }
-  function update(s) {
-    if (!box) build();
-    const inputs = [];
-    for (const inst of s.instances) {
-      (inst.inputs || []).forEach((port, i) => inputs.push([`${inst.id}/${i + 1}`, `${inst.name} ${port.replace(/^input/, "input ")}`]));
-    }
-    const sig = JSON.stringify([s.looks, inputs]);
-    if (sig !== shown) {
-      shown = sig;
-      fill(look, (s.looks || []).map(n => [n, n]));
-      fill(input, inputs);
-      fillDrag(s.looks || [], inputs);
-    }
-    load.disabled = !look.value || !input.value;
-    const midi = s.midi || {}, key = input.value ? address("look").toLowerCase() : "";
-    const args = JSON.stringify([target().n, look.value]);
-    const learning = midi.learning === key && JSON.stringify(midi.learning_args || []) === args;
-    const m = (midi.mappings || []).find(m => m.target === key && JSON.stringify(m.args || []) === args);
-    learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
-    learn.title = learning ? "Press a note or button on your MIDI controller (click to stop)"
-                           : "MIDI learn: a note or button that loads this Look onto this input";
-  }
-  return {update};
-})();
 // ---------------------------------------------------------------- Group library (#244)
 // The Group library (group_library.py: the settings folder's Groups folder, and the Groups that
 // ship with the host). The pane lists them, a folder's together; drag one onto the node graph (its
 // canvas, a wire or an input port) or choose one and Add it. File > Import Group… and Export Group
 // read and write a Group file (the app window's file dialogs; a browser's file picker and download).
 const GROUP_DRAG = "text/x-group";
+// Swap (swap.py, #246): a Group's inside becomes a library Group's; it keeps its id, name and the
+// wires on its ports, so its Controls' addresses and MIDI maps keep working. One undo step.
+const swapGroup = (gid, name) => send(CFG.control.swap.replace("{instance}", gid), name);
+// Save chain to library (a Bus router input's right-click): the chain upstream of the input is
+// grouped, unless a Group already feeds it, and saved to the Group library (one undo step).
+async function saveChain(router, port) {
+  const name = prompt("Save the chain on this input to the Group library as:", "");
+  if (name === null || !name.trim()) return null;
+  return send(CFG.control.look_save.replace("{instance}", router), port, name.trim());
+}
 function pickTextFile() {                   // a browser's file picker: the file's text
   return new Promise(resolve => {
     const input = Object.assign(document.createElement("input"), {type: "file", accept: ".json,application/json"});
@@ -2479,7 +2374,7 @@ async function exportGroupFile(name) {
   return {ok: true};
 }
 const groupLibraryPanel = (() => {
-  let box = null, list, add, exp, del, msg, shown = "", chosen = null, groups = [];
+  let box = null, list, add, exp, del, msg, onto, swap, learn, shown = "", chosen = null, groups = [], placed = "";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const say = t => { msg.textContent = t || ""; };
   function build() {
@@ -2504,8 +2399,20 @@ const groupLibraryPanel = (() => {
     };
     const bar = el("div", {className: "presets"});
     bar.append(add, exp, imp, del);
+    onto = el("select", {title: "A Group in the patch, whose inside Swap replaces"});
+    swap = el("button", {textContent: "Swap", title: "Swap the Group's inside for the chosen library Group: it keeps "
+      + "its name, its wires and its Controls' addresses (or drag a library Group onto a Group's box)"});
+    swap.onclick = async () => { if (chosen && onto.value) { const r = await swapGroup(onto.value, chosen); say(r.ok ? "" : r.error); } };
+    learn = el("button", {className: "small", textContent: "MIDI"});
+    learn.onclick = () => {
+      if (!chosen || !onto.value) return;
+      const learning = learn.classList.contains("learning");
+      api("/api/midi/learn", learning ? {address: null} : {address: swapAddress(), args: [chosen]});
+    };
+    const row = el("div", {className: "presets"});
+    row.append(el("span", {className: "unit", textContent: "onto"}), onto, swap, learn);
     msg = el("div", {className: "msg"});
-    box.append(list, bar, msg);
+    box.append(list, bar, row, msg);
     $("parked").append(box);                // a pane: tiles places it
   }
   function fill() {
@@ -2525,10 +2432,21 @@ const groupLibraryPanel = (() => {
     }
     if (!sorted.length) list.append(el("span", {className: "msg", textContent: "No Groups yet: right-click a Group in the node graph > Save to Group library"}));
   }
-  function buttons() {
+  const swapAddress = () => CFG.control.swap.replace("{instance}", onto.value);
+  function buttons(s) {
     const g = groups.find(g => g.name === chosen);
     add.disabled = exp.disabled = !g;
     del.disabled = !g || g.builtin;
+    swap.disabled = !g || !onto.value;
+    const midi = (s || STATE || {}).midi || {}, key = onto.value ? swapAddress().toLowerCase() : "";
+    const args = JSON.stringify([chosen]);
+    const learning = !!key && midi.learning === key && JSON.stringify(midi.learning_args || []) === args;
+    const m = key && (midi.mappings || []).find(m => m.target === key && JSON.stringify(m.args || []) === args);
+    learn.disabled = swap.disabled && !learning;
+    learn.classList.toggle("learning", learning);
+    learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
+    learn.title = learning ? "Press a note or button on your MIDI controller (click to stop)"
+                           : "MIDI learn: a note or button that swaps this library Group onto this Group";
   }
   function update(s) {
     if (!box) build();
@@ -2540,7 +2458,15 @@ const groupLibraryPanel = (() => {
       else if (chosen) chosen = groups.find(g => g.name.toLowerCase() === chosen.toLowerCase()).name;
       fill();
     }
-    buttons();
+    const inPatch = ((s.graph || {}).groups || []).map(g => [g.id, g.name]);
+    if (JSON.stringify(inPatch) !== placed) {   // the Groups Swap can act on
+      placed = JSON.stringify(inPatch);
+      const keep = onto.value;
+      onto.textContent = "";
+      for (const [id, name] of inPatch) onto.append(new Option(`${name} (${id})`, id));
+      if (inPatch.some(([id]) => id === keep)) onto.value = keep;
+    }
+    buttons(s);
   }
   return {update};
 })();
@@ -3976,14 +3902,22 @@ const graphPane = (() => {
       addMenu(e);
     });
     view.addEventListener("dragover", e => {
-      if (graph && e.dataTransfer.types.includes(GROUP_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+      if (graph && e.dataTransfer.types.includes(GROUP_DRAG)) {
+        e.preventDefault(); e.dataTransfer.dropEffect = "copy";
+        const t = groupDrop(e.target);
+        markSwap(t && t.swap ? e.target.closest(".node.group-box") : null);
+      }
     });
+    view.addEventListener("dragleave", e => { if (e.target === view) markSwap(null); });
+    document.addEventListener("dragend", () => markSwap(null));
     view.addEventListener("drop", e => {    // a Group from the Group library pane
       const name = e.dataTransfer.getData(GROUP_DRAG);
       if (!name || !graph) return;
       e.preventDefault();
       const p = point(e), target = groupDrop(e.target);
-      if (target === null) return say("Drop a Group on the canvas, a wire or an input port");
+      markSwap(null);
+      if (target === null) return say("Drop a Group on the canvas, a wire, an input port or a Group");
+      if (target.swap) return swapGroup(target.swap, name).then(r => say(r.ok ? "" : r.error));
       placeGroup(name, [Math.round(p.x), Math.round(p.y)], target);
     });
     svg.addEventListener("mousedown", e => {
@@ -4073,6 +4007,13 @@ const graphPane = (() => {
                                 "text-anchor": dir === "in" ? "start" : "end"});
     label.textContent = (p.name || p.id).replace(/_/g, " ");
     c.onmousedown = e => { e.stopPropagation(); e.preventDefault(); if (b.id !== IN && b.id !== OUT) dragWire(k, dir); };
+    const router = dir === "in" && !b.members && (STATE.instances || []).find(i => i.id === b.id && i.inputs);
+    if (router && router.inputs.includes(p.id)) c.addEventListener("contextmenu", e => {   // a Bus router input
+      e.preventDefault(); e.stopPropagation();
+      menubar.popup([{label: "Save chain to library…", title: "Group the chain wired into this input (unless it is a "
+        + "Group) and keep it in the Group library", fn: () => saveChain(b.id, p.id).then(r => r && say(r.ok ? "" : r.error))}],
+        e.clientX, e.clientY);
+    });
     g.append(c, label);
   }
   function drawBox(b) {
@@ -4212,9 +4153,14 @@ const graphPane = (() => {
   // library Group is placed from the add menu or dropped from the Group library pane: on the
   // canvas, onto a wire (wired through) or onto an input port (its first output feeds it).
   function groupMenu(e, b) {
+    const library = STATE.group_library || [];
     menubar.popup([{label: "Open", fn: () => openGroup(b.id)},
                    {label: "Save to Group library…", title: "Keep it in the Group library, to add to any patch",
                     fn: () => saveGroup(b.id)},
+                   {label: "Swap with", enabled: library.length > 0,
+                    title: "Its inside becomes the library Group's: it keeps its name, wires and Controls' addresses",
+                    items: library.map(g => ({label: g.name, title: g.description || g.name,
+                                              fn: () => swapGroup(b.id, g.name).then(r => say(r.ok ? "" : r.error))}))},
                    {label: "Ungroup", fn: () => edit([{op: "ungroup", id: b.id}])}], e.clientX, e.clientY);
   }
   async function saveGroup(id) {
@@ -4234,11 +4180,20 @@ const graphPane = (() => {
     }
     say(r.ok ? `Saved to the Group library as ${r.name}` : (r.error || "Can't save that Group"));
   }
+  let swapMarked = null;                    // the Group box a dragged library Group would swap
+  function markSwap(g) {
+    if (g === swapMarked) return;
+    if (swapMarked) swapMarked.classList.remove("swapover");
+    swapMarked = g;
+    if (g) g.classList.add("swapover");
+  }
   async function placeGroup(name, at, target) {     // target: {on: a wire's [instance, input]} or {into: an input}
     pasted(await api("/api/groups", {action: "place", name, at, ...(target || {})}));
   }
-  function groupDrop(t) {                   // where a dragged library Group lands: {} the canvas, {on}, {into}, or null
+  function groupDrop(t) {                   // where a dragged library Group lands: {} the canvas, {on}, {into}, {swap}, or null
     if (t.classList.contains("hit")) return {on: t.dataset.to.split("/")};
+    const box = t.closest && t.closest(".node.group-box");
+    if (box && !t.classList.contains("port")) return {swap: box.dataset.id};   // onto a Group: Swap
     if (!(t.classList.contains("port") && t.dataset.dir === "in")) return {};
     const [id, port] = t.dataset.key.split("/");
     if (id === IN || id === OUT) return null;

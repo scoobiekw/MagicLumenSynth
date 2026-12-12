@@ -23,7 +23,8 @@ HTTP API (JSON in and out):
   GET  /api/config            what the page needs once: title, canvas sizes, Stage white range,
                               beats per bar's limit, the control addresses it sends to
                               ("param" has {instance} and {param} to fill in, "preset_save",
-                              "preset_recall", "look" and "look_save" {instance}), the OSC
+                              "preset_recall", "swap" (a Group's) and the deprecated
+                              "look" and "look_save" {instance}), the OSC
                               addresses' help, host_error (why there is no Host: no GL here),
                               what MIDI learn takes ("midi_learn": midimap.learnable), the panes
                               ("layout": their ids, the optional ones, names, a Viewer pane's
@@ -55,7 +56,7 @@ HTTP API (JSON in and out):
                               the patch's Outputs ("outputs": [{"id", "name"}], what Full preview offers),
                               the Patches library's names ("patches") and the running patch's
                               name there ("patch_name": None until it is saved or opened),
-                              the Looks in the library ("looks") and a Router's inputs ("inputs"),
+                              a Router's inputs ("inputs"),
                               the Group library ("group_library": GroupLibrary.listing),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
@@ -186,7 +187,7 @@ from .feedback import FEEDBACK_PORT, OscFeedback
 from .group_library import GroupExists, parse as parse_group
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
-                   MEASURE_TRIGGER,
+                   MEASURE_TRIGGER, SWAP_ADDRESS,
                    PARAM_ADDRESS, PICK_ADDRESS,
                    PRESET_ADDRESS, SALVO_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
@@ -241,7 +242,8 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "salvo_save": SALVO_ADDRESS.replace("{action}", "save"),          # a Matrix's: {instance} to fill in
     "salvo_load": SALVO_ADDRESS.replace("{action}", "load"),
-    "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # <input> <name>
+    "swap": SWAP_ADDRESS,                                                   # {instance}: a Group; <name>
+    "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # deprecated: <input> <name>
     "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
 log = logging.getLogger("lumensynth.app")
 
@@ -762,7 +764,7 @@ class App:
                 "dmx": self.dmx_state(),
                 "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
                 "frame": self.frame, "fps": dict(self.meter.status(), setting=self.setting()),
-                "looks": host.look_names(), "group_library": host.group_library.listing(),
+                "group_library": host.group_library.listing(),
                 "mappings": host.mapping_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),

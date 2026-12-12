@@ -14,9 +14,10 @@ Look on air; the Mixer starts on A. The chains are copies of the built-in Looks,
 module in rig order (Fringes is interference1, pattern1 and pattern2, as the starter patch was
 before the rig).
 
-LOOKS are the built-in Looks (looks.py's format): every Looks library has them beside the
-performer's own (looks.Looks), and a Look the performer saves under one of their names is the
-one loaded. Fringes is the starter patch before the rig, without its Output.
+LOOKS are the built-in Looks (looks.py's format), retired into the Group library (#246): they are
+built-in Groups there (group_library.BUILT_IN), beside the performer's own, and a Group the
+performer saves under one of their names is the one used. Each chain of the rig is a Group of
+its Look's instances. Fringes is the starter patch before the rig, without its Output.
 """
 import copy
 
@@ -48,13 +49,14 @@ ROUTERS = {"routera": ("Router A", ["Fringes", "Rings"]), "routerb": ("Router B"
 VIEWERS = [("viewer_a", "Viewer A", ["routera", "program"]), ("viewer_b", "Viewer B", ["routerb", "program"]),
            ("composition", "Composition", ["mixer", "picture"]), ("last_preview", "Last preview", None)]
 
-# The Viewers along the top, then the node graph beside the parameters (#77), and the clock over the Looks.
+# The Viewers along the top, then the node graph beside the parameters (#77), and the clock over the Group
+# library.
 LAYOUT = {"windows": [{"id": "main", "root": {
     "split": "column", "sizes": [0.4, 0.6], "children": [
         {"split": "row", "sizes": [0.25] * 4, "children": [{"pane": VIEWER_PANE_PREFIX + v[0]} for v in VIEWERS]},
         {"split": "row", "sizes": [0.8, 0.2], "children": [
             {"split": "row", "sizes": [0.55, 0.45], "children": [{"pane": "graph"}, {"pane": "parameters"}]},
-            {"split": "column", "sizes": [0.4, 0.6], "children": [{"pane": "clock"}, {"pane": "looks"}]}]}]}}]}
+            {"split": "column", "sizes": [0.4, 0.6], "children": [{"pane": "clock"}, {"pane": "groups"}]}]}]}}]}
 
 
 def looks():
@@ -64,7 +66,7 @@ def looks():
 
 def starter():
     """A fresh copy of the starter patch: the rig."""
-    instances, wires, chains = [], [], []
+    instances, wires, chains, groups = [], [], [], []
     for router, (_, names) in ROUTERS.items():
         for n, look_name in enumerate(names, 1):
             look = LOOKS[look_name]
@@ -73,7 +75,12 @@ def starter():
             chains += [{**copy.deepcopy(i), "id": ids[i["id"]], "seed": i["seed"] + seed} for i in look["instances"]]
             wires += [{"from": [ids[w["from"][0]], w["from"][1]], "to": [ids[w["to"][0]], w["to"][1]]}
                       for w in look["wires"]]
-            wires.append({"from": [ids[look["output"][0]], look["output"][1]], "to": [router, f"input{n}"]})
+            output = [ids[look["output"][0]], look["output"][1]]
+            wires.append({"from": output, "to": [router, f"input{n}"]})
+            groups.append({"id": f"group{len(groups) + 1}", "name": look_name,
+                           "members": [ids[i["id"]] for i in look["instances"]],
+                           "ports": [{"id": output[1], "dir": "out", "port": output}], "controls": [],
+                           "collapsed": True, "library": {"name": look_name, "revision": 1}})
     for router, (name, _) in ROUTERS.items():
         instances.append({"id": router, "module": "router", "name": name,
                           "params": {"program": 1, "preview": 2, "quantize": "next_beat"}})
@@ -91,7 +98,8 @@ def starter():
               {"from": ["mixer", "picture"], "to": ["output1", "picture"]}]
     return {"format": PATCH_FORMAT, "stage_white": 5200.0,
             "clock": {"priority": ["link", "pulse", "resolume", "rtpmidi", "usb_midi", "tap"], "beats_per_bar": 4},
-            "layout": copy.deepcopy(LAYOUT), "instances": instances + chains, "wires": wires}
+            "layout": copy.deepcopy(LAYOUT), "instances": instances + chains, "wires": wires,
+            "groups": groups}
 
 
 STARTER_PATCH = starter()

@@ -242,7 +242,7 @@ def test_the_listing_follows_files_changed_on_disk(tmp_path):
     lib.save("Mine", {**saved(), "description": "a longer two"}, replace=True)
     assert [x["description"] for x in lib.listing() if x["name"] == "Mine"] == ["a longer two"]
     lib.delete("Mine")
-    assert [x["name"] for x in lib.listing()] == ["Layer FX"]
+    assert [x["name"] for x in lib.listing()] == sorted(group_library.BUILT_IN, key=str.lower)   # the built-in ones (#246: the Looks too)
 
 
 def test_a_look_file_in_the_groups_folder_is_listed_and_reads_as_a_group(tmp_path):
@@ -289,10 +289,10 @@ def test_saving_marks_the_group_with_its_library_name_and_revision_as_an_edit():
     assert group_library.MARK in edits.IN_PLACE
 
 
-def test_the_group_library_pane_is_a_fixed_pane_that_starts_hidden_beside_the_looks():
+def test_the_group_library_pane_is_a_fixed_pane_in_the_default_layout_where_the_looks_were():
     assert "groups" in layout.FIXED and layout.PANE_NAMES["groups"] == "Group library"
     lay = layout.default(layout.panes_for([]))
-    assert {"pane": "groups", "window": "main", "near": "looks", "side": "bottom"} in lay["hidden"]
+    assert "groups" in json.dumps(lay["windows"]) and "groups" not in json.dumps(lay.get("hidden", []))
 
 
 # --- Through the Host (GL)
@@ -446,10 +446,10 @@ def test_save_place_export_and_import_through_the_http_api(tmp_path):
     a = App(tmp_path / "one")
     try:
         state = a.json("/api/state")
-        ids = [b["id"] for b in state["graph"]["instances"] if b["module"] == "pattern"][:2]
-        grouped = a.post("/api/edit", {"edits": [{"op": "group", "ids": ids}]})
-        assert grouped["ok"], grouped
-        gid = a.json("/api/state")["graph"]["groups"][0]["id"]
+        grouped = {m for g in state["graph"].get("groups", []) for m in g["members"]}    # the rig's chains (#246)
+        ids = [b["id"] for b in state["graph"]["instances"] if b["id"] not in grouped and b["module"] == "viewer"][:2]
+        assert a.post("/api/edit", {"edits": [{"op": "group", "ids": ids}]})["ok"]
+        gid = next(g["id"] for g in a.json("/api/state")["graph"]["groups"] if g["members"] == ids)
         r = a.post("/api/groups", {"action": "save", "group": gid, "name": "Starter bit"})
         assert r == {"ok": True, "name": "Starter bit", "revision": 1}
         again = a.post("/api/groups", {"action": "save", "group": gid, "name": "starter bit"})

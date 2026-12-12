@@ -72,10 +72,16 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
     /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
-    /lumensynth/<router>/look <n> <name>   load a Look (looks.py) onto its input n (or a port id),
-                                           replacing the chain there, as a live edit (a Trigger
-                                           fired with arguments; triggers() lists it)
-    /lumensynth/<router>/look/save <n> <name>   save the chain on input n as a Look
+    /lumensynth/<group>/swap <name>        Swap (swap.py): the Group's inside becomes the library
+                                           Group <name>; it keeps its id, name and the wires on its
+                                           ports, so its Controls' addresses keep working (a
+                                           Trigger fired with an argument; triggers() lists it)
+    /lumensynth/<router>/look <n> <name>   deprecated (Looks are retired into the Group library):
+                                           swap the Group feeding its input n (or a port id) for
+                                           the library Group <name>, or replace the chain there
+                                           with it, placed as a Group (swap.look_edits)
+    /lumensynth/<router>/look/save <n> <name>   deprecated: Save chain to library, the chain on
+                                           input n grouped (unless it is a Group) and saved as <name>
     /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>    a Mapping's surface (mapping.py): a
     /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>      corner of its corner pin or input
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>         region (frame-relative, +y down;
@@ -200,8 +206,8 @@ from . import groups as groups_module
 from . import layout as layout_module
 from . import mapping as mapping_module
 from . import looks as looks_module
+from . import swap as swap_module
 from . import node_graph
-from .looks import Looks
 from . import group_library as group_library_module
 from .group_library import GroupLibrary
 from . import matrix as matrix_module, routers
@@ -255,8 +261,9 @@ PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or rec
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
 SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (matrix.py)
 SALVO_ACTIONS = ("save", "load", "remove")
-LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name> (looks.py)
+LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name>: the deprecated alias (swap.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
+SWAP_ADDRESS = PREFIX + "/{instance}/swap"      # /lumensynth/<group>/swap <name> (swap.py)
 PICK = "pick"                       # /lumensynth/<tracker or key>/pick <x> <y>: its hue (a Key's colour) there
 PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
 SURFACE_ADDRESS = PREFIX + "/{instance}/surface/{surface}/{which}/{n}"   # a Mapping's corner (feedback too)
@@ -449,8 +456,11 @@ class Host:
         self.fps_readout = ""
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
-        self.looks = Looks(folder)          # the Looks library, in the settings folder (looks.py)
         self.group_library = GroupLibrary(folder)   # saved Groups, in the settings folder (group_library.py)
+        try:                                # the retired Looks library, copied into the Group library once
+            looks_module.copy_into_groups(folder)
+        except OSError as e:
+            log.warning("couldn't copy the saved Looks into the Group library: %s", e)
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
@@ -905,6 +915,9 @@ class Host:
         look = self._look_message(name, args)
         if look is not None:
             return look
+        swapped = self._swap_message(name, args)
+        if swapped is not None:
+            return swapped
         pick = self._pick_message(name, args)
         if pick is not None:
             return pick
@@ -1020,7 +1033,7 @@ class Host:
         [{"address", "instance" (None for the host's own), "trigger", "quantize"}]. quantize is
         "immediate", "next_beat" or "next_bar" (an instance's choice, where its module lets it
         choose). Tap tempo is the host's. A Trigger fired with arguments lists them as "args"
-        (a Router's look: its input and the Look's name)."""
+        (a Router's look: its input and the library Group's name; a Group's swap: the name)."""
         with self.lock:
             out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"},
                    *({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
@@ -1029,9 +1042,12 @@ class Host:
                 for p in inst.manifest.triggers:
                     out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
                                 "instance": inst.id, "trigger": p.id, "quantize": self._quantize(inst, p)})
-                if is_bus_router(inst):                 # loading a Look: fired with its input and name
+                if is_bus_router(inst):                 # the Look alias: fired with its input and name
                     out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
                                 "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
+            for gid in groups_module.ids(self.fields):  # Swap: fired with the library Group's name
+                out.append({"address": SWAP_ADDRESS.format(instance=gid), "instance": gid,
+                            "trigger": swap_module.SWAP, "quantize": "immediate", "args": ["name"]})
             return out
 
     def fire(self, instance_id, trigger_id, quantize=None):
@@ -1272,7 +1288,7 @@ class Host:
         if notify:
             self._changed()
 
-    # ------------------------------------------------------------ Looks (looks.py)
+    # ------------------------------------------------------------ Swap, and the Look alias (swap.py)
     def _look_target(self, router_id, input_):
         """[router id, input port] for a Router and an input (n: its input n, or a port id).
         Raises ValueError."""
@@ -1304,12 +1320,29 @@ class Host:
         if inst is None or not is_bus_router(inst):
             return None
         if len(args) != 2 or not isinstance(args[1], str):
-            return False, "not an input and a Look's name"
+            return False, "not an input and a library Group's name"
         try:
             if parts[3:]:
                 self.save_look(inst.id, args[0], args[1])
             else:
                 self.load_look(inst.id, args[0], args[1])
+        except (OSError, ValueError) as e:                  # ManifestError is a ValueError
+            return False, str(e)
+        return True, ""
+
+    def _swap_message(self, name, args):
+        """/lumensynth/<group>/swap <name>, else None (an instance's parameter called swap, or a
+        Group's Control, keeps its address)."""
+        parts = name.strip("/").split("/")
+        if not (len(parts) == 3 and parts[0] == PREFIX.strip("/") and parts[2] == swap_module.SWAP):
+            return None
+        g = groups_module.find(self.fields, parts[1])
+        if g is None or self._instance(parts[1]) is not None or groups_module.control(g, parts[2]) is not None:
+            return None
+        if len(args) != 1 or not isinstance(args[0], str):
+            return False, "not a library Group's name"
+        try:
+            self.swap_group(g["id"], args[0])
         except (OSError, ValueError) as e:                  # ManifestError is a ValueError
             return False, str(e)
         return True, ""
@@ -1470,31 +1503,75 @@ class Host:
         if notify:
             self._changed()
 
-    def look_names(self):
-        """The Looks in the library (looks.py), sorted ignoring case."""
-        return self.looks.names()
+    def _library_name(self, name):
+        """A library Group's name as the library has it (`name` matched ignoring case)."""
+        key = str(name).strip().lower()
+        return next((n for n in self.group_library.names() if n.lower() == key), str(name).strip())
 
-    def save_look(self, router_id, input_, name):
-        """Save the chain upstream of a Router input (n, or its port id) as a Look; returns the
-        name as kept. Raises ValueError (nothing wired there, a name that can't be a file name,
-        no settings folder) or OSError."""
-        with self.lock:
-            if self.graph is None:
-                raise RuntimeError("no patch loaded")
-            look = looks_module.chain(self.patch(), self._look_target(router_id, input_))
-        return self.looks.save(name, look)
-
-    def load_look(self, router_id, input_, name):
-        """Load a Look onto a Router input (n, or its port id): its chain is removed and a fresh
-        copy, with new instance names, wired in, as one live edit (apply_edits: compiled and
-        run once off air, swapped in on a frame boundary). Raises ValueError (ManifestError
-        included): no such Look or input, or a Look the host can't run; nothing changes."""
-        look = self.looks.read(name)
+    def swap_group(self, gid, name):
+        """Swap Group gid's inside for the library Group `name` (swap.py), as one live edit
+        (apply_edits: compiled and run once off air, swapped in on a frame boundary; one undo
+        step). Raises ValueError (ManifestError included): no such Group or library Group, or one
+        the host can't run; nothing changes."""
+        doc = self.group_library.read(name)
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             patch = self.patch()
-            self.apply_edits(looks_module.load_edits(patch, look, self._look_target(router_id, input_)))
+            batch = swap_module.swap_edits(patch, gid, doc, self._library_name(name))
+            self.apply_edits(batch, label=swap_module.label(patch, gid, self._library_name(name)))
+
+    def save_look(self, router_id, input_, name):
+        """Save chain to library (the deprecated /look/save): the chain upstream of a Router input
+        (n, or its port id) is grouped, as one undo step, unless a Group's output already feeds it,
+        and that Group is saved to the Group library as `name`, replacing one of that name (as
+        saving a Look did). Returns {"name" as kept, "revision"}. Raises ValueError (nothing wired
+        there, a name that can't be a file name, no settings folder) or OSError."""
+        with self.lock:
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            target = self._look_target(router_id, input_)
+            group_library_module.check(name)                # refused before the patch changes
+            if self.group_library.folder is None:
+                raise ValueError("there is no settings folder to keep Groups in")
+            patch = self.patch()
+            gid = swap_module.feeding(patch, target)
+            if gid is not None:
+                return node_graph.save_group(self, gid, name, replace=True)
+            ids = looks_module.upstream(patch, target)
+            if not ids:
+                raise ManifestError(f"nothing is wired into {target[0]}/{target[1]}")
+            inside = next((g for g in groups_module.of(patch) if set(g["members"]) & set(ids)), None)
+            if inside is not None:
+                raise ManifestError(f"the chain on {target[0]}/{target[1]} holds part of {inside.get('name')}, and "
+                                    "Groups don't nest yet: save that Group, or group the chain by hand")
+            gid = edits_module.free_id(patch, groups_module.PREFIX)
+            self.apply_edits([{"op": groups_module.GROUP, "ids": ids, "id": gid, "name": name.strip()}])
+            try:
+                return node_graph.save_group(self, gid, name, replace=True)
+            except Exception:
+                self.undo()                                 # the grouping too: nothing changes
+                raise
+
+    def load_look(self, router_id, input_, name):
+        """The deprecated Look alias: the library Group `name` onto a Router input (n, or its
+        port id): a Swap of the Group feeding it, else its chain replaced by the Group, as one live
+        edit (swap.look_edits). Raises ValueError (ManifestError included): no such library Group
+        or input, or one the host can't run; nothing changes."""
+        doc = self.group_library.read(name)
+        with self.lock:
+            if self.graph is None:
+                raise RuntimeError("no patch loaded")
+            patch = self.patch()
+            target = self._look_target(router_id, input_)
+            kept = self._library_name(name)
+            gid = swap_module.feeding(patch, target)
+            if gid:
+                label = swap_module.label(patch, gid, kept)
+            else:
+                router = next(i for i in patch["instances"] if i["id"] == target[0])
+                label = f"Add {kept} on {router.get('name') or router['id']} {target[1]}"
+            self.apply_edits(swap_module.look_edits(patch, doc, target, kept), label=label)
 
     def rename_instance(self, old, new):
         """Give an instance a new id; its control addresses follow. Ids are lowercase letters,

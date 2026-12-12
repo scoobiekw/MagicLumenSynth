@@ -169,12 +169,9 @@ def test_the_same_chain_goes_onto_four_compositor_layers():
     assert sum(w["from"] == ["media1", "picture"] for w in patch["wires"]) == 4
 
 
-def test_a_look_is_still_the_chain_cut_out_without_its_inputs():
-    patch = chain_into_compositor()
-    look = looks.chain(patch, ["compositor1", "layer1"])
-    assert set(look) == {"format", "output", "instances", "wires"}
-    assert look["output"] == ["geometry1", "picture"]
-    assert [i["id"] for i in look["instances"]] == ["media1", *THREE]
+def test_the_chain_upstream_of_an_input_is_still_walked_for_save_chain_to_library():
+    patch = chain_into_compositor()                         # Looks are retired (#246); their walk stays
+    assert looks.upstream(patch, ["compositor1", "layer1"]) == ["media1", *THREE]
 
 
 # --- Through the Host and the HTTP API (GL)
