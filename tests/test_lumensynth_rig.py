@@ -1,8 +1,9 @@
 """The starter rig (#78) through the headless Host seam: what the app opens first, and a bundled patch. Two
-Routers, routera and routerb, each with two Looks (Patterns into Interference) on its inputs;
+Routers, routera and routerb, each with two Groups (Patterns into Interference, from the built-in
+Groups that were the built-in Looks, #246) on its inputs;
 their Program buses into the Mixer's A and B; the Mixer's picture, the Composition, into Video
 Out; and Viewers on A, B, the Composition and the last Preview. The old starter chain (two line
-Patterns into Interference) ships as a Look in the library.
+Patterns into Interference) ships as a built-in Group, Fringes, in the Group library.
 
 Time is the Host's own (set_time): the master clock runs at tap tempo's default 120 BPM, so beat
 b falls at b / 2 seconds. Control messages come through the OSC server, as a controller's do.
@@ -137,7 +138,7 @@ def test_the_rigs_own_layout_names_only_panes_the_page_has(host):
     saved = json.dumps(host.patch()["layout"])
     assert '"view"' not in saved
     assert sorted(p for w in host.layout()["windows"] for p in json.dumps(w["root"]).split('"')
-                  if p in ("clock", "looks", "parameters", "graph", "view")) == ["clock", "graph", "looks", "parameters"]
+                  if p in ("clock", "groups", "parameters", "graph", "view")) == ["clock", "graph", "groups", "parameters"]
 
 
 def test_the_rig_sends_its_composition_over_video_out(host, senders):
@@ -187,13 +188,13 @@ def test_auto_on_the_mixer_over_osc_fades_the_composition_to_b_over_four_beats(h
     assert_same_render(host.read_output("mixer"), host.read_output("routerb", "program"))
 
 
-# --- The old starter chain is a Look
+# --- The old starter chain is a built-in Group
 
-def test_the_old_starter_chain_is_a_look_in_a_fresh_library(ctx, tmp_path):
+def test_the_old_starter_chain_is_a_group_in_a_fresh_library(ctx, tmp_path):
     with Host((W, H), ctx=ctx, senders=Senders(), folder=str(tmp_path)) as host:
-        assert "Fringes" in host.look_names()
+        assert "Fringes" in host.group_library.names()
     with Host((W, H), ctx=ctx, senders=Senders()) as host:                     # no settings folder
-        assert "Fringes" in host.look_names()
+        assert "Fringes" in host.group_library.names()
 
 
 def test_the_fringes_look_loaded_onto_a_router_gives_the_old_starter_patchs_picture(ctx, host):
@@ -208,10 +209,10 @@ def test_the_fringes_look_loaded_onto_a_router_gives_the_old_starter_patchs_pict
     assert_same_render(host.read_output("routerb", "preview"), want)
 
 
-def test_a_saved_library_look_of_the_same_name_is_the_one_loaded(host):
+def test_a_saved_library_group_of_the_same_name_is_the_one_loaded(host):
     frame(host, 0)
     host.save_look("routerb", 1, "fringes")                           # the performer's own, saved over it
-    assert [n for n in host.look_names() if n.lower() == "fringes"] == ["fringes"]
+    assert [n for n in host.group_library.names() if n.lower() == "fringes"] == ["fringes"]
     host.load_look("routera", 3, "Fringes")
     host.apply_control_message("/lumensynth/routera/preview", [3])
     frame(host, 1)

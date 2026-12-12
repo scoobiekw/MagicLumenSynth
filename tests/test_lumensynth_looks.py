@@ -1,7 +1,9 @@
-"""Looks (#74) through the headless Host seam: a saved chain of instances ending in one picture,
-saved from a Router input into the Looks library (in the settings folder) and loaded onto a
-Router input, replacing the chain there with a fresh copy. A load is a live edit: compiled and
-run once off air, swapped in on a frame boundary.
+"""Looks (#74) through the headless Host seam, now retired into the Group library
+(scoobiekw/MagicLumenSynth#246): the deprecated /look addresses keep working. .../look/save groups
+the chain upstream of a Router input and saves it to the Group library (in the settings folder);
+.../look loads a library Group onto a Router input, replacing the chain there with a fresh copy
+placed as a Group (or swapping the Group already there). A load is a live edit: compiled and run
+once off air, swapped in on a frame boundary. Saved Looks (looks/) are copied into the library.
 
 The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
 import json
@@ -17,8 +19,8 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth.group_library import BUILT_IN  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
-from lumensynth.rig import LOOKS as BUILT_IN  # noqa: E402
 from test_lumensynth_patches import assert_same_render  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -54,7 +56,7 @@ def rig():
 
 
 def library(*names):
-    """The Looks a library lists: the built-in ones (rig.py) and these."""
+    """The Groups a library lists: the built-in ones (the built-in Looks among them) and these."""
     return sorted([*BUILT_IN, *names], key=str.lower)
 
 
@@ -72,7 +74,7 @@ def test_a_look_saved_from_one_input_and_loaded_onto_another_gives_the_same_pict
     with make_host(ctx, tmp_path) as host:
         host.load_patch(rig())
         buses(host, 1.0)
-        assert host.save_look("router1", 1, "Fringes") == "Fringes"
+        assert host.save_look("router1", 1, "Fringes") == {"name": "Fringes", "revision": 1}
         host.load_look("router1", 2, "fringes")         # names match ignoring case
         for t in (1.5, 2.25):
             program, preview = buses(host, t)
@@ -128,7 +130,7 @@ def test_a_look_made_with_an_older_module_version_opens_pinned_to_it(ctx, tmp_pa
                        "params": {"light": "laser", "balance": -1.0}}], "wires": []}), encoding="utf-8")
     with make_host(ctx, tmp_path) as host:
         host.load_patch(rig())
-        assert host.look_names() == library("Old fringes")
+        assert host.group_library.names() == library("Old fringes")
         host.load_look("router1", 2, "old fringes")
         assert [i["version"] for i in host.patch()["instances"] if i["module"] == "interference"] == ["0.2.0", "0.1.0"]
         _, preview = buses(host, 0.0)
@@ -141,7 +143,7 @@ def test_a_look_keeps_its_values_and_modulators_and_the_library_outlives_the_hos
         host.save_look("router1", 1, "Circles")
     with make_host(ctx, tmp_path) as host:                  # another session, the same settings folder
         host.load_patch(rig())
-        assert host.look_names() == library("Circles")
+        assert host.group_library.names() == library("Circles")
         host.load_look("router1", 2, "Circles")
         copy = next(i for i in host.patch()["instances"] if i["id"] == "pattern1")
         assert copy["seed"] == 5 and copy["params"]["spacing"] == 0.05 and copy["params"]["pattern"] == "circles"
@@ -163,9 +165,9 @@ def test_a_look_saves_from_its_osc_address(ctx, tmp_path):
     with make_host(ctx, tmp_path) as host:
         host.load_patch(rig())
         assert host.apply_control_message("/lumensynth/router1/look/save", [1, "Circles"])
-        assert host.look_names() == library("Circles")
+        assert host.group_library.names() == library("Circles")
         assert not host.apply_control_message("/lumensynth/router1/look/save", [3, "Nothing"])   # the spare
-        assert host.look_names() == library("Circles")
+        assert host.group_library.names() == library("Circles")
 
 
 def test_refused_loads_leave_the_patch_as_it_was(ctx, tmp_path):
@@ -180,7 +182,7 @@ def test_refused_loads_leave_the_patch_as_it_was(ctx, tmp_path):
         assert host.patch() == before
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:     # no settings folder
         host.load_patch(rig())
-        assert host.look_names() == library()                # only the built-in ones
+        assert host.group_library.names() == library()                # only the built-in ones
         with pytest.raises(ValueError, match="settings folder"):
             host.save_look("router1", 1, "Fringes")
 

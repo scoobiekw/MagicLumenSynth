@@ -77,3 +77,8 @@ def test_looks_saved_after_the_copy_are_not_copied(tmp_path):
     looks.copy_into_groups(str(tmp_path))
     a_look(tmp_path, "Later")                                   # an older build, run since
     assert looks.copy_into_groups(str(tmp_path)) == []
+
+
+def test_the_looks_go_into_the_group_librarys_own_folder():
+    from lumensynth import group_library
+    assert looks.GROUPS == group_library.FOLDER

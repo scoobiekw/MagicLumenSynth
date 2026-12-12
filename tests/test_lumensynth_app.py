@@ -372,8 +372,8 @@ def test_selecting_a_box_brings_the_parameters_tab_forward_and_tells_every_windo
     needs_gl()
     a = App(tmp_path)
     try:
-        a.post("/api/layout", {"op": "tab", "pane": "parameters", "to": "looks"})
-        a.post("/api/layout", {"op": "activate", "pane": "looks"})
+        a.post("/api/layout", {"op": "tab", "pane": "parameters", "to": "groups"})
+        a.post("/api/layout", {"op": "activate", "pane": "groups"})
         first = a.json("/api/state")["selection"]
         picked = a.post("/api/select", {"instance": "pattern1"})
         state = a.json("/api/state")
@@ -387,7 +387,7 @@ def test_selecting_a_box_brings_the_parameters_tab_forward_and_tells_every_windo
     def groups(node):
         return [node] if "tabs" in node else [g for c in node.get("children", []) for g in groups(c)]
     assert groups(state["layout"]["windows"][0]["root"]) == [
-        {"tabs": ["looks", "parameters"], "active": "parameters"}]                # Parameters shows
+        {"tabs": ["groups", "parameters"], "active": "parameters"}]                # Parameters shows
     assert state["selection"]["instance"] == "pattern1" and state["selection"]["n"] > first["n"]
     assert again["ok"] and hidden["selection"] == {"instance": "pattern2", "n": state["selection"]["n"] + 1}
     assert "parameters" in [h["pane"] for h in hidden["layout"]["hidden"]]        # selecting doesn't unhide it
@@ -560,7 +560,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     # (layout.py), the Router's buses and the labels of quantize and follows choices
     config = app.json("/api/config")
     panes = config["layout"]
-    assert panes["fixed"] == ["clock", "looks", "parameters", "graph", "dmx", "audio"]   # no main view: Viewers
+    assert panes["fixed"] == ["clock", "groups", "parameters", "graph", "dmx", "audio"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
     assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Mapping pane (#66)
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
@@ -851,7 +851,7 @@ def test_its_ports_settings_folder_and_title_are_its_own():
     assert settings.FOLDER == "MagicLumenSynth"
 
 
-def test_the_page_lists_saves_and_loads_looks_onto_a_routers_inputs(tmp_path):
+def test_the_page_lists_the_group_library_and_the_deprecated_look_addresses_still_save_and_load(tmp_path):
     needs_gl()
     (tmp_path / "last_patch.json").write_text(json.dumps(
         {"format": 2, "instances": [{"id": "router1", "module": "router"},
@@ -863,10 +863,11 @@ def test_the_page_lists_saves_and_loads_looks_onto_a_routers_inputs(tmp_path):
         control = a.json("/api/config")["control"]
         look, save = (control[k].replace("{instance}", "router1") for k in ("look", "look_save"))
         state = a.json("/api/state")
-        assert state["looks"] == sorted(rig.LOOKS, key=str.lower)      # the built-in ones
-        assert instance(state, "router1")["inputs"] == ["input1", "input2"]   # where a Look can go
-        assert a.control(save, 1, "Wide")["ok"]
-        assert a.json("/api/state")["looks"] == sorted([*rig.LOOKS, "Wide"], key=str.lower)
+        names = [g["name"] for g in state["group_library"]]
+        assert set(rig.LOOKS) <= set(names)                                 # the built-in Looks are built-in Groups
+        assert instance(state, "router1")["inputs"] == ["input1", "input2"]   # where /look can go
+        assert a.control(save, 1, "Wide")["ok"]                             # Save chain to library
+        assert "Wide" in [g["name"] for g in a.json("/api/state")["group_library"]]
         done = a.control(look, 2, "Wide")
         assert done["ok"]
         preview(a, "pattern2", after=done["frame"])                          # the copy runs

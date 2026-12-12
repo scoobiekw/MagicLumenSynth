@@ -19,7 +19,7 @@ Group, so the next load swaps it (look_edits).
 from . import group_library
 from . import groups as groups_module
 from .edits import ADD_WIRE_OP, ORDER_OP, REMOVE, readable
-from .looks import _replaced
+from .looks import replaced
 from .manifest import ManifestError
 
 SWAP = "swap"                       # the Trigger: /lumensynth/<group>/swap <name>
@@ -100,4 +100,4 @@ def look_edits(patch, doc, target, name):
     if gid is not None:
         return swap_edits(patch, gid, doc, name)
     placed, _ = group_library.place_edits(patch, doc, name=name, into=list(target))
-    return [{"op": REMOVE, "id": iid} for iid in _replaced(patch, target)] + placed
+    return [{"op": REMOVE, "id": iid} for iid in replaced(patch, target)] + placed
