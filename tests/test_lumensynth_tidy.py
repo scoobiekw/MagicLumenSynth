@@ -12,18 +12,18 @@ from lumensynth import Host, node_graph, rig  # noqa: E402
 from lumensynth.node_graph import BOX  # noqa: E402
 
 
-def box(iid, inputs=("picture",), outputs=("picture",), group="Process", fields=()):
-    return {"id": iid, "position": None, "group": group,
+def box(iid, inputs=("picture",), outputs=("picture",), category="Process", fields=()):
+    return {"id": iid, "position": None, "category": category,
             "inputs": [{"id": p} for p in inputs], "outputs": [{"id": p} for p in outputs],
             "fields": [{"id": p} for p in fields]}
 
 
 def source(iid, outputs=("picture",)):
-    return box(iid, inputs=(), outputs=outputs, group="Sources")
+    return box(iid, inputs=(), outputs=outputs, category="Sources")
 
 
 def output(iid):
-    return box(iid, outputs=("picture",), group="Outputs")
+    return box(iid, outputs=("picture",), category="Outputs")
 
 
 def wire(src, dst, out="picture", inp="picture", feedback=False):
@@ -184,7 +184,7 @@ def test_the_starter_rig_lays_out_with_no_crossings_or_overlaps():
             assert places[w["from"][0]][0] < places[w["to"][0]][0], w
     fed, wired = {w["from"][0] for w in g["wires"]}, {w["to"][0] for w in g["wires"]}
     sinks = [b["id"] for b in g["instances"]                   # a Viewer following the last Preview
-             if b["group"] == "Outputs" and b["id"] in wired and b["id"] not in fed]   # has no wire
+             if b["category"] == "Outputs" and b["id"] in wired and b["id"] not in fed]   # has no wire
     assert sinks and {places[i][0] for i in sinks} == {max(x for x, _ in places.values())}
 
 

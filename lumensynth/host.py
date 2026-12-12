@@ -45,6 +45,10 @@ network before local, and tap tempo is always last) and beats per bar (1-16, def
 id. `measures_out` lists the Measurements sent out over OSC (by name; absent: none).
 `measure_triggers` lists Triggers fired by a Measurement crossing a level (measure_triggers.py):
 [{"measure", "target" (a Trigger's address), "args", "level", "gap"}].
+`groups` (format 5) collapses instances into Groups in the node graph (groups.py): a view, so
+what runs is the same; each Group's Controls also answer at /lumensynth/<group>/<control>
+(and /norm, /depth, /mod/<setting>), forwarded to the inner parameter (resolve), and feedback
+sends them there too. A Group naming an instance the patch hasn't loses it (groups.prune).
 `canvas` (absent: the host's size) sets the canvas the patch runs at. `layout` is where
 the window's panes are, in which windows (layout.py; format 3: older patches open with the
 default layout; layout() and edit_layout()). Any other
@@ -192,6 +196,7 @@ from .messages import PREFIX, address_key, first_number, whole
 from . import compositor as compositor_module
 from . import edits as edits_module
 from . import graph_history
+from . import groups as groups_module
 from . import layout as layout_module
 from . import mapping as mapping_module
 from . import looks as looks_module
@@ -620,6 +625,12 @@ class Host:
             self.stage_white = patch.get("stage_white", self.stage_white)
             self.clock.load(patch.get("clock"))
             self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
+            if groups_module.FIELD in self.fields:      # a Group names only instances the patch has
+                kept = groups_module.prune({"instances": [{"id": i} for i in instances],
+                                            "wires": copy.deepcopy(patch.get("wires", [])),
+                                            groups_module.FIELD: self.fields.pop(groups_module.FIELD)})
+                if groups_module.FIELD in kept:
+                    self.fields[groups_module.FIELD] = kept[groups_module.FIELD]
             self.measures_out = list(dict.fromkeys(str(n) for n in patch.get("measures_out", [])))
             self.measure_triggers = [(m, measure_triggers_module.Crossing(m["level"], m["gap"], "falls" in m))
                                      for m in map(_measure_trigger, patch.get("measure_triggers", [])) if m]
@@ -822,11 +833,15 @@ class Host:
 
     def resolve(self, address):
         """(instance, parameter, suffix) for a control address, or None if the host has no such
-        parameter. suffix is "", "norm", "depth" or a modulator's "mod/<setting>[/norm]"."""
+        parameter. suffix is "", "norm", "depth" or a modulator's "mod/<setting>[/norm]". A
+        Group's Control's address (/lumensynth/<group>/<control>...) gives its inner parameter's."""
         parts = [p for p in address.lower().split("/") if p]
         if len(parts) not in (3, 4, 5, 6) or parts[0] != PREFIX.strip("/"):
             return None
         suffix = "/".join(parts[3:])
+        inner = groups_module.target(self.fields, parts[1], parts[2]) if self._instance(parts[1]) is None else None
+        if inner is not None:
+            parts[1:3] = [inner[0].lower(), inner[1].lower()]
         inst = self._instance(parts[1])
         p = inst.manifest.parameter(parts[2]) if inst else None
         mod = len(parts) >= 5 and parts[3] == "mod" and parts[4] in MOD_SETTINGS and (
@@ -1487,6 +1502,10 @@ class Host:
                 raise ValueError(f"an instance id is lowercase letters, digits and _, not {new!r}")
             if new != inst.id and self._instance(new) is not None:
                 raise ValueError(f"there is already an instance {new!r}")
+            if groups_module.find(self.fields, new) is not None:
+                raise ValueError(f"there is already a Group {new!r}")
+            if groups_module.FIELD in self.fields:          # its Group's members, ports and Controls follow it
+                self.fields[groups_module.FIELD] = groups_module.rename(self.fields[groups_module.FIELD], inst.id, new)
             if "layout" in self.fields:                     # a Viewer's pane follows it
                 self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
             self.graph.rename(inst.id, new)
@@ -1542,6 +1561,7 @@ class Host:
             if edits is None:               # only a gesture's start or end: nothing to apply
                 return False
             edited = edits_module.apply(before, edits, self._main_ports)
+            self._check_controls(edited)
             self._record_mappings(before, edited, edits, undoing)
         except Exception:                   # nothing applied: the undo history as it was
             for iid, state in saved.items():
@@ -1557,6 +1577,15 @@ class Host:
         after = self.patch()
         self._graph_history.record(label or graph_history.label(before, edits, after), before, after)
         return True
+
+    def _check_controls(self, edited):
+        """Raises ManifestError for a Group's Control on a parameter its instance's module hasn't."""
+        raw = {i["id"]: i for i in edited["instances"]}
+        for g in groups_module.of(edited):
+            for c in g.get("controls", []):
+                iid, pid = c["param"]
+                if self.module_of(raw[iid]).parameter(pid) is None:
+                    raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
 
     def undo(self):
         """Take back the node graph's last step (graph_history.py), as a live edit. Raises
@@ -1618,6 +1647,9 @@ class Host:
             self._regrow_mappings(edited)
         elif not self._swap_in(before, edited, edits, label):
             return False
+        self.fields.pop(groups_module.FIELD, None)      # the Groups as edited (a view: nothing compiles)
+        if groups_module.of(edited):
+            self.fields[groups_module.FIELD] = copy.deepcopy(groups_module.of(edited))
         self._forget_surfaces(before, edited)
         return True
 
@@ -1953,6 +1985,18 @@ class Host:
             out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout])]
             out += [(measure_address(n), [float(self.measured.value(n))])
                     for n in self.measures_out if n in self.measured]
+            out += self._control_feedback(out)
+        return out
+
+    def _control_feedback(self, sent):
+        """Each Group's Controls' feedback (host locked): what `sent` (controls()) has at the inner
+        parameter's address and those below it, at the Control's own."""
+        out = []
+        for g in groups_module.of(self.fields):
+            for c in g.get("controls", []):
+                inner = PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1])
+                own = PARAM_ADDRESS.format(instance=g["id"], param=c["id"])
+                out += [(own + a[len(inner):], v) for a, v in sent if a == inner or a.startswith(inner + "/")]
         return out
 
     # ------------------------------------------------------------ Ableton Link (link_clock.py)

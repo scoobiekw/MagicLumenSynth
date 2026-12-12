@@ -21,8 +21,10 @@ does. `output` is the instance and output port wired into the Router input.
 import copy
 import json
 import os
+import re
 
 from . import edits as edits_module
+from . import groups as groups_module
 from .edits import ADD, ADD_WIRE_OP, REMOVE, readable, renumber
 from .manifest import ManifestError
 from .on_air import reach
@@ -72,12 +74,24 @@ def chain(patch, target):
 def cut(patch, ids):
     """The clipboard's copy of the instances `ids` (matched ignoring case) in `patch` (as
     Host.patch() gives): the Look's shape without an output, plus "inputs", the wires into them
-    from instances not copied (Paste with inputs repeats them). Raises ManifestError for no ids
-    or one the patch hasn't."""
+    from instances not copied (Paste with inputs repeats them). An id may be a Group's
+    (groups.py): its members are copied, and its record goes in "groups". Raises ManifestError
+    for no ids or one the patch hasn't."""
     if not isinstance(ids, (list, tuple)) or not ids:
         raise ManifestError("select one or more boxes to copy")
-    instances, wires, inputs = _cut(patch, [edits_module.instance(patch, i)["id"] for i in ids])
-    return {"format": LOOK_FORMAT, "instances": instances, "wires": wires, "inputs": inputs}
+    chosen, records = [], []
+    for i in ids:
+        g = groups_module.find(patch, i)
+        if g is not None:
+            records.append(copy.deepcopy(g))
+            chosen += g["members"]
+        else:
+            chosen.append(edits_module.instance(patch, i)["id"])
+    instances, wires, inputs = _cut(patch, chosen)
+    clip = {"format": LOOK_FORMAT, "instances": instances, "wires": wires, "inputs": inputs}
+    if records:
+        clip[groups_module.FIELD] = records
+    return clip
 
 
 def clipboard_text(clip):
@@ -186,9 +200,49 @@ def load_edits(patch, look, target):
     return edits
 
 
+def _next_name(old, taken):
+    """A pasted Group's name: its number counted on ("Layer FX 1" -> "Layer FX 2"), or a number
+    added, until no Group in `taken` (lowercase names) has it."""
+    m = re.match(r"^(.*?)(\d+)$", old)
+    base, n = (m.group(1), int(m.group(2)) + 1) if m else (old + " ", 2)
+    while f"{base}{n}".lower() in taken:
+        n += 1
+    return f"{base}{n}"
+
+
+def _group_edits(patch, records, names, offset):
+    """The group edits that give pasted copies of the Groups `records` (a clip's) fresh ids and
+    names, their members, ports and Controls following the copies' ids (`names`), and {old: new}."""
+    taken = {"instances": [*patch["instances"], *({"id": n} for n in names.values())],
+             groups_module.FIELD: copy.deepcopy(groups_module.of(patch))}
+    shown = {str(g.get("name", "")).lower() for g in groups_module.of(patch)}
+    out, new_ids = [], {}
+    for g in records:
+        if not (isinstance(g, dict) and isinstance(g.get("members"), list)
+                and all(m in names for m in g["members"])):
+            raise ManifestError("a Group to paste names boxes that aren't pasted with it")
+        gid = edits_module.free_id(taken, groups_module.PREFIX)
+        taken[groups_module.FIELD].append({"id": gid})
+        old_name = str(g.get("name") or "")
+        name = groups_module._shown(gid) if not old_name or old_name == groups_module._shown(str(g.get("id"))) \
+            else _next_name(old_name, shown)
+        shown.add(name.lower())
+        try:
+            edit = {"op": groups_module.GROUP, "ids": [names[m] for m in g["members"]], "id": gid, "name": name,
+                    "ports": [{**p, "port": [names[p["port"][0]], p["port"][1]]} for p in g.get("ports", [])],
+                    "controls": [{**c, "param": [names[c["param"][0]], c["param"][1]]} for c in g.get("controls", [])]}
+        except (KeyError, TypeError, IndexError):
+            raise ManifestError(f"a Group to paste has ports or Controls of boxes it hasn't: {g!r}") from None
+        if _point(g.get("position")):
+            edit["position"] = [round(g["position"][0] + offset[0]), round(g["position"][1] + offset[1])]
+        out.append(edit)
+        new_ids[g.get("id")] = gid
+    return out, new_ids
+
+
 def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False):
     """The live edits (edits.py) that paste `clip` (cut, or a Look) into `patch`, as one batch,
-    and the pasted instances' new ids in the clip's order. The copies get new ids and display
+    and the pasted instances' new ids in the clip's order, then its Groups'. The copies get new ids and display
     names, and keep the wires between them, their values, glides, depths and modulators; a
     Follower of a copied instance's Measurement follows the copy's. at: [x, y] where the clip's
     top-left box goes; else each box moves by offset. inputs: the clip's inputs are wired into the
@@ -213,7 +267,8 @@ def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False):
                 raise ManifestError(f"an input to paste goes into a pasted box, not {w!r}") from None
             if source is not None:
                 edits.append({"op": ADD_WIRE_OP, "from": [source, port], "to": [into, to]})
-    return edits, [names[i["id"]] for i in instances]
+    grouped, new_groups = _group_edits(patch, clip.get(groups_module.FIELD) or [], names, offset)
+    return edits + grouped, [names[i["id"]] for i in instances] + list(new_groups.values())
 
 
 class Looks:
