@@ -5,7 +5,7 @@ the target, binds it, and stops learning (cancel() stops it without binding).
   a parameter (/lumensynth/<instance>/<param>, a float or a choice), or a modulator's depth,
       rate, min or max, or a Follower's gain, attack or release (/lumensynth/<instance>/<param>/mod/<setting>):
       the next CC that moves. Its values
-      0-127 then set the target's /norm (0..1 through its curve), so they glide as any change
+      0-127 then set the target's /norm (0..1 through its curve, over its Range), so they glide as any change
       does.
   a toggle (/lumensynth/<instance>/<param>): the next note or CC press. A note on then flips
       it; a CC sets it on above 0 and off at 0 (a latching switch, or held while pressed).
@@ -281,7 +281,7 @@ class MidiMap:
             if norm is None:            # no modulator, or not one with that setting
                 return None
         else:
-            norm = to_norm(p, v)
+            norm = to_norm(p, v, inst.values.range(p))
         return min(max(round(norm * 127), 0), 127)
 
     def _kind(self, target):

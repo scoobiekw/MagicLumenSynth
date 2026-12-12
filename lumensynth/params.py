@@ -20,8 +20,12 @@ Momentum can carry it a little past its range when it is sent back the other way
 clamped), and it takes its glide's value at the end of each frame, so only once the glide is
 done is where it goes independent of the frame rate.
 
-A control value can arrive in real units, or as 0..1 through the parameter's curve (/norm);
-either way it is clamped to the range. Text (a name, such as an Output's sender) is 1 .. 255
+A float has a Range: Min..Max, its manifest's range unless the patch narrows it for the instance
+(set_range; scoobiekw/MagicLumenSynth#284). The Range is a hard limit in that patch: a control
+value can arrive in real units, clamped to the Range, or as 0..1 through the parameter's curve
+over the Range (/norm: a slider's travel, a MIDI CC, TouchOSC), so a log parameter stays log
+inside it. (A field-driven float's wire still varies it per pixel around its value, by its depth,
+which can reach past the Range.) Text (a name, such as an Output's sender) is 1 .. 255
 characters, spaces trimmed. A whole float (an index) rounds to the nearest whole number, modulated or not. Field-driven depths are in the parameter's units per
 unit of the wire's scalar reading, clamped to +/- the range's width.
 
@@ -29,7 +33,8 @@ A float, choice or toggle can carry a modulator (modulators.py: an LFO or a Foll
 shader sees is then curve(min + (max - min) x clamp01(norm(base) + depth x swing)), the base being
 the gliding value (a choice's index and a toggle's 0/1 go through 0..1 the same way), the swing
 the LFO's wave or the Follower's shaped Measurement, and Min..Max the modulator's window (0 and
-1 by default, which is clamp(curve(norm(base) + depth x swing))). On a rate parameter the
+1 by default, which is clamp(curve(norm(base) + depth x swing))). A float's norm and curve are
+over its Range, so its Depth and Window are shares of the Range and modulation never leaves it. On a rate parameter the
 modulated value is the speed, and its position keeps accumulating, so it never jumps. advance() hands every Follower the frame's
 Measurements (a measurements.Snapshot), as it hands the LFOs the master clock's reading.
 """
@@ -46,20 +51,22 @@ _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 SCALES = {"halve": 0.5, "double": 2.0}    # a rate's ÷2 and ×2 buttons: /lumensynth/<instance>/<rate>/halve, /double (#279)
 
 
-def from_norm(p, v):
-    """0..1 -> real units through the parameter's curve (clamped)."""
+def from_norm(p, v, span=None):
+    """0..1 -> real units through the parameter's curve (clamped), over `span` (lo, hi): its
+    Range (Values.range), the manifest's range by default."""
     v = min(max(float(v), 0.0), 1.0)
-    lo, hi = p.range
+    lo, hi = span or p.range
     if p.curve == "log":
         return lo * (hi / lo) ** v
     return lo + v * (hi - lo)
 
 
-def to_norm(p, value):
-    """Real units -> 0..1 through the parameter's curve; a choice's place in its choices."""
+def to_norm(p, value, span=None):
+    """Real units -> 0..1 through the parameter's curve over `span` (as from_norm); a choice's
+    place in its choices."""
     if p.type == "choice":
         return p.choices.index(value) / max(len(p.choices) - 1, 1)
-    lo, hi = p.range
+    lo, hi = span or p.range
     if p.curve == "log":
         return math.log(value / lo) / math.log(hi / lo)
     return (value - lo) / (hi - lo)
@@ -148,12 +155,21 @@ class Values:
     `overrides` are the parameters the patch or a control message has set: one that follows a
     host-wide value (manifest "follows") takes the host's until it is set."""
 
-    def __init__(self, manifest, params=None, glide=None, depth=None, per_beat=None, mods=None, seed=0):
+    def __init__(self, manifest, params=None, glide=None, depth=None, per_beat=None, mods=None, seed=0,
+                 ranges=None):
         """per_beat: the rate parameters that are a speed per beat (others are ignored).
         mods: {parameter id: modulator settings} (modulators.py; others are ignored).
-        seed: the instance's, which makes its random LFOs repeatable."""
+        seed: the instance's, which makes its random LFOs repeatable.
+        ranges: {float id: [min, max]}, the Ranges the patch narrows (others, and ones that
+        aren't one, are ignored)."""
         self.manifest = manifest
-        params, glide, depth, mods = (manifest.current_ids(d) for d in (params, glide, depth, mods))   # old ids
+        params, glide, depth, mods, ranges = (manifest.current_ids(d) for d in (params, glide, depth, mods, ranges))
+        self.ranges = {}                # float id -> its Range (lo, hi), where the patch narrows it
+        for k, v in (ranges or {}).items():
+            p = manifest.parameter(k)
+            span = self._span(p, v if isinstance(v, (list, tuple)) else [v])
+            if span is not None and span != tuple(p.range):
+                self.ranges[p.id] = span
         rates = {p.id for p in manifest.parameters if p.rate}
         self.per_beat = {k for k in (per_beat or ()) if isinstance(k, str) and k in rates}
         self.glide_override = {k: float(v) for k, v in (glide or {}).items() if self._float(k)}
@@ -197,6 +213,7 @@ class Values:
             mine, theirs = getattr(self, store), getattr(fresh, store)
             setattr(self, store, {k: mine.get(k, v) for k, v in theirs.items()})
         self.mods = {k: v for k, v in self.mods.items() if k in ids}
+        self.ranges = {k: v for k, v in self.ranges.items() if k in fresh.glides}
         self.overrides &= ids
         self.weighed_by = fresh.weighed_by
         self.manifest = manifest
@@ -215,6 +232,52 @@ class Values:
     def glide_time(self, p):
         return self.glide_override.get(p.id, p.glide)
 
+    def range(self, p):
+        """p's Range, (lo, hi) in real units: the patch's, else its manifest's."""
+        return self.ranges.get(p.id, p.range)
+
+    @staticmethod
+    def _span(p, args):
+        """args [min, max] as a Range for float p, (lo, hi), or None if they aren't one: inside
+        the manifest's range (clamped to it), whole for a whole parameter (rounded), Min below Max."""
+        if p is None or p.type != "float" or len(args) != 2:
+            return None
+        lo, hi = number(args[0]), number(args[1])
+        if lo is None or hi is None:
+            return None
+        lo, hi = (min(max(v, p.range[0]), p.range[1]) for v in (lo, hi))
+        if p.whole:
+            lo, hi = float(round(lo)), float(round(hi))
+        return (lo, hi) if lo < hi else None
+
+    def set_range(self, pid, args):
+        """Set float pid's Range to args [min, max] (see _span), or back to its manifest's range
+        with no args. Its value, if outside the new Range, glides to the nearest end. True if it
+        was one."""
+        p = self.manifest.parameter(pid)
+        if p is None or p.type != "float":
+            return False
+        if not args:
+            self.ranges.pop(p.id, None)
+            return True
+        span = self._span(p, args)
+        if span is None:
+            return False
+        if span == tuple(p.range):
+            self.ranges.pop(p.id, None)
+        else:
+            self.ranges[p.id] = span
+        v = self.targets[p.id]
+        if not span[0] <= v <= span[1]:
+            v = min(max(v, span[0]), span[1])
+            self.targets[p.id] = v
+            self.glides[p.id].set(v, self.glide_time(p))
+        return True
+
+    def range_settings(self):
+        """{float id: [min, max]}, the Ranges the patch narrows, as a patch keeps them."""
+        return {pid: list(span) for pid, span in self.ranges.items()}
+
     @staticmethod
     def _depth(p, arg):
         v = number(arg)
@@ -225,13 +288,14 @@ class Values:
 
     def coerce(self, p, args, norm=False):
         """A control message's arguments as a value for p in real units, or None if they
-        aren't one. Floats clamp to the range."""
+        aren't one. Floats clamp to their Range (/norm: through the curve over it)."""
         arg = args[0] if args else None
         if p.type == "float":
             v = number(arg)
             if v is None:
                 return None
-            v = from_norm(p, v) if norm else min(max(v, p.range[0]), p.range[1])
+            lo, hi = self.range(p)
+            v = from_norm(p, v, (lo, hi)) if norm else min(max(v, lo), hi)
             return float(round(v)) if p.whole else v
         if p.type == "choice":
             if isinstance(arg, str):
@@ -280,7 +344,7 @@ class Values:
 
     def scale(self, pid, factor):
         """Multiply float pid's value as set by `factor` (a rate's ×2 or ÷2 button), clamped to its
-        range, as setting it would; True if it is a float."""
+        Range (the patch's Min..Max, else its manifest's), as setting it would; True if it is a float."""
         p = self.manifest.parameter(pid)
         if p is None or p.type != "float":
             return False
@@ -389,7 +453,8 @@ class Values:
             return base
         swing = mod.depth * mod.value(self.clock)
         if p.type == "float":
-            value = from_norm(p, mod.window(to_norm(p, base) + swing))
+            span = self.range(p)
+            value = from_norm(p, mod.window(to_norm(p, base, span) + swing), span)
             return float(round(value)) if p.whole else value     # an index stays whole
         if p.type == "choice":
             n = len(p.choices) - 1

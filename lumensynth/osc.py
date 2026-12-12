@@ -6,7 +6,10 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
                                            toggles: 1/0, no argument toggles)
     /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none): at once, or at
                                            the next beat or bar of the master clock
-    /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log)
+    /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log), over
+                                           its Range
+    /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (none: back
+                                           to the module's own range); values clamp to it
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<rate>/halve    a rate's ÷2 button: half as fast (stops at its range's end)
     /lumensynth/<instance>/<rate>/double   its ×2 button: twice as fast (stops at its range's end)

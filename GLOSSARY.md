@@ -166,6 +166,10 @@ _Avoid_: LOD, resolution
 A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
 
+**Range** (a parameter's Min and Max in a patch):
+The part of a float parameter's own range, Min to Max, that a patch narrows it to for one instance, set in the Parameters pane's Min/Max view: its slider, MIDI CCs and OSC `/norm` cover Min..Max along its curve, a value outside it is clamped, and its Modulator's Depth and Window are shares of it. A Group's Control shares its parameter's Range. The module's whole range by default, and then nothing is written to the patch.
+_Avoid_: limits, window (a Modulator's Window is inside the Range), bounds
+
 **Window** (a Modulator's Min and Max):
 The part of a parameter's range, Min to Max along its curve, that its Modulator's value is rescaled onto, so the modulated value never leaves it; the whole range by default.
 _Avoid_: clip, limits (it rescales rather than clips)
