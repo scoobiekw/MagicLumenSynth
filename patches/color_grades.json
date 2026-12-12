@@ -1,6 +1,7 @@
 {
   "format": 4,
   "name": "Color: six grades of one picture",
+  "description": "Six Color grades of one photoelastic picture, side by side: duotone, posterize, threshold, channel swap, levels and a hue cycle. Compare each Viewer with the others to see what one setting of Color does.",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

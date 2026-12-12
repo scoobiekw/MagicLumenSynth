@@ -1,0 +1,73 @@
+"""Every bundled patch (patches/*.json, bundled.py) comes with what the app shows of it, its
+"description", and a guide for a user, docs/patches/<file>.md (scoobiekw/MagicLumenSynth#278):
+what it teaches, how it's built, why, and something to try. docs/patches/README.md lists them all
+in a suggested order. No GL: these read files."""
+import json
+import os
+import re
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from lumensynth import bundled  # noqa: E402
+
+GUIDES = os.path.join(ROOT, "docs", "patches")
+SECTIONS = ("## What it teaches", "## How it's built", "## Why it's built that way", "## Try this")
+LONGEST = 300           # characters: the app shows it in a tooltip and a small dialog
+
+
+def patch_files():
+    found = []
+    for path in sorted(bundled.PATCHES_DIR.glob("*.json")):
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(doc.get("name"), str) and doc["name"].strip():
+            found.append((path.stem, doc))
+    return found
+
+
+def read_guide(stem):
+    with open(os.path.join(GUIDES, stem + ".md"), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_there_are_bundled_patches_to_check():
+    assert len(patch_files()) >= 17
+
+
+@pytest.mark.parametrize("stem, doc", patch_files(), ids=[s for s, _ in patch_files()])
+def test_every_bundled_patch_has_a_short_description(stem, doc):
+    text = doc.get("description")
+    assert isinstance(text, str) and text.strip(), f"patches/{stem}.json has no description"
+    assert len(text) <= LONGEST, f"patches/{stem}.json's description is {len(text)} characters; keep it to {LONGEST}"
+    assert bundled.about(doc["name"]) == {"description": text.strip(), "guide": bundled.GUIDES + stem + ".md"}
+
+
+@pytest.mark.parametrize("stem, doc", patch_files(), ids=[s for s, _ in patch_files()])
+def test_every_bundled_patch_has_a_guide_saying_what_how_why_and_what_to_try(stem, doc):
+    assert os.path.exists(os.path.join(GUIDES, stem + ".md")), f"patches/{stem}.json has no guide: docs/patches/{stem}.md"
+    guide = read_guide(stem)
+    assert guide.startswith("# "), f"docs/patches/{stem}.md starts with its title"
+    assert f"patches/{stem}.json" in guide, f"docs/patches/{stem}.md names its patch file"
+    for section in SECTIONS:
+        assert re.search("^" + re.escape(section) + "$", guide, re.M), f"docs/patches/{stem}.md has no '{section}'"
+    tries = guide.split("## Try this", 1)[1].split("\n## ", 1)[0]
+    assert re.search(r"^- ", tries, re.M), f"docs/patches/{stem}.md's Try this has nothing to try"
+
+
+def test_the_guides_index_lists_every_guide_and_no_other():
+    index = read_guide("README")
+    linked = re.findall(r"\]\(([a-z0-9_]+)\.md\)", index.split("## A suggested order", 1)[1].split("\n## ", 1)[0])
+    stems = [s for s, _ in patch_files()]
+    assert sorted(linked) == sorted(stems), "the suggested order lists each bundled patch once"
+    on_disk = sorted(f[:-3] for f in os.listdir(GUIDES) if f.endswith(".md") and f != "README.md")
+    assert on_disk == sorted(stems), "a guide for every bundled patch, and none for a patch that isn't one"
+
+
+def test_descriptions_are_the_menus_tooltips():
+    descriptions = bundled.descriptions()
+    assert sorted(descriptions) == sorted(bundled.names())     # the starter rig too
+    assert descriptions[bundled.STARTER] == bundled.STARTER_DESCRIPTION
+    assert all(descriptions.values())

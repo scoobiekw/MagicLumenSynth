@@ -537,6 +537,21 @@ def test_no_bundled_patch_drifts_a_light_that_isnt_a_laser():
                 assert inst["params"].get("light") == "laser", f"{name}: {inst['id']}"
 
 
+TILT = ("tilt_angle", "fringe_spacing")      # Interference's own tilt fringes: drawn only where Path has no coverage
+
+
+def test_no_bundled_patch_modulates_tilt_fringes_that_a_wired_path_hides():
+    """Interference draws its tilt fringes (Tilt angle, Fringe spacing) only where Path has no
+    coverage: a Phase in Path covers the whole picture, so a Modulator on either changes nothing
+    (scoobiekw/MagicLumenSynth#280: Camera: motion's up and down played a hidden tilt)."""
+    for name in bundled.names():
+        doc = bundled.read(name)
+        pathed = {w["to"][0] for w in doc["wires"] if w["to"][1] == "path"}
+        for inst in doc["instances"]:
+            if inst["module"] == "interference" and inst["id"] in pathed:
+                assert not set(inst.get("mods", {})) & set(TILT), f"{name}: {inst['id']}"
+
+
 def shows(host, port, sources):
     """Which of `sources` (instance ids) an output port (instance, port) shows: its 1-based
     number, or 0 for none of them."""
@@ -748,7 +763,8 @@ def test_more_green_dye_makes_more_kaleidoscope_segments_and_red_counts_for_noth
 
 def test_moving_across_the_camera_turns_the_rings_flow_and_keeping_still_lets_it_settle(ctx):
     """Camera: motion and flow. A disc moving right gives a positive flow_x, and the Rings' flow
-    follows it; moving left, the other way. Kept still, the flow eases back (release 1.5 s)."""
+    follows it; moving left, the other way. Kept still, the flow eases back (release 1.5 s).
+    Moving down gives a positive flow_y, which the Film's Path offset follows; up, the other way."""
     name = "Camera: motion and flow"
     with Camera(ctx, name, room()) as cam:
         for direction in (1, -1):
@@ -762,6 +778,15 @@ def test_moving_across_the_camera_turns_the_rings_flow_and_keeping_still_lets_it
             assert cam.value("rings", "flow") * direction > 0.1
         cam.run(6.0)                         # still: nothing moves
         assert abs(cam.value("rings", "flow")) < 0.05
+        for direction in (1, -1):              # down, then up: the Film's Path offset follows flow_y
+            y = [45 - 30 * direction]
+
+            def moving_up_or_down():
+                y[0] += 1.0 * direction
+                return room(("disc", (80, y[0]), 14, WHITE_LIGHT))
+            cam.run(2.5, each=moving_up_or_down)
+            assert cam.measure("Motion/flow_y") * direction > 0.02
+            assert cam.value("film", "path_offset") * direction > 50       # nm: the rings' colours shift
 
 
 def test_a_clean_plate_keys_only_whats_new_and_walking_in_takes_the_next_look(ctx):
