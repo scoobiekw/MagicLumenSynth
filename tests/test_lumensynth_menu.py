@@ -86,6 +86,14 @@ def test_open_patch_lists_the_bundled_patches_under_the_saved_ones():
         ("Magic Moire Studio", {"name": "Magic Moire Studio", "bundled": True})]
 
 
+def test_a_bundled_patch_says_what_it_teaches_in_its_tooltip():
+    opens = item(menu_of(menu.build("main", {**CTX, "bundled": ["Starter rig", "Magic Moire Studio"],
+                                             "bundled_descriptions": {"Magic Moire Studio": "Moire from two layers"}}),
+                         "File"), "Open patch")["items"]
+    assert opens[-1]["title"] == "Moire from two layers"
+    assert "title" not in opens[-2]                     # none to say: no tooltip
+
+
 def test_edit_offers_the_canvas_sizes_with_the_current_one_checked():
     sizes = item(menu_of(menu.build("main", CTX), "Edit"), "Canvas size")["items"]
     assert [(i["label"], i["checked"]) for i in sizes] == [("1280 × 720", False), ("1920 × 1080", True)]

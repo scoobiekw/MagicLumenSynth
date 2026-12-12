@@ -18,6 +18,7 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "projector_error": why there are no projector windows, or None,
           "canvas": [w, h], "patches": [names], "patch_name": str | None,
           "bundled": [names] (bundled.py: listed under the saved patches),
+          "bundled_descriptions": {name: what it teaches} (their tooltips),
           "group_library": [names] (the Group library's, for Export Group),
           "layout": layout.py's layout, "pane_names": {pane id: name},
           "check_updates_on_start": bool,
@@ -129,7 +130,9 @@ def _file(ctx):
     if bundled:
         opens += [SEPARATOR, _item("Bundled with MagicLumenSynth", enabled=False,
                                    title="They open unsaved: Save as keeps a copy in your patches")]
-        opens += [_item(n, "patch_open", {"name": n, "bundled": True}) for n in bundled]
+        about = ctx.get("bundled_descriptions") or {}
+        opens += [_item(n, "patch_open", {"name": n, "bundled": True}, **({"title": about[n]} if about.get(n) else {}))
+                  for n in bundled]
     return [_item("New patch", "patch_new", confirm=NEW_PATCH_CONFIRM),
             _item("Open patch", items=opens),
             _item("Open file…", "open_file", app_window=True),

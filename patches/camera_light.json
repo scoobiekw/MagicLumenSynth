@@ -1,6 +1,7 @@
 {
   "format": 4,
   "name": "Camera: the camera as the light",
+  "description": "The camera as light, not as a picture to measure: it shines through a strained sheet between polarizers, and its brightness becomes a thin film's thickness. An LFO crossfades the two.",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

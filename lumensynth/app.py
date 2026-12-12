@@ -85,7 +85,10 @@ HTTP API (JSON in and out):
                               or {"ok": false, "error"} (a name that can't be a file name)
   POST /api/patch/open        {"name", "bundled"?}: open a patch from the library (or, bundled true,
                               one that ships with the app, bundled.py, unsaved), between frames;
-                              {"ok", "name", "frame"} or {"ok": false, "error"}: nothing changed
+                              {"ok", "name", "frame"} or {"ok": false, "error"}: nothing changed;
+                              a bundled one adds "about": {"description", "guide"} (bundled.about)
+  POST /api/patch/guide       {"name"}: open a bundled patch's guide (bundled.about's URL, never one
+                              sent here) in the system's browser; {"ok"}
   POST /api/patch/new         {}: start a new, empty patch (Host.new_patch); {"ok", "frame"}
                               The running patch is still kept as last_patch.json (settings.py)
   POST /api/full_screen/check {"display"}: {"ok", "name", "ui"}: the display a Full Screen's
@@ -294,8 +297,8 @@ def parameter(p, value, values=None):
             if p.type == "float":
                 out["live_norm"] = float(to_norm(p, live, span))
     if p.type == "float":
-        out.update(range=list(span), full_range=list(p.range), curve=p.curve, whole=p.whole,
-                   norm=float(to_norm(p, value, span)))
+        out.update(range=list(span), full_range=list(p.range), curve=p.curve, norm=float(to_norm(p, value, span)),
+                   whole=p.whole, per_bar=p.per_bar)    # its text box's step; a rate's bars a turn (#279)
     if p.type == "choice":
         out["choices"] = list(p.choices)
     if p.type == "trigger":
@@ -736,6 +739,7 @@ class App:
             screens = []
         ctx = {"outputs": self.outputs(host), "screens": screens, "canvas_sizes": CANVAS_SIZES,
                "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.names(),
+               "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
                "group_library": host.group_library.names() if host is not None else []}
         if host is not None and host.graph is not None:
@@ -1024,7 +1028,10 @@ class App:
                 return {"ok": False, "error": f"there is no bundled patch called {name!r}"}
             except (OSError, ValueError) as e:
                 return {"ok": False, "error": f"can't read the patch: {e}"}
-            return self._load(lambda: self.host.load_patch(doc), None)
+            result = self._load(lambda: self.host.load_patch(doc), None)
+            if result["ok"]:
+                result["about"] = bundled.about(name)
+            return result
         try:
             found = self.patches.find(name)
             doc = self.patches.read(name)
@@ -1420,6 +1427,14 @@ def _handler(app):
                 except RuntimeError as e:
                     return self._json({"ok": False, "error": str(e)})
                 return self._json({"ok": True})
+            if path == "/api/patch/guide":
+                try:
+                    guide = bundled.about(str(body.get("name")))["guide"]
+                except KeyError:
+                    guide = None
+                if guide:
+                    webbrowser.open(guide)
+                return self._json({"ok": bool(guide)})
             if path == "/api/update/open":
                 page = app.updater.page()           # only the page GitHub named, never one sent here
                 if page:

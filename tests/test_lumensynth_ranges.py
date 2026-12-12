@@ -200,3 +200,15 @@ def test_setting_the_range_stops_an_auto_inside_it(host):
     assert host.apply_control_message("/lumensynth/dial1/level/range", [2, 6])
     assert (id(inst.values), "level") not in host.fades._running
     assert 2.0 <= inst.values.targets[p.id] <= 6.0
+
+
+def test_halve_and_double_stop_at_the_ranges_ends(host):
+    assert host.apply_control_message("/lumensynth/dial1/speed/range", [5, 30])     # a rate: -50..50
+    assert dial(host)["params"]["speed"] == 10.0
+    assert host.apply_control_message("/lumensynth/dial1/speed/double", [])
+    assert dial(host)["params"]["speed"] == 20.0
+    assert host.apply_control_message("/lumensynth/dial1/speed/double", [])
+    assert dial(host)["params"]["speed"] == 30.0                    # not 40: the Range's Max
+    for _ in range(4):
+        assert host.apply_control_message("/lumensynth/dial1/speed/halve", [])
+    assert dial(host)["params"]["speed"] == 5.0                     # not 1.875: the Range's Min

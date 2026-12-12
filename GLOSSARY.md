@@ -307,7 +307,7 @@ Any module with a Picture input and a Picture output; it can sit anywhere in a c
 _Avoid_: filter, FX
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Feedback, Geometry, Key).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Edges, Feedback, Geometry, Key).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **Key**:
@@ -321,6 +321,14 @@ _Avoid_: mask, alpha channel (where it ends up), stencil
 **Feedback**:
 An Effect that draws its picture back under itself, moved, faded and walked round the hue circle, so it repeats: as **Trails** (each frame the last frame's loop, faded by decay per second, so they look the same at any frame rate) or as **Copies** (exactly N copies in one frame, each a repeat on from the last). It keeps its own **Loop** (its `loop` output, a History of one frame) apart from what it shows, so an **Entry key** chooses what of the picture goes into the loop and a **Reveal key** where the repeats show through it. A Feedback loop of wires still works beside it.
 _Avoid_: echo, ghosts (Copies), feedback loop (the wires)
+
+**Edges**:
+An Effect that draws clean lines along its picture's edges: by **Sobel** (lines on both sides of an edge) or **DoG** (a difference of Gaussians: thinner lines on the dark side), or, from a phase or coordinates wire, along that wire's exact **Contours**. The lines take one colour, the picture's own, or a hue from which way the edge faces, over transparent, black or the picture. Its `lines` output is the lines alone (white, alpha the line), its `strength` output how strong each edge is (grey, after Steady), which it keeps as a History of one frame for **Steady**.
+_Avoid_: edge detect, outline (a Mapping's), sketch
+
+**Steady**:
+An Edges' anti-shimmer: each edge's strength eases in and out over time, the same at any frame rate, so live video's noise averages away before the threshold, and a line holds down to a lower threshold where its edge was strong last frame (hysteresis). 0 is off.
+_Avoid_: denoise, temporal filter, smoothing (Edges' blur before it finds edges)
 
 **Clean plate**:
 A frame kept as the background, with the scene empty, so that what differs from it can be found: what a Key's difference key keeps and a Tracker's brightness key measures.

@@ -11,6 +11,8 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (none: back
                                            to the module's own range); values clamp to it
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/<instance>/<rate>/halve    a rate's ÷2 button: half as fast (stops at its range's end)
+    /lumensynth/<instance>/<rate>/double   its ×2 button: twice as fast (stops at its range's end)
     /lumensynth/<instance>/<param>/mod/<setting>   its LFO: shape (sine, triangle, saw_up, saw_down,
                                            square, random_step, smooth_random; off removes it),
                                            sync 1/0, rate (a division such as "1/4" or "2 bars",
