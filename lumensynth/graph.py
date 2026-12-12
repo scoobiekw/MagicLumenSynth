@@ -68,8 +68,8 @@ instance and kept, so a pass that reads its own target reads it as the run befor
   uniform int pass_index, pass_count    which run this is (0 ..) of how many this frame
 and every pass, the module's own included, reads the targets as
   uniform sampler2D pass_<target>       what was last drawn into it (transparent black at first)
-A pass with when_wired runs only while that output of the module is drawn (it is read, as above);
-skipped, its target holds what it last drew. Targets are a frame's scratch, not a memory: the
+A pass with when_wired runs only while that output of the module is drawn (it is read, as above),
+and one with when only while its parameters say (manifest.PrePass.runs); skipped, its target holds what it last drew. Targets are a frame's scratch, not a memory: the
 passes run again whenever the module does (also a second time in a frame, for read()), and aren't
 counted against the history budget. Graph.pre_runs counts their runs.
 
