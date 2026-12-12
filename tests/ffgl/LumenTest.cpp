@@ -6,6 +6,11 @@
 //     (an access violation inside the plugin);
 //   - changing its own parameters: firing Change sets Gain to 4 (a value event), hides Steps,
 //     renames Pos X to "Across" and replaces Shape's elements with Ring and Line;
+//   - stopping the host hard, as an abort or fail-fast does (scoobiekw/MagicLumenSynth#210): with
+//     the environment variable LUMEN_TEST_ABORT set to "instantiate" it ends the process as an
+//     instance starts (InitGL), with "draw" as it draws. It calls TerminateProcess (with
+//     __fastfail's exit code) rather than abort() itself, which would report to Windows Error
+//     Reporting and could hold a dialog open on a test machine; to the host it is the same;
 //   - Leak GL leaves the GL state changed after drawing (blend, viewport, program, framebuffer,
 //     clear colour, texture unit), which must never reach any other module.
 // Show colour draws Tint (straight alpha, as given) instead of the mix, so a test can check the
@@ -13,6 +18,11 @@
 #include <FFGLSDK.h>
 #include <string>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 using namespace ffglex;
 
@@ -63,6 +73,18 @@ void main()
 	fragColor = vec4( clamp( c.rgb * gain, 0.0, 1.0 ), c.a );
 }
 )";
+
+// Stop the host at once if LUMEN_TEST_ABORT is `when` (see the top of the file).
+static void AbortIf( const char* when )
+{
+	const char* wanted = std::getenv( "LUMEN_TEST_ABORT" );
+	if( !wanted || std::strcmp( wanted, when ) != 0 )
+		return;
+#ifdef _WIN32
+	TerminateProcess( GetCurrentProcess(), 0xC0000409 );    // STATUS_STACK_BUFFER_OVERRUN, as __fastfail ends it
+#endif
+	std::abort();
+}
 
 class LumenTest : public CFFGLPlugin
 {
@@ -122,6 +144,7 @@ public:
 
 	FFResult InitGL( const FFGLViewportStruct* vp ) override
 	{
+		AbortIf( "instantiate" );
 		if( !shader.Compile( kVertex, kFragment ) || !quad.Initialise() )
 		{
 			DeInitGL();
@@ -142,6 +165,7 @@ public:
 
 	FFResult ProcessOpenGL( ProcessOpenGLStruct* pGL ) override
 	{
+		AbortIf( "draw" );
 		int fail = (int)( values[ P_FAIL ] + 0.5f );
 		if( fail == 1 )
 			return FF_FAIL;
