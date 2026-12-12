@@ -1266,6 +1266,27 @@ def test_the_mapping_pane_follows_the_selected_mapping_and_its_drags_undo_in_one
         a.close()
 
 
+def test_the_mapping_pane_selects_a_surface_and_flips_edit_and_the_test_card(tmp_path):
+    # edit on the output (#68): the pane tells the host its current surface (map_select), which the
+    # state reports for edit mode's highlight, and E and T set the Mapping's edit and test_card
+    needs_gl()
+    patch = tmp_path / "mapped.json"
+    patch.write_text(json.dumps(MAPPING_PATCH), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        assert instance(a.json("/api/state"), "map1")["mapping"]["selected"] is None
+        assert a.post("/api/edit", {"edits": [{"op": "map_select", "id": "map1", "surface": "surface1"}]})["ok"]
+        assert instance(a.json("/api/state"), "map1")["mapping"]["selected"] == "surface1"
+        assert not a.post("/api/edit", {"edits": [{"op": "map_select", "id": "map1", "surface": "nowhere"}]})["ok"]
+        param = a.json("/api/config")["control"]["param"].replace("{instance}", "map1")
+        for pid in ("edit", "test_card"):
+            assert a.control(param.replace("{param}", pid), 1)["ok"]
+            values = {p["id"]: p["value"] for p in instance(a.json("/api/state"), "map1")["params"]}
+            assert values[pid]
+    finally:
+        a.close()
+
+
 def test_the_mapping_pane_draws_edits_and_switches_masks_through_the_state(tmp_path):
     # masks (#71): the pane closes a drawn shape as map_add, its fields are map_mask, a dragged
     # point carries its handles, and a mask switched over OSC shows in the state it draws from

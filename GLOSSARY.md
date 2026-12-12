@@ -228,6 +228,14 @@ _Avoid_: matte, cut-out
 A borderless window showing a Mapping full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
 
+**Edit mode**:
+A Mapping's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Mapping pane highlighted, so you align by watching the wall (#68).
+_Avoid_: overlay mode, calibration mode
+
+**Test card**:
+A Mapping's `test_card` toggle: a grid, circles, colour bars and the Mapping's name and output size, shown on its output in place of the picture (#68).
+_Avoid_: test pattern, test image
+
 **Composition**:
 The picture a patch sends to its Outputs.
 _Avoid_: master, final output
