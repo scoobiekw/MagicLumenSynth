@@ -753,7 +753,7 @@ def test_tidy_lays_out_every_box_and_its_undo_puts_back_exactly_what_was_there(t
         assert again["ok"] and positions() == tidy                               # already tidy
         assert a.post("/api/edit", {"edits": [{"op": "undo"}]})["ok"]
         assert positions() == before
-        assert a.json("/api/state")["history"] == {"undo": "Move Pattern 1", "redo": "Tidy"}
+        assert a.json("/api/state")["history"] == {"undo": "Move Pattern A", "redo": "Tidy"}
         assert a.post("/api/edit", {"edits": [{"op": "redo"}]})["ok"]
         assert positions() == tidy
     finally:

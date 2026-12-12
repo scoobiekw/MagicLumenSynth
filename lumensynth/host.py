@@ -423,7 +423,7 @@ class Host:
                                             # quantized parameter, its new value or None)]
         self._held = {}                     # a Matrix's changes held for Take (matrix.py):
                                             # {id(instance): (instance, {crosspoint: value})}
-        self._pending_edits = []            # edits (apply_edits) from other threads, for the next frame
+        self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
@@ -1409,7 +1409,7 @@ class Host:
     def _projector_closed(self, instance_id):
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
         next frame, as the View menu's Close does."""
-        self._pending_edits.append([{"op": mapping_module.MAP_SCREEN, "id": instance_id, "screen": None}])
+        self._pending_edits.append(([{"op": mapping_module.MAP_SCREEN, "id": instance_id, "screen": None}], None))
 
     def identify_screens(self):
         """Show each screen's number on it for a few seconds (projectors.Projectors.identify)."""
@@ -1528,30 +1528,35 @@ class Host:
                 if not self._apply_edited(before, edited, edits, label, in_place=self._same_graph(before, edited)):
                     return
                 self._graph_history.moved(back)
-                self._changed()
+            elif not self._edit(before, edits, label):
                 return
-            saved = {iid: h.saved() for iid, h in self._map_history.items()}
-            selected = dict(self._map_selected)
-            try:
-                edits, undoing = self._map_history_edits(before, edits)
-                if edits is None:               # only a gesture's start or end: nothing to apply
-                    return
-                edited = edits_module.apply(before, edits, self._main_ports)
-                self._record_mappings(before, edited, edits, undoing)
-            except Exception:                   # nothing applied: the undo history as it was
-                for iid, state in saved.items():
-                    self._map_history[iid].restore(state)
-                for iid in set(self._map_history) - set(saved):
-                    del self._map_history[iid]
-                self._map_selected.clear()
-                self._map_selected.update(selected)
-                raise
-            in_place = bool(edits) and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits)
-            if not self._apply_edited(before, edited, edits, label, in_place):
-                return
-            after = self.patch()
-            self._graph_history.record(label or graph_history.label(before, edits, after), before, after)
-        self._changed()
+        self._changed()                         # outside the lock, as load_patch's
+
+    def _edit(self, before, edits, label):
+        """apply_edits for a batch other than undo or redo (host locked): whether it applied now
+        (False: nothing to apply, or it waits for the next frame)."""
+        saved = {iid: h.saved() for iid, h in self._map_history.items()}
+        selected = dict(self._map_selected)
+        try:
+            edits, undoing = self._map_history_edits(before, edits)
+            if edits is None:               # only a gesture's start or end: nothing to apply
+                return False
+            edited = edits_module.apply(before, edits, self._main_ports)
+            self._record_mappings(before, edited, edits, undoing)
+        except Exception:                   # nothing applied: the undo history as it was
+            for iid, state in saved.items():
+                self._map_history[iid].restore(state)
+            for iid in set(self._map_history) - set(saved):
+                del self._map_history[iid]
+            self._map_selected.clear()
+            self._map_selected.update(selected)
+            raise
+        in_place = bool(edits) and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits)
+        if not self._apply_edited(before, edited, edits, label, in_place):
+            return False
+        after = self.patch()
+        self._graph_history.record(label or graph_history.label(before, edits, after), before, after)
+        return True
 
     def undo(self):
         """Take back the node graph's last step (graph_history.py), as a live edit. Raises

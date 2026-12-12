@@ -233,3 +233,12 @@ def test_labels_name_what_a_batch_did():
     assert label(before, [{"op": "remove_instance", "id": "pattern3"},
                           {"op": "remove_instance", "id": "mix1"}]) == "Remove 2 boxes"
     assert label(before, [{"op": "rename", "id": "mix1", "name": "X"}]) == "Rename Mix"
+
+
+def test_a_projector_window_closed_by_esc_still_applies_at_the_next_frame(ctx):
+    # its edit waits in the same queue as edits from other threads, which now carry their label
+    with loaded(ctx, mapped()) as h:
+        h.apply_edits([{"op": "map_screen", "id": "map1", "screen": {"name": "B", "x": 1920, "y": 0, "width": 1920, "height": 1080}}])
+        h._projector_closed("map1")
+        h.run_frame()
+        assert h.mapping("map1")["mapping"]["screen"]["window"] is False

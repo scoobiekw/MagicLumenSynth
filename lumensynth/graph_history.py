@@ -36,6 +36,12 @@ def structure(patch):
     return boxes, wires
 
 
+def _graph(patch):
+    """What a step keeps of a patch: its instances and wires (not its embedded shaders or other
+    fields, which restore takes from the patch as it is)."""
+    return {"instances": copy.deepcopy(patch.get("instances", [])), "wires": copy.deepcopy(patch.get("wires", []))}
+
+
 def _frozen(v):
     return tuple(v) if isinstance(v, list) else v
 
@@ -106,7 +112,7 @@ def label(before, edits, after=None):
 
 
 class History:
-    """The steps: each {"label", "before", "after"} (patch dicts), newest last."""
+    """The steps: each {"label", "before", "after"} (a patch's instances and wires), newest last."""
 
     def __init__(self):
         self.undo, self.redo = [], []
@@ -124,7 +130,7 @@ class History:
         structure or layout; a new step clears the redo steps."""
         if structure(before) == structure(after):
             return
-        self.undo.append({"label": label, "before": before, "after": after})
+        self.undo.append({"label": label, "before": _graph(before), "after": _graph(after)})
         del self.undo[:-LIMIT]
         self.redo = []
 
