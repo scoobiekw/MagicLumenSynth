@@ -101,7 +101,7 @@ The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FF
 _Avoid_: plugins folder, shader library (for other apps' folders)
 
 **Tidy**:
-Lays out the node graph's boxes: wires left to right, fewest crossings, then shortest wires; one-step Undo Tidy puts every box back.
+Lays out the node graph's boxes: wires left to right, fewest crossings, then shortest wires. A Tidy is one ordinary step of the node graph's Undo (Ctrl+Z, Edit > Undo Tidy), which puts every box back.
 _Avoid_: auto-layout, arrange
 
 ## Parameters

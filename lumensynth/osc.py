@@ -48,6 +48,7 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/<instance>/name <text>     its display name (the page's; its id stays its address)
     /lumensynth/wire/add <from> <output> <to> <input>   wire an output into an input
     /lumensynth/wire/remove <to> <input>   remove the wire into an input
+    /lumensynth/undo, /lumensynth/redo     undo or redo the last node graph edit (Triggers)
     /beat, /measure, /bpm, /confidence     Hybrid Labs Pulse's beat and tempo (osc_clock.py)
     /composition/tempocontroller/tempo     Resolume's tempo, 0..1 over 20-500 BPM (osc_clock.py)
 

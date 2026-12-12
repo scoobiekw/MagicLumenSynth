@@ -19,7 +19,9 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "canvas": [w, h], "patches": [names], "patch_name": str | None,
           "bundled": [names] (bundled.py: listed under the saved patches),
           "layout": layout.py's layout, "pane_names": {pane id: name},
-          "check_updates_on_start": bool}
+          "check_updates_on_start": bool,
+          "history": {"undo", "redo"}: the labels of the node graph's next Undo and Redo steps, or
+          None (Host.history)}
 """
 from . import layout as layout_module
 from .node_graph import TIDY_TIP
@@ -28,7 +30,7 @@ from .projectors import Monitor, match, wanted
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "quit",
-           "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "canvas", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
+           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "canvas", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
@@ -39,7 +41,9 @@ SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "
              "graph_paste": ("Ctrl+V", "Paste boxes into the node graph, at the pointer"),
              "graph_paste_inputs": ("Ctrl+Shift+V", "Paste boxes with the wires into them from outside"),
              "graph_duplicate": ("Ctrl+D", "Duplicate the node graph's selected boxes"), "fullscreen": ("F11", "Fullscreen"),
-             "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
+             "graph_fit": ("F", "Fit the node graph (while it has the focus)"),
+             "graph_undo": ("Ctrl+Z", "Undo a node graph edit (while it has the focus)"),
+             "graph_redo": ("Ctrl+Y", "Redo a node graph edit (also Ctrl+Shift+Z)")}
 OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node graph (Ctrl+A: every box)"),
               ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
               ("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
@@ -145,7 +149,14 @@ def _edit(ctx):
     canvas = list(ctx.get("canvas") or [])
     sizes = [_item(f"{w} × {h}", "canvas", {"width": w, "height": h}, checked=[w, h] == canvas)
              for w, h in ctx.get("canvas_sizes") or []]
-    return [_item("Copy", "graph_copy", title="The boxes selected in the node graph, as text on the clipboard"),
+    history = ctx.get("history") or {}
+    undo, redo = history.get("undo"), history.get("redo")
+    return [_item(f"Undo {undo}" if undo else "Undo", "graph_undo", enabled=bool(undo),
+                  **({} if undo else {"title": "Nothing to undo in the node graph"})),
+            _item(f"Redo {redo}" if redo else "Redo", "graph_redo", enabled=bool(redo),
+                  **({} if redo else {"title": "Nothing to redo in the node graph"})),
+            SEPARATOR,
+            _item("Copy", "graph_copy", title="The boxes selected in the node graph, as text on the clipboard"),
             _item("Paste", "graph_paste", title="Boxes copied in the node graph (of this patch or another)"),
             _item("Paste with inputs", "graph_paste_inputs",
                   title="Boxes copied in the node graph, with the wires into them from outside"),

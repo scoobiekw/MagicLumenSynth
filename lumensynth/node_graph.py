@@ -34,7 +34,7 @@ live edit (one undo step, #247) of fresh copies (looks.paste_edits). MIDI maps a
 The layout (Tidy, #131): layout(boxes, wires) gives every box a place, wires left to right, with
 the fewest crossings, then the shortest wires. A box without a position is drawn at the layout's
 place among the boxes without one, below every placed box (places); Tidy (tidy) gives every box
-its layout place, as one live edit, and returns the place edits that undo it. The layout:
+its layout place, as one live edit: one step of the node graph's Undo (graph_history.py). The layout:
 - Bands: each connected chain is a band, stacked top to bottom in the patch order of its first
   box; boxes with no wires go side by side in a last band. Only wires count (not Followers),
   and a feedback wire (graph.feedback) runs right to left and is otherwise left out.
@@ -351,15 +351,14 @@ def places(boxes, wires):
 
 
 def tidy(host):
-    """Tidy: lay out every box (layout) as one live edit of place ops. Returns ({box id: its new
-    position}, the edits that put every box back where it was, a box without a position back to
-    none: Undo Tidy)."""
+    """Tidy: lay out every box (layout) as one live edit of place ops, one step of the node
+    graph's history (Undo Tidy puts every box back, graph_history.py). Returns {box id: its new
+    position}."""
     with host.lock:
         shown = describe(host)
         laid = layout(shown["instances"], shown["wires"])
-        undo = [{"op": "place", "id": b["id"], "position": b["position"]} for b in shown["instances"]]
-        host.apply_edits([{"op": "place", "id": i, "position": p} for i, p in laid.items()])
-    return laid, undo
+        host.apply_edits([{"op": "place", "id": i, "position": p} for i, p in laid.items()], label="Tidy")
+    return laid
 
 
 # ------------------------------------------------------------ Copy, Paste and Duplicate (#242)
@@ -382,7 +381,7 @@ def copy_text(host, ids):
         return looks.clipboard_text(_clip(host, ids))
 
 
-def _paste(host, clip, at, offset, inputs):
+def _paste(host, clip, at, offset, inputs, label):
     if at is not None and not looks._point(list(at) if isinstance(at, (list, tuple)) else at):
         raise ManifestError(f"paste at [x, y], not {at!r}")
     batch, ids = looks.paste_edits(host.patch(), clip, at=at, offset=offset, inputs=inputs)
@@ -394,7 +393,7 @@ def _paste(host, clip, at, offset, inputs):
     # they are drawn, in the same edit (so they keep those positions from now on, as if moved)
     pins = [{"op": "place", "id": b["id"], "position": [round(v) for v in b["place"]]}
             for b in describe(host)["instances"] if b["position"] is None]
-    host.apply_edits(pins + batch)                 # one live edit: one undo step (#247)
+    host.apply_edits(pins + batch, label=label)    # one live edit: one undo step (#247)
     return ids
 
 
@@ -404,11 +403,12 @@ def paste(host, text, at=None, inputs=False):
     outside too (Ctrl+Shift+V). Returns the pasted boxes' ids. Raises ManifestError for text that
     isn't boxes to paste, or that the patch can't take; nothing changes then."""
     with host.lock:
-        return _paste(host, looks.read_clipboard(text), at, (0, 0), inputs)
+        return _paste(host, looks.read_clipboard(text), at, (0, 0), inputs,
+                      "Paste with inputs" if inputs else "Paste")
 
 
 def duplicate(host, ids):
     """Duplicate the boxes `ids` in place, DUPLICATE_OFFSET from them, as one live edit. Returns
     the copies' ids."""
     with host.lock:
-        return _paste(host, _clip(host, ids), None, DUPLICATE_OFFSET, False)
+        return _paste(host, _clip(host, ids), None, DUPLICATE_OFFSET, False, "Duplicate")

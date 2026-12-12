@@ -122,6 +122,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/instance/rename <id> <new id>  another thread, checked at once and applied at
     /lumensynth/wire/add <from> <output> <to> <input>   the next frame (rename is in place)
     /lumensynth/wire/remove <to> <input>
+    /lumensynth/undo, /lumensynth/redo     the node graph's Undo and Redo (graph_history.py):
+                                           Triggers, so MIDI learn takes them
 The node graph pane (node_graph.py) edits through apply_edits too: an instance dropped on a wire
 (insert_instance: main input to main output) and a box moved (place: the instance's "position",
 kept in the patch; nothing compiles for it).
@@ -189,6 +191,7 @@ from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import PREFIX, address_key, first_number, whole
 from . import compositor as compositor_module
 from . import edits as edits_module
+from . import graph_history
 from . import layout as layout_module
 from . import mapping as mapping_module
 from . import looks as looks_module
@@ -234,6 +237,8 @@ RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
 FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every Full Screen off; again: back on (Ctrl+Shift+D)
+UNDO_ADDRESS = PREFIX + "/undo"                 # the node graph's Undo and Redo (graph_history.py):
+REDO_ADDRESS = PREFIX + "/redo"                 # Triggers, so MIDI learn takes them
 MEASURE_SEND = PREFIX + "/measure/send"         # <name> <1|0>: send a Measurement out over OSC
 MEASURE_ADDRESS = PREFIX + "/measure/"          # feedback only: + the Measurement's name (measure_address)
 MEASURE_TRIGGER = PREFIX + "/measure/trigger/"  # add, set, remove: Triggers from Measurements
@@ -418,7 +423,7 @@ class Host:
                                             # quantized parameter, its new value or None)]
         self._held = {}                     # a Matrix's changes held for Take (matrix.py):
                                             # {id(instance): (instance, {crosspoint: value})}
-        self._pending_edits = []            # edits (apply_edits) from other threads, for the next frame
+        self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
@@ -441,6 +446,7 @@ class Host:
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
+        self._graph_history = graph_history.History()   # the node graph's Undo and Redo (#247)
         if self._link_saved():
             self.link.set_enabled(True)
         self.watching = set()               # instance ids the window shows (watch)
@@ -610,6 +616,7 @@ class Host:
             self.graph, self.size = graph, size
             self._map_history = {}
             self._map_selected.clear()
+            self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = patch.get("stage_white", self.stage_white)
             self.clock.load(patch.get("clock"))
             self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
@@ -907,6 +914,12 @@ class Host:
         if name == FULL_SCREEN_TOGGLE:
             self._toggle_full_screens()
             return True, ""
+        if name in (UNDO_ADDRESS, REDO_ADDRESS):
+            try:
+                self.undo() if name == UNDO_ADDRESS else self.redo()
+            except ValueError as e:                         # nothing to undo, or it no longer applies
+                return False, str(e)
+            return True, ""
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -989,7 +1002,9 @@ class Host:
         choose). Tap tempo is the host's. A Trigger fired with arguments lists them as "args"
         (a Router's look: its input and the Look's name)."""
         with self.lock:
-            out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"}]
+            out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"},
+                   *({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
+                     for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO)))]
             for inst in (self.graph.instances.values() if self.graph else ()):
                 for p in inst.manifest.triggers:
                     out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
@@ -1394,7 +1409,7 @@ class Host:
     def _projector_closed(self, instance_id):
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
         next frame, as the View menu's Close does."""
-        self._pending_edits.append([{"op": mapping_module.MAP_SCREEN, "id": instance_id, "screen": None}])
+        self._pending_edits.append(([{"op": mapping_module.MAP_SCREEN, "id": instance_id, "screen": None}], None))
 
     def identify_screens(self):
         """Show each screen's number on it for a few seconds (projectors.Projectors.identify)."""
@@ -1475,6 +1490,8 @@ class Host:
             if "layout" in self.fields:                     # a Viewer's pane follows it
                 self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
             self.graph.rename(inst.id, new)
+            if new != inst.id:              # the history's steps name the old id
+                self._graph_history.clear()
         self._changed()
 
     def reroll_seed(self, instance_id):
@@ -1489,55 +1506,120 @@ class Host:
         return inst.seed
 
     # ------------------------------------------------------------ live edits (edits.py)
-    def apply_edits(self, edits):
+    def apply_edits(self, edits, label=None):
         """Apply live edits (edits.py) to the running patch as one change: the edited patch is
         checked as load_patch checks one, compiled and run once off air, then swapped in on a
         frame boundary; instances it keeps keep their values, glides and rate positions, and
         feedback loops their memory. Raises ManifestError (a ValueError) for an edit that can't
         apply; the running patch is unchanged. From a thread other than the one that made the
         host, the edits are checked now and applied at the next frame (run_frame). Edits that only
-        place or name boxes (the node graph's) apply at once, in place, compiling nothing."""
+        place or name boxes (the node graph's) apply at once, in place, compiling nothing.
+        A batch that changes the graph's structure or layout is one step of the node graph's
+        history (graph_history.py), named `label` (else graph_history.label says what it did);
+        [{"op": "undo"}] and [{"op": "redo"}], a batch of their own, take one back or again
+        (undo, redo)."""
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
-            saved = {iid: h.saved() for iid, h in self._map_history.items()}
-            selected = dict(self._map_selected)
-            try:
-                edits, undoing = self._map_history_edits(before, edits)
-                if edits is None:               # only a gesture's start or end: nothing to apply
+            back = self._history_op(edits)
+            if back is not None:
+                edited, _ = self._graph_history.target(before, back)    # raises: nothing changes
+                if not self._apply_edited(before, edited, edits, label, in_place=self._same_graph(before, edited)):
                     return
-                edited = edits_module.apply(before, edits, self._main_ports)
-                self._record_mappings(before, edited, edits, undoing)
-            except Exception:                   # nothing applied: the undo history as it was
-                for iid, state in saved.items():
-                    self._map_history[iid].restore(state)
-                for iid in set(self._map_history) - set(saved):
-                    del self._map_history[iid]
-                self._map_selected.clear()
-                self._map_selected.update(selected)
-                raise
-            self._rename_sources(before, edited)
-            if edits and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits):
-                for raw in edited["instances"]:         # boxes moved or named in the node graph:
-                    inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
-                    inst.name = str(raw.get("name", raw["id"]))
-                    if "position" in raw:
-                        inst.extra["position"] = raw["position"]
-                    else:
-                        inst.extra.pop("position", None)
-                    for key in (edits_module.HIDDEN, compositor_module.ORDER):   # a Matrix's visible
-                        if key in raw:                      # points, a Compositor's z order
-                            inst.extra[key] = list(raw[key])
-                        else:
-                            inst.extra.pop(key, None)
-                    if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
-                        inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
-                self._regrow_mappings(edited)
-            elif not self._swap_in(before, edited, edits):
+                self._graph_history.moved(back)
+            elif not self._edit(before, edits, label):
                 return
-            self._forget_surfaces(before, edited)
-        self._changed()
+        self._changed()                         # outside the lock, as load_patch's
+
+    def _edit(self, before, edits, label):
+        """apply_edits for a batch other than undo or redo (host locked): whether it applied now
+        (False: nothing to apply, or it waits for the next frame)."""
+        saved = {iid: h.saved() for iid, h in self._map_history.items()}
+        selected = dict(self._map_selected)
+        try:
+            edits, undoing = self._map_history_edits(before, edits)
+            if edits is None:               # only a gesture's start or end: nothing to apply
+                return False
+            edited = edits_module.apply(before, edits, self._main_ports)
+            self._record_mappings(before, edited, edits, undoing)
+        except Exception:                   # nothing applied: the undo history as it was
+            for iid, state in saved.items():
+                self._map_history[iid].restore(state)
+            for iid in set(self._map_history) - set(saved):
+                del self._map_history[iid]
+            self._map_selected.clear()
+            self._map_selected.update(selected)
+            raise
+        in_place = bool(edits) and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits)
+        if not self._apply_edited(before, edited, edits, label, in_place):
+            return False
+        after = self.patch()
+        self._graph_history.record(label or graph_history.label(before, edits, after), before, after)
+        return True
+
+    def undo(self):
+        """Take back the node graph's last step (graph_history.py), as a live edit. Raises
+        ManifestError when there is nothing to undo or the graph has changed since."""
+        self.apply_edits([{"op": graph_history.UNDO}])
+
+    def redo(self):
+        """Apply again the node graph's last step undone. Raises ManifestError as undo does."""
+        self.apply_edits([{"op": graph_history.REDO}])
+
+    def history(self):
+        """What the node graph's Undo and Redo would take: {"undo": its step's label, or None,
+        "redo": likewise} (Edit > Undo Remove Pattern 3)."""
+        with self.lock:
+            return self._graph_history.labels()
+
+    @staticmethod
+    def _history_op(edits):
+        """True for an undo batch, False for a redo one, None for any other. Raises ManifestError
+        for undo or redo among other edits."""
+        if not isinstance(edits, (list, tuple)):
+            return None
+        ops = [e.get("op") if isinstance(e, dict) else None for e in edits]
+        found = [op for op in ops if op in (graph_history.UNDO, graph_history.REDO)]
+        if not found:
+            return None
+        if len(ops) != 1:
+            raise ManifestError(f"{found[0]} is a batch of its own")
+        return found[0] == graph_history.UNDO
+
+    @staticmethod
+    def _same_graph(a, b):
+        """Whether patches a and b have the same instances (modules, versions) and wires, so going
+        from one to the other only moves, names or shows boxes: nothing to compile."""
+        def shape(p):
+            return ({(i["id"], i.get("module"), i.get("version")) for i in p["instances"]},
+                    graph_history.structure(p)[1])
+        return shape(a) == shape(b)
+
+    def _apply_edited(self, before, edited, edits, label, in_place):
+        """apply_edits' step from the patch `before` to `edited` (host locked): in place, or
+        compiled and swapped in. False if it waits for the next frame (_swap_in)."""
+        self._rename_sources(before, edited)
+        if in_place:
+            for raw in edited["instances"]:         # boxes moved or named in the node graph:
+                inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
+                inst.name = str(raw.get("name", raw["id"]))
+                if "position" in raw:
+                    inst.extra["position"] = raw["position"]
+                else:
+                    inst.extra.pop("position", None)
+                for key in (edits_module.HIDDEN, compositor_module.ORDER):   # a Matrix's visible
+                    if key in raw:                      # points, a Compositor's z order
+                        inst.extra[key] = list(raw[key])
+                    else:
+                        inst.extra.pop(key, None)
+                if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
+                    inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
+            self._regrow_mappings(edited)
+        elif not self._swap_in(before, edited, edits, label):
+            return False
+        self._forget_surfaces(before, edited)
+        return True
 
     def _regrow_mappings(self, edited):
         """After in-place edits (host locked): each Mapping's per-surface parameters follow its
@@ -1727,7 +1809,7 @@ class Host:
             self.measures_out.remove(name)
         return True, ""
 
-    def _swap_in(self, before, edited, edits):
+    def _swap_in(self, before, edited, edits, label=None):
         """apply_edits' compile and swap (host locked); False if the edits wait for the next frame."""
         had = {i["id"] for i in before["instances"]}
         for raw in edited["instances"]:
@@ -1735,7 +1817,7 @@ class Host:
                 raise ManifestError(f"an instance id is lowercase letters, digits and _, not {raw['id']!r}")
         instances = self._instances(edited)
         if threading.get_ident() != self._gl_thread:
-            self._pending_edits.append(list(edits))
+            self._pending_edits.append((list(edits), label))
             return False
         old = self.graph
         for iid, inst in instances.items():
@@ -1794,9 +1876,9 @@ class Host:
 
     def _apply_pending_edits(self):
         pending, self._pending_edits = self._pending_edits, []
-        for edits in pending:
+        for edits, label in pending:
             try:
-                self.apply_edits(edits)
+                self.apply_edits(edits, label)
             except ValueError as e:                         # the patch changed since they were checked
                 log.warning("ignored live edit %s: %s", edits, e)
 

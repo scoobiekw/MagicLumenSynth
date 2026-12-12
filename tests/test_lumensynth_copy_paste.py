@@ -206,7 +206,7 @@ def test_a_duplicate_is_one_live_edit_and_its_copy_draws_what_the_original_does(
         drawn = {b["id"]: b["place"] for b in node_graph.describe(h)["instances"]}
         calls = []
         real = h.apply_edits
-        h.apply_edits = lambda e: (calls.append(e), real(e))[1]
+        h.apply_edits = lambda e, **kw: (calls.append(e), real(e, **kw))[1]
         ids = node_graph.duplicate(h, ["pattern1", "color1"])
         assert ids == ["pattern2", "color2"] and len(calls) == 1      # one live edit: one undo step (#247)
         h.apply_edits = real

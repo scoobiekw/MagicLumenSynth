@@ -134,6 +134,8 @@ def test_waiting_triggers_are_dropped_when_another_patch_loads(host):
 def test_the_host_lists_every_trigger_with_tap_tempo_as_its_own(host):
     assert host.triggers() == [
         {"address": "/lumensynth/tap", "instance": None, "trigger": "tap", "quantize": "immediate"},
+        {"address": "/lumensynth/undo", "instance": None, "trigger": "undo", "quantize": "immediate"},  # the node
+        {"address": "/lumensynth/redo", "instance": None, "trigger": "redo", "quantize": "immediate"},  # graph's (#247)
         {"address": "/lumensynth/pads1/go", "instance": "pads1", "trigger": "go", "quantize": "next_beat"},
         {"address": "/lumensynth/pads1/now", "instance": "pads1", "trigger": "now", "quantize": "immediate"},
         {"address": "/lumensynth/pads1/bar", "instance": "pads1", "trigger": "bar", "quantize": "next_bar"}]

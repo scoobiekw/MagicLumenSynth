@@ -1,0 +1,153 @@
+"""The node graph's Undo and Redo (scoobiekw/MagicLumenSynth#247): a history of live-edit batches.
+
+Each batch Host.apply_edits applies that changes the graph's structure or layout (see structure:
+which instances there are, their wires, and each box's name, position, a Matrix's hidden points
+and a Compositor's order) is one step, kept as the patch just before it and just after it. A
+batch that changes none of that (a Mapping's surfaces, an empty batch, a Tidy of a tidy graph) is
+no step.
+
+Undo swaps in the patch as it was before the step, Redo as it was after, but only the graph:
+an instance both patches have keeps its values as they are now (params, glide, depth, per_beat,
+mods, seed, a Mapping's surfaces and any field the host doesn't read), so a fader moved since is
+not rolled back (restore). An instance the step removed comes back with everything it had then.
+Undo and Redo apply only to the graph the step left (or found): if the patch's structure has
+changed since in a way the history never saw, they fail and change nothing.
+
+The history is the Host's, bounded (LIMIT steps), not saved in the patch, and emptied when a patch
+loads. A Mapping's surfaces keep their own per-Mapping history (Host._map_history, mapping.History).
+"""
+import copy
+
+from . import compositor
+from .edits import readable
+from .manifest import ManifestError
+
+UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
+LIMIT = 200                                 # steps kept
+LAYOUT = ("name", "position", "hidden", compositor.ORDER)   # a box's fields that are the graph's
+STRUCTURE = ("module", "version", *LAYOUT)
+
+
+def structure(patch):
+    """What of `patch` the history keeps steps of: ({id: (module, version, name, position,
+    hidden, order)}, the wires as sorted (from, to) pairs)."""
+    boxes = {i["id"]: tuple(_frozen(i.get(k)) for k in STRUCTURE) for i in patch.get("instances", [])}
+    wires = sorted((tuple(w["from"]), tuple(w["to"])) for w in patch.get("wires", []))
+    return boxes, wires
+
+
+def _graph(patch):
+    """What a step keeps of a patch: its instances and wires (not its embedded shaders or other
+    fields, which restore takes from the patch as it is)."""
+    return {"instances": copy.deepcopy(patch.get("instances", [])), "wires": copy.deepcopy(patch.get("wires", []))}
+
+
+def _frozen(v):
+    return tuple(v) if isinstance(v, list) else v
+
+
+def restore(current, target):
+    """`current` (a patch dict) with the graph of `target`: its instances, wires and boxes, but
+    each instance `current` has too (same id, module and version) keeping its values as they are
+    in `current`. A new dict."""
+    now = {(i["id"], i.get("module"), i.get("version")): i for i in current.get("instances", [])}
+    instances = []
+    for t in target.get("instances", []):
+        was = now.get((t["id"], t.get("module"), t.get("version")))
+        if was is None:
+            instances.append(copy.deepcopy(t))
+            continue
+        kept = copy.deepcopy(was)
+        for k in LAYOUT:
+            if k in t:
+                kept[k] = copy.deepcopy(t[k])
+            else:
+                kept.pop(k, None)
+        instances.append(kept)
+    return {**copy.deepcopy(current), "instances": instances, "wires": copy.deepcopy(target.get("wires", []))}
+
+
+def _name(patch, iid):
+    i = next((i for i in patch.get("instances", []) if str(i.get("id", "")).lower() == str(iid).lower()), None)
+    return str(i.get("name") or i["id"]) if i is not None else str(iid)
+
+
+def _added_name(inst):
+    inst = inst if isinstance(inst, dict) else {}
+    if inst.get("name"):
+        return str(inst["name"])
+    return readable(str(inst["id"])) if inst.get("id") else str(inst.get("module", "a box"))
+
+
+def label(before, edits, after=None):
+    """What a batch did, in a few words, for Edit > Undo <label>: "Remove Pattern 3", "Wire
+    Pattern 3 to Mix", "Move 2 boxes". `before`: the patch as it was before it; `after`, if given,
+    as it is after (so an instance added without an id is named as it was numbered)."""
+    edits = [e for e in edits if isinstance(e, dict)]
+    ops = [e.get("op") for e in edits]
+    one = len(set(ops)) == 1
+    if one and ops[0] in ("add_instance", "insert_instance"):
+        if len(edits) > 1:
+            return f"Add {len(edits)} boxes"
+        had = {i["id"] for i in before.get("instances", [])}
+        new = [i for i in (after or {}).get("instances", []) if i["id"] not in had]
+        return f"Add {_added_name(new[0] if len(new) == 1 else edits[0].get('instance'))}"
+    if ops == ["add_wire"]:
+        e = edits[0]
+        return f"Wire {_name(before, e['from'][0])} to {_name(before, e['to'][0])}"
+    if set(ops) <= {"add_wire", "remove_wire"} and ops:
+        targets = {str(e["to"][0]).lower() for e in edits}
+        if len(targets) == 1:
+            if ops == ["remove_wire"]:
+                return f"Remove wire into {_name(before, edits[0]['to'][0])}"
+            return f"Rewire {_name(before, edits[0]['to'][0])}"
+        return "Rewire"
+    per_box = {"remove_instance": "Remove", "place": "Move", "rename": "Rename", "view": "Change the points of",
+               "order": "Reorder"}
+    if one and ops[0] in per_box:
+        ids = list(dict.fromkeys(str(e.get("id", "")).lower() for e in edits))
+        what = _name(before, edits[0].get("id")) if len(ids) == 1 else f"{len(ids)} boxes"
+        return f"{per_box[ops[0]]} {what}"
+    return "Edit the node graph"
+
+
+class History:
+    """The steps: each {"label", "before", "after"} (a patch's instances and wires), newest last."""
+
+    def __init__(self):
+        self.undo, self.redo = [], []
+
+    def clear(self):
+        self.undo, self.redo = [], []
+
+    def labels(self):
+        """{"undo": the label of the step Undo takes back, or None; "redo": likewise}."""
+        return {UNDO: self.undo[-1]["label"] if self.undo else None,
+                REDO: self.redo[-1]["label"] if self.redo else None}
+
+    def record(self, label, before, after):
+        """Keep a batch that changed `before` into `after` as a step, if it changed the graph's
+        structure or layout; a new step clears the redo steps."""
+        if structure(before) == structure(after):
+            return
+        self.undo.append({"label": label, "before": _graph(before), "after": _graph(after)})
+        del self.undo[:-LIMIT]
+        self.redo = []
+
+    def target(self, current, back):
+        """The patch Undo (back) or Redo swaps in for `current`, and the step's label. Raises
+        ManifestError when there is nothing to undo (redo) or the graph has changed since."""
+        steps = self.undo if back else self.redo
+        word = "undo" if back else "redo"
+        if not steps:
+            raise ManifestError(f"Nothing to {word} in the node graph")
+        step = steps[-1]
+        left, wanted = (step["after"], step["before"]) if back else (step["before"], step["after"])
+        if structure(current) != structure(left):
+            raise ManifestError(f"can't {word} {step['label']}: the node graph has changed since")
+        return restore(current, wanted), step["label"]
+
+    def moved(self, back):
+        """Undo (back) or Redo applied: its step goes to the other side."""
+        src, dst = (self.undo, self.redo) if back else (self.redo, self.undo)
+        dst.append(src.pop())
