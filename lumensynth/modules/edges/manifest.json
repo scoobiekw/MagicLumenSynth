@@ -8,7 +8,8 @@
   "outputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"},
     {"id": "lines", "kind": "picture", "name": "Lines"},
-    {"id": "strength", "kind": "picture", "name": "Strength"}
+    {"id": "strength", "kind": "picture", "name": "Strength"},
+    {"id": "outline", "kind": "coordinates", "name": "Outline"}
   ],
   "mix": true,
   "parameters": [
@@ -51,7 +52,9 @@
      "when": {"parameter": "operator", "in": ["flow_dog"]}},
     {"fragment": "canny.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl"], "target": "canny", "repeat": 27,
      "when": {"parameter": "operator", "in": ["canny"]}},
-    {"fragment": "edges.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl"]}
+    {"fragment": "outline.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl", "EdgesLines.glsl"], "target": "outline",
+     "format": "rgba32f", "repeat": 13, "when_wired": "outline"},
+    {"fragment": "edges.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl", "EdgesLines.glsl"]}
   ],
   "services": ["frame_step"]
 }
