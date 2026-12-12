@@ -737,7 +737,10 @@ def test_tidy_lays_out_every_box_and_its_undo_puts_back_exactly_what_was_there(t
     try:
         needs_real_time(a)
         assert a.post("/api/edit", {"edits": [{"op": "place", "id": "pattern1", "position": [900, 700]}]})["ok"]
-        positions = lambda: {b["id"]: b["position"] for b in a.json("/api/state")["graph"]["instances"]}  # noqa: E731
+        def positions():                                        # every box's, the rig's Groups' too (#246)
+            graph = a.json("/api/state")["graph"]
+            return {**{b["id"]: b["position"] for b in graph["instances"]},
+                    **{g["id"]: g.get("position") for g in graph.get("groups", [])}}
         before = positions()
         assert before["pattern1"] == [900, 700] and None in before.values()      # the rig places none
         done = a.post("/api/graph/tidy", {})
