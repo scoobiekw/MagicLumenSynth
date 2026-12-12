@@ -1913,6 +1913,10 @@ const menubar = (() => {
     quit: () => api("/api/quit", {}),
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },
     rename_selected: () => { if (window.graphRename) window.graphRename(); },
+    graph_copy: () => { if (window.graphCopy) window.graphCopy(); },
+    graph_paste: () => { if (window.graphPaste) window.graphPaste(false); },
+    graph_paste_inputs: () => { if (window.graphPaste) window.graphPaste(true); },
+    graph_duplicate: () => { if (window.graphDuplicate) window.graphDuplicate(); },
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
     midi_learn: () => showMidiLearn(!midiLearnShown()),
@@ -3555,7 +3559,13 @@ const tiles = (() => {
 // input to main output) or anywhere else to add it unwired (click it: added unwired, placed for
 // you). Drag from an output onto an input to wire them; drag a wired input off into space to
 // unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
-// head to move it, anywhere (above or left of the others too). Every change is a live edit (POST /api/edit). Clicking a box makes its instance
+// head to move it, anywhere (above or left of the others too). Shift-click boxes, or Shift-drag a
+// box round them, to select several (Ctrl+A: every box): they move together, and Delete removes
+// them as one edit. Ctrl+C copies them to the clipboard as text (POST /api/graph/copy: JSON, see
+// looks.cut); Ctrl+V pastes such text at the pointer, from this patch or another, Ctrl+Shift+V with
+// the wires into them from outside too (POST /api/graph/paste), Ctrl+D duplicates them beside
+// themselves (POST /api/graph/duplicate): each is one live edit, and the copies are selected.
+// Every change is a live edit (POST /api/edit). Clicking a box makes its instance
 // the last Preview and brings its parameters into view (POST /api/select). Double-click a box's
 // title (or Edit > Rename selected) to name it: Enter keeps the name, Esc doesn't; its id stays its
 // address. Drag the background to pan, the wheel zooms about the pointer, Fit (F) shows every box;
@@ -3573,7 +3583,10 @@ const graphPane = (() => {
   // edit of any kind; tidied: the positions the Tidy gave, tidySig: the graph it made
   let undo = null, tidied = null, tidySig = null, fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
-  let selected = null, busy = false, clicked = null;
+  // selected: the selected boxes' ids, or the selected wire's "instance/input" (wire); pending: the
+  // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
+  let selected = new Set(), wire = null, pending = null, pointer = null, pasteInputs = false;
+  let busy = false, clicked = null;
   const node = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const colour = kind => KIND_COLOURS[kind] || "#8a919c";
@@ -3628,6 +3641,24 @@ const graphPane = (() => {
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
+  function marquee(e) {                     // Shift-drag on the background: select the boxes it touches
+    const start = point(e), was = new Set(selected);
+    const rect = node("rect", {class: "marquee", fill: "rgba(127,127,127,0.15)", stroke: "currentColor",
+                               "stroke-dasharray": "4 3", "vector-effect": "non-scaling-stroke"});
+    world.append(rect);
+    const move = m => {
+      const p = point(m), x0 = Math.min(start.x, p.x), y0 = Math.min(start.y, p.y);
+      const x1 = Math.max(start.x, p.x), y1 = Math.max(start.y, p.y);
+      Object.entries({x: x0, y: y0, width: x1 - x0, height: y1 - y0}).forEach(([k, v]) => rect.setAttribute(k, v));
+      const hit = graph.instances.filter(b => {
+        const q = places[b.id];
+        return q.x < x1 && q.x + W > x0 && q.y < y1 && q.y + height(b) > y0;
+      }).map(b => b.id);
+      selectBoxes([...new Set([...was, ...hit])]);
+    };
+    const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); rect.remove(); };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  }
   function rename(id) {                     // edit a box's name over its title: Enter keeps it, Esc doesn't
     const b = graph && graph.instances.find(b => b.id === id);
     const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(id)}"]`);
@@ -3675,7 +3706,7 @@ const graphPane = (() => {
     ({width: W, head: HEAD, thumb: THUMB_H, ports: PORTS, row: ROW, pad: PAD} = CFG.graph_box);
     root = el("div", {id: "graph"});
     bar = el("div", {className: "graph-bar"});
-    removeBtn = el("button", {className: "small", textContent: "Remove", title: "Remove the selected box or wire (Delete)"});
+    removeBtn = el("button", {className: "small", textContent: "Remove", title: "Remove the selected boxes or wire (Delete)"});
     removeBtn.onclick = removeSelected;
     const legend = el("span", {className: "legend"});
     for (const [kind, c] of Object.entries(KIND_COLOURS)) {
@@ -3709,10 +3740,29 @@ const graphPane = (() => {
       e.preventDefault();
       addMenu(e);
     });
-    svg.addEventListener("mousedown", e => { if (e.target === svg && e.button === 0) { e.preventDefault(); pan(e); } });
+    svg.addEventListener("mousedown", e => {
+      if (e.target === svg && e.button === 0) { e.preventDefault(); (e.shiftKey ? marquee : pan)(e); }
+    });
+    view.addEventListener("mousemove", e => { pointer = point(e); });
+    view.addEventListener("mouseleave", () => { pointer = null; });
     document.addEventListener("keydown", e => {
-      if ((e.key === "Delete" || e.key === "Backspace") && selected && root.closest("#tiles")
+      if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
           && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
+    });
+    // Copy, Paste and Duplicate while the graph has the focus (elsewhere the keys are the page's)
+    view.addEventListener("keydown", e => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      const k = e.key.toLowerCase();
+      if (k === "c" && !e.shiftKey) { e.preventDefault(); copySelected(); }
+      else if (k === "d" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); duplicateSelected(); }
+      else if (k === "a" && !e.shiftKey) { e.preventDefault(); selectBoxes(graph ? graph.instances.map(b => b.id) : []); }
+      else if (k === "v") pasteInputs = e.shiftKey;       // the paste event that follows reads the clipboard
+    });
+    document.addEventListener("paste", e => {
+      if (document.activeElement !== view) return;
+      e.preventDefault();
+      pasteText(e.clipboardData ? e.clipboardData.getData("text/plain") : "", pasteInputs);
+      pasteInputs = false;
     });
     $("parked").append(root);               // a pane: tiles places it
   }
@@ -3745,7 +3795,7 @@ const graphPane = (() => {
       const path = node("path", {d, class: "wire" + (w.feedback ? " feedback" : ""), stroke: colour(w.kind)});
       if (w.feedback) path.setAttribute("stroke-dasharray", "6 4");
       path.dataset.kind = w.kind; path.dataset.to = to;
-      if (selected && selected.wire === to) path.classList.add("selected");
+      if (wire === to) path.classList.add("selected");
       const hit = node("path", {d, class: "hit"});
       hit.dataset.to = to;
       hit.onmousedown = e => { e.stopPropagation(); select({wire: to}); };
@@ -3775,7 +3825,7 @@ const graphPane = (() => {
     const p = places[b.id], h = height(b);
     const g = node("g", {class: "node", transform: `translate(${p.x},${p.y})`});
     g.dataset.id = b.id;
-    if (selected && selected.box === b.id) g.classList.add("selected");
+    if (selected.has(b.id)) g.classList.add("selected");
     if (graph.groups && graph.groups[b.group]) g.style.setProperty("--group", graph.groups[b.group]);
     g.append(node("rect", {class: "frame", width: W, height: h, rx: 5}));
     const head = node("rect", {class: "head", width: W, height: HEAD, fill: "transparent"});
@@ -3793,8 +3843,13 @@ const graphPane = (() => {
     y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.outputs) { addPort(g, b, "out", port, W, y, false); y += ROW; }
     g.onmousedown = e => { if (e.button === 0) moveBox(e, b, g); };
-    g.addEventListener("click", () => {
+    g.addEventListener("click", e => {
       if (g.dataset.moved) { delete g.dataset.moved; return; }
+      if (e.shiftKey) {                     // add it to the selection, or take it out
+        const now = new Set(selected);
+        now.has(b.id) ? now.delete(b.id) : now.add(b.id);
+        return selectBoxes([...now]);
+      }
       choose(b.id);
     });
     boxesG.append(g);
@@ -3805,36 +3860,87 @@ const graphPane = (() => {
     boxesG.textContent = "";
     for (const b of graph.instances) drawBox(b);
     drawWires();
-    if (selected && selected.box && !places[selected.box]) selected = null;
-    if (selected && selected.wire && !graph.wires.some(w => w.to.join("/") === selected.wire)) selected = null;
+    if (pending && pending.every(id => places[id])) { selected = new Set(pending); pending = null; }
+    selected = new Set([...selected].filter(id => places[id]));
+    if (wire && !graph.wires.some(w => w.to.join("/") === wire)) wire = null;
+    select(selected.size ? {boxes: [...selected]} : wire ? {wire} : null);
   }
-  function select(what) {
-    selected = what;
-    boxesG.querySelectorAll(".node").forEach(g => g.classList.toggle("selected", !!what && what.box === g.dataset.id));
-    wiresG.querySelectorAll(".wire").forEach(p => p.classList.toggle("selected", !!what && what.wire === p.dataset.to));
-    removeBtn.disabled = !what;
+  function select(what) {                   // {box}, {boxes: [ids]}, {wire} or null
+    selected = new Set(what && (what.boxes || (what.box ? [what.box] : [])));
+    wire = what && what.wire || null;
+    boxesG.querySelectorAll(".node").forEach(g => g.classList.toggle("selected", selected.has(g.dataset.id)));
+    wiresG.querySelectorAll(".wire").forEach(p => p.classList.toggle("selected", wire === p.dataset.to));
+    removeBtn.disabled = !(selected.size || wire);
   }
+  const selectBoxes = ids => select(ids.length ? {boxes: ids} : null);
   function choose(id) {                     // a clicked box: the last Preview, its parameters brought into view
     select({box: id});
     clicked = id;
     api("/api/select", {instance: id});
   }
-  function removeSelected() {
-    if (!selected) return;
-    if (selected.box) edit([{op: "remove_instance", id: selected.box}]);
-    else edit([{op: "remove_wire", to: selected.wire.split("/")}]);
+  function removeSelected() {               // the selected boxes, or the wire: one edit
+    if (selected.size) edit([...selected].map(id => ({op: "remove_instance", id})));
+    else if (wire) edit([{op: "remove_wire", to: wire.split("/")}]);
+    else return;
     select(null);
   }
-  function moveBox(e, b, g) {
-    const start = point(e), from = {...places[b.id]};
+  function say(text) { msg.textContent = text; }
+  async function copySelected() {
+    if (!selected.size) return say("Select boxes to copy");
+    const r = await api("/api/graph/copy", {ids: [...selected]});
+    if (!r.ok) return say(r.error || "Can't copy those boxes");
+    if (await writeClipboard(r.text)) say(`Copied ${selected.size} box${selected.size > 1 ? "es" : ""}`);
+    else say("Can't reach the clipboard");
+  }
+  async function writeClipboard(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (err) { /* below */ }
+    const t = el("textarea", {value: text});           // older webviews: copy from a hidden text box
+    Object.assign(t.style, {position: "fixed", left: "-9999px"});
+    document.body.append(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+    t.remove(); view.focus({preventScroll: true});
+    return ok;
+  }
+  function pasteAt() {                      // the pointer, else the middle of the view
+    if (pointer) return [Math.round(pointer.x), Math.round(pointer.y)];
+    return [Math.round((view.clientWidth / 2 - cam.tx) / cam.k), Math.round((view.clientHeight / 2 - cam.ty) / cam.k)];
+  }
+  async function pasted(r) {
+    dropUndo();
+    if (!r.ok) return say(r.error || "Can't paste that");
+    say("");
+    pending = r.ids;
+    if (pending.every(id => places[id])) { selectBoxes(pending); pending = null; }   // the graph came first
+  }
+  async function pasteText(text, inputs) {
+    if (!text || !text.trim()) return say("The clipboard has no boxes to paste: copy boxes in the node graph first");
+    pasted(await api("/api/graph/paste", {text, at: pasteAt(), inputs: !!inputs}));
+  }
+  async function pasteClipboard(inputs) {   // Edit > Paste: the clipboard read by the page
+    let text = "";
+    try { text = await navigator.clipboard.readText(); }
+    catch (err) { return say("Can't read the clipboard here: click the node graph and press Ctrl+V"); }
+    pasteText(text, inputs);
+  }
+  async function duplicateSelected() {
+    if (!selected.size) return say("Select boxes to duplicate");
+    pasted(await api("/api/graph/duplicate", {ids: [...selected]}));
+  }
+  function moveBox(e, b, g) {               // a selected box moves the selection with it
+    const start = point(e), ids = selected.has(b.id) && selected.size > 1 ? [...selected] : [b.id];
+    const from = Object.fromEntries(ids.map(id => [id, {...places[id]}]));
+    const gs = Object.fromEntries(ids.map(id => [id, boxesG.querySelector(`.node[data-id="${CSS.escape(id)}"]`)]));
     let moved = false;
     busy = true;
     const move = m => {
       const p = point(m), dx = p.x - start.x, dy = p.y - start.y;
       if (!moved && Math.hypot(dx, dy) < 3) return;
       moved = true;
-      places[b.id] = {x: from.x + dx, y: from.y + dy};     // anywhere: the canvas pans every way
-      g.setAttribute("transform", `translate(${places[b.id].x},${places[b.id].y})`);
+      for (const id of ids) {
+        places[id] = {x: from[id].x + dx, y: from[id].y + dy};     // anywhere: the canvas pans every way
+        if (gs[id]) gs[id].setAttribute("transform", `translate(${places[id].x},${places[id].y})`);
+      }
       drawWires();
     };
     const up = () => {
@@ -3842,8 +3948,7 @@ const graphPane = (() => {
       busy = false;
       if (!moved) return;
       g.dataset.moved = "1";
-      const p = places[b.id];
-      edit([{op: "place", id: b.id, position: [Math.round(p.x), Math.round(p.y)]}]);
+      edit(ids.map(id => ({op: "place", id, position: [Math.round(places[id].x), Math.round(places[id].y)]})));
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
@@ -3890,7 +3995,7 @@ const graphPane = (() => {
       }
       if (fitNext) { fitNext = false; fitAll(); }
     }
-    removeBtn.disabled = !selected;
+    removeBtn.disabled = !(selected.size || wire);
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {
       const id = g.dataset.id, inst = byId[id];
@@ -3918,7 +4023,12 @@ const graphPane = (() => {
       }),
     clicked, last_preview: state.last_preview};
   window.graphRemoveSelected = () => removeSelected();
-  window.graphRename = () => { if (selected && selected.box) rename(selected.box); };
+  window.graphRename = () => { if (selected.size === 1) rename([...selected][0]); };
+  window.graphCopy = () => copySelected();
+  window.graphPaste = inputs => pasteClipboard(inputs);
+  window.graphDuplicate = () => duplicateSelected();
+  window.graphSelect = ids => selectBoxes(ids);       // for checking it by hand: the boxes selected
+  window.graphSelected = () => [...selected];
   window.graphFit = () => fitAll();
   window.graphTidy = () => tidy();
   window.graphExercise = () => {            // click the first box with an output, as a performer would

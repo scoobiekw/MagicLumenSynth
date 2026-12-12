@@ -138,3 +138,16 @@ def test_a_pane_window_can_hide_itself():
     hide = item(menu_of(menu.build("window2", CTX), "Window"), "Hide this window")
     assert (hide["action"], hide["args"]) == ("hide_window", {"window": "window2"})
     assert "Hide this window" not in [i.get("label") for i in menu_of(menu.build("main", CTX), "Window")]
+
+
+def test_edit_copies_pastes_and_duplicates_the_node_graphs_selection():
+    # #242: the node graph pane takes the keys itself (Ctrl+C in a text box still copies text);
+    # the menu shows them
+    edit = menu_of(menu.build("main", CTX), "Edit")
+    found = {label: (item(edit, label)["action"], item(edit, label)["shortcut"])
+             for label in ("Copy", "Paste", "Paste with inputs", "Duplicate")}
+    assert found == {"Copy": ("graph_copy", "Ctrl+C"), "Paste": ("graph_paste", "Ctrl+V"),
+                     "Paste with inputs": ("graph_paste_inputs", "Ctrl+Shift+V"),
+                     "Duplicate": ("graph_duplicate", "Ctrl+D")}
+    assert item(edit, "Delete selected")["shortcut"] == "Del"
+    assert {"graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate"} <= set(menu.ACTIONS)
