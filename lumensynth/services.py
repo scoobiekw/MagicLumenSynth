@@ -1034,10 +1034,14 @@ class TrackerService(Service):
             obj.release()
 
 
-COPY = """#version 330 core
+HALVE = """#version 330 core
 uniform sampler2D source;
-out vec4 copied;
-void main() { copied = texelFetch(source, ivec2(gl_FragCoord.xy), 0); }
+out vec4 halved;
+void main() {       // each texel the mean of a 2x2 block of the source
+    ivec2 q = ivec2(gl_FragCoord.xy) * 2;
+    halved = 0.25 * (texelFetch(source, q, 0) + texelFetch(source, q + ivec2(1, 0), 0)
+                     + texelFetch(source, q + ivec2(0, 1), 0) + texelFetch(source, q + ivec2(1, 1), 0));
+}
 """
 
 
@@ -1101,14 +1105,15 @@ class FeedbackService(Service):
         g = self.graph
         if not self._steering(params) or self.frozen or self.measured == g.frame or "loop" not in inst.outputs:
             return
-        if self.small is None:
-            ctx, (w, h) = g.ctx, g.size
+        if self.small is None:                  # half the canvas's size, then its mips
+            ctx = g.ctx
+            w, h = max(g.size[0] // 2, 1), max(g.size[1] // 2, 1)
             self.level = next(k for k in range(32) if max(w >> k, h >> k) <= self.SMALL)
-            self.small = ctx.texture(g.size, 4, dtype="f2")
+            self.small = ctx.texture((w, h), 4, dtype="f2")
             self.small_fbo = ctx.framebuffer(color_attachments=[self.small])
             small = (max(w >> self.level, 1), max(h >> self.level, 1))
             self.buffer = ctx.buffer(reserve=small[0] * small[1] * 4 * 2)
-            program = ctx.program(vertex_shader=VERTEX, fragment_shader=COPY)
+            program = ctx.program(vertex_shader=VERTEX, fragment_shader=HALVE)
             self.copy = (program, ctx.vertex_array(program, []))
         program, vao = self.copy                # drawn, not copied: a copy clamps to 0 .. 1
         inst.outputs["loop"].texture.use(0)
@@ -1120,9 +1125,12 @@ class FeedbackService(Service):
         self.pending, self.measured = True, g.frame
 
     def release(self):
+        """Free what Auto gain measures with (made again when it next measures)."""
         for obj in (self.small_fbo, self.small, self.buffer, *(self.copy or ())):
             if obj is not None:
                 obj.release()
+        self.small = self.small_fbo = self.buffer = self.copy = None
+        self.pending = False
 
     def uniforms(self, params, unit):
         g = self.graph
@@ -1137,6 +1145,8 @@ class FeedbackService(Service):
         dt = 0.0 if first else min(max(g.frame_time - self.time, 0.0), self.MOST_DT)
         reset = not first and resets != self.resets
         mean = self._take()
+        if not self._steering(params) and self.small is not None:
+            self.release()                      # off, or in Copies: its textures go
         if reset or not self._steering(params):
             self.gain, self.integral = 1.0, 0.0
         elif mean is not None and not self.frozen:
