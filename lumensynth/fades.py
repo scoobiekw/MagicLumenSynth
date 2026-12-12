@@ -33,7 +33,7 @@ class Fades:
         pid, length = trigger.fade
         p = inst.manifest.parameter(pid)
         value = inst.values.current(p)
-        lo, hi = p.range
+        lo, hi = inst.values.range(p)        # its Range in this patch
         end = lo if value - lo > hi - value else hi
         beats = float(inst.values.targets[length])
         self._running[(id(inst.values), pid)] = Fade(inst.values, pid, value, end, beat, beats)

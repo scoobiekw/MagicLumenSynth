@@ -136,6 +136,13 @@
   /* (grid-row 2: the panel comes before the MIDI buttons in the row, which would otherwise drop under it) */
   .modpanel[hidden], .modpanel [hidden] { display: none; }
   .modpanel label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
+  /* A float's Range (#284): Min/Max shows its two boxes and Reset; a narrowed slider is tinted */
+  .rangepanel { grid-column: 1 / -1; grid-row: 3; display: none; gap: 4px 8px; align-items: center; padding: 2px 0 4px 12px; border-left: 2px solid var(--accent); }
+  .ranges .rangepanel { display: flex; flex-wrap: wrap; }
+  .rangepanel label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
+  .rangepanel input[type=number] { width: 64px; }
+  .param input[type=range].narrowed { accent-color: var(--accent); }
+  button.small.on.rangemode { color: var(--accent); border-color: var(--accent); }
   .modpanel input[type=number] { width: 58px; }
   .modtrack { position: relative; flex: 1 1 100%; height: 8px; background: #0f1114; border: 1px solid var(--line); border-radius: 4px; }
   .modtrack span { position: absolute; top: -1px; width: 3px; height: 8px; margin-left: -1px; }
@@ -412,7 +419,7 @@ function control(inst, p) {
   label.title = reset ? `${addr}: double-click for the default, ${p.type === "choice" ? choiceLabel(String(p.default)) : fmt(p.default)}` : addr;
   if (p.tip) label.title = `${p.tip}\n${label.title}`;
   if (reset) label.ondblclick = reset;
-  let update;
+  let update, rangePanel = null;
   if (p.type === "float") {
     const slider = Object.assign(document.createElement("input"), {type: "range", min: 0, max: 1000, step: 1});
     const box = Object.assign(document.createElement("input"), {type: "number", step: "any"});
@@ -422,8 +429,39 @@ function control(inst, p) {
     box.onchange = () => send(addr, parseFloat(box.value));
     const val = document.createElement("span"); val.className = "val"; val.append(box, unit);
     row.append(slider, val);
+    // Its Range in this patch (Min..Max, #284): the slider's full travel covers it. The instance's
+    // Min/Max button shows these boxes; Reset goes back to the manifest's range.
+    const panel = Object.assign(document.createElement("div"), {className: "rangepanel"});
+    const step = p.whole ? 1 : "any";
+    const [lo, hi] = ["Min", "Max"].map(name => {
+      const input = Object.assign(document.createElement("input"), {type: "number", step});
+      const l = document.createElement("label"); l.append(name, input); panel.append(l);
+      return input;
+    });
+    const full = Object.assign(document.createElement("span"), {className: "unit"});
+    const back = Object.assign(document.createElement("button"), {className: "small", textContent: "Reset",
+      title: "Back to the module's own range"});
+    panel.append(full, back);
+    const sendRange = async () => {
+      const a = parseFloat(lo.value), b = parseFloat(hi.value);
+      if (!(a < b)) return menubar.dialog("Range", "Min must be below Max");
+      const r = await send(addr + "/range", a, b);
+      if (r && r.ok === false) menubar.dialog("Range", `Min and Max must be inside ${fmt(p.full_range[0])} .. ${fmt(p.full_range[1])}${p.whole ? ", whole numbers," : ""} and Min below Max`);
+    };
+    lo.onchange = hi.onchange = sendRange;
+    back.onclick = () => send(addr + "/range");
+    rangePanel = panel;                     // after the modulator's button and panel: see below
     update = q => { if (document.activeElement !== slider) slider.value = Math.round(q.norm * 1000);
-                    if (document.activeElement !== box) box.value = fmt(q.value); };
+                    if (document.activeElement !== box) box.value = fmt(q.value);
+                    const [a, b] = q.range || p.range, [fa, fb] = q.full_range || p.range;
+                    p.range = [a, b];               // the modulator's Window reads it
+                    const narrowed = a !== fa || b !== fb;
+                    slider.classList.toggle("narrowed", narrowed);
+                    slider.title = `${fmt(a)} .. ${fmt(b)} ${p.unit || ""}` + (narrowed ? ` (its Range in this patch; the module's is ${fmt(fa)} .. ${fmt(fb)})` : "");
+                    for (const [input, v] of [[lo, a], [hi, b]]) if (document.activeElement !== input) input.value = fmt(v);
+                    for (const input of [lo, hi]) { input.min = fa; input.max = fb; }
+                    full.textContent = `${p.unit || ""} of ${fmt(fa)} .. ${fmt(fb)}`;
+                    back.disabled = !narrowed; };
   } else if (p.type === "choice") {
     const sel = document.createElement("select");
     for (const c of p.choices) sel.append(new Option(choiceLabel(c), c));
@@ -506,6 +544,7 @@ function control(inst, p) {
     };
   }
   const modUpdate = modulator(p, addr, row);
+  if (rangePanel) row.append(rangePanel);
   return [row, q => { update(q); modUpdate(q); }];
 }
 
@@ -677,8 +716,9 @@ function modulator(p, addr, row) {
     track.hidden = readout.hidden = !m;
     if (!m) { now.textContent = ""; return; }
     if (!dragging && performance.now() - sentAt > 500 && m[lo0] !== undefined) {
-      win[lo0] = m[lo0]; win[hi0] = m[hi0]; placeWindow();
+      win[lo0] = m[lo0]; win[hi0] = m[hi0];
     }
+    placeWindow();                         // its readout follows the parameter's Range too
     if (follower) {
       if (idle(gain)) gain.value = fmt(m.gain);
       if (idle(attack)) attack.value = fmt(m.attack);
@@ -1298,6 +1338,18 @@ function measuresGroup() {
   return {el, update};
 }
 
+// Min/Max (#284): an instance's (or Group's) panel shows each float's Range to set, Min and Max;
+// which panels show it stays across rebuilds.
+const rangeEditing = new Set();
+function rangeButton(box, id) {
+  const b = Object.assign(document.createElement("button"), {className: "small rangemode", textContent: "Min/Max",
+    title: "Set each parameter's Range in this patch: its slider, MIDI and OSC /norm cover Min..Max, and values outside it clamp"});
+  const show = () => { const on = rangeEditing.has(id); box.classList.toggle("ranges", on); b.classList.toggle("on", on); };
+  b.onclick = () => { rangeEditing.has(id) ? rangeEditing.delete(id) : rangeEditing.add(id); show(); };
+  show();
+  return b;
+}
+
 let updaters = {};
 function buildInstances(state) {
   const root = $("instances");
@@ -1339,6 +1391,7 @@ function buildInstances(state) {
     box.append(head, err);
     const presets = presetRow(inst);
     box.append(presets.row);
+    if (inst.params.some(p => p.type === "float" && !p.hidden)) presets.row.append(rangeButton(box, inst.id));
     const isRouter = (inst.inputs || []).length && CFG.router.buses.every(b => inst.params.some(p => p.id === b));
     const buses = isRouter ? routerBuses(inst) : null;
     if (buses) box.append(buses.el);
@@ -1430,6 +1483,7 @@ function groupPanel(state, g) {
   head.append(thumb, names);
   const group = Object.assign(document.createElement("div"), {className: "group"});
   group.append(Object.assign(document.createElement("h3"), {textContent: "Controls"}));
+  if (g.controls.length) group.firstChild.append(" ", rangeButton(box, g.id));
   box.append(head, group);
   if (!g.controls.length)
     group.append(Object.assign(document.createElement("div"), {className: "module",

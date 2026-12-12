@@ -32,7 +32,9 @@ that follows the Stage white (White's temperature) follows it until the patch or
 message sets it. `stage_white` (K) sets the host's Stage white; without it the host keeps its
 own. `glide` overrides the
 manifest's suggested glide times (seconds) for this instance; `depth` sets field-driven
-parameters' depths; `per_beat` lists the rate parameters that are a speed per beat of the
+parameters' depths; `range` narrows floats' Ranges for this instance, {"spacing": [0.01, 0.05]}
+(params.Values.set_range; absent, or a float it doesn't list: the manifest's range, and nothing
+is written for it); `per_beat` lists the rate parameters that are a speed per beat of the
 master clock instead of per second (patches before it said "sync": {"flow": "beat"}, which
 still loads; the host writes per_beat). `mods` attaches modulators (modulators.py: LFOs) to
 parameters, at most one each, with their settings (format 2; older patches have none): an LFO,
@@ -62,6 +64,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none; see fire)
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (no args: back
+                                           to its manifest's range); its slider and /norm cover it
     /lumensynth/<instance>/<param>/mod/<setting>[/norm]
                                            its modulator's shape, sync, rate, phase, depth, min
                                            or max, or a Follower's source, gain, attack, release,
@@ -229,7 +233,7 @@ from .viewers import LastPreview, is_viewer, shows
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires", "measures_out",
                 "measure_triggers", "shaders", "ffgl")    # what load_patch reads
-INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "per_beat",
+INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "range", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
@@ -331,10 +335,10 @@ def _per_beat(raw):
 def _kept(raw, m):
     """What a patch instance of an FFGL plugin's module holds for parameters the module doesn't
     have (a placeholder has none; another version of the plugin may lack some): kept as it is,
-    so saving the patch keeps it ({"params": {...}, "glide": ..., "depth": ..., "mods": ...,
-    "per_beat": [...]})."""
+    so saving the patch keeps it ({"params": {...}, "glide": ..., "depth": ..., "range": ...,
+    "mods": ..., "per_beat": [...]})."""
     out = {}
-    for key in ("params", "glide", "depth", "mods"):
+    for key in ("params", "glide", "depth", "range", "mods"):
         d = raw.get(key)
         if isinstance(d, dict):
             unknown = {k: copy.deepcopy(v) for k, v in d.items() if m.parameter(k) is None}
@@ -583,7 +587,8 @@ class Host:
             m = self._grown(raw, wired_in, wired_out)
             seed = _seed(raw.get("seed"), iid)
             instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
-                                                     _per_beat(raw), raw.get("mods"), seed),
+                                                     _per_beat(raw), raw.get("mods"), seed,
+                                                     ranges=raw.get("range") if isinstance(raw.get("range"), dict) else None),
                                       name=str(raw.get("name", iid)), seed=seed,
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS},
                                       kept=_kept(raw, m) if m.plugin is not None else {})
@@ -716,6 +721,7 @@ class Host:
                 v = inst.values
                 kept = inst.kept
                 mods = {**kept.get("mods", {}), **v.mod_settings()}
+                ranges = {**copy.deepcopy(kept.get("range", {})), **v.range_settings()}
                 instances.append({
                     **copy.deepcopy(inst.extra), "id": inst.id, "module": inst.manifest.id,
                     "version": inst.manifest.version, "name": inst.name, "seed": inst.seed,
@@ -723,7 +729,7 @@ class Host:
                                **{p.id: v.targets[p.id] for p in inst.manifest.parameters
                                   if p.type != "trigger" and (not p.follows or p.id in v.overrides)}},
                     "glide": {**kept.get("glide", {}), **v.glide_override},
-                    "depth": {**kept.get("depth", {}), **v.depths},
+                    "depth": {**kept.get("depth", {}), **v.depths}, **({"range": ranges} if ranges else {}),
                     "per_beat": sorted({*kept.get("per_beat", ()), *v.per_beat}), **({"mods": mods} if mods else {})})
                 for port, (src, out) in inst.wires.items():
                     wires.append({**copy.deepcopy(inst.wire_extra.get(port, {})),
@@ -907,7 +913,7 @@ class Host:
 
     def resolve(self, address):
         """(instance, parameter, suffix) for a control address, or None if the host has no such
-        parameter. suffix is "", "norm", "depth" or a modulator's "mod/<setting>[/norm]". A
+        parameter. suffix is "", "norm", "depth", "range" or a modulator's "mod/<setting>[/norm]". A
         Group's Control's address (/lumensynth/<group>/<control>...) gives its inner parameter's."""
         parts = [p for p in address.lower().split("/") if p]
         if len(parts) not in (3, 4, 5, 6) or parts[0] != PREFIX.strip("/"):
@@ -920,7 +926,7 @@ class Host:
         p = inst.manifest.parameter(parts[2]) if inst else None
         mod = len(parts) >= 5 and parts[3] == "mod" and parts[4] in MOD_SETTINGS and (
             len(parts) == 5 or (parts[5] == "norm" and parts[4] in NORM_SETTINGS))
-        if p is None or not (suffix in ("", "norm", "depth") or mod):
+        if p is None or not (suffix in ("", "norm", "depth") or mod or (suffix == "range" and p.type == "float")):
             return None
         return inst, p, suffix
 
@@ -938,6 +944,8 @@ class Host:
                 inst, p, suffix = found
                 if p.type == "trigger":
                     ok = suffix == "" and self._fire(inst, p)
+                elif suffix == "range":
+                    ok = inst.values.set_range(p.id, args)
                 elif suffix.startswith("mod/"):
                     setting = suffix.split("/")[1]
                     ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
@@ -2114,7 +2122,7 @@ class Host:
                     if mod is not None:
                         v = inst.values.modulated(p)
                     if p.type == "float":
-                        out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v))])]
+                        out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, inst.values.range(p)))])]
                     elif p.type == "toggle":
                         out.append((addr, [int(v)]))
                     else:

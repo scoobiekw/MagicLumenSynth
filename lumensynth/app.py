@@ -276,13 +276,15 @@ def learning_state(learning):
 
 
 def parameter(p, value, values=None):
-    """A parameter as the page shows it: its manifest fields, its value, and its 0..1 position;
+    """A parameter as the page shows it: its manifest fields, its value, and its 0..1 position
+    (a float's along its curve over its Range: "range", with the manifest's as "full_range");
     with the instance's Values, whether it can take a modulator and, if it has one, its settings
     and its value as modulated now ("live"; a rate's speed)."""
     out = {"id": p.id, "type": p.type, "unit": p.unit, "group": p.group, "value": value,
            "default": p.default, "rate": p.rate, "follows": p.follows, "tip": p.tip,
            "shown_by": p.shown_by,
            **({"name": p.name} if p.name else {}), **({"hidden": True} if p.hidden else {})}
+    span = values.range(p) if values is not None and p.type == "float" else p.range
     if values is not None:
         out["modulatable"] = values.modulatable(p)
         mod = values.mods.get(p.id)
@@ -290,9 +292,10 @@ def parameter(p, value, values=None):
             live = values.modulated(p)
             out.update(mod=mod.shown(), live=live)
             if p.type == "float":
-                out["live_norm"] = float(to_norm(p, live))
+                out["live_norm"] = float(to_norm(p, live, span))
     if p.type == "float":
-        out.update(range=list(p.range), curve=p.curve, norm=float(to_norm(p, value)))
+        out.update(range=list(span), full_range=list(p.range), curve=p.curve, whole=p.whole,
+                   norm=float(to_norm(p, value, span)))
     if p.type == "choice":
         out["choices"] = list(p.choices)
     if p.type == "trigger":
