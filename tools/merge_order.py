@@ -60,7 +60,15 @@ class Git:
         return p
 
     def commit(self, rev):
-        return self.run("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").stdout.strip()
+        p = self.run("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}", ok=(0, 1))
+        if p.returncode:
+            raise RuntimeError(f"no commit {rev} here (a PR pushed since it was listed? run again)")
+        return p.stdout.strip()
+
+    def can_write_tree(self):
+        """merge-tree --write-tree came in git 2.38."""
+        p = self.run("merge-tree", "-h", ok=(0, 129))
+        return "--write-tree" in p.stdout + p.stderr
 
     def merge(self, ours, theirs):
         """Trial-merge two commits; the merged tree (with conflict markers if not clean)."""
@@ -223,12 +231,17 @@ def main(argv=None):
 
     git = Git(a.repo)
     try:
+        if not git.can_write_tree():
+            raise RuntimeError("needs git 2.38 or newer (merge-tree --write-tree)")
         base = a.base_rev
         if not base:
             git.run("fetch", "--quiet", a.remote, a.base)
             base = f"{a.remote}/{a.base}"
         if a.branch:
             heads = [Head(*b.split("=", 1)) if "=" in b else Head(b, b) for b in a.branch]
+            names = [h.name for h in heads]
+            if len(set(names)) < len(names):
+                raise RuntimeError("each --branch needs a name of its own")
         else:
             heads = open_prs(git, a.base, set(a.pr))
         r = analyse(git, base, heads)

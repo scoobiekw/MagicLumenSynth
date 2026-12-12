@@ -11,6 +11,9 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import merge_order  # noqa: E402
 
+pytestmark = pytest.mark.skipif(not merge_order.Git(ROOT).can_write_tree(),
+                                reason="needs git 2.38 (merge-tree --write-tree)")
+
 LINES = [f"line {i}\n" for i in range(1, 11)]
 
 
@@ -126,3 +129,10 @@ def test_the_command_line_reads_clearly(repo, capsys):
 def test_a_bad_ref_is_reported_not_raised(repo, capsys):
     assert merge_order.main(["--repo", str(repo), "--base-rev", "main", "--branch", "nope"]) == 2
     assert "merge_order:" in capsys.readouterr().err
+
+
+
+def test_two_branches_with_one_name_are_refused(repo, capsys):
+    assert merge_order.main(["--repo", str(repo), "--base-rev", "main",
+                             "--branch", "x=one", "--branch", "x=two"]) == 2
+    assert "a name of its own" in capsys.readouterr().err
