@@ -51,10 +51,10 @@ try {
     Set-OwnCopyOwner $config $p.Id
 
     # Hold the lock until its page answers (it binds OSC and RTP-MIDI before that), so the next run
-    # sees these ports taken.
+    # sees these ports taken: up to a minute, for a slow start.
     $url = "http://127.0.0.1:$($ports.Port)"
     $up = $false
-    for ($i = 0; $i -lt 60 -and -not $p.HasExited; $i++) {
+    for ($i = 0; $i -lt 120 -and -not $p.HasExited; $i++) {
         try { Invoke-RestMethod "$url/api/config" -TimeoutSec 2 | Out-Null; $up = $true; break } catch { Start-Sleep -Milliseconds 500 }
     }
 } finally {
@@ -62,9 +62,9 @@ try {
 }
 $portLine = "ports  page $($ports.Port)  osc $($ports.OscPort)  feedback $($ports.FeedbackPort)  rtpmidi $($ports.RtpMidiPort)"
 if ($Wait) {
+    $portLine
     $p.WaitForExit()
     "exit $($p.ExitCode); settings $config"
-    $portLine
     exit $p.ExitCode
 }
 if (-not $up -and $p.HasExited) { "It exited ($($p.ExitCode)) before its page started; settings $config"; exit 1 }

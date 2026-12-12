@@ -43,7 +43,10 @@ function Find-OwnCopyPorts([hashtable]$Fixed = @{}) {
         $picked = @{}
         foreach ($k in @($ports.Keys)) { if (-not $Fixed.ContainsKey($k)) { $picked[$k] = $ports[$k] } }
         $free = $true
-        if ($picked.ContainsKey("Port")) { $free = Test-OwnCopyPortFree $picked.Port "tcp" }
+        $mine = @($picked.Values) + @($picked.Values | ForEach-Object { $_ + 1 })   # RTP-MIDI's data port too
+        $given = @($Fixed.Values) + @(if ($Fixed.ContainsKey("RtpMidiPort")) { $Fixed.RtpMidiPort + 1 })
+        foreach ($v in $given) { if ($mine -contains $v) { $free = $false } }      # never two of its own alike
+        if ($free -and $picked.ContainsKey("Port")) { $free = Test-OwnCopyPortFree $picked.Port "tcp" }
         foreach ($k in "OscPort", "FeedbackPort") {
             if ($free -and $picked.ContainsKey($k)) { $free = Test-OwnCopyPortFree $picked[$k] "udp" }
         }
@@ -75,18 +78,24 @@ function Set-OwnCopyOwner([string]$Folder, [int]$ProcessId) {
 function Test-OwnCopyHeld([string]$Folder) {
     # Whether a running copy may be using the folder: its owner is running, or it has no owner file
     # yet and is newer than $OwnCopyKeepDead (a copy starting). A dead copy's folder counts as held
-    # for $OwnCopyKeepDead after it was last written, so its self-test.json can still be read.
+    # for $OwnCopyKeepDead after the folder or its owner file was last written (a file made in the
+    # folder, such as self-test.json at the end of a run, counts), so that file can still be read.
     $owner = "$Folder.owner"
-    $age = (Get-Date) - (Get-Item -LiteralPath $Folder).LastWriteTime
-    if (-not (Test-Path -LiteralPath $owner)) { return $age -lt $OwnCopyKeepDead }
-    $age = (Get-Date) - (Get-Item -LiteralPath $owner).LastWriteTime
-    $id, $ticks = (Get-Content -LiteralPath $owner -TotalCount 1) -split " "
-    $p = Get-Process -Id ([int]$id) -ErrorAction SilentlyContinue
-    if ($p) {
-        try { if ($p.StartTime.ToUniversalTime().Ticks -eq [long]$ticks) { return $true } }
-        catch { return $true }                   # can't read its start time: leave it be
+    $written = (Get-Item -LiteralPath $Folder).LastWriteTime
+    if (Test-Path -LiteralPath $owner) {
+        $ownerWritten = (Get-Item -LiteralPath $owner).LastWriteTime
+        if ($ownerWritten -gt $written) { $written = $ownerWritten }
+        $id, $ticks = 0, [long]0
+        $fields = "$(Get-Content -LiteralPath $owner -TotalCount 1)" -split " "
+        if ($fields.Count -eq 2 -and [int]::TryParse($fields[0], [ref]$id) -and [long]::TryParse($fields[1], [ref]$ticks) -and $id -gt 0) {
+            $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+            if ($p) {
+                try { if ($p.StartTime.ToUniversalTime().Ticks -eq $ticks) { return $true } }
+                catch { return $true }               # can't read its start time: leave it be
+            }
+        }                                            # an owner file it can't read: judged by age alone
     }
-    return $age -lt $OwnCopyKeepDead
+    return ((Get-Date) - $written) -lt $OwnCopyKeepDead
 }
 
 function Remove-StaleOwnCopyFolders([string]$TempRoot = $env:TEMP) {

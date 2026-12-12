@@ -103,6 +103,7 @@ def test_sweeps_only_its_own_folders_that_no_running_copy_holds(tmp_path):
             _ps(f"Set-OwnCopyOwner '{folder}' {pid}")
             if name.endswith("_old"):
                 _age(f"{folder}.owner", 2)
+                _age(folder, 2)
         unowned_old = tmp_path / "lumensynth-own-copy-run-unowned_old"
         unowned_new = tmp_path / "lumensynth-own-copy-run-unowned_new"
         old_style = tmp_path / "lumensynth-own-copy-8796"     # an older own_copy.ps1's: never ours
@@ -132,9 +133,44 @@ def test_a_later_process_with_the_owners_pid_does_not_hold_the_folder(tmp_path):
         folder.mkdir()
         (tmp_path / "lumensynth-own-copy-run-reused.owner").write_text(f"{running.pid} 12345", encoding="ascii")
         _age(f"{folder}.owner", 2)
+        _age(folder, 2)
 
         held = _ps(f"Test-OwnCopyHeld '{folder}'")
     finally:
         running.kill()
         running.wait()
     assert held == "False"
+
+
+def test_an_owner_file_it_cannot_read_is_judged_by_age_and_never_stops_the_sweep(tmp_path):
+    for name, text in (("garbled", "abc"), ("empty", "")):
+        folder = tmp_path / f"lumensynth-own-copy-run-{name}"
+        folder.mkdir()
+        owner = tmp_path / f"lumensynth-own-copy-run-{name}.owner"
+        owner.write_text(text, encoding="ascii")
+        _age(owner, 2)
+        _age(folder, 2)
+
+    _ps(f"Remove-StaleOwnCopyFolders '{tmp_path}'")
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_dead_copys_folder_written_lately_is_kept(tmp_path):
+    exited = subprocess.Popen([sys.executable, "-c", "pass"])
+    exited.wait()
+    folder = tmp_path / "lumensynth-own-copy-run-ran-long"
+    folder.mkdir()
+    _ps(f"Set-OwnCopyOwner '{folder}' {exited.pid}")
+    _age(f"{folder}.owner", 3)             # started three hours ago...
+    (folder / "self-test.json").write_text("{}", encoding="utf-8")   # ...and wrote this as it ended
+
+    assert _ps(f"Test-OwnCopyHeld '{folder}'") == "True"
+
+
+def test_picked_ports_never_repeat_one_given():
+    slot0 = json.loads(_ps("Get-OwnCopySlotPorts 0 | ConvertTo-Json -Compress"))
+    ports = _find(f"@{{OscPort = {slot0['FeedbackPort']}}}")
+
+    assert ports["OscPort"] == slot0["FeedbackPort"]
+    assert len(_all(ports)) == 5
