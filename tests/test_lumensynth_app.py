@@ -7,9 +7,11 @@ import json
 import os
 import queue
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -73,12 +75,20 @@ class App:
     again on other ports, so OSC and rtpMIDI run on the ports the tests know."""
 
     def __init__(self, folder, port=None, *extra):
-        for _ in range(PORT_TRIES):
-            self._launch(folder, port, extra)
-            clash = [line for line in self.output if re.search(r"can't listen on UDP", line, re.I)]
-            if not clash:
-                return
-            self.close()
+        with tempfile.TemporaryDirectory() as kept:
+            before = os.path.join(kept, "settings") if os.path.isdir(folder) else None
+            if before:
+                shutil.copytree(folder, before)     # what the test put there: each launch starts from it
+            for _ in range(PORT_TRIES):
+                self._launch(folder, port, extra)
+                clash = [line for line in self.output if re.search(r"can't listen on UDP", line, re.I)]
+                if not clash:
+                    return
+                self.proc.kill()                    # no quit: it would keep the patch it opened
+                self.proc.wait()
+                shutil.rmtree(folder, ignore_errors=True)
+                if before:
+                    shutil.copytree(before, folder, dirs_exist_ok=True)
         raise AssertionError(f"no free UDP ports in {PORT_TRIES} launches: {clash}")
 
     def _launch(self, folder, port, extra):
