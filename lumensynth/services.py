@@ -160,6 +160,19 @@ frame_step
         in the same frame (graph.read), it sets what it set the first time. Sets:
           float frame_dt           seconds since its last frame (0 on its first, and at most
                                    FrameStepService.MOST_DT, as feedback_dt)
+
+delay
+        A Delay's timing (scoobiekw/MagicLumenSynth#257): how many frames a unit of its delay is,
+        and its Freeze, during which it holds its history (Service.holds_history: the host writes
+        nothing into it). Run again in the same frame (graph.read), it sets what it set the first
+        time. Sets:
+          float delay_frames_per_unit  frames in a unit of `unit`: 1 for frames, the frame rate
+                                   for seconds, the frame rate x 60 / BPM for beats (the master
+                                   clock's tempo now, so a change of tempo changes the time).
+                                   The frame rate is the median of its last DelayService.STEPS
+                                   frames' steps (FPS until it has run a frame), so one long
+                                   frame doesn't move what it shows
+          int delay_frozen         1 while frozen: its `freeze` Trigger turns that on and off
 """
 import itertools
 
@@ -195,6 +208,11 @@ class Service:
 
     def after(self, inst, params, on_air):
         pass
+
+    def holds_history(self, params):
+        """True on a frame the module's histories keep what they hold: the host writes nothing
+        into them, so they neither move on nor fill (a Delay's Freeze)."""
+        return False
 
     def reset(self):
         """Forget what the warm-up ran (graph.warm_up), as the wires are cleared: a service that
@@ -1070,6 +1088,52 @@ class FrameStepService(Service):
         return self.set
 
 
+class DelayService(Service):
+    STEPS = 31              # frames the frame rate is measured over
+    FPS = 60.0              # the frame rate it takes before it has measured one (live.FPS)
+
+    def __init__(self, graph):
+        self.graph = graph
+        self.reset()
+
+    def reset(self):
+        self.time = None        # when its last frame ran
+        self.steps = []         # the seconds its last frames stepped, the latest last
+        self.freezes = None     # the Trigger's count then
+        self.frozen = False
+        self.frame, self.set = None, {}
+
+    def take_over(self, old):
+        self.time, self.steps, self.freezes = old.time, list(old.steps), old.freezes
+        self.frozen, self.frame, self.set = old.frozen, old.frame, old.set
+
+    def _step(self, params):
+        """Move on to the graph's frame, once a frame."""
+        g = self.graph
+        if g.frame == self.frame:
+            return
+        freezes = int(params["freeze"])
+        if self.time is not None:
+            if (freezes - self.freezes) % 2:
+                self.frozen = not self.frozen
+            dt = min(g.frame_time - self.time, FeedbackService.MOST_DT)
+            if dt > 0:
+                self.steps = (self.steps + [dt])[-self.STEPS:]
+        fps = 1.0 / float(np.median(self.steps)) if self.steps else self.FPS
+        unit = params["unit"]
+        per = 1.0 if unit == "frames" else fps if unit == "seconds" else fps * 60.0 / max(g.clock.bpm, 1e-3)
+        self.set = {"delay_frames_per_unit": float(per), "delay_frozen": int(self.frozen)}
+        self.time, self.freezes, self.frame = g.frame_time, freezes, g.frame
+
+    def uniforms(self, params, unit):
+        self._step(params)
+        return self.set
+
+    def holds_history(self, params):
+        self._step(params)
+        return self.frozen
+
+
 class DmxInService(Service):
     """A DMX In's universes (#122): the host's DMX source (Graph.dmx: dmx.DmxIn) as one R8
     texture, 512 wide and a row per watched universe, uploaded only when its channels changed."""
@@ -1111,4 +1175,4 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService, "media": MediaService, "key": KeyService,
-            "feedback": FeedbackService, "frame_step": FrameStepService}
+            "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService}

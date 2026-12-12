@@ -472,7 +472,13 @@ class Graph:
         self._write_history(inst, output=False)
 
     def _write_history(self, inst, output):
-        """Write this frame into inst's output histories (`output`) or its input histories."""
+        """Write this frame into inst's output histories (`output`) or its input histories, unless
+        one of its services holds them (Service.holds_history: a Delay's Freeze)."""
+        if not inst.histories:
+            return
+        values = self.values(inst)
+        if any(service.holds_history(values) for service in inst.services):
+            return
         for h in inst.manifest.history:
             ring = inst.histories.get(h.id)
             if ring is None or (h.of == "output") != output:

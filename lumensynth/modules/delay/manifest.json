@@ -1,0 +1,39 @@
+{
+  "id": "delay",
+  "version": "0.1.0",
+  "name": "Delay",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "record", "kind": "picture", "name": "Record"}
+  ],
+  "mix": true,
+  "parameters": [
+    {"id": "mode", "type": "choice", "choices": ["all", "rgb"], "default": "all", "group": "Delay",
+     "tip": "All: one delay for the whole picture. RGB: a delay each for red, green and blue, so moving things leave coloured echoes"},
+    {"id": "unit", "type": "choice", "choices": ["beats", "seconds", "frames"], "default": "beats", "group": "Delay",
+     "tip": "What the delays count: beats of the master clock (a change of tempo changes the time), seconds, or frames"},
+    {"id": "delay", "type": "float", "range": [0, 32], "default": 1, "field": true, "group": "Delay",
+     "tip": "All: how long ago the picture shown is, in the unit. A change sweeps smoothly, blending between frames, so a Modulator on it gives tape wobble. A wire plugged in gives each pixel its own delay. Never longer than Max length"},
+    {"id": "delay_red", "type": "float", "range": [0, 32], "default": 0, "field": true, "group": "Delay",
+     "tip": "RGB: how long ago red is, in the unit (a wire plugged in sets it per pixel)"},
+    {"id": "delay_green", "type": "float", "range": [0, 32], "default": 0.125, "field": true, "group": "Delay",
+     "tip": "RGB: how long ago green is, in the unit (a wire plugged in sets it per pixel)"},
+    {"id": "delay_blue", "type": "float", "range": [0, 32], "default": 0.25, "field": true, "group": "Delay",
+     "tip": "RGB: how long ago blue is, in the unit (a wire plugged in sets it per pixel)"},
+    {"id": "max_length", "type": "float", "unit": "frames", "whole": true, "range": [1, 2047], "curve": "log",
+     "default": 120, "group": "History",
+     "tip": "The most frames it keeps (at 60 fps, 60 is a second): the longest delay. Each frame takes GPU memory (8 bytes a pixel at 16-bit float: 17 MB at 1080p), shown beside the precision; over the budget in Settings, the Delay passes its input through until it fits"},
+    {"id": "freeze", "type": "trigger", "group": "Freeze",
+     "tip": "Stop recording: the frames it holds stay, and the delay scrubs back through them (a Modulator on it gives stutters and rewinds); press again to record again"},
+    {"id": "regeneration", "type": "float", "range": [0, 1], "default": 0, "group": "Regeneration",
+     "tip": "Feeds the delayed picture back into what it records, faded by this much, so each echo repeats a delay later: long echoes from a short history (the brighter of the input and the echo is kept)"}
+  ],
+  "history": [{"id": "record", "of": "output", "port": "record", "frames": "max_length", "max_frames": 2047}],
+  "passes": [
+    {"fragment": "delay.frag"}
+  ],
+  "services": ["delay"]
+}
