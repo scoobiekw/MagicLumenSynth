@@ -220,6 +220,10 @@ _Avoid_: crop, input selection
 A surface's four corners on the output, mapped with a true perspective (homography), so flat faces stay flat.
 _Avoid_: keystone, quad warp
 
+**Mask**:
+A shape on a Mapping's output, after the warp, that blacks out its inside (or, inverted, keeps only its inside), with a feather, an on/off and rounded (bezier) points (#71). Moving a surface never moves a mask. What it leaves of each pixel is the mask's own coverage, not a field's **Coverage**.
+_Avoid_: matte, cut-out
+
 **Projector window**:
 A borderless window showing a Mapping full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
@@ -229,7 +233,7 @@ A Mapping's `edit` toggle: every surface's outline and corner handles drawn into
 _Avoid_: overlay mode, calibration mode
 
 **Test card**:
-A Mapping's `test_card` toggle: a grid, circles, colour bars and the Mapping's name and output size, shown on its output in place of the picture (#68).
+A Mapping's `test_card` toggle: a grid, circles, colour bars and the Mapping's name and output size, shown on its output in place of the picture, masks still applied (#68, #71).
 _Avoid_: test pattern, test image
 
 **Composition**:
