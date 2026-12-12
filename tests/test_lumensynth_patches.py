@@ -434,7 +434,7 @@ def test_the_bundled_patches_are_the_rig_then_the_named_files():
                               "Fields: wires into parameters", "Geometry: mirrors, tiles and edges",
                               "Interference and polarization", "Kaleidoscope",
                               "Light: thin film, beats and stacked retarders", "Magic Moire Studio",
-                              "Matrix router: sources to screens", "Modulation: LFOs and a Tracker",
+                              "Mapping: two projectors, edge-blended", "Matrix router: sources to screens", "Modulation: LFOs and a Tracker",
                               "Video effects rack: another app's picture"]
     with pytest.raises(KeyError):
         bundled.read("nobody")
@@ -601,6 +601,37 @@ def test_a_take_swaps_program_and_preview_on_the_next_bar_and_the_second_router_
         host.apply_control_message("/lumensynth/fx/take", [])
         frames(host, "router", t=2.6)                    # the effect's router cuts on the beat
         np.testing.assert_allclose(host.read_output("fx", "program"), host.read_output("kaleido"), atol=1e-6)
+
+
+def srgb_to_linear(frame):
+    """A sent sRGB RGBA8 frame's colour, decoded to linear light."""
+    c = frame[..., :3].astype(float) / 255.0
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def test_two_projectors_blend_across_their_overlap_into_the_whole_canvas(ctx):
+    """Mapping, two projectors: the patch opens at its own 3000 x 1080 canvas; each Mapping sends
+    1920 x 1080, the left showing canvas px 0-1920 and the right 1080-3000, each fading out
+    across the 840 px they share. Halfway across the overlap each sends half the canvas's light
+    (blend luminance 0.5), and the Wall (the two put back side by side and added) is the canvas."""
+    with Host((96, 54), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read("Mapping: two projectors, edge-blended"))
+        canvas, wall = frames(host, "fringes", "wall", t=0.5)
+        left, right = srgb_to_linear(host.sent_frame("left")), srgb_to_linear(host.sent_frame("right"))
+        assert host.status()["errors"] == {}
+    assert canvas.shape[:2] == (1080, 3000)
+    assert left.shape[:2] == right.shape[:2] == (1080, 1920)
+    canvas = canvas[..., :3]
+    assert canvas.max() <= 1.0              # nothing to clip: each projector would clip its half on its own
+    np.testing.assert_allclose(wall[..., :3], canvas, atol=0.01)
+    np.testing.assert_allclose(left[:, :1080], canvas[:, :1080], atol=0.01)        # outside the overlap: all of it
+    np.testing.assert_allclose(right[:, 840:], canvas[:, 1920:], atol=0.01)
+    mid = canvas[:, 1500]                                         # the overlap's middle: left col 1500, right col 420
+    lit = mid > 0.05                                              # not lost in 8 bits
+    assert lit.sum() > 100
+    for half in (left[:, 1500], right[:, 420]):
+        assert np.median(half[lit] / mid[lit]) == pytest.approx(0.5, abs=0.03)
+    assert left[:, -1].max() < 0.01 and right[:, 0].max() < 0.01  # each fades to black at its inner edge
 
 
 

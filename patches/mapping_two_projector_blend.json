@@ -1,0 +1,520 @@
+{
+  "format": 5,
+  "name": "Mapping: two projectors, edge-blended",
+  "description": "A 3000 x 1080 canvas across two 1920 x 1080 projectors that overlap by 840 px in the middle. Each Mapping shows its part of the canvas and fades out across the overlap, so on the wall the two add up to even light. The Wall Viewer adds them as the wall would.",
+  "canvas": [
+    3000,
+    1080
+  ],
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.45,
+            0.55
+          ],
+          "children": [
+            {
+              "split": "column",
+              "sizes": [
+                0.5,
+                0.5
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.5,
+                    0.5
+                  ],
+                  "children": [
+                    {
+                      "pane": "viewer:view_canvas"
+                    },
+                    {
+                      "pane": "viewer:view_wall"
+                    }
+                  ]
+                },
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.5,
+                    0.5
+                  ],
+                  "children": [
+                    {
+                      "pane": "viewer:view_left"
+                    },
+                    {
+                      "pane": "viewer:view_right"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.4,
+                    0.3,
+                    0.3
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    },
+                    {
+                      "pane": "mapping"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "source_a",
+      "name": "Source A",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.02,
+        "offset_x": -0.06,
+        "flow": 0.5
+      },
+      "position": [
+        40,
+        40
+      ]
+    },
+    {
+      "id": "source_b",
+      "name": "Source B",
+      "module": "pattern",
+      "seed": 2,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.02,
+        "offset_x": 0.06,
+        "flow": 0.5
+      },
+      "mods": {
+        "offset_x": {
+          "shape": "sine",
+          "sync": false,
+          "rate": 0.05,
+          "phase": 0.0,
+          "depth": 0.06
+        }
+      },
+      "position": [
+        40,
+        320
+      ]
+    },
+    {
+      "id": "fringes",
+      "name": "Fringes",
+      "module": "interference",
+      "seed": 3,
+      "params": {
+        "light": "laser",
+        "wavelength": 532,
+        "exposure": -1.5
+      },
+      "position": [
+        360,
+        180
+      ]
+    },
+    {
+      "id": "left",
+      "name": "Left projector",
+      "module": "mapping",
+      "seed": 4,
+      "params": {
+        "sender": "Left projector",
+        "width": 1920,
+        "height": 1080
+      },
+      "mapping": {
+        "masks": [],
+        "surfaces": [
+          {
+            "id": "surface1",
+            "name": "Left projector",
+            "input": 1,
+            "from": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.64,
+                0.0
+              ],
+              [
+                0.64,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "to": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "flip": [
+              false,
+              false
+            ],
+            "turn": 0,
+            "soft": [
+              0,
+              0.4375,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "position": [
+        680,
+        40
+      ]
+    },
+    {
+      "id": "right",
+      "name": "Right projector",
+      "module": "mapping",
+      "seed": 5,
+      "params": {
+        "sender": "Right projector",
+        "width": 1920,
+        "height": 1080
+      },
+      "mapping": {
+        "masks": [],
+        "surfaces": [
+          {
+            "id": "surface1",
+            "name": "Right projector",
+            "input": 1,
+            "from": [
+              [
+                0.36,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ],
+              [
+                0.36,
+                1.0
+              ]
+            ],
+            "to": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "flip": [
+              false,
+              false
+            ],
+            "turn": 0,
+            "soft": [
+              0.4375,
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "position": [
+        680,
+        320
+      ]
+    },
+    {
+      "id": "wall_left",
+      "name": "Left on the wall",
+      "module": "geometry",
+      "seed": 6,
+      "params": {
+        "position_x": -0.18
+      },
+      "position": [
+        1000,
+        40
+      ]
+    },
+    {
+      "id": "wall_right",
+      "name": "Right on the wall",
+      "module": "geometry",
+      "seed": 7,
+      "params": {
+        "position_x": 0.18
+      },
+      "position": [
+        1000,
+        320
+      ]
+    },
+    {
+      "id": "wall",
+      "name": "Wall",
+      "module": "mixer",
+      "seed": 8,
+      "params": {
+        "mode": "add",
+        "crossfade": 0.5
+      },
+      "position": [
+        1320,
+        180
+      ]
+    },
+    {
+      "id": "view_canvas",
+      "name": "Canvas (3000 x 1080)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        360,
+        480
+      ]
+    },
+    {
+      "id": "view_wall",
+      "name": "Wall: both projectors added",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        1320,
+        480
+      ]
+    },
+    {
+      "id": "view_left",
+      "name": "Left projector (1920 x 1080)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        1000,
+        600
+      ]
+    },
+    {
+      "id": "view_right",
+      "name": "Right projector (1920 x 1080)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        1000,
+        760
+      ]
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "source_a",
+        "phase"
+      ],
+      "to": [
+        "fringes",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "source_b",
+        "phase"
+      ],
+      "to": [
+        "fringes",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "left",
+        "picture1"
+      ]
+    },
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "right",
+        "picture1"
+      ]
+    },
+    {
+      "from": [
+        "left",
+        "picture"
+      ],
+      "to": [
+        "wall_left",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "right",
+        "picture"
+      ],
+      "to": [
+        "wall_right",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "wall_left",
+        "picture"
+      ],
+      "to": [
+        "wall",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "wall_right",
+        "picture"
+      ],
+      "to": [
+        "wall",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "view_canvas",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "wall",
+        "picture"
+      ],
+      "to": [
+        "view_wall",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "left",
+        "picture"
+      ],
+      "to": [
+        "view_left",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "right",
+        "picture"
+      ],
+      "to": [
+        "view_right",
+        "picture"
+      ]
+    }
+  ]
+}
