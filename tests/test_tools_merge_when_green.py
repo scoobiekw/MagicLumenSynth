@@ -59,6 +59,14 @@ def test_a_failure_stops_even_while_others_are_pending():
     assert d.action == "stop" and d.line == "failed #7: Lint"
 
 
+def test_a_rerun_check_replaces_the_run_it_reran():
+    failed = dict(run("Lint", conclusion="FAILURE"), startedAt="2026-12-11T10:00:00Z")
+    rerun = dict(run("Lint"), startedAt="2026-12-11T10:20:00Z")
+    assert decide(pr([rerun, failed])).action == "merge"
+    assert decide(pr([failed, dict(rerun, status="IN_PROGRESS")])).action == "wait"
+    assert decide(pr([failed, dict(rerun, conclusion="FAILURE")])).action == "stop"
+
+
 def test_status_contexts_count_as_checks():
     ctx = {"__typename": "StatusContext", "context": "ci/legacy", "state": "PENDING"}
     assert decide(pr(GREEN + [ctx])).action == "wait"
@@ -247,6 +255,13 @@ def test_a_merge_that_fails_once_is_tried_again():
     fake = FakeGh([pr()], merge_fails=1)
     assert watch(fake)[1] == 0
     assert len(fake.made("merge")) == 2
+
+
+def test_a_merge_that_keeps_failing_stops_with_gh_s_message():
+    fake = FakeGh([pr()], merge_fails=99)
+    line, status, _ = watch(fake)
+    assert (line, status) == ("error #7: Pull request is not mergeable", 1)
+    assert len(fake.made("merge")) == 3
 
 
 def test_help_runs():

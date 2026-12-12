@@ -61,11 +61,23 @@ def check_name(check):
     return check.get("name") or check.get("context") or "?"
 
 
-def check_states(rollup, skip=()):
-    """The names of the pending and the failed checks in a statusCheckRollup, leaving out those whose
-    name or workflow matches a --skip pattern."""
-    pending, failed = [], []
+def latest_checks(rollup):
+    """The rollup with only the latest run of each check: a rerun job is listed beside the run it
+    replaced, as `gh pr checks` (which drops the older one) doesn't show."""
+    latest = {}
     for check in rollup or []:
+        key = (check.get("__typename"), check.get("workflowName"), check_name(check))
+        started = check.get("startedAt") or ""
+        if key not in latest or started >= (latest[key].get("startedAt") or ""):
+            latest[key] = check
+    return list(latest.values())
+
+
+def check_states(rollup, skip=()):
+    """The names of the pending and the failed checks in a statusCheckRollup (the latest run of each),
+    leaving out those whose name or workflow matches a --skip pattern."""
+    pending, failed = [], []
+    for check in latest_checks(rollup):
         name = check_name(check)
         where = f"{check.get('workflowName') or ''} {name}"
         if any(re.search(p, where, re.IGNORECASE) for p in skip):
@@ -110,7 +122,7 @@ def decide(pr, number, *, start_head, new_head=False, skip=(), run=None, claim=N
             return Decision("stop", f"claimed #{number} by {owner}")
     head = pr.get("headRefOid")
     if new_head and head == start_head:
-        return Decision("wait", f"a new head (still {head[:7]})")
+        return Decision("wait", f"a new head (still {(head or '?')[:7]})")
     rollup = pr.get("statusCheckRollup") or []
     pending, failed = check_states(rollup, skip)
     if failed:
@@ -152,7 +164,7 @@ def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None):
     log = log or (lambda msg: print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True))
     n = opts.pr
     repo = ["--repo", opts.repo] if opts.repo else []
-    errors = 0
+    errors = merge_failures = 0
 
     def view():
         return json.loads(gh(["pr", "view", str(n), "--json", PR_FIELDS, *repo]))
@@ -172,10 +184,10 @@ def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None):
         if owner != opts.claim:
             try:
                 gh(["pr", "comment", str(n), "--body", f"merging: {opts.claim}", *repo])
+                log(f"posted 'merging: {opts.claim}' on #{n}")
+                pr = view()
             except GhError as e:
                 return gh_error(e), 1
-            log(f"posted 'merging: {opts.claim}' on #{n}")
-            pr = view()
     deadline = clock() + opts.timeout * 60
     waiting = None
     while True:
@@ -203,8 +215,8 @@ def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None):
                 commit = (pr.get("mergeCommit") or {}).get("oid", "?")
                 return f"merged #{n}: {commit}", 0
             except GhError as e:
-                errors += 1
-                if errors >= 3:
+                merge_failures += 1
+                if merge_failures >= 3:
                     return gh_error(e), 1
                 d = Decision("wait", f"another try at the merge ({e})")
         if d.line != waiting:
