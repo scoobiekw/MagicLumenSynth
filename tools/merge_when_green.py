@@ -3,14 +3,14 @@
     python tools/merge_when_green.py --pr 240
     python tools/merge_when_green.py --pr 240 --new-head                # a merge of main is about to be pushed
     python tools/merge_when_green.py --pr 240 --skip macOS --after-run 12345678 --timeout 90
-    python tools/merge_when_green.py --pr 240 --claim my-session         # post and honour "merging: my-session"
+    python tools/merge_when_green.py --pr 240 --session my-session       # post and honour "merging: my-session"
     python tools/merge_when_green.py --pr 240 --dry-run                  # everything but the merge (and the claim)
 
 The PowerShell spellings from scoobiekw/MagicLumenSynth#228 work too: -Pr, -NewHead, -Skip, -AfterRun,
--Timeout, -Claim, -DryRun.
+-Timeout, -Session, -TakeOver, -DryRun.
 
 It polls `gh` (every --interval seconds) and, in this order:
-  - stops if the PR is closed or already merged, or (with --claim) another session claimed it;
+  - stops if the PR is closed or already merged, or (with --session) another session claimed it;
   - with --new-head, waits until the PR's head differs from the one it had at the start;
   - waits while any check is pending (or none has been reported yet), stops if one failed or was
     cancelled; --skip leaves out checks whose name or workflow matches a pattern (a regex, any case);
@@ -22,18 +22,19 @@ It polls `gh` (every --interval seconds) and, in this order:
 It prints progress to stderr and one result line to stdout, so it suits a background task:
   merged #240: <merge commit>   would merge #240 at <head>   already merged #240: <merge commit>
   failed #240: <check>, ...     run 12345678 failed: failure  conflicting #240   closed #240
-  claimed #240 by <name>        timed out #240 after 60 min: <what it was waiting for>
+  claimed by <name>             timed out #240 after 60 min: <what it was waiting for>
   error #240: <what gh said>
 Exit status: 0 merged (or would merge, or already merged), 1 stopped, 3 timed out.
 
 A check that failed because of a known flaky test (an issue labelled `flaky`) stops it too: rerun the
 job (`gh run rerun <id> --failed`) and start it again.
 
---claim (scoobiekw/MagicLumenSynth#230): one session owns each PR's merge, recorded as a PR comment
-`merging: <name>`. With --claim NAME it refuses a PR whose latest such comment names someone else,
-posts `merging: NAME` unless the latest one already says so, and stops if another session takes the PR
-over while it waits. --take-over posts the comment even when another session holds the PR (its owner
-has gone).
+--session (scoobiekw/MagicLumenSynth#230): one session owns each PR's merge, recorded as a PR comment
+`merging: <session>`; a comment whose trimmed body starts with `merging: ` is a claim, the rest of it
+the owner, and the latest claim wins. With --session NAME it refuses a PR whose latest claim names
+another session (posting nothing), posts `merging: NAME` unless the latest claim is already its own,
+and stops if another session takes the PR over while it waits. --take-over posts its claim even when
+another session holds the PR (that session has ended).
 """
 import argparse
 import json
@@ -46,7 +47,7 @@ from dataclasses import dataclass
 PENDING_STATES = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
 PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 PR_FIELDS = "state,headRefOid,mergeable,statusCheckRollup,comments,mergeCommit"
-CLAIM = re.compile(r"^merging:\s*(\S.*?)\s*$", re.IGNORECASE)
+CLAIM = "merging: "
 
 
 @dataclass
@@ -97,13 +98,13 @@ def check_states(rollup, skip=()):
 
 
 def latest_claim(comments):
-    """Who the latest `merging: <name>` comment on a PR names, or None."""
+    """Who the latest claim on a PR names (a comment whose trimmed body starts with `merging: `; the
+    rest of it, trimmed, is the owner), or None."""
     owner = None
     for comment in comments or []:
-        lines = (comment.get("body") or "").strip().splitlines()
-        m = CLAIM.match(lines[0]) if lines else None
-        if m:
-            owner = m.group(1)
+        body = (comment.get("body") or "").strip()
+        if body.startswith(CLAIM) and body[len(CLAIM):].strip():
+            owner = body[len(CLAIM):].strip()
     return owner
 
 
@@ -119,7 +120,7 @@ def decide(pr, number, *, start_head, new_head=False, skip=(), run=None, claim=N
     if claim:
         owner = latest_claim(pr.get("comments"))
         if owner and owner != claim:
-            return Decision("stop", f"claimed #{number} by {owner}")
+            return Decision("stop", f"claimed by {owner}")
     head = pr.get("headRefOid")
     if new_head and head == start_head:
         return Decision("wait", f"a new head (still {(head or '?')[:7]})")
@@ -177,14 +178,14 @@ def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None):
     except GhError as e:
         return gh_error(e), 1
     start_head = pr.get("headRefOid")
-    if opts.claim and not opts.dry_run and (pr.get("state") or "").upper() == "OPEN":
+    if opts.session and not opts.dry_run and (pr.get("state") or "").upper() == "OPEN":
         owner = latest_claim(pr.get("comments"))
-        if owner and owner != opts.claim and not opts.take_over:
-            return f"claimed #{n} by {owner}", 1
-        if owner != opts.claim:
+        if owner and owner != opts.session and not opts.take_over:
+            return f"claimed by {owner}", 1
+        if owner != opts.session:
             try:
-                gh(["pr", "comment", str(n), "--body", f"merging: {opts.claim}", *repo])
-                log(f"posted 'merging: {opts.claim}' on #{n}")
+                gh(["pr", "comment", str(n), "--body", f"merging: {opts.session}", *repo])
+                log(f"posted 'merging: {opts.session}' on #{n}")
                 pr = view()
             except GhError as e:
                 return gh_error(e), 1
@@ -197,7 +198,7 @@ def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None):
                 run = json.loads(gh(["run", "view", str(opts.after_run),
                                      "--json", "databaseId,status,conclusion", *repo]))
             d = decide(pr, n, start_head=start_head, new_head=opts.new_head, skip=opts.skip,
-                       run=run, claim=opts.claim)
+                       run=run, claim=opts.session)
             errors = 0
         except GhError as e:
             errors += 1
@@ -249,16 +250,16 @@ def parse_args(argv=None):
                    help="give up after this many minutes (default 60)")
     p.add_argument("--interval", "-Interval", type=float, default=20, metavar="SEC",
                    help="seconds between polls (default 20)")
-    p.add_argument("--claim", "-Claim", metavar="NAME",
+    p.add_argument("--session", "-Session", metavar="NAME",
                    help="own the merge: refuse a PR claimed by another session, post 'merging: NAME'")
     p.add_argument("--take-over", "-TakeOver", action="store_true",
-                   help="with --claim, take the PR over from another session that has gone")
+                   help="with --session, take the PR over from another session that has ended")
     p.add_argument("--dry-run", "-DryRun", action="store_true",
                    help="do everything but the merge and the claim comment")
     p.add_argument("--repo", "-R", help="OWNER/REPO (default: this clone's)")
     opts = p.parse_args(argv)
-    if opts.take_over and not opts.claim:
-        p.error("--take-over needs --claim")
+    if opts.take_over and not opts.session:
+        p.error("--take-over needs --session")
     for pattern in opts.skip:
         try:
             re.compile(pattern)

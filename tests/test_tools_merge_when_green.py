@@ -116,15 +116,15 @@ def test_closed_and_already_merged_stop():
 def test_a_claim_by_another_session_stops_and_ones_own_does_not():
     view = pr(comments=["Looks good", "merging: other-session", "merging: me"])
     assert decide(view, claim="me").action == "merge"
-    assert decide(view, claim="other-session") == mwg.Decision("stop", "claimed #7 by me")
+    assert decide(view, claim="other-session") == mwg.Decision("stop", "claimed by me")
     assert decide(pr(comments=["no claim here"]), claim="me").action == "merge"
 
 
-def test_latest_claim_reads_only_a_first_line_that_starts_with_merging():
-    comments = [{"body": "merging: first\nmore text"}, {"body": "not merging: x"},
-                {"body": "Merging:   second  "}]
-    assert mwg.latest_claim(comments) == "second"
-    assert mwg.latest_claim([{"body": "merging: a"}, {"body": "will be merging: b"}]) == "a"
+def test_a_claim_is_a_comment_whose_trimmed_body_starts_with_merging():
+    comments = [{"body": "merging: first"}, {"body": "not merging: x"}, {"body": "Merging: y"},
+                {"body": "  merging:   second session  \n"}]
+    assert mwg.latest_claim(comments) == "second session"
+    assert mwg.latest_claim([{"body": "merging: a"}, {"body": "merging:"}]) == "a"
     assert mwg.latest_claim([]) is None
 
 
@@ -225,22 +225,22 @@ def test_timeout_stops_with_what_it_was_waiting_for():
 
 def test_dry_run_merges_nothing_and_posts_no_claim():
     fake = FakeGh([pr()])
-    assert watch(fake, "--dry-run", "--claim", "me")[:2] == (f"would merge #7 at {HEAD}", 0)
+    assert watch(fake, "--dry-run", "--session", "me")[:2] == (f"would merge #7 at {HEAD}", 0)
     assert fake.made("merge") == [] and fake.made("comment") == []
 
 
 def test_claim_posts_once_and_refuses_a_pr_held_by_another_session():
     fake = FakeGh([pr()])
-    watch(fake, "-Claim", "me")
+    watch(fake, "-Session", "me")
     assert fake.made("comment") == [["pr", "comment", "7", "--body", "merging: me"]]
     held = FakeGh([pr(comments=["merging: me"])])
-    watch(held, "-Claim", "me")
+    watch(held, "-Session", "me")
     assert held.made("comment") == []
     taken = FakeGh([pr(comments=["merging: other"])])
-    assert watch(taken, "-Claim", "me")[:2] == ("claimed #7 by other", 1)
+    assert watch(taken, "-Session", "me")[:2] == ("claimed by other", 1)
     assert taken.made("comment") == [] and taken.made("merge") == []
     over = FakeGh([pr(comments=["merging: other"])])
-    assert watch(over, "-Claim", "me", "-TakeOver")[1] == 0
+    assert watch(over, "-Session", "me", "-TakeOver")[1] == 0
     assert over.made("comment") == [["pr", "comment", "7", "--body", "merging: me"]]
 
 
