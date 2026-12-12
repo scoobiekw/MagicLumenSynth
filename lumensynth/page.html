@@ -582,8 +582,9 @@ function modulator(p, addr, row) {
   // Min..Max (modulators.py): the window, 0..1 along the parameter's curve, that the modulated
   // value is rescaled onto; a band on the track with a handle at each end to drag.
   const band = Object.assign(document.createElement("span"), {className: "window"});
-  const win = {min: 0, max: 1};
-  let dragging = null;
+  const [lo0, hi0] = M.window, WIN = {min: M.window_default.min, max: M.window_default.max};
+  const win = {...WIN};
+  let dragging = null, sentAt = 0;     // a state from before the last send can't move the handles back
   const readout = Object.assign(document.createElement("span"), {className: "modwindow"});
   const real = v => {                    // 0..1 along the curve -> the parameter's units
     if (p.type !== "float") return fmt(v);
@@ -593,25 +594,26 @@ function modulator(p, addr, row) {
   const placeWindow = () => {
     const a = Math.min(win.min, win.max), b = Math.max(win.min, win.max);
     band.style.left = (a * 100) + "%"; band.style.width = ((b - a) * 100) + "%";
-    handles.min.style.left = (win.min * 100) + "%"; handles.max.style.left = (win.max * 100) + "%";
+    handles[lo0].style.left = (win[lo0] * 100) + "%"; handles[hi0].style.left = (win[hi0] * 100) + "%";
     readout.textContent = `Min ${real(win.min)}  Max ${real(win.max)}`;
   };
   const handles = {};
-  for (const k of ["min", "max"]) {
+  for (const k of [lo0, hi0]) {
     const h = handles[k] = Object.assign(document.createElement("span"), {className: "handle " + k,
-      title: (k === "min" ? "Min" : "Max") + ": drag to set the window the modulated value stays in; double-click resets"});
+      title: (k === lo0 ? "Min" : "Max") + ": drag to set the window the modulated value stays in; double-click resets"});
     h.onpointerdown = e => { dragging = k; h.setPointerCapture(e.pointerId); e.preventDefault(); };
     h.onpointermove = e => {
       if (dragging !== k) return;
       const r = track.getBoundingClientRect();
       win[k] = Math.round(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * 1000) / 1000;
       placeWindow();
+      sentAt = performance.now();
       send(mod + k, win[k]);
     };
-    h.onpointerup = h.onpointercancel = () => { dragging = null; };
-    h.ondblclick = () => { win[k] = k === "min" ? 0 : 1; placeWindow(); send(mod + k, win[k]); };
+    h.onpointerup = h.onpointercancel = h.onlostpointercapture = () => { dragging = null; sentAt = performance.now(); };
+    h.ondblclick = () => { win[k] = WIN[k]; placeWindow(); sentAt = performance.now(); send(mod + k, win[k]); };
   }
-  track.append(band, base, live, handles.min, handles.max);
+  track.append(band, base, live, handles[lo0], handles[hi0]);
   if (p.type !== "float") base.hidden = live.hidden = true;
   panel.append(readout, track);
   placeWindow();
@@ -633,7 +635,9 @@ function modulator(p, addr, row) {
     depth.parentNode.hidden = !m;
     track.hidden = readout.hidden = !m;
     if (!m) { now.textContent = ""; return; }
-    if (!dragging && m.min !== undefined) { win.min = m.min; win.max = m.max; placeWindow(); }
+    if (!dragging && performance.now() - sentAt > 500 && m[lo0] !== undefined) {
+      win[lo0] = m[lo0]; win[hi0] = m[hi0]; placeWindow();
+    }
     if (follower) {
       if (idle(gain)) gain.value = fmt(m.gain);
       if (idle(attack)) attack.value = fmt(m.attack);

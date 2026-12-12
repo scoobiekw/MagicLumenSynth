@@ -28,9 +28,9 @@ unit of the wire's scalar reading, clamped to +/- the range's width.
 A float, choice or toggle can carry a modulator (modulators.py: an LFO or a Follower): what the
 shader sees is then curve(min + (max - min) x clamp01(norm(base) + depth x swing)), the base being
 the gliding value (a choice's index and a toggle's 0/1 go through 0..1 the same way), the swing
-the LFO's wave or the Follower's shaped Measurement, and Min..Max the modulator's window (0..1
-and 0..1 by default, which is clamp(curve(norm(base) + depth x swing))). On a rate parameter the modulated value is the speed, and its
-position keeps accumulating, so it never jumps. advance() hands every Follower the frame's
+the LFO's wave or the Follower's shaped Measurement, and Min..Max the modulator's window (0 and
+1 by default, which is clamp(curve(norm(base) + depth x swing))). On a rate parameter the
+modulated value is the speed, and its position keeps accumulating, so it never jumps. advance() hands every Follower the frame's
 Measurements (a measurements.Snapshot), as it hands the LFOs the master clock's reading.
 """
 import math
