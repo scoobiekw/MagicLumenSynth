@@ -11,7 +11,8 @@ Any output plugs into any input: the input sees the wire's kind and reads it by 
 the standard readings below where it doesn't special-case one.
 
 Outputs nothing reads aren't rendered: an output is read when a wire takes it, when it is an
-instance's main output (the previews show those) or once it has been read with read(). Each
+instance's main output (the previews show those), when a history keeps it (manifest "history"'s
+"port") or once it has been read with read(). Each
 instance is compiled for the outputs that are read; the others become plain variables, so the
 compiler drops the work that only feeds them.
 
@@ -265,6 +266,7 @@ class Graph:
         self.watched = {source for inst in self.instances.values() for source in inst.wires.values()}
         self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()
                          if i.manifest.outputs}                                                 # the previews
+        self.watched |= {(i.id, h.port) for i in self.instances.values() for h in i.manifest.history if h.port}
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         self.time = None        # the time of the last frame run
         self.frame_time = 0.0   # the time of the frame running now (services read it)
@@ -478,7 +480,7 @@ class Graph:
             if self._writer is None:
                 self._writer = history.Writer(self.ctx)
             if output:
-                source = inst.outputs[inst.manifest.outputs[0].id].texture
+                source = inst.outputs[h.port or inst.manifest.outputs[0].id].texture
             else:
                 found = self.wire_texture(inst, h.of)
                 source = found[0] if found else None
