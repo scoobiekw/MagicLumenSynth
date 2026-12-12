@@ -146,7 +146,8 @@ def _add_edits(patch, instances, wires, fresh_names=False, offset=(0, 0)):
                     and isinstance(i.get("mods", {}), dict) for i in instances)):
         raise ManifestError("there are no boxes to add: instances, each with an id and a module, and the wires "
                             "between them")
-    names = renumber(instances, patch["instances"])      # new names: none the patch has, or had
+    taken = [*patch["instances"], *({"id": g} for g in groups_module.ids(patch))]   # Groups share the pool
+    names = renumber(instances, taken)                   # new names: none the patch has, or had
     if len(names) != len(instances):
         raise ManifestError("two of the boxes to add have the same id")
     copies = [{**copy.deepcopy(i), "id": names[i.get("id")]} for i in instances]
@@ -240,14 +241,15 @@ def _group_edits(patch, records, names, offset):
     return out, new_ids
 
 
-def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False):
+def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False, group=None):
     """The live edits (edits.py) that paste `clip` (cut, or a Look) into `patch`, as one batch,
     and the pasted instances' new ids in the clip's order, then its Groups'. The copies get new ids and display
     names, and keep the wires between them, their values, glides, depths and modulators; a
     Follower of a copied instance's Measurement follows the copy's. at: [x, y] where the clip's
     top-left box goes; else each box moves by offset. inputs: the clip's inputs are wired into the
-    copies too, from the same sources (those the patch has). Raises ManifestError for a clip
-    that isn't one."""
+    copies too, from the same sources (those the patch has). group: a Group's id, which the copies
+    join (pasted inside an opened Group; a clip with Groups of its own can't, as Groups don't nest).
+    Raises ManifestError for a clip that isn't one."""
     if not isinstance(clip, dict):
         raise ManifestError("the clipboard has no boxes to paste: copy boxes in the node graph first")
     _check_format(clip, "copy")
@@ -257,6 +259,12 @@ def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False):
         if placed:
             offset = (at[0] - min(p[0] for p in placed), at[1] - min(p[1] for p in placed))
     edits, names = _add_edits(patch, instances, wires, fresh_names=True, offset=offset)
+    if group is not None:
+        if clip.get(groups_module.FIELD):
+            raise ManifestError("a Group can't go inside another Group yet: paste it outside, at the top level")
+        for e in edits:
+            if e["op"] == ADD:
+                e["group"] = group
     if inputs:
         here = {str(i.get("id")).lower(): i["id"] for i in patch["instances"]}
         for w in clip.get("inputs") or []:

@@ -4141,7 +4141,7 @@ const graphPane = (() => {
   }
   async function pasteText(text, inputs) {
     if (!text || !text.trim()) return say("The clipboard has no boxes to paste: copy boxes in the node graph first");
-    pasted(await api("/api/graph/paste", {text, at: pasteAt(), inputs: !!inputs}));
+    pasted(await api("/api/graph/paste", {text, at: pasteAt(), inputs: !!inputs, ...(opened ? {group: opened} : {})}));
   }
   async function pasteClipboard(inputs) {   // Edit > Paste: the clipboard read by the page
     let text = "";
@@ -4151,7 +4151,7 @@ const graphPane = (() => {
   }
   async function duplicateSelected() {
     if (!selected.size) return say("Select boxes to duplicate");
-    pasted(await api("/api/graph/duplicate", {ids: [...selected]}));
+    pasted(await api("/api/graph/duplicate", {ids: [...selected], ...(opened ? {group: opened} : {})}));   // inside an opened Group: its members
   }
   function moveBox(e, b, g) {               // a selected box moves the selection with it
     const start = point(e), ids = selected.has(b.id) && selected.size > 1 ? [...selected] : [b.id];
@@ -4224,7 +4224,8 @@ const graphPane = (() => {
       const id = g.dataset.thumb, inst = byId[id];     // a Group's: its first output's instance
       if (!inst) continue;
       g.classList.toggle("idle", !!inst.idle);
-      g.classList.toggle("error", !!inst.error);
+      const members = g.dataset.id !== id && groupById(g.dataset.id) ? groupById(g.dataset.id).members : [];
+      g.classList.toggle("error", !!inst.error || members.some(m => byId[m] && byId[m].error));   // a Group: any member's
       g.classList.toggle("last-preview", g.dataset.id === s.last_preview);
       if (inst.thumb_frame >= 0 && thumbs[id] !== inst.thumb_frame) {     // static: fetched only when it changes
         thumbs[id] = inst.thumb_frame;
@@ -4234,8 +4235,9 @@ const graphPane = (() => {
   }
   // what the self-test reads: the boxes and wires drawn against the patch, and the box it clicked
   window.graphReport = () => !graph ? null : {
-    // what is drawn against what scene() says should be (all of it, in a patch without Groups)
-    boxes: boxesG.querySelectorAll(".node").length, instances: shown.boxes.length,
+    // what is drawn against the patch the state says it has: every instance, but at the top level
+    // a Group's members as its one box, and in an opened Group its members with In and Out
+    boxes: boxesG.querySelectorAll(".node").length, instances: expectedBoxes(),
     wires: wiresG.querySelectorAll("path.wire").length, expected_wires: shown.wires.length,
     dashed: wiresG.querySelectorAll("path.wire.feedback[stroke-dasharray]").length,
     expected_dashed: shown.wires.filter(w => w.feedback).length,
@@ -4246,6 +4248,12 @@ const graphPane = (() => {
         return !!g && g.style.getPropertyValue("--category") === ((graph.categories || {})[b.category] || "");
       }),                                   // its module's category's colour
     clicked, last_preview: state.last_preview, opened, groups: (graph.groups || []).length};
+  function expectedBoxes() {
+    const groups = graph.groups || [], g = opened && groupById(opened);
+    if (g) return state.instances.filter(i => g.members.includes(i.id)).length + 2;
+    const inside = new Set(groups.flatMap(x => x.members));
+    return state.instances.filter(i => !inside.has(i.id)).length + groups.length;
+  }
   window.graphRemoveSelected = () => removeSelected();
   window.graphRename = () => { if (selected.size === 1) rename([...selected][0]); };
   window.graphCopy = () => copySelected();
