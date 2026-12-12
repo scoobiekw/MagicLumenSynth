@@ -28,15 +28,20 @@ from .projectors import Monitor, match, wanted
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "quit",
-           "delete_selected", "rename_selected", "canvas", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
+           "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "canvas", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "check_updates", "check_updates_on_start", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
-             "delete_selected": ("Del", "Delete the selected box or wire"), "fullscreen": ("F11", "Fullscreen"),
+             "delete_selected": ("Del", "Delete the selected boxes or wire"),
+             "graph_copy": ("Ctrl+C", "Copy the node graph's selected boxes (while it has the focus)"),
+             "graph_paste": ("Ctrl+V", "Paste boxes into the node graph, at the pointer"),
+             "graph_paste_inputs": ("Ctrl+Shift+V", "Paste boxes with the wires into them from outside"),
+             "graph_duplicate": ("Ctrl+D", "Duplicate the node graph's selected boxes"), "fullscreen": ("F11", "Fullscreen"),
              "graph_fit": ("F", "Fit the node graph (while it has the focus)")}
-OTHER_KEYS = [("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
+OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node graph (Ctrl+A: every box)"),
+              ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
               ("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
               ("Tab", "The Mapping pane's next corner (Shift+Tab: the one before)"),
               ("Ctrl+Z / Ctrl+Y", "Undo / redo the Mapping pane's Mapping"),
@@ -140,7 +145,12 @@ def _edit(ctx):
     canvas = list(ctx.get("canvas") or [])
     sizes = [_item(f"{w} × {h}", "canvas", {"width": w, "height": h}, checked=[w, h] == canvas)
              for w, h in ctx.get("canvas_sizes") or []]
-    return [_item("Delete selected", "delete_selected", title="The box or wire selected in the node graph"),
+    return [_item("Copy", "graph_copy", title="The boxes selected in the node graph, as text on the clipboard"),
+            _item("Paste", "graph_paste", title="Boxes copied in the node graph (of this patch or another)"),
+            _item("Paste with inputs", "graph_paste_inputs",
+                  title="Boxes copied in the node graph, with the wires into them from outside"),
+            _item("Duplicate", "graph_duplicate", title="The boxes selected in the node graph, beside them"),
+            _item("Delete selected", "delete_selected", title="The boxes or wire selected in the node graph"),
             _item("Rename selected…", "rename_selected",
                   title="The selected box's name (or double-click its title); its id stays its OSC address"),
             SEPARATOR,
