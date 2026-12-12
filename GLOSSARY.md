@@ -243,7 +243,7 @@ Any module with a Picture input and a Picture output; it can sit anywhere in a c
 _Avoid_: filter, FX
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Geometry).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Geometry, Key).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **Key**:
