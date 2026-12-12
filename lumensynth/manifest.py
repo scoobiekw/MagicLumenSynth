@@ -90,6 +90,14 @@ the host reads the manifest and runs the passes. A manifest says:
                     A module with no outputs has no pass ("passes": []): it sends nothing on,
                     and the host reads its input itself (the Viewer: viewers.py).
   services          host services the module needs, by name (services.py), e.g. ["light"].
+  history           past frames the module's shader reads by age (history.py has the rest):
+                    [{"id", "of": "<input port id>" | "output", "frames": n | "<float id>",
+                    "max_frames": n}]. "of" names an input (not a growing row) or "output", the
+                    main output as last drawn; "frames" is a count or the float parameter that sets
+                    it, up to "max_frames" (needed with a parameter; history.MAX_FRAMES at most).
+                    The host adds HISTORY_PRECISION, how its frames are stored; a module with no
+                    outputs or a per-port pass keeps none, and no parameter of the module may take
+                    history_precision or a name the shader sees (history_<id>, history_<id>_count).
 
 How the shader sees all this is the graph runner's business (graph.py).
 """
@@ -99,6 +107,8 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from . import history as history_module
+from .history import History
 from .prelude import KINDS, SHADERS_DIRS
 from .services import SERVICES
 
@@ -207,6 +217,11 @@ class Parameter:
 
 MIX = Parameter("mix", "float", 1.0, range=(0.0, 1.0), group="Mix", glide=DEFAULT_GLIDE,
                 tip="Wet/dry mix: 0 is all dry (the input as it came in), 1 is all wet (the full effect)")
+# How a module's history keeps its frames (history.py): the host adds it to a module that keeps one.
+HISTORY_PRECISION = Parameter("history_precision", "choice", history_module.FLOAT16, group="History",
+                              choices=history_module.PRECISIONS,
+                              tip="How its history keeps each frame: 16-bit float, or 8-bit sRGB (half the memory, "
+                                  "pictures only, clamped to 0..1); half resolution takes a quarter of either")
 
 
 @dataclass(frozen=True)
@@ -225,6 +240,7 @@ class Manifest:
     about: tuple = ()           # ((what, text), ...): what a shader or plugin says of itself
     plugin: object = field(default=None, compare=False)     # an FFGL plugin's (ffgl_sources.Plugin or Missing)
     folder: tuple = field(default=(), compare=False)        # a shader's or plugin's submenus (shader_folders.place)
+    history: tuple = ()         # (history.History, ...): the past frames its shader reads
 
     @property
     def hosted(self):
@@ -533,6 +549,45 @@ def _renamed(raw, params, where):
     return tuple(sorted(renamed.items()))
 
 
+def _history(raw, inputs, outputs, params, where):
+    """A manifest's histories ("history"), checked against its ports and parameters."""
+    found = raw.get("history", [])
+    if not isinstance(found, list):
+        raise ManifestError(f"{where}: history is a list of {{id, of, frames, max_frames}}")
+    if found and (not outputs or any(p.grows for p in outputs)):
+        raise ManifestError(f"{where}: only a module with one pass to its outputs (not a growing row) keeps history")
+    out, ids = [], {p.id for p in params}
+    for h in found:
+        hid = h.get("id") if isinstance(h, dict) else None
+        if not _ID.match(str(hid)) or hid == "precision" or any(o.id == hid for o in out):
+            raise ManifestError(f"{where}: bad or repeated history id {hid!r}")
+        taken = {f"history_{hid}", f"history_{hid}_count"} & ids
+        if taken:
+            raise ManifestError(f"{where}: parameter {taken.pop()} takes a name history {hid} declares")
+        of = h.get("of")
+        if of != "output" and not any(p.id == of and not p.grows for p in inputs):
+            raise ManifestError(f"{where}: history {hid} is of \"output\" or an input port, not {of!r}")
+        frames, most = h.get("frames"), h.get("max_frames")
+        if most is None and _whole(frames):
+            most = frames
+        if not _whole(most) or not 1 <= most <= history_module.MAX_FRAMES:
+            raise ManifestError(f"{where}: history {hid}'s max_frames is a whole number, 1 .. "
+                                f"{history_module.MAX_FRAMES}")
+        if _whole(frames):
+            if not 1 <= frames <= most:
+                raise ManifestError(f"{where}: history {hid} keeps 1 .. max_frames frames, not {frames}")
+        elif not any(p.id == frames and p.type == "float" and p.per_port is None and p.per_item is None
+                     and "max_frames" in h for p in params):
+            raise ManifestError(f"{where}: history {hid}'s frames is a whole number or a float parameter's id "
+                                f"(with max_frames), not {frames!r}")
+        out.append(History(hid, of, frames, most))
+    return tuple(out)
+
+
+def _whole(n):
+    return isinstance(n, int) and not isinstance(n, bool)
+
+
 def _include(name, folder):
     for d in (folder, *SHADERS_DIRS):
         if (d / name).is_file():
@@ -565,6 +620,11 @@ def load_manifest(folder):
     mix = _check_mix(raw, inputs, outputs, params, where)
     if mix:
         params += (MIX,)
+    if any(p.id == HISTORY_PRECISION.id for p in params):
+        raise ManifestError(f"{where}: the {HISTORY_PRECISION.id} parameter is the host's")
+    histories = _history(raw, inputs, outputs, params, where)
+    if histories:
+        params += (HISTORY_PRECISION,)
     renamed = _renamed(raw, params, where)
     ids = [p.get("id") for p in raw.get("inputs", []) + raw.get("parameters", [])]
     if len(set(ids)) != len(ids):
@@ -586,7 +646,7 @@ def load_manifest(folder):
     if unknown:
         raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
-                    outputs, params, "\n".join(src), services, mix, renamed)
+                    outputs, params, "\n".join(src), services, mix, renamed, history=histories)
 
 
 class Registry:

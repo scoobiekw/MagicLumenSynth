@@ -202,6 +202,7 @@ from .messages import PREFIX, address_key, first_number, whole
 from . import compositor as compositor_module
 from . import edits as edits_module
 from . import graph_history
+from .history import GB
 from . import groups as groups_module
 from . import layout as layout_module
 from . import mapping as mapping_module
@@ -454,6 +455,10 @@ class Host:
         self.frame_rate = (settings_module.read_frame_rate(folder) if folder is not None
                            else dict(settings_module.DEFAULT_FRAME_RATE))
         self.fps_readout = ""
+        # File > Settings' GPU memory budget for the modules' histories (settings.read_history)
+        self.history_setting = (settings_module.read_history(folder) if folder is not None
+                        else dict(settings_module.DEFAULT_HISTORY))
+        self._history_budget = int(self.history_setting["budget_gb"] * GB)
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.group_library = GroupLibrary(folder)   # saved Groups, in the settings folder (group_library.py)
@@ -482,6 +487,34 @@ class Host:
             self._stage_white = min(max(float(kelvin), STAGE_WHITE_RANGE[0]), STAGE_WHITE_RANGE[1])
             if self.graph is not None:
                 self.graph.stage_white = self._stage_white
+
+    @property
+    def history_budget(self):
+        """Bytes the modules' histories may take between them (history.py): File > Settings'
+        budget, or what a test sets. A module that would go over it holds none (Graph)."""
+        return self._history_budget
+
+    @history_budget.setter
+    def history_budget(self, n):
+        with self.lock:
+            self._history_budget = int(n)
+            if self.graph is not None:
+                self.graph.history_budget = self._history_budget
+
+    def set_history(self, doc):
+        """Set the histories' GPU memory budget ({"budget_gb"}) and keep it in the settings folder.
+        Returns the setting; raises ValueError for one that won't do."""
+        with self.lock:
+            doc = settings_module.check_history({**self.history_setting, **doc})
+            self.history_setting = doc
+            self.history_budget = int(doc["budget_gb"] * GB)
+        if self.folder is not None:
+            try:
+                settings_module.write_history(self.folder, doc)
+            except OSError:
+                pass
+        self._changed()
+        return doc
 
     @property
     def renderer(self):
@@ -514,7 +547,10 @@ class Host:
                      not (no Spout here, a name another Output has) or None
         resolume     the status check that asks Resolume for its tempo: {"address", "port"
                      (its OSC input), "listen_port", "listening" (the port bound, or None),
-                     "running", "sent", "error", "listen_error"}"""
+                     "running", "sent", "error", "listen_error"}
+        history_memory  the modules' histories (history.py): {"used", "budget" (bytes),
+                     "instances": {instance id: bytes it holds}, "kept_by": instance ids whose
+                     module keeps history}"""
         with self.lock:
             g = self.graph
             outputs = {k: dict(v) for k, v in self.sends.status.items()}
@@ -529,7 +565,11 @@ class Host:
                     "link": self.link.status(),
                     "outputs": outputs,
                     "sources": {k: dict(v) for k, v in self.receives.status.items()},
-                    "resolume": self.resolume_poll.status()}
+                    "resolume": self.resolume_poll.status(),
+                    "history_memory": {**(g.history_memory() if g is not None else
+                                          {"used": 0, "budget": self.history_budget, "instances": {}}),
+                                       "kept_by": sorted(i.id for i in g.instances.values() if i.manifest.history)
+                                       if g is not None else []}}
 
     def _instances(self, patch):
         """The patch's instances, wired, as {id: Instance}, with no GL work yet. Raises
@@ -600,6 +640,7 @@ class Host:
         graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements,
                       lambda: self.dmx)
         graph.stage_white = self._stage_white     # a patch load sets its own over it (stage_white's setter)
+        graph.history_budget = self._history_budget
         graph.ffgl = self.ffgl
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
         return graph

@@ -62,7 +62,11 @@ HTTP API (JSON in and out):
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
                               Host.layout), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be),
-                              what its Undo and Redo would take ("history": Host.history)
+                              what its Undo and Redo would take ("history": Host.history), the
+                              modules' histories' GPU memory ("history_memory": {"used", "budget"
+                              (bytes), "kept_by", "text": the status line's, empty while no module
+                              keeps history}; a history precision parameter carries "memory", what
+                              its module's histories hold or need)
                               and each instance's "thumb_frame" (the frame its thumbnail is from)
   GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
                               (touchosc/; README's "TouchOSC layout")
@@ -156,12 +160,15 @@ HTTP API (JSON in and out):
                               server's as it found one free), "from_flags": the ones the command
                               line gave this run, "defaults"; "frame_rate": {"rate", "headroom"}
                               (settings.read_frame_rate), "frame_rate_defaults", "rates", "auto",
-                              "headroom_range", "fps_pinned" (a rate this run was given)}
+                              "headroom_range", "fps_pinned" (a rate this run was given); "history":
+                              {"budget_gb"} (settings.read_history), "history_defaults",
+                              "history_range"}
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi"}, "frame_rate": {"rate",
-                              "headroom"}} (either or both): keep the ports for the next start
-                              (settings.write_ports) and run at the frame rate from the next frame
-                              (settings.write_frame_rate); {"ok", "ports", "frame_rate"} or
-                              {"ok": false, "error"}, keeping nothing
+                              "headroom"}, "history": {"budget_gb"}} (any of them): keep the ports for
+                              the next start (settings.write_ports), run at the frame rate from the
+                              next frame (settings.write_frame_rate) and hold the modules' histories
+                              to the budget (settings.write_history); {"ok", "ports", "frame_rate",
+                              "history"} or {"ok": false, "error"}, keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
 import base64
@@ -204,7 +211,8 @@ from .advertise import Advertiser
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
 from .params import to_norm
 from .preview import Previews
-from .manifest import QUANTIZE_LABELS
+from . import history as history_module
+from .manifest import HISTORY_PRECISION, QUANTIZE_LABELS
 from .bus_router import BUS_NAMES, BUSES, is_bus_router
 from .compositor import is_compositor
 from .matrix import is_matrix
@@ -292,6 +300,21 @@ def parameter(p, value, values=None):
         if p.fade is not None:              # an Auto: the float it fades, the choice of its beats
             out["fade"] = {"parameter": p.fade[0], "beats": p.fade[1]}
     return out
+
+
+def _history_memory(host, inst):
+    """What the page shows beside a module's history precision: the GPU memory its histories hold,
+    or, holding none (refused, or not run yet), what they need."""
+    held = sum(r.bytes for r in list(inst.histories.values()))     # a copy: the frame thread changes it
+    return history_module.readable(held) if held else f"needs {history_module.readable(host.graph.history_need(inst))}"
+
+
+def _status_memory(mem):
+    """The status line's history memory: {"used", "budget" (bytes), "kept_by", "text"}; the text is
+    empty while no module keeps history."""
+    text = (f"history {history_module.readable(mem['used'])} of {history_module.readable(mem['budget'])}"
+            if mem["kept_by"] else "")
+    return {"used": mem["used"], "budget": mem["budget"], "kept_by": mem["kept_by"], "text": text}
 
 
 def _shape(m):
@@ -627,7 +650,7 @@ class App:
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
                 "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
                             "mesh_most": mesh_module.MOST},           # and its mesh's rows and columns
-                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS},
+                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
 
@@ -671,7 +694,10 @@ class App:
                 "from_flags": sorted(self.port_flags), "defaults": dict(settings.DEFAULT_PORTS),
                 "frame_rate": dict(self.frame_rate), "frame_rate_defaults": dict(settings.DEFAULT_FRAME_RATE),
                 "rates": list(RATES), "auto": AUTO, "headroom_range": list(settings.HEADROOM_RANGE),
-                "fps_pinned": self.fps_pinned}
+                "fps_pinned": self.fps_pinned,
+                "history": dict(self.host.history_setting) if self.host is not None else settings.read_history(self.folder),
+                "history_defaults": dict(settings.DEFAULT_HISTORY),
+                "history_range": list(settings.HISTORY_BUDGET_RANGE)}
 
     def save_settings(self, body):
         """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
@@ -679,6 +705,7 @@ class App:
         try:
             ports = settings.check_ports(body.get("ports")) if "ports" in body else None
             rate = settings.check_frame_rate(body.get("frame_rate")) if "frame_rate" in body else None
+            kept = settings.check_history(body.get("history")) if "history" in body else None
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -686,6 +713,10 @@ class App:
                 host = self.host
                 out["frame_rate"] = (host.set_frame_rate(rate) if host is not None
                                      else settings.write_frame_rate(self.folder, rate))
+            if kept is not None:
+                host = self.host
+                out["history"] = (host.set_history(kept) if host is not None
+                                  else settings.write_history(self.folder, kept))
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -744,8 +775,10 @@ class App:
                                   "sources": host.receives.sources(system),
                                   "names_source": source.name} if source else {}),
                               **({"media": player.report(), "names_file": "file"} if player else {}),
-                              "params": [parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),
-                                                   inst.values if inst else None)
+                              "params": [{**parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),
+                                                      inst.values if inst else None),
+                                          **({"memory": _history_memory(host, inst)}
+                                             if inst is not None and p is HISTORY_PRECISION else {})}
                                          for p in (inst.manifest if inst else m).parameters],   # rows grown
                                                                 # (one following the host: the host's)
                               "presets": host.presets.names(m.id),
@@ -770,6 +803,7 @@ class App:
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
                 "history": host.history(),
+                "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None}
                 if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
