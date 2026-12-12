@@ -9525,7 +9525,7 @@ freely, subject to the following restrictions:
    distribution.
 ```
 
-## av 19.0.2 (BSD-3-Clause), with FFmpeg 9.0.2 (LGPL-3.0-or-later) and the libraries its wheel bundles
+## av 19.0.2 (BSD-3-Clause), with FFmpeg 9.0.2 (LGPL-3.0-or-later) and the libraries its wheels bundle
 
 Used by the Media module, to play video and audio (Windows and Mac builds), and by Camera In, for
 cameras that send MJPG at HD and UHD (Windows build only). PyAV's wheels bundle FFmpeg as shared
