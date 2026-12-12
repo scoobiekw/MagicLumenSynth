@@ -8,6 +8,8 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
                                            the next beat or bar of the master clock
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/<instance>/<rate>/halve    a rate's ÷2 button: half as fast (stops at its range's end)
+    /lumensynth/<instance>/<rate>/double   its ×2 button: twice as fast (stops at its range's end)
     /lumensynth/<instance>/<param>/mod/<setting>   its LFO: shape (sine, triangle, saw_up, saw_down,
                                            square, random_step, smooth_random; off removes it),
                                            sync 1/0, rate (a division such as "1/4" or "2 bars",
