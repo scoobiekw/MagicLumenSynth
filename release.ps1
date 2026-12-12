@@ -75,6 +75,12 @@ if (-not $MacLines.ContainsKey("$MacOS".Trim())) {
 $MacLine = $MacLines["$MacOS".Trim()]
 "Notes get: $MacLine"
 if ((git branch --show-current) -ne "main") { Fail "Release from main." }
+# Level with origin/main (#233): a main that's behind fails only at the push, after the version commit;
+# one that's ahead would release unpushed work.
+Native git fetch -q origin
+$behind, $ahead = "$(Native git rev-list --left-right --count origin/main...HEAD)".Trim() -split "\s+"
+if ([int]$ahead) { Fail "main has commits not on origin/main:`n$(git log --oneline origin/main..HEAD | Out-String)" }
+if ([int]$behind) { Fail "main is behind origin/main by $behind commit(s): git pull --ff-only first." }
 if (-not $DryRun -and (git status --porcelain)) { Fail "Commit or stash your changes first:`n$(git status --short | Out-String)" }
 $ErrorActionPreference = "Continue"   # PowerShell 5.1 stops on a program's error output when it's redirected
 gh release view $Tag 2>&1 | Out-Null
