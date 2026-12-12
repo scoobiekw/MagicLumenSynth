@@ -68,6 +68,13 @@ at once; it is kept in `frame_rate.json`. The status line shows the fps it runs 
 target and each frame's render time against the frame's: amber over the headroom, red when a
 frame takes longer than a frame and the fps drops. `/lumensynth/frame_rate` sets it over OSC.
 
+**The window layout is saved in the patch.** Unlike most applications, which keep their
+workspaces in their preferences, MagicLumenSynth keeps the layout with the patch: the panes in the
+main window and in other windows (and which screen each is on), tab groups and hidden panes.
+Saving a patch saves its layout, opening a patch restores it, and opening someone else's patch
+brings their layout; **Window > Reset layout** goes back to the default. There are no layouts kept
+apart from patches (docs/adr/0008).
+
 **Shaders.** ISF shaders (`.fs`, from the [ISF library](https://editor.isf.video/shaders), VDMX,
 Resolume...) and Shadertoy shaders run as modules, their text unchanged: their inputs become
 ports and parameters (so OSC, MIDI learn, Modulators and Presets reach them), and a patch carries
