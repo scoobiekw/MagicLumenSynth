@@ -1,6 +1,7 @@
 {
   "format": 4,
   "name": "Camera: clean plate, walk in to cut",
+  "description": "A clean plate and a Measurement trigger: keep a plate of the empty scene, then walk in. The Tracker keys only you, laser fringes fill your outline, and when enough of you is in view the Bus Router takes your lit picture on air.",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

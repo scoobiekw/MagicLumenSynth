@@ -1,6 +1,7 @@
 {
   "format": 4,
   "name": "Camera: a colour key",
+  "description": "A colour key: the Tracker keys green, counts the green patches (Dye/blobs) and finds where they are. Each green card you hold up adds segments to the kaleidoscope; moving one sideways turns it.",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

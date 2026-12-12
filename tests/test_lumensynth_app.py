@@ -24,7 +24,7 @@ MMS_ROOT = os.path.join(ROOT, "vendor", "MagicMoireStudio")    # the submodule (
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import app as lumen_app, feedback, live, node_graph, osc, rig, settings, thumbs, window  # noqa: E402
+from lumensynth import app as lumen_app, bundled, feedback, live, node_graph, osc, rig, settings, thumbs, window  # noqa: E402
 from lumensynth.osc import build_message, parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
 
@@ -1117,6 +1117,9 @@ def test_the_page_saves_lists_and_opens_patches_and_starts_a_new_one(tmp_path):
 
         rig = a.post("/api/patch/open", {"name": "Starter rig", "bundled": True})
         assert rig["ok"] and rig["name"] is None                               # bundled: opened unsaved
+        assert rig["about"] == {"description": bundled.STARTER_DESCRIPTION, "guide": None}
+        assert a.post("/api/patch/guide", {"name": "Starter rig"}) == {"ok": False}   # no guide to open
+        assert a.post("/api/patch/guide", {"name": "nobody"}) == {"ok": False}        # only a bundled one's
         assert instance_ids(a)[:4] == ["routera", "routerb", "mixer", "output1"]   # the rig (rig.py)
         assert a.json("/api/state")["patch_name"] is None
         assert a.post("/api/patch/open", {"name": "Gig one", "bundled": True})["ok"] is False   # not a bundled one
@@ -1124,6 +1127,8 @@ def test_the_page_saves_lists_and_opens_patches_and_starts_a_new_one(tmp_path):
         opens = next(i for i in menu_file["items"] if i.get("label") == "Open patch")["items"]
         assert {"label": "Starter rig", "action": "patch_open", "args": {"name": "Starter rig", "bundled": True}}.items() \
             <= next(i for i in opens if i.get("label") == "Starter rig").items()
+        mms = next(i for i in opens if i.get("label") == "Magic Moire Studio")
+        assert mms["title"] == bundled.about("Magic Moire Studio")["description"]   # what it teaches, as its tooltip
 
         opened = a.post("/api/patch/open", {"name": "GIG one"})
         assert opened["ok"] and opened["name"] == "gig ONE"

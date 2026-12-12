@@ -1,6 +1,7 @@
 {
   "format": 4,
   "name": "Camera: your hand as a controller",
+  "description": "Your hand as a controller: a Tracker's brightness key (Auto threshold) follows the brightest thing in front of the camera. Move left and right, up and down, nearer and further to move the fringes and turn the wedge's analyser.",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

@@ -5,6 +5,12 @@ field under your own saved patches (after **Starter rig**, rig.py's), and opens 
 **Save as** keeps your copy. The builds carry this folder (`lumensynth/bundled.py`). **File > New
 patch** starts an empty one.
 
+These are notes for developers. The guides for users, one per patch (what each teaches, how and
+why it's built, and what to try, in a suggested order), are in [`docs/patches/`](../docs/patches/README.md).
+Each patch file's `"description"` is what the app shows of it: File > Open patch's tooltip, and a
+dialog when it opens, whose **Read the guide** opens its guide on GitHub.
+`tests/test_lumensynth_patch_guides.py` checks every patch here has both.
+
 ## `interference_and_polarization.json`: Interference and polarization
 
 Four light effects from the Interference and Polarizer modules, each on a Viewer along the top:
@@ -83,7 +89,8 @@ cards one at a time.
 The motion key keys what changed since the frame before, and the Tracker's optical flow measures
 which way it moved: `Motion/flow_x` and `flow_y` (across and up and down) and `Motion/swirl`
 (round). Moving across the camera turns the Rings' **Flow** (rings grow or shrink), up and down
-tilts the Film's fringes, and a circling hand spins the kaleidoscope (**Stir**). The Followers'
+tilts the Film's fringes (but the Film's Path is a full-coverage Phase wire, so its tilt fringes
+aren't drawn and the tilt shows no change), and a circling hand spins the kaleidoscope (**Stir**). The Followers'
 release is long (1.5 to 2 s), so a stir carries on after you stop, like a spoon in a cup.
 
 ### `camera_clean_plate.json`: Camera: clean plate, walk in to cut

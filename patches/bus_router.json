@@ -1,6 +1,7 @@
 {
   "format": 4,
   "name": "Bus Router: Program, Preview and Take",
+  "description": "Program, Preview and Take: a Bus Router lines up the next source on Preview and Take cuts to it on the next bar. A second Bus Router switches a kaleidoscope in or out of what is on air.",
   "stage_white": 5200.0,
   "layout": {
     "windows": [
