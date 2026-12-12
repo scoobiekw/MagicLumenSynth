@@ -341,3 +341,63 @@ def test_a_hide_or_tab_change_that_cant_apply_changes_nothing(ctx, op):
         with pytest.raises(ValueError):
             host.edit_layout(op)
         assert host.layout() == before
+
+
+# --- The Matrix pane ("matrix"): one pane, following the selected Matrix, docked in the main window
+# or popped out to a window of its own, kept in the patch's layout.
+MATRIX = {"format": 3,
+          "instances": [{"id": "matrix1", "module": "matrix"}, {"id": "flat1", "module": "flat"},
+                        {"id": "viewer1", "module": "viewer"}],
+          "wires": [{"from": ["flat1", "picture"], "to": ["matrix1", "input1"]},
+                    {"from": ["matrix1", "output1"], "to": ["viewer1", "picture"]}]}
+
+
+def all_nodes(node):
+    yield node
+    for c in node.get("children", []):
+        yield from all_nodes(c)
+
+
+def test_the_matrix_pane_joins_below_the_parameters_with_a_matrix_and_leaves_without_one(ctx):
+    with make_host(ctx) as host:
+        host.load_patch({"format": 1, "instances": [{"id": "flat1", "module": "flat"}], "wires": []})
+        assert "matrix" not in str(host.layout())
+        host.add_instance({"id": "matrix1", "module": "matrix"})
+        layout = host.layout()
+        column = next(n for n in all_nodes(layout["windows"][0]["root"]) if n.get("split") == "column"
+                      and {"pane": "parameters"} in n["children"])
+        i = column["children"].index({"pane": "parameters"})
+        assert column["children"][i + 1] == {"pane": "matrix"}      # below the Parameters
+        host.add_instance({"id": "matrix2", "module": "matrix"})
+        assert str(host.layout()).count("'matrix'") == 1            # one pane, whichever Matrices
+        host.remove_instance("matrix1")
+        assert "'matrix'" in str(host.layout())
+        host.remove_instance("matrix2")
+        assert "matrix" not in str(host.layout())                    # the last one gone: so is its pane
+
+
+def test_the_matrix_pane_pops_out_and_reopens_where_it_was_at_its_size(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(MATRIX)
+        h.edit_layout({"op": "window", "pane": "matrix", "window": None})          # Pop out
+        h.edit_layout({"op": "bounds", "window": "window2", "bounds": [1940, 40, 1600, 900]})
+        popped = h.layout()
+        saved = h.patch()
+    assert windows(popped)["window2"] == ["matrix"] and "matrix" not in windows(popped)["main"]
+    assert popped["windows"][1]["bounds"] == [1940, 40, 1600, 900]
+    with make_host(ctx) as h:
+        h.load_patch(saved)
+        assert h.layout() == popped                              # its own window, where it was, its size
+        h.edit_layout({"op": "move", "pane": "matrix", "to": "parameters", "side": "bottom"})    # Dock
+        docked = h.layout()
+        assert list(windows(docked)) == ["main"] and "matrix" in windows(docked)["main"]
+        column = next(n for n in all_nodes(docked["windows"][0]["root"]) if {"pane": "matrix"} in n.get("children", []))
+        i = column["children"].index({"pane": "matrix"})
+        h.edit_layout({"op": "resize", "window": "main", "path": [], "sizes": [1, 3]})
+        h.edit_layout({"op": "hide", "pane": "matrix"})
+        h.edit_layout({"op": "show", "pane": "matrix"})
+        again = h.layout()
+    assert column["split"] == "column" and column["children"][i - 1] == {"pane": "parameters"}
+    back = next(n for n in all_nodes(again["windows"][0]["root"]) if {"pane": "matrix"} in n.get("children", []))
+    assert back["split"] == "column" and back["children"][back["children"].index({"pane": "matrix"}) - 1] == {"pane": "parameters"}
+    assert again["windows"][0]["root"]["sizes"] == [0.25, 0.75]  # hiding it kept the window's shares
