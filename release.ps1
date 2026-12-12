@@ -12,15 +12,24 @@
 #       everything but commit, push and publish: checks CI on HEAD, builds and self-tests
 #   powershell -File release.ps1 -Version 0.2.0 -Notes notes.md -MacOS unchecked -WaitOnly
 #       for a release already published: only step 6, wait for the Mac builds and check its files
+#   powershell -File release.ps1 -DraftNotes [-Notes notes.md]
+#       drafts notes from the PRs merged since the last release (tools\release_notes.py), then stops
+[CmdletBinding(DefaultParameterSetName = "Release")]
 param(
-    [Parameter(Mandatory = $true)][string]$Version,
-    [Parameter(Mandatory = $true)][string]$Notes,      # release notes, Markdown
+    [Parameter(Mandatory = $true, ParameterSetName = "Release")][string]$Version,
+    [Parameter(Mandatory = $true, ParameterSetName = "Release")][Parameter(ParameterSetName = "Draft")]
+    [string]$Notes,                                    # release notes, Markdown
+    [Parameter(Mandatory = $true, ParameterSetName = "Draft")][switch]$DraftNotes,
     [string]$MacOS = "",                               # checked or unchecked
     [switch]$DryRun,
     [switch]$WaitOnly
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+if ($DraftNotes) {   # the Python launcher, as build_lumensynth.bat uses
+    if ($Notes) { & py -3 tools\release_notes.py --out $Notes } else { & py -3 tools\release_notes.py }
+    exit $LASTEXITCODE
+}
 $Tag = "magiclumensynth-v$Version"
 $Pre = $true
 $Title = "MagicLumenSynth " + ($Version -replace "-rc\.(\d+)$", ' RC $1')

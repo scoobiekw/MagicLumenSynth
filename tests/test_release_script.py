@@ -38,3 +38,15 @@ def test_refuses_a_macos_line_that_isnt_one_of_the_two(tmp_path):
 
     assert done.returncode == 1, done.stdout + done.stderr
     assert "macOS line" in done.stdout
+
+
+def test_draft_notes_runs_the_draft_tool_and_never_overwrites_notes(tmp_path):
+    notes = tmp_path / "notes.md"
+    notes.write_text("Written by hand.\n", encoding="utf-8")
+    done = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                           "-File", os.path.join(ROOT, "release.ps1"), "-DraftNotes", "-Notes", str(notes)],
+                          cwd=ROOT, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "already exists" in done.stdout + done.stderr
+    assert notes.read_text(encoding="utf-8") == "Written by hand.\n"
