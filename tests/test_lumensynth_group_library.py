@@ -436,8 +436,9 @@ def test_save_place_export_and_import_through_the_http_api(tmp_path):
     a = App(tmp_path / "one")
     try:
         state = a.json("/api/state")
-        ids = [b["id"] for b in state["graph"]["instances"]][:2]
-        assert a.post("/api/edit", {"edits": [{"op": "group", "ids": ids}]})["ok"]
+        ids = [b["id"] for b in state["graph"]["instances"] if b["module"] == "pattern"][:2]
+        grouped = a.post("/api/edit", {"edits": [{"op": "group", "ids": ids}]})
+        assert grouped["ok"], grouped
         gid = a.json("/api/state")["graph"]["groups"][0]["id"]
         r = a.post("/api/groups", {"action": "save", "group": gid, "name": "Starter bit"})
         assert r == {"ok": True, "name": "Starter bit", "revision": 1}

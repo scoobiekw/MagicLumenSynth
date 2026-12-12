@@ -481,3 +481,67 @@ def test_the_glossary_names_group_group_port_and_control():
         assert term in text
     parameter = text[text.index("**Parameter**:"):]
     assert "_Avoid_: control (a Group's Control" in parameter[:parameter.index("\n\n")]
+
+
+# --- Review fixes
+
+def test_a_group_position_that_isnt_one_is_refused():
+    for bad in ("x", [1, 2, 3], [True, 0]):
+        with pytest.raises(ManifestError, match="position"):
+            grouped(position=bad)
+
+
+def test_malformed_or_clashing_group_records_are_dropped_not_raised():
+    patch = {**chain(), "groups": [{"id": "g", "members": None}, "junk", {"id": "h", "members": 3},
+                                   {"id": "key1", "members": ["color1"]},
+                                   {"id": "ok", "members": ["color1"], "ports": None, "controls": "x"}]}
+    groups.prune(patch)
+    assert [(g["id"], g["members"], g["controls"]) for g in patch["groups"]] == [("ok", ["color1"], [])]
+
+
+def test_wiring_a_grouped_bus_router_from_outside_later_is_refused():
+    patch = chain()
+    patch["instances"].append({"id": "router1", "module": "router"})
+    patch["wires"].append({"from": ["geometry1", "picture"], "to": ["router1", "input1"]})
+    patch = grouped(patch, ["geometry1", "router1"])
+    with pytest.raises(ManifestError, match="Look"):
+        edits.apply(patch, [{"op": "add_wire", "from": ["media1", "picture"], "to": ["router1", "input2"]}])
+    edits.apply(patch, [{"op": "place", "id": "group1", "position": [0, 0]}])     # other edits still apply
+
+
+def test_pasting_into_an_opened_group_makes_the_copies_members():
+    patch = grouped()
+    batch, ids = looks.paste_edits(patch, looks.cut(patch, ["key1"]), offset=(40, 40), group="group1")
+    after = edits.apply(patch, batch)
+    assert ids == ["key2"] and groups.find(after, "group1")["members"] == [*THREE, "key2"]
+    with pytest.raises(ManifestError, match="inside another Group"):
+        looks.paste_edits(patch, looks.cut(patch, ["group1"]), group="group1")
+
+
+def test_pasted_ids_never_take_a_group_id():
+    patch = grouped(chain(), ["key1"], id="color2")
+    batch, ids = looks.paste_edits(patch, looks.cut(patch, ["color1"]))
+    assert ids == ["color3"]
+
+
+def test_undo_labels_use_the_given_name_and_count_groups():
+    patch = grouped(grouped(chain(), ["key1"]), ["color1"])
+    assert graph_history.label(patch, [{"op": "ungroup", "id": "group1"}, {"op": "ungroup", "id": "group2"}]) \
+        == "Ungroup 2 Groups"
+    assert graph_history.label(patch, [{"op": "show_on_group", "param": ["key1", "tolerance"], "name": "Key"}]) \
+        == "Show Key on Group 1"
+
+
+def test_duplicating_inside_an_opened_group_through_the_host_keeps_the_copy_inside(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(copy.deepcopy(PATTERNS))
+        h.apply_edits([{"op": "group", "ids": ["left", "right"]}])
+        ids = node_graph.duplicate(h, ["left"], group="group1")
+        assert groups.find(h.patch(), "group1")["members"] == ["left", "right", *ids]
+        assert h.history()["undo"] == "Duplicate"
+
+
+def test_the_page_pastes_and_duplicates_into_the_opened_group_and_counts_boxes_from_the_state():
+    graph = page()[page().index("const graphPane = (() => {"):]
+    assert graph.count("...(opened ? {group: opened} : {})") == 2
+    assert "instances: expectedBoxes()" in graph and "state.instances.filter" in graph

@@ -98,10 +98,11 @@ HTTP API (JSON in and out):
                               live edit, one undo step ("Tidy"); {"ok", "frame", "positions"}
   POST /api/graph/copy        {"ids"}: Copy (node_graph.copy_text): {"ok", "text"}, the boxes as
                               the clipboard's JSON text (looks.cut), or {"ok": false, "error"}
-  POST /api/graph/paste       {"text", "at"?: [x, y], "inputs"?: bool}: Paste that text as one live
+  POST /api/graph/paste       {"text", "at"?: [x, y], "inputs"?: bool, "group"?: a Group's id, the copies
+                              joining it (pasted inside an opened Group)}: Paste that text as one live
                               edit (node_graph.paste); {"ok", "frame", "ids"} or {"ok": false,
                               "error"}: nothing changed (text that isn't boxes, say)
-  POST /api/graph/duplicate   {"ids"}: Duplicate those boxes (node_graph.duplicate) as one live edit;
+  POST /api/graph/duplicate   {"ids", "group"?}: Duplicate those boxes (node_graph.duplicate) as one live edit;
                               {"ok", "frame", "ids"} or {"ok": false, "error"}
   POST /api/groups            the Group library (group_library.py: the settings folder's Groups
                               folder; App.groups): {"action": "list" | "save" | "place" | "export"
@@ -1056,13 +1057,13 @@ class App:
         ok, result = self.on_frame_thread(lambda: node_graph.copy_text(self.host, ids))
         return {"ok": True, "text": result} if ok else {"ok": False, "error": result}
 
-    def graph_paste(self, text, at=None, inputs=False):
+    def graph_paste(self, text, at=None, inputs=False, group=None):
         """Paste (node_graph.paste): {"ok", "frame", "ids"} or {"ok": false, "error"}."""
-        return self._pasted(lambda: node_graph.paste(self.host, text, at, bool(inputs)))
+        return self._pasted(lambda: node_graph.paste(self.host, text, at, bool(inputs), group))
 
-    def graph_duplicate(self, ids):
+    def graph_duplicate(self, ids, group=None):
         """Duplicate (node_graph.duplicate): {"ok", "frame", "ids"} or {"ok": false, "error"}."""
-        return self._pasted(lambda: node_graph.duplicate(self.host, ids))
+        return self._pasted(lambda: node_graph.duplicate(self.host, ids, group))
 
     @needs_host
     def groups(self, host, body):
@@ -1347,9 +1348,9 @@ def _handler(app):
             if path == "/api/graph/copy":
                 return self._json(app.graph_copy(body.get("ids")))
             if path == "/api/graph/paste":
-                return self._json(app.graph_paste(body.get("text"), body.get("at"), body.get("inputs")))
+                return self._json(app.graph_paste(body.get("text"), body.get("at"), body.get("inputs"), body.get("group")))
             if path == "/api/graph/duplicate":
-                return self._json(app.graph_duplicate(body.get("ids")))
+                return self._json(app.graph_duplicate(body.get("ids"), body.get("group")))
             if path == "/api/groups":
                 return self._json(app.groups(body))
             if path == "/api/layout":

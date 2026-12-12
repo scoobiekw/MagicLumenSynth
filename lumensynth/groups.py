@@ -135,22 +135,48 @@ def _position(patch, members):
     return [min(p[0] for p in placed), min(p[1] for p in placed)]
 
 
-def _check_routers(patch, members):
-    """Raises ManifestError for a Matrix with Salvos wired across the edge of `members`, or a Bus
-    router fed from outside them."""
-    inside = set(members)
+def router_problems(patch, members):
+    """{instance id: why} for each Matrix among `members` with Salvos wired across their edge,
+    and each Bus router among them fed from outside them."""
+    inside, found = set(members), {}
     for inst in patch["instances"]:
         if inst["id"] not in inside:
             continue
         across = [w for w in patch["wires"] if (w["to"][0] == inst["id"] and w["from"][0] not in inside)
                   or (w["from"][0] == inst["id"] and w["to"][0] not in inside)]
+        shown = inst.get("name") or inst["id"]
         if inst.get("module") == "matrix" and inst.get(SALVOS) and across:
-            raise ManifestError(f"{inst.get('name') or inst['id']} has Salvos that route ports wired outside the "
-                                "selection: group it with what it's wired to, or leave it out")
-        if inst.get("module") == "router" and any(w["to"][0] == inst["id"] for w in across):
-            raise ManifestError(f"{inst.get('name') or inst['id']} is fed from outside the selection, and a Look "
-                                "loaded onto it would replace boxes outside the Group: group it with its inputs, "
-                                "or leave it out")
+            found[inst["id"]] = (f"{shown} has Salvos that route ports wired outside its Group: group it with what "
+                                 "it's wired to, or leave it out")
+        elif inst.get("module") == "router" and any(w["to"][0] == inst["id"] for w in across):
+            found[inst["id"]] = (f"{shown} is fed from outside its Group, and a Look loaded onto it would replace "
+                                 "boxes outside the Group: group it with its inputs, or leave it out")
+    return found
+
+
+def _check_routers(patch, members):
+    """Raises ManifestError for router_problems."""
+    for why in router_problems(patch, members).values():
+        raise ManifestError(why)
+
+
+def check(before, after):
+    """Raises ManifestError if a batch that turned `before` into `after` (patch dicts) left a
+    Group with a router problem (router_problems) that it didn't have before, so a Group never
+    gets into the state grouping refuses (a patch opened with one keeps it until it's fixed)."""
+    had = {(g["id"], i) for g in of(before) for i in router_problems(before, g.get("members", []))}
+    for g in of(after):
+        for iid, why in router_problems(after, g["members"]).items():
+            if (g["id"], iid) not in had:
+                raise ManifestError(why)
+
+
+def _point(v):
+    """A position, [x, y], as floats. Raises ManifestError."""
+    if not (isinstance(v, (list, tuple)) and len(v) == 2
+            and all(isinstance(x, (int, float)) and not isinstance(x, bool) and abs(x) < 1e6 for x in v)):
+        raise ManifestError(f"a position is [x, y], not {v!r}")
+    return [float(x) for x in v]
 
 
 def make(patch, edit, free_id, find_instance):
@@ -182,7 +208,7 @@ def make(patch, edit, free_id, find_instance):
              "members": members, "ports": [], "controls": [], "collapsed": True}
     position = edit.get("position", _position(patch, members))
     if position is not None:
-        group["position"] = position
+        group["position"] = _point(position)
     if edit.get("ports") is not None:
         for p in _list(edit.get("ports"), "ports"):
             if not (isinstance(p, dict) and p.get("dir") in (IN, OUT) and _pair(p.get("port"))
@@ -268,6 +294,10 @@ def apply(patch, edit, free_id, find_instance):
         c["name"] = name.strip() or readable(c["param"][1])
 
 
+def _strings(v):
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
 def join(patch, gid, iid):
     """Instance iid (just added) joins Group gid; gid None: no Group. Raises ManifestError."""
     if gid is None:
@@ -285,19 +315,30 @@ def prune(patch):
     if not isinstance(patch[FIELD], list):
         patch[FIELD] = []
     here = {i["id"] for i in patch["instances"]}
+    ids_here = {str(i).lower() for i in here}
     kept, taken = [], set()
-    for g in patch[FIELD]:
-        if not isinstance(g, dict) or not isinstance(g.get("id"), str):
+    for g in patch[FIELD]:                  # a record that isn't one, or shadows an instance, goes
+        if not isinstance(g, dict) or not isinstance(g.get("id"), str) or g["id"].lower() in ids_here \
+                or not _strings(g.get("members")) or any(k["id"].lower() == g["id"].lower() for k in kept):
             continue
-        members = [m for m in g.get("members", []) if m in here and m not in taken]
+        members = [m for m in g["members"] if m in here and m not in taken]
         if not members:
             continue
         taken.update(members)
         g["members"] = members
-        g["ports"] = [p for p in g.get("ports", []) if isinstance(p, dict) and _pair(p.get("port"))
-                      and p["port"][0] in members and p.get("dir") in (IN, OUT)]
-        g["controls"] = [c for c in g.get("controls", []) if isinstance(c, dict) and _pair(c.get("param"))
-                         and c["param"][0] in members]
+        ports, controls = g.get("ports"), g.get("controls")
+        g["ports"] = [p for p in (ports if isinstance(ports, list) else []) if isinstance(p, dict)
+                      and _pair(p.get("port")) and p["port"][0] in members and p.get("dir") in (IN, OUT)
+                      and isinstance(p.get("id"), str)]
+        g["controls"] = [c for c in (controls if isinstance(controls, list) else []) if isinstance(c, dict)
+                         and _pair(c.get("param")) and c["param"][0] in members and isinstance(c.get("id"), str)]
+        if not isinstance(g.get("name"), str):
+            g["name"] = _shown(g["id"])
+        if "position" in g:
+            try:
+                g["position"] = _point(g["position"])
+            except ManifestError:
+                del g["position"]
         for direction, port in crossing(patch, members):
             _add_port(g, direction, port)
         kept.append(g)
@@ -334,13 +375,14 @@ def label(before, edits):
         return "Group 1 box" if n == 1 else f"Group {n} boxes"
     if op == SHOW:
         param = e.get("param") or ["", ""]
-        g = owner(before, str(param[0]).lower()) or next(
-            (x for x in of(before) for m in x.get("members", []) if m.lower() == str(param[0]).lower()), None)
-        return f"Show {readable(param[1])} on {g.get('name') if g else 'the Group'}"
+        g = next((x for x in of(before) for m in x.get("members", []) if m.lower() == str(param[0]).lower()), None)
+        what = e["name"].strip() if isinstance(e.get("name"), str) and e["name"].strip() else readable(param[1])
+        return f"Show {what} on {g.get('name') if g else 'the Group'}"
     g = find(before, e.get("id"))
     name = g.get("name") if g else str(e.get("id"))
     if op == UNGROUP:
-        return f"Ungroup {name}"
+        n = len({str(x.get("id", "")).lower() for x in edits})
+        return f"Ungroup {name}" if n == 1 else f"Ungroup {n} Groups"
     c = control(g, e.get("control")) if g else None
     what = c["name"] if c else str(e.get("control"))
     return f"Remove {what} from {name}" if op == HIDE else f"Rename {what} on {name}"

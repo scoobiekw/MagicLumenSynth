@@ -478,9 +478,9 @@ def copy_text(host, ids):
         return looks.clipboard_text(_clip(host, ids))
 
 
-def _paste(host, clip, at, offset, inputs, label):
+def _paste(host, clip, at, offset, inputs, label, group=None):
     _check_at(at)
-    batch, ids = looks.paste_edits(host.patch(), clip, at=at, offset=offset, inputs=inputs)
+    batch, ids = looks.paste_edits(host.patch(), clip, at=at, offset=offset, inputs=inputs, group=group)
     # an input from an instance of this patch without that output (another patch's, same id) is left out
     outputs = {iid: {p.id for p in inst.manifest.outputs} for iid, inst in host.graph.instances.items()}
     batch = [e for e in batch if not (e["op"] == "add_wire" and e["from"][0] in outputs
@@ -502,23 +502,24 @@ def _check_at(at):
         raise ManifestError(f"paste at [x, y], not {at!r}")
 
 
-def paste(host, text, at=None, inputs=False):
+def paste(host, text, at=None, inputs=False, group=None):
     """Paste the clipboard's `text` (copy_text's, from this patch or another) as one live edit:
     its top-left box at `at` ([x, y], or where it was copied from); inputs: its wires in from
-    outside too (Ctrl+Shift+V). Returns the pasted boxes' ids. Raises ManifestError for text that
+    outside too (Ctrl+Shift+V); group: a Group the copies join (pasted inside it while it's open).
+    Returns the pasted boxes' ids. Raises ManifestError for text that
     isn't boxes to paste, or that the patch can't take; nothing changes then."""
     clip = looks.read_clipboard(text)
     if group_library.clipboard_clip(clip) is not None:      # a Group file's text (Export Group's)
         return place_group(host, clip, at=at, label="Paste")
     with host.lock:
-        return _paste(host, clip, at, (0, 0), inputs, "Paste with inputs" if inputs else "Paste")
+        return _paste(host, clip, at, (0, 0), inputs, "Paste with inputs" if inputs else "Paste", group)
 
 
-def duplicate(host, ids):
-    """Duplicate the boxes `ids` in place, DUPLICATE_OFFSET from them, as one live edit. Returns
-    the copies' ids."""
+def duplicate(host, ids, group=None):
+    """Duplicate the boxes `ids` in place, DUPLICATE_OFFSET from them, as one live edit (group: a
+    Group the copies join). Returns the copies' ids."""
     with host.lock:
-        return _paste(host, _clip(host, ids), None, DUPLICATE_OFFSET, False, "Duplicate")
+        return _paste(host, _clip(host, ids), None, DUPLICATE_OFFSET, False, "Duplicate", group)
 
 
 # ---------------------------------------------------------------- the Group library (#244)

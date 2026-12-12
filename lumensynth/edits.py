@@ -146,6 +146,7 @@ def apply(patch, edits, main_ports=None):
     Raises ManifestError for an edit that can't apply to it; the Host checks modules and ports.
     main_ports(instance dict) gives its module's (main input, main output) port ids, None where
     it has none: insert_instance needs it."""
+    original = patch
     patch = copy.deepcopy(patch)
     patch.setdefault("instances", [])
     patch.setdefault("wires", [])
@@ -243,7 +244,10 @@ def apply(patch, edits, main_ports=None):
             patch["wires"] = kept
         else:
             raise ManifestError(f"not an edit: {edit!r}")
-    return groups.prune(patch)
+    groups.prune(patch)
+    if groups.FIELD in patch:
+        groups.check(original, patch)       # e.g. a grouped Bus router wired from outside: refused
+    return patch
 
 
 def _mark(patch, edit):
