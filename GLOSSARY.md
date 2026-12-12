@@ -100,6 +100,18 @@ _Avoid_: plugin, effect (an Effect is any module with a picture main input and o
 The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
 _Avoid_: plugins folder, shader library (for other apps' folders)
 
+**Group**:
+Several instances shown as one box in the node graph (Ctrl+G), with the Group ports and Controls chosen for it; double-click it (or Tab) to open it and edit inside, Ctrl+Shift+G to ungroup. A Group is a view: its instances keep their ids, wires, OSC addresses and MIDI maps, so the patch runs the same. Its id comes from the instances' pool (`group1`), and its Controls answer at `/lumensynth/<group>/<control>` too. The add menu's headings (Sources, Process...) are its **categories**, not groups.
+_Avoid_: module group (a Group has no manifest), subpatch, macro, block, category (the add menu's headings)
+
+**Group port**:
+An input or output on a Group's box, standing for one port of an instance inside it; grouping makes one for each wire crossing the selection's edge, named after the inner port.
+_Avoid_: inlet, outlet, pin, socket
+
+**Control** (of a Group):
+One parameter of an instance inside a Group, shown on the Group and in its Parameters panel under a name of its own (right-click the parameter > Show on Group). It is the inner parameter, not a copy: moving either moves both. Only this is a Control: a module's own setting is a Parameter (whose _Avoid_ lists *control*).
+_Avoid_: promoted parameter, custom parameter, knob, exposed parameter
+
 **Tidy**:
 Lays out the node graph's boxes: wires left to right, fewest crossings, then shortest wires. A Tidy is one ordinary step of the node graph's Undo (Ctrl+Z, Edit > Undo Tidy), which puts every box back.
 _Avoid_: auto-layout, arrange
@@ -108,7 +120,7 @@ _Avoid_: auto-layout, arrange
 
 **Parameter**:
 One setting of a module, held in real units (degrees, cycles, nanometres) with a range and a default.
-_Avoid_: control, knob, uniform
+_Avoid_: control (a Group's Control is a Parameter shown on a Group), knob, uniform
 
 **Rate parameter**:
 A parameter that sets a speed, such as Spin; the host accumulates it into a position so changing it never jumps. Setting Rotate folds Spin's position into it, so Rotate is always against the canvas (0 is upright).

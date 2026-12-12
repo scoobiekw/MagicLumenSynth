@@ -211,7 +211,12 @@
   #graph .graph-view:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
   #graph .rename { position: absolute; z-index: 2; font-size: 11px; padding: 0 6px; border-color: var(--accent); }
   #graph svg { display: block; user-select: none; }
-  #graph .node .frame { fill: #1b1e23; stroke: var(--group, #343a43); }    /* its module's group's colour */
+  #graph .node .frame { fill: #1b1e23; stroke: var(--category, #343a43); }    /* its module's category's colour */
+  #graph .node.group-box .frame { fill: #20242b; stroke: #9aa3ad; stroke-dasharray: 5 3; }   /* a Group (groups.py) */
+  #graph .node.group-edge .frame { fill: #15181c; stroke: #5d6570; stroke-dasharray: 2 3; }  /* an opened Group's In and Out */
+  #graph .node .badge { fill: #9aa3ad; }
+  #graph .graph-bar .crumb { font-size: 12px; margin-left: 6px; }
+  #graph .graph-bar .crumb button { padding: 0 6px; }
   #graph .node.selected .frame { stroke: var(--text); stroke-width: 2; }
   #graph .node.last-preview .frame { stroke: var(--accent); stroke-width: 2; }
   #graph .node.error .frame { stroke: var(--bad); stroke-width: 2; }
@@ -1342,6 +1347,7 @@ function buildInstances(state) {
         box.append(groups[g]);
       }
       const [row, update] = control(inst, p);
+      row.addEventListener("contextmenu", e => controlMenu(e, inst, p));     // Show on Group
       if (CFG.midi_learn.types.includes(p.type)) {
         row.classList.add("learnable");
         row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
@@ -1356,6 +1362,95 @@ function buildInstances(state) {
     box.append(measures.el);
     updaters[inst.id] = {rows, err, sends, presets, grid, layers, buses, measures, title: names.firstChild};
     root.append(box);
+  }
+  groupUpdaters = {};
+  for (const g of (state.graph && state.graph.groups) || []) root.append(groupPanel(state, g));
+}
+
+// ---------------------------------------------------------------- Groups' panels (groups.py)
+// A Group's panel: its name (double-click to rename) and its Controls, each its inner parameter's
+// own row under the Control's name, so moving either moves both (double-click the name to rename
+// the Control; right-click > Remove from Group), MIDI-learnable at the Group's own address. In an
+// instance's panel, right-click a parameter of a box inside a Group > Show on Group to add one.
+let groupUpdaters = {};
+function groupEdit(edits) {
+  api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Group", r.error || "That edit can't apply"); });
+}
+function controlMenu(e, inst, p) {          // right-click a parameter: Show on Group, or Remove from Group
+  const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
+  if (!g) return;
+  e.preventDefault();
+  const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
+  menubar.popup([c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
+                   : {label: `Show on Group (${g.name})`, fn: () => groupEdit([{op: "show_on_group", param: [inst.id, p.id]}])}],
+                e.clientX, e.clientY);
+}
+function renameControl(label, gid, cid) {   // as renamePanel, for a Control's name
+  const input = Object.assign(document.createElement("input"), {type: "text", className: "rename", value: label.textContent,
+    title: "Its id stays its OSC address"});
+  let closed = false;
+  const close = () => { if (closed) return; closed = true; input.remove(); label.hidden = false; };
+  input.onkeydown = e => {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      const name = input.value.trim(); close();
+      if (name && name !== label.textContent) groupEdit([{op: "rename_control", id: gid, control: cid, name}]);
+    } else if (e.key === "Escape") close();
+  };
+  input.onblur = close;
+  label.hidden = true; label.after(input);
+  input.focus(); input.select();
+}
+function groupPanel(state, g) {
+  const box = Object.assign(document.createElement("div"), {className: "box instance group-panel"});
+  box.dataset.id = g.id;
+  const head = document.createElement("div"); head.className = "head";
+  const thumb = Object.assign(document.createElement("img"), {className: "thumb", alt: g.name});
+  if (g.thumb) previewers.push(previewLoop(thumb, g.thumb));
+  const names = document.createElement("div");
+  names.innerHTML = `<div class="title"></div><div class="module"></div>`;
+  names.firstChild.textContent = g.name;
+  names.firstChild.title = `${g.name}: double-click to rename`;
+  names.firstChild.ondblclick = () => renamePanel(names.firstChild, g.id);
+  names.lastChild.textContent = `Group - ${g.id} - ${g.members.length} box${g.members.length === 1 ? "" : "es"}`;
+  head.append(thumb, names);
+  const group = Object.assign(document.createElement("div"), {className: "group"});
+  group.append(Object.assign(document.createElement("h3"), {textContent: "Controls"}));
+  box.append(head, group);
+  if (!g.controls.length)
+    group.append(Object.assign(document.createElement("div"), {className: "module",
+      textContent: "None yet: right-click a parameter of a box inside the Group, then Show on Group"}));
+  const rows = {};
+  for (const c of g.controls) {
+    const inst = state.instances.find(i => i.id === c.param[0]);
+    const p = inst && inst.params.find(q => q.id === c.param[1]);
+    if (!p) continue;
+    const [row, update] = control(inst, {...p, name: c.name});
+    const label = row.querySelector(".label");
+    label.title = `${c.address} (${inst.name}: ${p.name || p.id.replace(/_/g, " ")}): double-click to rename`;
+    label.ondblclick = () => renameControl(label, g.id, c.id);
+    row.addEventListener("contextmenu", e => {
+      e.preventDefault();
+      menubar.popup([{label: "Remove from Group", fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}],
+                    e.clientX, e.clientY);
+    });
+    if (CFG.midi_learn.types.includes(p.type)) { row.classList.add("learnable"); row.append(midiLearn(c.address)); }
+    group.append(row);
+    rows[c.id] = {update, param: c.param};
+  }
+  groupUpdaters[g.id] = {rows, title: names.firstChild};
+  return box;
+}
+function updateGroupPanels(s) {
+  for (const g of (s.graph && s.graph.groups) || []) {
+    const u = groupUpdaters[g.id];
+    if (!u) continue;
+    if (u.title.textContent !== g.name) { u.title.textContent = g.name; u.title.title = `${g.name}: double-click to rename`; }
+    for (const r of Object.values(u.rows)) {
+      const inst = s.instances.find(i => i.id === r.param[0]);
+      const p = inst && inst.params.find(q => q.id === r.param[1]);
+      if (p) r.update(p);
+    }
   }
 }
 
@@ -1415,7 +1510,8 @@ function render(s) {
   const sig = s.instances.map(i => i.id + ":" + i.module + ":" + (i.inputs || []).length       // a Router's inputs grow
     + ":" + (i.layers ? i.layers.length : "")                     // a Compositor's layers grow
     + ":" + (i.plugin ? i.plugin.shape : "")                      // a plugin's labels, visibility, options
-    + ":" + (i.params || []).map(p => p.id).join(" ")).join(",");  // a Mapping's surfaces' parameters come and go
+    + ":" + (i.params || []).map(p => p.id).join(" ")).join(",")   // a Mapping's surfaces' parameters come and go
+    + JSON.stringify(((s.graph && s.graph.groups) || []).map(g => [g.id, g.thumb, g.members, g.controls]));   // Groups' panels
   if (sig !== structure) { structure = sig; buildInstances(s); }
   for (const inst of s.instances) {
     const u = updaters[inst.id];
@@ -1470,6 +1566,7 @@ function render(s) {
     u.measures.update((s.measures || []).filter(m => m.group === inst.name));
     dimIdle(inst);
   }
+  updateGroupPanels(s);
   renderClock(s.clock);
   renderLink(s.link);
   renderFps(s.fps);
@@ -1917,6 +2014,8 @@ const menubar = (() => {
     graph_paste: () => { if (window.graphPaste) window.graphPaste(false); },
     graph_paste_inputs: () => { if (window.graphPaste) window.graphPaste(true); },
     graph_duplicate: () => { if (window.graphDuplicate) window.graphDuplicate(); },
+    graph_group: () => { if (window.graphGroup) window.graphGroup(); },
+    graph_ungroup: () => { if (window.graphUngroup) window.graphUngroup(); },
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
     graph_undo: () => { if (window.graphUndo) window.graphUndo(); },
@@ -3576,6 +3675,13 @@ const tiles = (() => {
 // every box (POST /api/graph/tidy) and fits the view. Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), while the
 // pane has the focus, and Edit > Undo / Redo undo and redo node graph edits, a Tidy too: the host
 // keeps the history (graph_history.py). Boxes show static thumbnails (thumbs.py), dimmed while idle.
+// Ctrl+G (Edit > Group) collapses the selected boxes into a Group (groups.py): one box with a
+// Group port per wire crossing the selection's edge, a thumbnail of its first output and a badge;
+// Ctrl+Shift+G ungroups. Double-click a Group's box (or select it and press Tab) to open it: only
+// its members show, with In and Out boxes standing for its Group ports, and a breadcrumb (Patch ›
+// Group 1); Esc or the breadcrumb goes back. A Group's box moves, renames, copies, duplicates and
+// deletes (its members) as a box does; wires drawn to its ports are the patch's own wires into and
+// out of the members inside. Each is one live edit, one undo step.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
@@ -3588,6 +3694,10 @@ const graphPane = (() => {
   // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
   let selected = new Set(), wire = null, pending = null, pointer = null, pasteInputs = false;
   let busy = false, clicked = null;
+  // opened: the Group shown opened, or null (the top level); shown: what is drawn (scene());
+  // grouping: the ids just grouped, whose Group is selected once the graph shows it
+  let opened = null, shown = {boxes: [], wires: []}, grouping = null, crumb;
+  const IN = "group:in", OUT = "group:out";   // an opened Group's In and Out boxes
   const node = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const colour = kind => KIND_COLOURS[kind] || "#8a919c";
@@ -3614,9 +3724,9 @@ const graphPane = (() => {
     look(k, on.x - at.x * k, on.y - at.y * k);
   }
   function fitAll() {                       // every box in view (no closer than 1:1)
-    if (!graph || !graph.instances.length) return look(1, 0, 0);
+    if (!graph || !shown.boxes.length) return look(1, 0, 0);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const b of graph.instances) {
+    for (const b of shown.boxes) {
       const p = places[b.id];
       x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + W); y1 = Math.max(y1, p.y + height(b));
     }
@@ -3650,7 +3760,7 @@ const graphPane = (() => {
       const p = point(m), x0 = Math.min(start.x, p.x), y0 = Math.min(start.y, p.y);
       const x1 = Math.max(start.x, p.x), y1 = Math.max(start.y, p.y);
       Object.entries({x: x0, y: y0, width: x1 - x0, height: y1 - y0}).forEach(([k, v]) => rect.setAttribute(k, v));
-      const hit = graph.instances.filter(b => {
+      const hit = shown.boxes.filter(b => b.id !== IN && b.id !== OUT).filter(b => {
         const q = places[b.id];
         return q.x < x1 && q.x + W > x0 && q.y < y1 && q.y + height(b) > y0;
       }).map(b => b.id);
@@ -3660,7 +3770,7 @@ const graphPane = (() => {
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
   function rename(id) {                     // edit a box's name over its title: Enter keeps it, Esc doesn't
-    const b = graph && graph.instances.find(b => b.id === id);
+    const b = graph && shown.boxes.find(b => b.id === id && b.id !== IN && b.id !== OUT);
     const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(id)}"]`);
     if (!g) return;
     if (renaming) renaming.close();
@@ -3712,7 +3822,8 @@ const graphPane = (() => {
     const hint = el("span", {className: "legend", textContent: "Right-click to add a module"});
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
     tidyBtn.onclick = tidy;
-    bar.append(removeBtn, fitBtn, tidyBtn, hint, legend, msg);
+    crumb = el("span", {className: "crumb breadcrumb", hidden: true});
+    bar.append(crumb, removeBtn, fitBtn, tidyBtn, hint, legend, msg);
     view = el("div", {className: "graph-view", tabIndex: 0});
     svg = node("svg", {width: "100%", height: "100%"});
     world = node("g", {});
@@ -3722,6 +3833,12 @@ const graphPane = (() => {
     view.append(svg);
     view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
+    view.addEventListener("keydown", e => {   // Tab opens the selected Group, Esc goes back out of one
+      if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Tab" && !e.shiftKey && selected.size === 1 && groupById([...selected][0])) {
+        e.preventDefault(); e.stopPropagation(); openGroup([...selected][0]);
+      } else if (e.key === "Escape" && opened) { e.preventDefault(); e.stopPropagation(); openGroup(null); }
+    });
     view.addEventListener("keydown", e => {
       if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
         e.preventDefault(); e.stopPropagation(); fitAll();
@@ -3754,7 +3871,9 @@ const graphPane = (() => {
       const k = e.key.toLowerCase();
       if (k === "c" && !e.shiftKey) { e.preventDefault(); copySelected(); }
       else if (k === "d" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); duplicateSelected(); }
-      else if (k === "a" && !e.shiftKey) { e.preventDefault(); selectBoxes(graph ? graph.instances.map(b => b.id) : []); }
+      else if (k === "a" && !e.shiftKey) { e.preventDefault(); selectBoxes(shown.boxes.filter(b => b.id !== IN && b.id !== OUT).map(b => b.id)); }
+      else if (k === "g" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); groupSelected(); }
+      else if (k === "g" && e.shiftKey) { e.preventDefault(); e.stopPropagation(); ungroupSelected(); }
       else if (k === "v") pasteInputs = e.shiftKey;       // the paste event that follows reads the clipboard
     });
     document.addEventListener("paste", e => {
@@ -3770,9 +3889,11 @@ const graphPane = (() => {
   // input to main output).
   function addMenu(e) {
     const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
+    // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
     const add = module => {
       const instance = {module, position: [Math.round(p.x), Math.round(p.y)]};
-      edit([wire ? {op: "insert_instance", instance, on: wire} : {op: "add_instance", instance}]);
+      const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
+      edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}]);
     };
     const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
                                          : it.items ? {...it, items: items(it.items)} : it);
@@ -3787,10 +3908,10 @@ const graphPane = (() => {
   }
   function drawWires() {
     wiresG.textContent = "";
-    for (const w of graph.wires) {
+    for (const w of shown.wires) {
       const a = at(key(w.from[0], w.from[1], "out")), b = at(key(w.to[0], w.to[1], "in"));
       if (!a || !b) continue;
-      const to = w.to.join("/"), d = curve(a, b);
+      const to = w.real.to.join("/"), d = curve(a, b);       // the patch's own wire: what an edit names
       const path = node("path", {d, class: "wire" + (w.feedback ? " feedback" : ""), stroke: colour(w.kind)});
       if (w.feedback) path.setAttribute("stroke-dasharray", "6 4");
       path.dataset.kind = w.kind; path.dataset.to = to;
@@ -3800,9 +3921,9 @@ const graphPane = (() => {
       hit.onmousedown = e => { e.stopPropagation(); select({wire: to}); };
       wiresG.append(path, hit);
     }
-    const fields = new Set(graph.wires.map(w => key(w.to[0], w.to[1], "in")));
+    const fields = new Set(shown.wires.map(w => key(w.to[0], w.to[1], "in")));
     boxesG.querySelectorAll(".port.field").forEach(c => {
-      const w = graph.wires.find(w => key(w.to[0], w.to[1], "in") === c.dataset.key);
+      const w = shown.wires.find(w => key(w.to[0], w.to[1], "in") === c.dataset.key);
       c.setAttribute("fill", fields.has(c.dataset.key) && w ? colour(w.kind) : "none");
     });
   }
@@ -3812,12 +3933,13 @@ const graphPane = (() => {
     const c = node("circle", {cx: x, cy: y, r: field ? 3.5 : 5, class: "port" + (field ? " field" : ""),
                               fill: field ? "none" : colour(p.kind)});
     c.dataset.key = k; c.dataset.dir = dir;
-    const t = node("title", {}); t.textContent = `${p.name || p.id}${field ? " (field-driven)" : " · " + p.kind}`;
+    const t = node("title", {});
+    t.textContent = `${p.name || p.id}${field ? " (field-driven)" : " · " + p.kind}${p.inner ? " (" + p.inner + ")" : ""}`;
     c.append(t);
     const label = node("text", {x: dir === "in" ? x + 8 : x - 8, y: y + 3.5, class: "port-name",
                                 "text-anchor": dir === "in" ? "start" : "end"});
     label.textContent = (p.name || p.id).replace(/_/g, " ");
-    c.onmousedown = e => { e.stopPropagation(); e.preventDefault(); dragWire(k, dir); };
+    c.onmousedown = e => { e.stopPropagation(); e.preventDefault(); if (b.id !== IN && b.id !== OUT) dragWire(k, dir); };
     g.append(c, label);
   }
   function drawBox(b) {
@@ -3825,24 +3947,36 @@ const graphPane = (() => {
     const g = node("g", {class: "node", transform: `translate(${p.x},${p.y})`});
     g.dataset.id = b.id;
     if (selected.has(b.id)) g.classList.add("selected");
-    if (graph.groups && graph.groups[b.group]) g.style.setProperty("--group", graph.groups[b.group]);
+    if (graph.categories && graph.categories[b.category]) g.style.setProperty("--category", graph.categories[b.category]);
+    const edge = b.id === IN || b.id === OUT;
+    if (b.members) g.classList.add("group-box");
+    if (edge) g.classList.add("group-edge");
+    g.dataset.thumb = b.thumb || b.id;      // a Group shows its first output's picture
     g.append(node("rect", {class: "frame", width: W, height: h, rx: 5}));
     const head = node("rect", {class: "head", width: W, height: HEAD, fill: "transparent"});
-    const title = node("text", {x: 7, y: 14}); title.textContent = b.name;
+    const title = node("text", {x: b.members ? 20 : 7, y: 14}); title.textContent = b.name;
+    if (b.members) {                        // the Group badge: two stacked boxes
+      g.append(node("rect", {class: "badge", x: 6, y: 5, width: 8, height: 7, rx: 1, opacity: 0.5}),
+               node("rect", {class: "badge", x: 8, y: 8, width: 8, height: 7, rx: 1}));
+    }
     const module = node("text", {x: W - 7, y: 14, class: "module", "text-anchor": "end"}); module.textContent = b.module;
     const tw = THUMB_H * 16 / 9;
     const img = node("image", {x: (W - tw) / 2, y: HEAD, width: tw, height: THUMB_H, preserveAspectRatio: "xMidYMid meet"});
-    const tip = node("title", {}); tip.textContent = `${b.name} (id ${b.id}): double-click to rename`;
+    const tip = node("title", {});
+    tip.textContent = edge ? `${b.name}: the Group's ${b.id === IN ? "inputs, from outside" : "outputs, to outside"}`
+      : `${b.name} (id ${b.id}): double-click to rename` + (b.members ? "; double-click the box to open it" : "");
     head.append(tip);
-    head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
+    if (!edge) head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
+    if (b.members) g.addEventListener("dblclick", e => { if (!e.target.classList.contains("port")) openGroup(b.id); });
     g.append(head, title, module, img);
     let y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
     for (const port of b.fields) { addPort(g, b, "in", port, 0, y, true); y += ROW; }
     y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.outputs) { addPort(g, b, "out", port, W, y, false); y += ROW; }
-    g.onmousedown = e => { if (e.button === 0) moveBox(e, b, g); };
+    g.onmousedown = e => { if (e.button === 0 && !edge) moveBox(e, b, g); };
     g.addEventListener("click", e => {
+      if (edge) return;
       if (g.dataset.moved) { delete g.dataset.moved; return; }
       if (e.shiftKey) {                     // add it to the selection, or take it out
         const now = new Set(selected);
@@ -3853,12 +3987,105 @@ const graphPane = (() => {
     });
     boxesG.append(g);
   }
+  // What the pane draws: at the top level each Group is one box, its members hidden, and the wires
+  // crossing its edge drawn to its Group ports (node_graph.top_level); an opened Group shows only
+  // its members, with an In box (its input ports: the wires from outside) on their left and an Out
+  // box (its outputs) on their right. Each wire drawn keeps the patch's own (real), which edits name.
+  const groupById = id => (graph && graph.groups || []).find(g => g.id === id) || null;
+  function scene() {
+    const groups = graph.groups || [];
+    const g = opened ? groupById(opened) : null;
+    if (opened && !g) opened = null;        // ungrouped, undone or removed: back to the top level
+    const inside = {}, portOf = {};          // member -> its Group; "member/port/dir" -> the end drawn
+    for (const x of groups) for (const m of x.members) inside[m] = x.id;
+    let boxes;
+    if (g) {
+      boxes = graph.instances.filter(b => inside[b.id] === g.id);
+      const xs = boxes.map(b => b.place[0]), ys = boxes.map(b => b.place[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), gap = CFG.graph_box.gap_x;
+      boxes.push({id: IN, name: "In", module: g.name, inputs: [], outputs: g.inputs, fields: [], place: [x0 - W - gap, y0]},
+                 {id: OUT, name: "Out", module: g.name, inputs: g.outputs, outputs: [], fields: [], place: [x1 + W + gap, y0]});
+      for (const p of g.inputs) portOf[`${p.port.join("/")}/in`] = [IN, p.id];
+      for (const p of g.outputs) portOf[`${p.port.join("/")}/out`] = [OUT, p.id];
+    } else {
+      boxes = graph.instances.filter(b => !inside[b.id]);
+      for (const x of groups) {
+        boxes.push({id: x.id, name: x.name, module: "Group", inputs: x.inputs, outputs: x.outputs, fields: [],
+                    place: x.place, members: x.members, thumb: x.thumb});
+        for (const p of x.inputs) portOf[`${p.port.join("/")}/in`] = [x.id, p.id];
+        for (const p of x.outputs) portOf[`${p.port.join("/")}/out`] = [x.id, p.id];
+      }
+    }
+    const wires = [], once = new Set();
+    for (const w of graph.wires) {
+      let from = w.from, to = w.to;
+      const fg = inside[w.from[0]], tg = inside[w.to[0]];
+      if (g) {
+        if (fg !== g.id && tg !== g.id) continue;
+        if (fg !== g.id) from = portOf[`${w.to.join("/")}/in`];          // from outside: from the In box
+        if (tg !== g.id) {                                               // out: to the Out box, once
+          to = portOf[`${w.from.join("/")}/out`];
+          if (!to || once.has(to.join("/"))) continue;
+          once.add(to.join("/"));
+        }
+      } else {
+        if (fg && fg === tg) continue;                                   // inside a Group
+        if (fg) from = portOf[`${w.from.join("/")}/out`];
+        if (tg) to = portOf[`${w.to.join("/")}/in`];
+      }
+      if (from && to) wires.push({...w, from, to, real: w});
+    }
+    return {boxes, wires};
+  }
+  function real(id, port, dir) {            // a drawn port's own end in the patch: a Group port's member port
+    if (id === IN || id === OUT) return null;      // they stand for the outside: wire it at the top level
+    const g = groupById(id);
+    if (!g) return [id, port];
+    const p = (dir === "in" ? g.inputs : g.outputs).find(p => p.id === port);
+    return p ? p.port : null;
+  }
+  function showCrumb() {                    // Patch › Group 1 while one is opened
+    crumb.textContent = "";
+    const g = opened && groupById(opened);
+    crumb.hidden = !g;
+    if (!g) return;
+    const top = el("button", {className: "small", textContent: "Patch", title: "Back to the whole patch (Esc)"});
+    top.onclick = () => openGroup(null);
+    crumb.append(top, ` › ${g.name}`);
+  }
+  function openGroup(id) {                  // a Group's inside, or (null) the top level, fitted
+    opened = id && groupById(id) ? id : null;
+    selected = new Set(); wire = null; sig = "";
+    if (state) update(state);
+    fitAll();
+    view.focus({preventScroll: true});
+  }
+  function groupSelected() {                // Ctrl+G: the selection becomes a Group (one undo step)
+    const ids = [...selected];
+    if (!ids.length) return say("Select boxes to group");
+    if (ids.some(groupById)) return say("A Group can't go inside another Group yet");
+    grouping = ids;
+    edit([{op: "group", ids}]).then(r => { if (!r.ok) grouping = null; });
+  }
+  function ungroupSelected() {              // Ctrl+Shift+G: the selected Groups (or the opened one) ungrouped
+    const ids = [...selected].filter(groupById);
+    if (!ids.length && opened) ids.push(opened);
+    if (!ids.length) return say("Select a Group to ungroup");
+    const members = ids.flatMap(id => groupById(id).members);
+    edit(ids.map(id => ({op: "ungroup", id}))).then(r => { if (r.ok) { opened = null; pending = members; } });
+  }
   function build() {
-    places = Object.fromEntries(graph.instances.map(b => [b.id, {x: b.place[0], y: b.place[1]}]));   // node_graph.places
+    shown = scene();
+    showCrumb();
+    places = Object.fromEntries(shown.boxes.map(b => [b.id, {x: b.place[0], y: b.place[1]}]));   // node_graph.places
     ports = {}; thumbs = {};
     boxesG.textContent = "";
-    for (const b of graph.instances) drawBox(b);
+    for (const b of shown.boxes) drawBox(b);
     drawWires();
+    if (grouping) {                         // the Group just made: selected
+      const g = (graph.groups || []).find(g => grouping.every(id => g.members.includes(id)));
+      if (g) { selected = new Set([g.id]); grouping = null; }
+    }
     if (pending) { selected = new Set(pending.filter(id => places[id])); pending = null; }   // a paste's
     selected = new Set([...selected].filter(id => places[id]));
     if (wire && !graph.wires.some(w => w.to.join("/") === wire)) wire = null;
@@ -3878,7 +4105,8 @@ const graphPane = (() => {
     api("/api/select", {instance: id});
   }
   function removeSelected() {               // the selected boxes, or the wire: one edit
-    if (selected.size) edit([...selected].map(id => ({op: "remove_instance", id})));
+    if (selected.size) edit([...selected].flatMap(id => (groupById(id) ? groupById(id).members : [id]))
+                                .map(id => ({op: "remove_instance", id})));
     else if (wire) edit([{op: "remove_wire", to: wire.split("/")}]);
     else return;
     select(null);
@@ -3952,14 +4180,15 @@ const graphPane = (() => {
   }
   function dragWire(k, dir) {               // from an output: wire it; from a wired input: rewire or unwire
     const [id, port] = k.split("/");
-    let source = dir === "out" ? [id, port] : null;
+    let source = dir === "out" ? real(id, port, "out") : null, drawn = [id, port], target = null;
     if (dir === "in") {
-      const w = graph.wires.find(w => w.to[0] === id && w.to[1] === port);
+      const w = shown.wires.find(w => w.to[0] === id && w.to[1] === port);
       if (!w) return;
-      source = w.from;
+      source = w.real.from; drawn = w.from; target = w.real.to;
     }
-    const s = ports[key(source[0], source[1], "out")];
-    const a = at(key(source[0], source[1], "out"));
+    if (!source) return;
+    const s = ports[key(drawn[0], drawn[1], "out")];
+    const a = at(key(drawn[0], drawn[1], "out"));
     const line = node("path", {class: "wire", stroke: colour(s && s.kind), "stroke-dasharray": "3 3"});
     wiresG.append(line);
     busy = true;
@@ -3969,11 +4198,12 @@ const graphPane = (() => {
       line.remove();
       busy = false;
       const over = m.target && m.target.dataset ? m.target : null;
-      const into = over && over.dataset.dir === "in" ? over.dataset.key.split("/") : null;
+      const over_ = over && over.dataset.dir === "in" ? over.dataset.key.split("/") : null;
+      const into = over_ ? real(over_[0], over_[1], "in") : null;      // a Group port: its member's
+      const same = into && target && into[0] === target[0] && into[1] === target[1];
       const edits = [];
-      if (dir === "in" && !(into && into[0] === id && into[1] === port)) edits.push({op: "remove_wire", to: [id, port]});
-      if (into && !(dir === "in" && into[0] === id && into[1] === port))
-        edits.push({op: "add_wire", from: source, to: into.slice(0, 2)});
+      if (dir === "in" && !same) edits.push({op: "remove_wire", to: target});
+      if (into && !same) edits.push({op: "add_wire", from: source, to: into});
       if (edits.length) edit(edits);
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
@@ -3983,7 +4213,7 @@ const graphPane = (() => {
     state = s;
     if (!s.graph) return;
     graph = s.graph;
-    const now = JSON.stringify([graph.instances, graph.wires]);
+    const now = JSON.stringify([graph.instances, graph.wires, graph.groups, opened]);
     if (now !== sig && !busy) {
       sig = now; build();
       if (fitNext) { fitNext = false; fitAll(); }
@@ -3991,11 +4221,11 @@ const graphPane = (() => {
     removeBtn.disabled = !(selected.size || wire);
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {
-      const id = g.dataset.id, inst = byId[id];
+      const id = g.dataset.thumb, inst = byId[id];     // a Group's: its first output's instance
       if (!inst) continue;
       g.classList.toggle("idle", !!inst.idle);
       g.classList.toggle("error", !!inst.error);
-      g.classList.toggle("last-preview", id === s.last_preview);
+      g.classList.toggle("last-preview", g.dataset.id === s.last_preview);
       if (inst.thumb_frame >= 0 && thumbs[id] !== inst.thumb_frame) {     // static: fetched only when it changes
         thumbs[id] = inst.thumb_frame;
         g.querySelector("image").setAttribute("href", `/api/preview/${encodeURIComponent(id)}.png?f=${inst.thumb_frame}`);
@@ -4004,17 +4234,18 @@ const graphPane = (() => {
   }
   // what the self-test reads: the boxes and wires drawn against the patch, and the box it clicked
   window.graphReport = () => !graph ? null : {
-    boxes: boxesG.querySelectorAll(".node").length, instances: state.instances.length,
-    wires: wiresG.querySelectorAll("path.wire").length, expected_wires: graph.wires.length,
+    // what is drawn against what scene() says should be (all of it, in a patch without Groups)
+    boxes: boxesG.querySelectorAll(".node").length, instances: shown.boxes.length,
+    wires: wiresG.querySelectorAll("path.wire").length, expected_wires: shown.wires.length,
     dashed: wiresG.querySelectorAll("path.wire.feedback[stroke-dasharray]").length,
-    expected_dashed: graph.wires.filter(w => w.feedback).length,
+    expected_dashed: shown.wires.filter(w => w.feedback).length,
     coloured: [...wiresG.querySelectorAll("path.wire")].every(p => p.getAttribute("stroke") === colour(p.dataset.kind))
       && [...boxesG.querySelectorAll(".port:not(.field)")].every(c => c.getAttribute("fill") === colour(ports[c.dataset.key].kind))
-      && graph.instances.every(b => {                // each box outlined in its module's group's colour
-        const g = boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);
-        return !!g && g.style.getPropertyValue("--group") === ((graph.groups || {})[b.group] || "");
-      }),
-    clicked, last_preview: state.last_preview};
+      && shown.boxes.filter(b => b.module !== "Group" && b.id !== IN && b.id !== OUT).every(b => {
+        const g = boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);   // each box outlined in
+        return !!g && g.style.getPropertyValue("--category") === ((graph.categories || {})[b.category] || "");
+      }),                                   // its module's category's colour
+    clicked, last_preview: state.last_preview, opened, groups: (graph.groups || []).length};
   window.graphRemoveSelected = () => removeSelected();
   window.graphRename = () => { if (selected.size === 1) rename([...selected][0]); };
   window.graphCopy = () => copySelected();
@@ -4025,9 +4256,12 @@ const graphPane = (() => {
   window.graphFit = () => fitAll();
   window.graphTidy = () => tidy();
   window.graphUndo = () => undo();
+  window.graphGroup = () => groupSelected();
+  window.graphUngroup = () => ungroupSelected();
+  window.graphOpen = id => openGroup(id || null);   // a Group's id; null: back to the top level
   window.graphRedo = () => redo();
   window.graphExercise = () => {            // click the first box with an output, as a performer would
-    const b = graph && graph.instances.find(b => b.outputs.length);
+    const b = graph && shown.boxes.find(b => b.outputs.length && !b.members && b.id !== IN && b.id !== OUT);
     const g = b && boxesG.querySelector(`.node[data-id="${CSS.escape(b.id)}"]`);
     if (g) g.dispatchEvent(new MouseEvent("click", {bubbles: true}));
     return b ? b.id : null;
