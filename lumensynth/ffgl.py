@@ -236,7 +236,9 @@ def pe_machine(path):
 LOADING = threading.RLock()
 """Held while a plugin file loads (Library.load) and while the scan or the host has its
 "loading" note written (ffgl_sources.Plugins.loading): a rescan on the HTTP thread and an
-instance starting on the GL thread take turns (scoobiekw/MagicLumenSynth#181)."""
+instance starting on the GL thread take turns (scoobiekw/MagicLumenSynth#181), and while the
+scan's tables change (Plugins.cache and its file: #209), so a plugin loads once and a rescan never
+sees them half-updated. Taken after the host's lock, never before it."""
 
 
 class Library:
