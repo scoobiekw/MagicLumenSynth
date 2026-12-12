@@ -173,5 +173,6 @@ def test_a_forks_pull_request_reaches_no_secrets_or_self_hosted_runner():
     with open(os.path.join(WORKFLOWS, "host-release.yml"), encoding="utf-8") as f:
         assert "secrets." not in f.read()
     for spec in jobs.values():
-        runners = [m["runner"] for m in spec["strategy"]["matrix"]["include"]]
+        matrix = spec.get("strategy", {}).get("matrix", {}).get("include")
+        runners = [m["runner"] for m in matrix] if matrix else [spec["runs-on"]]
         assert runners and all(r.startswith("macos-") for r in runners), runners

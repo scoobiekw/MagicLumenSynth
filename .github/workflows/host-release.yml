@@ -28,8 +28,9 @@ on:
         required: false
         default: ""
   # The files the Mac build reads besides the app's own code: its script, the requirements it
-  # installs, this workflow, PyInstaller's entry point and the app icon. lumensynth/ is left out:
-  # the tests cover it, and nearly every pull request changes it.
+  # installs, this workflow, PyInstaller's entry point and the app icon. lumensynth/ and the data the
+  # build bundles (shaders, patches, notices, the vendor submodule) are left out: the tests and the
+  # Windows build read them too, and nearly every pull request changes them.
   # pull_request, never pull_request_target: a fork's pull request gets a read-only token and no
   # secrets, and these jobs run on GitHub's own runners, never the self-hosted one.
   pull_request:
