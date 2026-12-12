@@ -1,0 +1,262 @@
+"""tools/merge_when_green.py, the "merge when green" loop (scoobiekw/MagicLumenSynth#228): its decisions
+on faked `gh pr view --json` output, and the loop driving a stand-in for gh."""
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import merge_when_green as mwg  # noqa: E402
+
+HEAD = "a" * 40
+NEW = "b" * 40
+
+
+def run(name, status="COMPLETED", conclusion="SUCCESS", workflow="Tests"):
+    return {"__typename": "CheckRun", "name": name, "workflowName": workflow,
+            "status": status, "conclusion": conclusion if status == "COMPLETED" else ""}
+
+
+GREEN = [run("Lint and tests (Windows, self-hosted)"),
+         run("Lint and tests (Windows, fork pull requests)", conclusion="SKIPPED"),
+         run("GL tests (Linux, Mesa llvmpipe)")]
+
+
+def pr(checks=GREEN, mergeable="MERGEABLE", head=HEAD, state="OPEN", comments=(), merge_commit=None):
+    return {"state": state, "headRefOid": head, "mergeable": mergeable, "statusCheckRollup": list(checks),
+            "comments": [{"author": {"login": "scoobiekw"}, "body": b} for b in comments],
+            "mergeCommit": {"oid": merge_commit} if merge_commit else None}
+
+
+def decide(view, **kw):
+    kw.setdefault("start_head", HEAD)
+    return mwg.decide(view, 7, **kw)
+
+
+# ---- decide(): one poll's decision -------------------------------------------------------------
+
+def test_every_check_passed_and_mergeable_merges_the_head_it_checked():
+    assert decide(pr()) == mwg.Decision("merge", HEAD)
+
+
+def test_a_pending_check_waits_and_names_it():
+    d = decide(pr(GREEN + [run("GL tests (Linux)", status="IN_PROGRESS")]))
+    assert d.action == "wait" and "GL tests (Linux)" in d.line
+
+
+def test_a_failed_or_cancelled_check_stops_and_names_it():
+    d = decide(pr([run("Lint and tests", conclusion="FAILURE"), run("GL", conclusion="CANCELLED"),
+                   run("Other")]))
+    assert d == mwg.Decision("stop", "failed #7: Lint and tests, GL")
+
+
+def test_a_failure_stops_even_while_others_are_pending():
+    d = decide(pr([run("Slow", status="QUEUED"), run("Lint", conclusion="TIMED_OUT")]))
+    assert d.action == "stop" and d.line == "failed #7: Lint"
+
+
+def test_status_contexts_count_as_checks():
+    ctx = {"__typename": "StatusContext", "context": "ci/legacy", "state": "PENDING"}
+    assert decide(pr(GREEN + [ctx])).action == "wait"
+    assert decide(pr(GREEN + [dict(ctx, state="ERROR")])).line == "failed #7: ci/legacy"
+    assert decide(pr(GREEN + [dict(ctx, state="SUCCESS")])).action == "merge"
+
+
+def test_no_checks_reported_yet_waits():
+    assert decide(pr([])).action == "wait"
+
+
+def test_unknown_mergeable_waits_and_conflicting_stops():
+    assert decide(pr(mergeable="UNKNOWN")).action == "wait"
+    assert decide(pr(mergeable="CONFLICTING")) == mwg.Decision("stop", "conflicting #7")
+
+
+def test_new_head_waits_until_the_head_moves_then_checks_the_new_one():
+    assert decide(pr(), new_head=True).action == "wait"
+    pending = pr([run("Lint", status="QUEUED")], head=NEW)
+    assert decide(pending, new_head=True).action == "wait"
+    assert decide(pr(head=NEW), new_head=True) == mwg.Decision("merge", NEW)
+
+
+def test_skip_leaves_out_checks_by_name_or_workflow_in_any_case():
+    mac = run("Build and self-test (macOS)", status="IN_PROGRESS", workflow="Host macOS")
+    assert decide(pr(GREEN + [mac])).action == "wait"
+    assert decide(pr(GREEN + [mac]), skip=["macos"]).action == "merge"
+    failed_mac = run("Build", conclusion="FAILURE", workflow="Host macOS")
+    assert decide(pr(GREEN + [failed_mac]), skip=["macOS"]).action == "merge"
+    assert decide(pr(GREEN + [failed_mac]), skip=["Windows"]).action == "stop"
+
+
+def test_after_run_waits_for_the_run_and_stops_unless_it_succeeded():
+    queued = {"databaseId": 99, "status": "IN_PROGRESS", "conclusion": ""}
+    assert decide(pr(), run=queued).action == "wait"
+    assert decide(pr(), run=dict(queued, status="COMPLETED", conclusion="FAILURE")) == \
+        mwg.Decision("stop", "run 99 failed: failure")
+    assert decide(pr(), run=dict(queued, status="COMPLETED", conclusion="SUCCESS")).action == "merge"
+
+
+def test_closed_and_already_merged_stop():
+    assert decide(pr(state="CLOSED")) == mwg.Decision("stop", "closed #7")
+    assert decide(pr(state="MERGED", merge_commit="c0ffee")) == \
+        mwg.Decision("stop", "already merged #7: c0ffee", ok=True)
+
+
+def test_a_claim_by_another_session_stops_and_ones_own_does_not():
+    view = pr(comments=["Looks good", "merging: other-session", "merging: me"])
+    assert decide(view, claim="me").action == "merge"
+    assert decide(view, claim="other-session") == mwg.Decision("stop", "claimed #7 by me")
+    assert decide(pr(comments=["no claim here"]), claim="me").action == "merge"
+
+
+def test_latest_claim_reads_only_a_first_line_that_starts_with_merging():
+    comments = [{"body": "merging: first\nmore text"}, {"body": "not merging: x"},
+                {"body": "Merging:   second  "}]
+    assert mwg.latest_claim(comments) == "second"
+    assert mwg.latest_claim([{"body": "merging: a"}, {"body": "will be merging: b"}]) == "a"
+    assert mwg.latest_claim([]) is None
+
+
+# ---- watch(): the loop, against a stand-in for gh ----------------------------------------------
+
+class FakeGh:
+    """Answers `gh pr view` from a list of views (the last one repeats), `gh run view` from a list
+    of runs, and records every call."""
+
+    def __init__(self, views, runs=(), merge_fails=0):
+        self.views, self.runs, self.merge_fails = list(views), list(runs), merge_fails
+        self.calls = []
+        self.merged = False
+
+    def __call__(self, args):
+        self.calls.append(args)
+        if args[:2] == ["pr", "view"]:
+            if self.merged:
+                return json.dumps(pr(state="MERGED", merge_commit="m" * 40))
+            view = self.views.pop(0) if len(self.views) > 1 else self.views[0]
+            return json.dumps(view)
+        if args[:2] == ["run", "view"]:
+            return json.dumps(self.runs.pop(0) if len(self.runs) > 1 else self.runs[0])
+        if args[:2] == ["pr", "merge"]:
+            if self.merge_fails:
+                self.merge_fails -= 1
+                raise mwg.GhError("Pull request is not mergeable")
+            self.merged = True
+            return ""
+        if args[:2] == ["pr", "comment"]:
+            for view in self.views:          # later views show it, as GitHub's do
+                view["comments"] = view["comments"] + [{"body": args[args.index("--body") + 1]}]
+            return ""
+        raise AssertionError(f"unexpected gh {args}")
+
+    def made(self, verb):
+        return [c for c in self.calls if c[:2] == ["pr", verb]]
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+def watch(fake, *args):
+    clock = Clock()
+    logged = []
+    opts = mwg.parse_args(["--pr", "7", *args])
+    line, status = mwg.watch(opts, gh=fake, sleep=clock.sleep, clock=clock, log=logged.append)
+    return line, status, logged
+
+
+def test_pending_then_unknown_then_mergeable_merges_with_merge_never_auto():
+    fake = FakeGh([pr([run("Lint", status="IN_PROGRESS")]), pr(mergeable="UNKNOWN"),
+                   pr(mergeable="UNKNOWN"), pr()])
+    line, status, logged = watch(fake)
+    assert (line, status) == ("merged #7: " + "m" * 40, 0)
+    assert fake.made("merge") == [["pr", "merge", "7", "--merge", "--match-head-commit", HEAD]]
+    assert not any("--auto" in c for c in fake.calls)
+    assert len(logged) == 2      # one line each time what it waits for changes
+
+
+def test_a_failed_check_reports_it_and_merges_nothing():
+    fake = FakeGh([pr([run("Lint", status="IN_PROGRESS")]), pr([run("Lint", conclusion="FAILURE")])])
+    assert watch(fake)[:2] == ("failed #7: Lint", 1)
+    assert fake.made("merge") == []
+
+
+def test_conflicting_merges_nothing():
+    fake = FakeGh([pr(mergeable="CONFLICTING")])
+    assert watch(fake)[:2] == ("conflicting #7", 1)
+    assert fake.made("merge") == []
+
+
+def test_new_head_waits_for_the_push_before_merging():
+    fake = FakeGh([pr(), pr(), pr([run("Lint", status="QUEUED")], head=NEW), pr(head=NEW)])
+    assert watch(fake, "-NewHead")[:2] == ("merged #7: " + "m" * 40, 0)
+    assert fake.made("merge")[0][-1] == NEW
+
+
+def test_skip_merges_past_a_pending_mac_check():
+    mac = run("Build (macOS)", status="IN_PROGRESS", workflow="Host macOS")
+    assert watch(FakeGh([pr(GREEN + [mac])]), "-Skip", "macOS")[1] == 0
+
+
+def test_timeout_stops_with_what_it_was_waiting_for():
+    fake = FakeGh([pr(mergeable="UNKNOWN")])
+    line, status, _ = watch(fake, "--timeout", "1", "--interval", "20")
+    assert status == 3 and line.startswith("timed out #7 after 1 min: GitHub")
+    assert fake.made("merge") == []
+
+
+def test_dry_run_merges_nothing_and_posts_no_claim():
+    fake = FakeGh([pr()])
+    assert watch(fake, "--dry-run", "--claim", "me")[:2] == (f"would merge #7 at {HEAD}", 0)
+    assert fake.made("merge") == [] and fake.made("comment") == []
+
+
+def test_claim_posts_once_and_refuses_a_pr_held_by_another_session():
+    fake = FakeGh([pr()])
+    watch(fake, "-Claim", "me")
+    assert fake.made("comment") == [["pr", "comment", "7", "--body", "merging: me"]]
+    held = FakeGh([pr(comments=["merging: me"])])
+    watch(held, "-Claim", "me")
+    assert held.made("comment") == []
+    taken = FakeGh([pr(comments=["merging: other"])])
+    assert watch(taken, "-Claim", "me")[:2] == ("claimed #7 by other", 1)
+    assert taken.made("comment") == [] and taken.made("merge") == []
+    over = FakeGh([pr(comments=["merging: other"])])
+    assert watch(over, "-Claim", "me", "-TakeOver")[1] == 0
+    assert over.made("comment") == [["pr", "comment", "7", "--body", "merging: me"]]
+
+
+def test_after_run_is_polled_until_it_succeeds():
+    runs = [{"databaseId": 5, "status": "QUEUED"}, {"databaseId": 5, "status": "COMPLETED",
+                                                    "conclusion": "SUCCESS"}]
+    fake = FakeGh([pr()], runs)
+    assert watch(fake, "-AfterRun", "5")[1] == 0
+
+
+def test_a_merge_that_fails_once_is_tried_again():
+    fake = FakeGh([pr()], merge_fails=1)
+    assert watch(fake)[1] == 0
+    assert len(fake.made("merge")) == 2
+
+
+def test_help_runs():
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "merge_when_green.py"), "--help"],
+                       capture_output=True, text=True)
+    assert p.returncode == 0 and "-NewHead" in p.stdout and "--auto" in p.stdout
+
+
+@pytest.mark.parametrize("argv", [[], ["--pr", "7", "--take-over"], ["--pr", "7", "--skip", "("]])
+def test_bad_arguments_are_refused(argv):
+    with pytest.raises(SystemExit) as e:
+        mwg.parse_args(argv)
+    assert e.value.code == 2
