@@ -251,7 +251,7 @@ An Effect that makes part of its picture transparent: by a screen's colour (a ch
 _Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
 
 **Matte**:
-A grey picture saying how much of each pixel a Key keeps: white is kept, black keyed out. The Key's `matte` output is its picture's alpha.
+A grey picture saying how much of each pixel a Key keeps: white is kept, black keyed out. The Key's `matte` output is its picture's alpha (before its Mix).
 _Avoid_: mask, alpha channel (where it ends up), stencil
 
 **Clean plate**:

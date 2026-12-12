@@ -7,7 +7,8 @@
 //            a chroma key, times the matte: linear, premultiplied), the matte (opaque grey), or
 //            the result over a checkerboard (opaque)
 //   matte    the picture's alpha after keying: the matte times the input's own alpha, as an
-//            opaque grey (as a scalar, its luminance)
+//            opaque grey (as a scalar, its luminance); Mix blends only the picture, so the matte
+//            is the whole key whatever Mix is
 uniform sampler2D in_picture;
 uniform int plug_picture;
 uniform int kind_picture;

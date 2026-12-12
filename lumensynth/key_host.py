@@ -5,13 +5,14 @@ Before the pass, the matte is drawn into a one-channel texture of the canvas's s
 definitions the Key shares with the Tracker (shaders/LumenKey.glsl), on the picture over black,
 sRGB-encoded, as the Tracker keys it:
 
-    chroma      over(distance, tolerance, softness): the colour's distance from the key colour in
-                the Y'CbCr chroma plane; the key colour is screen's green (#00b140) or blue
+    chroma      ramp(distance): the colour's distance from the key colour in the Y'CbCr chroma
+                plane, keyed out up to tolerance and kept from tolerance + softness, linearly
+                between (over(distance, tolerance + softness / 2, softness)); the key colour is screen's green (#00b140) or blue
                 (#0047bb), or key_colour when screen is picked
     luma        band(Y, low, high, low_soft, high_soft, keep outside); with auto, Otsu's level of
                 the last small frame's luminance (tracking.otsu, as the Tracker's auto) in place
                 of low: the Tracker's brightness key at the same settings keys the same pixels
-    difference  over(distance, tolerance, softness): the colour's distance from the clean plate's,
+    difference  ramp(distance), as chroma's: the colour's distance from the clean plate's,
                 in encoded R, G, B over sqrt 3 (0..1); with no clean plate, everything is kept
 
 then clip_black and clip_white (the matte stretched so that clip_black goes to 0 and clip_white
@@ -69,12 +70,13 @@ void main()
     vec4 v = plug == 1 ? lumen_picture(texelFetch(picture, here, 0), kind) : vec4(0.0);
     vec3 c = lumen_encode_srgb(v.rgb);
     float m;
+    float from = tolerance + 0.5 * softness;    // keyed out up to tolerance, kept past tolerance + softness
     if (key == 0)
-        m = lumen_key_over(lumen_key_chroma_distance(c, key_rgb), tolerance, softness);
+        m = lumen_key_over(lumen_key_chroma_distance(c, key_rgb), from, softness);
     else if (key == 1)
         m = lumen_key_band(lumen_key_luminance(c), low, high, low_soft, high_soft, outside == 1);
     else
-        m = plated == 1 ? lumen_key_over(length(c - texelFetch(plate, here, 0).rgb) / sqrt(3.0), tolerance, softness) : 1.0;
+        m = plated == 1 ? lumen_key_over(length(c - texelFetch(plate, here, 0).rgb) / sqrt(3.0), from, softness) : 1.0;
     if (clip_white > clip_black) m = clamp((m - clip_black) / (clip_white - clip_black), 0.0, 1.0);
     else m = m > clip_black ? 1.0 : 0.0;
     matte = m;
@@ -218,17 +220,20 @@ class KeyService:
         wire = self.graph.wire_texture(inst, "picture")
         if wire is not None:
             self.readback.read(*wire)
+        else:                               # nothing to pick from or level
+            self.last_frame = self.level = None
 
     def reset(self):
         pass
 
     def take_over(self, old):
-        """A live edit keeps the clean plate (as long as the canvas is the same size)."""
+        """A live edit keeps the clean plate (as long as the canvas is the same size), the last small
+        frame and Otsu's level."""
         if old.plated and old.plate_texture.size == self.plate_texture.size:
-            self.plate_fbo.use()
             self.graph.ctx.copy_framebuffer(self.plate_fbo, old.plate_fbo)
             self.plated = True
         self._fired = old._fired
+        self.last_frame, self.level = old.last_frame, old.level     # auto keeps its level meanwhile
 
     def idle(self, inst):
         pass

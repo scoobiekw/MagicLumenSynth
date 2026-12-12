@@ -9,6 +9,8 @@ Tracker (shaders/LumenKey.glsl):
 
     Y = 0.2126 R + 0.7152 G + 0.0722 B          Cb = (B - Y) / 1.8556,  Cr = (R - Y) / 1.5748
     over(level, at, soft) = clamp((level - at) / soft + 0.5, 0, 1); with soft 0, level > at
+    a chroma or difference key keeps distance d by clamp((d - tolerance) / softness, 0, 1):
+    keyed out up to the tolerance, kept from tolerance + softness
 
 The screen green here is (0, 176, 64): Y = 0.51175, Cb = -0.14053, Cr = -0.32496, so a grey's
 distance from it in the chroma plane is 0.35405, and the colour halfway from it to a grey
@@ -132,13 +134,13 @@ def test_a_green_screen_keys_to_the_worked_alpha_at_its_edge(ctx):
         m = r.matte()
         assert m[60, mid(0, 3)] == pytest.approx(0, abs=1e-3)                 # the screen
         assert m[60, mid(2, 3)] == pytest.approx(1, abs=1e-3)                 # the subject
-        # the edge: (0.17702 - 0.1) / 0.2 + 0.5 = 0.88512
-        assert m[60, mid(1, 3)] == pytest.approx((HALF_DISTANCE - 0.1) / 0.2 + 0.5, abs=2e-3)
+        # the edge: (0.17702 - 0.1) / 0.2 = 0.38512
+        assert m[60, mid(1, 3)] == pytest.approx((HALF_DISTANCE - 0.1) / 0.2, abs=2e-3)
         p = r.picture()
         assert p[60, mid(0, 3), 3] == pytest.approx(0, abs=1e-3)              # transparent
         assert np.allclose(encode(p[60, mid(2, 3), :3]), np.array(GREY) / 255, atol=2e-3)
         a = p[60, mid(1, 3), 3]
-        assert a == pytest.approx(0.88512, abs=2e-3)
+        assert a == pytest.approx(0.38512, abs=2e-3)
         assert np.allclose(encode(p[60, mid(1, 3), :3] / a), np.array(HALF) / 255, atol=2e-3)   # premultiplied
 
 
@@ -299,13 +301,13 @@ def test_a_clean_plate_keeps_only_what_is_new(ctx):
         m[30:90, 60:100] = 0
         assert m.max() == 0
         # within softness: the colour's distance from the plate's (encoded RGB, over sqrt 3), here
-        # 40 / 255 of red: 0.09056, so (0.09056 - 0.1) / 0.2 + 0.5 = 0.45282
+        # 40 / 255 of red: 0.09056, so with tolerance 0.05, (0.09056 - 0.05) / 0.2 = 0.20282
         redder = room.copy()
         redder[30:90, 60:100, 0] += 40
         r.send(redder)
-        r.set(softness=0.2)
+        r.set(tolerance=0.05, softness=0.2)
         r.frames()
-        assert r.matte()[60, 80] == pytest.approx(0.45282, abs=2e-3)
+        assert r.matte()[60, 80] == pytest.approx(0.20282, abs=2e-3)
         assert r.matte()[5, 5] == 0
         r.host.fire("key1", "clear_plate")
         r.frames()
