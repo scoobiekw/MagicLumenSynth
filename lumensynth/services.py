@@ -153,6 +153,13 @@ feedback
           int feedback_capture     1 when the input enters the loop this frame: every frame,
                                    or with `on_beat` only on its first frame and the first
                                    after each beat (or bar, `beat_unit`) of the master clock
+
+frame_step
+        The seconds a module's frame steps on (scoobiekw/MagicLumenSynth#259: an Edges' Steady
+        smooths its lines over time with it, so they ease in as fast at any frame rate). Run again
+        in the same frame (graph.read), it sets what it set the first time. Sets:
+          float frame_dt           seconds since its last frame (0 on its first, and at most
+                                   FrameStepService.MOST_DT, as feedback_dt)
 """
 import itertools
 
@@ -1040,6 +1047,29 @@ class FeedbackService(Service):
         return self.set
 
 
+class FrameStepService(Service):
+    MOST_DT = FeedbackService.MOST_DT
+
+    def __init__(self, graph):
+        self.graph = graph
+        self.reset()
+
+    def reset(self):
+        self.time = None        # when its last frame ran
+        self.frame, self.set = None, {}
+
+    def take_over(self, old):
+        self.time, self.frame, self.set = old.time, old.frame, old.set
+
+    def uniforms(self, params, unit):
+        g = self.graph
+        if g.frame != self.frame:
+            dt = 0.0 if self.time is None else min(max(g.frame_time - self.time, 0.0), self.MOST_DT)
+            self.set = {"frame_dt": float(dt)}
+            self.time, self.frame = g.frame_time, g.frame
+        return self.set
+
+
 class DmxInService(Service):
     """A DMX In's universes (#122): the host's DMX source (Graph.dmx: dmx.DmxIn) as one R8
     texture, 512 wide and a row per watched universe, uploaded only when its channels changed."""
@@ -1081,4 +1111,4 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService, "media": MediaService, "key": KeyService,
-            "feedback": FeedbackService}
+            "feedback": FeedbackService, "frame_step": FrameStepService}
