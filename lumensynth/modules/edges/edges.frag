@@ -1,5 +1,7 @@
-// Edges (scoobiekw/MagicLumenSynth#259): clean lines along a picture's edges, or along a phase or
-// coordinates wire's contours, in one pass. Its outputs: the picture, the lines alone (`lines`:
+// Edges (scoobiekw/MagicLumenSynth#259, #292): clean lines along a picture's edges, or along a phase
+// or coordinates wire's contours. Its own pass, after the passes Flow DoG, Canny and Paint need
+// (tensor.frag, paint.frag, fdog.frag, canny.frag; each runs only while it is used); what they
+// share is EdgesCommon.glsl. Its outputs: the picture, the lines alone (`lines`:
 // white, alpha the line) and each edge's strength (`strength`: grey, the response after Steady),
 // which it keeps as a one-frame history, history_strength (manifest "history"), for Steady.
 //
@@ -10,6 +12,14 @@
 //   DoG         G(sigma r) - G(sigma e), sigma e = width / 4 and sigma r = 1.6 sigma e (each
 //               5x5 taps sigma apart), scaled so a step of 1 peaks at 1, times `sharpness`:
 //               positive on the dark side of an edge only, so its lines are thinner
+//   Flow DoG    fdog.frag's DoG across the edge flow (tensor.frag), smoothed along it by a line
+//               integral over the streamline (sigma FLOW_SIGMA + smoothing px), scaled as DoG's:
+//               unbroken, inky lines that follow the shapes, noise averaged away along them
+//   Canny       canny.frag's lines one px wide (non-maximum suppression), threshold the strong edge,
+//               weak ones down to half of it kept where joined to a strong one (hysteresis); a
+//               kept pixel responds at least the threshold, so its line is whole; width doesn't widen it
+//   Paint       with paint > 0, paint.frag's anisotropic Kuwahara of the input (pass_paint) is what
+//               every operator finds edges on, and what Behind: Painted shows under the lines
 //   threshold   a line where the response is over it; under it, softness's tanh ramp (XDoG's,
 //               shifted to read 0 at no response)
 //   wire        a phase wire's contours: a line where its phase (and a pair's second) is a whole
@@ -26,55 +36,11 @@
 //               within a fraction of a second: noise can't hold a line up on its own
 //
 // Colour is linear and premultiplied, as wires carry it.
-uniform sampler2D in_picture;
-uniform int plug_picture;
-uniform int kind_picture;
-uniform int pair_picture;
-uniform int operator;               // 0 sobel, 1 dog
-uniform int source;                 // 0 luma, 1 wire
-uniform float threshold, softness, width, smoothing, sharpness, spacing;
-uniform int colour_mode;            // 0 colour, 1 input, 2 direction
-uniform vec3 color;
-uniform float rotation;
-uniform int behind;                 // 0 transparent, 1 black, 2 input
-uniform float steady;
-uniform float frame_dt;
-
 layout(location = 0) out vec4 picture;
 layout(location = 1) out vec4 lines;
 layout(location = 2) out vec4 strength;
 
-const float MOST_TAU = 0.1;         // seconds: Steady's time constant at 1
-const float DOG_PEAK = 0.1116;      // G(1.6) - G(1) of a unit step at its peak (x = -1.2 sigma e)
-const float DIRECTION_L = 0.75, DIRECTION_C = 0.12;     // Direction's OKLCH lightness and chroma
-
-vec4 input_texel(ivec2 i)
-{
-    if (plug_picture == 0) return vec4(0.0);
-    return lumen_picture(texelFetch(in_picture, clamp(i, ivec2(0), ivec2(resolution) - 1), 0), kind_picture);
-}
-
-vec4 input_at(vec2 q)               // bilinear, q in px as gl_FragCoord (wires are read texel by texel)
-{
-    vec2 t = q - 0.5, f = fract(t);
-    ivec2 i = ivec2(floor(t));
-    return mix(mix(input_texel(i), input_texel(i + ivec2(1, 0)), f.x),
-               mix(input_texel(i + ivec2(0, 1)), input_texel(i + ivec2(1, 1)), f.x), f.y);
-}
-
-float luma(vec4 v)
-{
-    return lumen_key_luminance(lumen_encode_srgb(v.rgb));
-}
-
-float luma_at(vec2 q)               // blurred by `smoothing`: 5 taps, sigma = smoothing
-{
-    float l = luma(input_at(q));
-    if (smoothing < 0.25) return l;
-    float r = smoothing * 1.41421356;
-    return 0.5 * l + 0.125 * (luma(input_at(q + vec2(r, r))) + luma(input_at(q + vec2(-r, r)))
-                              + luma(input_at(q + vec2(r, -r))) + luma(input_at(q + vec2(-r, -r))));
-}
+const float FLOW_SIGMA = 3.0;       // px: how far Flow DoG smooths along the flow (sigma, before smoothing)
 
 // -- the operators: a response (1: a step of 1 in luma) and the gradient's direction (toward light)
 
@@ -95,12 +61,46 @@ float gauss(vec2 p, float sigma, out vec2 slope)    // luma blurred by G(sigma),
     for (int y = -2; y <= 2; y++)
         for (int x = -2; x <= 2; x++) {
             vec2 o = vec2(x, y);
-            float w = exp(-0.5 * dot(o, o)), l = luma(input_at(p + o * sigma));
+            float w = exp(-0.5 * dot(o, o)), l = luma(source_at(p + o * sigma));
             sum += w * l;
             weights += w;
             slope += w * o * l;
         }
     return sum / weights;
+}
+
+void flow_dog(vec2 p, out float response, out vec2 gradient)
+{
+    // fdog.frag's DoG across the flow, smoothed along it: a line integral over the streamline
+    // through p (both ways, FLOW_SIGMA + smoothing px, one px a step, turning with the flow)
+    float sigma_m = FLOW_SIGMA + smoothing;
+    int reach = int(ceil(2.0 * sigma_m));
+    float sum = texture(pass_fdog, p / resolution).r, weights = 1.0;
+    for (int way = -1; way <= 1; way += 2) {
+        vec2 q = p, last = vec2(0.0);
+        for (int k = 1; k <= reach; k++) {
+            vec2 g, t;
+            float a;
+            flow_at(q, g, t, a);
+            if (k == 1) t *= float(way);
+            else if (dot(t, last) < 0.0) t = -t;
+            last = t;
+            q += t;
+            float w = exp(-0.5 * float(k * k) / (sigma_m * sigma_m));
+            sum += w * texture(pass_fdog, q / resolution).r;
+            weights += w;
+        }
+    }
+    response = max(sum / weights, 0.0) / DOG_PEAK * sharpness;
+    float unused;
+    sobel(p, unused, gradient);                     // its sign: toward the light
+}
+
+void canny_edge(vec2 p, out float response, out vec2 gradient)
+{
+    vec4 c = texelFetch(pass_canny, ivec2(p), 0);   // canny.frag's: kept magnitude, state, gradient
+    response = c.g == 1.0 ? max(c.r, threshold) : 0.0;
+    gradient = c.ba;
 }
 
 void dog(vec2 p, out float response, out vec2 gradient)
@@ -178,7 +178,7 @@ vec3 line_colour(vec2 p, vec2 gradient, float reach)
 {
     if (colour_mode == 1) {         // the picture's own colour, a little way to the light side
         vec2 n = length(gradient) > 1e-6 ? normalize(gradient) : vec2(0.0);
-        vec4 v = input_at(p + n * reach);
+        vec4 v = source_at(p + n * reach);
         return v.a > 1e-6 ? v.rgb / v.a : vec3(0.0);
     }
     if (colour_mode == 2) {         // a hue from which way the edge faces, turned by the rotation
@@ -199,9 +199,13 @@ void main()
         line = wire_lines(gradient);
         reach = 1.0;
     } else {
-        if (operator == 1) {
-            dog(p, response, gradient);
+        if (operator == 1 || operator == 2) {
+            if (operator == 1) dog(p, response, gradient);
+            else flow_dog(p, response, gradient);
             reach = 3.2 * max(0.25 * width, 0.35) + smoothing;
+        } else if (operator == 3) {
+            canny_edge(p, response, gradient);
+            reach = 1.5 + max(smoothing, 1.0);
         } else {
             sobel(p, response, gradient);
             reach = max(0.5 * width, 0.5) + 0.5 + smoothing;
@@ -218,5 +222,6 @@ void main()
     lines = vec4(line);
     vec3 c = line_colour(p, gradient, reach) * line;
     if (behind == 2) picture = input_at(p) * (1.0 - line) + vec4(c, line);
+    else if (behind == 3) picture = source_at(p) * (1.0 - line) + vec4(c, line);
     else picture = vec4(c, behind == 1 ? 1.0 : line);
 }

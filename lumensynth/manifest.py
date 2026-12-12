@@ -98,7 +98,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     only while that output is drawn) and "when" (it runs only while one of these
                     holds: {"parameter": "<choice or toggle id>", "in": [values]} or
                     {"parameter": "<float id>", "above": n}; one, or a list). A pass reads only targets drawn before it or
-                    its own, which it reads as the run before left it (ping-pong); a repeated pass
+                    its own, which it reads as the run before left it (ping-pong; checked in its
+                    fragment, not in the includes passes share); a repeated pass
                     sees int pass_index (0 ..) and pass_count, so no parameter of such a module may
                     be named pass_<anything>. A per-port pass runs alone (graph.py).
                     A module with no outputs has no pass ("passes": []): it sends nothing on,
@@ -634,13 +635,13 @@ def _history(raw, inputs, outputs, params, where):
 
 
 def _pass_source(raw, folder, where):
-    """A pass's GLSL: its includes, then its fragment."""
+    """A pass's GLSL (its includes, then its fragment), and its fragment alone."""
     src = [_include(name, folder) for name in raw.get("include", [])]
     try:
         src.append((folder / raw["fragment"]).read_text(encoding="utf-8"))
     except (KeyError, OSError, TypeError) as e:
         raise ManifestError(f"{where}: pass fragment: {e}") from e
-    return "\n".join(src)
+    return "\n".join(src), src[-1]
 
 
 def _reads(src):
@@ -650,7 +651,8 @@ def _reads(src):
 
 def _prepasses(found, last, folder, outputs, params, where):
     """The passes before a module's own (all but the last of "passes"), checked: each draws into a
-    target and reads only targets drawn before it or by itself; the last draws into none."""
+    target and its fragment (not its includes, which passes share) reads only targets drawn before
+    it or by itself; the last (its fragment `last`) draws into none."""
     out, formats = [], {}
     taken = [p.id for p in params if p.id.startswith("pass_")] if found else []
     if taken:
@@ -682,8 +684,8 @@ def _prepasses(found, last, folder, outputs, params, where):
         if wired is not None and not any(o.id == wired for o in outputs):
             raise ManifestError(f"{where}: pass {n}'s when_wired is one of its outputs, not {wired!r}")
         when = _when(raw.get("when", []), params, f"{where}: pass {n}'s when")
-        src = _pass_source(raw, folder, where)
-        early = _reads(src) - set(formats)
+        src, own = _pass_source(raw, folder, where)
+        early = _reads(own) - set(formats)
         if early:
             raise ManifestError(f"{where}: pass {n} reads pass_{sorted(early)[0]} before any pass draws it")
         out.append(PrePass(target, src, repeat, most, wired, fmt, when))
@@ -774,8 +776,8 @@ def load_manifest(folder):
         raise ManifestError(f"{where}: a module with outputs has a pass")
     if passes and "target" in passes[-1]:
         raise ManifestError(f"{where}: the last pass is the module's own: it draws its outputs, not a target")
-    src = _pass_source(passes[-1], folder, where) if passes else ""
-    prepasses = _prepasses(passes[:-1], src, folder, outputs, params, where) if passes else ()
+    src, own = _pass_source(passes[-1], folder, where) if passes else ("", "")
+    prepasses = _prepasses(passes[:-1], own, folder, outputs, params, where) if passes else ()
     if prepasses and any(p.grows for p in outputs):
         raise ManifestError(f"{where}: a per-port pass (a growing output row) runs alone: no passes before it")
     services = tuple(raw.get("services", []))

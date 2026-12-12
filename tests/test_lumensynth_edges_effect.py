@@ -110,10 +110,10 @@ def test_it_is_an_effect_under_process_keeping_a_frame_of_its_strength(ctx):
     assert [i.id for i in m.inputs] == ["picture"]
     assert [o.id for o in m.outputs] == ["picture", "lines", "strength"]
     assert [(h.of, h.port, h.frames) for h in m.history] == [("output", "strength", 1)]
-    assert m.parameter("operator").choices == ("sobel", "dog")
+    assert m.parameter("operator").choices == ("sobel", "dog", "flow_dog", "canny")
     assert m.parameter("source").choices == ("luma", "wire")
     assert m.parameter("colour_mode").choices == ("colour", "input", "direction")
-    assert m.parameter("behind").choices == ("transparent", "black", "input")
+    assert m.parameter("behind").choices == ("transparent", "black", "input", "painted")
 
 
 # -- Sobel and DoG ------------------------------------------------------------------------------
