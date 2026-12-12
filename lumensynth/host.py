@@ -77,6 +77,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>         region (frame-relative, +y down;
                                            feedback sends the corners), or the whole pin moved
                                            by output px; one live edit each, in place
+    /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>   a Mapping's mask point (output space,
+    /lumensynth/<mapping>/mask/<id>/enabled <0|1>       its handles move with it), or the mask
+                                           on or off; feedback sends both
     /lumensynth/<mapping>/mapping/save <name>   save its calibration as a mapping file (.lsmap)
     /lumensynth/<mapping>/mapping/load <name>   load one onto it (one live edit, one undo step)
     /lumensynth/<tracker>/pick <x> <y>     set a Tracker's hue to the dye's at that point of its
@@ -103,8 +106,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            Resolume's "disable outputs")
     /lumensynth/measure/trigger/add <name> <Trigger's address> [<args>...]
                                            fire that Trigger when the Measurement crosses a level
-                                           (measure_triggers.py); .../set <index> <level> <gap>,
-                                           .../remove <index> (index: measures()'s "triggers")
+                                           (measure_triggers.py); .../set <index> <level> <gap>
+                                           [<falls 1|0>], .../remove <index> (index: measures()'s
+                                           "triggers")
     /lumensynth/measure/send <name> <1|0>  send a Measurement out over OSC, or stop; feedback
                                            then sends /lumensynth/measure/<name> <value>, at its
                                            capped rate (measure_address: spaces become _)
@@ -244,6 +248,8 @@ LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 PICK = "pick"                       # /lumensynth/<tracker or key>/pick <x> <y>: its hue (a Key's colour) there
 PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
 SURFACE_ADDRESS = PREFIX + "/{instance}/surface/{surface}/{which}/{n}"   # a Mapping's corner (feedback too)
+MASK_ADDRESS = PREFIX + "/{instance}/mask/{mask}/point/{n}"           # a Mapping's mask point (feedback too)
+MASK_ENABLED_ADDRESS = PREFIX + "/{instance}/mask/{mask}/enabled"      # and its on/off
 WHICH_ADDRESS = {"corner": "to", "from": "from"}    # the address's word -> the surface's field
 
 
@@ -252,6 +258,8 @@ def _measure_trigger(raw):
     try:
         m = {"measure": str(raw["measure"]), "target": str(raw["target"]), "args": list(raw.get("args", [])),
              "level": float(raw["level"]), "gap": float(raw.get("gap", measure_triggers_module.GAP))}
+        if raw.get("falls"):
+            m["falls"] = True
     except (KeyError, TypeError, ValueError, AttributeError):
         log.warning("ignored a measure_triggers entry that isn't one: %r", raw)
         return None
@@ -605,7 +613,7 @@ class Host:
             self.clock.load(patch.get("clock"))
             self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
             self.measures_out = list(dict.fromkeys(str(n) for n in patch.get("measures_out", [])))
-            self.measure_triggers = [(m, measure_triggers_module.Crossing(m["level"], m["gap"]))
+            self.measure_triggers = [(m, measure_triggers_module.Crossing(m["level"], m["gap"], "falls" in m))
                                      for m in map(_measure_trigger, patch.get("measure_triggers", [])) if m]
         self._changed()
 
@@ -760,7 +768,8 @@ class Host:
             snap = self.measured
             crossed = [(m["target"], list(m["args"])) for m, crossing in self.measure_triggers
                        if snap.measured(m["measure"])
-                       and crossing.step(snap.value(m["measure"]), seconds, snap.restarts(m["measure"]))]
+                       and crossing.step(snap.value(m["measure"]), seconds, snap.restarts(m["measure"]),
+                                         snap.clocked(m["measure"]))]
             if self.graph is not None:
                 self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading(), self.measured)
             self.time = seconds
@@ -1298,6 +1307,8 @@ class Host:
         /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a corner of its corner pin
         /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     a corner of its input region
         /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        the whole pin, in output px
+        /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>         a mask's point (#71)
+        /lumensynth/<mapping>/mask/<id>/enabled <0|1>             a mask on or off
         /lumensynth/<mapping>/mapping/save <name>, .../mapping/load <name>   mapping files"""
         parts = name.strip("/").split("/")
         if len(parts) < 4 or parts[0] != PREFIX.strip("/"):
@@ -1311,6 +1322,12 @@ class Host:
                 if len(args) != 1 or not isinstance(args[0], str):
                     return False, "not a mapping file's name"
                 (self.save_mapping if parts[3] == "save" else self.load_mapping)(inst.id, args[0], notify=False)
+                return True, ""
+            if parts[2] == "mask":
+                edit = self._mask_message(inst, parts, args, numbers)
+                if not isinstance(edit, dict):
+                    return edit
+                self.apply_edits([edit])
                 return True, ""
             if parts[2] != "surface":
                 return None
@@ -1330,6 +1347,22 @@ class Host:
         except (OSError, ValueError) as e:              # MappingError and ManifestError are ValueErrors
             return False, str(e)
         return True, ""
+
+    @staticmethod
+    def _mask_message(inst, parts, args, numbers):
+        """The edit a Mapping's mask address stands for (#71), (False, why) for one with the
+        wrong arguments, or None for an address that isn't one:
+        /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>, .../mask/<id>/enabled <0|1>"""
+        if len(parts) == 6 and parts[4] == "point" and parts[5].isdigit():
+            if not numbers:
+                return False, "not a point x y"
+            return {"op": mapping_module.MAP_POINTS, "id": inst.id, "mask": parts[3],
+                    "points": [[int(parts[5]), float(args[0]), float(args[1])]]}
+        if len(parts) == 5 and parts[4] == "enabled":
+            if len(args) != 1 or isinstance(args[0], bool) or not isinstance(args[0], (int, float)):
+                return False, "not 0 or 1"
+            return {"op": mapping_module.MAP_MASK, "id": inst.id, "mask": parts[3], "enabled": args[0] >= 0.5}
+        return None
 
     def _mapping(self, instance_id):
         inst = self._known_instance(instance_id)
@@ -1598,7 +1631,8 @@ class Host:
     def measures(self):
         """The Measurements as of the last frame, for the page: [{"name", "label", "group",
         "polarity", "value", "send", "triggers"}] in the order offered; send: whether it goes out
-        over OSC; triggers: the mappings it fires, [{"index", "target", "args", "level", "gap"}]
+        over OSC; triggers: the mappings it fires, [{"index", "target", "args", "level", "gap"}
+        and "falls": true for one that fires falling]
         (index: its place in the patch's measure_triggers, for /lumensynth/measure/trigger/...)."""
         with self.lock:
             snap, out = self.measured, set(self.measures_out)
@@ -1610,7 +1644,8 @@ class Host:
 
     def _measure_trigger(self, action, args):
         """/lumensynth/measure/trigger/add <measure> <Trigger's address> [<its args>...]: a new
-        mapping (measure_triggers.LEVEL and GAP); .../set <index> <level> <gap>; .../remove
+        mapping (measure_triggers.LEVEL and GAP); .../set <index> <level> <gap> [<falls 1|0>]
+        (falls: it fires falling past the level; left out, it stays as it was); .../remove
         <index>. Kept in the patch."""
         if action == "add":
             if len(args) < 2 or not all(isinstance(a, str) for a in args[:2]):
@@ -1628,12 +1663,19 @@ class Host:
         if action == "remove" and len(args) == 1:
             del self.measure_triggers[n]
             return True, ""
-        if action == "set" and len(args) == 3:
+        if action == "set" and len(args) in (3, 4):
             level, gap = first_number(args[1:2]), first_number(args[2:3])
-            if level is None or gap is None or gap < 0:
-                return False, "not a level and a gap (0 or more)"
+            falls = whole(args[3]) if len(args) == 4 else None
+            if level is None or gap is None or gap < 0 or (len(args) == 4 and falls not in (0, 1)):
+                return False, "not a level, a gap (0 or more) and, if given, falls 1 or 0"
             m, crossing = self.measure_triggers[n]
             m["level"], m["gap"] = crossing.level, crossing.gap = float(level), float(gap)
+            if falls is not None and bool(falls) != crossing.falls:
+                crossing.falls, crossing.armed = bool(falls), False     # the other way: arm afresh
+                if falls:
+                    m["falls"] = True
+                else:
+                    m.pop("falls", None)
             return True, ""
         return False, "not add, set or remove with its arguments"
 
@@ -1780,6 +1822,10 @@ class Host:
                             out += [(SURFACE_ADDRESS.format(instance=inst.id, surface=surface["id"], which=word,
                                                             n=n + 1), [float(x), float(y)])
                                     for n, (x, y) in enumerate(surface[which])]
+                    for m in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["masks"]:  # its masks'
+                        out += [(MASK_ADDRESS.format(instance=inst.id, mask=m["id"], n=n + 1), [float(x), float(y)])
+                                for n, (x, y) in enumerate(m["points"])]
+                        out.append((MASK_ENABLED_ADDRESS.format(instance=inst.id, mask=m["id"]), [int(m["enabled"])]))
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))

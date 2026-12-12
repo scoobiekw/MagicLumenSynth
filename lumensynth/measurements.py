@@ -21,7 +21,10 @@ restart(names): Snapshot.restarts(name) counts it, and such a Trigger waits for 
 settle again (#190).
 
 A Measurement's name is "<input>/<what>"; its group (what the page lists it under) defaults to
-the part before the first "/". Its polarity says its range: UNIPOLAR 0..1, BIPOLAR -1..+1.
+the part before the first "/". Its polarity says its range: UNIPOLAR 0..1, BIPOLAR -1..+1, SECONDS 0 and up (a Media's total and
+remaining time: a Follower clamps one to 0..1, so a Follower follows its progress instead).
+Offered with clocked=True (a Media's play head: exact, not a sensor), a Trigger from it needs no
+time to settle (measure_triggers.py; Snapshot.clocked).
 Offered with peak=True (audio), take() gives the largest value published since the last take, so
 a hit that falls between two frames is not lost; once taken, it starts again from the latest.
 An owner withdraws what it offered (withdraw), and only what it still owns: a Tracker's service
@@ -37,9 +40,9 @@ from types import MappingProxyType
 
 import numpy as np
 
-UNIPOLAR, BIPOLAR = "unipolar", "bipolar"
-POLARITIES = (UNIPOLAR, BIPOLAR)
-RANGES = {UNIPOLAR: (0.0, 1.0), BIPOLAR: (-1.0, 1.0)}
+UNIPOLAR, BIPOLAR, SECONDS = "unipolar", "bipolar", "seconds"
+POLARITIES = (UNIPOLAR, BIPOLAR, SECONDS)
+RANGES = {UNIPOLAR: (0.0, 1.0), BIPOLAR: (-1.0, 1.0), SECONDS: (0.0, 1.0)}     # a Follower's (Follower.target)
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,7 @@ class Offer:
     polarity: str
     group: str
     peak: bool = False
+    clocked: bool = False
 
 
 class Snapshot:
@@ -77,6 +81,11 @@ class Snapshot:
         """How many times the Measurement's input has started again (Measurements.restart)."""
         return self._restarts.get(name, 0)
 
+    def clocked(self, name):
+        """True if it was offered clocked (a play head): a Trigger from it needs no settling."""
+        offer = self._offers.get(name)
+        return bool(offer and offer.clocked)
+
     def polarity(self, name):
         """UNIPOLAR or BIPOLAR; None if nothing offers it."""
         offer = self._offers.get(name)
@@ -103,10 +112,10 @@ class Measurements:
         self._restarts = {}         # name -> how many times its input has started again
         self._samples = {}          # name -> (owner, the latest block of samples)
 
-    def offer(self, name, label, polarity, group=None, peak=False, owner=None):
+    def offer(self, name, label, polarity, group=None, peak=False, owner=None, clocked=False):
         if polarity not in POLARITIES:
             raise ValueError(f"a Measurement's polarity is one of {POLARITIES}, not {polarity!r}")
-        offer = Offer(name, label, polarity, name.split("/")[0] if group is None else group, peak)
+        offer = Offer(name, label, polarity, name.split("/")[0] if group is None else group, peak, clocked)
         with self._lock:
             self._offers[name] = offer
             self._owners[name] = owner
@@ -127,7 +136,8 @@ class Measurements:
             for name in [n for n in self._offers if n.startswith(old + "/")]:
                 moved = new + name[len(old):]
                 o = self._offers.pop(name)
-                self._offers[moved] = Offer(moved, o.label, o.polarity, new if o.group == old else o.group, o.peak)
+                self._offers[moved] = Offer(moved, o.label, o.polarity, new if o.group == old else o.group, o.peak,
+                                           o.clocked)
                 for d in (self._owners, self._latest, self._peaks, self._restarts):
                     if name in d:
                         d[moved] = d.pop(name)

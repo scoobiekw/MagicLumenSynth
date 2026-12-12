@@ -34,7 +34,7 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         pass, that texture is encoded as Video Out's frames are (with `highlights`) at its own
         size and sent under `sender` (empty: nothing), and shown in its projector window when
         its mapping's `screen` asks for one (projectors.py). With `test_card` on, the test card
-        (testcard.py) is drawn in place of the surfaces; with `edit` on, every surface's outline
+        (testcard.py) is drawn in place of the surfaces, under the masks (#71); with `edit` on, every surface's outline
         and corner handles are drawn over the top (blackout or not), the one the editor pane has
         selected (Graph.map_selected, the Host's map_select) in another colour, last (#68). Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
@@ -100,6 +100,10 @@ dmx_in  A DMX In's universes (#122; dmx.py): the host's DMX source (Graph.dmx, t
                                  universe after it (a pixel map may run on into them); -1: not
                                  watched
 
+media   A Media's file (media_host.py, media.py; #218): before the pass, the frame at its play
+        head, bound as a source module's is (source_frame, source_size, source_live,
+        source_top_first), and its Measurements; it plays on while idle.
+
 tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 1). After the
         pass, its Picture input is drawn small (at most tracking.WORK_WIDTH px wide: every n-th
         pixel, over black, sRGB-encoded) into an RGBA8 texture and read into a pixel buffer
@@ -148,6 +152,7 @@ from .prelude import PRELUDE
 from .readback import VERTEX, Readback
 from .ffgl_host import FfglService
 from .key_host import KeyService
+from .media_host import MediaService
 from .milkdrop_host import MilkService
 from .shader_host import ShaderService
 
@@ -347,6 +352,36 @@ void main() {
 }
 """
 
+MASK = """uniform sampler2D edges;     // RG32F, one texel per point of the mask's outline (frame-relative, +y down)
+uniform int count;
+uniform vec2 out_size;
+uniform float feather_px;       // the ramp's full width across the edge
+uniform int invert;
+out vec4 coverage;
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, out_size.y - gl_FragCoord.y);     // px, +y down
+    bool inside = false;
+    float d = 1e20;
+    vec2 a = texelFetch(edges, ivec2(count - 1, 0), 0).xy * out_size;
+    for (int i = 0; i < count; i++) {
+        vec2 b = texelFetch(edges, ivec2(i, 0), 0).xy * out_size;
+        vec2 ab = b - a, ap = p - a;
+        d = min(d, length(ap - ab * clamp(dot(ap, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0)));
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * ab.x / ab.y) inside = !inside;
+        a = b;
+    }
+    float hidden = clamp(0.5 + (inside ? d : -d) / feather_px, 0.0, 1.0);     // 0.5 on the edge
+    coverage = vec4(invert == 1 ? hidden : 1.0 - hidden);
+}
+"""
+
+APPLY_MASK = """uniform sampler2D coverage;
+out vec4 picture;
+void main() {
+    picture = vec4(texelFetch(coverage, ivec2(gl_FragCoord.xy), 0).r);
+}
+"""
+
 # Edit mode's overlay (#68): one surface's outline and corner handles, drawn over the whole output
 # (premultiplied over), a line LINE px each side of each edge and a handle HANDLE px each side of
 # each corner (times the output's shorter side / 1080, at least 1), with a dark rim; the selected
@@ -405,7 +440,8 @@ def _gl_matrix(h):
 
 class MappingService(SendService):
     """A Mapping's output (mapping.py): before its pass, draws its surfaces at its own size into
-    a linear, premultiplied texture, which its pass fits into the canvas; after it, encodes that
+    a linear, premultiplied texture, multiplied by its masks' coverage (drawn only when they
+    change), which its pass fits into the canvas; after it, encodes that
     as Video Out's frames are and sends it under `sender` (empty: nothing is sent)."""
 
     def __init__(self, graph):
@@ -416,6 +452,13 @@ class MappingService(SendService):
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self._key, self._surfaces = None, []    # the surfaces as last drawn, and their matrices
+        self.mask_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + MASK)
+        self.apply_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + APPLY_MASK)
+        self.mask_vao = ctx.vertex_array(self.mask_program, [])
+        self.apply_vao = ctx.vertex_array(self.apply_program, [])
+        self.coverage = self.coverage_fbo = None
+        self._mask_key = None                   # the enabled masks and size the coverage was drawn for
+        self.coverage_draws = 0                 # how many times the coverage has been drawn (tests)
         self.overlay_program = ctx.program(vertex_shader=VERTEX, fragment_shader=OVERLAY)
         self.overlay_vao = ctx.vertex_array(self.overlay_program, [])
         self.card = self._card_key = None       # the test card, as last drawn
@@ -451,11 +494,11 @@ class MappingService(SendService):
         self._key, self._surfaces = key, out
         return out
 
-    def _draw(self, inst, size, params):
+    def _draw(self, inst, mapping, size, params):
         """Each visible surface in order, times its opacity (its per-surface parameters,
         <surface id>_visible and _opacity), premultiplied over those beneath."""
         ctx, prog = self.graph.ctx, self.surface_program
-        surfaces = self._geometry(mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"])
+        surfaces = self._geometry(mapping["surfaces"])
         prog["out_size"].value = (float(size[0]), float(size[1]))
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
@@ -476,6 +519,57 @@ class MappingService(SendService):
                 self.surface_vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
         finally:
             self.sampler.clear(0)
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+
+    def _masks(self, masks, size):
+        """Multiply the output by its enabled masks' coverage (mapping.py, #71; a mask's share of
+        each pixel, not a field's Coverage): drawn into self.coverage only when the masks or the
+        size change."""
+        masks = [m for m in masks if m["enabled"]]
+        if not masks:
+            return
+        ctx = self.graph.ctx
+        key = repr((size, masks))
+        if key != self._mask_key or self.coverage is None or self.coverage.size != size:
+            if self.coverage is None or self.coverage.size != size:
+                for obj in (self.coverage_fbo, self.coverage):
+                    if obj is not None:
+                        obj.release()
+                self.coverage = ctx.texture(size, 1, dtype="f2")
+                self.coverage_fbo = ctx.framebuffer(color_attachments=[self.coverage])
+            self.coverage_fbo.use()
+            self.coverage_fbo.clear(1.0, 1.0, 1.0, 1.0)
+            prog = self.mask_program
+            prog["out_size"].value = (float(size[0]), float(size[1]))
+            ctx.enable(moderngl.BLEND)
+            ctx.blend_func = moderngl.ZERO, moderngl.SRC_COLOR             # masks multiply
+            try:
+                for m in masks:
+                    outline = mapping_module.outline(m)
+                    edges = ctx.texture((len(outline), 1), 2, np.array(outline, "f4").tobytes(), dtype="f4")
+                    try:
+                        edges.use(0)
+                        prog["edges"].value = 0
+                        prog["count"].value = len(outline)
+                        prog["feather_px"].value = max(m["feather"] * size[0], 1.0)    # 1 px: a clean edge
+                        prog["invert"].value = int(m["invert"])
+                        self.mask_vao.render(moderngl.TRIANGLES, vertices=3)
+                    finally:
+                        edges.release()
+            finally:
+                ctx.blend_func = moderngl.DEFAULT_BLENDING
+                ctx.disable(moderngl.BLEND)
+            self._mask_key = key
+            self.coverage_draws += 1
+        self.output_fbo.use()
+        self.coverage.use(0)
+        self.apply_program["coverage"].value = 0
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ZERO, moderngl.SRC_COLOR
+        try:
+            self.apply_vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
 
@@ -532,12 +626,13 @@ class MappingService(SendService):
         self.output_fbo.use()
         self.output_fbo.clear()
         inst = self._owner()
-        if params["blackout"]:
-            pass                                # black, under the edit overlay
-        elif params["test_card"]:
-            self._test_card(inst, size)
-        else:
-            self._draw(inst, size, params)
+        if not params["blackout"]:              # else black, under the edit overlay
+            mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+            if params["test_card"]:
+                self._test_card(inst, size)     # instead of the picture
+            else:
+                self._draw(inst, mapping, size, params)
+            self._masks(mapping["masks"], size)     # over either: the card shows what the masks leave
         if params["edit"]:
             self.output_fbo.use()
             self._edit_overlay(inst, size)
@@ -565,7 +660,8 @@ class MappingService(SendService):
 
     def release(self):
         for obj in (self.surface_vao, self.surface_program, self.sampler, self.overlay_vao, self.overlay_program,
-                    self.card_vao, self.card_program, self.card, self.output_fbo, self.output):
+                    self.card_vao, self.card_program, self.card, self.output_fbo, self.output, self.mask_vao,
+                    self.mask_program, self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
             if obj is not None:
                 obj.release()
         super().release()
@@ -845,4 +941,4 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "compositor": CompositorService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
-            "milkdrop": MilkService, "key": KeyService}
+            "milkdrop": MilkService, "media": MediaService, "key": KeyService}

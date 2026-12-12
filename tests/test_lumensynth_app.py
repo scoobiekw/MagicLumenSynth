@@ -1304,6 +1304,34 @@ def test_the_mapping_pane_selects_a_surface_and_flips_edit_and_the_test_card(tmp
         a.close()
 
 
+def test_the_mapping_pane_draws_edits_and_switches_masks_through_the_state(tmp_path):
+    # masks (#71): the pane closes a drawn shape as map_add, its fields are map_mask, a dragged
+    # point carries its handles, and a mask switched over OSC shows in the state it draws from
+    needs_gl()
+    patch = tmp_path / "mapped.json"
+    patch.write_text(json.dumps(MAPPING_PATCH), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        def masks():
+            return instance(a.json("/api/state"), "map1")["mapping"]["mapping"]["masks"]
+        assert masks() == []
+        door = [[0.4, 0.5], [0.6, 0.5], [0.6, 1], [0.4, 1]]
+        assert a.post("/api/edit", {"edits": [{"op": "map_add", "id": "map1", "mask": {"points": door}}]})["ok"]
+        assert [(m["id"], m["points"]) for m in masks()] == [("mask1", door)]
+        handles = [[[0.4, 0.5], [0.4, 0.3]], [[0.6, 0.3], [0.6, 0.5]], None, None]
+        assert a.post("/api/edit", {"edits": [{"op": "map_mask", "id": "map1", "mask": "mask1", "name": "Door",
+                                               "feather": 0.05, "handles": handles}]})["ok"]
+        assert a.post("/api/edit", {"edits": [{"op": "map_points", "id": "map1", "mask": "mask1",
+                                               "points": [[1, 0.3, 0.5]]}]})["ok"]
+        m = masks()[0]
+        assert m["name"] == "Door" and m["feather"] == 0.05 and m["handles"][0] == [[0.3, 0.5], [0.3, 0.3]]
+        assert a.control("/lumensynth/map1/mask/mask1/enabled", 0)["ok"]
+        assert masks()[0]["enabled"] is False
+        assert not a.post("/api/edit", {"edits": [{"op": "map_add", "id": "map1", "mask": {"points": door[:2]}}]})["ok"]
+    finally:
+        a.close()
+
+
 def tab_groups(layout):
     def walk(node):
         if node is None:
