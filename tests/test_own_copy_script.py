@@ -174,3 +174,124 @@ def test_picked_ports_never_repeat_one_given():
 
     assert ports["OscPort"] == slot0["FeedbackPort"]
     assert len(_all(ports)) == 5
+
+
+# Stopping a copy (scoobiekw/MagicLumenSynth#255): the venv's python.exe and a one-file exe each run the
+# app in a child process, so stopping only the process Start-Process started could leave the app
+# running with the copy's ports. These stand in a parent that starts a child serving a port and
+# doesn't take it down when it is stopped, as a one-file exe's bootloader does.
+
+_CHILD = ("import socket, sys, time; s = socket.socket(); s.bind(('127.0.0.1', int(sys.argv[1]))); s.listen(); "
+          "time.sleep(120)")
+_PARENT = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]]); time.sleep(120)"
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _serving(port):
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _running(pid):
+    return _ps(f"[bool](Get-Process -Id {pid} -ErrorAction SilentlyContinue)") == "True"
+
+
+def _wait_until(test, seconds=30):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if test():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+@pytest.fixture
+def one_file_copy(tmp_path):
+    """A parent and the child it starts serving a port, with the owner file own_copy.ps1 writes."""
+    port = _free_port()
+    parent = subprocess.Popen([sys.executable, "-c", _PARENT, _CHILD, str(port)])
+    try:
+        assert _wait_until(lambda: _serving(port))
+        folder = tmp_path / "lumensynth-own-copy-run-stand-in"
+        folder.mkdir()
+        server = int(_ps(f"Find-OwnCopyServer {parent.pid} {port}"))
+        _ps(f"Set-OwnCopyOwner '{folder}' {parent.pid} {server}")
+        yield parent, server, port
+    finally:
+        _ps(f"Get-OwnCopyTree {parent.pid} | ForEach-Object {{ Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }}")
+        parent.kill()
+        parent.wait()
+
+
+def test_finds_the_child_that_serves_the_page(one_file_copy):
+    parent, server, port = one_file_copy
+
+    assert server != parent.pid
+    assert int(_ps(f"Get-OwnCopyTree {parent.pid} | Select-Object -Last 1")) == server
+
+
+@pytest.mark.parametrize("by", ["server", "launcher"])
+def test_stopping_a_copy_stops_its_children_and_frees_its_ports(one_file_copy, tmp_path, by):
+    parent, server, port = one_file_copy
+
+    stopped = _ps(f"Stop-OwnCopy {server if by == 'server' else parent.pid} '{tmp_path}'").split()
+
+    assert {parent.pid, server} <= {int(s) for s in stopped}
+    assert not _running(server) and parent.wait(10) is not None
+    assert not _serving(port)
+
+
+def test_refuses_a_process_that_is_not_one_of_its_copies(tmp_path):
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        folder = tmp_path / "lumensynth-own-copy-run-reused"      # its pid, but another process's start time
+        folder.mkdir()
+        (tmp_path / "lumensynth-own-copy-run-reused.owner").write_text(f"{other.pid} 12345", encoding="ascii")
+
+        for root in (tmp_path, tmp_path / "nothing-here"):
+            done = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                                   f". '{LIB}'; Stop-OwnCopy {other.pid} '{root}'"],
+                                  capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+            assert "is not a running copy" in done.stderr
+            assert other.poll() is None
+    finally:
+        other.kill()
+        other.wait()
+
+
+def _listening(ports):
+    return _ps("@(" + ", ".join(map(str, ports)) + " | ForEach-Object { "
+               "Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue; "
+               "Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue }).Count")
+
+
+def test_the_script_stops_a_real_copy_the_way_it_says():
+    script = os.path.join(ROOT, "tools", "own_copy.ps1")
+    run = [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script]
+    started = subprocess.run(run + ["-Python", sys.executable, "-Extra", "--size 320x180"],
+                             cwd=ROOT, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    lines = started.stdout.splitlines()
+    pid = int(lines[0].split()[1]) if lines and lines[0].startswith("pid ") else 0
+    try:
+        assert pid, started.stdout + started.stderr
+        ports = [int(v) for v in lines[1].split()[2::2]]
+        ports.append(ports[-1] + 1)                       # RTP-MIDI's data port
+        tree = [int(i) for i in _ps(f"Get-OwnCopyTree {pid}").split()]
+        stop = lines[2].split()
+        assert stop[:4] == ["stop", "powershell", "-File", "tools\\own_copy.ps1"] and stop[4:6] == ["-Stop", str(pid)]
+
+        stopped = subprocess.run(run + ["-Stop", str(pid)], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                                 stdin=subprocess.DEVNULL)
+
+        assert stopped.returncode == 0, stopped.stdout + stopped.stderr
+        assert not [i for i in tree if _running(i)]
+        assert _wait_until(lambda: _listening(ports) == "0", 10)
+    finally:
+        if pid:
+            subprocess.run(run + ["-Stop", str(pid)], cwd=ROOT, capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
