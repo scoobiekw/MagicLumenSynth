@@ -148,7 +148,8 @@ def test_doubling_a_spin_never_jumps_the_angle(ctx):
         host.set_time(1.0)
         host.run_frame()
         before = host.read_output("geometry1")
-        host.apply_control_message(SPIN + "/double", [])
+        assert host.apply_control_message(SPIN + "/double", [])
+        assert value(host, "geometry1", "spin") == 1
         host.run_frame()                                        # same instant: same angle
         assert np.allclose(host.read_output("geometry1"), before)
 

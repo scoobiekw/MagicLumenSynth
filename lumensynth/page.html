@@ -1235,6 +1235,8 @@ function measuresGroup() {
       const g = ((STATE.graph || {}).groups || []).find(g => g.id === t.instance);
       return `${g ? g.name : t.instance}: Swap to "${t.args[0]}"`;
     }
+    const scaled = /^(.+)\/(halve|double)$/.exec(t.trigger);     // a rate's ÷2 or ×2 (#279)
+    if (scaled) return `${who}: ${scaled[1].replace(/_/g, " ")} ${scaled[2] === "halve" ? "÷2" : "×2"}`;
     return t.trigger === "look" ? `${who}: ${t.args[1]} on ${t.args[0]} (Look, deprecated)` : `${who}: ${t.trigger}`;
   };
   const libraryNames = () => (STATE.group_library || []).map(g => g.name);
