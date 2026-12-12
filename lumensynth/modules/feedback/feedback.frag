@@ -18,6 +18,13 @@
 //                      times, blurred, walked and faded by `steps` = k
 // A repeat's transform grows it by zoom and turns it by rotate about the pivot, then moves it by
 // the offset (each read per pixel, as field-driven parameters), all to the power of steps.
+// In Log-polar (#295) there is no offset, and where it reads is folded (droste()): in log-polar
+// coordinates about the pivot (ln radius, angle), zoom and rotate are slides, and the fold repeats
+// the ring from R = half the canvas's short side in to R / scale every ln(scale) of ln radius, so
+// the picture repeats once a ring, endlessly in and out, and nothing comes in from the edges. With
+// spiral k the fold is along a tilted lattice: w = ln(radius / R) + i angle is multiplied by
+// 1 + i k ln(scale) / 2 pi before folding (Escher's), so going once round steps k rings; the map
+// stays conformal (shapes keep their shape) and seamless across the angle's wrap.
 //
 // Colour is linear and premultiplied, as wires carry it. The hue walk is in OKLCH; the loop keeps
 // colours outside sRGB's gamut as they are (negative channels), so walking doesn't wear chroma
@@ -32,6 +39,8 @@ uniform float decay;
 uniform float copies;
 uniform float zoom, rotate, offset_x, offset_y, pivot_x, pivot_y;
 uniform int edge;                   // 0 clamp, 1 wrap, 2 mirror
+uniform int space;                  // 0 plane, 1 log-polar
+uniform float scale, spiral;
 uniform float blur;
 uniform int combine;                // 0 over, 1 add, 2 screen, 3 max
 uniform float hue_walk, chroma_walk, lightness_walk;
@@ -114,19 +123,19 @@ vec4 loop_at(vec2 q)                // the loop as last drawn
 vec4 loop_sharp(vec2 q)
 {
     if (feedback_reset == 1) return vec4(0.0);
-    vec2 scale = resolution / vec2(textureSize(lumen_history_loop, 0).xy);     // canvas px a texel
-    vec2 t = edged(q) / scale, t1 = floor(t - 0.5) + 0.5, f = t - t1;
+    vec2 texel = resolution / vec2(textureSize(lumen_history_loop, 0).xy);     // canvas px a texel
+    vec2 t = edged(q) / texel, t1 = floor(t - 0.5) + 0.5, f = t - t1;
     vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
     vec2 w12 = w1 + w2, t12 = t1 + w2 / w12;
-    vec2 at[3] = vec2[3]((t1 - 1.0) * scale, t12 * scale, (t1 + 2.0) * scale);
+    vec2 at[3] = vec2[3]((t1 - 1.0) * texel, t12 * texel, (t1 + 2.0) * texel);
     vec2 w[3] = vec2[3](w0, w12, w3);
     vec4 v = vec4(0.0);
     for (int y = 0; y < 3; y++)
         for (int x = 0; x < 3; x++)
             v += history_loop(1.0, vec2(at[x].x, at[y].y)) * w[x].x * w[y].y;
-    vec4 a = history_loop(1.0, t1 * scale), b = history_loop(1.0, (t1 + vec2(1.0, 0.0)) * scale);
-    vec4 c = history_loop(1.0, (t1 + vec2(0.0, 1.0)) * scale), d = history_loop(1.0, (t1 + 1.0) * scale);
+    vec4 a = history_loop(1.0, t1 * texel), b = history_loop(1.0, (t1 + vec2(1.0, 0.0)) * texel);
+    vec4 c = history_loop(1.0, (t1 + vec2(0.0, 1.0)) * texel), d = history_loop(1.0, (t1 + 1.0) * texel);
     return safe(clamp(v, min(min(a, b), min(c, d)), max(max(a, b), max(c, d))));
 }
 
@@ -145,14 +154,26 @@ vec4 blurred(vec2 q, float r, bool live, bool sharp)
 
 // -- the transform: where a repeat `steps` on reads from, for the pixel at p --
 
+const float TAU = 6.28318530718;
+
+vec2 droste(vec2 d)                 // Log-polar: a point about the pivot, folded into the ring
+{
+    float s = log(clamp(scale, 2.0, 16.0)), outer = log(0.5 * min(resolution.x, resolution.y));
+    float k = s * round(spiral) / TAU;
+    vec2 w = vec2(log(max(length(d), 1e-4)) - outer, atan(d.y, d.x));     // 0 at the outer ring
+    w = vec2(w.x - k * w.y, w.y + k * w.x);        // times 1 + i k: once round (2 pi i) is then -k ln(scale)
+    return exp(outer + mod(w.x, s) - s) * vec2(cos(w.y), sin(w.y));
+}
+
 vec2 back(vec2 q, float steps)
 {
     vec2 pivot = (vec2(0.5) + vec2(drive_pivot_x(pivot_x), drive_pivot_y(pivot_y))) * resolution;
-    vec2 offset = vec2(drive_offset_x(offset_x), drive_offset_y(offset_y)) * resolution * steps;
+    vec2 offset = space == 1 ? vec2(0.0) : vec2(drive_offset_x(offset_x), drive_offset_y(offset_y)) * resolution * steps;
     float z = pow(max(drive_zoom(zoom), 0.01), steps);
     float a = -radians(drive_rotate(rotate)) * steps;
     vec2 d = (q - offset - pivot) / z;
-    return pivot + vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y);
+    d = vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y);
+    return pivot + (space == 1 ? droste(d) : d);
 }
 
 // -- colour: OKLab (Björn Ottosson's) on linear sRGB --
