@@ -34,7 +34,7 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         pass, that texture is encoded as Video Out's frames are (with `highlights`) at its own
         size and sent under `sender` (empty: nothing), and shown in its projector window when
         its mapping's `screen` asks for one (projectors.py). With `test_card` on, the test card
-        (testcard.py) is drawn in place of the surfaces; with `edit` on, every surface's outline
+        (testcard.py) is drawn in place of the surfaces, under the masks (#71); with `edit` on, every surface's outline
         and corner handles are drawn over the top (blackout or not), the one the editor pane has
         selected (Graph.map_selected, the Host's map_select) in another colour, last (#68). Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
@@ -625,14 +625,13 @@ class MappingService(SendService):
         self.output_fbo.use()
         self.output_fbo.clear()
         inst = self._owner()
-        if params["blackout"]:
-            pass                                # black, under the edit overlay
-        elif params["test_card"]:
-            self._test_card(inst, size)         # instead of the picture (and its masks)
-        else:
+        if not params["blackout"]:              # else black, under the edit overlay
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
-            self._draw(inst, mapping, size, params)
-            self._masks(mapping["masks"], size)
+            if params["test_card"]:
+                self._test_card(inst, size)     # instead of the picture
+            else:
+                self._draw(inst, mapping, size, params)
+            self._masks(mapping["masks"], size)     # over either: the card shows what the masks leave
         if params["edit"]:
             self.output_fbo.use()
             self._edit_overlay(inst, size)

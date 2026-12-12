@@ -313,3 +313,16 @@ def test_a_mask_of_many_rounded_points_stays_within_a_textures_guaranteed_width(
     m = mapping.normalize({"surfaces": [], "masks": [{"id": "mask1", "points": points,
                                                       "handles": [[[x - 0.01, y], [x + 0.01, y]] for x, y in points]}]})["masks"][0]
     assert len(mapping.outline(m)) <= 1024
+
+
+def test_masks_cover_the_test_card_too(host):
+    # the card shows what the projector will: the masked part stays dark, the rest shows the card
+    host.load_patch(masked({"points": SQUARE}, test_card=True))
+    host.run_frame()
+    frame = host.sent_frame("map1")
+    assert (frame[17:47, 17:47, 3] == 0).all()                  # inside the mask: black
+    assert frame[:12, :, 3].min() == 255                         # outside it: the card, opaque
+    host.load_patch(masked({"points": SQUARE, "invert": True}, test_card=True))
+    host.run_frame()
+    frame = host.sent_frame("map1")
+    assert frame[17:47, 17:47, 3].min() == 255 and (frame[:12, :, 3] == 0).all()

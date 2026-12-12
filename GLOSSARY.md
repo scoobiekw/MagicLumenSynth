@@ -233,7 +233,7 @@ A Mapping's `edit` toggle: every surface's outline and corner handles drawn into
 _Avoid_: overlay mode, calibration mode
 
 **Test card**:
-A Mapping's `test_card` toggle: a grid, circles, colour bars and the Mapping's name and output size, shown on its output in place of the picture (#68).
+A Mapping's `test_card` toggle: a grid, circles, colour bars and the Mapping's name and output size, shown on its output in place of the picture, masks still applied (#68, #71).
 _Avoid_: test pattern, test image
 
 **Composition**:
