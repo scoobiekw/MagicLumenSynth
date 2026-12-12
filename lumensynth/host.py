@@ -616,6 +616,7 @@ class Host:
         self.add_shaders(patch.get("shaders"))
         self.add_plugin_hints(patch.get("ffgl"))
         instances = self._instances(patch)
+        settings = self._patch_settings(patch, instances)   # before renew: nothing after warm-up can fail (#208)
         graph = self._new_graph(size, instances)
         saved = self.ffgl.checkpoint()
         self.ffgl.renew()                   # a patch loaded (again) starts its plugins afresh
@@ -636,19 +637,32 @@ class Host:
             self._map_history = {}
             self._map_selected.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
-            self.stage_white = patch.get("stage_white", self.stage_white)
-            self.clock.load(patch.get("clock"))
-            self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
-            if groups_module.FIELD in self.fields:      # a Group names only instances the patch has
-                kept = groups_module.prune({"instances": [{"id": i} for i in instances],
-                                            "wires": copy.deepcopy(patch.get("wires", [])),
-                                            groups_module.FIELD: self.fields.pop(groups_module.FIELD)})
-                if groups_module.FIELD in kept:
-                    self.fields[groups_module.FIELD] = kept[groups_module.FIELD]
-            self.measures_out = list(dict.fromkeys(str(n) for n in patch.get("measures_out", [])))
-            self.measure_triggers = [(m, measure_triggers_module.Crossing(m["level"], m["gap"], "falls" in m))
-                                     for m in map(_measure_trigger, patch.get("measure_triggers", [])) if m]
+            self.stage_white = settings["stage_white"]
+            priority, beats = settings["clock"]
+            self.clock.set_priority(priority)
+            self.clock.set_beats_per_bar(beats)
+            self.fields = settings["fields"]
+            self.measures_out = settings["measures_out"]
+            self.measure_triggers = settings["measure_triggers"]
         self._changed()
+
+    def _patch_settings(self, patch, instances):
+        """What load_patch sets from `patch` besides its graph, read before it changes anything:
+        a field it can't take raises here (ValueError, TypeError, AttributeError), while the
+        running patch and its plugin instances are still as they were (scoobiekw/MagicLumenSynth#208)."""
+        fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
+        if groups_module.FIELD in fields:           # a Group names only instances the patch has
+            kept = groups_module.prune({"instances": [{"id": i} for i in instances],
+                                        "wires": copy.deepcopy(patch.get("wires", [])),
+                                        groups_module.FIELD: fields.pop(groups_module.FIELD)})
+            if groups_module.FIELD in kept:
+                fields[groups_module.FIELD] = kept[groups_module.FIELD]
+        return {"stage_white": float(patch.get("stage_white", self.stage_white)),
+                "clock": self.clock.read(patch.get("clock")),
+                "fields": fields,
+                "measures_out": list(dict.fromkeys(str(n) for n in patch.get("measures_out", []))),
+                "measure_triggers": [(m, measure_triggers_module.Crossing(m["level"], m["gap"], "falls" in m))
+                                     for m in map(_measure_trigger, patch.get("measure_triggers", [])) if m]}
 
     def patch(self):
         """The running patch as it stands now (parameter values as set, names, seeds, wires),
