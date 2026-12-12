@@ -53,8 +53,12 @@ _Avoid_: angle, offset
 ## Patching
 
 **Patch**:
-A saved graph of module instances, their wires and their parameter values, pinned to the module versions it was made with.
+A saved graph of module instances, their wires and their parameter values, pinned to the module versions it was made with, and its Layout.
 _Avoid_: scene, preset (a preset is one module's settings), project
+
+**Layout**:
+Where a patch's panes are: tiled in the main window and in other windows (on which screens), tabbed or hidden. Saved in the patch, not in settings, unlike most applications' workspaces (docs/adr/0008).
+_Avoid_: workspace, window arrangement
 
 **Instance**:
 One use of a module in a patch, with its own name, parameter values and seed.
