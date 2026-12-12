@@ -76,17 +76,20 @@
   .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; }
   .instance .error:empty { display: none; }
   .group { margin-top: 6px; } .group h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 2px; font-weight: 600; }
-  .param { display: grid; grid-template-columns: 92px 1fr 88px; gap: 6px; align-items: center; padding: 1px 0; }
+  /* label | slider | value (number, unit, ~) [| MIDI]: the value column grows to hold what's in it, so a
+     unit never pushes ~ out under the MIDI buttons; the slider gives way instead */
+  .param { display: grid; grid-template-columns: 92px 1fr minmax(88px, max-content); gap: 6px; align-items: center; padding: 1px 0; }
   .param[hidden] { display: none; }        /* a row shown_by a toggle that is off */
   .param .label { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .param > select, .param > input { min-width: 0; max-width: 100%; }  /* a list or text box shrinks in a narrow pane too */
   .param input[type=range] { width: 100%; }
-  .param .val { display: flex; gap: 3px; align-items: center; }
+  .param .val { display: flex; gap: 3px; align-items: center; white-space: nowrap; }
   .param .val input[type=number] { width: 60px; }
   .param .unit { color: var(--dim); font-size: 11px; }
   .presets { display: flex; gap: 4px; align-items: center; margin: 4px 0; }
   select.pick { width: 1.9em; padding: 2px 0; }      /* every source or display found, beside its text field */
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
-  .param.learnable { grid-template-columns: 92px 1fr 88px auto; }
+  .param.learnable { grid-template-columns: 92px 1fr minmax(88px, max-content) auto; }
   .midi { display: inline-flex; gap: 2px; } .midi .learning { color: var(--accent); }
   body.no-midi-learn .midi, body.no-midi-learn .midi-buttons { display: none !important; }
   /* a Matrix router's grid (#87): inputs down the side, outputs across the top */
@@ -124,7 +127,8 @@
   #fps.amber { color: var(--warn); } #fps.red { color: var(--bad); }
   .param button.mod { margin-left: auto; color: var(--dim); }
   .param button.mod.on { color: var(--accent); border-color: var(--accent); }
-  .modpanel { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 4px 0 6px 12px; border-left: 2px solid var(--line); }
+  .modpanel { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 4px 0 6px 12px; border-left: 2px solid var(--line); }
+  /* (grid-row 2: the panel comes before the MIDI buttons in the row, which would otherwise drop under it) */
   .modpanel[hidden], .modpanel [hidden] { display: none; }
   .modpanel label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
   .modpanel input[type=number] { width: 58px; }

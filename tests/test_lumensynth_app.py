@@ -1100,6 +1100,25 @@ def test_the_page_opens_its_dialogs_through_the_menu_bar_outside_it():
     assert "menubar.dialog(\"Reload\"" in outside
 
 
+def test_nothing_in_a_parameter_row_covers_its_modulator_or_midi_buttons():
+    # The value cell holds the number box, the unit ('deg', 'turns/bar') and the ~ button. In a
+    # fixed-width column a unit pushed ~ out under the MIDI buttons, so a click there started MIDI
+    # learn instead of opening the modulator: that column must size to what it holds.
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    columns = dict(re.findall(r"\n\s*(\.param(?:\.learnable)?) \{[^}]*?grid-template-columns: ([^;]+);", page))
+    assert set(columns) == {".param", ".param.learnable"}
+    for selector, tracks in columns.items():
+        value = re.findall(r"minmax\([^)]*\)|\S+", tracks)[2]                 # label, slider, value[, MIDI]
+        assert "max-content" in value or value in ("auto", "max-content"), (selector, tracks)
+    assert "row.lastChild.append(btn)" in page                  # ~ goes in the value cell, beside the unit
+    assert re.search(r"\.param \.val \{[^}]*white-space: nowrap", page)    # and stays on its line
+    # in a narrow pane a list or text box shrinks rather than pushing MIDI out past the row's edge
+    assert re.search(r"\.param > select, \.param > input \{[^}]*min-width: 0", page)
+    # an open modulator panel takes the row's second line, so MIDI stays beside ~ (it comes after
+    # the panel in the row, and would otherwise drop under it)
+    assert re.search(r"\.modpanel \{[^}]*grid-row: 2", page)
+
 def test_the_page_takes_its_menu_bar_from_the_host(app):
     bar = app.json("/api/menu?window=main")
     assert [m["label"] for m in bar["menus"]] == ["File", "Edit", "View", "Window", "Help"]
