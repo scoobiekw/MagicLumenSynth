@@ -135,7 +135,7 @@ A moving source the host attaches to a parameter, such as an LFO, an audio band 
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
 
 **Measurement**:
-A number an input keeps up to date, such as a Tracker's x, an audio band or a DMX channel.
+A number an input keeps up to date, such as a Tracker's x, an audio band, a DMX channel or a Media's time remaining.
 _Avoid_: signal, reading, sensor value
 
 **Follower**:
@@ -197,7 +197,7 @@ A picture arriving in real time from outside, over NDI, Spout, Syphon or a webca
 _Avoid_: camera feed, source (ambiguous with Resolume's sources)
 
 **Media**:
-A source module that plays a video, still or audio file. The host owns its position, which follows the Transport or runs free, and its duration (its run time); it plays the file's audio to the host's audio device.
+A source module that plays a video, audio or still file, or a folder of numbered images (#218). The host owns its play head, which runs free until a Show's Transport exists for it to follow, at a speed (negative plays backwards) between in and out points, looping, ping-ponging or once. Intra-frame video (Motion JPEG, DXV, HAP, ProRes) plays backwards and scrubs instantly; long-GOP video (H.264) does both slowly. It publishes its total run time and time remaining, in seconds, as Measurements, and plays an audio file to the host's audio device.
 _Avoid_: clip (a span on a Show), player, movie
 
 **Output**:

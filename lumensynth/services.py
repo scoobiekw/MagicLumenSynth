@@ -100,6 +100,10 @@ dmx_in  A DMX In's universes (#122; dmx.py): the host's DMX source (Graph.dmx, t
                                  universe after it (a pixel map may run on into them); -1: not
                                  watched
 
+media   A Media's file (media_host.py, media.py; #218): before the pass, the frame at its play
+        head, bound as a source module's is (source_frame, source_size, source_live,
+        source_top_first), and its Measurements; it plays on while idle.
+
 tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 1). After the
         pass, its Picture input is drawn small (at most tracking.WORK_WIDTH px wide: every n-th
         pixel, over black, sRGB-encoded) into an RGBA8 texture and read into a pixel buffer
@@ -146,6 +150,7 @@ from . import compositor, mapping as mapping_module, regions, routers, screens, 
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .ffgl_host import FfglService
+from .media_host import MediaService
 from .milkdrop_host import MilkService
 from .shader_host import ShaderService
 
@@ -885,4 +890,4 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "compositor": CompositorService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
-            "milkdrop": MilkService}
+            "milkdrop": MilkService, "media": MediaService}

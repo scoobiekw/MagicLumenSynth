@@ -447,8 +447,21 @@ function control(inst, p) {
       }
       send(addr, t.value);
     };
-    row.append(t, ...(pick ? [pick] : []), document.createElement("span"));
-    update = q => { if (document.activeElement !== t) t.value = q.value; };
+    // A Media's file: Browse and Folder open the app window's dialogs (a browser has none: type it)
+    const browse = p.id === inst.names_file ? [false, true].map(folder => {
+      const b = Object.assign(document.createElement("button"), {className: "small", textContent: folder ? "Folder…" : "Browse…",
+        title: folder ? "A folder of numbered images: an image sequence" : "A video, audio or image file"});
+      b.onclick = async () => {
+        const path = window.pywebview && window.pywebview.api && await window.pywebview.api.pick_media(folder);
+        if (path) { t.value = path; send(addr, path); }
+      };
+      return b;
+    }) : [];
+    row.append(t, ...(pick ? [pick] : []), ...browse, document.createElement("span"));
+    update = q => {
+      if (document.activeElement !== t) t.value = q.value;
+      for (const b of browse) b.hidden = !(window.pywebview && window.pywebview.api);
+    };
   }
   const modUpdate = modulator(p, addr, row);
   return [row, q => { update(q); modUpdate(q); }];
@@ -1068,15 +1081,20 @@ function measuresGroup() {
           const fires = line();
           const what = Object.assign(document.createElement("span"), {className: "label",
             textContent: "↳ " + triggerLabel({...(STATE.triggers || []).find(x => x.address === t.target) || {trigger: t.target}, args: t.args}),
-            title: `Fires ${t.target} once as ${m.label} rises past the level; again only after it falls below level − gap`});
-          const level = number(t.level, "Fires as it rises past this", v => send(CFG.control.measure_trigger + "set", t.index, v, gap.valueAsNumber));
-          const gap = number(t.gap, "Re-arms once it falls this far below the level", v => send(CFG.control.measure_trigger + "set", t.index, level.valueAsNumber, v));
-          levels.push([t, level, gap]);
+            title: `Fires ${t.target} once as ${m.label} rises (or with falls, falls) past the level; again only after it is back past the level by the gap`});
+          const level = number(t.level, "Fires as it passes this", v => send(CFG.control.measure_trigger + "set", t.index, v, gap.valueAsNumber));
+          const gap = number(t.gap, "Re-arms once it is back this far the other side of the level", v => send(CFG.control.measure_trigger + "set", t.index, level.valueAsNumber, v));
+          // falls: fire on the way down past the level (a Media's remaining time reaching 5 s)
+          const fall = Object.assign(document.createElement("input"), {type: "checkbox", checked: !!t.falls});
+          fall.onchange = () => send(CFG.control.measure_trigger + "set", t.index, level.valueAsNumber, gap.valueAsNumber, fall.checked ? 1 : 0);
+          const falls = Object.assign(document.createElement("label"), {title: "Fire as it falls past the level, not as it rises"});
+          falls.append(fall, "falls");
+          levels.push([t, level, gap, fall]);
           const remove = Object.assign(document.createElement("button"), {textContent: "✕", title: "Stop firing this Trigger"});
           remove.onclick = () => send(CFG.control.measure_trigger + "remove", t.index);
           Object.assign(what.style, {flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis",
                                      whiteSpace: "nowrap", color: "var(--dim)"});
-          fires.append(what, "level", level, "gap", gap, remove);
+          fires.append(what, "level", level, "gap", gap, falls, remove);
           el.append(fires);
         }
         const adding = line();
@@ -1086,11 +1104,12 @@ function measuresGroup() {
       el.hidden = !list.length;
     }
     const now = Object.fromEntries(list.flatMap(m => m.triggers.map(t => [t.index, t])));
-    for (const [t, level, gap] of levels) {
+    for (const [t, level, gap, fall] of levels) {
       const live = now[t.index];
       if (!live) continue;
       if (document.activeElement !== level) level.value = live.level;
       if (document.activeElement !== gap) gap.value = live.gap;
+      fall.checked = !!live.falls;
     }
     for (const m of list) {
       readouts[m.name].textContent = fmt(m.value);
@@ -1135,7 +1154,7 @@ function buildInstances(state) {
       names.append(reload);
     }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
-    if (inst.sends_over || inst.receives_over || inst.full_screen) names.append(sends);
+    if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media) names.append(sends);
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, err);
@@ -1264,6 +1283,8 @@ function render(s) {
         fillPick(`pick-sources-${inst.id}`, ["any", ...inst.sources].map(n => new Option(n)));
       }
     }
+    if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
+      u.sends.textContent = inst.media.error || inst.media.status || "";
     if (inst.full_screen) {
       u.sends.textContent = screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing";
       const list = document.getElementById(`displays-${inst.id}`);

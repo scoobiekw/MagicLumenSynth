@@ -189,6 +189,7 @@ from .compositor import is_compositor
 from .matrix import is_matrix
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
+from .media_host import MediaService
 from .services import FullScreenService, SourceService
 from .thumbs import Thumbnails
 from .updater import Updater
@@ -701,6 +702,7 @@ class App:
             is_output = inst is not None and inst.send is not None
             full_screen = is_output and isinstance(inst.send, FullScreenService)
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
+            player = next((s for s in inst.services if isinstance(s, MediaService)), None) if inst else None
             now = host.graph.values(inst) if inst else {}
             system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
@@ -716,6 +718,7 @@ class App:
                                   "receives_over": RECEIVE_SYSTEMS[system],
                                   "sources": host.receives.sources(system),
                                   "names_source": source.name} if source else {}),
+                              **({"media": player.report(), "names_file": "file"} if player else {}),
                               "params": [parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),
                                                    inst.values if inst else None)
                                          for p in (inst.manifest if inst else m).parameters],   # rows grown

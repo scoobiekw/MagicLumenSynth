@@ -102,8 +102,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            Resolume's "disable outputs")
     /lumensynth/measure/trigger/add <name> <Trigger's address> [<args>...]
                                            fire that Trigger when the Measurement crosses a level
-                                           (measure_triggers.py); .../set <index> <level> <gap>,
-                                           .../remove <index> (index: measures()'s "triggers")
+                                           (measure_triggers.py); .../set <index> <level> <gap>
+                                           [<falls 1|0>], .../remove <index> (index: measures()'s
+                                           "triggers")
     /lumensynth/measure/send <name> <1|0>  send a Measurement out over OSC, or stop; feedback
                                            then sends /lumensynth/measure/<name> <value>, at its
                                            capped rate (measure_address: spaces become _)
@@ -251,6 +252,8 @@ def _measure_trigger(raw):
     try:
         m = {"measure": str(raw["measure"]), "target": str(raw["target"]), "args": list(raw.get("args", [])),
              "level": float(raw["level"]), "gap": float(raw.get("gap", measure_triggers_module.GAP))}
+        if raw.get("falls"):
+            m["falls"] = True
     except (KeyError, TypeError, ValueError, AttributeError):
         log.warning("ignored a measure_triggers entry that isn't one: %r", raw)
         return None
@@ -604,7 +607,7 @@ class Host:
             self.clock.load(patch.get("clock"))
             self.fields = {k: copy.deepcopy(v) for k, v in patch.items() if k not in PATCH_FIELDS}
             self.measures_out = list(dict.fromkeys(str(n) for n in patch.get("measures_out", [])))
-            self.measure_triggers = [(m, measure_triggers_module.Crossing(m["level"], m["gap"]))
+            self.measure_triggers = [(m, measure_triggers_module.Crossing(m["level"], m["gap"], "falls" in m))
                                      for m in map(_measure_trigger, patch.get("measure_triggers", [])) if m]
         self._changed()
 
@@ -759,7 +762,8 @@ class Host:
             snap = self.measured
             crossed = [(m["target"], list(m["args"])) for m, crossing in self.measure_triggers
                        if snap.measured(m["measure"])
-                       and crossing.step(snap.value(m["measure"]), seconds, snap.restarts(m["measure"]))]
+                       and crossing.step(snap.value(m["measure"]), seconds, snap.restarts(m["measure"]),
+                                         snap.clocked(m["measure"]))]
             if self.graph is not None:
                 self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading(), self.measured)
             self.time = seconds
@@ -1591,7 +1595,8 @@ class Host:
     def measures(self):
         """The Measurements as of the last frame, for the page: [{"name", "label", "group",
         "polarity", "value", "send", "triggers"}] in the order offered; send: whether it goes out
-        over OSC; triggers: the mappings it fires, [{"index", "target", "args", "level", "gap"}]
+        over OSC; triggers: the mappings it fires, [{"index", "target", "args", "level", "gap"}
+        and "falls": true for one that fires falling]
         (index: its place in the patch's measure_triggers, for /lumensynth/measure/trigger/...)."""
         with self.lock:
             snap, out = self.measured, set(self.measures_out)
@@ -1603,7 +1608,8 @@ class Host:
 
     def _measure_trigger(self, action, args):
         """/lumensynth/measure/trigger/add <measure> <Trigger's address> [<its args>...]: a new
-        mapping (measure_triggers.LEVEL and GAP); .../set <index> <level> <gap>; .../remove
+        mapping (measure_triggers.LEVEL and GAP); .../set <index> <level> <gap> [<falls 1|0>]
+        (falls: it fires falling past the level; left out, it stays as it was); .../remove
         <index>. Kept in the patch."""
         if action == "add":
             if len(args) < 2 or not all(isinstance(a, str) for a in args[:2]):
@@ -1621,12 +1627,19 @@ class Host:
         if action == "remove" and len(args) == 1:
             del self.measure_triggers[n]
             return True, ""
-        if action == "set" and len(args) == 3:
+        if action == "set" and len(args) in (3, 4):
             level, gap = first_number(args[1:2]), first_number(args[2:3])
-            if level is None or gap is None or gap < 0:
-                return False, "not a level and a gap (0 or more)"
+            falls = whole(args[3]) if len(args) == 4 else None
+            if level is None or gap is None or gap < 0 or (len(args) == 4 and falls not in (0, 1)):
+                return False, "not a level, a gap (0 or more) and, if given, falls 1 or 0"
             m, crossing = self.measure_triggers[n]
             m["level"], m["gap"] = crossing.level, crossing.gap = float(level), float(gap)
+            if falls is not None and bool(falls) != crossing.falls:
+                crossing.falls, crossing.armed = bool(falls), False     # the other way: arm afresh
+                if falls:
+                    m["falls"] = True
+                else:
+                    m.pop("falls", None)
             return True, ""
         return False, "not add, set or remove with its arguments"
 
