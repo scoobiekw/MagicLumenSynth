@@ -1167,7 +1167,10 @@ def test_nothing_in_a_parameter_row_covers_its_modulator_or_midi_buttons():
     for selector, tracks in columns.items():
         value = re.findall(r"minmax\([^)]*\)|\S+", tracks)[2]                 # label, slider, value[, MIDI]
         assert "max-content" in value or value in ("auto", "max-content"), (selector, tracks)
-    assert "row.lastChild.append(btn)" in page                  # ~ goes in the value cell, beside the unit
+    # ~ goes in the value cell, beside the unit (not a rate's ÷2 ×2 line, the row's last child there)
+    assert '(row.querySelector(":scope > .val") || row.lastChild).append(btn)' in page
+    # that line takes the row's second line, and an open modulator panel the third
+    assert re.search(r"\.param \.rates \{[^}]*grid-row: 2", page) and re.search(r"\.rates ~ \.modpanel \{[^}]*grid-row: 3", page)
     assert re.search(r"\.param \.val \{[^}]*white-space: nowrap", page)    # and stays on its line
     # in a narrow pane a list or text box shrinks rather than pushing MIDI out past the row's edge
     assert re.search(r"\.param > select, \.param > input \{[^}]*min-width: 0", page)
