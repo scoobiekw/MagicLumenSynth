@@ -4,13 +4,14 @@
 //          Steady: at least half covered) holds (its position in px, its line's direction, 1);
 //          the others (0, 0, 0, 0)
 //   1 ..   each run looks a step away in the 8 directions (and here) and keeps the nearest seed
-//          seen; the steps halve from STEPS_FROM px down to 1, so after them every pixel holds
-//          the nearest seed, give or take a pixel. Steps longer than the canvas copy through.
+//          seen; the steps halve from half the canvas's longer side (rounded up to a power of
+//          two) down to 1, so after them every pixel holds the nearest seed, give or take a
+//          pixel. The manifest's 1 + 14 runs cover canvases up to 16384 px; runs past step 1 copy
+//          through.
 // edges.frag turns it into the Outline wire. The direction is the line's, in turns: 0 along the
 // canvas's x, 0.25 up it (0 .. 0.5: a line has no way round).
 layout(location = 0) out vec4 nearest;
 
-const int STEPS_FROM = 11;          // the first step is 2^11 = 2048 px (the manifest repeats 1 + 12)
 
 float direction(vec2 gradient)      // the line's, across its gradient, in turns 0 .. 0.5
 {
@@ -30,13 +31,14 @@ void main()
         nearest = line >= 0.5 ? vec4(p, direction(gradient), 1.0) : vec4(0.0);
         return;
     }
-    int step_px = 1 << max(STEPS_FROM - (pass_index - 1), 0);
     ivec2 here = ivec2(p), size = ivec2(resolution);
     vec4 best = texelFetch(pass_outline, here, 0);
-    if (step_px >= max(size.x, size.y)) {
+    int steps = int(ceil(log2(float(max(size.x, size.y))))), e = steps - pass_index;   // first: 2^(steps - 1)
+    if (e < 0) {
         nearest = best;
         return;
     }
+    int step_px = 1 << e;
     float best_d = best.a > 0.0 ? distance(best.xy, p) : 1e30;
     for (int y = -1; y <= 1; y++)
         for (int x = -1; x <= 1; x++) {

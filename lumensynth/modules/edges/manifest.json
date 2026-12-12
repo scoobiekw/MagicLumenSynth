@@ -53,7 +53,7 @@
     {"fragment": "canny.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl"], "target": "canny", "repeat": 27,
      "when": {"parameter": "operator", "in": ["canny"]}},
     {"fragment": "outline.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl", "EdgesLines.glsl"], "target": "outline",
-     "format": "rgba32f", "repeat": 13, "when_wired": "outline"},
+     "format": "rgba32f", "repeat": 15, "when_wired": "outline"},
     {"fragment": "edges.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl", "EdgesLines.glsl"]}
   ],
   "services": ["frame_step"]
