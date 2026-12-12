@@ -219,6 +219,18 @@ def _text(raw):
     return bytes(raw).split(b"\0", 1)[0].decode("utf-8", errors="replace").strip()
 
 
+_strnlen = (ctypes.cdll.msvcrt if sys.platform == "win32" else ctypes.CDLL(None)).strnlen
+_strnlen.argtypes, _strnlen.restype = (ctypes.c_void_p, ctypes.c_size_t), ctypes.c_size_t
+
+
+def _c_string(ptr):
+    """The nul-terminated string at `ptr`, MAX_STRING bytes at most, read no further than its nul:
+    a short string that ends just before memory that isn't readable must not be read past
+    (scoobiekw/MagicLumenSynth#270). Both reads are foreign calls, so a bad pointer raises OSError
+    rather than ending the process."""
+    return ctypes.string_at(ptr, _strnlen(ptr, MAX_STRING))
+
+
 def pe_machine(path):
     """The machine a Windows DLL is built for ("x64", "x86", "arm64", or the number), or None for a
     file that isn't a PE image."""
@@ -316,7 +328,7 @@ class Library:
         ptr = self.call(code, value, instance)
         if ptr in (0, FF_FAIL):
             return None
-        return _text(ctypes.string_at(ptr, MAX_STRING))
+        return _text(_c_string(ptr))
 
     def buffer_string(self, code, index, instance=None):
         """A string the plugin writes into a host buffer (FF_GET_PARAM_GROUP, _DISPLAY_NAME), or None."""

@@ -8,6 +8,7 @@ every parameter type, failing and changing its own parameters on purpose), built
 tools/build_ffgl.py into build/ffgl (it builds them here if they are missing). Windows only: on
 Linux and macOS these tests are skipped. The last test loads every plugin in the user's own
 Resolume Extra Effects folder, where there is one."""
+import ctypes
 import json
 import os
 import shutil
@@ -120,6 +121,35 @@ def test_a_plugin_reports_what_it_is(plugins):
     assert info.api >= (2, 1) and info.max_inputs == 2
     pattern = ffgl.read_info(str(plugins / "MoirePattern.dll"))
     assert (pattern.unique_id, pattern.type) == ("MMPE", "effect")
+
+
+def test_a_plugins_string_is_read_no_further_than_its_end():
+    """scoobiekw/MagicLumenSynth#270: a string a plugin returns (a parameter or element name) is
+    read up to its nul, never a fixed length past it: one that ends just before memory that isn't
+    readable (here a guard page; in the tests, wherever MoireSynth's heap happened to end) crashed
+    the read, and the plugin went unlisted for the rest of the process."""
+    kernel = ctypes.windll.kernel32
+    kernel.VirtualAlloc.restype = ctypes.c_void_p
+    kernel.VirtualAlloc.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_uint32)
+    kernel.VirtualProtect.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32,
+                                      ctypes.POINTER(ctypes.c_uint32))
+    kernel.VirtualFree.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32)
+    page = 4096
+    base = kernel.VirtualAlloc(None, 2 * page, 0x3000, 0x04)     # MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE
+    assert base
+    try:
+        assert kernel.VirtualProtect(base + page, page, 0x01, ctypes.byref(ctypes.c_uint32()))   # PAGE_NOACCESS
+        text = b"Ring\0"
+        at = base + page - len(text)                             # its nul is the page's last byte
+        ctypes.memmove(at, text, len(text))
+        lib = ffgl.Library.__new__(ffgl.Library)
+        lib._main = lambda code, value, instance: at
+        assert lib.string(ffgl.FF_GET_PARAMETER_ELEMENT_NAME, 0) == "Ring"
+        ctypes.memmove(base, b"x" * (page - 1) + b"\0", page)    # a long one: still MAX_STRING at most
+        lib._main = lambda code, value, instance: base
+        assert lib.string(ffgl.FF_GET_PARAMETER_NAME, 0) == "x" * ffgl.MAX_STRING
+    finally:
+        kernel.VirtualFree(base, 0, 0x8000)                      # MEM_RELEASE
 
 
 def test_plugins_are_found_in_their_folders_and_offered_under_shaders(ctx, plugins):
