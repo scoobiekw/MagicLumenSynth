@@ -131,6 +131,9 @@
   .modtrack { position: relative; flex: 1 1 100%; height: 8px; background: #0f1114; border: 1px solid var(--line); border-radius: 4px; }
   .modtrack span { position: absolute; top: -1px; width: 3px; height: 8px; margin-left: -1px; }
   .modtrack .base { background: var(--dim); } .modtrack .live { background: var(--accent); }
+  .modtrack .window { top: 0; height: 6px; width: auto; margin: 0; background: #2a3f5a; border-radius: 3px; }
+  .modtrack .handle { top: -4px; width: 7px; height: 14px; margin-left: -3px; background: #cfd3d8; border-radius: 2px; cursor: ew-resize; touch-action: none; }
+  .modwindow { color: var(--dim); }
   .modnow { color: var(--accent); font-variant-numeric: tabular-nums; }
   .viewer { position: relative; background: #000; height: 100%; overflow: hidden; }
   .viewer canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -576,8 +579,42 @@ function modulator(p, addr, row) {
   const track = document.createElement("div"); track.className = "modtrack";
   const base = Object.assign(document.createElement("span"), {className: "base"});
   const live = Object.assign(document.createElement("span"), {className: "live"});
-  track.append(base, live);
-  if (p.type === "float") panel.append(track);
+  // Min..Max (modulators.py): the window, 0..1 along the parameter's curve, that the modulated
+  // value is rescaled onto; a band on the track with a handle at each end to drag.
+  const band = Object.assign(document.createElement("span"), {className: "window"});
+  const win = {min: 0, max: 1};
+  let dragging = null;
+  const readout = Object.assign(document.createElement("span"), {className: "modwindow"});
+  const real = v => {                    // 0..1 along the curve -> the parameter's units
+    if (p.type !== "float") return fmt(v);
+    const [lo, hi] = p.range;
+    return fmt(p.curve === "log" ? lo * (hi / lo) ** v : lo + v * (hi - lo));
+  };
+  const placeWindow = () => {
+    const a = Math.min(win.min, win.max), b = Math.max(win.min, win.max);
+    band.style.left = (a * 100) + "%"; band.style.width = ((b - a) * 100) + "%";
+    handles.min.style.left = (win.min * 100) + "%"; handles.max.style.left = (win.max * 100) + "%";
+    readout.textContent = `Min ${real(win.min)}  Max ${real(win.max)}`;
+  };
+  const handles = {};
+  for (const k of ["min", "max"]) {
+    const h = handles[k] = Object.assign(document.createElement("span"), {className: "handle " + k,
+      title: (k === "min" ? "Min" : "Max") + ": drag to set the window the modulated value stays in; double-click resets"});
+    h.onpointerdown = e => { dragging = k; h.setPointerCapture(e.pointerId); e.preventDefault(); };
+    h.onpointermove = e => {
+      if (dragging !== k) return;
+      const r = track.getBoundingClientRect();
+      win[k] = Math.round(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * 1000) / 1000;
+      placeWindow();
+      send(mod + k, win[k]);
+    };
+    h.onpointerup = h.onpointercancel = () => { dragging = null; };
+    h.ondblclick = () => { win[k] = k === "min" ? 0 : 1; placeWindow(); send(mod + k, win[k]); };
+  }
+  track.append(band, base, live, handles.min, handles.max);
+  if (p.type !== "float") base.hidden = live.hidden = true;
+  panel.append(readout, track);
+  placeWindow();
   row.append(panel);
   const idle = el => document.activeElement !== el;
   return q => {
@@ -594,8 +631,9 @@ function modulator(p, addr, row) {
     for (const e of lfoOnly) e.hidden = !m || follower;
     for (const e of followerOnly) e.hidden = !follower;
     depth.parentNode.hidden = !m;
-    track.hidden = !m;
+    track.hidden = readout.hidden = !m;
     if (!m) { now.textContent = ""; return; }
+    if (!dragging && m.min !== undefined) { win.min = m.min; win.max = m.max; placeWindow(); }
     if (follower) {
       if (idle(gain)) gain.value = fmt(m.gain);
       if (idle(attack)) attack.value = fmt(m.attack);

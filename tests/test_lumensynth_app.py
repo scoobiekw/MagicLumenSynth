@@ -545,7 +545,7 @@ def test_the_page_takes_its_addresses_and_limits_from_the_host(app):
     page, _ = app.get("/")
     assert b"/lumensynth/" not in page
     learn = config["midi_learn"]                # what MIDI learn takes, for the page's MIDI buttons
-    assert learn == {"types": ["float", "choice", "toggle", "trigger"], "mod": ["depth", "rate", "gain", "attack", "release"]}
+    assert learn == {"types": ["float", "choice", "toggle", "trigger"], "mod": ["depth", "rate", "gain", "attack", "release", "min", "max"]}
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/angle/mod/depth"})["ok"]
     assert app.post("/api/midi/learn", {"address": None})["ok"]
 

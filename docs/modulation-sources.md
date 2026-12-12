@@ -54,8 +54,13 @@ Modulator**, either an LFO or a Follower; stacking them stays out of scope.
 | `attack` | seconds to rise: a one-pole filter's time constant on the way up |
 | `release`| seconds to fall: the same on the way down |
 | `depth`  | -1..+1, as the LFO's |
+| `min`, `max` | 0..1 along the parameter's curve, as the LFO's: the Window (default 0 and 1) |
 
-- The applied value is `clamp(curve(norm(base) + depth x shaped))`, as an LFO's is. A unipolar
+- The applied value is `clamp(curve(norm(base) + depth x shaped))`, as an LFO's is, rescaled
+  onto the modulator's Min..Max: `curve(min + (max - min) x clamp01(norm(base) + depth x
+  shaped))`. With the defaults (0 and 1) that is the same; with Min 0.2 and Max 0.6 the value
+  stays within 0.2..0.6 of the range, depth still scaling the swing inside it. A patch writes
+  `min` and `max` only when they aren't the defaults, so older patches load and save as they were. A unipolar
   Measurement pushes the parameter one way from its base; a bipolar one swings it both ways.
   For example, Geometry's `position_x` (range -1..1), with base 0 and depth 0.5, follows a
   Tracker's `x` one-to-one.

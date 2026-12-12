@@ -59,9 +59,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/mod/<setting>[/norm]
-                                           its modulator's shape, sync, rate, phase or depth,
-                                           or a Follower's source, gain, attack, release or
-                                           depth (modulators.py), attaching one; shape "off"
+                                           its modulator's shape, sync, rate, phase, depth, min
+                                           or max, or a Follower's source, gain, attack, release,
+                                           depth, min or max (modulators.py), attaching one; shape "off"
                                            removes it, source "lfo" makes it an LFO
     /lumensynth/<router>/program <n>       a Bus router's (bus_router.py) direct cut of input n to Program,
                                            at its quantize point
@@ -1793,7 +1793,7 @@ class Host:
                         out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
                     if mod is not None:
                         out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
-                                for k, v in mod.settings().items()]
+                                for k, v in mod.shown().items()]
                 if routers.of(inst) is not None:    # how many inputs a controller's row offers
                     out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
                 if mapping_module.is_mapping(inst):     # its surfaces' corners

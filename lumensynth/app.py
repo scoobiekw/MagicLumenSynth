@@ -257,7 +257,7 @@ def parameter(p, value, values=None):
         mod = values.mods.get(p.id)
         if mod is not None:
             live = values.modulated(p)
-            out.update(mod=mod.settings(), live=live)
+            out.update(mod=mod.shown(), live=live)
             if p.type == "float":
                 out["live_norm"] = float(to_norm(p, live))
     if p.type == "float":
