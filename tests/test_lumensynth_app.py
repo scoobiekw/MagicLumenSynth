@@ -1119,6 +1119,7 @@ def test_nothing_in_a_parameter_row_covers_its_modulator_or_midi_buttons():
     # the panel in the row, and would otherwise drop under it)
     assert re.search(r"\.modpanel \{[^}]*grid-row: 2", page)
 
+
 def test_the_page_takes_its_menu_bar_from_the_host(app):
     bar = app.json("/api/menu?window=main")
     assert [m["label"] for m in bar["menus"]] == ["File", "Edit", "View", "Window", "Help"]
