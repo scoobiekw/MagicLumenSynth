@@ -3860,7 +3860,7 @@ const graphPane = (() => {
     boxesG.textContent = "";
     for (const b of graph.instances) drawBox(b);
     drawWires();
-    if (pending && pending.every(id => places[id])) { selected = new Set(pending); pending = null; }
+    if (pending) { selected = new Set(pending.filter(id => places[id])); pending = null; }   // a paste's
     selected = new Set([...selected].filter(id => places[id]));
     if (wire && !graph.wires.some(w => w.to.join("/") === wire)) wire = null;
     select(selected.size ? {boxes: [...selected]} : wire ? {wire} : null);

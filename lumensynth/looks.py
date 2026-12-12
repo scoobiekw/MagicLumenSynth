@@ -115,7 +115,7 @@ def _fresh_name(inst, new_id, taken):
     the performer's own gets a number while another instance has it ("Grade 2")."""
     old = inst.get("name")
     if not isinstance(old, str) or not old.strip() or old == readable(str(inst.get("id"))) or old == inst.get("id"):
-        return readable(new_id)
+        old = readable(new_id)
     name, n = old, 2
     while name.lower() in taken:
         name, n = f"{old} {n}", n + 1
@@ -127,9 +127,11 @@ def _add_edits(patch, instances, wires, fresh_names=False, offset=(0, 0)):
     them to `patch` with new ids (renumber), and {old id: new id}. fresh_names: new display names
     too (_fresh_name), and Followers of a copied instance's Measurements follow the copy; offset:
     added to each position. Raises ManifestError for instances or wires that can't be added."""
-    if not (isinstance(instances, list) and instances and all(isinstance(i, dict) and isinstance(i.get("module"), str)
-                                                              for i in instances) and isinstance(wires, list)):
-        raise ManifestError("there are no boxes to add: instances, each with a module, and the wires between them")
+    if not (isinstance(instances, list) and instances and isinstance(wires, list)
+            and all(isinstance(i, dict) and isinstance(i.get("id"), str) and isinstance(i.get("module"), str)
+                    and isinstance(i.get("mods", {}), dict) for i in instances)):
+        raise ManifestError("there are no boxes to add: instances, each with an id and a module, and the wires "
+                            "between them")
     names = renumber(instances, patch["instances"])      # new names: none the patch has, or had
     if len(names) != len(instances):
         raise ManifestError("two of the boxes to add have the same id")

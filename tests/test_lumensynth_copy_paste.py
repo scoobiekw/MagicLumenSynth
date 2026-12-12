@@ -133,11 +133,20 @@ def test_the_clipboard_text_is_readable_json_in_the_looks_shape_and_pastes_into_
 @pytest.mark.parametrize("junk", ["", "hello", "[1, 2]", "{}", '{"instances": []}', '{"instances": [3]}',
                                   '{"instances": [{"id": "a"}]}',
                                   '{"instances": [{"id": "a", "module": "key"}], "wires": [{"from": ["b", "x"], "to": ["a", "picture"]}]}',
-                                  '{"format": 99, "instances": [{"id": "a", "module": "key"}]}'])
+                                  '{"format": 99, "instances": [{"id": "a", "module": "key"}]}',
+                                  '{"instances": [{"module": "key"}]}',
+                                  '{"instances": [{"id": "a", "module": "key", "mods": [1]}]}'])
 def test_junk_on_the_clipboard_is_refused_with_a_message(junk):
     with pytest.raises(ManifestError) as e:
         looks.paste_edits(chain_into_compositor(), looks.read_clipboard(junk))
     assert str(e.value)
+
+
+def test_a_default_name_another_box_already_shows_is_told_apart():
+    patch = chain_into_compositor()
+    patch["instances"][0]["name"] = "Key 2"                 # media1, renamed
+    after, ids = paste(patch, looks.cut(patch, ["key1"]))
+    assert by_id(after)["key2"]["name"] == "Key 2 2"
 
 
 def test_pasting_at_a_point_puts_the_selections_top_left_there():
@@ -219,6 +228,15 @@ def test_pasting_junk_through_the_host_changes_nothing(ctx):
             with pytest.raises(ManifestError):
                 node_graph.paste(h, junk)
             assert h.patch() == before
+
+
+def test_paste_with_inputs_into_a_patch_whose_same_named_source_lacks_the_port_leaves_that_wire_out(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(pattern_chain())
+        text = node_graph.copy_text(h, ["color1"])         # its input: pattern1/picture
+        h.load_patch({"format": 4, "instances": [{"id": "pattern1", "module": "router"}], "wires": []})
+        ids = node_graph.paste(h, text, inputs=True)
+        assert ids == ["color1"] and h.patch()["wires"] == []
 
 
 def test_copy_of_nothing_or_an_unknown_box_is_refused(ctx):

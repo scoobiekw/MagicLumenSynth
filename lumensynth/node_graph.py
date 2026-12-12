@@ -386,8 +386,12 @@ def _paste(host, clip, at, offset, inputs):
     if at is not None and not looks._point(list(at) if isinstance(at, (list, tuple)) else at):
         raise ManifestError(f"paste at [x, y], not {at!r}")
     batch, ids = looks.paste_edits(host.patch(), clip, at=at, offset=offset, inputs=inputs)
+    # an input from an instance of this patch without that output (another patch's, same id) is left out
+    outputs = {iid: {p.id for p in inst.manifest.outputs} for iid, inst in host.graph.instances.items()}
+    batch = [e for e in batch if not (e["op"] == "add_wire" and e["from"][0] in outputs
+                                      and e["from"][1] not in outputs[e["from"][0]])]
     # the copies have positions, so the boxes without one would move below them: pin those where
-    # they are drawn, in the same edit
+    # they are drawn, in the same edit (so they keep those positions from now on, as if moved)
     pins = [{"op": "place", "id": b["id"], "position": [round(v) for v in b["place"]]}
             for b in describe(host)["instances"] if b["position"] is None]
     host.apply_edits(pins + batch)                 # one live edit: one undo step (#247)
