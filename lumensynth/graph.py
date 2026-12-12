@@ -62,8 +62,8 @@ port's wire. On each run it also sees
 and each host service's port_uniforms for that port.
 
 A module with several passes (manifest "passes") runs those before its own first, in order, each
-into its target: two textures (16- or 32-bit float, linear filtering, edges clamped) made with the
-instance and kept, so a pass that reads its own target reads it as the run before left it
+into its target: two textures (16- or 32-bit float, linear filtering, edges clamped) made the
+first time a pass draws it and kept (a target not drawn yet reads as 1x1 transparent black), so a pass that reads its own target reads it as the run before left it
 (ping-pong). Each sees what the module's own pass sees (above), plus
   uniform int pass_index, pass_count    which run this is (0 ..) of how many this frame
 and every pass, the module's own included, reads the targets as
@@ -360,9 +360,6 @@ class Graph:
                     except moderngl.Error as e:
                         raise moderngl.Error(f"pass {n} ({p.target}): {e}") from e
                     inst.prepasses.append((prog, self.ctx.vertex_array(prog, [])))
-                for t, fmt in m.targets.items():
-                    if t not in inst.targets:
-                        inst.targets[t] = self._target(fmt)
             except moderngl.Error as e:
                 inst.error = f"{inst.label} didn't compile: {e}"
                 self._release_pass(inst)
@@ -650,11 +647,9 @@ class Graph:
             service.after(inst, values, self.on_air)
         self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
 
-    @staticmethod
-    def _bind_targets(inst, unit):
+    def _bind_targets(self, inst, unit):
         for k, t in enumerate(inst.manifest.targets):
-            if t in inst.targets:               # a failed module may have none
-                inst.targets[t].texture.use(unit + k)
+            (inst.targets[t].texture if t in inst.targets else self.empty).use(unit + k)   # not drawn yet: 1x1 black
 
     def _prepasses(self, inst, values, unit):
         """Run inst's passes before its own, each into its target (manifest "passes"), skipping
@@ -663,7 +658,10 @@ class Graph:
         for p, (program, vao) in zip(inst.manifest.prepasses, inst.prepasses):
             if p.when_wired is not None and (inst.id, p.when_wired) not in self.watched:
                 continue
-            target, runs = inst.targets[p.target], p.runs(values)
+            runs = p.runs(values)
+            if runs and p.target not in inst.targets:     # made when first drawn, so unused passes take no memory
+                inst.targets[p.target] = self._target(p.format)
+            target = inst.targets.get(p.target)
             if "pass_count" in program:
                 program["pass_count"].value = runs
             for k in range(runs):

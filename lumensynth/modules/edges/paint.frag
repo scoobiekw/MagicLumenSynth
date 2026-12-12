@@ -3,7 +3,8 @@
 // pixel looks over an ellipse stretched along the edge flow (pass_tensor) by its anisotropy, split
 // into 8 overlapping sectors; it takes the sectors' means, weighted towards the flattest (least
 // variance, sharpness Q), so areas flatten into patches while an edge, which no sector straddles,
-// stays sharp. In sRGB-encoded values (as the eye weighs differences), premultiplied; out linear.
+// stays sharp. In sRGB-encoded values (as the eye weighs differences), premultiplied, so light over
+// 1 is clipped to 1; out linear.
 // Samples are taken every paint / SAMPLES_ACROSS px (bilinear), so its cost doesn't grow with it.
 layout(location = 0) out vec4 painted;
 

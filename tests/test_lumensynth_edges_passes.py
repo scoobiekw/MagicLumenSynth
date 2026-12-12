@@ -68,6 +68,7 @@ def test_the_passes_run_only_for_what_uses_them(ctx):
         r.frame(SQUARE)
         r.frame(SQUARE)
         assert pre_runs(r) == 0                                         # Sobel, no Paint: one pass
+        assert r.host.graph.instances["edges1"].targets == {}          # and no memory for the others
         for change in ({"operator": "flow_dog"}, {"operator": "canny"}, {"operator": "dog", "paint": 4}):
             r.set(**change)
             before = pre_runs(r)
