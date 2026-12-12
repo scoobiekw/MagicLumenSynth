@@ -337,7 +337,21 @@ uniform mat3 to_input;      // the unit square -> the input region (frame-relati
 uniform ivec2 flip;
 uniform int turn;           // quarter turns clockwise
 uniform float opacity;      // the surface's (premultiplied: it scales all four)
-out vec4 picture;
+uniform vec4 soft;          // its soft edges, left, right, top, bottom: shares of the input region
+uniform vec2 blend_curve;   // the Mapping's blend power p and centre luminance L
+uniform vec3 blend_gamma;   // its gamma times each channel's, r, g, b
+layout(location = 0) out vec4 picture;
+layout(location = 1) out vec4 zone;     // r 1 in a soft edge: no black level there (MappingService)
+
+// The soft-edge ramp at distance d from an edge, for a soft width w (#64's blend curve, before
+// its gamma): t = d / w, f(t) = L·(2t)^p below the middle, 1 − (1 − L)·(2 − 2t)^p above it.
+float ramp(float d, float w) {
+    if (w <= 0.0 || d >= w) return 1.0;
+    float t = clamp(d / w, 0.0, 1.0);
+    return t < 0.5 ? blend_curve.y * pow(2.0 * t, blend_curve.x)
+                   : 1.0 - (1.0 - blend_curve.y) * pow(2.0 - 2.0 * t, blend_curve.x);
+}
+
 void main() {
     vec2 p = vec2(gl_FragCoord.x / out_size.x, 1.0 - gl_FragCoord.y / out_size.y);
     vec3 q = to_unit * vec3(p, 1.0);
@@ -349,6 +363,24 @@ void main() {
     vec3 r = to_input * vec3(uv, 1.0);
     vec2 at = r.xy / r.z;
     picture = lumen_picture(texture(source, vec2(at.x, 1.0 - at.y)), source_kind) * opacity;
+    // soft edges, in the input region's own 0..1 space (uv): they follow the content through
+    // the pin. They dim the light, not the coverage: alpha stays, so the edge goes dark, as a
+    // projector's must, rather than showing what is beneath. A per-pixel blend weight (a camera
+    // calibration's, #195) would multiply f here.
+    float f = ramp(uv.x, soft.x) * ramp(1.0 - uv.x, soft.y) * ramp(uv.y, soft.z) * ramp(1.0 - uv.y, soft.w);
+    picture.rgb *= pow(vec3(f), 1.0 / blend_gamma);
+    bool soft_here = uv.x < soft.x || 1.0 - uv.x < soft.y || uv.y < soft.z || 1.0 - uv.y < soft.w;
+    // premultiplied over, as the picture: what covers a soft edge decides whether one shows there
+    zone = vec4(soft_here ? 1.0 : 0.0, 0.0, 0.0, picture.a);
+}
+"""
+
+BLACK_LEVEL = """uniform sampler2D zone;      // 1 where a surface's soft edge is (SURFACE's second output)
+uniform float level;
+out vec4 picture;
+void main() {
+    float outside = 1.0 - texelFetch(zone, ivec2(gl_FragCoord.xy), 0).r;
+    picture = vec4(vec3(level * outside), outside);     // added; outside the soft edges: opaque
 }
 """
 
@@ -440,15 +472,18 @@ def _gl_matrix(h):
 
 class MappingService(SendService):
     """A Mapping's output (mapping.py): before its pass, draws its surfaces at its own size into
-    a linear, premultiplied texture, multiplied by its masks' coverage (drawn only when they
-    change), which its pass fits into the canvas; after it, encodes that
+    a linear, premultiplied texture, lifted by its black level outside the soft edges, then
+    multiplied by its masks' coverage (drawn only when they change), so a mask stays black; the
+    edit overlay goes over it all. Its pass fits that into the canvas; after it, encodes that
     as Video Out's frames are and sends it under `sender` (empty: nothing is sent)."""
 
     def __init__(self, graph):
         super().__init__(graph)
         ctx = graph.ctx
-        self.output = self.output_fbo = None
+        self.output = self.output_fbo = self.zone = self.picture_fbo = None
         self.surface_program = ctx.program(vertex_shader=SURFACE_VERTEX, fragment_shader=PRELUDE + SURFACE)
+        self.black_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + BLACK_LEVEL)
+        self.black_vao = ctx.vertex_array(self.black_program, [])
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self._key, self._surfaces = None, []    # the surfaces as last drawn, and their matrices
@@ -495,11 +530,17 @@ class MappingService(SendService):
         return out
 
     def _draw(self, inst, mapping, size, params):
-        """Each visible surface in order, times its opacity (its per-surface parameters,
-        <surface id>_visible and _opacity), premultiplied over those beneath."""
+        """Each visible surface in order, times its soft edges through the blend curve (the
+        blend_* parameters) and its opacity (its per-surface parameters, <surface id>_visible
+        and _opacity), premultiplied over those beneath; each marks its soft edges in self.zone."""
         ctx, prog = self.graph.ctx, self.surface_program
         surfaces = self._geometry(mapping["surfaces"])
         prog["out_size"].value = (float(size[0]), float(size[1]))
+        g = float(params["blend_gamma"])
+        for name, value in (("blend_curve", (float(params["blend_power"]), float(params["blend_luminance"]))),
+                            ("blend_gamma", tuple(g * float(params[f"blend_gamma_{c}"]) for c in "rgb"))):
+            if name in prog:
+                prog[name].value = value
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
         try:
@@ -513,12 +554,28 @@ class MappingService(SendService):
                 self.sampler.use(0)
                 for name, value in (("source", 0), ("source_kind", kind), ("box", box), ("to_unit", to_unit),
                                     ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
-                                    ("opacity", float(min(opacity, 1.0)))):
+                                    ("opacity", float(min(opacity, 1.0))), ("soft", tuple(float(v) for v in s["soft"]))):
                     if name in prog:
                         prog[name].value = value
                 self.surface_vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
         finally:
             self.sampler.clear(0)
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+
+    def _black_level(self, level):
+        """Lift the output by `level` (linear light) outside the surfaces' soft edges (self.zone),
+        making it opaque there: the overlap's two projectors' black is brighter than one's."""
+        ctx = self.graph.ctx
+        self.zone.use(0)
+        self.black_program["zone"].value = 0
+        self.black_program["level"].value = float(level)
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE, moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA
+        try:
+            self.picture_fbo.use()
+            self.black_vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
 
@@ -562,7 +619,7 @@ class MappingService(SendService):
                 ctx.disable(moderngl.BLEND)
             self._mask_key = key
             self.coverage_draws += 1
-        self.output_fbo.use()
+        self.picture_fbo.use()
         self.coverage.use(0)
         self.apply_program["coverage"].value = 0
         ctx.enable(moderngl.BLEND)
@@ -616,25 +673,31 @@ class MappingService(SendService):
     def uniforms(self, params, unit):
         size = self.output_size(params)
         if self.output is None or self.output.size != size:
-            for obj in (self.output_fbo, self.output):
+            for obj in (self.picture_fbo, self.output_fbo, self.output, self.zone):
                 if obj is not None:
                     obj.release()
             self.output = self.graph.ctx.texture(size, 4, dtype="f2")
             self.output.filter = (moderngl.LINEAR, moderngl.LINEAR)
             self.output.repeat_x = self.output.repeat_y = False
-            self.output_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output])
+            self.zone = self.graph.ctx.texture(size, 4)     # the soft edges' places, for black level
+            self.output_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output, self.zone])
+            self.picture_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output])     # without the zone
         self.output_fbo.use()
         self.output_fbo.clear()
         inst = self._owner()
         if not params["blackout"]:              # else black, under the edit overlay
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
             if params["test_card"]:
+                self.picture_fbo.use()
                 self._test_card(inst, size)     # instead of the picture
             else:
                 self._draw(inst, mapping, size, params)
+            if params["black_level"] > 0 and not params["test_card"]:
+                self._black_level(params["black_level"])    # before the masks: they stay black
+            self.picture_fbo.use()              # the output alone: self.zone stays as drawn
             self._masks(mapping["masks"], size)     # over either: the card shows what the masks leave
         if params["edit"]:
-            self.output_fbo.use()
+            self.picture_fbo.use()
             self._edit_overlay(inst, size)
         self.output.use(unit)
         return {"mapping_output": unit, "mapping_size": (float(size[0]), float(size[1]))}
@@ -659,9 +722,10 @@ class MappingService(SendService):
         return (inst.extra.get(mapping_module.FIELD) or {}).get("screen")
 
     def release(self):
-        for obj in (self.surface_vao, self.surface_program, self.sampler, self.overlay_vao, self.overlay_program,
-                    self.card_vao, self.card_program, self.card, self.output_fbo, self.output, self.mask_vao,
-                    self.mask_program, self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
+        for obj in (self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler,
+                    self.overlay_vao, self.overlay_program, self.card_vao, self.card_program, self.card,
+                    self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao, self.mask_program,
+                    self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
             if obj is not None:
                 obj.release()
         super().release()

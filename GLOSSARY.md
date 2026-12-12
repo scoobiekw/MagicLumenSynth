@@ -224,6 +224,18 @@ _Avoid_: crop, input selection
 A surface's four corners on the output, mapped with a true perspective (homography), so flat faces stay flat.
 _Avoid_: keystone, quad warp
 
+**Soft edge**:
+A surface edge feathered to blend with an overlapping projector: a share of its input region (`soft`: left, right, top, bottom) across which the picture fades out through the Mapping's **blend curve** (`blend_power`, `blend_luminance`, `blend_gamma` and a gamma per channel), so two projectors' opposite soft edges add up to even light (#70).
+_Avoid_: edge blend (for one edge), feather (that is a mask's)
+
+**Black level**:
+A Mapping's `black_level`: light added outside its soft edges, so the overlap's two projectors' black doesn't show as a grey band.
+_Avoid_: black compensation, pedestal
+
+**Blend helper**:
+The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap (default 15 %).
+_Avoid_: blend wizard, auto blend (that is camera calibration's)
+
 **Mask**:
 A shape on a Mapping's output, after the warp, that blacks out its inside (or, inverted, keeps only its inside), with a feather, an on/off and rounded (bezier) points (#71). Moving a surface never moves a mask. What it leaves of each pixel is the mask's own coverage, not a field's **Coverage**.
 _Avoid_: matte, cut-out
