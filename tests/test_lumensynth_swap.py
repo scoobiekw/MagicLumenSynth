@@ -255,6 +255,7 @@ def test_look_on_the_starter_rig_brings_rings_onto_input_2_and_a_second_look_swa
         assert h.apply_control_message("/lumensynth/routera/look", [2, "Rings"])
         gid = swap.feeding(h.patch(), ["routera", "input2"])
         assert groups.find(h.patch(), gid)["library"]["name"] == "Rings"
+        assert h.history()["undo"] == "Swap Rings to Rings"         # the rig's input 2 is a Group already
         assert h.apply_control_message("/lumensynth/routera/look", [2, "Spirals"])
         assert swap.feeding(h.patch(), ["routera", "input2"]) == gid
         assert groups.find(h.patch(), gid)["library"]["name"] == "Spirals"
@@ -282,6 +283,15 @@ def test_look_save_groups_the_chain_and_saves_it_to_the_group_library(ctx, tmp_p
         assert gid is not None and set(groups.find(h.patch(), gid)["members"]) == {"fringes", "left", "right"}
         assert h.apply_control_message("/lumensynth/router1/look/save", [1, "Circles"])    # saved over, as Looks were
         assert h.group_library.read("Circles")["revision"] == 2
+
+
+def test_look_onto_a_hand_built_chain_is_undone_as_adding_the_group(ctx, tmp_path):
+    with make_host(ctx, tmp_path) as h:
+        h.load_patch(copy.deepcopy(PATTERNS))
+        h.apply_edits([{"op": "add_instance", "instance": {"id": "router1", "module": "router"}},
+                       {"op": "add_wire", "from": ["fringes", "picture"], "to": ["router1", "input1"]}])
+        h.load_look("router1", 1, "grid")
+        assert h.history()["undo"] == "Add Grid on Router 1 input1"
 
 
 def test_saved_looks_are_in_the_group_library_after_the_first_start(ctx, tmp_path):

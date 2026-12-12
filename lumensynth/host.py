@@ -1554,7 +1554,11 @@ class Host:
             target = self._look_target(router_id, input_)
             kept = self._library_name(name)
             gid = swap_module.feeding(patch, target)
-            label = swap_module.label(patch, gid, kept) if gid else None
+            if gid:
+                label = swap_module.label(patch, gid, kept)
+            else:
+                router = next(i for i in patch["instances"] if i["id"] == target[0])
+                label = f"Add {kept} on {router.get('name') or router['id']} {target[1]}"
             self.apply_edits(swap_module.look_edits(patch, doc, target, kept), label=label)
 
     def rename_instance(self, old, new):
