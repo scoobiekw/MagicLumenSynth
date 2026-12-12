@@ -93,7 +93,8 @@ the host reads the manifest and runs the passes. A manifest says:
   history           past frames the module's shader reads by age (history.py has the rest):
                     [{"id", "of": "<input port id>" | "output", "frames": n | "<float id>",
                     "max_frames": n}]. "of" names an input (not a growing row) or "output", the
-                    main output as last drawn; "frames" is a count or the float parameter that sets
+                    main output as last drawn (or with "port": "<output id>", that output, drawn
+                    every frame though nothing reads it: a loop of the module's own); "frames" is a count or the float parameter that sets
                     it, up to "max_frames" (needed with a parameter; history.MAX_FRAMES at most).
                     The host adds HISTORY_PRECISION, how its frames are stored; a module with no
                     outputs or a per-port pass keeps none, and no parameter of the module may take
@@ -564,9 +565,12 @@ def _history(raw, inputs, outputs, params, where):
         taken = {f"history_{hid}", f"history_{hid}_count"} & ids
         if taken:
             raise ManifestError(f"{where}: parameter {taken.pop()} takes a name history {hid} declares")
-        of = h.get("of")
+        of, port = h.get("of"), h.get("port")
         if of != "output" and not any(p.id == of and not p.grows for p in inputs):
             raise ManifestError(f"{where}: history {hid} is of \"output\" or an input port, not {of!r}")
+        if port is not None and (of != "output" or not any(p.id == port for p in outputs)):
+            raise ManifestError(f"{where}: history {hid}'s port is one of its outputs, with of \"output\", "
+                                f"not {port!r}")
         frames, most = h.get("frames"), h.get("max_frames")
         if most is None and _whole(frames):
             most = frames
@@ -580,7 +584,7 @@ def _history(raw, inputs, outputs, params, where):
                      and "max_frames" in h for p in params):
             raise ManifestError(f"{where}: history {hid}'s frames is a whole number or a float parameter's id "
                                 f"(with max_frames), not {frames!r}")
-        out.append(History(hid, of, frames, most))
+        out.append(History(hid, of, frames, most, port))
     return tuple(out)
 
 

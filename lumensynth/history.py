@@ -4,9 +4,11 @@ own main output, kept on the GPU for its shader to read by age.
 A manifest asks for them (manifest.py):
 
   "history": [{"id": "past", "of": "<input port id>" | "output", "frames": n | "<float id>",
-               "max_frames": n}]
+               "max_frames": n, "port": "<output port id>"}]
 
-`of` is an input port (not a growing row) or "output", the module's main output as it was drawn.
+`of` is an input port (not a growing row) or "output", the module's main output as it was drawn,
+or with `port` that output of the module (rendered every frame, though nothing else reads it), so
+a module can keep a loop of its own apart from what it shows (the Feedback: #258).
 `frames` is a fixed count, or a float parameter of the module that sets it (rounded, 1 at least);
 `max_frames` caps it (needed with a parameter; with a count it defaults to the count). The host
 adds manifest.HISTORY_PRECISION to a module that keeps history: how each frame is stored, per instance.
@@ -58,6 +60,7 @@ class History:
     of: str                     # an input port's id, or "output"
     frames: object              # a whole number, or the id of the float parameter that sets it
     max_frames: int
+    port: str = None            # of "output": the output port kept, None for the main output
 
     def length(self, values):
         """How many frames it keeps, for an instance's parameter values."""

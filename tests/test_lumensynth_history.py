@@ -89,6 +89,23 @@ def test_a_bad_history_is_refused_at_load(tmp_path, hist):
         manifest(tmp_path, [hist], params=[{"id": "mode", "type": "choice", "choices": ["a"], "default": "a"}])
 
 
+def test_a_history_of_the_output_can_name_another_output_port(tmp_path):
+    raw = {"id": "m", "version": "1.0.0", "outputs": [{"id": "out", "kind": "picture"}, {"id": "loop", "kind": "picture"}],
+           "history": [{"id": "kept", "of": "output", "port": "loop", "frames": 1}], "passes": [{"fragment": "m.frag"}]}
+    (tmp_path / "manifest.json").write_text(json.dumps(raw))
+    (tmp_path / "m.frag").write_text("void main() {}")
+    assert load_manifest(tmp_path).history == (history.History("kept", "output", 1, 1, "loop"),)
+
+
+@pytest.mark.parametrize("hist", [
+    {"id": "kept", "of": "output", "port": "nothing", "frames": 1},     # no such output
+    {"id": "kept", "of": "source", "port": "out", "frames": 1},         # a port is an output's
+])
+def test_a_history_names_an_output_port_it_has(tmp_path, hist):
+    with pytest.raises(ManifestError):
+        manifest(tmp_path, [hist])
+
+
 def test_history_ids_are_unique(tmp_path):
     with pytest.raises(ManifestError):
         manifest(tmp_path, [{"id": "a", "of": "output", "frames": 1}, {"id": "a", "of": "source", "frames": 2}])
@@ -189,6 +206,14 @@ def test_a_one_frame_history_of_the_output_reads_the_last_frame(host):
     frames(host, 4)
     assert value(host, "echo1") == 5.0          # each frame its last plus 1
     assert value(host, "echo1", "count") == 1.0     # it holds one frame
+    assert host.status()["errors"] == {}
+
+
+def test_a_history_of_another_output_keeps_it_though_nothing_reads_it(host):
+    host.load_patch({"format": 3, "instances": [{"id": "loop1", "module": "loop_test"}], "wires": []})
+    frames(host, 4)
+    assert value(host, "loop1") == 0.5
+    assert value(host, "loop1", "loop") == 4.0      # each frame its last plus 1, from the first
     assert host.status()["errors"] == {}
 
 
