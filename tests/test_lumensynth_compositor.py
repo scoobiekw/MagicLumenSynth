@@ -208,4 +208,4 @@ def test_wiring_past_sixteen_layers_is_refused(host):
 
 def test_it_is_listed_under_mix_and_route():
     m = load_manifest(os.path.join(MODULES_DIR, "compositor"))
-    assert node_graph.group(m) == "Mix and route"
+    assert node_graph.category(m) == "Mix and route"

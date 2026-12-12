@@ -87,7 +87,7 @@ def test_the_add_menu_shows_shaders_by_kind_as_their_folders_nest_and_adds_from_
     write(where["Shadertoy"] / "Toys" / "Toy.json", TABS)
     with make_host(ctx, tmp_path) as host:
         menu = node_graph.describe(host)["menu"]
-        assert set(labels(menu)) <= set(node_graph.GROUPS) and "Shaders" in labels(menu)
+        assert set(labels(menu)) <= set(node_graph.CATEGORIES) and "Shaders" in labels(menu)
         shaders = submenu(menu, "Shaders")
         assert labels(submenu(shaders, "ISF")) == ["Glitch", "Glow"]
         assert [i["module"] for i in submenu(shaders, "ISF", "Glitch", "Deep")] == ["isf_tear"]

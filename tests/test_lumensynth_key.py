@@ -398,6 +398,6 @@ def test_a_transparent_input_stays_transparent(ctx):
 
 def test_it_is_in_add_module_under_process(ctx):
     m = load_manifest(MODULES_DIR / "key")
-    assert node_graph.group(m) == "Process"
+    assert node_graph.category(m) == "Process"
     assert [o.id for o in m.outputs] == ["picture", "matte"]
     assert [i.id for i in m.inputs] == ["picture"]                      # no background: the Mixer's job

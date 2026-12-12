@@ -33,6 +33,12 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         a Compositor's z order (compositor.py): its layer ports, bottom first, kept in the
         instance's "order" (omitted when empty). Compiles nothing. Wiring a layer takes it out of
         the order, so it lands on top.
+    add_instance and insert_instance take "group": a Group's id, which the new instance joins (a
+        box added inside an opened Group).
+    {"op": "group", "ids": [...]}, ungroup, show_on_group, remove_from_group, rename_control: a
+        Group's record (groups.py has their forms), kept in the patch's "groups". Compile nothing.
+        rename and place take a Group's id as they take an instance's. Every batch ends with
+        groups.prune, so a Group never names an instance the patch hasn't.
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
 an edit that applies, applies, also to what is on air. Each batch that changes the graph is one
 step of the node graph's Undo (graph_history.py): the Host takes [{"op": "undo"}] and
@@ -42,16 +48,17 @@ own undo).
 import copy
 import re
 
-from . import compositor, mapping
+from . import compositor, groups, mapping
 from .manifest import ManifestError
 from .messages import PREFIX
 
 ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = (
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
     "view", "order")                            # edit ops
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, *mapping.OPS)  # edits that compile nothing (an order only
-                                                # rebinds; a Mapping's surfaces: its service draws
-                                                # the new ones on the next frame)
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, *mapping.OPS, *groups.OPS)   # edits that compile nothing (an
+                                                # order only rebinds; a Mapping's surfaces: its
+                                                # service draws the new ones on the next frame; a
+                                                # Group is a view)
 HIDDEN = "hidden"                               # an instance's hidden ports (a Matrix's grid)
 ADD_INSTANCE = PREFIX + "/instance/add"         # <module> [<id>]
 REMOVE_INSTANCE = PREFIX + "/instance/remove"   # <id>
@@ -83,8 +90,9 @@ def _port(value, what):
 
 
 def free_id(patch, module):
-    """The first `<module><n>` (n from 1) no instance in the patch has, ignoring case."""
-    taken = {str(i.get("id", "")).lower() for i in patch["instances"]}
+    """The first `<module><n>` (n from 1) no instance or Group in the patch has, ignoring case
+    (Group ids come from the same pool, so none shadows an instance's address)."""
+    taken = {str(i.get("id", "")).lower() for i in patch["instances"]} | {g.lower() for g in groups.ids(patch)}
     n = 1
     while f"{module}{n}".lower() in taken:
         n += 1
@@ -124,6 +132,8 @@ def _add(patch, inst):
     inst.setdefault("name", readable(str(inst["id"])))
     if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
+    if groups.find(patch, str(inst["id"])) is not None:
+        raise ManifestError(f"there is already a Group {inst['id']!r}")
     patch["instances"].append(inst)
     return inst
 
@@ -133,6 +143,7 @@ def apply(patch, edits, main_ports=None):
     Raises ManifestError for an edit that can't apply to it; the Host checks modules and ports.
     main_ports(instance dict) gives its module's (main input, main output) port ids, None where
     it has none: insert_instance needs it."""
+    original = patch
     patch = copy.deepcopy(patch)
     patch.setdefault("instances", [])
     patch.setdefault("wires", [])
@@ -141,7 +152,7 @@ def apply(patch, edits, main_ports=None):
     for edit in edits:
         op = edit.get("op") if isinstance(edit, dict) else None
         if op == ADD:
-            _add(patch, edit.get("instance"))
+            groups.join(patch, edit.get("group"), _add(patch, edit.get("instance"))["id"])
         elif op == INSERT:
             dst, inp = _port(edit.get("on"), "on")
             dst = _find(patch, dst)
@@ -149,6 +160,7 @@ def apply(patch, edits, main_ports=None):
             if wire is None:
                 raise ManifestError(f"no wire into {dst}/{inp}")
             inst = _add(patch, edit.get("instance"))
+            groups.join(patch, edit.get("group"), inst["id"])
             main_in, main_out = main_ports(inst) if main_ports else (None, None)
             if main_in is None:
                 raise ManifestError(f"{inst['module']} has no input to take the wire in")
@@ -157,6 +169,10 @@ def apply(patch, edits, main_ports=None):
             patch["wires"].remove(wire)
             patch["wires"] += [{"from": list(wire["from"]), "to": [inst["id"], main_in]},
                                {"from": [inst["id"], main_out], "to": [dst, inp]}]
+        elif op in (PLACE, NAME) and groups.find(patch, edit.get("id")) is not None:
+            _group_box(groups.find(patch, edit.get("id")), op, edit)
+        elif op in groups.OPS:
+            groups.apply(patch, edit, free_id, _find)
         elif op == PLACE:
             iid = _find(patch, edit.get("id"))
             inst = next(i for i in patch["instances"] if i["id"] == iid)
@@ -223,7 +239,24 @@ def apply(patch, edits, main_ports=None):
             patch["wires"] = kept
         else:
             raise ManifestError(f"not an edit: {edit!r}")
+    groups.prune(patch)
+    if groups.FIELD in patch:
+        groups.check(original, patch)       # e.g. a grouped Bus router wired from outside: refused
     return patch
+
+
+def _group_box(group, op, edit):
+    """place or rename on a Group's box."""
+    if op == PLACE:
+        if edit.get("position") is None:
+            group.pop("position", None)
+        else:
+            group["position"] = _position(edit.get("position"))
+        return
+    name = edit.get("name")
+    if not isinstance(name, str):
+        raise ManifestError(f"a name is text, not {name!r}")
+    group["name"] = name.strip() or group["id"]
 
 
 def _unorder(patch, iid, port):

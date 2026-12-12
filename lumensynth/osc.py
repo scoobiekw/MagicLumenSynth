@@ -14,6 +14,7 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
                                            or Hz when free), phase 0..1, depth -1..1, min and
                                            max 0..1 (the window it swings in)
     /lumensynth/<instance>/<param>/mod/<setting>/norm   rate, phase, depth, min or max as 0..1
+    /lumensynth/<group>/<control>          a Group's Control: its inner parameter (and /norm, /mod/...)
     /lumensynth/<router>/program <n>       cut input n straight to a Router's Program (at its quantize)
     /lumensynth/<router>/preview <n>       line input n up on its Preview (at once)
     /lumensynth/<router>/take              swap Program and Preview (a Trigger, at its quantize)
