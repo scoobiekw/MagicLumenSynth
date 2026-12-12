@@ -89,8 +89,8 @@ cards one at a time.
 The motion key keys what changed since the frame before, and the Tracker's optical flow measures
 which way it moved: `Motion/flow_x` and `flow_y` (across and up and down) and `Motion/swirl`
 (round). Moving across the camera turns the Rings' **Flow** (rings grow or shrink), up and down
-tilts the Film's fringes (but the Film's Path is a full-coverage Phase wire, so its tilt fringes
-aren't drawn and the tilt shows no change), and a circling hand spins the kaleidoscope (**Stir**). The Followers'
+shifts the Film's colours (its **Path offset**: the Film's tilt fringes aren't drawn under a
+wired Path, so a Follower on its tilt would change nothing, scoobiekw/MagicLumenSynth#280), and a circling hand spins the kaleidoscope (**Stir**). The Followers'
 release is long (1.5 to 2 s), so a stir carries on after you stop, like a spoon in a cup.
 
 ### `camera_clean_plate.json`: Camera: clean plate, walk in to cut

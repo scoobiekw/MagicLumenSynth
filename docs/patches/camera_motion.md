@@ -14,26 +14,22 @@ moved, with optical flow:
 |---|---|---|
 | `Motion/flow_x` | movement across, left (−) or right (+) | the Rings' Flow: the rings grow or shrink |
 | `Motion/swirl` | movement round in a circle, either way | the Stir's Spin: the kaleidoscope turns |
-| `Motion/flow_y` | movement up (−) or down (+) | the Film's Tilt angle (but see below: it shows no change) |
+| `Motion/flow_y` | movement up (−) or down (+) | the Film's Path offset: the rings' colours shift |
 
-Sweep a hand across the camera and the rings flow outwards or inwards; stir the air in front
+Sweep a hand across the camera and the rings flow outwards or inwards; move it up and down and
+their colours shift; stir the air in front
 of it in a circle and the kaleidoscope spins, and carries on spinning for a moment after you
 stop, like a spoon stirred in a cup.
 
 What to look for: **Motion (the Tracker)** tints whatever is moving; hold still and it goes
 quiet. **Film** shows white-light rings; **Stir** folds them into an 8-segment kaleidoscope.
 
-**A known issue.** `Motion/flow_y` is wired to the Film's Tilt angle, but the Film's Path is a
-Phase wire at full coverage, and Interference only draws its tilt fringes where Path has no
-coverage. So moving up and down doesn't change the picture. The guide describes the patch as it
-is; Try this shows a way to make up and down play something.
-
 ## How it's built
 
 ```
 Camera (Camera In) ──► Motion (Tracker, motion key) ──► Measurements: flow_x, flow_y, swirl ...
 Rings (Pattern, zone plate) ─phase─► Path ─► Film (Interference, white) ──► Stir (Geometry, kaleidoscope) ──► Video Out
-   ▲ Flow ← Motion/flow_x                       ▲ Tilt ← Motion/flow_y          ▲ Spin ← Motion/swirl
+   ▲ Flow ← Motion/flow_x                       ▲ Path offset ← Motion/flow_y   ▲ Spin ← Motion/swirl
 ```
 
 | Module | Settings that matter | Followers |
@@ -41,7 +37,7 @@ Rings (Pattern, zone plate) ─phase─► Path ─► Film (Interference, white
 | **Camera** (Camera In) | device any, Fit fill | |
 | **Motion** (Tracker) | Key motion, Threshold 0.08, Dish radius 2 | |
 | **Rings** (Pattern) | zone plate, Spacing 0.06 | `Motion/flow_x` → Flow, gain 4, Depth 0.5 (±4 cycles/s), attack 0.1 s, release 1.5 s |
-| **Film** (Interference) | Light white | `Motion/flow_y` → Tilt angle, gain 4, Depth 0.25, attack 0.1 s, release 1.5 s |
+| **Film** (Interference) | Light white | `Motion/flow_y` → Path offset, gain 4, Depth 0.1 (±1000 nm), attack 0.1 s, release 1.5 s |
 | **Stir** (Geometry) | Mirror kaleidoscope, Segments 8, Edge mirror | `Motion/swirl` → Spin, gain 4, Depth 0.5 (±4 turns a bar), attack 0.1 s, release 2 s |
 
 ## Why it's built that way
@@ -64,14 +60,19 @@ Rings (Pattern, zone plate) ─phase─► Path ─► Film (Interference, white
 - **A zone plate into Path**, as in [Newton's rings](interference_and_polarization.md): its
   phase grows with the square of the distance, so flowing it makes the coloured rings grow out
   of the centre or shrink into it.
+- **Up and down play the Path offset, not the Tilt angle.** Interference draws its own tilt
+  fringes only where nothing covers its Path, and the zone plate's Phase covers all of it, so a
+  Follower on Tilt angle would change nothing (the patch once did that:
+  scoobiekw/MagicLumenSynth#280). Path offset adds to every pixel's path difference, so it
+  shifts the rings' colours through the orders, and its Depth 0.1 (±1000 nm) is about two orders
+  either way.
 - **The kaleidoscope after the Film**, so the swirl you make is turned into a symmetric,
   spinning picture, the clearest thing for a circling gesture to play.
 
 ## Try this
 
-- Move the Film's Follower from Tilt angle to **Path offset** (take the modulator off Tilt angle,
-  and add a Follower of `Motion/flow_y` on Path offset, Depth 0.1, release 1.5 s). Now up and
-  down shift the rings' colours.
+- Unplug the Rings from the Film's Path and move the Film's Follower to **Tilt angle**: with
+  nothing in Path, the Film draws straight tilt fringes, and up and down now turn them.
 - Raise **Threshold** to 0.3: only big, fast movements key. Lower it to 0.03 and the camera's
   own noise starts to count.
 - Turn the Tracker's **Invert** on: it keys what stayed *still*. Hold still and see yourself

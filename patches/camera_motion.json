@@ -1,7 +1,7 @@
 {
   "format": 4,
   "name": "Camera: motion and flow",
-  "description": "Motion and optical flow: the Tracker keys what changed since the last frame and measures which way it moved. Wave across to grow or shrink the rings, up and down to tilt the film, circle your hand to stir the kaleidoscope.",
+  "description": "Motion and optical flow: the Tracker keys what changed since the last frame and measures which way it moved. Wave across to grow or shrink the rings, up and down to shift their colours, circle your hand to stir the kaleidoscope.",
   "stage_white": 5200.0,
   "layout": {
     "windows": [
@@ -127,12 +127,12 @@
         "light": "white"
       },
       "mods": {
-        "tilt_angle": {
+        "path_offset": {
           "source": "Motion/flow_y",
           "gain": 4,
           "attack": 0.1,
           "release": 1.5,
-          "depth": 0.25
+          "depth": 0.1
         }
       }
     },
