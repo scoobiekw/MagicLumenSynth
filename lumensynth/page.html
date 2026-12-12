@@ -429,8 +429,10 @@ function control(inst, p) {
     for (const c of p.choices) sel.append(new Option(choiceLabel(c), c));
     sel.onchange = () => send(addr, sel.value);
     sel.ondblclick = reset;
-    row.append(sel, document.createElement("span"));
-    update = q => { if (document.activeElement !== sel) sel.value = q.value; };
+    const note = document.createElement("span");      // a history's precision: the memory it takes
+    row.append(sel, note);
+    update = q => { if (document.activeElement !== sel) sel.value = q.value;
+                    note.textContent = q.memory || ""; };
   } else if (p.type === "toggle") {
     const cb = Object.assign(document.createElement("input"), {type: "checkbox"});
     cb.onchange = async () => {
@@ -1593,7 +1595,8 @@ function render(s) {
   const rtp = s.midi.rtpmidi ? (s.midi.rtpmidi.running ? `rtpMIDI on ${s.midi.rtpmidi.port}` : s.midi.rtpmidi.error) : "";
   const usb = s.midi.usb_midi ? (s.midi.usb_midi.port ? `USB MIDI: ${s.midi.usb_midi.port}` : (s.midi.usb_midi.error || "USB MIDI: no port"))
                               : "USB MIDI needs python-rtmidi";
-  $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, `frame ${s.frame}`].filter(Boolean).join("  ·  ");
+  $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, s.history_memory && s.history_memory.text,
+                              `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi);
   groupLibraryPanel.update(s);
   dmxPanel.update(s);
@@ -1931,7 +1934,8 @@ const menubar = (() => {
   }
   // File > Settings: the ports (settings.read_ports), kept for the next start. A port the command
   // line gave this run says so: it wins over the one kept here while it is given. Then the frame
-  // rate and its headroom (settings.read_frame_rate), which take effect at once.
+  // rate and its headroom (settings.read_frame_rate), and the GPU memory the modules' histories
+  // may take (settings.read_history), which take effect at once.
   async function settingsDialog() {
     const st = await api("/api/settings");
     const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI"};
@@ -1971,12 +1975,24 @@ const menubar = (() => {
     tr.insertCell().append(headroom, " %");
     tr.insertCell().textContent = "of a frame the render may take; over it the status line's fps turns amber";
     box.append(ft, Object.assign(document.createElement("p"), {textContent:
-      `The frame rate changes at once. As it comes: ${st.frame_rate_defaults.rate} fps, ${Math.round(st.frame_rate_defaults.headroom * 100)} % headroom.`}), error);
+      `The frame rate changes at once. As it comes: ${st.frame_rate_defaults.rate} fps, ${Math.round(st.frame_rate_defaults.headroom * 100)} % headroom.`}));
+    box.append(Object.assign(document.createElement("h3"), {textContent: "History memory"}));
+    const [blo, bhi] = st.history_range;
+    const budget = Object.assign(document.createElement("input"), {type: "number", min: blo, max: bhi, step: 0.25,
+      value: st.history.budget_gb, id: "historyBudget"});
+    const ht = document.createElement("table");
+    tr = ht.insertRow();
+    tr.insertCell().textContent = "Budget";
+    tr.insertCell().append(budget, " GB");
+    tr.insertCell().textContent = "of GPU memory the modules' past frames may take between them";
+    box.append(ht, Object.assign(document.createElement("p"), {textContent:
+      `A module whose history would go over it passes its input through until it fits. As it comes: ${st.history_defaults.budget_gb} GB.`}), error);
     const save = async () => {
       const ports = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
       const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100};
-      const r = await api("/api/settings", {ports, frame_rate});
-      if (r.ok) return dialog("Settings", "Saved. The frame rate is in use now; changed ports take effect the next time MagicLumenSynth starts.");
+      const history = {budget_gb: Number(budget.value)};
+      const r = await api("/api/settings", {ports, frame_rate, history});
+      if (r.ok) return dialog("Settings", "Saved. The frame rate and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.");
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
       show();
     };
@@ -1984,6 +2000,7 @@ const menubar = (() => {
       for (const k in inputs) inputs[k].value = st.defaults[k];
       rate.value = String(st.frame_rate_defaults.rate);
       headroom.value = Math.round(st.frame_rate_defaults.headroom * 100);
+      budget.value = st.history_defaults.budget_gb;
       show();
     };
     const show = () => dialog("Settings", box, [["Save", save], ["As they come", defaults], ["Cancel", null]]);

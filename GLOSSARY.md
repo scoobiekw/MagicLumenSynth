@@ -84,6 +84,14 @@ _Avoid_: mask, alpha (except in a picture)
 Wires that lead from a module back to itself; the wire that closes the loop carries the previous frame.
 _Avoid_: cycle, recursion
 
+**History**:
+Past frames a module keeps of one of its inputs or of its own output, which its shader reads by age (1 is the last frame); stored at a precision the module's instance chooses, within the History budget.
+_Avoid_: buffer, delay line (Delay is one module that uses a history), feedback loop (a wire, not a module's own memory)
+
+**History budget**:
+The GPU memory, set in Settings, that every module's History may take between them; a module that would go over it passes its input through until it fits.
+_Avoid_: cache, VRAM limit
+
 **MilkDrop preset**:
 A `.milk` file (MilkDrop 1 and 2's format, which NestDrop, Winamp, projectM and BeatDrop all play; `.milk2` is MilkDrop 3's double preset): base values, per-frame and per-pixel equations, custom waves and shapes, and HLSL warp and composite shaders. The host draws one as a **preset module** (docs/adr/0006).
 _Avoid_: NestDrop preset (NestDrop is one app that plays them), MilkDrop plugin (the Winamp visualiser, not the preset); preset alone (a module Preset is a set of parameter values)

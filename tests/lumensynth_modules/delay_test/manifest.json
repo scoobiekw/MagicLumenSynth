@@ -1,0 +1,21 @@
+{
+  "id": "delay_test",
+  "version": "1.0.0",
+  "name": "Delay (tests only)",
+  "inputs": [
+    {"id": "source", "kind": "picture"}
+  ],
+  "outputs": [
+    {"id": "late", "kind": "picture"},
+    {"id": "count", "kind": "picture"},
+    {"id": "moved", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "age", "type": "float", "range": [0, 100], "default": 1},
+    {"id": "length", "type": "float", "range": [1, 600], "default": 10, "whole": true}
+  ],
+  "history": [{"id": "past", "of": "source", "frames": "length", "max_frames": 600}],
+  "passes": [
+    {"fragment": "delay_test.frag"}
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "echo",
+  "version": "1.0.0",
+  "name": "Echo (tests only)",
+  "inputs": [
+    {"id": "source", "kind": "picture"}
+  ],
+  "outputs": [
+    {"id": "out", "kind": "picture"},
+    {"id": "count", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "add", "type": "float", "range": [0, 10], "default": 1}
+  ],
+  "history": [{"id": "last", "of": "output", "frames": 1}],
+  "passes": [
+    {"fragment": "echo.frag"}
+  ]
+}

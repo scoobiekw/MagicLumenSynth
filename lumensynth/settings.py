@@ -8,7 +8,8 @@ and dev); Magic Moire Studio's MOIRE_CONFIG_DIR doesn't, so each app can have it
 It holds last_patch.json: the running patch, written a moment after every change, so the
 host reopens where the performer left off; presets/<module>/<name>.json, the Presets
 (presets.py); ports.json, the ports set in File > Settings (read_ports, write_ports); and
-frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate); dmx.json and
+frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate); history.json,
+the GPU memory the modules' histories may take (read_history, write_history); dmx.json and
 audio.json, DMX in's and audio in's settings (read_dmx, read_audio). store.py reads
 and writes what else is kept here.
 """
@@ -40,6 +41,10 @@ DEFAULT_DMX = {"protocol": "both", "interface": "", "universes": [], "answer_art
 DMX_PROTOCOLS = ("artnet", "sacn", "both")
 DMX_UNIVERSES = {"artnet": (0, 0x7FFF), "sacn": (1, 63999)}     # Art-Net's Port-Address; E1.31's
 HEADROOM_RANGE = (0.5, 1.0)
+HISTORY = "history.json"
+# The GPU memory, in GB, the modules' histories (history.py) may take between them.
+DEFAULT_HISTORY = {"budget_gb": 2.0}
+HISTORY_BUDGET_RANGE = (0.25, 64.0)
 # Audio in (audio.py's AudioIn): the device by name and PortAudio host API ("" device: none,
 # nothing captures) and its kind, an input or an output device (what it plays: audio.KINDS), the
 # input trim in dB, and the four band edges in Hz (low, mid and high lie between them).
@@ -246,6 +251,40 @@ def write_audio(folder, doc):
     """Keep the Audio settings (check_audio's; raises ValueError for settings that won't do)."""
     doc = check_audio(doc)
     write_json(os.path.join(folder, AUDIO), doc)
+    return doc
+
+
+def check_history(doc):
+    """The history setting as it will be kept: {"budget_gb": GB in HISTORY_BUDGET_RANGE}; left out,
+    the default. Raises ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_HISTORY):
+        raise ValueError(f"the history setting must have {sorted(DEFAULT_HISTORY)}")
+    budget = {**DEFAULT_HISTORY, **doc}["budget_gb"]
+    if isinstance(budget, bool) or not isinstance(budget, (int, float, str)):
+        raise ValueError("the history budget must be a number of GB")
+    try:
+        budget = float(str(budget).strip())
+    except ValueError:
+        raise ValueError(f"the history budget must be a number of GB, not {doc['budget_gb']!r}") from None
+    low, high = HISTORY_BUDGET_RANGE
+    if not low <= budget <= high:
+        raise ValueError(f"the history budget must be from {low:g} to {high:g} GB, not {budget:g}")
+    return {"budget_gb": budget}
+
+
+def read_history(folder):
+    """The history setting kept in the settings folder (history.json), else DEFAULT_HISTORY (also
+    for a file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_history(read_json(os.path.join(folder, HISTORY), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_HISTORY)
+
+
+def write_history(folder, doc):
+    """Keep the history setting (check_history's; raises ValueError for one that won't do)."""
+    doc = check_history(doc)
+    write_json(os.path.join(folder, HISTORY), doc)
     return doc
 
 

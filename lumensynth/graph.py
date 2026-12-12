@@ -41,6 +41,9 @@ What a module's fragment shader sees (the host puts this in front of its GLSL):
                               a wire's standard readings, as a picture and as one number,
                               weighted by a field's coverage (see PRELUDE)
   float lumen_cos_cycles(float t): cos(2 pi t), accurate where a driver's cos isn't
+  per history <id>:           vec4 history_<id>(float age), vec4 history_<id>(float age, vec2 at)
+                              and int history_<id>_count: its past frames (manifest "history";
+                              history.py says how they read, are kept and fill)
   per host service:           what the service sets (services.py)
 The module declares its own uniforms and its outputs, each as
 `layout(location = i) out vec4 <name>;` with i its index in the manifest's outputs.
@@ -56,6 +59,12 @@ port's wire. On each run it also sees
   uniform int port_index      the port's number (1 for <row>1)
   per per-port parameter <id>: port_<id>, that port's copy of it (as any parameter's type)
 and each host service's port_uniforms for that port.
+
+A module's histories are rings of textures on its instance (Instance.histories, history.Ring),
+made on its first frame that isn't the warm-up and counted against history_budget (bytes, the
+host's: File > Settings). A module they would take the total over gets none: it passes its main
+input through with the reason in `errors` (Instance.refused) and tries again each frame. A live
+edit carries them over (take_over); a new graph (a patch load, a resize) starts them empty.
 """
 import re
 from dataclasses import dataclass, field
@@ -64,8 +73,8 @@ import moderngl
 import numpy as np
 
 from .clock import ClockReading
-from . import on_air
-from .manifest import KINDS, MIX
+from . import history, on_air
+from .manifest import HISTORY_PRECISION, KINDS, MIX
 from .measurements import Measurements
 from .params import Values
 from .receives import Receives
@@ -175,6 +184,8 @@ class Instance:
     error: str = None                               # why its pass failed (it passes its main input through)
     kept: dict = field(default_factory=dict)        # an FFGL plugin's saved values its module has no
                                                     # parameter for, saved back as they were (host._kept)
+    histories: dict = field(default_factory=dict)   # history id -> its frames (history.Ring)
+    refused: str = None                             # why it holds no history: over the budget
 
     @property
     def send(self):
@@ -266,6 +277,11 @@ class Graph:
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
         self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
         self.map_selected = {}  # Mapping id -> the surface its editor has selected (the Host's)
+        self.history_budget = history.DEFAULT_BUDGET     # bytes the histories may take (the Host's)
+        self.frame = 0          # frames run (history.Ring.begin tells one from the next)
+        self._warming = False   # in the warm-up: modules read no history (none is made yet)
+        self._writer = None     # the pass that writes histories (history.Writer), made when first used
+        self.no_history = ctx.texture_array((1, 1, 1), 4, dtype="f2")      # what a module without its ring reads
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
@@ -288,16 +304,17 @@ class Graph:
         self._release_pass(inst)
         if not m.outputs:                   # no pass (a Viewer): nothing to compile
             return
-        if inst.error is None:
+        if inst.error is None and inst.refused is None:
             try:
                 drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
+                drives += history.declarations(m.history)
                 fragment = (_variant(m.fragment, 1, [0]) if m.per_port_pass
                             else _variant(_mixed(m.fragment) if m.mix else m.fragment, len(m.outputs), rendered))
                 self.compiles += 1
                 inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + fragment)
             except moderngl.Error as e:
                 inst.error = f"{inst.label} didn't compile: {e}"
-        if inst.error is not None:
+        if inst.error is not None or inst.refused is not None:
             self.compiles += 1
             inst.program = self.ctx.program(vertex_shader=VERTEX,
                                             fragment_shader=_passthrough(m.inputs[0].id if m.inputs else None,
@@ -356,11 +373,11 @@ class Graph:
         """Run every pass once off air, so the first live frame pays no compile or first-draw
         cost, then clear every wire: the first live frame reads what a fresh patch would.
         Outputs open their senders but send nothing."""
-        self.on_air = False
+        self.on_air, self._warming = False, True
         try:
             self.run(time, everything=True)
         finally:
-            self.on_air = True
+            self.on_air, self._warming = True, False
         self.ran, self._fresh = set(), set()
         for inst in self.order:
             for fbo in self._framebuffers(inst):
@@ -377,6 +394,7 @@ class Graph:
         is on air or watched (on_air.py), or `everything` (the warm-up)."""
         self.clock = clock
         self.frame_time = time
+        self.frame += 1
         active = set(self.instances) if everything else on_air.running(self, self.watching)
         self._run_these(active, time)
         for inst in self.order:
@@ -402,6 +420,8 @@ class Graph:
     def _run(self, inst, time):
         if not inst.manifest.outputs:       # no pass (a Viewer)
             return
+        if inst.manifest.history:
+            self._keep_history(inst)
         try:
             self._pass(inst, time)
         except Exception as e:          # a pass that won't run: from now on, pass the main input through
@@ -410,6 +430,82 @@ class Graph:
             inst.error = f"{inst.label} didn't run: {e}"
             self._build(inst)
             self._pass(inst, time)
+        if inst.histories:
+            self._write_history(inst, output=True)
+
+    def _keep_history(self, inst):
+        """Before inst's pass: its rings as its parameters want them, within the budget (or none,
+        refused), each started on this frame, and its input histories' frames written."""
+        if self._warming:
+            return
+        refused = inst.refused
+        if inst.error is not None:              # a failed module keeps none
+            self._drop_history(inst)
+        else:
+            values = self.values(inst)
+            precision = values[HISTORY_PRECISION.id]
+            want = {h.id: (self.size, h.length(values), precision) for h in inst.manifest.history}
+            for hid, ring in list(inst.histories.items()):
+                if ring.spec != want[hid]:
+                    ring.release()
+                    del inst.histories[hid]
+            used = self.history_used - sum(r.bytes for r in inst.histories.values())
+            total = self.history_need(inst, values)
+            if used + total > self.history_budget:
+                self._drop_history(inst)
+                inst.refused = history.refusal(inst.label, total, self.history_budget, used)
+            else:
+                inst.refused = None
+                try:
+                    for h in inst.manifest.history:
+                        if h.id not in inst.histories:
+                            inst.histories[h.id] = history.Ring(self.ctx, self.size, want[h.id][1], precision, h.of)
+                except moderngl.Error as e:     # the GPU wouldn't (out of memory, too many layers)
+                    self._drop_history(inst)
+                    inst.refused = f"{inst.label} couldn't keep its history: {e}"
+        if inst.refused != refused and (inst.refused is None or refused is None):
+            self._build(inst)                   # to its own pass, or to passing its input through
+        for ring in inst.histories.values():
+            ring.begin(self.frame)
+        self._write_history(inst, output=False)
+
+    def _write_history(self, inst, output):
+        """Write this frame into inst's output histories (`output`) or its input histories."""
+        for h in inst.manifest.history:
+            ring = inst.histories.get(h.id)
+            if ring is None or (h.of == "output") != output:
+                continue
+            if self._writer is None:
+                self._writer = history.Writer(self.ctx)
+            if output:
+                source = inst.outputs[inst.manifest.outputs[0].id].texture
+            else:
+                found = self.wire_texture(inst, h.of)
+                source = found[0] if found else None
+            ring.write(self._writer, source)
+
+    def history_need(self, inst, values=None):
+        """Bytes inst's histories take at its parameters now (`values`: Graph.values'), held or not."""
+        values = self.values(inst) if values is None else values
+        precision = values.get(HISTORY_PRECISION.id, HISTORY_PRECISION.default)
+        return sum((h.length(values) + 1) * history.frame_bytes(self.size, precision) for h in inst.manifest.history)
+
+    @staticmethod
+    def _drop_history(inst):
+        for ring in inst.histories.values():
+            ring.release()
+        inst.histories = {}
+
+    @property
+    def history_used(self):
+        """Bytes the histories hold, all modules'."""
+        return sum(r.bytes for inst in self.instances.values() for r in inst.histories.values())
+
+    def history_memory(self):
+        """{"used", "budget": bytes, "instances": {instance id: bytes its histories hold}}."""
+        held = {iid: sum(r.bytes for r in inst.histories.values()) for iid, inst in self.instances.items()
+                if inst.histories}
+        return {"used": sum(held.values()), "budget": self.history_budget, "instances": held}
 
     def _pass(self, inst, time):
         m = inst.manifest
@@ -442,6 +538,17 @@ class Graph:
                 continue
             self._set(inst, "lumen_mix" if m.mix and p.id == MIX.id else p.id, _uniform(p, v))
         unit = len(self._samplers(m))
+        for k, h in enumerate(m.history):
+            ring = inst.histories.get(h.id)
+            if ring is not None:
+                found = ring.uniforms(h.id, unit + k)
+            else:
+                self.no_history.use(unit + k)
+                found = {name.format(id=h.id): v for name, v in history.NONE.items()}
+                found[f"lumen_history_{h.id}"] = unit + k
+            for name, v in found.items():
+                self._set(inst, name, v)
+        unit += len(m.history)
         for service in inst.services:
             for name, v in service.uniforms(values, unit).items():
                 self._set(inst, name, v)
@@ -534,6 +641,13 @@ class Graph:
         compile and run counts go on from its, and a feedback loop both have keeps its memory
         (the wire that closes it reads old's last frame, not black)."""
         self.compiles += old.compiles
+        self.frame = old.frame
+        for iid, inst in self.instances.items():           # histories carry on
+            was = old.instances.get(iid)
+            if was is not None and (was.manifest.id, was.manifest.version) == (inst.manifest.id, inst.manifest.version) \
+                    and old.size == self.size:
+                self._drop_history(inst)
+                inst.histories, was.histories = was.histories, {}
         for iid, n in old.runs.items():
             if iid in self.instances:
                 self.runs[iid] = self.runs.get(iid, 0) + n
@@ -571,8 +685,9 @@ class Graph:
 
     @property
     def errors(self):
-        """{instance id: why its pass failed} for the instances passing their main input through."""
-        return {i.id: i.error for i in self.order if i.error is not None}
+        """{instance id: why its pass failed, or why it holds no history} for the instances
+        passing their main input through."""
+        return {i.id: i.error or i.refused for i in self.order if i.error is not None or i.refused is not None}
 
     def read(self, instance_id, port=None):
         """An instance's output (its main output by default): float32 RGBA, top row first."""
@@ -601,8 +716,12 @@ class Graph:
                 obj.release()
         for inst in self.instances.values():
             self._release_pass(inst)
+            self._drop_history(inst)
             for w in inst.outputs.values():
                 w.texture.release()
             for service in inst.services:
                 service.release()
         self.empty.release()
+        self.no_history.release()
+        if self._writer is not None:
+            self._writer.release()

@@ -251,6 +251,23 @@ def test_file_settings_sets_the_frame_rate_and_headroom_at_once(app):
     assert wait_for_target(app, 60)["target"] == 60
 
 
+def test_file_settings_sets_the_history_budget_at_once_and_the_state_shows_it(app):
+    got = app.json("/api/settings")
+    assert got["history"] == got["history_defaults"] == {"budget_gb": 2.0}
+    assert got["history_range"] == [0.25, 64.0]
+    assert app.json("/api/state")["history_memory"] == {"used": 0, "budget": 2 * 1024 ** 3, "text": "",
+                                                       "kept_by": []}       # no module keeps one
+    try:
+        assert app.post("/api/settings", {"history": {"budget_gb": 3}}) == {"ok": True,
+                                                                           "history": {"budget_gb": 3.0}}
+        assert app.json("/api/state")["history_memory"]["budget"] == 3 * 1024 ** 3
+        refused = app.post("/api/settings", {"history": {"budget_gb": 100}})
+        assert refused["ok"] is False and "0.25 to 64 GB" in refused["error"]
+        assert app.json("/api/settings")["history"] == {"budget_gb": 3.0}
+    finally:
+        app.post("/api/settings", {"history": got["history_defaults"]})
+
+
 def test_a_controller_sets_the_frame_rate_and_is_sent_what_it_runs_at(app):
     """The TouchOSC layout's FPS row: /lumensynth/frame_rate sets File > Settings' frame rate,
     and feedback sends it back with /lumensynth/fps, the readout."""
