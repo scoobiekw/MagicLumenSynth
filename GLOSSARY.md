@@ -323,7 +323,7 @@ An Effect that draws its picture back under itself, moved, faded and walked roun
 _Avoid_: echo, ghosts (Copies), feedback loop (the wires)
 
 **Edges**:
-An Effect that draws clean lines along its picture's edges: by **Sobel** (lines on both sides of an edge) or **DoG** (a difference of Gaussians: thinner lines on the dark side), or, from a phase or coordinates wire, along that wire's exact **Contours**. The lines take one colour, the picture's own, or a hue from which way the edge faces, over transparent, black or the picture. Its `lines` output is the lines alone (white, alpha the line), its `strength` output how strong each edge is (grey, after Steady), which it keeps as a History of one frame for **Steady**.
+An Effect that draws clean lines along its picture's edges: by **Sobel** (lines on both sides of an edge), **DoG** (a difference of Gaussians: thinner lines on the dark side), **Flow DoG** (DoG steered along the way each edge runs: unbroken, inky lines) or **Canny** (one-pixel lines, weak edges kept where they join strong ones), or, from a phase or coordinates wire, along that wire's exact **Contours**. **Paint** first flattens the picture into painterly patches (an anisotropic Kuwahara filter), so texture draws no lines. The lines take one colour, the picture's own, or a hue from which way the edge faces, over transparent, black, the picture or the painted picture. Its `lines` output is the lines alone (white, alpha the line), its `strength` output how strong each edge is (grey, after Steady), which it keeps as a History of one frame for **Steady**.
 _Avoid_: edge detect, outline (a Mapping's), sketch
 
 **Steady**:

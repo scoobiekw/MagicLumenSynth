@@ -81,6 +81,35 @@ def test_a_malformed_pass_list_is_refused_at_load_saying_why(tmp_path, passes, f
         manifest(tmp_path, passes, frags)
 
 
+def test_a_pass_can_run_only_when_its_modules_parameters_say(tmp_path):
+    m = manifest(tmp_path, [{"fragment": "a.frag", "target": "x",
+                             "when": [{"parameter": "op", "in": ["b"]}, {"parameter": "times", "above": 0.5}]},
+                            {"fragment": "m.frag"}],
+                 params=[{"id": "op", "type": "choice", "choices": ["a", "b"], "default": "a"}])
+    p = m.prepasses[0]
+    assert p.runs({"op": "a", "times": 0}) == 0
+    assert p.runs({"op": "b", "times": 0}) == 1
+    assert p.runs({"op": "a", "times": 1}) == 1
+    single = manifest(tmp_path, [{"fragment": "a.frag", "target": "x", "when": {"parameter": "op", "in": ["b"]}},
+                                 {"fragment": "m.frag"}],
+                      params=[{"id": "op", "type": "choice", "choices": ["a", "b"], "default": "a"}])
+    assert single.prepasses[0].runs({"op": "b", "times": 0}) == 1
+
+
+@pytest.mark.parametrize("when", [
+    {"parameter": "nothing", "in": ["a"]},
+    {"parameter": "op", "in": ["z"]},
+    {"parameter": "op", "above": 1},
+    {"parameter": "times", "in": [1]},
+    {"parameter": "times"},
+    "op",
+])
+def test_a_malformed_when_is_refused_at_load(tmp_path, when):
+    with pytest.raises(ManifestError, match="when"):
+        manifest(tmp_path, [{"fragment": "a.frag", "target": "x", "when": when}, {"fragment": "m.frag"}],
+                 params=[{"id": "op", "type": "choice", "choices": ["a", "b"], "default": "a"}])
+
+
 def test_a_module_with_passes_before_its_own_may_not_name_a_parameter_pass_something(tmp_path):
     with pytest.raises(ManifestError, match="pass_index"):
         manifest(tmp_path, [{"fragment": "a.frag", "target": "x"}, {"fragment": "m.frag"}],
@@ -166,6 +195,18 @@ def test_a_when_wired_pass_runs_only_while_its_output_is_drawn(host):
     frames(host, 3)
     assert host.graph.pre_runs["wp1"] - before == 3
     assert pixel(host, "wp1", "extra")[0] == 7.0
+
+
+def test_a_when_pass_runs_only_while_a_parameter_says_so(host):
+    host.load_patch({"format": 3, "instances": [{"id": "w1", "module": "when_pass"}], "wires": []})
+    frames(host, 2)
+    assert host.graph.pre_runs.get("w1", 0) == 0
+    for change, value in (("mode", "on"), ("mode", "off"), ("amount", 0.5)):
+        host.apply_control_message(f"/lumensynth/w1/{change}", [value])
+        before = host.graph.pre_runs.get("w1", 0)
+        frames(host, 2)
+        ran = host.graph.pre_runs.get("w1", 0) - before
+        assert ran == (0 if value == "off" else 2), (change, value)
 
 
 def test_a_pass_that_wont_compile_fails_the_module_which_passes_its_input_through(host, tmp_path):

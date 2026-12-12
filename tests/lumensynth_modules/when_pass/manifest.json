@@ -1,0 +1,18 @@
+{
+  "id": "when_pass",
+  "version": "1.0.0",
+  "name": "Pass when a parameter says (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "out", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "mode", "type": "choice", "choices": ["off", "on", "also"], "default": "off"},
+    {"id": "amount", "type": "float", "range": [0, 1], "default": 0}
+  ],
+  "passes": [
+    {"fragment": "costly.frag", "target": "costly",
+     "when": [{"parameter": "mode", "in": ["on", "also"]}, {"parameter": "amount", "above": 0}]},
+    {"fragment": "main.frag"}
+  ]
+}

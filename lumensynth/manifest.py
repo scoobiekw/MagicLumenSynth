@@ -94,9 +94,12 @@ the host reads the manifest and runs the passes. A manifest says:
                     One may also say "format" (TARGET_FORMATS: "rgba16f" as it comes, or "rgba32f"
                     for positions and the like; one format a target), "repeat" (runs a frame: a
                     whole number 1 .. MAX_REPEAT, or a float parameter's id with "max_repeat"; a
-                    parameter may make it 0) and "when_wired" (an output of the module: it runs
-                    only while that output is drawn). A pass reads only targets drawn before it or
-                    its own, which it reads as the run before left it (ping-pong); a repeated pass
+                    parameter may make it 0), "when_wired" (an output of the module: it runs
+                    only while that output is drawn) and "when" (it runs only while one of these
+                    holds: {"parameter": "<choice or toggle id>", "in": [values]} or
+                    {"parameter": "<float id>", "above": n}; one, or a list). A pass reads only targets drawn before it or
+                    its own, which it reads as the run before left it (ping-pong; checked in its
+                    fragment, not in the includes passes share); a repeated pass
                     sees int pass_index (0 ..) and pass_count, so no parameter of such a module may
                     be named pass_<anything>. A per-port pass runs alone (graph.py).
                     A module with no outputs has no pass ("passes": []): it sends nothing on,
@@ -209,9 +212,14 @@ class PrePass:
     max_repeat: int = 1         # the most runs
     when_wired: str = None      # an output of the module: it runs only while that one is drawn
     format: str = "rgba16f"     # its target's (TARGET_FORMATS)
+    when: tuple = ()            # ((parameter id, "in", frozenset) | (parameter id, "above", n), ...): it runs
+                                # only while one of them holds (none: always)
 
     def runs(self, values):
         """How many times it runs this frame, for an instance's parameter values (0 .. max_repeat)."""
+        if self.when and not any(values[pid] in v if test == "in" else values[pid] > v
+                                 for pid, test, v in self.when):
+            return 0
         if isinstance(self.repeat, int):
             return self.repeat
         return min(max(int(round(values[self.repeat])), 0), self.max_repeat)
@@ -627,13 +635,13 @@ def _history(raw, inputs, outputs, params, where):
 
 
 def _pass_source(raw, folder, where):
-    """A pass's GLSL: its includes, then its fragment."""
+    """A pass's GLSL (its includes, then its fragment), and its fragment alone."""
     src = [_include(name, folder) for name in raw.get("include", [])]
     try:
         src.append((folder / raw["fragment"]).read_text(encoding="utf-8"))
     except (KeyError, OSError, TypeError) as e:
         raise ManifestError(f"{where}: pass fragment: {e}") from e
-    return "\n".join(src)
+    return "\n".join(src), src[-1]
 
 
 def _reads(src):
@@ -643,7 +651,8 @@ def _reads(src):
 
 def _prepasses(found, last, folder, outputs, params, where):
     """The passes before a module's own (all but the last of "passes"), checked: each draws into a
-    target and reads only targets drawn before it or by itself; the last draws into none."""
+    target and its fragment (not its includes, which passes share) reads only targets drawn before
+    it or by itself; the last (its fragment `last`) draws into none."""
     out, formats = [], {}
     taken = [p.id for p in params if p.id.startswith("pass_")] if found else []
     if taken:
@@ -674,14 +683,41 @@ def _prepasses(found, last, folder, outputs, params, where):
         wired = raw.get("when_wired")
         if wired is not None and not any(o.id == wired for o in outputs):
             raise ManifestError(f"{where}: pass {n}'s when_wired is one of its outputs, not {wired!r}")
-        src = _pass_source(raw, folder, where)
-        early = _reads(src) - set(formats)
+        when = _when(raw.get("when", []), params, f"{where}: pass {n}'s when")
+        src, own = _pass_source(raw, folder, where)
+        early = _reads(own) - set(formats)
         if early:
             raise ManifestError(f"{where}: pass {n} reads pass_{sorted(early)[0]} before any pass draws it")
-        out.append(PrePass(target, src, repeat, most, wired, fmt))
+        out.append(PrePass(target, src, repeat, most, wired, fmt, when))
     unknown = _reads(last) - set(formats)
     if unknown:
         raise ManifestError(f"{where}: the last pass reads pass_{sorted(unknown)[0]}, which no pass draws")
+    return tuple(out)
+
+
+def _when(found, params, where):
+    """A pass's "when" (one condition, or a list of them, any of which runs it), checked against
+    the parameters: {"parameter": <choice or toggle id>, "in": [values]} or {"parameter": <float
+    id>, "above": n}."""
+    found = [found] if isinstance(found, dict) else found
+    if not isinstance(found, list):
+        raise ManifestError(f"{where} is a condition or a list of them, not {found!r}")
+    out = []
+    for c in found:
+        p = next((p for p in params if isinstance(c, dict) and p.id == c.get("parameter")), None)
+        if p is None or p.per_port is not None or p.per_item is not None:
+            raise ManifestError(f"{where} names one of the module's parameters, not {c!r}")
+        if p.type in ("choice", "toggle") and isinstance(c.get("in"), list) and "above" not in c:
+            allowed = p.choices if p.type == "choice" else (False, True)
+            if not c["in"] or any(v not in allowed or isinstance(v, bool) != (p.type == "toggle") for v in c["in"]):
+                raise ManifestError(f"{where}: {p.id} is in some of {list(allowed)}, not {c['in']!r}")
+            out.append((p.id, "in", frozenset(c["in"])))
+        elif p.type == "float" and isinstance(c.get("above"), (int, float)) and not isinstance(c["above"], bool) \
+                and "in" not in c:
+            out.append((p.id, "above", float(c["above"])))
+        else:
+            raise ManifestError(f"{where}: a choice or toggle takes \"in\" (a list of its values), a float "
+                                f"\"above\" (a number), not {c!r}")
     return tuple(out)
 
 
@@ -740,8 +776,8 @@ def load_manifest(folder):
         raise ManifestError(f"{where}: a module with outputs has a pass")
     if passes and "target" in passes[-1]:
         raise ManifestError(f"{where}: the last pass is the module's own: it draws its outputs, not a target")
-    src = _pass_source(passes[-1], folder, where) if passes else ""
-    prepasses = _prepasses(passes[:-1], src, folder, outputs, params, where) if passes else ()
+    src, own = _pass_source(passes[-1], folder, where) if passes else ("", "")
+    prepasses = _prepasses(passes[:-1], own, folder, outputs, params, where) if passes else ()
     if prepasses and any(p.grows for p in outputs):
         raise ManifestError(f"{where}: a per-port pass (a growing output row) runs alone: no passes before it")
     services = tuple(raw.get("services", []))
