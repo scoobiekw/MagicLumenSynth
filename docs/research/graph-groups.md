@@ -19,6 +19,9 @@ Build it in four steps, each useful on its own:
    patch plus a few extra addresses.
 3. **Group library**: save a Group as a file in the settings folder; it shows in the add menu
    under its own heading, as Shaders do, and drops onto a wire as a module does.
+   **Looks fold into it**: a Look is a library Group with one output, and loading one becomes
+   **Swap**, a Trigger that replaces a Group's inside in place, on any input, not only a Bus
+   router's. The `/look` OSC address stays as an alias (see *Looks: fold them into Groups*).
 4. **Linked Groups** (maybe): copies placed from the same library Group stay tied to it, so
    editing one and saving updates every copy, while each copy keeps its own Control values. Do
    this only if steps 1–3 leave the "edit all four copies" job painful in practice.
@@ -38,7 +41,7 @@ and GLOSSARY.md, at `ecb2aa4`.
 | Select several boxes | No. The graph pane holds one `selected` box or wire; Delete removes it. |
 | Copy and paste boxes | No. There is no clipboard in the graph; the only "Duplicate" is the Mapping pane's, for a surface. |
 | Undo a graph edit | No, except **Undo Tidy** (puts boxes back after Tidy) and the Mapping pane's own Ctrl+Z for surfaces. Every graph change is a live edit with no history. |
-| Save a selection | Partly: a **Look** (#74) saves the chain upstream of a **Bus router** input to `looks/<name>.json` in the settings folder and loads it onto another Bus router input, replacing the chain there. |
+| Save a selection | Partly: a **Look** (scoobiekw/MagicMoireStudio#74) saves the chain upstream of a **Bus router** input to `looks/<name>.json` in the settings folder and loads it onto another Bus router input, replacing the chain there. |
 | Group boxes | No. (`node_graph.py` already uses "group" for the add menu's headings: Sources, Process, Mix and route, Shaders, Outputs.) |
 
 No ADR and no issue plans groups, macros or subpatches (`gh issue list --search` for group,
@@ -225,7 +228,8 @@ input), Preset (one instance's values), Patch, Instance, Port and Salvo. Propose
 | **Group** | Several instances shown as one box in the node graph, with the Ports and Controls chosen for it; double-click to open it. | Nuke's Group and Blender's node group, Ctrl+G in both, and the word the user reached for. (vvvv's Groups are only visual frames; ComfyUI now says subgraph.) Clashes only with the add menu's internal "group" (Sources, Process…), which should be renamed **category** in `node_graph.py` when Groups land; the page already calls those headings, not groups. |
 | **Control** (of a Group) | One parameter of an instance inside a Group, shown on the Group's box and in its Parameters panel under a name of its own. | Houdini says "promoted parameter", TouchDesigner "custom parameter", Nuke "knob"; "Control" reads well on a phone and isn't taken. (GLOSSARY lists *control* under Parameter's _Avoid_ as a word for a module's own setting; the Group entry would say it means only this.) |
 | **Group port** | An input or output on the Group's box, standing for one port of an instance inside. | It is a Port; no new word needed beyond saying whose. |
-| **Group library** | The settings folder's `Groups` folder, where saved Groups live, shown in the add menu. | Mirrors the Shaders folder and the Looks library. |
+| **Group library** | The settings folder's `Groups` folder, where saved Groups live, shown in the add menu and its own pane. | Mirrors the Shaders folder; replaces the Looks library. |
+| **Swap** | A Trigger on a Group: replace its inside with a library Group, keeping its id and wires. | What loading a Look does today, on any input. Avoid *load* (patches and Presets load) and *replace*. |
 | **Linked Group** | A Group placed from the Group library that stays tied to it (step 4). | "Linked" is Blender's and Nuke's word; avoid *instance* (an Instance is one module's use), *clone* and *replicant* (TouchDesigner's, with other meanings). |
 | **Copy, Paste, Duplicate** | The ordinary edit commands, on a selection of boxes. | Avoid *snippet* and *template* (#149 uses template for whole patches). |
 
@@ -272,8 +276,9 @@ the boxes collapsed.
   patch, a wire from the inner instance's port, so routing, Crosspoints, Salvos, a Compositor's
   `order` and Show tracks see the same ports as before. A Group may not contain a Router whose
   Looks or a Matrix whose Salvos name ports outside it (refuse, or keep it out of the Group).
-- **Looks** keep working: a Look saved from a chain that is inside a Group saves the instances
-  (as now) and the Group record if the whole Group is in the chain.
+- **Looks** keep working until they fold into the Group library (step 3): a Look saved from a
+  chain that is inside a Group saves the instances, as now. After that, `/look` is an alias for
+  Swap (see *Looks: fold them into Groups*).
 - **Patch format.** `format` 5 adds `groups`; older patches open unchanged. A Group file in the
   library has its own `format` and pins module versions as a Look does, so a Group made with an
   older Key opens as a patch does.
@@ -346,6 +351,63 @@ the boxes collapsed.
   linked Groups are older than the library's revision, offer *Update* rather than doing it.
 - Why maybe: steps 1–3 already make building four chains quick; linking pays when the user
   keeps refining the chain after it is placed many times. Decide after living with step 3.
+
+### Looks: fold them into Groups
+
+A Look and a library Group are nearly the same thing: a sub-graph saved in a library and
+placed again with fresh instance ids. Keeping both would mean two libraries, two file formats,
+two panes and two words for one idea. **Recommendation: retire the Look as a kind of file and
+pane, keep what it does as a Group action (Swap), and keep its OSC address working.**
+
+What a Look is today (`looks.py`, `rig.py`, `host.py`), and how it fits the product as it is now:
+
+| A Look today | Fit now |
+| --- | --- |
+| A saved chain ending in one picture, in `looks/<name>.json` | The same as a library Group with one output and no Controls. |
+| Loads only onto a **Bus router** input (`_look_target` refuses anything else) | Too narrow since the Compositor (1–16 Layers), the Matrix and the planned Show. The user's own case, a chain per Compositor Layer, can't use it. |
+| Loading removes the input's whole upstream chain, found by walking wires (`_replaced`), and adds fresh copies | Fragile: what counts as "the chain" is guessed from the wiring. A Group's members are explicit. |
+| Every load gives the chain new ids (`renumber`: "never a name the patch had") | Every load breaks OSC addresses and MIDI maps aimed at the chain's instances. A Group swapped in place keeps its own id, so its Controls' addresses survive. |
+| A performance action: a Trigger (`/lumensynth/<router>/look <n> <name>`), learnable on MIDI, fired by a Measurement crossing a level, compiled off air | This is worth keeping. It is the Bus router's "build on Preview, then Take" workflow, and the Show's Cues are planned to fire it (docs/media-server.md, ADR 0001). |
+| A fixed **Looks** pane with drag chips, in every bundled patch's layout | Becomes the Group library pane. |
+| Four built-in Looks (Fringes, Rings, Spirals, Grid) that the starter rig is built from | Become built-in library Groups. |
+
+Looks are recent and the app is still at 0.2.x, so this is the cheapest it will ever be to
+change: the performer's own `looks/` folder needs migrating, and little else outside this
+repository depends on them.
+
+**What replaces it.**
+
+- **Swap** (a Trigger on every Group): `/lumensynth/<group>/swap <name>` replaces the Group's
+  inside with the library Group `<name>`. The Group keeps its id, its position and the wires on
+  its ports, matched by port id. Controls take the library Group's values, as a Look brings its
+  values. The swap is one live edit, compiled off air and one undo step. It is learnable on MIDI,
+  fireable from a Measurement or a Cue, and works wherever the Group is wired: a Bus router or
+  Matrix input, a Compositor Layer, a Mixer.
+- **Drag a library Group onto an existing Group** swaps it; dragged onto a wire or a port, it
+  places a new one.
+- **Saving from a Router input**: right-click a Bus router input > *Save chain to library* groups
+  the chain upstream (the Look's walk, kept for this) and saves the Group in one step.
+
+**Keeping old things working.**
+
+- `/lumensynth/<router>/look <n> <name>` stays as an alias. If input n is fed by a Group, it
+  swaps that Group; otherwise it does what it does today, but places the library Group as a
+  Group, so the next load swaps it. `.../look/save` saves via *Save chain to library*. TouchOSC
+  layouts, MIDI maps learned on Look triggers and triggers fired by a Measurement keep working.
+  The alias is documented as deprecated; when to remove it is left to a later decision.
+- `looks/*.json` (Look `format` 1) are read as Groups: one output port, from `output`, and no
+  inputs or Controls. On first start, the host copies them into `Groups/` once and leaves the
+  old folder as it was.
+- The layout pane id `looks` opens the Group library pane, so saved layouts still open.
+- GLOSSARY.md: **Look** stays only as a pointer to Group and Swap ("formerly: a saved chain on
+  a Bus router input"). docs/media-server.md's "a clip is a media file or a Look" becomes a
+  Group.
+
+**What is lost**: loading a saved chain onto a Router input that has a hand-built chain
+replaces that chain by guesswork today; afterwards it does the same once, then swaps a Group.
+Nothing a performer can do now goes away.
+
+This belongs with step 3 (the Group library), as its own change after the library exists.
 
 ### The Compositor example
 
