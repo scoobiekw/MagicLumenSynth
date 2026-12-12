@@ -30,3 +30,4 @@ ignore = [
 "lumensynth/midi.py" = ["PLC0415"]   # python-rtmidi (USB MIDI) is optional
 "lumensynth/audio.py" = ["PLC0415"]  # sounddevice (audio in) is optional, and loads PortAudio
 "lumensynth/window.py" = ["PLC0415"]
+"lumensynth/media.py" = ["PLC0415"]  # PyAV (not in the macOS build yet) and sounddevice are optional
