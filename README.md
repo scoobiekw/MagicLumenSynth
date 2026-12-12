@@ -171,7 +171,9 @@ on the Mac (Apple Silicon or Intel, macOS 14 or later, which the app needs too).
 page, the modules, the TouchOSC layout, both shaders (`MoireField.glsl` from the submodule) and
 `THIRD_PARTY_NOTICES.md`.
 
-**Releasing:** write the release notes, then on Windows run
+**Releasing:** write the release notes (`powershell -File release.ps1 -DraftNotes -Notes notes.md`
+drafts them from the pull requests merged since the last release, for you to rewrite), then on
+Windows run
 
 ```powershell
 powershell -File release.ps1 -Version 0.2.0 -Notes notes.md -MacOS unchecked -DryRun   # checks, builds and self-tests only

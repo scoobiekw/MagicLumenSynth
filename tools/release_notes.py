@@ -21,12 +21,12 @@ TAG_PREFIX = "magiclumensynth-v"
 MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from \S+")
 TAG_VERSION = re.compile(rf"^{re.escape(TAG_PREFIX)}(\d+(?:\.\d+)*)(?:-rc\.(\d+))?$")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")
-BULLET = re.compile(r"^\s*[-*]\s+")
+BULLET = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+")
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:scoobiekw/MagicLumenSynth)?#(\d+)", re.I)
 SUMMARY_SECTIONS = ("what", "what it does", "what changes", "changes", "summary")
 NOT_CHECKED_SECTIONS = ("not checked", "not checked yet", "not tested")
 GOOD_TO_KNOW_SECTIONS = ("limits to know", "good to know", "known limits")
-INTERNAL_PREFIXES = ("ci", "release", "docs", "tests", "tools", "build", "chore")
+INTERNAL_PREFIXES = ("ci", "release", "docs", "tests", "tools", "build", "build_lumensynth", "chore", "readme")
 SUMMARY_BULLETS = 4
 SECTION_BULLETS = 6
 
@@ -135,6 +135,7 @@ def heading_for(pr):
     title = pr["title"]
     labels = {label["name"].lower() for label in pr.get("labels") or []}
     prefix = title.split(":", 1)[0].strip().lower() if ":" in title else ""
+    prefix = re.split(r"[\s./\\]", prefix)[0]   # "release.ps1", "tools/x.py" and "CI checks" count
     if prefix in INTERNAL_PREFIXES or labels & {"ci", "documentation", "release"}:
         return "Internal"
     if "bug" in labels or re.match(r"(?i)fix", title) or re.search(r"(?i)\bfix(es|ed)?\b", title):
@@ -184,6 +185,13 @@ def pr_record(number, cwd=None):
 
 
 def main(argv=None):
+    try:
+        run(argv)
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"{' '.join(e.cmd)} failed:\n{(e.stderr or '').strip()}")
+
+
+def run(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", help="write the draft here (refuses to overwrite a file)")
     parser.add_argument("--head", default="origin/main", help="the end of the range (default origin/main)")

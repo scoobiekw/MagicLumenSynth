@@ -13,7 +13,8 @@
 #   powershell -File release.ps1 -Version 0.2.0 -Notes notes.md -MacOS unchecked -WaitOnly
 #       for a release already published: only step 6, wait for the Mac builds and check its files
 #   powershell -File release.ps1 -DraftNotes [-Notes notes.md]
-#       drafts notes from the PRs merged since the last release (tools\release_notes.py), then stops
+#       drafts notes from the PRs merged since the last release (tools\release_notes.py), then stops;
+#       give -Notes for a file: PowerShell 5.1 garbles non-ASCII text redirected with >
 [CmdletBinding(DefaultParameterSetName = "Release")]
 param(
     [Parameter(Mandatory = $true, ParameterSetName = "Release")][string]$Version,
