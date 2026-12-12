@@ -142,7 +142,7 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
           int track_has_previous   1 when track_previous holds the frame before
 
 feedback
-        A Feedback's timing (#258): what its loop needs to know of the frames before, which a
+        A Feedback's timing (scoobiekw/MagicLumenSynth#258): what its loop needs to know of the frames before, which a
         shader can't keep. Run again in the same frame (graph.read), it sets what it set the
         first time. Sets:
           float feedback_dt        seconds since its last frame (0 on its first, and at most

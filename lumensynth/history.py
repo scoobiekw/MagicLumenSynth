@@ -8,7 +8,7 @@ A manifest asks for them (manifest.py):
 
 `of` is an input port (not a growing row) or "output", the module's main output as it was drawn,
 or with `port` that output of the module (rendered every frame, though nothing else reads it), so
-a module can keep a loop of its own apart from what it shows (the Feedback: #258).
+a module can keep a loop of its own apart from what it shows (the Feedback: scoobiekw/MagicLumenSynth#258).
 `frames` is a fixed count, or a float parameter of the module that sets it (rounded, 1 at least);
 `max_frames` caps it (needed with a parameter; with a count it defaults to the count). The host
 adds manifest.HISTORY_PRECISION to a module that keeps history: how each frame is stored, per instance.

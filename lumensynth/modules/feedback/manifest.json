@@ -34,7 +34,7 @@
     {"id": "blur", "type": "float", "range": [0, 0.05], "default": 0, "group": "Transform",
      "tip": "Softens each repeat, in canvas heights: per second in Trails, per copy in Copies"},
     {"id": "combine", "type": "choice", "choices": ["over", "add", "screen", "max"], "default": "max", "group": "Combine",
-     "tip": "How the picture and its repeats combine: the picture over them, added (Trails build up), screened, or the brighter of each"},
+     "tip": "How the picture and its repeats combine: the picture over them, added (Trails build up, more so at a higher frame rate), screened, or the brighter of each"},
     {"id": "hue_walk", "type": "float", "unit": "°", "range": [-180, 180], "default": 0, "group": "Colour",
      "tip": "How far round the hue circle each repeat walks, in OKLCH (so colours stay as saturated): per second in Trails, per copy in Copies"},
     {"id": "chroma_walk", "type": "float", "range": [-0.1, 0.1], "default": 0, "group": "Colour",

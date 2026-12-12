@@ -49,7 +49,7 @@ const float MOST_CHROMA = 0.5;      // chroma_walk grows chroma no further (sRGB
 
 vec4 safe(vec4 v)
 {
-    if (any(isnan(v)) || any(isinf(v))) return vec4(0.0);
+    if (any(isnan(v)) || any(isinf(v)) || any(notEqual(v, v))) return vec4(0.0);     // v != v: NaN where isnan is folded away
     return vec4(clamp(v.rgb, -LIMIT, LIMIT), clamp(v.a, 0.0, 1.0));
 }
 
@@ -65,9 +65,17 @@ vec2 edged(vec2 q)
     return q;                       // clamp: the reads clamp at the edge
 }
 
-vec4 input_texel(ivec2 i)
+vec4 input_texel(ivec2 i)            // the edge mode on texels too, so a wrap or mirror has no seam
 {
-    i = clamp(i, ivec2(0), ivec2(resolution) - 1);
+    ivec2 n = ivec2(resolution);
+    if (edge == 1) i = (i % n + n) % n;
+    else if (edge == 2) {
+        for (int k = 0; k < 2; k++) {
+            if (i[k] >= n[k]) i[k] = 2 * n[k] - 1 - i[k];
+            if (i[k] < 0) i[k] = -i[k] - 1;
+        }
+    }
+    i = clamp(i, ivec2(0), n - 1);
     return safe(lumen_picture(texelFetch(in_picture, i, 0), kind_picture));
 }
 
@@ -98,14 +106,35 @@ vec4 loop_at(vec2 q)                // the loop as last drawn
     return feedback_reset == 1 ? vec4(0.0) : safe(history_loop(1.0, edged(q)));
 }
 
+// The loop at q by Catmull-Rom (9 bilinear reads), held within the 4 texels round it: Trails read
+// it every frame, and bilinear's blur would build up faster the more frames a second there are.
+vec4 loop_sharp(vec2 q)
+{
+    if (feedback_reset == 1) return vec4(0.0);
+    vec2 scale = resolution / vec2(textureSize(lumen_history_loop, 0).xy);     // canvas px a texel
+    vec2 t = edged(q) / scale, t1 = floor(t - 0.5) + 0.5, f = t - t1;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2, t12 = t1 + w2 / w12;
+    vec2 at[3] = vec2[3]((t1 - 1.0) * scale, t12 * scale, (t1 + 2.0) * scale);
+    vec2 w[3] = vec2[3](w0, w12, w3);
+    vec4 v = vec4(0.0);
+    for (int y = 0; y < 3; y++)
+        for (int x = 0; x < 3; x++)
+            v += history_loop(1.0, vec2(at[x].x, at[y].y)) * w[x].x * w[y].y;
+    vec4 a = history_loop(1.0, t1 * scale), b = history_loop(1.0, (t1 + vec2(1.0, 0.0)) * scale);
+    vec4 c = history_loop(1.0, (t1 + vec2(0.0, 1.0)) * scale), d = history_loop(1.0, (t1 + 1.0) * scale);
+    return safe(clamp(v, min(min(a, b), min(c, d)), max(max(a, b), max(c, d))));
+}
+
 vec4 source_at(vec2 q, bool live)   // what is repeated: the loop, or (Copies, let in now) the entry
 {
     return live ? entry_at(q) : loop_at(q);
 }
 
-vec4 blurred(vec2 q, float r, bool live)
+vec4 blurred(vec2 q, float r, bool live, bool sharp)
 {
-    vec4 v = source_at(q, live);
+    vec4 v = sharp ? loop_sharp(q) : source_at(q, live);
     if (r < 0.05) return v;
     return 0.5 * v + 0.125 * (source_at(q + vec2(r, r), live) + source_at(q + vec2(-r, r), live)
                               + source_at(q + vec2(r, -r), live) + source_at(q + vec2(-r, -r), live));
@@ -205,7 +234,7 @@ void main()
             loop = trail;
         } else {
             float s = feedback_dt;
-            trail = walk(blurred(back(p, s), blur * resolution.y * sqrt(s), false), s) * kept(s);
+            trail = walk(blurred(back(p, s), blur * resolution.y * sqrt(s), false, true), s) * kept(s);
             loop = safe(combined(live ? entry_at(p) : vec4(0.0), trail));
         }
         repeats = in_gamut(trail);
@@ -217,7 +246,7 @@ void main()
             if (k > n) break;
             float s = float(k);
             q = back(q, 1.0);
-            repeats = combined(repeats, in_gamut(walk(blurred(q, blur * resolution.y * sqrt(s), live), s) * kept(s)));
+            repeats = combined(repeats, in_gamut(walk(blurred(q, blur * resolution.y * sqrt(s), live, false), s) * kept(s)));
         }
     }
     picture = safe(combined(here, repeats * reveal));
