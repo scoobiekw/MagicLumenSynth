@@ -7,6 +7,7 @@ moderngl<6                  # moderngl 6 is a different API
 glcontext
 syphon-python[numpy]==0.2.0 # the one Video Out's Syphon send is written against
 opencv-python-headless      # Camera In
+av                          # Media's video and audio (PyAV, with FFmpeg)
 cv2-enumerate-cameras
 pywebview
 python-rtmidi

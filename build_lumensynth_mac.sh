@@ -19,7 +19,7 @@ echo "==> Setting up build environment (.venv-lumensynth-mac)"
 source .venv-lumensynth-mac/bin/activate
 python -m pip install --upgrade pip >/dev/null
 python -m pip install -r requirements/app-macos.txt pyinstaller
-python -c 'import moderngl, syphon, webview, rtmidi; print("moderngl, syphon, webview and rtmidi import OK")'
+python -c 'import moderngl, syphon, webview, rtmidi, av; print("moderngl, syphon, webview, rtmidi and av import OK")'
 
 # The page, the modules' manifests and GLSL, the shared MoireField.glsl (vendor/MagicMoireStudio), the TouchOSC layout, the bundled patches and
 # the third-party notices travel inside the app, where lumensynth/ finds them beside its code.
@@ -29,13 +29,14 @@ pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --add-data "lumensynth/page.html:lumensynth" --add-data "lumensynth/modules:lumensynth/modules" --add-data "lumensynth/touchosc:lumensynth/touchosc" \
   --add-data "vendor/MagicMoireStudio/shaders/MoireField.glsl:shaders" --add-data "shaders/LumenSource.glsl:shaders" --add-data "shaders/LumenLight.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." --add-data "LICENSE:." --add-data "patches/*.json:patches" \
   --collect-submodules lumensynth \
-  --collect-all syphon --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all sounddevice --collect-all link --hidden-import _link \
+  --collect-all syphon --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all av --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all sounddevice --collect-all link --hidden-import _link \
   --exclude-module cyndilib --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
   lumensynth_app.py
 
 # macOS stops a bundled app that opens a camera or a microphone unless its Info.plist says why
 # (Camera In and the Tracker; audio in, which any input device counts as). PyInstaller, run without a .spec, writes no such key, so it is added here,
 # and the app signed again (ad hoc, as PyInstaller signed it): the signature covers Info.plist.
+# --deep signs every binary inside again too, PyAV's FFmpeg dylibs (av/.dylibs) among them.
 # Sealing the whole bundle fails, for PyInstaller too (it only warns): the Syphon.framework it
 # collects has unsealed files at its root. 0.2.1 shipped that way and runs, so a failed seal warns
 # here as well and the build carries on; each binary inside keeps its own signature.
