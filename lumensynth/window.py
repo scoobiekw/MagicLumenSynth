@@ -29,6 +29,9 @@ import urllib.parse
 TITLE = "Magic LumenSynth"
 PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
 TOUCHOSC_FILE_TYPES = ("TouchOSC layouts (*.tosc)", "All files (*.*)")
+MEDIA_FILE_TYPES = ("Media (*.mov;*.avi;*.mp4;*.mkv;*.webm;*.mxf;*.m4v;*.wav;*.flac;*.mp3;*.aac;*.m4a;*.ogg;"
+                    "*.opus;*.aif;*.aiff;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.qoi;*.tga;*.gif;*.exr)",
+                    "All files (*.*)")
 NO_WINDOW_ENV = "LUMENSYNTH_NO_WINDOW"
 
 
@@ -61,7 +64,8 @@ class WindowApi:
     def sync_windows(self, windows):
         """The pane layout's windows other than the main one ([{"id", "bounds"?}]): open those
         not open yet (where they were on screen), close those the layout no longer has. Each
-        shows the page with ?window=<id>: that window's panes."""
+        shows the page with ?window=<id>: that window's panes (and &app=1: its frame's bounds
+        come from window_bounds)."""
         import webview
         want = {str(w["id"]): w for w in windows or [] if isinstance(w, dict) and w.get("id")}
         with self._lock:
@@ -74,7 +78,7 @@ class WindowApi:
                 wid = str(w["id"])
                 x, y, width, height = w.get("bounds") or (None, None, 960, 640)
                 self._panes[wid] = webview.create_window(
-                    f"{TITLE} - {wid.replace('window', 'window ')}", f"{self._url}/?window={wid}",
+                    f"{TITLE} - {wid.replace('window', 'window ')}", f"{self._url}/?window={wid}&app=1",
                     x=x, y=y, width=width, height=height, min_size=(240, 160), background_color="#0b0c0e",
                     js_api=self)
                 self._panes[wid].events.closed += functools.partial(self._pane_closed, wid)
@@ -112,6 +116,13 @@ class WindowApi:
         if w is not None:
             w.restore()
             w.show()
+
+    def window_bounds(self, wid):
+        """[x, y, width, height] of a pane window's frame, as sync_windows opens one (the page's
+        own screenX and outerWidth are its inside's, so a window reopened from them creeps), or
+        None."""
+        w = self._pane_windows().get(str(wid))
+        return None if w is None else [w.x, w.y, w.width, w.height]
 
     def screens(self):
         """[[width, height]] of the screens, in pywebview's order (the menu's "screen n")."""
@@ -151,6 +162,18 @@ class WindowApi:
         if not chosen:
             return None
         return self._patches.open_patch_file(chosen[0] if isinstance(chosen, (list, tuple)) else chosen)
+
+    def pick_media(self, folder=False):
+        """Choose a Media's file (folder: a folder of images, an image sequence) in the system's
+        dialog: its path, or None (cancelled). The page sets the instance's `file` to it."""
+        import webview
+        if folder:
+            chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
+        else:
+            chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=MEDIA_FILE_TYPES)
+        if not chosen:
+            return None
+        return chosen if isinstance(chosen, str) else chosen[0]
 
     def save_patch_file(self, name=None):
         """Choose where to save the running patch in the system's dialog; {"ok"...} (None: cancelled)."""

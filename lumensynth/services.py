@@ -33,7 +33,10 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         homography (regions.py), so no cell creases, composited premultiplied-over. After the
         pass, that texture is encoded as Video Out's frames are (with `highlights`) at its own
         size and sent under `sender` (empty: nothing), and shown in its projector window when
-        its mapping's `screen` asks for one (projectors.py). Sets:
+        its mapping's `screen` asks for one (projectors.py). With `test_card` on, the test card
+        (testcard.py) is drawn in place of the surfaces, under the masks (#71); with `edit` on, every surface's outline
+        and corner handles are drawn over the top (blackout or not), the one the editor pane has
+        selected (Graph.map_selected, the Host's map_select) in another colour, last (#68). Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
           vec2 mapping_size         width, height in px
 ndi_out NDI Out's send: as video, but as the NDI source named by its `sender` (sends.py,
@@ -97,6 +100,10 @@ dmx_in  A DMX In's universes (#122; dmx.py): the host's DMX source (Graph.dmx, t
                                  universe after it (a pixel map may run on into them); -1: not
                                  watched
 
+media   A Media's file (media_host.py, media.py; #218): before the pass, the frame at its play
+        head, bound as a source module's is (source_frame, source_size, source_live,
+        source_top_first), and its Measurements; it plays on while idle.
+
 tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 1). After the
         pass, its Picture input is drawn small (at most tracking.WORK_WIDTH px wide: every n-th
         pixel, over black, sRGB-encoded) into an RGBA8 texture and read into a pixel buffer
@@ -139,10 +146,13 @@ import itertools
 import moderngl
 import numpy as np
 
-from . import compositor, mapping as mapping_module, mesh as meshes, regions, routers, screens, spectral, tracking
+from . import compositor, mapping as mapping_module, mesh as meshes, regions, routers, screens, spectral, testcard, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
+from .readback import VERTEX, Readback
 from .ffgl_host import FfglService
+from .key_host import KeyService
+from .media_host import MediaService
 from .milkdrop_host import MilkService
 from .shader_host import ShaderService
 
@@ -183,12 +193,6 @@ class Service:
         pass
 
 
-VERTEX = """#version 330 core
-void main() {
-    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-"""
 
 
 class LightService(Service):
@@ -341,7 +345,21 @@ uniform int turn;           // quarter turns clockwise
 uniform float opacity;      // the surface's (premultiplied: it scales all four)
 uniform int meshed;         // 1: drawn as its mesh, which gives the picture's position
 in vec2 mesh_grid;
-out vec4 picture;
+uniform vec4 soft;          // its soft edges, left, right, top, bottom: shares of the input region
+uniform vec2 blend_curve;   // the Mapping's blend power p and centre luminance L
+uniform vec3 blend_gamma;   // its gamma times each channel's, r, g, b
+layout(location = 0) out vec4 picture;
+layout(location = 1) out vec4 zone;     // r 1 in a soft edge: no black level there (MappingService)
+
+// The soft-edge ramp at distance d from an edge, for a soft width w (#64's blend curve, before
+// its gamma): t = d / w, f(t) = L·(2t)^p below the middle, 1 − (1 − L)·(2 − 2t)^p above it.
+float ramp(float d, float w) {
+    if (w <= 0.0 || d >= w) return 1.0;
+    float t = clamp(d / w, 0.0, 1.0);
+    return t < 0.5 ? blend_curve.y * pow(2.0 * t, blend_curve.x)
+                   : 1.0 - (1.0 - blend_curve.y) * pow(2.0 - 2.0 * t, blend_curve.x);
+}
+
 void main() {
     vec2 uv;
     if (meshed == 1) uv = clamp(mesh_grid, 0.0, 1.0);
@@ -357,8 +375,107 @@ void main() {
     vec3 r = to_input * vec3(uv, 1.0);
     vec2 at = r.xy / r.z;
     picture = lumen_picture(texture(source, vec2(at.x, 1.0 - at.y)), source_kind) * opacity;
+    // soft edges, in the input region's own 0..1 space (uv): they follow the content through
+    // the pin. They dim the light, not the coverage: alpha stays, so the edge goes dark, as a
+    // projector's must, rather than showing what is beneath. A per-pixel blend weight (a camera
+    // calibration's, #195) would multiply f here.
+    float f = ramp(uv.x, soft.x) * ramp(1.0 - uv.x, soft.y) * ramp(uv.y, soft.z) * ramp(1.0 - uv.y, soft.w);
+    picture.rgb *= pow(vec3(f), 1.0 / blend_gamma);
+    bool soft_here = uv.x < soft.x || 1.0 - uv.x < soft.y || uv.y < soft.z || 1.0 - uv.y < soft.w;
+    // premultiplied over, as the picture: what covers a soft edge decides whether one shows there
+    zone = vec4(soft_here ? 1.0 : 0.0, 0.0, 0.0, picture.a);
 }
 """
+
+BLACK_LEVEL = """uniform sampler2D zone;      // 1 where a surface's soft edge is (SURFACE's second output)
+uniform float level;
+out vec4 picture;
+void main() {
+    float outside = 1.0 - texelFetch(zone, ivec2(gl_FragCoord.xy), 0).r;
+    picture = vec4(vec3(level * outside), outside);     // added; outside the soft edges: opaque
+}
+"""
+
+MASK = """uniform sampler2D edges;     // RG32F, one texel per point of the mask's outline (frame-relative, +y down)
+uniform int count;
+uniform vec2 out_size;
+uniform float feather_px;       // the ramp's full width across the edge
+uniform int invert;
+out vec4 coverage;
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, out_size.y - gl_FragCoord.y);     // px, +y down
+    bool inside = false;
+    float d = 1e20;
+    vec2 a = texelFetch(edges, ivec2(count - 1, 0), 0).xy * out_size;
+    for (int i = 0; i < count; i++) {
+        vec2 b = texelFetch(edges, ivec2(i, 0), 0).xy * out_size;
+        vec2 ab = b - a, ap = p - a;
+        d = min(d, length(ap - ab * clamp(dot(ap, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0)));
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * ab.x / ab.y) inside = !inside;
+        a = b;
+    }
+    float hidden = clamp(0.5 + (inside ? d : -d) / feather_px, 0.0, 1.0);     // 0.5 on the edge
+    coverage = vec4(invert == 1 ? hidden : 1.0 - hidden);
+}
+"""
+
+APPLY_MASK = """uniform sampler2D coverage;
+out vec4 picture;
+void main() {
+    picture = vec4(texelFetch(coverage, ivec2(gl_FragCoord.xy), 0).r);
+}
+"""
+
+# Edit mode's overlay (#68): one surface's outline and corner handles, drawn over the whole output
+# (premultiplied over), a line LINE px each side of each edge and a handle HANDLE px each side of
+# each corner (times the output's shorter side / 1080, at least 1), with a dark rim; the selected
+# surface is tinted inside too. Corners are output px, +y down.
+OVERLAY = """#version 330 core
+uniform vec2 out_size;
+uniform vec2 corners[4];
+uniform vec3 colour;
+uniform float line;
+uniform float handle;
+uniform float tint;
+out vec4 picture;
+float segment(vec2 p, vec2 a, vec2 b) {
+    vec2 ab = b - a;
+    float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+    return length(p - a - t * ab);
+}
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, out_size.y - gl_FragCoord.y);
+    float near = 1e9;
+    bool inside = false;
+    for (int i = 0; i < 4; i++) {
+        vec2 a = corners[i], b = corners[(i + 1) % 4];
+        vec2 d = abs(p - a);
+        float m = max(d.x, d.y);
+        if (m <= handle) {
+            picture = m > handle - max(1.0, handle / 8.0) ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(colour, 1.0);
+            return;
+        }
+        near = min(near, segment(p, a, b));
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y))
+            inside = !inside;           // even-odd: any quad, bow-ties included
+    }
+    if (near <= line) picture = vec4(colour, 1.0);
+    else if (inside && tint > 0.0) picture = vec4(colour * tint, tint);
+    else discard;
+}
+"""
+EDGE_PX, HANDLE_PX = 1.0, 10.0          # at a 1080 px output
+OUTLINE = (1.0, 1.0, 1.0)               # linear
+SELECTED = (1.0, 0.35, 0.0)             # amber, sRGB about (255, 160, 0)
+SELECTED_TINT = 0.05
+CARD_MAX = 4096                         # px: a larger output's test card is drawn at this and scaled up
+CARD = """#version 330 core
+uniform sampler2D card;
+uniform vec2 out_size;
+out vec4 picture;
+void main() { picture = texture(card, gl_FragCoord.xy / out_size); }
+"""
+
 
 def _gl_matrix(h):
     """A numpy 3x3 (row-major) as a GLSL mat3 uniform's value (column-major)."""
@@ -367,18 +484,34 @@ def _gl_matrix(h):
 
 class MappingService(SendService):
     """A Mapping's output (mapping.py): before its pass, draws its surfaces at its own size into
-    a linear, premultiplied texture, which its pass fits into the canvas; after it, encodes that
+    a linear, premultiplied texture, lifted by its black level outside the soft edges, then
+    multiplied by its masks' coverage (drawn only when they change), so a mask stays black; the
+    edit overlay goes over it all. Its pass fits that into the canvas; after it, encodes that
     as Video Out's frames are and sends it under `sender` (empty: nothing is sent)."""
 
     def __init__(self, graph):
         super().__init__(graph)
         ctx = graph.ctx
-        self.output = self.output_fbo = None
+        self.output = self.output_fbo = self.zone = self.picture_fbo = None
         self.surface_program = ctx.program(vertex_shader=SURFACE_VERTEX, fragment_shader=PRELUDE + SURFACE)
+        self.black_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + BLACK_LEVEL)
+        self.black_vao = ctx.vertex_array(self.black_program, [])
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self._raw, self._surfaces = None, None  # the mapping as last drawn, and its surfaces' geometry
         self._meshes = []                       # the mesh vertex buffers and arrays it made
+        self.mask_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + MASK)
+        self.apply_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + APPLY_MASK)
+        self.mask_vao = ctx.vertex_array(self.mask_program, [])
+        self.apply_vao = ctx.vertex_array(self.apply_program, [])
+        self.coverage = self.coverage_fbo = None
+        self._mask_key = None                   # the enabled masks and size the coverage was drawn for
+        self.coverage_draws = 0                 # how many times the coverage has been drawn (tests)
+        self.overlay_program = ctx.program(vertex_shader=VERTEX, fragment_shader=OVERLAY)
+        self.overlay_vao = ctx.vertex_array(self.overlay_program, [])
+        self.card = self._card_key = None       # the test card, as last drawn
+        self.card_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CARD)
+        self.card_vao = ctx.vertex_array(self.card_program, [])
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -418,12 +551,18 @@ class MappingService(SendService):
         self._raw, self._surfaces = raw, out
         return out
 
-    def _draw(self, inst, size, params):
-        """Each visible surface in order, times its opacity (its per-surface parameters,
-        <surface id>_visible and _opacity), premultiplied over those beneath."""
+    def _draw(self, inst, mapping, size, params):
+        """Each visible surface in order, times its soft edges through the blend curve (the
+        blend_* parameters) and its opacity (its per-surface parameters, <surface id>_visible
+        and _opacity), premultiplied over those beneath; each marks its soft edges in self.zone."""
         ctx, prog = self.graph.ctx, self.surface_program
         surfaces = self._geometry(inst.extra.get(mapping_module.FIELD))
         prog["out_size"].value = (float(size[0]), float(size[1]))
+        g = float(params["blend_gamma"])
+        for name, value in (("blend_curve", (float(params["blend_power"]), float(params["blend_luminance"]))),
+                            ("blend_gamma", tuple(g * float(params[f"blend_gamma_{c}"]) for c in "rgb"))):
+            if name in prog:
+                prog[name].value = value
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
         try:
@@ -437,7 +576,8 @@ class MappingService(SendService):
                 self.sampler.use(0)
                 for name, value in (("source", 0), ("source_kind", kind), ("box", box), ("to_unit", to_unit),
                                     ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
-                                    ("opacity", float(min(opacity, 1.0))), ("meshed", int(mesh_vao is not None))):
+                                    ("opacity", float(min(opacity, 1.0))), ("meshed", int(mesh_vao is not None)),
+                                    ("soft", tuple(float(v) for v in s["soft"]))):
                     if name in prog:
                         prog[name].value = value
                 if mesh_vao is not None:
@@ -449,20 +589,142 @@ class MappingService(SendService):
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
 
+    def _black_level(self, level):
+        """Lift the output by `level` (linear light) outside the surfaces' soft edges (self.zone),
+        making it opaque there: the overlap's two projectors' black is brighter than one's."""
+        ctx = self.graph.ctx
+        self.zone.use(0)
+        self.black_program["zone"].value = 0
+        self.black_program["level"].value = float(level)
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE, moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA
+        try:
+            self.picture_fbo.use()
+            self.black_vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+
+    def _masks(self, masks, size):
+        """Multiply the output by its enabled masks' coverage (mapping.py, #71; a mask's share of
+        each pixel, not a field's Coverage): drawn into self.coverage only when the masks or the
+        size change."""
+        masks = [m for m in masks if m["enabled"]]
+        if not masks:
+            return
+        ctx = self.graph.ctx
+        key = repr((size, masks))
+        if key != self._mask_key or self.coverage is None or self.coverage.size != size:
+            if self.coverage is None or self.coverage.size != size:
+                for obj in (self.coverage_fbo, self.coverage):
+                    if obj is not None:
+                        obj.release()
+                self.coverage = ctx.texture(size, 1, dtype="f2")
+                self.coverage_fbo = ctx.framebuffer(color_attachments=[self.coverage])
+            self.coverage_fbo.use()
+            self.coverage_fbo.clear(1.0, 1.0, 1.0, 1.0)
+            prog = self.mask_program
+            prog["out_size"].value = (float(size[0]), float(size[1]))
+            ctx.enable(moderngl.BLEND)
+            ctx.blend_func = moderngl.ZERO, moderngl.SRC_COLOR             # masks multiply
+            try:
+                for m in masks:
+                    outline = mapping_module.outline(m)
+                    edges = ctx.texture((len(outline), 1), 2, np.array(outline, "f4").tobytes(), dtype="f4")
+                    try:
+                        edges.use(0)
+                        prog["edges"].value = 0
+                        prog["count"].value = len(outline)
+                        prog["feather_px"].value = max(m["feather"] * size[0], 1.0)    # 1 px: a clean edge
+                        prog["invert"].value = int(m["invert"])
+                        self.mask_vao.render(moderngl.TRIANGLES, vertices=3)
+                    finally:
+                        edges.release()
+            finally:
+                ctx.blend_func = moderngl.DEFAULT_BLENDING
+                ctx.disable(moderngl.BLEND)
+            self._mask_key = key
+            self.coverage_draws += 1
+        self.picture_fbo.use()
+        self.coverage.use(0)
+        self.apply_program["coverage"].value = 0
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ZERO, moderngl.SRC_COLOR
+        try:
+            self.apply_vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+
+    def _test_card(self, inst, size):
+        """Draw the test card for this name and size into the output (made again only when
+        either changes)."""
+        key = (inst.name, size)
+        if key != self._card_key:
+            if self.card is not None:
+                self.card.release()
+            k = min(1.0, CARD_MAX / max(size))          # drawn at most CARD_MAX px, scaled up past it
+            drawn = (max(1, round(size[0] * k)), max(1, round(size[1] * k)))
+            pixels = testcard.linear(testcard.draw(inst.name, drawn, label_size=size))[::-1]   # GL: bottom row first
+            self.card = self.graph.ctx.texture(drawn, 4, np.ascontiguousarray(pixels).tobytes(), dtype="f2")
+            self.card.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            self._card_key = key
+        self.card.use(0)
+        self.card_program["card"].value = 0
+        self.card_program["out_size"].value = (float(size[0]), float(size[1]))
+        self.card_vao.render(moderngl.TRIANGLES, vertices=3)
+
+    def _edit_overlay(self, inst, size):
+        """Every surface's outline and handles at its corner pin, the selected one last."""
+        ctx, prog = self.graph.ctx, self.overlay_program
+        surfaces = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]
+        picked = self.graph.map_selected.get(inst.id)
+        scale = max(1.0, min(size) / 1080.0)
+        prog["out_size"].value = (float(size[0]), float(size[1]))
+        prog["line"].value = EDGE_PX * scale
+        prog["handle"].value = HANDLE_PX * scale
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
+        try:
+            for s in sorted(surfaces, key=lambda s: s["id"] == picked):
+                prog["corners"].value = [(x * size[0], y * size[1]) for x, y in s["to"]]
+                chosen = s["id"] == picked
+                prog["colour"].value = SELECTED if chosen else OUTLINE
+                prog["tint"].value = SELECTED_TINT if chosen else 0.0
+                self.overlay_vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+
     def uniforms(self, params, unit):
         size = self.output_size(params)
         if self.output is None or self.output.size != size:
-            for obj in (self.output_fbo, self.output):
+            for obj in (self.picture_fbo, self.output_fbo, self.output, self.zone):
                 if obj is not None:
                     obj.release()
             self.output = self.graph.ctx.texture(size, 4, dtype="f2")
             self.output.filter = (moderngl.LINEAR, moderngl.LINEAR)
             self.output.repeat_x = self.output.repeat_y = False
-            self.output_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output])
+            self.zone = self.graph.ctx.texture(size, 4)     # the soft edges' places, for black level
+            self.output_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output, self.zone])
+            self.picture_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output])     # without the zone
         self.output_fbo.use()
         self.output_fbo.clear()
-        if not params["blackout"]:
-            self._draw(self._owner(), size, params)
+        inst = self._owner()
+        if not params["blackout"]:              # else black, under the edit overlay
+            mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+            if params["test_card"]:
+                self.picture_fbo.use()
+                self._test_card(inst, size)     # instead of the picture
+            else:
+                self._draw(inst, mapping, size, params)
+            if params["black_level"] > 0 and not params["test_card"]:
+                self._black_level(params["black_level"])    # before the masks: they stay black
+            self.picture_fbo.use()              # the output alone: self.zone stays as drawn
+            self._masks(mapping["masks"], size)     # over either: the card shows what the masks leave
+        if params["edit"]:
+            self.picture_fbo.use()
+            self._edit_overlay(inst, size)
         self.output.use(unit)
         return {"mapping_output": unit, "mapping_size": (float(size[0]), float(size[1]))}
 
@@ -486,8 +748,10 @@ class MappingService(SendService):
         return (inst.extra.get(mapping_module.FIELD) or {}).get("screen")
 
     def release(self):
-        for obj in (*self._meshes, self.surface_vao, self.surface_program, self.sampler,
-                    self.output_fbo, self.output):
+        for obj in (*self._meshes, self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler,
+                    self.overlay_vao, self.overlay_program, self.card_vao, self.card_program, self.card,
+                    self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao, self.mask_program,
+                    self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
             if obj is not None:
                 obj.release()
         super().release()
@@ -614,18 +878,6 @@ class CameraService(SourceService):
     name = "device"
 
 
-SHRINK = """uniform sampler2D picture;
-uniform int plug;
-uniform int kind;
-uniform ivec2 step_px;
-out vec4 small;
-void main() {
-    vec4 v = plug == 1 ? lumen_picture(texelFetch(picture, ivec2(gl_FragCoord.xy) * step_px, 0), kind) : vec4(0.0);
-    small = vec4(lumen_encode_srgb(v.rgb), 1.0);
-}
-"""
-
-
 class TrackerService(Service):
     """A Tracker's readback, its analysis thread and its Measurements (see the docstring)."""
     watched = True
@@ -637,16 +889,7 @@ class TrackerService(Service):
     def __init__(self, graph):
         self.graph = graph
         ctx = graph.ctx
-        w, h = graph.size
-        self.step = max(1, -(-w // tracking.WORK_WIDTH))     # tracking.shrink's whole steps
-        self.small_size = (max(1, w // self.step), max(1, h // self.step))
-        self.texture = ctx.texture(self.small_size, 4, dtype="f1")
-        self.fbo = ctx.framebuffer(color_attachments=[self.texture])
-        self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + SHRINK)
-        self.vao = ctx.vertex_array(self.program, [])
-        size = self.small_size[0] * self.small_size[1] * 4
-        self.buffers = [ctx.buffer(reserve=size) for _ in range(2)]
-        self._next, self._pending = 0, None     # the buffer read into last frame, mapped this one
+        self.readback = Readback(ctx, graph.size)   # its picture, small (readback.py)
         self.plate_texture = ctx.texture(graph.size, 4, dtype="f1")
         self.plate_fbo = ctx.framebuffer(color_attachments=[self.plate_texture])
         self.plated = False                     # the GPU's plate is kept
@@ -703,16 +946,6 @@ class TrackerService(Service):
             most=float(params["most"]), plate=self.plate, previous=previous, lost=params["lost"],
             dish=(float(params["dish_x"]), float(params["dish_y"]), float(params["dish_radius"])))
 
-    def _draw(self, texture, kind, fbo, step):
-        """The wire drawn into fbo, every `step`-th pixel, sRGB-encoded over black."""
-        texture.use(0)
-        self.program["picture"].value = 0
-        self.program["plug"].value = 1
-        self.program["kind"].value = kind
-        self.program["step_px"].value = (step, step)
-        fbo.use()
-        self.vao.render(moderngl.TRIANGLES, vertices=3)
-
     def after(self, inst, params, on_air):
         if inst.name != self.name:
             self._offer(inst.name)
@@ -723,15 +956,14 @@ class TrackerService(Service):
             self.plated, self.plate, self._plate_buffer = False, None, None
         if not on_air:                          # the warm-up, or an inspection: nothing to measure
             return
-        if self._pending is not None:           # last frame's read: done by now
-            w, h = self.small_size
-            frame = np.frombuffer(self._pending.read(), np.uint8).reshape(h, w, 4)[::-1, :, 2::-1]   # top first, BGR
-            if self._pending is self._plate_buffer:
+        plate_read = self.readback.pending is not None and self.readback.pending is self._plate_buffer
+        frame = self.readback.take()            # last frame's read: done by now
+        if frame is not None:
+            if plate_read:
                 self.plate, self._plate_buffer = tracking.plate(frame), None
             self.last_frame, before = frame, self._previous_y
             self._previous_y = tracking.plate(frame)
             self.tracker.hand(frame, self._settings(params, before))
-            self._pending = None
         wire = self.graph.wire_texture(inst, "picture")
         openings = self.graph.openings(inst, "picture")
         if any(n > self._openings.get(iid, n) for iid, n in openings.items()):   # one opened: #186, #190
@@ -741,25 +973,21 @@ class TrackerService(Service):
             return
         texture, kind = wire
         if clean:
-            self._draw(texture, kind, self.plate_fbo, 1)
+            self.readback.draw(texture, kind, self.plate_fbo, 1)
             self.plated = True
-        self._draw(texture, kind, self.fbo, self.step)
+        buffer = self.readback.read(texture, kind)
         motion = params["key"] == "motion"
         if motion:                              # the frame before, for the next frame's pass
-            self._draw(texture, kind, self.previous_fbo, 1)
+            self.readback.draw(texture, kind, self.previous_fbo, 1)
         self.has_previous = motion
-        buffer = self.buffers[self._next]
-        self.fbo.read_into(buffer, components=4, dtype="f1")   # into a pixel buffer: no wait
         if clean:
             self._plate_buffer = buffer
-        self._pending, self._next = buffer, 1 - self._next
 
     def release(self):
         self.tracker.stop()
         self.graph.measurements.withdraw(self)
-        for obj in (self.vao, self.program, self.fbo, self.texture, self.plate_fbo, self.plate_texture,
-                    self.previous_fbo, self.previous_texture,
-                    *self.buffers):
+        self.readback.release()
+        for obj in (self.plate_fbo, self.plate_texture, self.previous_fbo, self.previous_texture):
             obj.release()
 
 
@@ -803,4 +1031,4 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "compositor": CompositorService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
-            "milkdrop": MilkService}
+            "milkdrop": MilkService, "media": MediaService, "key": KeyService}

@@ -40,7 +40,9 @@ OTHER_KEYS = [("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a
               ("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
               ("Tab", "The Mapping pane's next corner (Shift+Tab: the one before)"),
               ("Ctrl+Z / Ctrl+Y", "Undo / redo the Mapping pane's Mapping"),
-              ("Del", "Remove the Mapping pane's current surface (while its view has the focus)")]
+              ("Del", "Remove the Mapping pane's current surface (while its view has the focus)"),
+              ("E", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)"),
+              ("T", "The Mapping pane's Mapping: its test card, on or off (test_card)")]
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
 SEPARATOR = {"separator": True}
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"

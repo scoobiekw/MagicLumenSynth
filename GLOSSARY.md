@@ -134,8 +134,12 @@ _Avoid_: LOD, resolution
 A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
 
+**Window** (a Modulator's Min and Max):
+The part of a parameter's range, Min to Max along its curve, that its Modulator's value is rescaled onto, so the modulated value never leaves it; the whole range by default.
+_Avoid_: clip, limits (it rescales rather than clips)
+
 **Measurement**:
-A number an input keeps up to date, such as a Tracker's x, an audio band or a DMX channel.
+A number an input keeps up to date, such as a Tracker's x, an audio band, a DMX channel or a Media's time remaining.
 _Avoid_: signal, reading, sensor value
 
 **Follower**:
@@ -197,7 +201,7 @@ A picture arriving in real time from outside, over NDI, Spout, Syphon or a webca
 _Avoid_: camera feed, source (ambiguous with Resolume's sources)
 
 **Media**:
-A source module that plays a video, still or audio file. The host owns its position, which follows the Transport or runs free, and its duration (its run time); it plays the file's audio to the host's audio device.
+A source module that plays a video, audio or still file, or a folder of numbered images (#218). The host owns its play head, which runs free until a Show's Transport exists for it to follow, at a speed (negative plays backwards) between in and out points, looping, ping-ponging or once. Intra-frame video (Motion JPEG, DXV, HAP, ProRes) plays backwards and scrubs instantly; long-GOP video (H.264) does both slowly. It publishes its total run time and time remaining, in seconds, as Measurements, and plays an audio file to the host's audio device.
 _Avoid_: clip (a span on a Show), player, movie
 
 **Output**:
@@ -228,9 +232,33 @@ _Avoid_: grid warp, bezier warp
 Corners of different surfaces joined so they move together; snapping only puts a corner on another, a weld keeps it there (#69).
 _Avoid_: link, glue
 
+**Soft edge**:
+A surface edge feathered to blend with an overlapping projector: a share of its input region (`soft`: left, right, top, bottom) across which the picture fades out through the Mapping's **blend curve** (`blend_power`, `blend_luminance`, `blend_gamma` and a gamma per channel), so two projectors' opposite soft edges add up to even light (#70).
+_Avoid_: edge blend (for one edge), feather (that is a mask's)
+
+**Black level**:
+A Mapping's `black_level`: light added outside its soft edges, so the overlap's two projectors' black doesn't show as a grey band.
+_Avoid_: black compensation, pedestal
+
+**Blend helper**:
+The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap (default 15 %).
+_Avoid_: blend wizard, auto blend (that is camera calibration's)
+
+**Mask**:
+A shape on a Mapping's output, after the warp, that blacks out its inside (or, inverted, keeps only its inside), with a feather, an on/off and rounded (bezier) points (#71). Moving a surface never moves a mask. What it leaves of each pixel is the mask's own coverage, not a field's **Coverage**.
+_Avoid_: matte, cut-out
+
 **Projector window**:
 A borderless window showing a Mapping full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
+
+**Edit mode**:
+A Mapping's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Mapping pane highlighted, so you align by watching the wall (#68).
+_Avoid_: overlay mode, calibration mode
+
+**Test card**:
+A Mapping's `test_card` toggle: a grid, circles, colour bars and the Mapping's name and output size, shown on its output in place of the picture, masks still applied (#68, #71).
+_Avoid_: test pattern, test image
 
 **Composition**:
 The picture a patch sends to its Outputs.
@@ -243,8 +271,20 @@ Any module with a Picture input and a Picture output; it can sit anywhere in a c
 _Avoid_: filter, FX
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Geometry).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Geometry, Key).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
+
+**Key**:
+An Effect that makes part of its picture transparent: by a screen's colour (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Mapping puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
+_Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
+
+**Matte**:
+A grey picture saying how much of each pixel a Key keeps: white is kept, black keyed out. The Key's `matte` output is its picture's alpha (before its Mix).
+_Avoid_: mask, alpha channel (where it ends up), stencil
+
+**Clean plate**:
+A frame kept as the background, with the scene empty, so that what differs from it can be found: what a Key's difference key keeps and a Tracker's brightness key measures.
+_Avoid_: background plate, reference frame
 
 **Router**:
 The family of modules that send pictures from their inputs to their outputs: the Bus router and the Matrix router.

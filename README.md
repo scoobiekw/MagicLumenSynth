@@ -1,7 +1,7 @@
 # MagicLumenSynth
 
 MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
-modules (Pattern, Interference, Polarizer, Mixer, Compositor, Router, Matrix, Color, Geometry, sources and outputs) patched
+modules (Pattern, Interference, Polarizer, Mixer, Compositor, Router, Matrix, Color, Geometry, Key, sources and outputs) patched
 together and played live, sending pictures to other visual software over Spout, Syphon and NDI, and receiving NDI, Spout,
 Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
@@ -118,9 +118,10 @@ python -m pytest
 ```
 
 CI (`.github/workflows/tests.yml`) runs them on Windows, on a self-hosted runner (the maintainer's PC,
-where the GL tests run on its GPU), and on Linux with Mesa's software OpenGL. macOS runs on the
-same events in `.github/workflows/host-macos.yml` (GitHub's runners are free in a public repo), and
-by hand: `gh workflow run host-macos.yml --ref <branch>`.
+where the GL tests run on its GPU), and on Linux with Mesa's software OpenGL. macOS isn't run on
+pushes or pull requests: its runner's software renderer failed too often, so a Mac tester checks
+Mac builds (`release.ps1 -MacOS`). The suite still runs there by hand from
+`.github/workflows/host-macos.yml`: `gh workflow run host-macos.yml --ref <branch>`.
 
 ## TouchOSC layout
 

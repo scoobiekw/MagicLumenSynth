@@ -1,6 +1,7 @@
 """Modulators (MagicLumenSynth, #70): LFOs the host attaches to parameters, played through the
-headless Host's control path. The applied value is clamp(curve(norm(base) + depth x lfo)), the
-LFO synced to the master clock's beat count or free in Hz.
+headless Host's control path. The applied value is clamp(curve(norm(base) + depth x lfo)),
+rescaled onto the modulator's Min..Max window (0..1 by default), the LFO synced to the master
+clock's beat count or free in Hz.
 
 Most tests read the dial test module, which writes its parameters out as its shader sees them.
 The master clock starts at 120 bpm (two beats a second) from beat 0."""
@@ -313,3 +314,92 @@ def test_measures_lists_every_measurement_with_its_value_as_of_the_last_frame(ho
     host.set_time(0.1)
     assert host.measures() == [{"name": "Tracker 1/x", "label": "x", "group": "Tracker 1",
                                 "polarity": BIPOLAR, "value": -0.5, "send": False, "triggers": []}]
+
+
+# ---------------------------------------------------------------- Min and Max
+# A modulator's min and max (0..1 along the parameter's curve) are the window its modulated value
+# is rescaled onto: curve(min + (max - min) x clamp01(norm(base) + depth x swing)).
+
+def test_min_and_max_rescale_an_lfos_swing_into_their_window(host):
+    # level 0..10 at 5 (norm 0.5); a sine over 2 beats at depth 0.5 swings norm 0..1, which
+    # Min 0.2 .. Max 0.6 maps onto 2..6
+    mod(host, "level", shape="sine", rate="2", depth=0.5, min=0.2, max=0.6)
+    assert seen(host, 0.0)["level"] == pytest.approx(4.0, abs=1e-4)        # norm 0.5 -> 0.4
+    assert seen(host, 0.25)["level"] == pytest.approx(6.0, abs=1e-4)       # the peak: Max
+    assert seen(host, 0.75)["level"] == pytest.approx(2.0, abs=1e-4)       # the trough: Min
+    path = [seen(host, 1.0 + n / 120)["level"] for n in range(120)]        # two cycles
+    assert all(2.0 - 1e-4 <= v <= 6.0 + 1e-4 for v in path)
+    assert max(path) == pytest.approx(6.0, abs=0.01) and min(path) == pytest.approx(2.0, abs=0.01)
+
+
+def test_depth_still_scales_the_swing_inside_the_window_and_too_much_clamps_at_its_ends(host):
+    mod(host, "level", shape="sine", rate="2", depth=0.25, min=0.2, max=0.6)
+    assert seen(host, 0.25)["level"] == pytest.approx(5.0, abs=1e-4)       # norm 0.75 -> 0.5
+    assert seen(host, 0.75)["level"] == pytest.approx(3.0, abs=1e-4)       # norm 0.25 -> 0.3
+    mod(host, "level", depth=1.0)                                          # norm -0.5 .. 1.5
+    assert seen(host, 1.25)["level"] == pytest.approx(6.0, abs=1e-4)
+    assert seen(host, 1.75)["level"] == pytest.approx(2.0, abs=1e-4)
+
+
+def test_the_window_follows_the_parameters_curve_and_min_above_max_turns_it_over(host):
+    mod(host, "gain", shape="sine", rate="2", depth=0.5, min=0.25, max=0.75)   # log 0.01..100
+    assert seen(host, 0.25)["gain"] == pytest.approx(10.0, rel=1e-4)       # norm 1 -> 0.75
+    assert seen(host, 0.75)["gain"] == pytest.approx(0.1, rel=1e-4)        # norm 0 -> 0.25
+    mod(host, "level", shape="sine", rate="2", depth=0.5, min=0.8, max=0.2)
+    assert seen(host, 1.25)["level"] == pytest.approx(2.0, abs=1e-4)       # the peak at Max, below Min
+    assert seen(host, 1.75)["level"] == pytest.approx(8.0, abs=1e-4)
+
+
+def test_min_and_max_hold_a_followers_value_in_their_window(host):
+    offer(host, "test/both", BIPOLAR)
+    mod(host, "level", source="test/both", depth=0.5, min=0.5, max=0.9)
+    publish(host, 1.0, "test/both")
+    assert seen(host, 0.1)["level"] == pytest.approx(9.0, abs=1e-4)        # norm 1 -> 0.9
+    publish(host, -1.0, "test/both")
+    assert seen(host, 0.2)["level"] == pytest.approx(5.0, abs=1e-4)        # norm 0 -> 0.5
+
+
+def test_a_choice_and_a_toggle_go_through_the_window_too(host):
+    mod(host, "mode", shape="square", depth=0.5, min=0.0, max=0.4)          # soft (0) .. wild (1)
+    mod(host, "on", shape="square", depth=0.6, min=0.6, max=1.0)
+    assert {k: seen(host, 0.1)[k] for k in ("mode", "on")} == {"mode": 0, "on": 1}   # 1 -> 0.4; 0.6 -> 0.84
+    assert {k: seen(host, 0.4)[k] for k in ("mode", "on")} == {"mode": 0, "on": 1}   # 0 -> 0; 0 -> 0.6
+
+
+def test_the_default_window_leaves_the_value_and_the_saved_patch_as_they_were(ctx, host):
+    plain = {"shape": "sine", "sync": True, "rate": "2", "phase": 0.0, "depth": 0.5}
+    with dial(ctx, params={"level": 8.0}, mods={"level": plain}) as old:
+        want = [seen(old, t)["level"] for t in (0.6, 0.85, 1.1, 1.35)]
+        assert old.patch()["instances"][0]["mods"] == {"level": plain}     # no min or max written
+    with dial(ctx, params={"level": 8.0}, mods={"level": {**plain, "min": 0.0, "max": 1.0}}) as full:
+        assert [seen(full, t)["level"] for t in (0.6, 0.85, 1.1, 1.35)] == want
+        assert full.patch()["instances"][0]["mods"] == {"level": plain}
+    # beats 1.2, 1.7, 2.2, 2.7: norm 0.8 + 0.5 sin(2 pi x 0.6, 0.85, 0.1, 0.35), the last two past 1
+    assert want == pytest.approx([8.0 + 5.0 * math.sin(2 * math.pi * c) for c in (0.6, 0.85)] + [10.0, 10.0], abs=1e-4)
+
+
+def test_min_and_max_survive_saving_reopening_and_swapping_lfo_for_follower(ctx, host, tmp_path):
+    mod(host, "level", shape="triangle", depth=0.3, min=0.1, max=0.7)
+    mod(host, "gain", source="Tracker 1/x", depth=0.5, max=0.4)
+    path = tmp_path / "windowed.json"
+    host.save_patch(path)
+    with dial(ctx) as reopened:
+        reopened.open_patch(path)
+        assert reopened.patch()["instances"][0]["mods"] == {
+            "level": {"shape": "triangle", "sync": True, "rate": "1", "phase": 0.0, "depth": 0.3, "min": 0.1, "max": 0.7},
+            "gain": {"source": "Tracker 1/x", "gain": 1.0, "attack": 0.0, "release": 0.0, "depth": 0.5, "max": 0.4}}
+        mod(reopened, "level", source="Tracker 1/y")                       # an LFO becomes a Follower
+        mod(reopened, "gain", shape="sine")                                # and a Follower an LFO
+        mods = reopened.patch()["instances"][0]["mods"]
+        assert (mods["level"]["min"], mods["level"]["max"], mods["gain"]["max"]) == (0.1, 0.7, 0.4)
+
+
+def test_min_and_max_take_0_to_1_as_values_or_through_norm_clamped_to_it(host):
+    for address, v in (("min/norm", 0.3), ("max", 0.8)):
+        assert host.apply_control_message(f"/lumensynth/dial1/level/mod/{address}", [v])
+    assert host.patch()["instances"][0]["mods"]["level"]["min"] == pytest.approx(0.3)
+    assert host.patch()["instances"][0]["mods"]["level"]["max"] == pytest.approx(0.8)
+    mod(host, "level", min=-2, max=7)
+    lfo = host.patch()["instances"][0]["mods"]["level"]
+    assert "min" not in lfo and "max" not in lfo                           # 0 and 1: the defaults
+    assert not host.apply_control_message("/lumensynth/dial1/level/mod/min", ["low"])

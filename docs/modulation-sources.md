@@ -54,8 +54,13 @@ Modulator**, either an LFO or a Follower; stacking them stays out of scope.
 | `attack` | seconds to rise: a one-pole filter's time constant on the way up |
 | `release`| seconds to fall: the same on the way down |
 | `depth`  | -1..+1, as the LFO's |
+| `min`, `max` | 0..1 along the parameter's curve, as the LFO's: the Window (default 0 and 1) |
 
-- The applied value is `clamp(curve(norm(base) + depth x shaped))`, as an LFO's is. A unipolar
+- The applied value is `clamp(curve(norm(base) + depth x shaped))`, as an LFO's is, rescaled
+  onto the modulator's Min..Max: `curve(min + (max - min) x clamp01(norm(base) + depth x
+  shaped))`. With the defaults (0 and 1) that is the same; with Min 0.2 and Max 0.6 the value
+  stays within 0.2..0.6 of the range, depth still scaling the swing inside it. A patch writes
+  `min` and `max` only when they aren't the defaults, so older patches load and save as they were. A unipolar
   Measurement pushes the parameter one way from its base; a bipolar one swings it both ways.
   For example, Geometry's `position_x` (range -1..1), with base 0 and depth 0.5, follows a
   Tracker's `x` one-to-one.
@@ -111,8 +116,12 @@ hold within `gap` of one value for a second before the mapping can arm (or, for 
 holds still, such as an audio level, five seconds pass). So a camera starting up in a bright room,
 or dark while its exposure settles, fires nothing, and a source that never sends (an NDI In with
 no sender) doesn't stop its Tracker measuring the rest of its picture.
+A mapping with **falls** ticked (#218) fires the other way: on the way down past `level`, re-arming
+above `level + gap`. A Media's `remaining` falling past 5 fires a Take 5 s before its end. A Media's
+Measurements are *clocked* (a play head, not a sensor), so a mapping on one needs no settling time;
+opening a file restarts them, and a loop back to the start re-arms a falling mapping for the next pass.
 Controllers reach the same through `/lumensynth/measure/trigger/add <name> <Trigger's address>
-[<args>...]`, `.../set <index> <level> <gap>` and `.../remove <index>`. The patch keeps them as
+[<args>...]`, `.../set <index> <level> <gap> [<falls 1|0>]` and `.../remove <index>`. The patch keeps them as
 `measure_triggers`, and renaming an input moves its mappings with it (`measure_triggers.py`).
 
 ### Glossary

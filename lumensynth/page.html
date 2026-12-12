@@ -108,8 +108,13 @@
   .matrix-head { display: flex; gap: 8px; align-items: center; } .matrix-head h3 { margin-right: auto; }
   .matrix-head label { color: var(--dim); font-size: 11px; } .matrix-head .warn { color: var(--warn); font-size: 11px; }
   .matrix-head .summary { color: var(--dim); font-size: 11px; }
-  .matrix-popout { top: 60px; left: 4vw; right: 4vw; max-height: calc(100vh - 90px); flex-direction: column; align-items: stretch; }
-  .matrix-popout .matrix { max-height: none; flex: 1; min-height: 0; }
+  /* the Matrix pane (layout.py "matrix"): the grid fills it, its cells growing with it (matrixPane) */
+  #matrix { display: flex; flex-direction: column; height: 100%; gap: 4px; padding: 6px; box-sizing: border-box; }
+  #matrix .matrix { max-height: none; flex: 1; min-height: 0; margin: 0; }
+  #matrix .matrix td { width: var(--cell, 20px); height: var(--cell, 20px); }
+  #matrix .none { color: var(--dim); }
+  #matrix [hidden] { display: none; }
+  #matrix .matrix-head h3 { font-size: 13px; font-weight: 600; margin: 0 auto 0 0; }
   .salvos { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; margin: 2px 0; }
   .salvos[hidden] { display: none; } .salvos input { width: 9em; }
   .layer-list { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
@@ -131,6 +136,9 @@
   .modtrack { position: relative; flex: 1 1 100%; height: 8px; background: #0f1114; border: 1px solid var(--line); border-radius: 4px; }
   .modtrack span { position: absolute; top: -1px; width: 3px; height: 8px; margin-left: -1px; }
   .modtrack .base { background: var(--dim); } .modtrack .live { background: var(--accent); }
+  .modtrack .window { top: 0; height: 6px; width: auto; margin: 0; background: #2a3f5a; border-radius: 3px; }
+  .modtrack .handle { top: -4px; width: 7px; height: 14px; margin-left: -3px; background: #cfd3d8; border-radius: 2px; cursor: ew-resize; touch-action: none; }
+  .modwindow { color: var(--dim); }
   .modnow { color: var(--accent); font-variant-numeric: tabular-nums; }
   .viewer { position: relative; background: #000; height: 100%; overflow: hidden; }
   .viewer canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -239,7 +247,20 @@
   #mapping .mhandle { fill: #0b0c0e; stroke: var(--accent); stroke-width: 1.2; cursor: pointer; }
   #mapping .mhandle.selected { fill: var(--warn); stroke: var(--warn); }
   #mapping .weld { fill: none; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 2 2; pointer-events: none; }
+  #mapping .soft { fill: #ffb44a2e; stroke: #ffb44a; stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+  #mapping .blend-list { display: flex; flex-wrap: wrap; gap: 2px 8px; }
   #mapping .boxsel { fill: #7fb4ff22; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+  /* masks (#71): output space only */
+  #mapping .maskshape { fill: #ff6a6a14; stroke: #ff8a7a; stroke-width: 1.5; stroke-dasharray: 6 3; cursor: move; }
+  #mapping .maskshape.invert { fill: none; stroke-dasharray: 2 3; }
+  #mapping .maskshape.current { stroke-width: 2.5; fill: #ff6a6a2a; }
+  #mapping .maskshape.off { opacity: .35; }
+  #mapping .handle.maskpt { stroke: #ff8a7a; }
+  #mapping .ctl { fill: #ff8a7a; stroke: #0b0c0e; cursor: pointer; }
+  #mapping .ctl-line { stroke: #ff8a7a99; stroke-width: 1; pointer-events: none; }
+  #mapping .drawing { fill: #ff6a6a14; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 3 3; pointer-events: none; }
+  #mapping .drawing-pt { fill: var(--warn); pointer-events: none; }
+  #mapping .map-list input[type=checkbox] { margin: 0; }
   #mapping .map-side { flex: 0 0 236px; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
   #mapping .map-side h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 0; font-weight: 600; }
   #mapping .map-list { list-style: none; margin: 0; padding: 2px 0; border: 1px solid var(--line); border-radius: 4px; max-height: 40%; overflow: auto; }
@@ -251,6 +272,7 @@
   #mapping label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
   #mapping .map-fields { display: flex; flex-direction: column; gap: 4px; }
   #mapping input[type=number] { width: 4.5em; }
+  #mapping input.soft-in { width: 3.3em; }
   #mapping .bad { color: var(--bad); font-size: 12px; }
   #mapping .bad:empty { display: none; }
   #mapping { container-type: size; }
@@ -451,8 +473,24 @@ function control(inst, p) {
       }
       send(addr, t.value);
     };
-    row.append(t, ...(pick ? [pick] : []), document.createElement("span"));
-    update = q => { if (document.activeElement !== t) t.value = q.value; };
+    // A Media's file: Browse and Folder open the app window's dialogs (a browser has none: type it)
+    const browse = p.id === inst.names_file ? [false, true].map(folder => {
+      const b = Object.assign(document.createElement("button"), {className: "small", textContent: folder ? "Folder…" : "Browse…",
+        title: folder ? "A folder of numbered images: an image sequence" : "A video, audio or image file"});
+      b.onclick = async () => {
+        const path = window.pywebview && window.pywebview.api && await window.pywebview.api.pick_media(folder);
+        if (!path) return;
+        t.value = path;
+        const r = await send(addr, path);
+        if (r && r.ok === false) menubar.dialog("Media", r.error || `Can't use that path (at most ${255} characters)`);
+      };
+      return b;
+    }) : [];
+    row.append(t, ...(pick ? [pick] : []), ...browse, document.createElement("span"));
+    update = q => {
+      if (document.activeElement !== t) t.value = q.value;
+      for (const b of browse) b.hidden = !(window.pywebview && window.pywebview.api);
+    };
   }
   const modUpdate = modulator(p, addr, row);
   return [row, q => { update(q); modUpdate(q); }];
@@ -569,8 +607,44 @@ function modulator(p, addr, row) {
   const track = document.createElement("div"); track.className = "modtrack";
   const base = Object.assign(document.createElement("span"), {className: "base"});
   const live = Object.assign(document.createElement("span"), {className: "live"});
-  track.append(base, live);
-  if (p.type === "float") panel.append(track);
+  // Min..Max (modulators.py): the window, 0..1 along the parameter's curve, that the modulated
+  // value is rescaled onto; a band on the track with a handle at each end to drag.
+  const band = Object.assign(document.createElement("span"), {className: "window"});
+  const [lo0, hi0] = M.window, WIN = {min: M.window_default.min, max: M.window_default.max};
+  const win = {...WIN};
+  let dragging = null, sentAt = 0;     // a state from before the last send can't move the handles back
+  const readout = Object.assign(document.createElement("span"), {className: "modwindow"});
+  const real = v => {                    // 0..1 along the curve -> the parameter's units
+    if (p.type !== "float") return fmt(v);
+    const [lo, hi] = p.range;
+    return fmt(p.curve === "log" ? lo * (hi / lo) ** v : lo + v * (hi - lo));
+  };
+  const placeWindow = () => {
+    const a = Math.min(win.min, win.max), b = Math.max(win.min, win.max);
+    band.style.left = (a * 100) + "%"; band.style.width = ((b - a) * 100) + "%";
+    handles[lo0].style.left = (win[lo0] * 100) + "%"; handles[hi0].style.left = (win[hi0] * 100) + "%";
+    readout.textContent = `Min ${real(win.min)}  Max ${real(win.max)}`;
+  };
+  const handles = {};
+  for (const k of [lo0, hi0]) {
+    const h = handles[k] = Object.assign(document.createElement("span"), {className: "handle " + k,
+      title: (k === lo0 ? "Min" : "Max") + ": drag to set the window the modulated value stays in; double-click resets"});
+    h.onpointerdown = e => { dragging = k; h.setPointerCapture(e.pointerId); e.preventDefault(); };
+    h.onpointermove = e => {
+      if (dragging !== k) return;
+      const r = track.getBoundingClientRect();
+      win[k] = Math.round(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * 1000) / 1000;
+      placeWindow();
+      sentAt = performance.now();
+      send(mod + k, win[k]);
+    };
+    h.onpointerup = h.onpointercancel = h.onlostpointercapture = () => { dragging = null; sentAt = performance.now(); };
+    h.ondblclick = () => { win[k] = WIN[k]; placeWindow(); sentAt = performance.now(); send(mod + k, win[k]); };
+  }
+  track.append(band, base, live, handles[lo0], handles[hi0]);
+  if (p.type !== "float") base.hidden = live.hidden = true;
+  panel.append(readout, track);
+  placeWindow();
   row.append(panel);
   const idle = el => document.activeElement !== el;
   return q => {
@@ -587,8 +661,11 @@ function modulator(p, addr, row) {
     for (const e of lfoOnly) e.hidden = !m || follower;
     for (const e of followerOnly) e.hidden = !follower;
     depth.parentNode.hidden = !m;
-    track.hidden = !m;
+    track.hidden = readout.hidden = !m;
     if (!m) { now.textContent = ""; return; }
+    if (!dragging && performance.now() - sentAt > 500 && m[lo0] !== undefined) {
+      win[lo0] = m[lo0]; win[hi0] = m[hi0]; placeWindow();
+    }
     if (follower) {
       if (idle(gain)) gain.value = fmt(m.gain);
       if (idle(attack)) attack.value = fmt(m.attack);
@@ -778,8 +855,8 @@ function updateMidiLearn(midi) {
 // every point, hidden ones marked, with a button to show them again. A hidden output that is live
 // is counted, so nothing on air is out of sight unnoticed.
 // The grid is too big for the Parameters pane, so the pane shows a line saying how many outputs are
-// routed, held and waiting, and Pop out opens the grid in a panel of its own over the page (Done or
-// Escape closes it). The grid is only drawn while that panel is open.
+// routed, held and waiting, and Show grid shows this Matrix in the Matrix pane (matrixPane), which docks
+// and pops out as any pane does.
 // A Matrix's Salvos (named sets of crosspoints, kept in the patch), shown while it uses Take:
 // Save keeps what is held for Take (or, with nothing held, every output's routing) under the name
 // typed; Load holds the chosen Salvo's crosspoints for Take. Over OSC they are always there
@@ -897,71 +974,142 @@ function layersList(inst, rows) {
   return {el: group, update};
 }
 
-const matrixOpen = new Set();                   // Matrices whose grid is popped out: rebuilding the pane keeps it open
-document.addEventListener("keydown", e => {
-  if (e.key === "Escape") { matrixOpen.clear(); document.querySelectorAll(".matrix-popout").forEach(p => { p.hidden = true; }); }
-});
+// A Matrix's line in the Parameters pane: what it routes, its Salvos, and Show grid, which selects it
+// (so every window's Matrix pane shows it) and shows the Matrix pane if it is hidden.
 function matrixGrid(inst) {
   const el = Object.assign(document.createElement("div"), {className: "group"});
   const top = Object.assign(document.createElement("div"), {className: "matrix-head"});
   const summary = Object.assign(document.createElement("span"), {className: "summary"});
   const warn = Object.assign(document.createElement("span"), {className: "warn"});
-  const open = Object.assign(document.createElement("button"), {className: "small", textContent: "Pop out",
-                                                                  title: "Show the whole grid in a panel of its own"});
+  const open = Object.assign(document.createElement("button"), {className: "small", textContent: "Show grid",
+                                                                  title: "Show this Matrix's grid in the Matrix pane"});
   top.append(Object.assign(document.createElement("h3"), {textContent: "Crosspoints"}), summary, warn, open);
-  const salvos = [salvoRow(inst), salvoRow(inst)];          // in the pane and in the pop-out
-  el.append(top, salvos[0].el);
-  const pop = Object.assign(document.createElement("div"), {className: "popover matrix-popout", hidden: !matrixOpen.has(inst.id)});
-  const popHead = Object.assign(document.createElement("div"), {className: "matrix-head"});
-  const title = document.createElement("h3");
-  const showAll = Object.assign(document.createElement("input"), {type: "checkbox"});
-  const allLabel = document.createElement("label");
-  allLabel.append(showAll, " show all");
-  const popWarn = Object.assign(document.createElement("span"), {className: "warn"});
-  const close = Object.assign(document.createElement("button"), {textContent: "Done"});
-  popHead.append(title, popWarn, allLabel, close);
-  pop.append(popHead, salvos[1].el);
-  el.append(pop);
-  let last = null;
-  const redraw = () => { seen = ""; if (last) update(last); };
-  showAll.onchange = redraw;
-  open.onclick = () => { pop.hidden = false; matrixOpen.add(inst.id); redraw(); };
-  close.onclick = () => { pop.hidden = true; matrixOpen.delete(inst.id); };
-  const view = (port, hidden) => api("/api/edit", {edits: [{op: "view", id: inst.id, port, hidden}]});
-  function label(th, text, title, p) {
-    th.append(text);
-    th.title = title;
-    if (p.hidden) th.classList.add("hidden");
-    const b = Object.assign(document.createElement("button"), {className: "small"});
-    b.textContent = p.hidden ? "show" : "×";
-    b.title = p.hidden ? "Show it in the grid again" : "Hide it from the grid (it keeps routing)";
-    b.onclick = e => { e.stopPropagation(); view(p.id, !p.hidden); };
-    th.append(b);
-  }
-  const scroll = Object.assign(document.createElement("div"), {className: "matrix"});
-  const midi = Object.assign(document.createElement("div"), {className: "matrix-midi midi-buttons"});
-  pop.append(scroll, midi);
-  const addr = id => CFG.control.param.replace("{instance}", inst.id).replace("{param}", id);
-  let seen = "", midiSeen = "";
-  const short = names => names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
+  const salvos = salvoRow(inst);
+  el.append(top, salvos.el);
+  open.onclick = async () => {
+    await api("/api/select", {instance: inst.id});
+    if (STATE && (STATE.layout.hidden || []).some(h => h.pane === "matrix")) api("/api/layout", {op: "show", pane: "matrix"});
+  };
   function update(m) {
-    last = m;
-    const count = (n, what) => n ? [`${n} ${what}`] : [];
-    summary.textContent = [...count(m.outputs.filter(o => o.live).length, "routed"),
-                           ...count(m.outputs.filter(o => o.held !== null).length, "held for Take"),
-                           ...count(m.outputs.filter(o => o.pending !== null).length, "waiting")].join(" · ")
-                          || "nothing routed";
-    for (const w of [warn, popWarn]) {
-      w.textContent = m.hidden_live ? `${m.hidden_live} hidden output${m.hidden_live > 1 ? "s" : ""} live` : "";
-      w.title = m.hidden_live ? "Tick show all to see them" : "";
+    summary.textContent = matrixSummary(m);
+    matrixWarn(warn, m);
+    salvos.update(m);
+  }
+  return {el, update};
+}
+function matrixSummary(m) {                     // "3 routed · 1 held for Take · 1 waiting"
+  const count = (n, what) => n ? [`${n} ${what}`] : [];
+  return [...count(m.outputs.filter(o => o.live).length, "routed"),
+          ...count(m.outputs.filter(o => o.held !== null).length, "held for Take"),
+          ...count(m.outputs.filter(o => o.pending !== null).length, "waiting")].join(" · ") || "nothing routed";
+}
+function matrixWarn(w, m) {                     // nothing on air out of sight unnoticed
+  w.textContent = m.hidden_live ? `${m.hidden_live} hidden output${m.hidden_live > 1 ? "s" : ""} live` : "";
+  w.title = m.hidden_live ? "Tick show all to see them" : "";
+}
+
+// ---------------------------------------------------------------- Matrix pane
+// The Matrix pane (layout.py's "matrix", in a patch with a Matrix) shows one Matrix's grid: the one
+// last selected in a node graph (or with Show grid in the Parameters pane), else the one it showed,
+// else the patch's first; with more than one, its menu picks another, for this window. It docks
+// and tabs like any pane; Pop out sends it to a window of its own (Move to… New window), Dock
+// brings it back below the Parameters, and the layout keeps where it was and that window's size.
+// The cells grow with the pane, from 20 px up to CFG.matrix.max_cell, so the grid fills it.
+const matrixPane = (() => {
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  let box, nameEl, pick, summary, warn, showAll, dock, salvoSlot, scroll, midi, none;
+  let mid = null, seen = null, salvos = null, sig = "", midiSig = "", pickSig = "", state = null;
+  function build() {
+    box = el("div", {className: "box", id: "matrix"});
+    box.append(el("h2", {textContent: "Matrix"}));
+    const head = el("div", {className: "matrix-head"});
+    nameEl = el("h3");
+    pick = el("select", {title: "Which Matrix this pane shows"});
+    pick.onchange = () => { mid = pick.value; sig = ""; if (state) update(state); };
+    summary = el("span", {className: "summary"});
+    warn = el("span", {className: "warn"});
+    showAll = el("input", {type: "checkbox"});
+    const all = el("label", {title: "Show the hidden inputs and outputs too"});
+    all.append(showAll, " show all");
+    showAll.onchange = () => { sig = ""; if (state) update(state); };
+    dock = el("button", {className: "small"});
+    dock.onclick = () => api("/api/layout", dockOp());
+    head.append(nameEl, pick, summary, warn, all, dock);
+    salvoSlot = el("div");
+    scroll = el("div", {className: "matrix"});
+    midi = el("div", {className: "matrix-midi midi-buttons"});
+    none = el("div", {className: "none", textContent: "No Matrix in this patch"});
+    box.append(head, salvoSlot, scroll, midi, none);
+    new ResizeObserver(fit).observe(scroll);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  const windowOf = (layout, pane) => {      // the window showing a pane, or null
+    const has = n => n && (n.pane === pane || (n.tabs || []).includes(pane) || (n.children || []).some(has));
+    const w = layout.windows.find(w => has(w.root));
+    return w ? w.id : null;
+  };
+  const layoutOf = s => s.layout || CFG.layout.default;
+  function dockOp() {                       // in the main window: out to one of its own; else back below the Parameters
+    const layout = layoutOf(state);
+    if (windowOf(layout, "matrix") === "main") return {op: "window", pane: "matrix", window: null};
+    return windowOf(layout, "parameters") === "main" ? {op: "move", pane: "matrix", to: "parameters", side: "bottom"}
+                                                            : {op: "window", pane: "matrix", window: "main"};
+  }
+  function follow(s) {
+    const all = s.instances.filter(i => i.matrix);
+    const sel = s.selection;
+    if (sel && sel.n !== seen) {
+      seen = sel.n;
+      if (all.some(i => i.id === sel.instance) && sel.instance !== mid) { mid = sel.instance; sig = ""; }
     }
-    const now = STATE && STATE.instances.find(i => i.id === inst.id);    // renamed since the pane was built
-    title.textContent = `${(now || inst).name}: crosspoints`;
-    for (const r of salvos) r.update(m);
-    if (pop.hidden) return;                     // drawn only while popped out
-    const sig = JSON.stringify(m) + showAll.checked;
-    if (sig === seen) return;
-    seen = sig;
+    if (!all.some(i => i.id === mid)) { mid = all.length ? all[0].id : null; sig = ""; }
+    const names = JSON.stringify(all.map(i => [i.id, i.name]));
+    if (names !== pickSig) {
+      pickSig = names;
+      pick.replaceChildren(...all.map(i => new Option(i.name, i.id)));
+    }
+    pick.value = mid || "";
+    pick.hidden = all.length < 2;
+    return all.find(i => i.id === mid) || null;
+  }
+  function update(s) {
+    if (!box) build();
+    state = s;
+    const inst = follow(s);
+    none.hidden = !!inst;
+    for (const e of [summary, warn, showAll.parentNode, salvoSlot, scroll, midi]) e.hidden = !inst;
+    const home = windowOf(layoutOf(s), "matrix") === "main";
+    dock.textContent = home ? "Pop out" : "Dock";
+    dock.title = home ? "Open the grid in a window of its own" : "Bring the grid back into the main window";
+    if (!inst) { nameEl.textContent = "Matrix"; return; }
+    const m = inst.matrix;
+    nameEl.textContent = inst.name;
+    summary.textContent = matrixSummary(m);
+    matrixWarn(warn, m);
+    if (!salvos || salvos.id !== inst.id) {
+      salvos = {id: inst.id, ...salvoRow(inst)};
+      salvoSlot.replaceChildren(salvos.el);
+    }
+    salvos.update(m);
+    draw(inst, m);
+  }
+  function draw(inst, m) {
+    const now = JSON.stringify([inst.id, m, showAll.checked]);
+    if (now === sig) return;
+    sig = now;
+    const addr = id => CFG.control.param.replace("{instance}", inst.id).replace("{param}", id);
+    const view = (port, hidden) => api("/api/edit", {edits: [{op: "view", id: inst.id, port, hidden}]});
+    function label(th, text, title, p) {
+      th.append(text);
+      th.title = title;
+      if (p.hidden) th.classList.add("hidden");
+      const b = el("button", {className: "small"});
+      b.textContent = p.hidden ? "show" : "×";
+      b.title = p.hidden ? "Show it in the grid again" : "Hide it from the grid (it keeps routing)";
+      b.onclick = e => { e.stopPropagation(); view(p.id, !p.hidden); };
+      th.append(b);
+    }
+    const short = names => names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
     const inName = i => i.source || `input ${i.number}`;
     const outName = o => o.feeds.length ? o.feeds.join(", ") : `output ${o.number}`;
     const lastIn = m.inputs.length - 1, lastOut = m.outputs.length - 1;
@@ -969,7 +1117,7 @@ function matrixGrid(inst) {
     const shownOut = m.outputs.map((o, j) => [o, j]).filter(([o]) => showAll.checked || !o.hidden);
     const table = document.createElement("table");
     const head = table.createTHead().insertRow();
-    head.append(Object.assign(document.createElement("th"), {className: "corner", textContent: "in ↓ out →"}));
+    head.append(el("th", {className: "corner", textContent: "in ↓ out →"}));
     shownOut.forEach(([o, j]) => {
       const th = document.createElement("th");
       label(th, o.feeds.length ? short(o.feeds) : `out ${o.number}`, `${outName(o)} (output ${o.number})`, o);
@@ -998,14 +1146,31 @@ function matrixGrid(inst) {
       });
     });
     scroll.replaceChildren(table);
-    const ids = m.outputs.map(o => o.id).join(",");
-    if (ids !== midiSeen) {                     // MIDI learn per output: a CC or pads switch it
-      midiSeen = ids;
+    fit();
+    const ids = inst.id + ":" + m.outputs.map(o => o.id).join(",");
+    if (ids !== midiSig) {                  // MIDI learn per output: a CC or pads switch it
+      midiSig = ids;
       midi.replaceChildren("MIDI", ...m.outputs.map(o => midiLearn(addr(o.id), null, `out ${o.number}`)));
     }
   }
-  return {el, update};
-}
+  function fit() {                          // cells as big as the pane allows (20 px to CFG.matrix.max_cell)
+    const t = scroll.querySelector("table");
+    if (!t || !scroll.clientWidth) return;
+    const cols = Math.max(1, t.tHead.rows[0].cells.length - 1), rows = Math.max(1, t.tBodies[0].rows.length);
+    const side = t.tBodies[0].rows.length ? t.tBodies[0].rows[0].cells[0].offsetWidth : 0;
+    const w = (scroll.clientWidth - side - 2 * (cols + 2)) / cols;
+    const h = (scroll.clientHeight - t.tHead.offsetHeight - 2 * (rows + 2)) / rows;
+    const cell = Math.max(20, Math.min(CFG.matrix.max_cell, Math.floor(Math.min(w, h))));
+    scroll.style.setProperty("--cell", cell + "px");
+  }
+  // for looking at it from the console or a driven browser: the Matrix it shows and its grid's size
+  window.matrixReport = () => {
+    const t = scroll && scroll.querySelector("table");
+    return {matrix: mid, cell: t ? parseFloat(scroll.style.getPropertyValue("--cell")) : null,
+            rows: t ? t.tBodies[0].rows.length : 0, cols: t ? t.tHead.rows[0].cells.length - 1 : 0};
+  };
+  return {update};
+})();
 
 // An input's Measurements (a Tracker's x, y, area...), with their live values, and a switch on
 // each to send it out over OSC, on the feedback port (Host.measure_address says where).
@@ -1053,7 +1218,7 @@ function measuresGroup() {
         out.title = "Send it out over OSC, on the feedback port";
         out.append(box, " OSC out");
         const add = document.createElement("select");
-        add.title = "Fire a Trigger when this Measurement rises past a level";
+        add.title = "Fire a Trigger when this Measurement crosses a level (rising, or falling with falls ticked)";
         const options = choices();
         add.append(new Option("+ Trigger…", ""), ...options.map((c, n) => new Option(c.label, n)));
         add.onchange = () => {
@@ -1072,15 +1237,20 @@ function measuresGroup() {
           const fires = line();
           const what = Object.assign(document.createElement("span"), {className: "label",
             textContent: "↳ " + triggerLabel({...(STATE.triggers || []).find(x => x.address === t.target) || {trigger: t.target}, args: t.args}),
-            title: `Fires ${t.target} once as ${m.label} rises past the level; again only after it falls below level − gap`});
-          const level = number(t.level, "Fires as it rises past this", v => send(CFG.control.measure_trigger + "set", t.index, v, gap.valueAsNumber));
-          const gap = number(t.gap, "Re-arms once it falls this far below the level", v => send(CFG.control.measure_trigger + "set", t.index, level.valueAsNumber, v));
-          levels.push([t, level, gap]);
+            title: `Fires ${t.target} once as ${m.label} rises (or with falls, falls) past the level; again only after it is back past the level by the gap`});
+          const level = number(t.level, "Fires as it passes this", v => send(CFG.control.measure_trigger + "set", t.index, v, gap.valueAsNumber));
+          const gap = number(t.gap, "Re-arms once it is back this far the other side of the level", v => send(CFG.control.measure_trigger + "set", t.index, level.valueAsNumber, v));
+          // falls: fire on the way down past the level (a Media's remaining time reaching 5 s)
+          const fall = Object.assign(document.createElement("input"), {type: "checkbox", checked: !!t.falls});
+          fall.onchange = () => send(CFG.control.measure_trigger + "set", t.index, level.valueAsNumber, gap.valueAsNumber, fall.checked ? 1 : 0);
+          const falls = Object.assign(document.createElement("label"), {title: "Fire as it falls past the level, not as it rises"});
+          falls.append(fall, "falls");
+          levels.push([t, level, gap, fall]);
           const remove = Object.assign(document.createElement("button"), {textContent: "✕", title: "Stop firing this Trigger"});
           remove.onclick = () => send(CFG.control.measure_trigger + "remove", t.index);
           Object.assign(what.style, {flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis",
                                      whiteSpace: "nowrap", color: "var(--dim)"});
-          fires.append(what, "level", level, "gap", gap, remove);
+          fires.append(what, "level", level, "gap", gap, falls, remove);
           el.append(fires);
         }
         const adding = line();
@@ -1090,11 +1260,12 @@ function measuresGroup() {
       el.hidden = !list.length;
     }
     const now = Object.fromEntries(list.flatMap(m => m.triggers.map(t => [t.index, t])));
-    for (const [t, level, gap] of levels) {
+    for (const [t, level, gap, fall] of levels) {
       const live = now[t.index];
       if (!live) continue;
       if (document.activeElement !== level) level.value = live.level;
       if (document.activeElement !== gap) gap.value = live.gap;
+      fall.checked = !!live.falls;
     }
     for (const m of list) {
       readouts[m.name].textContent = fmt(m.value);
@@ -1139,7 +1310,7 @@ function buildInstances(state) {
       names.append(reload);
     }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
-    if (inst.sends_over || inst.receives_over || inst.full_screen) names.append(sends);
+    if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media) names.append(sends);
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, err);
@@ -1268,6 +1439,8 @@ function render(s) {
         fillPick(`pick-sources-${inst.id}`, ["any", ...inst.sources].map(n => new Option(n)));
       }
     }
+    if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
+      u.sends.textContent = inst.media.error || inst.media.status || "";
     if (inst.full_screen) {
       u.sends.textContent = screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing";
       const list = document.getElementById(`displays-${inst.id}`);
@@ -1313,6 +1486,7 @@ function render(s) {
   dmxPanel.update(s);
   audioPanel.update();
   mappingPane.update(s);
+  matrixPane.update(s);
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);
@@ -2152,13 +2326,14 @@ function autoButton(b, fade) {
 // A plain pane per Viewer. Its pictures come over a WebSocket (viewer_feed.py) as raw RGB, bottom
 // row first, and are drawn with WebGL. The page tells the host which panes it shows and at what
 // size: those run (Host.watch); a hidden page shows none. Clicking an instance's head makes it the
-// last Preview. Clicking a pane that shows a Tracker's picture picks the dye's hue there
+// last Preview. Clicking a pane that shows a Tracker's picture picks the dye's hue there (a Key's
+// picture: its key colour)
 // (the host's pick address, x y, -1..+1 across the picture, +y down; the picture is drawn
 // whole, letterboxed by object-fit: contain). window.viewerReport() is what the self-test reads.
 const viewerPanes = (() => {
   const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap, tracker}
   let ws = null, root = null, sig = "", sentShow = "";
-  function pick(p, e) {                     // a click on a pane: the point of the picture, to its Tracker
+  function pick(p, e) {                     // a click on a pane: the point of the picture, to its Tracker or Key
     if (!p.tracker || !p.canvas.width) return;
     const r = p.canvas.getBoundingClientRect(), cw = p.canvas.width, ch = p.canvas.height;
     const k = Math.min(r.width / cw, r.height / ch), w = cw * k, h = ch * k;
@@ -2248,7 +2423,8 @@ const viewerPanes = (() => {
       p.cap = v.refresh_cap;
       p.tracker = v.picks ? v.shows : null;
       p.canvas.classList.toggle("picks", !!p.tracker);
-      p.canvas.title = p.tracker ? "Click the dye to set this Tracker's hue" : "";
+      p.canvas.title = !p.tracker ? "" : v.picks === "colour" ? "Click the screen to set this Key's key colour"
+                                                             : "Click the dye to set this Tracker's hue";
       const what = choiceLabel(v.follows);
       p.label.textContent = v.name;
       p.label.append(Object.assign(document.createElement("span"), {className: "unit",
@@ -2274,9 +2450,15 @@ const viewerPanes = (() => {
 // corner pin. Input view: the picture wired into the current surface's input, with the input
 // region of each surface that shows it. Drag a corner, or a surface's inside to move all four;
 // Shift-click adds to the selection; drag the background to select in a box. Arrows nudge the
+// Soft edges (#70) are shaded in both views: in the input region's own space, so in the Output
+// view through the corner pin, flips and turn as the shader takes them. The blend helper sets the
+// checked Mappings' input regions and soft edges for a row or grid (map_blend).
 // selection by CFG.mapping.nudge px of the view's frame (Shift: more, Alt: less), Tab steps
 // through the corners, Ctrl+Z / Ctrl+Y undo and redo (the host keeps each Mapping's undo),
-// Delete removes the current surface. A drag is one gesture (map_gesture start ... end) around
+// Delete removes the current surface. E and T (or the Edit and Test card buttons) flip the
+// Mapping's edit and test_card parameters, which draw the outlines and the test card into its
+// output (#68); the pane tells the host its current surface (map_select), which edit mode
+// highlights. A drag is one gesture (map_gesture start ... end) around
 // map_points edits sent one at a time, each the latest position (so no faster than the host takes
 // them): one undo step. Nudge, rotate and scale are map_transform edits: the host does the maths,
 // a positive angle turning clockwise. Between drags the pane follows the host's state, so changes
@@ -2288,6 +2470,11 @@ const viewerPanes = (() => {
 // R / C select the row / column of the point last picked. With Snap on, a dragged corner lands on
 // another surface's corner within SNAP_PX (map_points "snap"); Weld joins the selected corners
 // of different surfaces so they move together (map_weld), Unweld parts them.
+// Masks (#71) are in the Output view only: Draw mask, then click points and close it with Enter or
+// by clicking the first (Esc cancels, Backspace drops the last). Their points drag, select and
+// nudge as corners do; a rounded point's bezier handles show on the current mask and drag too.
+// The Masks list turns each on and off, picks one, reorders them (drag, ↑ ↓); its fields set the
+// name, feather (output px), invert, and round or sharp points.
 const mappingPane = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
@@ -2301,6 +2488,7 @@ const mappingPane = (() => {
   const SNAP_PX = 10;                       // on screen: how near a dragged corner snaps
   const MESH_HANDLES_MOST = 33 * 33;        // a denser mesh shows its lines, without handles
   let box = null, nameEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
+  let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
   let mid = null, seen = null, view = "to", local = null, info = null, current = null, state = null;
   let sel = new Set();                      // the selected points ("surface id/n") of this view
   let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept}
@@ -2311,6 +2499,11 @@ const mappingPane = (() => {
   let override = {};                        // mesh points mid-drag: {mkey: [x, y] on the output}
   let lastMesh = null;                      // the mesh point (or corner) R / C go from
   let snapOn = localStorage.getItem("lumensynth.mapping.snap") !== "off";
+  let curMask = null, focus = "surface";    // the current mask; which the side panel and Delete act on
+  let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
+  let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
+  let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent ("mid/sid")
+  let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
 
   async function edit(edits) {
     const r = await api("/api/edit", {edits});
@@ -2320,12 +2513,46 @@ const mappingPane = (() => {
   const surfaces = () => (local ? local.surfaces : []);
   const surface = sid => surfaces().find(x => x.id === sid);
   const size = () => (view === "to" ? info.size : info.input_size);
+  const masks = () => (local && local.masks ? local.masks : []);
+  const mask = id => masks().find(x => x.id === id);
+  const pointsOf = id => {                  // a surface's points in this view, or a mask's (Output only)
+    const s = surface(id);
+    if (s) return s[view];
+    const m = view === "to" ? mask(id) : null;
+    return m ? m.points : null;
+  };
+  const maskKeys = m => m.points.map((_, i) => key(m.id, i + 1));
   const visible = () => {                   // the surfaces this view draws: in Input, those showing its picture
     const cur = surface(current);
     return view === "to" || !cur ? surfaces() : surfaces().filter(x => x.input === cur.input);
   };
+  // a quad's homography from the unit square (corners TL, TR, BR, BL): (u, v) -> [x, y]
+  function fromUnit(q) {
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+    const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    const det = dx1 * dy2 - dx2 * dy1;
+    const g = det ? (dx3 * dy2 - dx2 * dy3) / det : 0, h = det ? (dx1 * dy3 - dx3 * dy1) / det : 0;
+    const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+    return (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; };
+  }
+  // a surface's soft edges as quads in this view's frame (0..1): each edge's strip of its input
+  // region, taken back through the turn and flips onto the corner pin in the Output view
+  function softZones(x) {
+    const [l, r, t, b] = x.soft || [0, 0, 0, 0], strips = [];
+    if (l > 0) strips.push([[0, 0], [l, 0], [l, 1], [0, 1]]);
+    if (r > 0) strips.push([[1 - r, 0], [1, 0], [1, 1], [1 - r, 1]]);
+    if (t > 0) strips.push([[0, 0], [1, 0], [1, t], [0, t]]);
+    if (b > 0) strips.push([[0, 1 - b], [1, 1 - b], [1, 1], [0, 1]]);
+    const place = fromUnit(x[view]);
+    const toPin = ([u, v]) => {             // the shader turns, then flips, the pin's uv; undo that
+      for (let i = 0; i < (x.turn || 0); i++) [u, v] = [1 - v, u];
+      return [x.flip[0] ? 1 - u : u, x.flip[1] ? 1 - v : v];
+    };
+    return strips.map(q => q.map(p => place(...(view === "to" ? toPin(p) : p))));
+  }
   function chosen() {                       // the points an edit moves: the selection, or the current surface
     if (sel.size) return [...sel].map(parse).map(([sid, n]) => (Array.isArray(n) ? [sid, ...n] : [sid, n]));
+    if (focus === "mask" && view === "to" && mask(curMask)) return maskKeys(mask(curMask)).map(parse);
     return current ? [1, 2, 3, 4].map(n => [current, n]) : [];
   }
   function pinOf(q) {                       // the perspective map of the unit square onto corners q (as mesh.py's pin)
@@ -2376,6 +2603,9 @@ const mappingPane = (() => {
     head.append(nameEl, viewBtns.to, viewBtns.from, sizeEl,
                 button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
+    toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
+               test_card: button("Test card", "Show the test card on the output in place of the picture (T)", () => flip("test_card"))};
+    head.append(toggles.edit, toggles.test_card);
     const body = el("div", {className: "map-body"});
     stage = el("div", {className: "map-stage", tabIndex: 0});
     frame = el("div", {className: "map-frame"});
@@ -2397,13 +2627,18 @@ const mappingPane = (() => {
     listButtons.append(
       button("Add", "A new surface: all of picture 1 over the whole output", () => add({})),
       button("Duplicate", "A copy of the current surface", () => current && add({copy: current})),
-      button("Delete", "Remove the current surface (Delete; Ctrl+Z brings it back)", removeCurrent),
+      button("Delete", "Remove the current surface (Delete; Ctrl+Z brings it back)", removeSurface),
       button("↑", "Draw the current surface earlier (under the others)", () => reorder(-1)),
       button("↓", "Draw the current surface later (over the others)", () => reorder(1)));
     fields = {name: el("input", {type: "text", size: 12}), input: el("input", {type: "number", min: 1, max: 64, step: 1}),
               flipH: el("input", {type: "checkbox"}), flipV: el("input", {type: "checkbox"}),
               turn: button("Cycle corners", "Turn the picture a quarter turn clockwise inside its corners", () => current && edit([{op: "map_cycle", id: mid, surface: current}])),
-              rotate: el("input", {type: "number", value: 90, step: 1}), scale: el("input", {type: "number", value: 110, min: 1, step: 1})};
+              rotate: el("input", {type: "number", value: 90, step: 1}), scale: el("input", {type: "number", value: 110, min: 1, step: 1}),
+              soft: ["Left", "Right", "Top", "Bottom"].map(side => el("input", {type: "number", className: "soft-in", min: 0, max: 50, step: 1, title: `${side} soft edge, % of the input region`}))};
+    fields.soft.forEach(f => {
+      f.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current,
+                                           soft: fields.soft.map(g => Math.min(Math.max(Number(g.value) || 0, 0), 50) / 100)}]);
+    });
     fields.name.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current, name: fields.name.value}]);
     fields.input.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current, input: Number(fields.input.value)}]);
     const flip = () => current && edit([{op: "map_surface", id: mid, surface: current, flip: [fields.flipH.checked, fields.flipV.checked]}]);
@@ -2419,9 +2654,24 @@ const mappingPane = (() => {
     const scaling = el("div", {className: "row"});
     scaling.append(labelled("Scale %", fields.scale, "Grow or shrink the selection (or the current surface) about its centre"),
                    button("Scale", "Scale the selection by this much", () => transform({scale: Number(fields.scale.value) / 100})));
+    const softRow = el("div", {className: "row"});
+    softRow.append(el("span", {className: "dim", textContent: "Soft % L R T B",
+                               title: "Soft edges: how far in from each side of its input region the picture fades out, "
+                                      + "through the Mapping's blend curve (its Blend parameters). Overlapping projectors' soft edges add up to even light"}),
+                   ...fields.soft);
     surfaceBox.append(labelled("Name", fields.name, "The surface's name (its id stays its OSC address)"),
                       labelled("Input", fields.input, "Which of the Mapping's input pictures it shows (picture n)"),
-                      flips, turning, scaling);
+                      flips, turning, scaling, softRow);
+    blendBox = el("div", {className: "blend-list"});
+    blendFields = {columns: el("input", {type: "number", min: 1, max: 16, step: 1, value: 2}),
+                   rows: el("input", {type: "number", min: 1, max: 16, step: 1, value: 1}),
+                   overlap: el("input", {type: "number", min: 0, max: 50, step: 1, value: 15})};
+    const blendRow = el("div", {className: "row"});
+    blendRow.append(labelled("Across", blendFields.columns, "How many Mappings side by side"),
+                    labelled("Down", blendFields.rows, "How many rows of them"),
+                    labelled("Overlap %", blendFields.overlap, "How much of each Mapping's part of the picture it shares with its neighbours: 10-20 % suits most projectors"),
+                    button("Blend", "Set the checked Mappings' input regions and soft edges, in reading order: across, then down. "
+                           + "Every surface of each takes its part (Ctrl+Z on a Mapping brings its own back)", blendSet));
     const extras = el("div", {className: "map-extras"});
     fields.mesh = el("input", {type: "checkbox"});
     fields.rows = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
@@ -2443,23 +2693,52 @@ const mappingPane = (() => {
     weldRow.append(labelled("Snap", snap, "A dragged corner lands on another surface's corner nearby"),
                    button("Weld", "Join the selected corners of different surfaces: they move onto the first and then together", () => weld(true)),
                    button("Unweld", "Let the selected corners move alone", () => weld(false)));
-    extras.append(el("h3", {textContent: "Mesh"}), meshRow, meshSize, el("h3", {textContent: "Corners"}), weldRow);
+    extras.append(el("h3", {textContent: "Mesh"}), meshRow, meshSize, el("h3", {textContent: "Corners"}), weldRow, buildMasks());
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
     const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
-    fileRow.append(files, button("Load", "Replace this Mapping's surfaces and size with the file's (Ctrl+Z undoes the surfaces)", loadFile));
+    fileRow.append(files, button("Load", "Replace this Mapping's surfaces, size and blend parameters with the file's (Ctrl+Z undoes the surfaces)", loadFile));
     saveRow.append(fileName, button("Save", "Keep this Mapping's surfaces and size as a mapping file", saveFile));
     msg = el("div", {className: "bad"});
     const hint = el("div", {className: "hint"});                          // its steps: from CFG, in update
-    side.append(list, listButtons, surfaceBox, extras, el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
+    side.append(list, listButtons, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
+                el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
     body.append(stage, side);
     box.append(head, body);
     box.hint = hint;
     $("parked").append(box);                // a pane: tiles places it
   }
 
+  function buildMasks() {                   // the side panel's masks (#71)
+    const part = el("div", {className: "map-fields"});
+    maskList = el("ul", {className: "map-list"});
+    const buttons = el("div", {className: "row"});
+    buttons.append(
+      button("Draw mask", "Click points on the output; Enter or clicking the first point closes it, Esc cancels", startDrawing),
+      button("Delete", "Remove the current mask (Ctrl+Z brings it back)", removeMask),
+      button("↑", "Earlier in the list", () => reorderMask(-1)),
+      button("↓", "Later in the list", () => reorderMask(1)));
+    maskFields = {name: el("input", {type: "text", size: 12}), feather: el("input", {type: "number", min: 0, step: 1}),
+                  invert: el("input", {type: "checkbox"}), enabled: el("input", {type: "checkbox"}),
+                  round: button("Round", "Round the selected points of the current mask (or all of them) with bezier handles", () => roundPoints(true)),
+                  sharp: button("Sharp", "Make them sharp corners again", () => roundPoints(false))};
+    const set = fields => curMask && edit([{op: "map_mask", id: mid, mask: curMask, ...fields}]);
+    maskFields.name.onchange = () => set({name: maskFields.name.value});
+    maskFields.feather.onchange = () => set({feather: Math.min(Math.max(Number(maskFields.feather.value) || 0, 0) / info.size[0], 1)});
+    maskFields.invert.onchange = () => set({invert: maskFields.invert.checked});
+    maskFields.enabled.onchange = () => set({enabled: maskFields.enabled.checked});
+    const flags = el("div", {className: "row"}), points = el("div", {className: "row"});
+    flags.append(labelled("Invert", maskFields.invert, "Keep only the inside"), labelled("On", maskFields.enabled, "Off: the mask does nothing"));
+    points.append(el("span", {className: "dim", textContent: "Points"}), maskFields.round, maskFields.sharp);
+    part.append(el("h3", {textContent: "Masks"}), maskList, buttons,
+                labelled("Name", maskFields.name, "The mask's name (its id stays its OSC address)"),
+                labelled("Feather px", maskFields.feather, "The soft edge's width across the mask's edge, in output px"),
+                flags, points);
+    return part;
+  }
+
   // ---- what it shows
-  function setView(v) { if (v !== view) { view = v; sel = new Set(); shown = {src: null, frame: -1}; draw(); } }
+  function setView(v) { if (v !== view) { view = v; sel = new Set(); drawing = null; shown = {src: null, frame: -1}; draw(); } }
   function setMapping(id) {
     if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1};
@@ -2484,14 +2763,22 @@ const mappingPane = (() => {
     const added = before && surfaces().find(x => !before.has(x.id));
     if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
     if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
+    const addedMask = beforeMasks && masks().find(x => !beforeMasks.has(x.id));
+    if (addedMask) { beforeMasks = null; curMask = addedMask.id; focus = "mask"; sel = new Set(maskKeys(addedMask)); }
+    if (!mask(curMask)) { curMask = masks().length ? masks()[0].id : null; if (!curMask) focus = "surface"; }
+    if (!telling && (info.selected || null) !== (current || null)) told = null;   // the host forgot it (a reload)
     sel = new Set([...sel].filter(k => {
-      const [sid, n] = parse(k), x = surface(sid);
-      return x && (!Array.isArray(n) || (x.mesh && n[0] <= x.mesh.rows && n[1] <= x.mesh.cols));
+      const [id, n] = parse(k), x = surface(id);
+      if (Array.isArray(n)) return !!(x && x.mesh && n[0] <= x.mesh.rows && n[1] <= x.mesh.cols);
+      const p = pointsOf(id);
+      return p && n <= p.length;
     }));
     nameEl.textContent = inst.name;
     const n = CFG.mapping.nudge;
     box.hint.textContent = `Drag corners or a surface; Shift-click adds; drag the background to select. `
-      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, Ctrl+Z / Ctrl+Y.`;
+      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, `
+      + `Ctrl+Z / Ctrl+Y, E edit on the output, T test card. `
+      + `Draw mask: click points, Enter or the first point closes, Esc cancels.`;
     const names = JSON.stringify(s.mappings || []);
     if (files.dataset.names !== names) {
       files.dataset.names = names;
@@ -2499,16 +2786,62 @@ const mappingPane = (() => {
       files.replaceChildren(...(s.mappings || []).map(m => new Option(m)));
       if ((s.mappings || []).includes(was)) files.value = was;
     }
+    drawBlend(s.instances.filter(i => i.mapping));
     if (box.offsetParent === null) return;  // not on screen: nothing to draw
     draw();
   }
+  function drawBlend(all) {                 // the blend helper's Mappings, every one checked at first
+    const sig = JSON.stringify(all.map(i => [i.id, i.name]));
+    if (sig === blendSig) return;
+    blendSig = sig;
+    const was = blendIds;
+    blendIds = new Set(all.map(i => i.id).filter(id => !was || was.has(id) || !blendBox.dataset.known?.split(" ").includes(id)));
+    blendBox.dataset.known = all.map(i => i.id).join(" ");
+    blendBox.replaceChildren(...all.map(i => {
+      const c = el("input", {type: "checkbox", checked: blendIds.has(i.id)});
+      c.onchange = () => { if (c.checked) blendIds.add(i.id); else blendIds.delete(i.id); };
+      return labelled(i.name, c, `Blend ${i.name} with the others checked`);
+    }));
+  }
+  function blendSet() {
+    const order = state.instances.filter(i => i.mapping && blendIds.has(i.id)).map(i => i.id);
+    if (!order.length) return;
+    let columns = Math.round(Number(blendFields.columns.value)) || 1, rows = Math.round(Number(blendFields.rows.value)) || 1;
+    if (columns * rows !== order.length) {
+      msg.textContent = `${columns} across × ${rows} down is ${columns * rows} Mappings, but ${order.length} are checked`;
+      return;
+    }
+    edit([{op: "map_blend", ids: order, columns, rows, overlap: Math.min(Math.max(Number(blendFields.overlap.value) || 0, 0), 50) / 100}]);
+  }
+  function param(pid) {                     // a parameter of the Mapping shown, as the host state has it
+    const inst = state && state.instances.find(i => i.id === mid);
+    return inst && inst.params.find(q => q.id === pid);
+  }
+  function flip(pid) {
+    const p = param(pid);
+    if (!p) return;
+    const was = pid in flipped && flipped[pid].at > Date.now() - 1000 ? flipped[pid].value : !!p.value;
+    flipped[pid] = {value: !was, at: Date.now()};       // a second press before the state comes flips it back
+    send(CFG.control.param.replace("{instance}", mid).replace("{param}", pid), was ? 0 : 1);
+  }
+  async function tell() {                   // the host highlights the current surface in edit mode
+    const now = mid ? `${mid}/${current}` : null;
+    if (!mid || now === told) return;
+    told = now; telling = true;
+    try { await api("/api/edit", {edits: [{op: "map_select", id: mid, surface: current}]}); } catch (err) { /* stopping */ }
+    telling = false;
+  }
   function draw() {
     if (!box || !info || !local) return;
+    tell();
     for (const v in viewBtns) viewBtns[v].classList.toggle("on", v === view);
+    for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
     const [w, h] = size();
     sizeEl.textContent = `${view === "to" ? "Output" : "Input"} ${w} × ${h}`;
     drawList();
     drawFields();
+    drawMaskList();
+    drawMaskFields();
     fit(w, h);
     drawPicture();
     drawOverlay();
@@ -2575,6 +2908,8 @@ const mappingPane = (() => {
           }));
         }
       }
+      for (const q of softZones(x))
+        svg.append(svgEl("polygon", {points: q.map(([px, py]) => `${px * fw},${py * fh}`).join(" "), class: "soft"}));
       const label = svgEl("text", {x: pts[0][0] + 8, y: pts[0][1] + 16});
       label.textContent = x.name;
       svg.append(label);
@@ -2595,10 +2930,91 @@ const mappingPane = (() => {
         }
       });
     }
+    if (view === "to") drawMasks();
     if (drag && drag.kind === "box" && drag.moved) {
       const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
       svg.append(svgEl("rect", {x: x0 * fw, y: y0 * fh, width: (x1 - x0) * fw, height: (y1 - y0) * fh, class: "boxsel"}));
     }
+  }
+  function maskPath(m) {                    // its outline as an SVG path: each edge a cubic through its handles
+    const P = ([x, y]) => [x * fw, y * fh], pts = m.points.map(P), hs = m.handles || m.points.map(() => null);
+    let d = `M${pts[0]}`;
+    pts.forEach((p, i) => {
+      const j = (i + 1) % pts.length;
+      d += ` C${hs[i] ? P(hs[i][1]) : p} ${hs[j] ? P(hs[j][0]) : pts[j]} ${pts[j]}`;
+    });
+    return d + " Z";
+  }
+  function drawMasks() {
+    const order = masks().filter(x => x.id !== curMask).concat(masks().filter(x => x.id === curMask));
+    for (const m of order) {
+      const cur = m.id === curMask && focus === "mask";
+      const path = svgEl("path", {d: maskPath(m), class: "maskshape" + (cur ? " current" : "") + (m.invert ? " invert" : "") + (m.enabled ? "" : " off")});
+      path.dataset.mid = m.id;
+      svg.append(path);
+      const label = svgEl("text", {x: m.points[0][0] * fw + 8, y: m.points[0][1] * fh - 8});
+      label.textContent = m.name + (m.enabled ? "" : " (off)");
+      svg.append(label);
+      m.points.forEach(([px, py], i) => {
+        const k = key(m.id, i + 1), h = m.handles && m.handles[i];
+        if (cur && h) {
+          for (const [w, [hx, hy]] of [["in", h[0]], ["out", h[1]]]) {
+            svg.append(svgEl("line", {x1: px * fw, y1: py * fh, x2: hx * fw, y2: hy * fh, class: "ctl-line"}));
+            const c = svgEl("circle", {cx: hx * fw, cy: hy * fh, r: 4, class: "ctl"});
+            c.dataset.handle = `${m.id}/${i + 1}/${w}`;
+            svg.append(c);
+          }
+        }
+        const c = svgEl("circle", {cx: px * fw, cy: py * fh, r: 5, class: "handle maskpt" + (cur ? " current" : "") + (sel.has(k) ? " selected" : "")});
+        c.dataset.key = k;
+        const t = svgEl("title", {});
+        t.textContent = `${m.name}, point ${i + 1}`;
+        c.append(t);
+        svg.append(c);
+      });
+    }
+    if (drawing) {
+      const pts = drawing.points.concat(drawing.hover ? [drawing.hover] : []).map(([x, y]) => `${x * fw},${y * fh}`);
+      if (pts.length > 1) svg.append(svgEl("polygon", {points: pts.join(" "), class: "drawing"}));
+      drawing.points.forEach(([x, y], i) => svg.append(svgEl("circle", {cx: x * fw, cy: y * fh, r: i ? 3 : 6, class: "drawing-pt"})));
+    }
+  }
+  function drawMaskList() {
+    const sig = JSON.stringify([masks().map(x => [x.id, x.name, x.enabled, x.invert]), curMask, focus]);
+    if (sig === maskSig) return;
+    maskSig = sig;
+    maskList.replaceChildren(...masks().map(x => {
+      const li = el("li", {className: x.id === curMask && focus === "mask" ? "current" : "", draggable: true,
+                           title: `${x.id}: click to edit, drag to reorder`});
+      const on = el("input", {type: "checkbox", checked: x.enabled, title: "On: the mask hides (or, inverted, keeps) its part"});
+      on.onclick = e => e.stopPropagation();
+      on.onchange = () => edit([{op: "map_mask", id: mid, mask: x.id, enabled: on.checked}]);
+      li.append(on, el("span", {textContent: x.name}), el("span", {className: "in", textContent: x.invert ? "keeps inside" : "hides inside"}));
+      li.onclick = () => { setView("to"); curMask = x.id; focus = "mask"; sel = new Set(maskKeys(x)); draw(); };
+      li.ondragstart = e => { draggedMask = x.id; e.dataTransfer.setData("text/x-mask", x.id); e.dataTransfer.effectAllowed = "move"; };
+      li.ondragover = e => { if (draggedMask && draggedMask !== x.id) { e.preventDefault(); li.classList.add("over"); } };
+      li.ondragleave = () => li.classList.remove("over");
+      li.ondrop = e => {
+        e.preventDefault(); li.classList.remove("over");
+        const ids = masks().map(m => m.id), from = ids.indexOf(draggedMask);
+        if (from < 0) return;
+        ids.splice(from, 1);
+        ids.splice(ids.indexOf(x.id) + (from <= ids.indexOf(x.id) ? 1 : 0), 0, draggedMask);
+        draggedMask = null;
+        edit([{op: "map_order", id: mid, masks: ids}]);
+      };
+      li.ondragend = () => { draggedMask = null; };
+      return li;
+    }));
+  }
+  function drawMaskFields() {
+    const m = mask(curMask), idle = e => document.activeElement !== e;
+    for (const f of Object.values(maskFields)) f.disabled = !m;
+    if (!m) return;
+    if (idle(maskFields.name)) maskFields.name.value = m.name;
+    if (idle(maskFields.feather)) maskFields.feather.value = Math.round(m.feather * info.size[0] * 10) / 10;
+    maskFields.invert.checked = m.invert;
+    maskFields.enabled.checked = m.enabled;
   }
   function drawList() {
     const sig = JSON.stringify([surfaces().map(x => [x.id, x.name, x.input]), current]);
@@ -2608,7 +3024,7 @@ const mappingPane = (() => {
       const li = el("li", {className: x.id === current ? "current" : "", draggable: true,
                            title: `${x.id}: click to edit, drag to reorder (later surfaces draw over earlier ones)`});
       li.append(el("span", {textContent: x.name}), el("span", {className: "in", textContent: `picture ${x.input}`}));
-      li.onclick = () => { current = x.id; sel = new Set([1, 2, 3, 4].map(n => key(x.id, n))); draw(); };
+      li.onclick = () => { current = x.id; focus = "surface"; sel = new Set([1, 2, 3, 4].map(n => key(x.id, n))); draw(); };
       li.ondragstart = e => { dragged = x.id; e.dataTransfer.setData("text/x-surface", x.id); e.dataTransfer.effectAllowed = "move"; };
       li.ondragover = e => { if (dragged && dragged !== x.id) { e.preventDefault(); li.classList.add("over"); } };
       li.ondragleave = () => li.classList.remove("over");
@@ -2640,6 +3056,7 @@ const mappingPane = (() => {
     if (m && idle(fields.rows)) fields.rows.value = m.rows;
     if (m && idle(fields.cols)) fields.cols.value = m.cols;
     fields.flatten.disabled = !m;
+    fields.soft.forEach((f, i) => { if (idle(f)) f.value = Math.round((cur.soft || [0, 0, 0, 0])[i] * 1000) / 10; });
   }
 
   // ---- edits
@@ -2651,7 +3068,7 @@ const mappingPane = (() => {
     if (current && mid) edit([{op: "map_mesh", id: mid, surface: current, ...how}]);
   }
   function weld(on) {
-    const corners = [...sel].map(parse).filter(([, n]) => !Array.isArray(n));
+    const corners = [...sel].map(parse).filter(([sid, n]) => !Array.isArray(n) && surface(sid));
     if (corners.length && mid && view === "to") edit([{op: on ? "map_weld" : "map_unweld", id: mid, points: corners}]);
     else msg.textContent = "Select corners on the Output view to weld or unweld them";
   }
@@ -2665,7 +3082,53 @@ const mappingPane = (() => {
     [ids[i], ids[j]] = [ids[j], ids[i]];
     edit([{op: "map_order", id: mid, order: ids}]);
   }
-  function removeCurrent() {
+  function startDrawing() {
+    if (!mid) return;
+    setView("to");
+    drawing = {points: [], hover: null};
+    sel = new Set();
+    stage.focus();
+    draw();
+  }
+  async function finishDrawing() {
+    const points = drawing ? drawing.points : [];
+    drawing = null;
+    if (points.length >= 3) {
+      beforeMasks = new Set(masks().map(x => x.id));
+      if (!(await edit([{op: "map_add", id: mid, mask: {points}}])).ok) beforeMasks = null;
+    }
+    draw();
+  }
+  function removeMask() {
+    if (!curMask) return;
+    sel = new Set([...sel].filter(k => parse(k)[0] !== curMask));
+    edit([{op: "map_remove", id: mid, mask: curMask}]);
+  }
+  function reorderMask(d) {
+    const ids = masks().map(x => x.id), i = ids.indexOf(curMask), j = i + d;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    edit([{op: "map_order", id: mid, masks: ids}]);
+  }
+  function roundPoints(round) {             // Catmull-Rom handles: each a sixth of the way along its neighbours' chord
+    const m = mask(curMask);
+    if (!m) return;
+    const picked = [...sel].map(parse).filter(([id]) => id === m.id).map(([, n]) => n - 1);
+    const which = picked.length ? picked : m.points.map((_, i) => i), n = m.points.length;
+    const handles = m.handles ? m.handles.map(h => h && h.map(p => p.slice())) : m.points.map(() => null);
+    for (const i of which) {
+      if (!round) { handles[i] = null; continue; }
+      const [px, py] = m.points[i], [ax, ay] = m.points[(i + n - 1) % n], [bx, by] = m.points[(i + 1) % n];
+      const tx = (bx - ax) / 6, ty = (by - ay) / 6;
+      handles[i] = [[px - tx, py - ty], [px + tx, py + ty]];
+    }
+    edit([{op: "map_mask", id: mid, mask: m.id, handles: handles.some(h => h) ? handles : null}]);
+  }
+  function removeCurrent() {                // the Delete key: the mask or surface last picked
+    if (focus === "mask" && view === "to") removeMask();
+    else removeSurface();
+  }
+  function removeSurface() {
     if (!current) return;
     sel = new Set([...sel].filter(k => parse(k)[0] !== current));
     edit([{op: "map_remove", id: mid, surface: current}]);
@@ -2693,47 +3156,73 @@ const mappingPane = (() => {
     e.preventDefault();
     stage.focus();
     const [x, y] = at(e), t = e.target;
+    if (drawing) {                          // drawing a mask: a click adds a point, the first closes it
+      const first = drawing.points[0];
+      if (drawing.points.length >= 3 && Math.hypot((x - first[0]) * fw, (y - first[1]) * fh) < 9) finishDrawing();
+      else { drawing.points.push([x, y]); drawOverlay(); }
+      return;
+    }
     let kind = "box";
+    if (t.dataset.handle) {                 // a bezier handle of the current mask
+      const [m, n, which] = t.dataset.handle.split("/"), hs = mask(m) && mask(m).handles, h = hs && hs[Number(n) - 1];
+      if (!h) return;
+      drag = {kind: "ctl", mask: m, n: Number(n), which, start: h[which === "in" ? 0 : 1].slice(), x0: x, y0: y, x, y, moved: false};
+      svg.setPointerCapture(e.pointerId);
+      return;
+    }
     if (t.dataset.key) {
-      const k = t.dataset.key;
-      current = parse(k)[0];
-      lastMesh = k;
+      const k = t.dataset.key, id = parse(k)[0];
+      if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; lastMesh = k; }
       kind = "points";
       if (e.shiftKey && sel.has(k)) { sel.delete(k); kind = "none"; }
       else if (e.shiftKey) sel.add(k);
       else if (!sel.has(k)) sel = new Set([k]);
-    } else if (t.dataset.sid) {
-      const ks = [1, 2, 3, 4].map(n => key(t.dataset.sid, n));
-      current = t.dataset.sid;
+    } else if (t.dataset.sid || t.dataset.mid) {
+      const m = t.dataset.mid && mask(t.dataset.mid);
+      const ks = m ? maskKeys(m) : [1, 2, 3, 4].map(n => key(t.dataset.sid, n));
+      if (m) { curMask = m.id; focus = "mask"; } else { current = t.dataset.sid; focus = "surface"; }
       kind = "points";
       if (e.shiftKey) ks.forEach(k => sel.add(k));
       else if (!ks.every(k => sel.has(k))) sel = new Set(ks);
     } else if (!e.shiftKey) sel = new Set();
     const from = {};
     for (const k of sel) {
-      const [sid, n] = parse(k), s = surface(sid);
-      if (!s) continue;
-      if (!Array.isArray(n)) from[k] = s[view][n - 1].slice();
-      else if (view === "to" && s.mesh) from[k] = meshOut(s)[n[0]][n[1]].slice();
+      const [id, n] = parse(k), s = surface(id);
+      if (Array.isArray(n)) { if (s && view === "to" && s.mesh) from[k] = meshOut(s)[n[0]][n[1]].slice(); continue; }
+      const p = pointsOf(id);
+      if (p && p[n - 1]) from[k] = p[n - 1].slice();
     }
     drag = {kind, from, x0: x, y0: y, x, y, moved: false, kept: new Set(sel)};
     svg.setPointerCapture(e.pointerId);
     draw();
   }
   function onMove(e) {
+    if (drawing) { drawing.hover = at(e); drawOverlay(); return; }
     if (!drag) return;
     [drag.x, drag.y] = at(e);
     if (!drag.moved && Math.hypot((drag.x - drag.x0) * fw, (drag.y - drag.y0) * fh) < 3) return;
     drag.moved = true;
-    if (drag.kind === "points") {
-      const dx = drag.x - drag.x0, dy = drag.y - drag.y0, by = {}, meshBy = {};
+    if (drag.kind === "ctl") {
+      const m = mask(drag.mask), h = m && m.handles && m.handles[drag.n - 1];
+      if (!h) return;
+      const p = [drag.start[0] + drag.x - drag.x0, drag.start[1] + drag.y - drag.y0];
+      h[drag.which === "in" ? 0 : 1] = p;
+      pending = [{op: "map_points", id: mid, mask: m.id, which: drag.which, points: [[drag.n, ...p]]}];
+      pump();
+    } else if (drag.kind === "points") {
+      const dx = drag.x - drag.x0, dy = drag.y - drag.y0, by = {}, meshBy = {}, byMask = {};
       for (const [k, [px, py]] of Object.entries(drag.from)) {
-        const [sid, n] = parse(k);
-        if (!surface(sid)) continue;
-        if (Array.isArray(n)) {
-          override[k] = [px + dx, py + dy];
-          (meshBy[sid] = meshBy[sid] || []).push([...n, px + dx, py + dy]);
-        } else (by[sid] = by[sid] || []).push([n, px + dx, py + dy]);
+        const [id, n] = parse(k), s = surface(id), m = s ? null : mask(id), to = [px + dx, py + dy];
+        if (s && Array.isArray(n)) {
+          override[k] = to;
+          (meshBy[id] = meshBy[id] || []).push([...n, ...to]);
+        } else if (s) (by[id] = by[id] || []).push([n, ...to]);
+        else if (m) {                     // its handles go with it, as the host moves them
+          const [ox, oy] = m.points[n - 1], h = m.handles && m.handles[n - 1];
+          if (h) m.handles[n - 1] = h.map(([hx, hy]) => [hx + to[0] - ox, hy + to[1] - oy]);
+          m.points[n - 1] = to;
+          (byMask[id] = byMask[id] || []).push([n, ...to]);
+        }
       }
       const snap = snapOn && view === "to" ? [SNAP_PX / fw, SNAP_PX / fh] : null;
       for (const [sid, points] of Object.entries(by)) {   // as the host will: snapped, welded corners carried
@@ -2744,7 +3233,8 @@ const mappingPane = (() => {
         }
       }
       pending = Object.entries(by).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: view, points, ...(snap ? {snap} : {})}))
-        .concat(Object.entries(meshBy).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: "mesh", points})));
+        .concat(Object.entries(meshBy).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: "mesh", points})))
+        .concat(Object.entries(byMask).map(([m, points]) => ({op: "map_points", id: mid, mask: m, points})));
       pump();
     } else if (drag.kind === "box") {
       const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
@@ -2755,6 +3245,7 @@ const mappingPane = (() => {
         const grid = view === "to" && s.id === current ? meshOut(s) : null;
         if (grid) grid.forEach((row, r) => row.forEach((p, c) => { if (!cornerOf(s.mesh, r, c) && inside(p)) sel.add(mkey(s.id, r, c)); }));
       }
+      if (view === "to") for (const m of masks()) m.points.forEach((p, i) => { if (inside(p)) sel.add(key(m.id, i + 1)); });
     }
     drawOverlay();
   }
@@ -2796,12 +3287,13 @@ const mappingPane = (() => {
 
   // ---- keys, while the view has the focus
   function stepPoint(d) {
-    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n)));
+    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n))).concat(view === "to" ? masks().flatMap(maskKeys) : []);
     if (!all.length) return;
     const at = sel.size ? Math.max(...[...sel].map(k => all.indexOf(k))) : (d > 0 ? -1 : 0);
     const next = all[(at + d + all.length) % all.length];
     sel = new Set([next]);
-    current = parse(next)[0];
+    const id = parse(next)[0];
+    if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; }
     draw();
   }
   function selectLine(row) {               // R / C: the row or column of the mesh point (or corner) last picked
@@ -2820,6 +3312,15 @@ const mappingPane = (() => {
   function onKey(e) {
     const k = e.key, ctrl = e.ctrlKey || e.metaKey, n = CFG.mapping.nudge;
     if (!mid) return;
+    if (drawing) {                          // drawing a mask
+      if (k === "Enter") finishDrawing();
+      else if (k === "Escape") { drawing = null; draw(); }
+      else if (k === "Backspace") { drawing.points.pop(); drawOverlay(); }
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (k.startsWith("Arrow") && !ctrl) {
       const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step;
       transform({move: {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k]});
@@ -2828,6 +3329,8 @@ const mappingPane = (() => {
     else if (ctrl && k.toLowerCase() === "z") edit([{op: e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
     else if (ctrl && k.toLowerCase() === "y") edit([{op: "map_redo", id: mid}]);
     else if ((k === "Delete" || k === "Backspace") && !ctrl) removeCurrent();     // not the node graph's box
+    else if (!ctrl && !e.altKey && k.toLowerCase() === "e") flip("edit");
+    else if (!ctrl && !e.altKey && k.toLowerCase() === "t") flip("test_card");
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -2837,7 +3340,10 @@ const mappingPane = (() => {
   window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn,
                                  surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
                                  mesh_handles: svg ? svg.querySelectorAll("circle.mhandle").length : 0,
-                                 welds: svg ? svg.querySelectorAll("circle.weld").length : 0});
+                                 welds: svg ? svg.querySelectorAll("circle.weld").length : 0,
+                                 soft_zones: svg ? svg.querySelectorAll("polygon.soft").length : 0,
+                                 mask: curMask, masks: svg ? svg.querySelectorAll("path.maskshape").length : 0,
+                                 drawing: drawing ? drawing.points.length : null});
   return {update};
 })();
 // ---------------------------------------------------------------- tiles (#76)
@@ -2995,12 +3501,22 @@ const tiles = (() => {
       synced = want;
     }
   }
-  function reportBounds(layout) {           // a pane window says where it is, so it reopens there
+  async function reportBounds(layout) {     // a pane window says where it is, so it reopens there
     if (WINDOW === "main") return;
     const b = [screenX, screenY, outerWidth, outerHeight].map(Math.round), now = JSON.stringify(b);
-    const saved = (layout.windows.find(w => w.id === WINDOW) || {}).bounds;
-    if (now !== sentBounds && now !== JSON.stringify(saved || null)) change({op: "bounds", window: WINDOW, bounds: b});
+    if (now === sentBounds) return;
+    // in the app, its frame (window.py): what the page sees of itself is its inside. pywebview
+    // adds its API after the page starts: until then, report nothing (the next poll tries again)
+    const inApp = new URLSearchParams(location.search).has("app");     // window.py opened it
+    const app = window.pywebview && window.pywebview.api;
+    if (inApp && !(app && app.window_bounds)) return;
     sentBounds = now;
+    let frame = b;
+    if (inApp) {
+      try { frame = await app.window_bounds(WINDOW); } catch (e) { sentBounds = ""; return; }
+    }
+    const saved = (layout.windows.find(w => w.id === WINDOW) || {}).bounds;
+    if (frame && JSON.stringify(frame) !== JSON.stringify(saved || null)) change({op: "bounds", window: WINDOW, bounds: frame});
   }
   function update(s) {
     const layout = s.layout || L().default;

@@ -148,18 +148,31 @@ def hue_of(bgr):
     return float(h[0, 0]) if c[0, 0] >= MIN_CHROMA else None
 
 
-def hue_at(frame, x, y):
-    """The hue (0..1) of a BGR frame at (x, y), -1..+1 across its width and height (+y down):
-    the mean, round the circle, of the coloured pixels within PICK_REACH px of it (shrunk as
-    measure shrinks), or None if none of them has MIN_CHROMA of colour (the backlight)."""
+def _near(frame, x, y):
+    """The pixels of a BGR frame within PICK_REACH px of (x, y), -1..+1 across its width and
+    height (+y down), shrunk as measure shrinks: what a click on a Viewer picks from."""
     small = shrink(frame)
     h, w = small.shape[:2]
     col = min(w - 1, max(0, int((x + 1) / 2 * w)))
     row = min(h - 1, max(0, int((y + 1) / 2 * h)))
-    near = small[max(0, row - PICK_REACH):row + PICK_REACH + 1, max(0, col - PICK_REACH):col + PICK_REACH + 1]
-    hues, c = hue_chroma(near)
+    return small[max(0, row - PICK_REACH):row + PICK_REACH + 1, max(0, col - PICK_REACH):col + PICK_REACH + 1]
+
+
+def hue_at(frame, x, y):
+    """The hue (0..1) of a BGR frame at (x, y), -1..+1 across its width and height (+y down):
+    the mean, round the circle, of the coloured pixels within PICK_REACH px of it (_near), or
+    None if none of them has MIN_CHROMA of colour (the backlight)."""
+    hues, c = hue_chroma(_near(frame, x, y))
     coloured = hues[c >= MIN_CHROMA]
     return _circular_mean(coloured) if coloured.size else None
+
+
+def colour_at(frame, x, y):
+    """The colour of a BGR frame at (x, y), as hue_at finds the point: the median, channel by
+    channel, of the pixels within PICK_REACH px of it (_near), so a click near the screen's edge
+    isn't pulled toward what is in front of it; "#rrggbb" (the encoded values): a Key's key colour."""
+    b, g, r = np.median(_near(frame, x, y).reshape(-1, 3), axis=0)
+    return "#" + "".join(f"{min(255, max(0, round(float(v)))):02x}" for v in (r, g, b))
 
 
 def otsu(values, fallback=0.5, bins=256):
