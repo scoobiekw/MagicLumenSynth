@@ -140,6 +140,19 @@ tracker A Tracker's measuring (tracking.py; docs/modulation-sources.md, section 
           sampler2D track_previous the frame before, sRGB-encoded, copied after each pass while
                                    the key is motion (1x1 black otherwise)
           int track_has_previous   1 when track_previous holds the frame before
+
+feedback
+        A Feedback's timing (#258): what its loop needs to know of the frames before, which a
+        shader can't keep. Run again in the same frame (graph.read), it sets what it set the
+        first time. Sets:
+          float feedback_dt        seconds since its last frame (0 on its first, and at most
+                                   FeedbackService.MOST_DT, so a frame after a long idle or a
+                                   stall doesn't fade or move the trails at once)
+          int feedback_reset       1 on the frame its `reset` Trigger fired
+          int feedback_frozen      1 while frozen: its `freeze` Trigger turns that on and off
+          int feedback_capture     1 when the input enters the loop this frame: every frame,
+                                   or with `on_beat` only on its first frame and the first
+                                   after each beat (or bar, `beat_unit`) of the master clock
 """
 import itertools
 
@@ -991,6 +1004,42 @@ class TrackerService(Service):
             obj.release()
 
 
+class FeedbackService(Service):
+    MOST_DT = 0.25          # seconds: the longest step a frame takes the loop
+
+    def __init__(self, graph):
+        self.graph = graph
+        self.reset()
+
+    def reset(self):
+        self.time = None        # when its last frame ran
+        self.resets = self.freezes = None   # the Triggers' counts then
+        self.slot = None        # the beat (or bar) it was in
+        self.frozen = False
+        self.frame, self.set = None, {}
+
+    def take_over(self, old):
+        self.time, self.resets, self.freezes = old.time, old.resets, old.freezes
+        self.slot, self.frozen, self.frame, self.set = old.slot, old.frozen, old.frame, old.set
+
+    def uniforms(self, params, unit):
+        g = self.graph
+        if g.frame == self.frame:
+            return self.set
+        per = g.clock.beats_per_bar if params["beat_unit"] == "bar" else 1
+        slot = int(np.floor(g.clock.beat / max(per, 1)))
+        resets, freezes = int(params["reset"]), int(params["freeze"])
+        first = self.time is None
+        if not first and (freezes - self.freezes) % 2:
+            self.frozen = not self.frozen
+        dt = 0.0 if first else min(max(g.frame_time - self.time, 0.0), self.MOST_DT)
+        self.set = {"feedback_dt": float(dt), "feedback_reset": int(not first and resets != self.resets),
+                    "feedback_frozen": int(self.frozen),
+                    "feedback_capture": int(first or not params["on_beat"] or slot != self.slot)}
+        self.time, self.resets, self.freezes, self.slot, self.frame = g.frame_time, resets, freezes, slot, g.frame
+        return self.set
+
+
 class DmxInService(Service):
     """A DMX In's universes (#122): the host's DMX source (Graph.dmx: dmx.DmxIn) as one R8
     texture, 512 wide and a row per watched universe, uploaded only when its channels changed."""
@@ -1031,4 +1080,5 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "compositor": CompositorService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
-            "milkdrop": MilkService, "media": MediaService, "key": KeyService}
+            "milkdrop": MilkService, "media": MediaService, "key": KeyService,
+            "feedback": FeedbackService}

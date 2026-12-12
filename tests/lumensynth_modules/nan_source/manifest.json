@@ -1,0 +1,15 @@
+{
+  "id": "nan_source",
+  "version": "1.0.0",
+  "name": "NaN source (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "poison", "type": "toggle", "default": true}
+  ],
+  "passes": [
+    {"fragment": "nan_source.frag"}
+  ]
+}
