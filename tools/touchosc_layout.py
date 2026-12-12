@@ -238,7 +238,7 @@ def row(name, kind, address, steps, frame, colour, count=None):
 
 def router(rid, title, top, colour):
     names = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}
-    inputs = [("1", "1"), ("2", "2")]   # the rig's Looks, to start; the rows follow the Router's inputs
+    inputs = [("1", "1"), ("2", "2")]   # the rig's Groups, to start; the rows follow the Router's inputs
     return [label(rid + "_title", title, (10, top, 300, 36), 24),
             label(rid + "_program_label", "Program", (10, top + 44, 110, 64)),
             *row(rid + "_program", "numbers", f"/lumensynth/{rid}/program", inputs, (120, top + 44, 250, 64), colour,

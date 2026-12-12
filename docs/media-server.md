@@ -18,7 +18,7 @@ clock**. The user wants an optional second way of working, the way a media serve
    does the show.
 
 The media-server mode is a way of *using* the host, not a second host. A show built on the
-timeline must still be a patch that OSC, MIDI, Modulators, Looks and the node graph can reach.
+timeline must still be a patch that OSC, MIDI, Modulators, Groups and the node graph can reach.
 
 ## 1. How things work today, and where it would pinch
 
@@ -82,7 +82,7 @@ picture, back to front. Outputs and Mappings take regions of the Stage.
   - It is a second rendering model beside the graph, with its own control path, its own
     parameters and its own idle rules.
   - Layer properties would not be Parameters, so OSC, MIDI learn, Modulators, glide, Presets and
-    Looks don't reach them, unless all of that is built a second time.
+    Groups don't reach them, unless all of that is built a second time.
   - Effects on the whole stage need the Stage back in the graph as a source, which creates a
     loop between the two models.
   - Blend modes must still agree with `blend.py`, a second place to keep in step.
@@ -103,7 +103,7 @@ modules, and an Output or Mapping takes regions of the Compositor's output.
 
 - **For:**
   - One model. Every layer property is a Parameter, so OSC addresses, MIDI learn, Modulators,
-    Followers, glide, Presets, Looks and TouchOSC come for free.
+    Followers, glide, Presets, Groups and TouchOSC come for free.
   - The node graph still shows the truth: the media-server view is another window onto the same
     patch.
   - Idle rules fall out of `on_air.py`: a hidden layer reads nothing, so its chain idles.

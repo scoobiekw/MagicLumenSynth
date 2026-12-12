@@ -8,7 +8,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from lumensynth import looks  # noqa: E402
+from lumensynth import group_library, looks  # noqa: E402
 from lumensynth.rig import LOOKS  # noqa: E402
 
 
@@ -80,5 +80,4 @@ def test_looks_saved_after_the_copy_are_not_copied(tmp_path):
 
 
 def test_the_looks_go_into_the_group_librarys_own_folder():
-    from lumensynth import group_library
     assert looks.GROUPS == group_library.FOLDER
