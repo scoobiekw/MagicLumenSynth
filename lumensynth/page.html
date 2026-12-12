@@ -86,6 +86,9 @@
   .param .val { display: flex; gap: 3px; align-items: center; white-space: nowrap; }
   .param .val input[type=number] { width: 60px; }
   .param .unit { color: var(--dim); font-size: 11px; }
+  /* a rate's ÷2 and ×2 (#279): a line of its own under the slider; its modulator's panel goes below that */
+  .param .rates { grid-column: 2 / -1; grid-row: 2; display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+  .param .rates ~ .modpanel { grid-row: 3; }
   .presets { display: flex; gap: 4px; align-items: center; margin: 4px 0; }
   select.pick { width: 1.9em; padding: 2px 0; }      /* every source or display found, beside its text field */
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
@@ -338,6 +341,23 @@ async function api(path, body) {
 const send = (address, ...args) => api("/api/control", {address, args});
 
 const choiceLabel = c => CFG.choice_labels[c] || c.replace(/_/g, " ");     // the host's label, if it has one
+// A float's text box steps by this on its arrows and the wheel; anything in range can be typed.
+// (step "any" steps by 1, so from 0 they reached only whole numbers: #279.) A whole float steps
+// by 1, a log one by a 1, 2 or 5 near a tenth of its low end, any other by one near a hundredth
+// of its range.
+function boxStep(p) {
+  if (p.whole) return 1;
+  const [lo, hi] = p.range;
+  const near = p.curve === "log" ? Math.abs(lo) / 10 : (hi - lo) / 100;
+  if (!(near > 0)) return "any";
+  const ten = 10 ** Math.floor(Math.log10(near));
+  return +([5, 2, 1].map(k => k * ten).find(s => s <= near * 1.0001)).toPrecision(6);
+}
+// A rate per bar slower than one a bar, as bars to one: 0.25 turns/bar is "4 bars/turn" (#279).
+function slowRate(v, unit) {
+  const a = Math.abs(v), m = /^(.+?)s?\/bar$/.exec(unit || "");
+  return a > 1e-9 && a < 1 ? `= ${+(1 / a).toFixed(2)} bars/${m ? m[1] : "turn"}` : "";
+}
 function fmt(v) {
   if (typeof v !== "number") return String(v);
   const a = Math.abs(v);
@@ -415,15 +435,31 @@ function control(inst, p) {
   let update;
   if (p.type === "float") {
     const slider = Object.assign(document.createElement("input"), {type: "range", min: 0, max: 1000, step: 1});
-    const box = Object.assign(document.createElement("input"), {type: "number", step: "any"});
+    const box = Object.assign(document.createElement("input"), {type: "number", step: boxStep(p)});
     const unit = Object.assign(document.createElement("span"), {className: "unit", textContent: p.unit});
     slider.oninput = () => send(addr + "/norm", slider.value / 1000);
     slider.ondblclick = reset;
-    box.onchange = () => send(addr, parseFloat(box.value));
+    box.onchange = () => { const v = parseFloat(box.value); if (Number.isFinite(v)) send(addr, v); };
     const val = document.createElement("span"); val.className = "val"; val.append(box, unit);
     row.append(slider, val);
+    // A rate's line under its slider: ÷2 and ×2 halve and double it, stopping at its range's ends
+    // (the host's /halve and /double, learnable on MIDI); a rate per bar below 1 also reads as bars a turn
+    let slow = null;
+    if (p.rate) {
+      const line = Object.assign(document.createElement("span"), {className: "rates"});
+      for (const [suffix, text, what] of [["halve", "÷2", "Halve"], ["double", "×2", "Double"]]) {
+        const b = Object.assign(document.createElement("button"), {className: "small", textContent: text,
+          title: `${what} it: press again and again (it stops at the range's end)\n${addr}/${suffix}`});
+        b.onclick = () => send(addr + "/" + suffix);
+        line.append(b);
+      }
+      slow = p.per_bar ? Object.assign(document.createElement("span"), {className: "unit slow"}) : null;
+      line.append(...(slow ? [slow] : []), midiLearn(addr + "/halve", null, "MIDI ÷2"), midiLearn(addr + "/double", null, "MIDI ×2"));
+      row.append(line);
+    }
     update = q => { if (document.activeElement !== slider) slider.value = Math.round(q.norm * 1000);
-                    if (document.activeElement !== box) box.value = fmt(q.value); };
+                    if (document.activeElement !== box) box.value = fmt(q.value);
+                    if (slow) slow.textContent = slowRate(q.value, p.unit); };
   } else if (p.type === "choice") {
     const sel = document.createElement("select");
     for (const c of p.choices) sel.append(new Option(choiceLabel(c), c));
@@ -518,7 +554,7 @@ function modulator(p, addr, row) {
   if (!p.modulatable) return () => {};
   const M = CFG.modulators, mod = addr + "/mod/";
   const btn = Object.assign(document.createElement("button"), {className: "small mod", textContent: "~", title: "Modulator (LFO or Follower)"});
-  row.lastChild.append(btn);
+  (row.querySelector(":scope > .val") || row.lastChild).append(btn);     // a float's value cell, not a rate's ÷2 ×2 line
   const panel = document.createElement("div");
   panel.className = "modpanel"; panel.hidden = true;
   btn.onclick = () => { panel.hidden = !panel.hidden; };
@@ -1199,6 +1235,8 @@ function measuresGroup() {
       const g = ((STATE.graph || {}).groups || []).find(g => g.id === t.instance);
       return `${g ? g.name : t.instance}: Swap to "${t.args[0]}"`;
     }
+    const scaled = /^(.+)\/(halve|double)$/.exec(t.trigger);     // a rate's ÷2 or ×2 (#279)
+    if (scaled) return `${who}: ${scaled[1].replace(/_/g, " ")} ${scaled[2] === "halve" ? "÷2" : "×2"}`;
     return t.trigger === "look" ? `${who}: ${t.args[1]} on ${t.args[0]} (Look, deprecated)` : `${who}: ${t.trigger}`;
   };
   const libraryNames = () => (STATE.group_library || []).map(g => g.name);

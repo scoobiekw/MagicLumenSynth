@@ -43,6 +43,7 @@ from .measurements import EMPTY
 from .modulators import LFO, OFF, Follower, Lfo, lfo_seed, modulator
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+SCALES = {"halve": 0.5, "double": 2.0}    # a rate's ÷2 and ×2 buttons: /lumensynth/<instance>/<rate>/halve, /double (#279)
 
 
 def from_norm(p, v):
@@ -276,6 +277,14 @@ class Values:
         if pid in self.glides:
             self.glides[pid].set(v, self.glide_time(p))
         return True
+
+    def scale(self, pid, factor):
+        """Multiply float pid's value as set by `factor` (a rate's ×2 or ÷2 button), clamped to its
+        range, as setting it would; True if it is a float."""
+        p = self.manifest.parameter(pid)
+        if p is None or p.type != "float":
+            return False
+        return self.set(p.id, [self.targets[p.id] * factor])
 
     def _absorb(self, pid, rate, per_turn):
         """Fold a rate's accumulated turns into float pid (the nearest way round) and start the

@@ -292,7 +292,8 @@ def parameter(p, value, values=None):
             if p.type == "float":
                 out["live_norm"] = float(to_norm(p, live))
     if p.type == "float":
-        out.update(range=list(p.range), curve=p.curve, norm=float(to_norm(p, value)))
+        out.update(range=list(p.range), curve=p.curve, norm=float(to_norm(p, value)),
+                   whole=p.whole, per_bar=p.per_bar)    # its text box's step; a rate's bars a turn (#279)
     if p.type == "choice":
         out["choices"] = list(p.choices)
     if p.type == "trigger":
