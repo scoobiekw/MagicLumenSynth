@@ -27,7 +27,7 @@
      "default": 60, "group": "History",
      "tip": "The most frames it keeps (at 60 fps, 60 is a second): the longest delay. Each frame takes GPU memory (8 bytes a pixel at 16-bit float: 17 MB at 1080p), shown beside the precision; over the budget in Settings, the Delay passes its input through until it fits"},
     {"id": "freeze", "type": "trigger", "group": "Freeze",
-     "tip": "Stop recording: the frames it holds stay, and the delay scrubs back through them (a Modulator on it gives stutters and rewinds); press again to record again"},
+     "tip": "Stop recording: the frames it holds stay, and the delay scrubs back through them (a Modulator on it gives stutters and rewinds); press again to record again. A change of Max length or precision while frozen starts an empty history, which shows the input until you record again"},
     {"id": "regeneration", "type": "float", "range": [0, 1], "default": 0, "group": "Regeneration",
      "tip": "Feeds the delayed picture back into what it records, faded by this much, so each echo repeats a delay later: long echoes from a short history (the brighter of the input and the echo is kept)"}
   ],

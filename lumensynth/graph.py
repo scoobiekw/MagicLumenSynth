@@ -81,7 +81,7 @@ from .params import Values
 from .receives import Receives
 from .sends import Sends
 from .prelude import PRELUDE
-from .services import SERVICES, VERTEX, SendService, SourceService
+from .services import SERVICES, VERTEX, SendService, Service, SourceService
 
 STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
 
@@ -474,10 +474,8 @@ class Graph:
     def _write_history(self, inst, output):
         """Write this frame into inst's output histories (`output`) or its input histories, unless
         one of its services holds them (Service.holds_history: a Delay's Freeze)."""
-        if not inst.histories:
-            return
-        values = self.values(inst)
-        if any(service.holds_history(values) for service in inst.services):
+        holders = [s for s in inst.services if type(s).holds_history is not Service.holds_history]
+        if not inst.histories or (holders and any(s.holds_history(self.values(inst)) for s in holders)):
             return
         for h in inst.manifest.history:
             ring = inst.histories.get(h.id)
