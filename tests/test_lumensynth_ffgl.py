@@ -11,6 +11,7 @@ Resolume Extra Effects folder, where there is one."""
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -30,7 +31,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 
-from lumensynth import Host, ffgl, ffgl_sources, node_graph, shader_folders  # noqa: E402
+from lumensynth import Host, ffgl, ffgl_host, ffgl_sources, node_graph, shader_folders  # noqa: E402
 from lumensynth.graph import Graph  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
 from lumensynth.declared_inputs import DeclaredInput, to_graph  # noqa: E402
@@ -641,9 +642,9 @@ def test_a_rescan_racing_an_instance_start_loads_the_plugin_once(ctx, plugins, t
 
 
 def test_a_plugin_that_stops_the_host_as_it_starts_is_skipped_next_time(ctx, plugins, tmp_path, monkeypatch):
-    """#182: while an instance starts and draws its first frame, its file is written down as the
-    scan's loads are; a host that died there skips that plugin on its next start, so the patch
-    opens with a placeholder instead of crashing again."""
+    """#182: while an instance starts and draws its first frames, its file (and module and
+    instance: #210) is written down as the scan's loads are; a host that died there skips that
+    plugin on its next start, so the patch opens with a placeholder instead of crashing again."""
     folder = tmp_path / "settings"
     own = shader_folders.folders(folder)["FFGL"]
     own.mkdir(parents=True)
@@ -665,20 +666,90 @@ def test_a_plugin_that_stops_the_host_as_it_starts_is_skipped_next_time(ctx, plu
     monkeypatch.setattr(ffgl.PluginInstance, "process", noting_process)
     with make_host(ctx, [own], folder=folder) as h:
         h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST}]})
-        run(h, 2)
+        run(h, ffgl_host.GUARDED_FRAMES + 2)
         patch = h.patch()
     monkeypatch.undo()
-    assert seen[:2] == [("start", str(dll)), ("draw", str(dll))]     # written down while it starts
-    assert seen[2:] and all(n is None for _, n in seen[2:])          # and not after its first frame
+    noted, guarded = "\n".join((str(dll), LUMEN_TEST, "t")), ffgl_host.GUARDED_FRAMES
+    draws = [n for what, n in seen if what == "draw"]
+    assert seen[0] == ("start", noted)                               # written down while it starts
+    assert draws[:guarded] == [noted] * guarded                      # and draws its first frames
+    assert draws[guarded:] and all(n is None for n in draws[guarded:])  # and not after those
     assert not note.exists()
 
-    note.write_text(str(dll), encoding="utf-8")                      # a host that died as it started
+    note.write_text(str(dll), encoding="utf-8")                      # a host that died as it started (a
+                                                                     # note from before #210: its path alone)
     with make_host(ctx, [own], folder=folder) as h:
         h.load_patch(patch)
         run(h, 1)
         assert isinstance(h.graph.instances["t"].manifest.plugin, ffgl.Missing)
         [entry] = h.plugins_found()
         assert entry["bad"] and "starting" in entry["error"]
+
+
+CRASH_RUN = r"""
+import json, sys
+root, folder, patch = sys.argv[1:4]
+sys.path[:0] = [root, root + "/tests"]
+from gl_context import standalone_context
+from lumensynth import Host
+with Host((96, 64), ctx=standalone_context(330), folder=folder) as h:
+    h.load_patch(json.loads(open(patch, encoding="utf-8").read()))
+    h.watch(list(h.graph.instances))
+    for n in range(5):
+        h.set_time(n / 30)
+        h.run_frame()
+print("survived")
+"""
+
+
+@pytest.mark.parametrize("when", ["instantiate", "draw"])
+def test_a_plugin_that_kills_the_host_opens_named_as_the_cause_next_time_and_reload_tries_it(ctx, plugins, tmp_path,
+                                                                                          when):
+    """#210: Lumen Test ends the host's process hard (as an abort or fail-fast does, which ctypes
+    can't catch) as an instance starts, or as it draws. The next start opens the patch with that
+    instance a placeholder that names the plugin and instance as the cause, keeping its values and
+    passing its main input through; Reload tries the plugin again."""
+    folder = tmp_path / "settings"
+    own = shader_folders.folders(folder)["FFGL"]
+    own.mkdir(parents=True)
+    dll = own / "LumenTest.dll"
+    shutil.copy(plugins / "LumenTest.dll", dll)
+    patch = {"format": 1, "instances": [
+                 {"id": "rings", "module": "pattern", "params": {"pattern": "circles"}},
+                 {"id": "t", "module": LUMEN_TEST, "version": "1.2.0", "params": {"Mix": 0.25}}],
+             "wires": [{"from": ["rings", "picture"], "to": ["t", "input1"]}],
+             "ffgl": {LUMEN_TEST: {"name": "Lumen Test", "file": "LumenTest.dll", "type": "mixer", "inputs": 2}}}
+    (tmp_path / "patch.json").write_text(json.dumps(patch), encoding="utf-8")
+    (tmp_path / "crash_run.py").write_text(CRASH_RUN, encoding="utf-8")
+    r = subprocess.run([sys.executable, str(tmp_path / "crash_run.py"), ROOT, str(folder), str(tmp_path / "patch.json")],
+                       env={**os.environ, "LUMEN_TEST_ABORT": when}, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0xC0000409 and "survived" not in r.stdout, (r.returncode, r.stdout, r.stderr[-3000:])
+    note = folder / ffgl_sources.LOADING_FILE
+    assert note.read_text(encoding="utf-8").splitlines() == [str(dll), LUMEN_TEST, "t"]
+
+    with make_host(ctx, [own], folder=folder) as h:                  # the next start
+        assert not note.exists()
+        h.load_patch(json.loads(json.dumps(patch)))
+        run(h, 2)
+        t = h.graph.instances["t"]
+        assert isinstance(t.manifest.plugin, ffgl.Missing) and t.manifest.name == "Lumen Test (FFGL) crashed the host"
+        error = h.status()["errors"]["t"]
+        assert "crashed the host last time, in instance t" in error and "Reload" in error
+        assert str(dll) in dict(t.manifest.about)["crashed"]
+        close(h.read_output("t"), h.read_output("rings"))           # its main input passed through
+        [entry] = h.plugins_found()
+        assert entry["bad"] and entry["module"] is None
+        assert h.patch()["instances"][1]["params"] == {"Mix": 0.25}   # its values kept as saved
+
+        h.reload_plugin("t")                                         # tries it again
+        run(h, 2, 1.0)
+        t = h.graph.instances["t"]
+        assert isinstance(t.manifest.plugin, ffgl_sources.Plugin) and t.manifest.name == "Lumen Test"
+        assert "t" not in h.status()["errors"] and running(h, "t").failed is None
+        assert t.values.targets["Mix"] == 0.25 and plugin_value(h, "t", 0) == 0.25
+        [entry] = h.plugins_found()
+        assert not entry["bad"] and entry["module"] == LUMEN_TEST
+    assert not note.exists()
 
 
 def _extra_effects():

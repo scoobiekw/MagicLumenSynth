@@ -13,9 +13,12 @@ Reading a plugin's info means loading its DLL into this process, so the scan:
   - writes down which file it is about to load (ffgl_loading.txt) before loading it, and clears
     that after. A host that died there finds the note on its next start, and marks that file
     bad: it is skipped until the page asks to try it again (Plugins.retry). The host writes the
-    same note while an instance of a plugin starts and draws its first frame (ffgl_host.py), so
+    same note while an instance of a plugin starts and draws its first frames (ffgl_host.py), so
     a plugin that kills the host as it starts is skipped too, and a patch using it opens with a
-    placeholder instead of crashing every start (scoobiekw/MagicLumenSynth#182).
+    placeholder instead of crashing every start (scoobiekw/MagicLumenSynth#182). Its note also
+    names the plugin's module and the patch instance (one per line after the path), so that
+    placeholder says the plugin crashed the host last time, in which instance, and Reload there
+    tries the file again (Plugins.crash, Host.reload_plugin: scoobiekw/MagicLumenSynth#210).
 
 A plugin's module:
   id         ffgl_<its 4-character unique id, lowercase, other characters as _>
@@ -33,7 +36,8 @@ word or taken (ignoring case) gets _ or a number after it, so ids are stable acr
 
 A patch keeps, for each FFGL module it uses, the plugin's name, file name, type and input count
 (hint). An instance of a plugin that isn't installed is a placeholder (placeholder): it keeps
-its wires and saved values, passes its main input through and says "<name> (FFGL) not found".
+its wires and saved values, passes its main input through and says "<name> (FFGL) not found",
+or "<name> (FFGL) crashed the host" for a plugin marked bad as it started (above).
 """
 import colorsys
 import contextlib
@@ -48,7 +52,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import ffgl, shader_folders
-from .ffgl import NOT_FOUND, Missing, strip_component
+from .ffgl import CRASHED, NOT_FOUND, Missing, strip_component
 from .declared_inputs import DeclaredInput, to_graph
 from .manifest import GLSL_RESERVED, MIX, Manifest, Port
 from .shader_host import RESULT
@@ -268,19 +272,27 @@ def hint(m):
             "inputs": sum(1 for p in m.inputs if p.kind == "picture")}
 
 
-def placeholder(mid, ver, hint_):
+def placeholder(mid, ver, hint_, crash=None):
     """A stand-in for an instance of a plugin that isn't installed: its ports (from the patch's
     hint), no parameters (the instance keeps its saved values as they are: host.py), and a
-    service that says it's missing, so it passes its main input through."""
+    service that says it's missing, so it passes its main input through. `crash` (Plugins.crash):
+    the plugin is installed but stopped the host as it started last time, which it says instead."""
     h = hint_ if isinstance(hint_, dict) else {}
     name = str(h.get("name") or mid)
     ptype = h.get("type") if h.get("type") in ("effect", "source", "mixer") else "effect"
     n = h.get("inputs") if isinstance(h.get("inputs"), int) and 0 <= h.get("inputs") <= 16 else 2
-    about = (("missing", f"the FFGL plugin {name} ({h.get('file') or 'file unknown'}) isn't installed: put it in "
-                         f"a plugins folder, or point the host at its file, and it takes this one's place"),)
-    return Manifest(mid, ver if isinstance(ver, str) else "0.0.0", NOT_FOUND.format(name=name),
+    if crash:
+        where = f", in instance {crash['instance']}" if crash.get("instance") else ""
+        about = (("crashed", f"the FFGL plugin {name} ({crash['path']}) stopped the host as it started last "
+                             f"time{where}, so it is off: Reload to try it again"),)
+        title = CRASHED.format(name=name)
+    else:
+        about = (("missing", f"the FFGL plugin {name} ({h.get('file') or 'file unknown'}) isn't installed: put it "
+                             f"in a plugins folder, or point the host at its file, and it takes this one's place"),)
+        title = NOT_FOUND.format(name=name)
+    return Manifest(mid, ver if isinstance(ver, str) else "0.0.0", title,
                     input_ports(ptype, n), (OUTPUT,), (), RESULT, (SERVICE,), False, about=about,
-                    plugin=Missing(name, dict(h)))
+                    plugin=Missing(name, dict(h), dict(crash) if crash else None))
 
 
 # ---------------------------------------------------------------------------- the scan
@@ -341,15 +353,18 @@ class Plugins:
         return self.folder / LOADING_FILE if self.folder is not None else None
 
     @contextlib.contextmanager
-    def loading(self, path):
+    def loading(self, path, module=None, instance=None):
         """Write down that `path` is loading or starting (the note _crashed reads), for as long as
-        the block runs; one at a time (ffgl.LOADING)."""
+        the block runs; one at a time (ffgl.LOADING). An instance starting names its `module` and
+        patch `instance` too."""
         note = self._loading_path()
         with ffgl.LOADING:
             if note is not None:
                 try:
                     note.parent.mkdir(parents=True, exist_ok=True)
-                    note.write_text(str(path), encoding="utf-8")
+                    extra = [" ".join(str(x or "").split()) for x in (module, instance)] if module or instance else []
+                    lines = [str(path)] + extra     # one per line: no line breaks inside
+                    note.write_text("\n".join(lines), encoding="utf-8")
                 except OSError as e:
                     log.warning("the FFGL loading note can't be written: %s", e)
                     note = None
@@ -368,14 +383,27 @@ class Plugins:
         if note is None or not note.is_file():
             return
         try:
-            path = note.read_text(encoding="utf-8").strip()
+            lines = [line.strip() for line in note.read_text(encoding="utf-8").splitlines()]
             note.unlink()
         except OSError:
             return
+        path, module, instance = (lines + ["", "", ""])[:3]
         if path:
-            log.warning("the host stopped while loading or starting the FFGL plugin %s last time: skipping it", path)
-            self.cache[path] = {**self._stamp(path), "bad": "the host stopped while loading or starting it last time"}
+            log.warning("the host stopped while loading or starting the FFGL plugin %s last time%s: skipping it",
+                        path, f" (instance {instance})" if instance else "")
+            entry = {**self._stamp(path), "bad": "the host stopped while loading or starting it last time"}
+            if module:
+                entry.update(module=module, instance=instance)
+            self.cache[path] = entry
             self._save_cache()
+
+    def crash(self, mid):
+        """For a plugin module marked bad because the host stopped as an instance of it started:
+        {"path", "instance"}; else None."""
+        for path, entry in list(self.cache.items()):        # a copy: a rescan may change it meanwhile
+            if entry.get("module") == mid and "bad" in entry:
+                return {"path": path, "instance": entry.get("instance") or ""}
+        return None
 
     @staticmethod
     def _stamp(path):

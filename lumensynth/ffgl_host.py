@@ -20,9 +20,11 @@ inside the plugin: ctypes raises OSError) disables that instance: its context is
 host never calls it again, and the graph shows the error and passes its main input through.
 Reload (Pool.renew, then a rebuild: Host.reload_plugin) makes a fresh instance.
 
-While an instance starts and draws its first frame, the Pool's guard (the host's
-ffgl_sources.Plugins.loading) has the plugin's file written down, so a plugin that kills the host
-there is skipped on the next start (scoobiekw/MagicLumenSynth#182).
+While an instance starts and draws its first frames (GUARDED_FRAMES), the Pool's guard (the host's
+ffgl_sources.Plugins.loading) has the plugin's file, module and instance written down, so a plugin
+that kills the host there (an abort, a fail-fast, a stack overflow: nothing ctypes can catch) is
+skipped on the next start, and its patch opens with a placeholder that says so
+(scoobiekw/MagicLumenSynth#182, scoobiekw/MagicLumenSynth#210). After those frames nothing is written as it draws.
 """
 import colorsys
 import contextlib
@@ -32,10 +34,12 @@ from dataclasses import replace
 import moderngl
 
 from . import ffgl, ffgl_gl
-from .ffgl import NOT_FOUND, Missing, strip_component
+from .ffgl import CRASHED, NOT_FOUND, Missing, strip_component
 from .shader_host import CONVERT, FULL_SCREEN
 
 log = logging.getLogger("lumensynth.ffgl")
+
+GUARDED_FRAMES = 3      # an instance's first draws, written down as they run (module docstring)
 
 
 class PluginFailed(RuntimeError):
@@ -82,7 +86,8 @@ class Pool:
     def __init__(self):
         self.running = {}               # instance id -> Running
         self.stale = set()              # instance ids whose next claim makes a fresh instance
-        self.guard = None               # path -> a context manager around an instance's start (module docstring)
+        self.guard = None               # (path, module id, instance id) -> a context manager around an
+                                        # instance's first draws (module docstring)
 
     def claim(self, iid, manifest, owner):
         """The Running for instance `iid` of `manifest`, made if there is none, or if the one there
@@ -161,6 +166,9 @@ class FfglService:
             return {}
         m = inst.manifest
         if isinstance(m.plugin, Missing):
+            if m.plugin.crash:
+                where = f", in instance {m.plugin.crash['instance']}" if m.plugin.crash.get("instance") else ""
+                raise PluginFailed(f"{CRASHED.format(name=m.plugin.name)} last time{where}: Reload to try it again")
             raise PluginFailed(NOT_FOUND.format(name=m.plugin.name))
         r = self.pool.claim(inst.id, m, self)
         if self.running is not None and self.running is not r:
@@ -255,7 +263,8 @@ class FfglService:
         bar = max(int(clock.beats_per_bar), 1)
         phase = (float(clock.beat) % bar) / bar
         sync = self.host.fence()
-        guard = self.pool.guard(r.plugin.info.path) if first and self.pool.guard else contextlib.nullcontext()
+        guarded = r.frames < GUARDED_FRAMES and self.pool.guard is not None
+        guard = self.pool.guard(r.plugin.info.path, r.module[0], inst.id) if guarded else contextlib.nullcontext()
         with guard, r.context.current():
             r.context.wait(sync)
             if first:

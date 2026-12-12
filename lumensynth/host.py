@@ -575,7 +575,8 @@ class Host:
 
     def module_of(self, raw):
         """The module a patch instance names. An FFGL plugin's (ffgl_...) that isn't installed is a
-        placeholder; one installed at another version is that version, with a note."""
+        placeholder (one that says so if it stopped the host as it started last time); one installed
+        at another version is that version, with a note."""
         mid, version = raw.get("module"), raw.get("version")
         if not (isinstance(mid, str) and mid.startswith(ffgl_sources.PREFIX)):
             return self.registry.get(mid, version)
@@ -586,7 +587,7 @@ class Host:
         try:
             m = self.registry.get(mid)
         except ManifestError:
-            return ffgl_sources.placeholder(mid, version, self.ffgl_hints.get(mid))
+            return ffgl_sources.placeholder(mid, version, self.ffgl_hints.get(mid), self.plugins.crash(mid))
         if m.plugin is None or version is None:
             return m
         note = f"this patch was made with version {version} of the plugin; version {m.version} is installed"
@@ -737,10 +738,15 @@ class Host:
 
     def reload_plugin(self, instance_id):
         """Reload: a fresh instance of the FFGL plugin an instance runs (one that was disabled
-        runs again). Raises ManifestError for an unknown instance."""
+        runs again). A placeholder for a plugin that stopped the host as it started last time tries
+        its file again (retry_plugin). Raises ManifestError for an unknown instance."""
         if self.graph is None or instance_id not in self.graph.instances:
             raise ManifestError(f"no instance {instance_id!r}")
+        plugin = self.graph.instances[instance_id].manifest.plugin
         self.ffgl.renew([instance_id])
+        if isinstance(plugin, ffgl.Missing) and plugin.crash:
+            self.retry_plugin(plugin.crash["path"])     # rebuilds the patch: the placeholder becomes the plugin
+            return
         self.apply_edits([])
 
     def plugins_found(self):

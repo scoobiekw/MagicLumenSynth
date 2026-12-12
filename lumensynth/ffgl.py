@@ -81,14 +81,17 @@ MAX_STRING = 256        # characters read from a plugin's string buffers
 
 
 NOT_FOUND = "{name} (FFGL) not found"
+CRASHED = "{name} (FFGL) crashed the host"
 
 
 @dataclass(frozen=True)
 class Missing:
     """A placeholder's Manifest.plugin (ffgl_sources.placeholder): the plugin it stands in for,
-    and the patch's hint for finding it."""
+    the patch's hint for finding it, and, for one that stopped the host as it started last time,
+    where and in which instance (ffgl_sources.Plugins.crash: {"path", "instance"})."""
     name: str
     hint: dict = field(default_factory=dict, compare=False, hash=False)
+    crash: dict = field(default=None, compare=False, hash=False)
 
 
 def strip_component(name, word):
