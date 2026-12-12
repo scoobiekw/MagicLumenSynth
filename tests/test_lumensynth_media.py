@@ -450,3 +450,83 @@ def test_renaming_the_instance_keeps_its_measurements_clocked():
     store.publish({"Intro/remaining": 3.0})
     snap = store.take()
     assert snap.clocked("Intro/remaining") and snap.value("Intro/remaining") == 3.0
+
+
+# ---------------------------------------------------------------- review fixes
+
+def test_an_exr_still_is_linear_float_encoded_to_srgb(tmp_path):
+    av = pytest.importorskip("av")
+    path = str(tmp_path / "still.exr")
+    linear = np.zeros((6, 8, 4), np.float32)
+    linear[..., 0], linear[..., 1], linear[..., 2], linear[..., 3] = 1.0, 0.214, 0.0, 1.0   # 0.214 linear: sRGB 128
+    with av.open(path, "w", format="image2") as c:
+        s = c.add_stream("exr", rate=1)
+        s.width, s.height, s.pix_fmt = 8, 6, "gbrapf32le"
+        for p in s.encode(av.VideoFrame.from_ndarray(linear, format="gbrapf32le")):
+            c.mux(p)
+        for p in s.encode():
+            c.mux(p)
+    m = media.open_media(path, wait=True)
+    assert m.error is None and m.kind == "still" and m.size == (8, 6)
+    assert np.abs(m.frame(0)[3, 5].astype(int) - (255, 128, 0, 255)).max() <= 1
+
+
+def test_stopping_a_player_while_its_file_opens_never_waits():
+    m = media.Media("never opens")                   # not opened: ready is never set
+    player = media.Player(m)
+    start = time.monotonic()
+    player.stop()
+    assert time.monotonic() - start < 0.05
+    player._thread.join(1.0)
+    assert not player._thread.is_alive()
+
+
+def test_audio_out_wraps_at_the_out_point_as_the_transport_does():
+    m = media.Media("tone")
+    m.samplerate, m.duration = 100, 1.0
+    m.samples = np.arange(100, dtype=np.float32)[:, None]            # each sample is its own index
+    out = media.AudioOut(m, FakeStream)
+    out.BLOCK = 10
+    stream = FakeStream.made[-1]
+    stream.blocksize = 30
+    out.follow(0.45, 1.0, True, 1.0, lo=0.2, hi=0.5, loop="loop")    # 45 .. 50, then from 20
+    block = stream.pull()[:, 0]
+    assert list(block[:8]) == pytest.approx([45, 46, 47, 48, 49, 20, 21, 22], abs=1e-3)
+    out.follow(0.45, 1.0, True, 1.0, lo=0.2, hi=0.5, loop="once")
+    out._cursor = 45.0
+    block = stream.pull()[:, 0]
+    assert list(block[:5]) == pytest.approx([45, 46, 47, 48, 49]) and not block[6:].any()
+
+
+def test_sequence_fps_reopens_only_a_folder(host, tmp_path):
+    load(host, file=make_clip(str(tmp_path / "clip.avi")))
+    run(host, 0.0)
+    first = opened(host).media
+    host.apply_control_message("/lumensynth/m1/sequence_fps", [12])
+    run(host, 0.1)
+    assert service(host).media is first              # a video keeps playing
+    for n in (1, 2):
+        Image.new("RGB", (2, 2)).save(tmp_path / f"f{n}.png")
+    host.apply_control_message("/lumensynth/m1/file", [str(tmp_path)])
+    run(host, 0.2)
+    folder = opened(host).media
+    run(host, 0.3)
+    host.apply_control_message("/lumensynth/m1/sequence_fps", [24])
+    run(host, 0.4)
+    assert service(host).media is not folder and service(host).media.fps == 24
+
+
+def test_switching_from_audio_to_a_still_withdraws_the_level(host, tmp_path):
+    load(host, file=make_wav(str(tmp_path / "tone.wav")))
+    run(host, 0.0)
+    opened(host)
+    run(host, 0.1)
+    assert "level" in measures(host)
+    Image.new("RGB", (2, 2)).save(tmp_path / "still.png")
+    host.apply_control_message("/lumensynth/m1/file", [str(tmp_path / "still.png")])
+    run(host, 0.2)
+    opened(host)
+    run(host, 0.3)
+    measures(host)
+    assert "Media 1/level" not in host.measured and "Media 1/total" in host.measured
+    assert not any(o.name.startswith("None/") for o in host.measured.offers())

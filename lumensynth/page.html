@@ -453,7 +453,10 @@ function control(inst, p) {
         title: folder ? "A folder of numbered images: an image sequence" : "A video, audio or image file"});
       b.onclick = async () => {
         const path = window.pywebview && window.pywebview.api && await window.pywebview.api.pick_media(folder);
-        if (path) { t.value = path; send(addr, path); }
+        if (!path) return;
+        t.value = path;
+        const r = await send(addr, path);
+        if (r && r.ok === false) menubar.dialog("Media", r.error || `Can't use that path (at most ${255} characters)`);
       };
       return b;
     }) : [];
@@ -1062,7 +1065,7 @@ function measuresGroup() {
         out.title = "Send it out over OSC, on the feedback port";
         out.append(box, " OSC out");
         const add = document.createElement("select");
-        add.title = "Fire a Trigger when this Measurement rises past a level";
+        add.title = "Fire a Trigger when this Measurement crosses a level (rising, or falling with falls ticked)";
         const options = choices();
         add.append(new Option("+ Trigger…", ""), ...options.map((c, n) => new Option(c.label, n)));
         add.onchange = () => {

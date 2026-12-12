@@ -199,11 +199,9 @@ def _load_image(path):
         raise RuntimeError("this image needs PyAV (FFmpeg), which this build doesn't have")
     with av.open(path) as c:
         for frame in c.decode(video=0):
-            fmt = "gbrapf32le" if "f32" in frame.format.name or "f16" in frame.format.name else "rgba"
-            if fmt == "rgba":
-                return _rgba(frame.to_ndarray(format="rgba"))
-            planes = frame.reformat(format=fmt).to_ndarray()          # (4, H, W): g, b, r, a
-            return _rgba(np.stack([planes[2], planes[0], planes[1], planes[3]], axis=-1))
+            if "f32" in frame.format.name or "f16" in frame.format.name:   # float (EXR): linear RGBA
+                return _rgba(frame.reformat(format="gbrapf32le").to_ndarray())   # (H, W, 4), RGBA order
+            return _rgba(frame.to_ndarray(format="rgba"))
     raise RuntimeError("no picture in it")
 
 
@@ -482,8 +480,11 @@ class Player:
 
     def _run(self):
         media = self.media
-        media.ready.wait()
-        if media.error or media.frames == 0:
+        while not media.ready.wait(0.05):           # opening: a stop meanwhile ends it
+            if self._stop:
+                return
+        if self._stop or media.error or media.frames == 0:
+            media.close()
             return
         capacity = self._capacity()
         while True:
@@ -512,14 +513,14 @@ class Player:
                 return i
         return None
 
-    def stop(self):
+    def stop(self, wait=0.0):
+        """End the decode thread; it closes the Media once its frame in hand is done. The
+        frame thread never waits for it (wait: seconds to, for tests)."""
         with self._lock:
             self._stop = True
             self._lock.notify()
-        if self._thread.is_alive() and threading.current_thread() is not self._thread:
-            self._thread.join(timeout=2.0)
-        if not self._thread.is_alive():
-            self.media.close()
+        if wait and threading.current_thread() is not self._thread:
+            self._thread.join(timeout=wait)
 
 
 # ---------------------------------------------------------------- audio
@@ -538,8 +539,8 @@ def window_at(samples, samplerate, seconds, size):
 class AudioOut:
     """An audio Media played to the default output device. The frame thread calls
     follow(position, rate, playing, volume) each frame; the stream's callback plays from its own
-    cursor at that rate and jumps to the frame thread's position when they drift more than
-    DRIFT seconds apart (a seek, a loop)."""
+    cursor at that rate, wrapping at the in and out points as the Transport does, and jumps to
+    the frame thread's position when they drift more than DRIFT seconds apart (a seek)."""
     DRIFT = 0.08
     BLOCK = 512
 
@@ -548,6 +549,8 @@ class AudioOut:
         self.error = None
         self._cursor = 0.0          # samples into the file (the callback's)
         self._target = (0.0, 0.0, False, 0.0, time.monotonic())    # position, rate, playing, volume, when
+        self._bounds = (0.0, media.duration, "loop")                # lo, hi (seconds), loop mode
+        self._sign = 1                                              # ping-pong's leg, as the callback plays it
         self.stream = None
         try:
             if stream_factory is None:
@@ -560,8 +563,13 @@ class AudioOut:
             self.error = f"no audio output: {e}"
             self.stream = None
 
-    def follow(self, position, rate, playing, volume):
+    def follow(self, position, rate, playing, volume, lo=0.0, hi=None, loop="loop"):
+        """The frame thread's play head now: seconds into the file, the signed rate it moves
+        at, and the part that plays (lo..hi seconds) with its loop mode, which the callback
+        wraps at as Transport.step does, so a loop doesn't overrun its out point."""
+        hi = self.media.duration if hi is None else hi
         self._target = (float(position), float(rate), bool(playing), float(volume), time.monotonic())
+        self._bounds = (float(lo), float(hi), loop)
 
     def _callback(self, out, frames, at, status):    # PortAudio's thread
         position, rate, playing, volume, when = self._target
@@ -569,11 +577,15 @@ class AudioOut:
         if not playing or rate == 0 or volume <= 0:
             out.fill(0)
             return
+        lo_s, hi_s, loop = self._bounds
         expected = (position + rate * (time.monotonic() - when)) * sr
-        if abs(self._cursor - expected) > self.DRIFT * sr:
-            self._cursor = expected
-        idx = self._cursor + np.arange(frames) * rate
-        self._cursor += frames * rate
+        # jump to the frame thread's play head when they drift apart (a seek); not while it has
+        # just passed an end the callback has already wrapped at (the frame thread wraps next frame)
+        if lo_s * sr <= expected <= hi_s * sr and abs(self._cursor - expected) > self.DRIFT * sr:
+            self._cursor, self._sign = expected, 1
+        idx = self._wrap(self._cursor + np.arange(frames + 1) * rate * self._sign, lo_s * sr, hi_s * sr, loop)
+        self._cursor = float(idx[-1])
+        idx = idx[:-1]
         lo = np.floor(idx).astype(np.int64)
         frac = (idx - lo)[:, None].astype(np.float32)
         ok = (lo >= 0) & (lo + 1 < len(samples))
@@ -584,6 +596,24 @@ class AudioOut:
         mix = samples[lo_c] * (1 - frac) + samples[lo_c + 1] * frac
         mix[~ok] = 0
         out[:] = mix * volume
+
+    def _wrap(self, idx, lo, hi, loop):
+        """Sample positions folded back into lo..hi as the loop mode does (once: held at the
+        end, silent past it); updates the ping-pong leg for the next block."""
+        span = hi - lo
+        if span <= 0:
+            return np.full_like(idx, lo)
+        rel = idx - lo
+        if loop == "loop":
+            return lo + np.mod(rel, span)
+        if loop == "ping_pong":
+            legs = np.floor(rel / span)
+            t = rel - legs * span
+            out = np.where(legs % 2 == 0, lo + t, hi - t)
+            if int(legs[-1]) % 2:
+                self._sign = -self._sign
+            return out
+        return np.where((idx < lo) | (idx > hi), -1.0, idx)    # once: -1 is out of range (silent)
 
     def close(self):
         if self.stream is not None:

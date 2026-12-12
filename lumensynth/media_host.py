@@ -62,14 +62,17 @@ class MediaService:
     def _tick(self, inst, params):
         dt = 0.0 if self._time is None else min(max(self.graph.frame_time - self._time, 0.0), MAX_STEP)
         self._time = self.graph.frame_time
-        want = (str(params["file"]).strip().strip('"'), float(params["sequence_fps"]))
-        if want != self.opened:
-            self._open(*want)
+        path = str(params["file"]).strip().strip('"')
+        fps = float(params["sequence_fps"])
+        if self.opened is None or path != self.opened[0]:
+            self._open(path, fps)
+        elif fps != self.opened[1] and self.media is not None and self.media.kind == "sequence":
+            self._open(path, fps)           # a folder's frame rate: only an image sequence reopens
+        self._offer(inst.name)
         m = self.media
         if not self.ready and m is not None and m.ready.is_set():
             self._start(m, params)
         t = self.transport
-        self._offer(inst.name)
         counts = tuple(params[k] for k in TRIGGERS)
         fired = [self._fired is not None and a != b for a, b in zip(counts, self._fired or counts)]
         self._fired = counts
@@ -126,8 +129,7 @@ class MediaService:
         t.restart()
         if m.kind == "audio":
             self.out = media.AudioOut(m, self.audio_factory)
-        self.offered = ()                   # offer again: an audio file adds its level
-        self._offer(self.name)
+        self._offer(self.name)              # an audio file adds its level
         self.graph.measurements.restart([f"{self.name}/{k}" for k in self.offered])
 
     def _keys(self):
@@ -159,7 +161,7 @@ class MediaService:
                 level = audio.analyse(window, m.samplerate)["level"]
             values[f"{self.name}/{LEVEL}"] = level
             if self.out is not None:
-                self.out.follow(t.position, t.rate * t.bounce, playing, float(params["volume"]))
+                self.out.follow(t.position, t.rate * t.bounce, playing, float(params["volume"]), t.lo, t.hi, t.loop)
         self.graph.measurements.publish(values)
 
     # ---------------------------------------------------------------- the service
