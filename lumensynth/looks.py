@@ -279,6 +279,42 @@ def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False, group=None):
     return edits + grouped, [names[i["id"]] for i in instances] + list(new_groups.values())
 
 
+GROUPS = "Groups"                   # the Group library's folder in the settings folder (group_library.py)
+COPIED = ".looks-copied"            # in it: the Looks were copied in (copy_into_groups), so never again
+
+
+def copy_into_groups(folder):
+    """Copy the performer's saved Looks, looks/<name>.json in the settings folder `folder`, into
+    the Group library's folder once (scoobiekw/MagicLumenSynth#246): the Group library reads a
+    Look file as a Group with one output. Each is copied byte for byte; one whose name a Group
+    there already has (ignoring case) is copied as "<name> (Look)". The looks folder is left as it
+    was, and a marker file in the Groups folder keeps a later start from copying anything again.
+    Returns the names copied (as kept), in order; [] without a settings folder or a looks folder."""
+    if folder is None:
+        return []
+    source, dest = os.path.join(folder, LOOKS), os.path.join(folder, GROUPS)
+    marker = os.path.join(dest, COPIED)
+    if not os.path.isdir(source) or os.path.exists(marker):
+        return []
+    own = Library(source).names()
+    os.makedirs(dest, exist_ok=True)
+    groups_there, copied = Library(dest), []
+    for name in own:
+        kept = name if groups_there.find(name) is None else f"{name} (Look)"
+        if groups_there.find(kept) is not None:
+            continue                                    # copied before the marker was written
+        with open(os.path.join(source, name + ".json"), "rb") as f:
+            data = f.read()
+        tmp = os.path.join(dest, kept + ".json.tmp")
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, os.path.join(dest, kept + ".json"))
+        copied.append(kept)
+    with open(marker, "w", encoding="utf-8") as f:
+        json.dump({"copied": copied}, f)
+    return copied
+
+
 class Looks:
     """The Looks library in the settings folder."""
 
