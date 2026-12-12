@@ -12,7 +12,8 @@ A row lays its children out left to right, a column top to bottom; sizes are the
 add up to 1), so dragging the gutter between two children moves share from one to the other.
 "main" is the host's own window; the others are windows the page opened, with where they were on
 screen (bounds, in screen pixels) when there is one. The panes are the master clock ("clock"),
-the Looks ("looks"), the instances' parameters ("parameters"), the node graph ("graph", #77:
+the Group library ("groups", MagicLumenSynth#244), the instances' parameters ("parameters"), the
+node graph ("graph", #77:
 node_graph.py), DMX in's settings and monitor ("dmx", #121: a layout without it gains it hidden,
 for the Window menu to show), audio in's settings and meters ("audio", MagicLumenSynth#123: the
 same), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
@@ -20,7 +21,9 @@ the parameters), the Matrix router's grid ("matrix": only in a patch with a Matr
 the parameters, and follows the selected Matrix as the Mapping pane follows the selected Mapping)
 and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
 gets its pane at the bottom of the main window; one saved with the old main view ("view", which
-Viewers replaced) opens without it, as with any pane that is gone.
+Viewers replaced) opens without it, as with any pane that is gone. The Looks pane ("looks") is
+retired into the Group library's (MagicLumenSynth#246): a layout or a change naming it means
+"groups" (RETIRED), so saved layouts and bundled patches open with the Group library there.
 
 A tab group has two panes or more (one left is a plain pane). A hidden pane is in no window: its
 record says where it was (its window and where that was on screen, the pane it was beside and on
@@ -37,12 +40,13 @@ import copy
 import math
 
 MAIN = "main"
-FIXED = ("clock", "looks", "parameters", "graph", "dmx", "audio")
+FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio")
 OPTIONAL = ("mapping", "matrix")    # panes only some patches have (the Mapping editor, the Matrix grid)
-PANE_NAMES = {"clock": "Master clock", "looks": "Looks", "parameters": "Parameters",
-              "graph": "Node graph", "dmx": "DMX", "audio": "Audio",
+PANE_NAMES = {"clock": "Master clock", "parameters": "Parameters",
+              "graph": "Node graph", "dmx": "DMX", "audio": "Audio", "groups": "Group library",
               "mapping": "Mapping", "matrix": "Matrix"}     # what the page calls FIXED's and OPTIONAL's panes
 STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom")}  # a layout gains these hidden, shown beside
+RETIRED = {"looks": "groups"}       # a pane id that is gone: {old: the pane that took its place}
 JOINS_BESIDE = {"mapping": ("parameters", "right"), "matrix": ("parameters", "bottom")}     # a layout gains these beside that pane, where it shows
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
@@ -84,15 +88,15 @@ def _split(direction, children, sizes=None):
 
 def default(panes):
     """The layout a patch without one opens with: a row of Viewers beside the clock over the
-    Looks, and the node graph beside the parameters at the bottom, all in the main window."""
+    Group library, and the node graph beside the parameters at the bottom, all in the main window."""
     viewers = [p for p in panes if p.startswith(VIEWER_PANE_PREFIX)]
     bottom = _split("row", [_pane("graph"), _pane("parameters")], [0.55, 0.45])
     if viewers:
-        side = _split("column", [_pane("clock"), _pane("looks")])
+        side = _split("column", [_pane("clock"), _pane("groups")])
         top = _split("row", [_split("row", [_pane(v) for v in viewers]), side], [0.78, 0.22])
         root = _split("column", [top, bottom], [0.45, 0.55])
     else:
-        top = _split("row", [_pane("clock"), _pane("looks")], [0.4, 0.6])
+        top = _split("row", [_pane("clock"), _pane("groups")], [0.4, 0.6])
         root = _split("column", [top, bottom], [0.3, 0.7])
     return normalize({"windows": [{"id": MAIN, "root": root}]}, panes)
 
@@ -201,6 +205,8 @@ def normalize(layout, panes):
     one that isn't a layout."""
     if not isinstance(layout, dict) or not isinstance(layout.get("windows"), list):
         return default(panes)
+    for old, new in RETIRED.items():
+        layout = _rename_pane(layout, old, new)
     known, placed, windows, seen = set(panes), set(), [], set()
     raw = [w for w in layout["windows"] if isinstance(w, dict) and isinstance(w.get("id"), str)]
     raw.sort(key=lambda w: w["id"] != MAIN)              # the main window first, its panes kept first
@@ -507,6 +513,7 @@ def apply(layout, op, panes):
     if not isinstance(op, dict) or op.get("op") not in OPS:
         raise LayoutError(f"a layout change is one of {', '.join(OPS)}")
     out = copy.deepcopy(normalize(layout, panes))
+    op = {k: RETIRED.get(v, v) if k in ("pane", "to") and isinstance(v, str) else v for k, v in op.items()}
     kind = op["op"]
     if kind == "move":
         _move(out, op.get("pane"), op.get("to"), op.get("side"))
@@ -562,9 +569,13 @@ def rename(layout, old, new):
     """The layout with a Viewer's pane following its instance's new id."""
     if not isinstance(layout, dict):
         return layout
+    return _rename_pane(layout, VIEWER_PANE_PREFIX + old, VIEWER_PANE_PREFIX + new)
+
+
+def _rename_pane(layout, old, new):
+    """The layout (a copy) with pane `old` called `new`, in its windows and hidden records."""
     out = copy.deepcopy(layout)
-    old, new = VIEWER_PANE_PREFIX + old, VIEWER_PANE_PREFIX + new
-    for w in out.get("windows") or []:
+    for w in out.get("windows") if isinstance(out.get("windows"), list) else []:
         if isinstance(w, dict) and isinstance(w.get("root"), dict):
             w["root"] = _swap_name(w["root"], old, new)
     for h in out.get("hidden") if isinstance(out.get("hidden"), list) else []:

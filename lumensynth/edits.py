@@ -37,7 +37,9 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         box added inside an opened Group).
     {"op": "group", "ids": [...]}, ungroup, show_on_group, remove_from_group, rename_control: a
         Group's record (groups.py has their forms), kept in the patch's "groups". Compile nothing.
-        rename and place take a Group's id as they take an instance's. Every batch ends with
+        rename and place take a Group's id as they take an instance's.
+    {"op": "mark_library", "id": "group1", "library": {"name", "revision"}}: where the Group came
+        from in the Group library (group_library.py). Compiles nothing. Every batch ends with
         groups.prune, so a Group never names an instance the patch hasn't.
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
 an edit that applies, applies, also to what is on air. Each batch that changes the graph is one
@@ -55,7 +57,8 @@ from .messages import PREFIX
 ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = (
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
     "view", "order")                            # edit ops
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, *mapping.OPS, *groups.OPS)   # edits that compile nothing (an
+MARK = "mark_library"                           # where a Group came from (group_library.py)
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, *mapping.OPS, *groups.OPS)   # edits that compile nothing (an
                                                 # order only rebinds; a Mapping's surfaces: its
                                                 # service draws the new ones on the next frame; a
                                                 # Group is a view)
@@ -173,6 +176,8 @@ def apply(patch, edits, main_ports=None):
             _group_box(groups.find(patch, edit.get("id")), op, edit)
         elif op in groups.OPS:
             groups.apply(patch, edit, free_id, _find)
+        elif op == MARK:
+            _mark(patch, edit)
         elif op == PLACE:
             iid = _find(patch, edit.get("id"))
             inst = next(i for i in patch["instances"] if i["id"] == iid)
@@ -243,6 +248,17 @@ def apply(patch, edits, main_ports=None):
     if groups.FIELD in patch:
         groups.check(original, patch)       # e.g. a grouped Bus router wired from outside: refused
     return patch
+
+
+def _mark(patch, edit):
+    """mark_library: the Group's "library" ({"name", "revision"}: where it came from)."""
+    g = groups.find(patch, edit.get("id"))
+    lib = edit.get("library")
+    if g is None:
+        raise ManifestError(f"no Group {edit.get('id')!r} in the patch")
+    if not (isinstance(lib, dict) and isinstance(lib.get("name"), str) and isinstance(lib.get("revision"), int)):
+        raise ManifestError(f"a Group's library is {{name, revision}}, not {lib!r}")
+    g["library"] = {"name": lib["name"], "revision": lib["revision"]}
 
 
 def _group_box(group, op, edit):

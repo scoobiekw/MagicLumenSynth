@@ -18,6 +18,7 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "projector_error": why there are no projector windows, or None,
           "canvas": [w, h], "patches": [names], "patch_name": str | None,
           "bundled": [names] (bundled.py: listed under the saved patches),
+          "group_library": [names] (the Group library's, for Export Group),
           "layout": layout.py's layout, "pane_names": {pane id: name},
           "check_updates_on_start": bool,
           "history": {"undo", "redo"}: the labels of the node graph's next Undo and Redo steps, or
@@ -34,7 +35,7 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
-           "osc_help", "shortcuts", "settings", "import_shaders", "check_updates", "check_updates_on_start", "about")
+           "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
              "delete_selected": ("Del", "Delete the selected boxes or wire"),
              "graph_copy": ("Ctrl+C", "Copy the node graph's selected boxes (while it has the focus)"),
@@ -137,6 +138,11 @@ def _file(ctx):
             _item("Save as file…", "save_file", app_window=True),
             SEPARATOR,
             _item("Download TouchOSC layout", "download", {"url": TOUCHOSC_URL}),
+            SEPARATOR,
+            _item("Import Group…", "group_import", title="A Group file (Export Group's) into the Group library"),
+            _item("Export Group", items=[_item(n, "group_export", {"name": n}) for n in ctx.get("group_library") or []]
+                  or [_item("No saved Groups", enabled=False)],
+                  title="A Group of the Group library, as a file to take to another computer"),
             SEPARATOR,
             _item("Add shader…", "add_shader", title="An ISF or Shadertoy shader, from a file or pasted, as a module"),
             _item("FFGL plugins…", "ffgl_plugins", title="The FFGL plugins found, and a plugin file from anywhere"),

@@ -116,6 +116,10 @@ _Avoid_: inlet, outlet, pin, socket
 One parameter of an instance inside a Group, shown on the Group and in its Parameters panel under a name of its own (right-click the parameter > Show on Group). It is the inner parameter, not a copy: moving either moves both. Only this is a Control: a module's own setting is a Parameter (whose _Avoid_ lists *control*).
 _Avoid_: promoted parameter, custom parameter, knob, exposed parameter
 
+**Group library**:
+The settings folder's `Groups` folder, where saved Groups live as files (right-click a Group > Save to Group library; `Layers/Layer FX` keeps it in a folder), beside the Groups that ship with the host (Layer FX). The add menu's Groups heading and the Group library pane list them; placing one adds a fresh copy (new ids) at the click, onto a wire (wired through) or into an input port, and remembers which library Group and revision it came from. File > Import Group… and Export Group move one between computers as a file. A Look file reads as a Group with one output.
+_Avoid_: template (a whole patch, #149), snippet, preset (one module's values), look library
+
 **Tidy**:
 Lays out the node graph's boxes: wires left to right, fewest crossings, then shortest wires. A Tidy is one ordinary step of the node graph's Undo (Ctrl+Z, Edit > Undo Tidy), which puts every box back.
 _Avoid_: auto-layout, arrange
