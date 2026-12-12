@@ -141,6 +141,7 @@
   .ranges .rangepanel { display: flex; flex-wrap: wrap; }
   .rangepanel label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
   .rangepanel input[type=number] { width: 64px; }
+  .rangepanel input.bad { border-color: #d55; }
   .param input[type=range].narrowed { accent-color: var(--accent); }
   button.small.on.rangemode { color: var(--accent); border-color: var(--accent); }
   .modpanel input[type=number] { width: 58px; }
@@ -444,12 +445,14 @@ function control(inst, p) {
     panel.append(full, back);
     const sendRange = async () => {
       const a = parseFloat(lo.value), b = parseFloat(hi.value);
-      if (!(a < b)) return menubar.dialog("Range", "Min must be below Max");
+      // Min not below Max yet (raising both: Min typed first): wait for the other box
+      for (const input of [lo, hi]) input.classList.toggle("bad", !(a < b));
+      if (!(a < b)) return;
       const r = await send(addr + "/range", a, b);
       if (r && r.ok === false) menubar.dialog("Range", `Min and Max must be inside ${fmt(p.full_range[0])} .. ${fmt(p.full_range[1])}${p.whole ? ", whole numbers," : ""} and Min below Max`);
     };
     lo.onchange = hi.onchange = sendRange;
-    back.onclick = () => send(addr + "/range");
+    back.onclick = () => { for (const input of [lo, hi]) input.classList.remove("bad"); send(addr + "/range"); };
     rangePanel = panel;                     // after the modulator's button and panel: see below
     update = q => { if (document.activeElement !== slider) slider.value = Math.round(q.norm * 1000);
                     if (document.activeElement !== box) box.value = fmt(q.value);
@@ -458,7 +461,8 @@ function control(inst, p) {
                     const narrowed = a !== fa || b !== fb;
                     slider.classList.toggle("narrowed", narrowed);
                     slider.title = `${fmt(a)} .. ${fmt(b)} ${p.unit || ""}` + (narrowed ? ` (its Range in this patch; the module's is ${fmt(fa)} .. ${fmt(fb)})` : "");
-                    for (const [input, v] of [[lo, a], [hi, b]]) if (document.activeElement !== input) input.value = fmt(v);
+                    if (!lo.classList.contains("bad"))       // not while a pair is half typed
+                      for (const [input, v] of [[lo, a], [hi, b]]) if (document.activeElement !== input) input.value = fmt(v);
                     for (const input of [lo, hi]) { input.min = fa; input.max = fb; }
                     full.textContent = `${p.unit || ""} of ${fmt(fa)} .. ${fmt(fb)}`;
                     back.disabled = !narrowed; };

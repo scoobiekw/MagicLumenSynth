@@ -946,6 +946,8 @@ class Host:
                     ok = suffix == "" and self._fire(inst, p)
                 elif suffix == "range":
                     ok = inst.values.set_range(p.id, args)
+                    if ok:
+                        self.fades.stop(inst, p.id)         # an Auto running stops inside the new Range
                 elif suffix.startswith("mod/"):
                     setting = suffix.split("/")[1]
                     ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))

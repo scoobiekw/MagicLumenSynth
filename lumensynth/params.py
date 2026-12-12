@@ -24,7 +24,8 @@ A float has a Range: Min..Max, its manifest's range unless the patch narrows it 
 (set_range; scoobiekw/MagicLumenSynth#284). The Range is a hard limit in that patch: a control
 value can arrive in real units, clamped to the Range, or as 0..1 through the parameter's curve
 over the Range (/norm: a slider's travel, a MIDI CC, TouchOSC), so a log parameter stays log
-inside it. Text (a name, such as an Output's sender) is 1 .. 255
+inside it. (A field-driven float's wire still varies it per pixel around its value, by its depth,
+which can reach past the Range.) Text (a name, such as an Output's sender) is 1 .. 255
 characters, spaces trimmed. A whole float (an index) rounds to the nearest whole number, modulated or not. Field-driven depths are in the parameter's units per
 unit of the wire's scalar reading, clamped to +/- the range's width.
 

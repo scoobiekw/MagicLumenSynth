@@ -18,6 +18,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host, looks  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
+from lumensynth.fades import Fade  # noqa: E402
 from lumensynth.manifest import MODULES_DIR, load_manifest  # noqa: E402
 from lumensynth.params import Values  # noqa: E402
 from test_lumensynth_midi_learn import CC, Controller  # noqa: E402
@@ -190,3 +191,12 @@ def test_the_page_sees_the_range_and_the_manifests(host):
     assert shown["range"] == [0.1, 10.0] and shown["full_range"] == [0.01, 100.0]
     assert shown["norm"] == pytest.approx(0.5)
     assert parameter(p, 1.0)["range"] == [0.01, 100.0]          # without Values: the manifest's
+
+
+def test_setting_the_range_stops_an_auto_inside_it(host):
+    inst = host.graph.instances["dial1"]
+    p = inst.manifest.parameter("level")
+    host.fades._running[(id(inst.values), "level")] = Fade(inst.values, "level", 0.0, 10.0, 0.0, 4.0)
+    assert host.apply_control_message("/lumensynth/dial1/level/range", [2, 6])
+    assert (id(inst.values), "level") not in host.fades._running
+    assert 2.0 <= inst.values.targets[p.id] <= 6.0
