@@ -257,7 +257,7 @@ class Ring:
         p["encoded"].value = int(srgb(self.precision))
         if source is not None:
             source.use(0)
-        self.fbo.use()
+        self.fbo.use()                          # left bound: every pass binds its own (graph.py)
         writer.vao.render(TRIANGLES, vertices=3)
         self.wrote = True
 

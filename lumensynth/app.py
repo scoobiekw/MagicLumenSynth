@@ -305,7 +305,7 @@ def parameter(p, value, values=None):
 def _history_memory(host, inst):
     """What the page shows beside a module's history precision: the GPU memory its histories hold,
     or, holding none (refused, or not run yet), what they need."""
-    held = sum(r.bytes for r in inst.histories.values())
+    held = sum(r.bytes for r in list(inst.histories.values()))     # a copy: the frame thread changes it
     return history_module.readable(held) if held else f"needs {history_module.readable(host.graph.history_need(inst))}"
 
 

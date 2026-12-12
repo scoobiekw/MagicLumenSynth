@@ -612,10 +612,11 @@ class Graph:
 
     def _describe(self, source, seen=()):
         """The kind of what the output `source` (instance id, output port) carries, and whether
-        it is a phase pair. A failed instance's main output carries what its main input does."""
+        it is a phase pair. A failed instance's main output (or one refused its history) carries
+        what its main input does."""
         src = self.instances[source[0]]
         m = src.manifest
-        through = src.error is not None and source[1] == m.outputs[0].id and m.inputs and m.inputs[0].id in src.wires
+        through = (src.error is not None or src.refused is not None) and source[1] == m.outputs[0].id and m.inputs and m.inputs[0].id in src.wires
         if through and source not in seen:
             return self._describe(src.wires[m.inputs[0].id], (*seen, source))
         port = next(p for p in m.outputs if p.id == source[1])

@@ -20,6 +20,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host, history, settings  # noqa: E402
+from lumensynth.prelude import KINDS  # noqa: E402
 from lumensynth.manifest import HISTORY_PRECISION as PRECISION, MODULES_DIR, ManifestError, load_manifest  # noqa: E402,E501
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -319,6 +320,20 @@ def test_the_budget_in_settings_is_in_gb_2_by_default_and_kept_in_the_settings_f
         with pytest.raises(ValueError):
             h.set_history({"budget_gb": "lots"})
     assert settings.read_history(str(tmp_path)) == {"budget_gb": 3.5}
+
+
+def test_a_refused_module_passes_its_inputs_kind_through(host):
+
+    host.load_patch({"format": 3, "instances": [{"id": "pattern1", "module": "pattern"},
+                                                 {"id": "delay1", "module": "delay_test"},
+                                                 {"id": "probe1", "module": "probe"}],
+                     "wires": [{"from": ["pattern1", "phase"], "to": ["delay1", "source"]},
+                               {"from": ["delay1", "late"], "to": ["probe1", "source"]}]})
+    host.history_budget = 1
+    frames(host, 1)
+    assert "delay1" in host.status()["errors"]
+    probe = host.graph.instances["probe1"]
+    assert host.graph.wire_texture(probe, "source")[1] == KINDS.index("phase")
 
 
 def test_the_budget_counts_every_modules_history(host):
