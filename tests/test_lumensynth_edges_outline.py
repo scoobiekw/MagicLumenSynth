@@ -1,7 +1,9 @@
 """The Edges effect's Outline output (scoobiekw/MagicLumenSynth#293) through the headless Host: a
 coordinates wire whose x is each pixel's distance to the nearest line as drawn (by jump flooding;
 in canvas long sides, as a Pattern's coordinates) and whose y is that line's direction (in turns,
-0 along the canvas's x, 0.25 up it, 0 .. 0.5). Its passes run only while it is wired.
+0 along the canvas's x, 0.25 up it, 0 .. 0.5). Its Distance output is the same distance as a grey picture (what a field reads of
+it; a field reads a coordinates wire as length(x, y), which the direction would swamp). Their
+passes run only while one of them is wired.
 
 The rig and pictures are test_lumensynth_edges_effect.py's (96 x 64 px). They skip without an
 OpenGL 3.3 context."""
@@ -46,7 +48,8 @@ def disc(cx, cy, radius):
 def test_outline_is_a_coordinates_output():
     m = load_manifest(MODULES_DIR / "edges")
     assert [(o.id, o.kind) for o in m.outputs] == [("picture", "picture"), ("lines", "picture"),
-                                                   ("strength", "picture"), ("outline", "coordinates")]
+                                                   ("strength", "picture"), ("outline", "coordinates"),
+                                                   ("distance", "picture")]
 
 
 def test_from_a_straight_line_x_is_the_distance_to_it_and_y_its_direction(ctx):
@@ -139,3 +142,34 @@ def test_the_grey_picture_has_no_lines_and_no_outline(ctx):
         r.frame(flat(GREY))
         r.frame()
         assert outline(r)[..., 3].max() == 0
+
+
+def distance(r):
+    """The Distance output (h, w, 4), top row first."""
+    return r.host.read_output("edges1", "distance")
+
+
+def test_distance_is_outlines_distance_as_a_grey_picture(ctx):
+    with Rig(ctx, operator="canny", steady=0) as r:
+        r.frame(disc(W / 2, H / 2, 20))
+        r.frame()
+        o, d = outline(r), distance(r)
+        assert d[..., 3].min() == 1
+        for c in range(3):
+            assert d[..., c] == pytest.approx(o[..., 0], abs=1e-3)    # grey, its luminance the distance
+        assert d[H // 2, W // 2, 0] == pytest.approx(20 / LONG, abs=1.5 / LONG)
+
+
+def test_distance_alone_wired_runs_the_passes_and_with_no_line_is_transparent(ctx):
+    with Rig(ctx, steady=0) as r:
+        for _ in range(2):
+            r.frame(SQUARE)
+        assert r.host.graph.pre_runs.get("edges1", 0) == 0
+        distance(r)                                                     # read Distance, not Outline
+        before = r.host.graph.pre_runs["edges1"] if "edges1" in r.host.graph.pre_runs else 0
+        r.frame(SQUARE)
+        assert r.host.graph.pre_runs["edges1"] > before
+        assert distance(r)[H // 2, 31, 0] < 1.5 / LONG
+        r.frame(flat(GREY))
+        r.frame()
+        assert distance(r)[..., 3].max() == 0

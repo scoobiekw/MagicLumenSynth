@@ -94,8 +94,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     One may also say "format" (TARGET_FORMATS: "rgba16f" as it comes, or "rgba32f"
                     for positions and the like; one format a target), "repeat" (runs a frame: a
                     whole number 1 .. MAX_REPEAT, or a float parameter's id with "max_repeat"; a
-                    parameter may make it 0), "when_wired" (an output of the module: it runs
-                    only while that output is drawn) and "when" (it runs only while one of these
+                    parameter may make it 0), "when_wired" (an output of the module, or a list
+                    of them: it runs only while one of them is drawn) and "when" (it runs only while one of these
                     holds: {"parameter": "<choice or toggle id>", "in": [values]} or
                     {"parameter": "<float id>", "above": n}; one, or a list). A pass reads only targets drawn before it or
                     its own, which it reads as the run before left it (ping-pong; checked in its
@@ -210,7 +210,7 @@ class PrePass:
     fragment: str               # its GLSL, includes resolved
     repeat: object = 1          # runs a frame: a whole number, or the id of the float parameter that sets it
     max_repeat: int = 1         # the most runs
-    when_wired: str = None      # an output of the module: it runs only while that one is drawn
+    when_wired: tuple = ()      # outputs of the module: it runs only while one of them is drawn (none: always)
     format: str = "rgba16f"     # its target's (TARGET_FORMATS)
     when: tuple = ()            # ((parameter id, "in", frozenset) | (parameter id, "above", n), ...): it runs
                                 # only while one of them holds (none: always)
@@ -680,9 +680,14 @@ def _prepasses(found, last, folder, outputs, params, where):
         elif not _whole(most) or not 1 <= most <= MAX_REPEAT:
             raise ManifestError(f"{where}: pass {n} repeats by a parameter, so it needs max_repeat, "
                                 f"a whole number 1 .. {MAX_REPEAT}")
-        wired = raw.get("when_wired")
-        if wired is not None and not any(o.id == wired for o in outputs):
-            raise ManifestError(f"{where}: pass {n}'s when_wired is one of its outputs, not {wired!r}")
+        wired = raw.get("when_wired", ())
+        wired = (wired,) if isinstance(wired, str) else wired
+        ids = {o.id for o in outputs}
+        if (not isinstance(wired, (list, tuple)) or ("when_wired" in raw and not wired)
+                or not all(isinstance(w, str) and w in ids for w in wired)):
+            raise ManifestError(f"{where}: pass {n}'s when_wired is one of its outputs or a list of them, "
+                                f"not {raw['when_wired']!r}")
+        wired = tuple(wired)
         when = _when(raw.get("when", []), params, f"{where}: pass {n}'s when")
         src, own = _pass_source(raw, folder, where)
         early = _reads(own) - set(formats)

@@ -39,12 +39,15 @@
 //               wired): x the distance to the nearest line drawn, in canvas long sides (as a
 //               Pattern's coordinates), y that line's direction in turns (0 along x, 0.25 up,
 //               0 .. 0.5); with no line anywhere, transparent (no coverage)
+//   Distance    the same distance as a grey picture, what a field reads of it (a field reads a
+//               coordinates wire as length(x, y), which the direction would swamp)
 //
 // Colour is linear and premultiplied, as wires carry it.
 layout(location = 0) out vec4 picture;
 layout(location = 1) out vec4 lines;
 layout(location = 2) out vec4 strength;
 layout(location = 3) out vec4 outline;
+layout(location = 4) out vec4 distance_to_line;
 
 // -- colour -------------------------------------------------------------------------------------
 
@@ -86,5 +89,7 @@ void main()
     else if (behind == 3) picture = source_at(p) * (1.0 - line) + vec4(c, line);
     else picture = vec4(c, behind == 1 ? 1.0 : line);
     vec4 seed = texelFetch(pass_outline, ivec2(p), 0);     // outline.frag's nearest line (only run while wired)
-    outline = seed.a > 0.0 ? vec4(distance(seed.xy, p) / max(resolution.x, resolution.y), seed.z, 0.0, 1.0) : vec4(0.0);
+    float d = distance(seed.xy, p) / max(resolution.x, resolution.y);
+    outline = seed.a > 0.0 ? vec4(d, seed.z, 0.0, 1.0) : vec4(0.0);
+    distance_to_line = seed.a > 0.0 ? vec4(vec3(d), 1.0) : vec4(0.0);
 }

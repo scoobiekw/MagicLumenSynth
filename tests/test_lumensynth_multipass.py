@@ -51,11 +51,13 @@ def test_passes_before_the_last_draw_into_named_targets(tmp_path):
     m = manifest(tmp_path, [{"fragment": "a.frag", "target": "blur"},
                             {"fragment": "b.frag", "target": "flow", "format": "rgba32f",
                              "repeat": "times", "max_repeat": 8, "when_wired": "out"},
-                            {"fragment": "m.frag"}])
-    a, b = m.prepasses
-    assert (a.target, a.repeat, a.when_wired, a.format) == ("blur", 1, None, "rgba16f")
-    assert (b.target, b.repeat, b.max_repeat, b.when_wired, b.format) == ("flow", "times", 8, "out", "rgba32f")
-    assert m.targets == {"blur": "rgba16f", "flow": "rgba32f"}
+                            {"fragment": "c.frag", "target": "c", "when_wired": ["out", "out2"]},
+                            {"fragment": "m.frag"}], outputs=("out", "out2"))
+    a, b, c = m.prepasses
+    assert (a.target, a.repeat, a.when_wired, a.format) == ("blur", 1, (), "rgba16f")
+    assert (b.target, b.repeat, b.max_repeat, b.when_wired, b.format) == ("flow", "times", 8, ("out",), "rgba32f")
+    assert c.when_wired == ("out", "out2")                  # any one of them drawn
+    assert m.targets == {"blur": "rgba16f", "flow": "rgba32f", "c": "rgba16f"}
     assert "void main" in a.fragment
 
 
@@ -71,6 +73,8 @@ def test_passes_before_the_last_draw_into_named_targets(tmp_path):
     ([{"fragment": "a.frag", "target": "x", "repeat": "times"}, {"fragment": "m.frag"}], {}, "max_repeat"),
     ([{"fragment": "a.frag", "target": "x", "repeat": 0}, {"fragment": "m.frag"}], {}, "repeat"),
     ([{"fragment": "a.frag", "target": "x", "when_wired": "nowhere"}, {"fragment": "m.frag"}], {}, "when_wired"),
+    ([{"fragment": "a.frag", "target": "x", "when_wired": ["out", "nowhere"]}, {"fragment": "m.frag"}], {}, "when_wired"),
+    ([{"fragment": "a.frag", "target": "x", "when_wired": []}, {"fragment": "m.frag"}], {}, "when_wired"),
     ([{"fragment": "a.frag", "target": "x"}, {"fragment": "m.frag"}],
      {"m.frag": "void main() { texelFetch(pass_y, ivec2(0), 0); }"}, "pass_y"),
     ([{"fragment": "a.frag", "target": "x"}, {"fragment": "b.frag", "target": "y"}, {"fragment": "m.frag"}],

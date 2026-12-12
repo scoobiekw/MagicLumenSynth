@@ -108,7 +108,7 @@ def test_it_is_an_effect_under_process_keeping_a_frame_of_its_strength(ctx):
     assert node_graph.category(m) == "Process"
     assert m.mix and m.parameter(MIX.id) is not None
     assert [i.id for i in m.inputs] == ["picture"]
-    assert [o.id for o in m.outputs] == ["picture", "lines", "strength", "outline"]
+    assert [o.id for o in m.outputs] == ["picture", "lines", "strength", "outline", "distance"]
     assert [(h.of, h.port, h.frames) for h in m.history] == [("output", "strength", 1)]
     assert m.parameter("operator").choices == ("sobel", "dog", "flow_dog", "canny")
     assert m.parameter("source").choices == ("luma", "wire")
