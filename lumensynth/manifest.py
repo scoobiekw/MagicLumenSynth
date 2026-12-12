@@ -97,7 +97,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     parameter may make it 0) and "when_wired" (an output of the module: it runs
                     only while that output is drawn). A pass reads only targets drawn before it or
                     its own, which it reads as the run before left it (ping-pong); a repeated pass
-                    sees int pass_index (0 ..) and pass_count. A per-port pass runs alone (graph.py).
+                    sees int pass_index (0 ..) and pass_count, so no parameter of such a module may
+                    be named pass_<anything>. A per-port pass runs alone (graph.py).
                     A module with no outputs has no pass ("passes": []): it sends nothing on,
                     and the host reads its input itself (the Viewer: viewers.py).
   services          host services the module needs, by name (services.py), e.g. ["light"].
@@ -644,6 +645,9 @@ def _prepasses(found, last, folder, outputs, params, where):
     """The passes before a module's own (all but the last of "passes"), checked: each draws into a
     target and reads only targets drawn before it or by itself; the last draws into none."""
     out, formats = [], {}
+    taken = [p.id for p in params if p.id.startswith("pass_")] if found else []
+    if taken:
+        raise ManifestError(f"{where}: parameter {taken[0]} takes a name its passes see (pass_...)")
     for n, raw in enumerate(found, 1):
         target = raw.get("target")
         if not isinstance(target, str) or not _ID.match(target) or target in ("index", "count"):

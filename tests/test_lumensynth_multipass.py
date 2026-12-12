@@ -81,6 +81,12 @@ def test_a_malformed_pass_list_is_refused_at_load_saying_why(tmp_path, passes, f
         manifest(tmp_path, passes, frags)
 
 
+def test_a_module_with_passes_before_its_own_may_not_name_a_parameter_pass_something(tmp_path):
+    with pytest.raises(ManifestError, match="pass_index"):
+        manifest(tmp_path, [{"fragment": "a.frag", "target": "x"}, {"fragment": "m.frag"}],
+                 params=[{"id": "pass_index", "type": "float", "range": [0, 1], "default": 0}])
+
+
 def test_a_pass_may_read_its_own_target(tmp_path):
     m = manifest(tmp_path, [{"fragment": "a.frag", "target": "x", "repeat": 3},
                             {"fragment": "m.frag"}],
