@@ -2,6 +2,14 @@
 GLSL version, the KIND_* numbers, the host's uniforms and the wires' standard readings. Host
 services that read wires (services.py: the Tracker's readback) and the previews (preview.py)
 compile against it too."""
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parent.parent
+# Where shared shader includes are found (after a module's own folder, manifest.py): this repo's
+# shaders (LumenSource.glsl, LumenKey.glsl), then Magic Moire Studio's (MoireField.glsl, shared
+# with it, from the vendor/MagicMoireStudio submodule). A built app carries both in its own shaders/.
+SHADERS_DIRS = (_ROOT / "shaders", _ROOT / "vendor" / "MagicMoireStudio" / "shaders")
+
 KINDS = ("picture", "phase", "coordinates", "polarization")      # what a wire carries (manifest.py: a port's kind)
 
 PRELUDE = "#version 330 core\n" + "".join(
@@ -52,3 +60,12 @@ float lumen_scalar(vec4 v, int kind)
     return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));             // luminance (Rec.709)
 }
 """
+
+
+def shared_shader(name):
+    """The source of a shared include from SHADERS_DIRS, for a host service that compiles against
+    the definitions a module includes (key_host.py: LumenKey.glsl)."""
+    for d in SHADERS_DIRS:
+        if (d / name).is_file():
+            return (d / name).read_text(encoding="utf-8")
+    raise FileNotFoundError(f"shared shader {name!r} not found")

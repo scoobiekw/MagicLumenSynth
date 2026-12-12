@@ -196,6 +196,23 @@ def test_a_modulator_set_over_osc_isnt_echoed_to_the_controller_that_set_it(rig,
     assert got["/lumensynth/pattern1/angle/mod/shape"] == ["sine"]                # its other settings, new
 
 
+def test_a_modulators_min_and_max_are_set_over_osc_and_fed_back(rig, host, ctl):
+    server, fb = rig
+    server.handle("/lumensynth/pattern1/opacity", [0.5], sender="127.0.0.1")     # first contact: a full sync
+    ctl.received()
+    server.handle("/lumensynth/pattern1/angle/mod/min", [0.25], sender="127.0.0.1")
+    server.handle("/lumensynth/pattern1/angle/mod/max/norm", [0.75], sender="127.0.0.1")
+    assert {k: v for k, v in host.patch()["instances"][0]["mods"]["angle"].items() if k in ("min", "max")} == {
+        "min": 0.25, "max": 0.75}
+    host.apply_control_message("/lumensynth/pattern1/angle/mod/max", [0.5])        # from elsewhere: fed back
+    fb.tick()
+    got = values(ctl.received())
+    assert got["/lumensynth/pattern1/angle/mod/max"] == [0.5]
+    host.apply_control_message("/lumensynth/pattern1/angle/mod/min", [0.0])        # the default still goes out
+    fb.tick()
+    assert values(ctl.received())["/lumensynth/pattern1/angle/mod/min"] == [0.0]
+
+
 def test_unknown_addresses_are_logged_and_send_nothing(rig, host, ctl, caplog):
     server, fb = rig
     fb.configure(host="127.0.0.1")

@@ -26,10 +26,11 @@ characters, spaces trimmed. A whole float (an index) rounds to the nearest whole
 unit of the wire's scalar reading, clamped to +/- the range's width.
 
 A float, choice or toggle can carry a modulator (modulators.py: an LFO or a Follower): what the
-shader sees is then clamp(curve(norm(base) + depth x swing)), the base being the gliding value (a
-choice's index and a toggle's 0/1 go through 0..1 the same way), the swing the LFO's wave or the
-Follower's shaped Measurement. On a rate parameter the modulated value is the speed, and its
-position keeps accumulating, so it never jumps. advance() hands every Follower the frame's
+shader sees is then curve(min + (max - min) x clamp01(norm(base) + depth x swing)), the base being
+the gliding value (a choice's index and a toggle's 0/1 go through 0..1 the same way), the swing
+the LFO's wave or the Follower's shaped Measurement, and Min..Max the modulator's window (0 and
+1 by default, which is clamp(curve(norm(base) + depth x swing))). On a rate parameter the
+modulated value is the speed, and its position keeps accumulating, so it never jumps. advance() hands every Follower the frame's
 Measurements (a measurements.Snapshot), as it hands the LFOs the master clock's reading.
 """
 import math
@@ -313,7 +314,7 @@ class Values:
         """Apply a control value to a parameter's modulator setting (modulators.py), attaching
         one if it has none (an LFO, or a Follower for source, gain, attack and release); shape
         "off" takes it away. Setting source on an LFO makes it a Follower, and source "lfo" or
-        shape on a Follower makes it an LFO, keeping depth. True if it was one."""
+        shape on a Follower makes it an LFO, keeping depth, min and max. True if it was one."""
         p = self.manifest.parameter(pid)
         if not self.modulatable(p):
             return False
@@ -333,7 +334,7 @@ class Values:
         else:
             mod = was or Lfo(seed=lfo_seed(self.seed, pid))
         if was is not None and mod is not was:
-            mod.depth = was.depth
+            mod.depth, mod.min, mod.max = was.depth, was.min, was.max
         if setting is not None and not mod.set(setting, args, norm):
             return False
         self.mods[pid] = mod
@@ -379,12 +380,12 @@ class Values:
             return base
         swing = mod.depth * mod.value(self.clock)
         if p.type == "float":
-            value = from_norm(p, to_norm(p, base) + swing)
+            value = from_norm(p, mod.window(to_norm(p, base) + swing))
             return float(round(value)) if p.whole else value     # an index stays whole
         if p.type == "choice":
             n = len(p.choices) - 1
-            return p.choices[round(min(max(to_norm(p, base) + swing, 0.0), 1.0) * n)]
-        return (1.0 if base else 0.0) + swing >= 0.5                    # toggle
+            return p.choices[round(mod.window(to_norm(p, base) + swing) * n)]
+        return mod.window((1.0 if base else 0.0) + swing) >= 0.5        # toggle
 
     def advance(self, dt, beats=0.0, clock=None, measures=None):
         """Move glides, rate positions and modulators on by dt seconds, over which the master

@@ -149,7 +149,9 @@ import numpy as np
 from . import compositor, mapping as mapping_module, regions, routers, screens, spectral, testcard, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
+from .readback import VERTEX, Readback
 from .ffgl_host import FfglService
+from .key_host import KeyService
 from .media_host import MediaService
 from .milkdrop_host import MilkService
 from .shader_host import ShaderService
@@ -191,12 +193,6 @@ class Service:
         pass
 
 
-VERTEX = """#version 330 core
-void main() {
-    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-"""
 
 
 class LightService(Service):
@@ -792,18 +788,6 @@ class CameraService(SourceService):
     name = "device"
 
 
-SHRINK = """uniform sampler2D picture;
-uniform int plug;
-uniform int kind;
-uniform ivec2 step_px;
-out vec4 small;
-void main() {
-    vec4 v = plug == 1 ? lumen_picture(texelFetch(picture, ivec2(gl_FragCoord.xy) * step_px, 0), kind) : vec4(0.0);
-    small = vec4(lumen_encode_srgb(v.rgb), 1.0);
-}
-"""
-
-
 class TrackerService(Service):
     """A Tracker's readback, its analysis thread and its Measurements (see the docstring)."""
     watched = True
@@ -815,16 +799,7 @@ class TrackerService(Service):
     def __init__(self, graph):
         self.graph = graph
         ctx = graph.ctx
-        w, h = graph.size
-        self.step = max(1, -(-w // tracking.WORK_WIDTH))     # tracking.shrink's whole steps
-        self.small_size = (max(1, w // self.step), max(1, h // self.step))
-        self.texture = ctx.texture(self.small_size, 4, dtype="f1")
-        self.fbo = ctx.framebuffer(color_attachments=[self.texture])
-        self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + SHRINK)
-        self.vao = ctx.vertex_array(self.program, [])
-        size = self.small_size[0] * self.small_size[1] * 4
-        self.buffers = [ctx.buffer(reserve=size) for _ in range(2)]
-        self._next, self._pending = 0, None     # the buffer read into last frame, mapped this one
+        self.readback = Readback(ctx, graph.size)   # its picture, small (readback.py)
         self.plate_texture = ctx.texture(graph.size, 4, dtype="f1")
         self.plate_fbo = ctx.framebuffer(color_attachments=[self.plate_texture])
         self.plated = False                     # the GPU's plate is kept
@@ -881,16 +856,6 @@ class TrackerService(Service):
             most=float(params["most"]), plate=self.plate, previous=previous, lost=params["lost"],
             dish=(float(params["dish_x"]), float(params["dish_y"]), float(params["dish_radius"])))
 
-    def _draw(self, texture, kind, fbo, step):
-        """The wire drawn into fbo, every `step`-th pixel, sRGB-encoded over black."""
-        texture.use(0)
-        self.program["picture"].value = 0
-        self.program["plug"].value = 1
-        self.program["kind"].value = kind
-        self.program["step_px"].value = (step, step)
-        fbo.use()
-        self.vao.render(moderngl.TRIANGLES, vertices=3)
-
     def after(self, inst, params, on_air):
         if inst.name != self.name:
             self._offer(inst.name)
@@ -901,15 +866,14 @@ class TrackerService(Service):
             self.plated, self.plate, self._plate_buffer = False, None, None
         if not on_air:                          # the warm-up, or an inspection: nothing to measure
             return
-        if self._pending is not None:           # last frame's read: done by now
-            w, h = self.small_size
-            frame = np.frombuffer(self._pending.read(), np.uint8).reshape(h, w, 4)[::-1, :, 2::-1]   # top first, BGR
-            if self._pending is self._plate_buffer:
+        plate_read = self.readback.pending is not None and self.readback.pending is self._plate_buffer
+        frame = self.readback.take()            # last frame's read: done by now
+        if frame is not None:
+            if plate_read:
                 self.plate, self._plate_buffer = tracking.plate(frame), None
             self.last_frame, before = frame, self._previous_y
             self._previous_y = tracking.plate(frame)
             self.tracker.hand(frame, self._settings(params, before))
-            self._pending = None
         wire = self.graph.wire_texture(inst, "picture")
         openings = self.graph.openings(inst, "picture")
         if any(n > self._openings.get(iid, n) for iid, n in openings.items()):   # one opened: #186, #190
@@ -919,25 +883,21 @@ class TrackerService(Service):
             return
         texture, kind = wire
         if clean:
-            self._draw(texture, kind, self.plate_fbo, 1)
+            self.readback.draw(texture, kind, self.plate_fbo, 1)
             self.plated = True
-        self._draw(texture, kind, self.fbo, self.step)
+        buffer = self.readback.read(texture, kind)
         motion = params["key"] == "motion"
         if motion:                              # the frame before, for the next frame's pass
-            self._draw(texture, kind, self.previous_fbo, 1)
+            self.readback.draw(texture, kind, self.previous_fbo, 1)
         self.has_previous = motion
-        buffer = self.buffers[self._next]
-        self.fbo.read_into(buffer, components=4, dtype="f1")   # into a pixel buffer: no wait
         if clean:
             self._plate_buffer = buffer
-        self._pending, self._next = buffer, 1 - self._next
 
     def release(self):
         self.tracker.stop()
         self.graph.measurements.withdraw(self)
-        for obj in (self.vao, self.program, self.fbo, self.texture, self.plate_fbo, self.plate_texture,
-                    self.previous_fbo, self.previous_texture,
-                    *self.buffers):
+        self.readback.release()
+        for obj in (self.plate_fbo, self.plate_texture, self.previous_fbo, self.previous_texture):
             obj.release()
 
 
@@ -981,4 +941,4 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "compositor": CompositorService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
-            "milkdrop": MilkService, "media": MediaService}
+            "milkdrop": MilkService, "media": MediaService, "key": KeyService}

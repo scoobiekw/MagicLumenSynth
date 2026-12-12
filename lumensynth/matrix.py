@@ -36,6 +36,7 @@ USE_TAKE = "use_take"   # the toggle that holds crosspoint changes for Take
 TAKE = "take"           # the Trigger that lands them
 SALVOS = "salvos"       # the patch's field of an instance (graph.Instance.extra) keeping its Salvos
 MAX_SALVO_NAME = 64
+MAX_CELL = 96           # px: the Matrix pane's cells grow with it up to this (the page's matrixPane)
 
 
 def is_matrix(inst):

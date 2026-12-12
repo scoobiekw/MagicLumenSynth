@@ -2,8 +2,8 @@
 
 Learn mode maps by moving the control once: learn(address) waits for the next message that fits
 the target, binds it, and stops learning (cancel() stops it without binding).
-  a parameter (/lumensynth/<instance>/<param>, a float or a choice), or a modulator's depth or
-      rate, or a Follower's gain, attack or release (/lumensynth/<instance>/<param>/mod/<setting>):
+  a parameter (/lumensynth/<instance>/<param>, a float or a choice), or a modulator's depth,
+      rate, min or max, or a Follower's gain, attack or release (/lumensynth/<instance>/<param>/mod/<setting>):
       the next CC that moves. Its values
       0-127 then set the target's /norm (0..1 through its curve), so they glide as any change
       does.
@@ -64,7 +64,7 @@ MAPPINGS_FORMAT = 1
 CC, NOTE_ON, NOTE_OFF = 0xB0, 0x90, 0x80
 NORM_TYPES = ("float", "choice")      # parameter types a CC maps to (through /norm)
 LEARNABLE_TYPES = (*NORM_TYPES, "toggle", "trigger")
-LEARNABLE_MOD = tuple(k for k in ("depth", "rate", "gain", "attack", "release") if k in NORM_SETTINGS)   # learned at <param>/mod/<k>
+LEARNABLE_MOD = tuple(k for k in ("depth", "rate", "gain", "attack", "release", "min", "max") if k in NORM_SETTINGS)   # learned at <param>/mod/<k>
 
 
 def learnable():

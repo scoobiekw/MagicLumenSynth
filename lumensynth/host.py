@@ -59,9 +59,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/mod/<setting>[/norm]
-                                           its modulator's shape, sync, rate, phase or depth,
-                                           or a Follower's source, gain, attack, release or
-                                           depth (modulators.py), attaching one; shape "off"
+                                           its modulator's shape, sync, rate, phase, depth, min
+                                           or max, or a Follower's source, gain, attack, release,
+                                           depth, min or max (modulators.py), attaching one; shape "off"
                                            removes it, source "lfo" makes it an LFO
     /lumensynth/<router>/program <n>       a Bus router's (bus_router.py) direct cut of input n to Program,
                                            at its quantize point
@@ -84,7 +84,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<mapping>/mapping/load <name>   load one onto it (one live edit, one undo step)
     /lumensynth/<tracker>/pick <x> <y>     set a Tracker's hue to the dye's at that point of its
                                            picture (-1..+1, +y down; a Viewer pane showing it
-                                           sends this when clicked)
+                                           sends this when clicked); a Key's key colour to the
+                                           colour there, and its screen to picked
     /lumensynth/tap                        a tap on tap tempo (the host's own Trigger; it
                                            counts when it arrives, not at the next frame); while
                                            Ableton Link leads, the tapped tempo goes to its peers
@@ -244,7 +245,7 @@ SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (m
 SALVO_ACTIONS = ("save", "load", "remove")
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name> (looks.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
-PICK = "pick"                       # /lumensynth/<tracker>/pick <x> <y>: its hue from the dye there
+PICK = "pick"                       # /lumensynth/<tracker or key>/pick <x> <y>: its hue (a Key's colour) there
 PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
 SURFACE_ADDRESS = PREFIX + "/{instance}/surface/{surface}/{which}/{n}"   # a Mapping's corner (feedback too)
 MASK_ADDRESS = PREFIX + "/{instance}/mask/{mask}/point/{n}"           # a Mapping's mask point (feedback too)
@@ -1280,16 +1281,22 @@ class Host:
     def _pick_message(self, name, args):
         """/lumensynth/<tracker>/pick <x> <y>: set a Tracker's hue to its last frame's at (x, y),
         -1..+1 across the picture, +y down (services.py: TrackerService.pick), as clicking the dye
-        in a Viewer showing it does; else None (another module's parameter called pick keeps its
-        address)."""
+        in a Viewer showing it does; for a Key, its key_colour to the colour there and its screen
+        to picked (key_host.py: KeyService.pick); else None (another module's parameter called
+        pick keeps its address)."""
         parts = name.strip("/").split("/")
         if not (len(parts) == 3 and parts[0] == PREFIX.strip("/") and parts[2] == PICK):
             return None
         inst = self._instance(parts[1])
-        if inst is None or "tracker" not in inst.manifest.services:
+        if inst is None or not {"tracker", "key"} & set(inst.manifest.services):
             return None
         if len(args) != 2 or not all(isinstance(a, (int, float)) and not isinstance(a, bool) for a in args):
             return False, "not a point x y"
+        if "key" in inst.manifest.services:
+            colour = self.service(inst.id, "key").pick(float(args[0]), float(args[1]))
+            if colour is None:
+                return False, "no frame yet"
+            return inst.values.set("key_colour", [colour]) and inst.values.set("screen", ["picked"]), NOT_A_VALUE
         hue = self.service(inst.id, "tracker").pick(float(args[0]), float(args[1]))
         if hue is None:
             return False, "no colour there"
@@ -1806,7 +1813,7 @@ class Host:
                         out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
                     if mod is not None:
                         out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
-                                for k, v in mod.settings().items()]
+                                for k, v in mod.shown().items()]
                 if routers.of(inst) is not None:    # how many inputs a controller's row offers
                     out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
                 if mapping_module.is_mapping(inst):     # its surfaces' corners
@@ -1933,7 +1940,8 @@ class Host:
     def _panes(self):
         instances = list(self.graph.instances.values()) if self.graph else []
         return layout_module.panes_for([i.id for i in instances if is_viewer(i)],
-                                       mapping=any(mapping_module.is_mapping(i) for i in instances))
+                                       mapping=any(mapping_module.is_mapping(i) for i in instances),
+                                       matrix=any(matrix_module.is_matrix(i) for i in instances))
 
     def viewers(self):
         """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":

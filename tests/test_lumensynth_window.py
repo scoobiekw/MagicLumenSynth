@@ -275,3 +275,14 @@ def test_a_viewer_is_held_to_the_hosts_own_frame_rate_where_that_is_below_its_ca
     assert window.viewer_ok({**viewer, "fps": 12}, host_fps=12)
     assert not window.viewer_ok({**viewer, "fps": 3}, host_fps=12)
     assert window.viewer_ok({**viewer, "fps": 30}, host_fps=60)  # a fast host: still the cap
+
+
+def test_a_pane_window_reports_its_frame_where_sync_windows_would_reopen_it():
+    # the page's screenX / outerWidth are its inside's: a window reopened from them crept down
+    # and shrank each time (the Matrix pane's window, among others)
+    class Pane:
+        x, y, width, height = 120, 60, 1500, 950
+    api = window.WindowApi("http://127.0.0.1:1")
+    api._panes["window2"] = Pane()
+    assert api.window_bounds("window2") == [120, 60, 1500, 950]
+    assert api.window_bounds("window3") is None

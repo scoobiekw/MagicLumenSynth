@@ -35,7 +35,7 @@
      "tip": "The number of blobs that reads 1 on the blobs Measurement"}
   ],
   "passes": [
-    {"fragment": "tracker.frag"}
+    {"fragment": "tracker.frag", "include": ["LumenKey.glsl"]}
   ],
   "services": ["tracker"]
 }
