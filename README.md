@@ -211,6 +211,7 @@ settings folder's `updates.json`); **Help > Check for updates…** checks now.
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
 | `tools/dmx_send.py` | Stands in for a lighting console: sends Art-Net or sACN (a fader, or a pixel map for DMX In), to check DMX in by hand |
+| `tools/merge_order.py` | Trial-merges the open PRs with main and with each other: which files conflict, and an order to merge them in |
 | `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's licence |
 | `THIRD_PARTY_NOTICES.md` | The licences of the libraries the builds bundle |
 | `docs/ISSUE_MAP.md` | Which issue here each `#N` from the Magic Moire Studio days became |
