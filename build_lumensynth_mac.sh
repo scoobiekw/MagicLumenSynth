@@ -6,8 +6,9 @@
 #
 #   ./build_lumensynth_mac.sh
 #
-# Needs Python 3.12+ (python.org installer or Homebrew) and macOS 12+.
-# Builds for the Mac you run it on (Apple Silicon or Intel).
+# Needs Python 3.12+ (python.org installer or Homebrew) and macOS 14+.
+# Builds for the Mac you run it on (Apple Silicon or Intel). The app needs macOS 14 or later too
+# (MIN_MACOS below): PyAV's Apple Silicon wheel, which Media plays video and audio with, is built for it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -37,15 +38,18 @@ pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
 # (Camera In and the Tracker; audio in, which any input device counts as). PyInstaller, run without a .spec, writes no such key, so it is added here,
 # and the app signed again (ad hoc, as PyInstaller signed it): the signature covers Info.plist.
 # --deep signs every binary inside again too, PyAV's FFmpeg dylibs (av/.dylibs) among them.
+# LSMinimumSystemVersion makes an older macOS refuse to open the app, saying which version it needs.
 # Sealing the whole bundle fails, for PyInstaller too (it only warns): the Syphon.framework it
 # collects has unsealed files at its root. 0.2.1 shipped that way and runs, so a failed seal warns
 # here as well and the build carries on; each binary inside keeps its own signature.
 APP="dist/Magic LumenSynth.app"
 CAMERA_USAGE="Magic LumenSynth uses the camera for Camera In, to bring live video into your patch."
 MICROPHONE_USAGE="Magic LumenSynth listens to the audio input you choose in its Audio settings, so the picture can follow the sound."
-echo "==> Adding the camera and microphone usage descriptions and signing again"
+MIN_MACOS="14.0"
+echo "==> Adding the camera and microphone usage descriptions and the minimum macOS, and signing again"
 plutil -replace NSCameraUsageDescription -string "$CAMERA_USAGE" "$APP/Contents/Info.plist"
 plutil -replace NSMicrophoneUsageDescription -string "$MICROPHONE_USAGE" "$APP/Contents/Info.plist"
+plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$APP/Contents/Info.plist"
 codesign --force --deep --sign - "$APP" || echo "warning: the bundle couldn't be sealed (Syphon.framework), as before 0.2.2"
 
 echo
