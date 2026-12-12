@@ -92,6 +92,7 @@ def test_draft_has_the_release_headings_and_each_prs_what_section():
         _pr(11, "Fix the Key's softness", "The softness was doubled.\n\nMore."),
         _pr(12, "CI: run the Mac suite by hand", "Why."),
         _pr(13, "release.ps1: stop if main is behind", "## What\n\n1. A check.\n2. Another.\n"),
+        _pr(14, "CLAUDE.md: claim a PR before merging it", "Why."),
     ], "magiclumensynth-v0.2.12")
 
     headings = [line for line in text.splitlines() if line.startswith("## ")]
@@ -103,5 +104,6 @@ def test_draft_has_the_release_headings_and_each_prs_what_section():
     assert "- #10: On a real projector." in text
     assert text.index("#12 CI:") > text.index("## Not checked yet")   # behind the scenes, at the end
     assert text.index("#13 release.ps1:") > text.index("## Not checked yet")
+    assert text.index("#14 CLAUDE.md:") > text.index("## Not checked yet")
     assert "  - A check.\n  - Another.\n" in text
     assert "macOS: " not in text

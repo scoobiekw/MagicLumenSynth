@@ -26,7 +26,8 @@ CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:scoobiekw
 SUMMARY_SECTIONS = ("what", "what it does", "what changes", "changes", "summary")
 NOT_CHECKED_SECTIONS = ("not checked", "not checked yet", "not tested")
 GOOD_TO_KNOW_SECTIONS = ("limits to know", "good to know", "known limits")
-INTERNAL_PREFIXES = ("ci", "release", "docs", "tests", "tools", "build", "build_lumensynth", "chore", "readme")
+INTERNAL_PREFIXES = ("ci", "release", "docs", "tests", "tools", "build", "build_lumensynth", "chore", "readme",
+                     "claude", "agents")
 SUMMARY_BULLETS = 4
 SECTION_BULLETS = 6
 
