@@ -15,7 +15,7 @@ screen (bounds, in screen pixels) when there is one. The panes are the master cl
 the Looks ("looks"), the instances' parameters ("parameters"), the node graph ("graph", #77:
 node_graph.py), DMX in's settings and monitor ("dmx", #121: a layout without it gains it hidden,
 for the Window menu to show), audio in's settings and meters ("audio", MagicLumenSynth#123: the
-same), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
+same), the Group library ("groups", MagicLumenSynth#244: the same, beside the Looks), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
 the parameters), the Matrix router's grid ("matrix": only in a patch with a Matrix; it joins below
 the parameters, and follows the selected Matrix as the Mapping pane follows the selected Mapping)
 and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
@@ -37,12 +37,12 @@ import copy
 import math
 
 MAIN = "main"
-FIXED = ("clock", "looks", "parameters", "graph", "dmx", "audio")
+FIXED = ("clock", "looks", "parameters", "graph", "dmx", "audio", "groups")
 OPTIONAL = ("mapping", "matrix")    # panes only some patches have (the Mapping editor, the Matrix grid)
 PANE_NAMES = {"clock": "Master clock", "looks": "Looks", "parameters": "Parameters",
-              "graph": "Node graph", "dmx": "DMX", "audio": "Audio",
+              "graph": "Node graph", "dmx": "DMX", "audio": "Audio", "groups": "Group library",
               "mapping": "Mapping", "matrix": "Matrix"}     # what the page calls FIXED's and OPTIONAL's panes
-STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom")}  # a layout gains these hidden, shown beside
+STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom"), "groups": ("looks", "bottom")}  # a layout gains these hidden, shown beside
 JOINS_BESIDE = {"mapping": ("parameters", "right"), "matrix": ("parameters", "bottom")}     # a layout gains these beside that pane, where it shows
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")

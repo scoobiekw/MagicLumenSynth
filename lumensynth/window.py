@@ -28,6 +28,7 @@ import urllib.parse
 
 TITLE = "Magic LumenSynth"
 PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
+GROUP_FILE_TYPES = ("Groups (*.json)", "All files (*.*)")
 TOUCHOSC_FILE_TYPES = ("TouchOSC layouts (*.tosc)", "All files (*.*)")
 MEDIA_FILE_TYPES = ("Media (*.mov;*.avi;*.mp4;*.mkv;*.webm;*.mxf;*.m4v;*.wav;*.flac;*.mp3;*.aac;*.m4a;*.ogg;"
                     "*.opus;*.aif;*.aiff;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.qoi;*.tga;*.gif;*.exr)",
@@ -183,6 +184,36 @@ class WindowApi:
         if not chosen:
             return None
         return self._patches.save_patch_file(chosen if isinstance(chosen, str) else chosen[0])
+
+    def open_group_file(self):
+        """Choose a Group file (Import Group) in the system's dialog: {"ok", "text"} or {"ok":
+        False, "error"} (None: cancelled). The page imports the text (POST /api/groups)."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=GROUP_FILE_TYPES)
+        if not chosen:
+            return None
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        try:
+            with open(path, encoding="utf-8") as f:
+                return {"ok": True, "text": f.read()}
+        except (OSError, UnicodeDecodeError) as e:
+            return {"ok": False, "error": f"can't read {os.path.basename(path)}: {e}"}
+
+    def save_group_file(self, filename, text):
+        """Choose where to save a Group file (Export Group) in the system's dialog and write
+        `text` there: {"ok", "path"} or {"ok": False, "error"} (None: cancelled)."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=filename,
+                                                 file_types=GROUP_FILE_TYPES)
+        if not chosen:
+            return None
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            return {"ok": False, "error": f"can't save the Group: {e}"}
+        return {"ok": True, "path": path}
 
     def save_touchosc_layout(self):
         """Choose where to save the TouchOSC layout in the system's dialog and copy it there:

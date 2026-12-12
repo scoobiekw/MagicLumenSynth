@@ -23,7 +23,8 @@ Instances are boxes, wires join their ports. describe(host) gives the pane every
                  "controls": [{"id", "name", "param": [member, parameter], "address"}],
                  "position": [x, y] or None, "place": [x, y],   its collapsed box's: its position,
                                                             or its members' top-left
-                 "thumb": the instance its thumbnail is (its first output's), or None}]}
+                 "thumb": the instance its thumbnail is (its first output's), or None,
+                 "library": {"name", "revision"}: where it came from in the Group library, or None}]}
 The page draws each kind in its own colour, on ports and wires alike, and outlines each box in its
 module's category's colour (CATEGORY_COLOURS); selection, the last Preview and an error draw over
 it. A category is one of the add menu's headings (CATEGORIES); a Group is groups.py's.
@@ -42,6 +43,10 @@ Copy, Paste and Duplicate (#242): copy_text gives the selected boxes as the clip
 such text back, from this patch or another, and duplicate does both in place; each paste is one
 live edit (one undo step, #247) of fresh copies (looks.paste_edits). MIDI maps aren't copied.
 
+The Group library (#244, group_library.py): the add menu's last heading, Groups, lists it
+(add_menu); save_group keeps a Group there and place_group places one, at a point, onto a wire or
+feeding an input, each one live edit. Paste takes a Group file's text too.
+
 The layout (Tidy, #131): layout(boxes, wires) gives every box a place, wires left to right, with
 the fewest crossings, then the shortest wires. A box without a position is drawn at the layout's
 place among the boxes without one, below every placed box (places); Tidy (tidy) gives every box
@@ -59,12 +64,15 @@ its layout place, as one live edit: one step of the node graph's Undo (graph_his
   heights of the boxes it's wired to, so wires run as straight as they can.
 BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_box").
 """
+import copy
+
 from . import groups as groups_module
-from . import looks, shader_folders
+from . import group_library, looks, shader_folders
 from .manifest import KINDS, ManifestError
 from .messages import PREFIX
 
 CATEGORIES = ("Sources", "Process", "Mix and route", "Shaders", "Outputs")     # the add menu's, in its order
+LIBRARY_HEADING = "Groups"          # the add menu's last heading: the Group library (group_library.py)
 CATEGORY_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's outline: clear of the page's
                     "Mix and route": "#8c7ae6", "Shaders": "#c45f8f",     # accent, text and error colours
                     "Outputs": "#8fa83a"}
@@ -104,7 +112,7 @@ def describe(host):
         graph = host.graph
         if graph is None:
             offered = modules(host.registry)
-            return {"instances": [], "wires": [], "modules": offered, "menu": add_menu(offered, _where(host)),
+            return {"instances": [], "wires": [], "modules": offered, "menu": add_menu(offered, _where(host), _library(host)),
                     "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": []}
         boxes, wires = [], []
         for inst in graph.instances.values():
@@ -123,7 +131,7 @@ def describe(host):
             b["place"] = place
         shown = _groups(groups_module.of(host.fields), boxes)
         offered = modules(host.registry)
-        return {"instances": boxes, "wires": wires, "modules": offered, "menu": add_menu(offered, _where(host)),
+        return {"instances": boxes, "wires": wires, "modules": offered, "menu": add_menu(offered, _where(host), _library(host)),
                 "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": shown}
 
 
@@ -155,8 +163,14 @@ def _groups(records, boxes):
                     "controls": [{"id": c["id"], "name": c.get("name", c["id"]), "param": list(c["param"]),
                                   "address": f"{PREFIX}/{g['id']}/{c['id']}"} for c in g.get("controls", [])],
                     "position": list(position) if isinstance(position, list) else None, "place": place,
-                    "thumb": sides["out"][0]["port"][0] if sides["out"] else (members[0] if members else None)})
+                    "thumb": sides["out"][0]["port"][0] if sides["out"] else (members[0] if members else None),
+                    "library": copy.deepcopy(g.get("library"))})
     return out
+
+
+def _library(host):
+    library = getattr(host, "group_library", None)
+    return library.menu() if library is not None else None
 
 
 def _where(host):
@@ -182,10 +196,12 @@ def modules(registry):
     return sorted(out, key=lambda m: CATEGORIES.index(m["category"]))      # the add menu's order
 
 
-def add_menu(offered, where=None):
+def add_menu(offered, where=None, library=None):
     """The canvas's right-click menu: a submenu per category (CATEGORIES, those with modules; Shaders
     always), each module an item {"label", "title", "module"}; Shaders' a submenu per kind with
-    its folders nested (shader_folders.menu). offered: modules(); where: shader_folders.folders."""
+    its folders nested (shader_folders.menu); then, given the Group library's items (library:
+    GroupLibrary.menu), a Groups heading, each {"label", "title", "library_group"}, sub-folders as
+    submenus. offered: modules(); where: shader_folders.folders."""
     out = []
     for g in CATEGORIES:
         if g == "Shaders":
@@ -195,6 +211,8 @@ def add_menu(offered, where=None):
                  for m in offered if m["category"] == g]
         if items:
             out.append({"label": g, "items": items})
+    if library is not None:
+        out.append({"label": LIBRARY_HEADING, "items": library})
     return out
 
 
@@ -461,19 +479,27 @@ def copy_text(host, ids):
 
 
 def _paste(host, clip, at, offset, inputs, label, group=None):
-    if at is not None and not looks._point(list(at) if isinstance(at, (list, tuple)) else at):
-        raise ManifestError(f"paste at [x, y], not {at!r}")
+    _check_at(at)
     batch, ids = looks.paste_edits(host.patch(), clip, at=at, offset=offset, inputs=inputs, group=group)
     # an input from an instance of this patch without that output (another patch's, same id) is left out
     outputs = {iid: {p.id for p in inst.manifest.outputs} for iid, inst in host.graph.instances.items()}
     batch = [e for e in batch if not (e["op"] == "add_wire" and e["from"][0] in outputs
                                       and e["from"][1] not in outputs[e["from"][0]])]
-    # the copies have positions, so the boxes without one would move below them: pin those where
-    # they are drawn, in the same edit (so they keep those positions from now on, as if moved)
-    pins = [{"op": "place", "id": b["id"], "position": [round(v) for v in b["place"]]}
-            for b in describe(host)["instances"] if b["position"] is None]
-    host.apply_edits(pins + batch, label=label)    # one live edit: one undo step (#247)
+    host.apply_edits(_pins(host) + batch, label=label)    # one live edit: one undo step (#247)
     return ids
+
+
+def _pins(host):
+    """The copies have positions, so the boxes without one would move below them: the edits that
+    pin those where they are drawn, in the same batch (so they keep those positions from now on,
+    as if moved)."""
+    return [{"op": "place", "id": b["id"], "position": [round(v) for v in b["place"]]}
+            for b in describe(host)["instances"] if b["position"] is None]
+
+
+def _check_at(at):
+    if at is not None and not looks._point(list(at) if isinstance(at, (list, tuple)) else at):
+        raise ManifestError(f"paste at [x, y], not {at!r}")
 
 
 def paste(host, text, at=None, inputs=False, group=None):
@@ -482,9 +508,11 @@ def paste(host, text, at=None, inputs=False, group=None):
     outside too (Ctrl+Shift+V); group: a Group the copies join (pasted inside it while it's open).
     Returns the pasted boxes' ids. Raises ManifestError for text that
     isn't boxes to paste, or that the patch can't take; nothing changes then."""
+    clip = looks.read_clipboard(text)
+    if group_library.clipboard_clip(clip) is not None:      # a Group file's text (Export Group's)
+        return place_group(host, clip, at=at, label="Paste")
     with host.lock:
-        return _paste(host, looks.read_clipboard(text), at, (0, 0), inputs,
-                      "Paste with inputs" if inputs else "Paste", group)
+        return _paste(host, clip, at, (0, 0), inputs, "Paste with inputs" if inputs else "Paste", group)
 
 
 def duplicate(host, ids, group=None):
@@ -492,3 +520,35 @@ def duplicate(host, ids, group=None):
     Group the copies join). Returns the copies' ids."""
     with host.lock:
         return _paste(host, _clip(host, ids), None, DUPLICATE_OFFSET, False, "Duplicate", group)
+
+
+# ---------------------------------------------------------------- the Group library (#244)
+def save_group(host, gid, name, description="", replace=False):
+    """Save Group `gid` to the Group library (group_library.py) as `name`, its boxes where the
+    graph draws them, and mark it as from there: one live edit, one undo step (the file stays when
+    it is undone). Returns {"name", "revision"}. Raises GroupExists for a name taken (unless
+    replace), ManifestError for an id that isn't a Group's, ValueError or OSError."""
+    with host.lock:
+        g = groups_module.find(host.patch(), gid)
+        if g is None:
+            raise ManifestError(f"no Group {gid!r} in the patch")
+        doc = group_library.from_clip(_clip(host, [g["id"]]), name, description)
+    kept = host.group_library.save(name, doc, replace=replace)
+    with host.lock:
+        host.apply_edits([group_library.mark(g["id"], kept["name"], kept["revision"])],
+                         label=f"Save {g.get('name') or g['id']} to the Group library")
+    return kept
+
+
+def place_group(host, group, at=None, on=None, into=None, label=None):
+    """Place a Group from the library (`group`: its name) or a Group file's dict as one live edit:
+    at [x, y], onto the wire into `on` ([instance, input]) or feeding `into`. Returns the new ids,
+    the Group's last. Raises ValueError (ManifestError included): nothing changes then."""
+    name = group if isinstance(group, str) else None
+    doc = host.group_library.read(group) if name is not None else group
+    _check_at(at)
+    with host.lock:
+        batch, ids = group_library.place_edits(host.patch(), doc, name=name, at=at, on=on, into=into)
+        shown = name or (doc.get("name") if isinstance(doc, dict) else None) or "Group"
+        host.apply_edits(_pins(host) + batch, label=label or f"Add {shown}")
+    return ids

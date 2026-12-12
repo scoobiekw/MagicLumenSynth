@@ -56,6 +56,7 @@ HTTP API (JSON in and out):
                               the Patches library's names ("patches") and the running patch's
                               name there ("patch_name": None until it is saved or opened),
                               the Looks in the library ("looks") and a Router's inputs ("inputs"),
+                              the Group library ("group_library": GroupLibrary.listing),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
                               Host.layout), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
@@ -103,6 +104,14 @@ HTTP API (JSON in and out):
                               "error"}: nothing changed (text that isn't boxes, say)
   POST /api/graph/duplicate   {"ids", "group"?}: Duplicate those boxes (node_graph.duplicate) as one live edit;
                               {"ok", "frame", "ids"} or {"ok": false, "error"}
+  POST /api/groups            the Group library (group_library.py: the settings folder's Groups
+                              folder; App.groups): {"action": "list" | "save" | "place" | "export"
+                              | "import" | "delete", ...}: save a Group ({"group", "name",
+                              "description"?, "replace"?}; one undo step), place one ({"name" or a
+                              Group file's "text", "at"?, "on"?: a wire's [instance, input], "into"?:
+                              an input port) as one live edit, a Group file's text to export or
+                              import; {"ok", ...}, {"ok": false, "exists"} (the page asks, then sends
+                              replace) or {"ok": false, "error"}: nothing changed
   POST /api/layout            a change to the pane layout ({"op": ...}: layout.apply), saved in the
                               patch; {"ok", "layout"} or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
@@ -174,6 +183,7 @@ from PIL import Image
 
 from . import bundled, groups, layout, mapping as mapping_module, menu, mesh as mesh_module, node_graph, settings, shader_sources, store
 from .feedback import FEEDBACK_PORT, OscFeedback
+from .group_library import GroupExists, parse as parse_group
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
                    MEASURE_TRIGGER,
@@ -690,7 +700,8 @@ class App:
             screens = []
         ctx = {"outputs": self.outputs(host), "screens": screens, "canvas_sizes": CANVAS_SIZES,
                "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.names(),
-               "check_updates_on_start": self.updater.check_on_start}
+               "check_updates_on_start": self.updater.check_on_start,
+               "group_library": host.group_library.names() if host is not None else []}
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
             ctx.update(canvas=list(host.size), layout=host.layout(), history=host.history())
@@ -751,7 +762,8 @@ class App:
                 "dmx": self.dmx_state(),
                 "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
                 "frame": self.frame, "fps": dict(self.meter.status(), setting=self.setting()),
-                "looks": host.look_names(), "mappings": host.mapping_names(),
+                "looks": host.look_names(), "group_library": host.group_library.listing(),
+                "mappings": host.mapping_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
@@ -1053,6 +1065,53 @@ class App:
         """Duplicate (node_graph.duplicate): {"ok", "frame", "ids"} or {"ok": false, "error"}."""
         return self._pasted(lambda: node_graph.duplicate(self.host, ids, group))
 
+    @needs_host
+    def groups(self, host, body):
+        """The Group library (POST /api/groups, group_library.py): {"action": "list"} -> {"ok",
+        "groups"}; "save" {"group", "name", "description"?, "replace"?} -> {"ok", "name", "revision"}
+        or {"ok": false, "exists"} (the page asks, then sends replace); "place" {"name" | "text",
+        "at"?, "on"?, "into"?} -> {"ok", "frame", "ids"}; "export" {"name"} -> {"ok", "text",
+        "file"}; "import" {"text", "name"?, "replace"?} -> as save; "delete" {"name"} -> {"ok"}.
+        Anything else, or one that can't: {"ok": false, "error"}, and nothing changes."""
+        action = body.get("action", "list")
+        library = host.group_library
+        try:
+            if action == "list":
+                return {"ok": True, "groups": library.listing()}
+            if action == "export":
+                text, filename = library.export(body.get("name"))
+                return {"ok": True, "text": text, "file": filename}
+            if action == "import":
+                return {"ok": True, **library.import_text(body.get("text"), body.get("name") or None,
+                                                          bool(body.get("replace")))}
+            if action == "delete":
+                if not library.delete(body.get("name")):
+                    return {"ok": False, "error": f'there is no Group of yours called "{body.get("name")}"'}
+                return {"ok": True}
+        except GroupExists as e:
+            return {"ok": False, "exists": e.name}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+        if action == "place":
+            def place():
+                group = body.get("name")
+                if group is None:
+                    group = parse_group(body.get("text"))
+                return node_graph.place_group(host, group, at=body.get("at"), on=body.get("on"), into=body.get("into"))
+            return self._pasted(place)
+        if action == "save":
+            def save():
+                try:
+                    return node_graph.save_group(host, body.get("group"), body.get("name"),
+                                                 body.get("description") or "", bool(body.get("replace")))
+                except GroupExists as e:
+                    return {"exists": e.name}
+            ok, result = self.on_frame_thread(save)
+            if not ok:
+                return {"ok": False, "error": result}
+            return {"ok": False, **result} if "exists" in result else {"ok": True, **result}
+        return {"ok": False, "error": f"not a Group library action: {action!r}"}
+
     def _pasted(self, paste):
         ok, result = self.on_frame_thread(lambda: (paste(), self.frame))
         if not ok:
@@ -1292,6 +1351,8 @@ def _handler(app):
                 return self._json(app.graph_paste(body.get("text"), body.get("at"), body.get("inputs"), body.get("group")))
             if path == "/api/graph/duplicate":
                 return self._json(app.graph_duplicate(body.get("ids"), body.get("group")))
+            if path == "/api/groups":
+                return self._json(app.groups(body))
             if path == "/api/layout":
                 return self._json(app.edit_layout(body))
             if path == "/api/mapping":

@@ -560,7 +560,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     # (layout.py), the Router's buses and the labels of quantize and follows choices
     config = app.json("/api/config")
     panes = config["layout"]
-    assert panes["fixed"] == ["clock", "looks", "parameters", "graph", "dmx", "audio"]   # no main view: Viewers
+    assert panes["fixed"] == ["clock", "looks", "parameters", "graph", "dmx", "audio", "groups"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
     assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Mapping pane (#66)
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
