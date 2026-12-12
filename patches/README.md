@@ -182,6 +182,16 @@ Retardances along the same fast axis add, and a wedge turned round has the oppos
 takes away what the first one adds. `tests/test_lumensynth_patches.py` checks the flat colour and
 the beats.
 
+## `mapping_two_projector_blend.json`: Mapping: two projectors, edge-blended
+
+A 3000 × 1080 canvas (Young's fringes, a 532 nm laser at Exposure -1.5, so nothing passes white)
+into two **Mappings** at 1920 × 1080, **Left projector** and **Right projector**, as the blend
+helper sets them (`mapping.blend`, 2 across, overlap 0.4375): input regions 0-0.64 and
+0.36-1 of the canvas, one to one, soft across the 840 px they share. **Left / Right on the
+wall** (Geometry, Position X ∓0.18, 540 px) put each Mapping's canvas-fitted picture back where
+its projector lands, and **Wall** (Mixer, add) sums them. `tests/test_lumensynth_patches.py`
+checks the Wall is the canvas, and each projector sends half the light in the overlap's middle.
+
 ## `video_rack.json`: Video effects rack: another app's picture
 
 Another app's video through MagicLumenSynth's effects. **Texture In** takes a Spout sender (Windows)
