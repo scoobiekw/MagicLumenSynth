@@ -15,7 +15,7 @@
 //   wire        a phase wire's contours: a line where its phase (and a pair's second) is a whole
 //               number of cycles, its distance there in px = |phase - round(phase)| / |gradient|
 //               (the gradient by central differences of the neighbouring texels, across a wrap
-//               taken the short way), covered `width` px wide and anti-aliased; a coordinates
+//               taken the short way: a phase's, not a coordinates'), covered `width` px wide and anti-aliased; a coordinates
 //               wire's x and y every `spacing`. Exact and noise-free, so Steady leaves them be
 //   Steady      the response eases toward what this frame finds with a time constant of
 //               steady x MOST_TAU seconds (frame_dt from the frame_step service: the same at any
@@ -118,21 +118,21 @@ float thresholded(float response, float at)        // XDoG's soft threshold, 0 a
     at = max(at, 1e-4);
     if (response >= at) return 1.0;
     if (softness <= 0.0) return 0.0;
-    float zero = 1.0 + tanh(-at / softness);
-    return clamp((1.0 + tanh((response - at) / softness) - zero) / max(1.0 - zero, 1e-6), 0.0, 1.0);
+    float zero = 1.0 + tanh(max(-at / softness, -10.0));       // bounded: some drivers' tanh is inf / inf past that
+    return clamp((1.0 + tanh(max((response - at) / softness, -10.0)) - zero) / max(1.0 - zero, 1e-6), 0.0, 1.0);
 }
 
 // -- contours of a wire -------------------------------------------------------------------------
 
-float wrapped(float d)              // a difference of phases, across a wrap the short way
+float wrapped(float d, bool phase)  // a difference of phases across a wrap the short way (coordinates don't wrap)
 {
-    return d - floor(d + 0.5);
+    return phase ? d - floor(d + 0.5) : d;
 }
 
 // How much line a field of cycles f has at p, f(i) read at texel i; its gradient out.
-float contour(float here, float right, float left, float up, float down, out vec2 gradient)
+float contour(float here, float right, float left, float up, float down, bool phase, out vec2 gradient)
 {
-    gradient = 0.5 * vec2(wrapped(right - left), wrapped(up - down));
+    gradient = 0.5 * vec2(wrapped(right - left, phase), wrapped(up - down, phase));
     float dist = abs(here - floor(here + 0.5)) / max(length(gradient), 1e-6);   // px to the nearest whole cycle
     return clamp(0.5 * width + 0.5 - dist, 0.0, 1.0);
 }
@@ -151,12 +151,13 @@ float wire_lines(out vec2 gradient)
         gradient = vec2(0.0);
         return 0.0;
     }
-    vec4 scale = kind_picture == KIND_COORDINATES ? vec4(1.0 / max(spacing, 1e-4)) : vec4(1.0);
+    bool phase = kind_picture == KIND_PHASE;
+    vec4 scale = phase ? vec4(1.0) : vec4(1.0 / max(spacing, 1e-4));
     c *= scale; r *= scale; l *= scale; u *= scale; d *= scale;
     vec2 g1, g2;
-    float a = contour(c.r, r.r, l.r, u.r, d.r, g1);
+    float a = contour(c.r, r.r, l.r, u.r, d.r, phase, g1);
     bool second = kind_picture == KIND_COORDINATES || pair_picture == 1;
-    float b = second ? contour(c.g, r.g, l.g, u.g, d.g, g2) : 0.0;
+    float b = second ? contour(c.g, r.g, l.g, u.g, d.g, phase, g2) : 0.0;
     gradient = b > a ? g2 : g1;
     return max(a, b);
 }
@@ -181,7 +182,7 @@ vec3 line_colour(vec2 p, vec2 gradient, float reach)
         return v.a > 1e-6 ? v.rgb / v.a : vec3(0.0);
     }
     if (colour_mode == 2) {         // a hue from which way the edge faces, turned by the rotation
-        float h = atan(gradient.y, gradient.x) + radians(rotation);
+        float h = (length(gradient) > 1e-6 ? atan(gradient.y, gradient.x) : 0.0) + radians(rotation);   // atan(0, 0) is undefined
         return clamp(linear_srgb(vec3(DIRECTION_L, DIRECTION_C * cos(h), DIRECTION_C * sin(h))), 0.0, 1.0);
     }
     return color;
