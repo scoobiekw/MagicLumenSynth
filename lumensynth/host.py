@@ -62,6 +62,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none; see fire)
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
+    /lumensynth/<instance>/<rate>/halve    a rate parameter's ÷2 and ×2 buttons (#279): halve or
+    /lumensynth/<instance>/<rate>/double   double it as set, clamped to its range (any argument or
+                                           none; triggers() lists them, so MIDI learns them)
     /lumensynth/<instance>/<param>/mod/<setting>[/norm]
                                            its modulator's shape, sync, rate, phase, depth, min
                                            or max, or a Follower's source, gain, attack, release,
@@ -217,7 +220,7 @@ from . import patch as patch_file
 from . import rig
 from . import settings as settings_module
 from .midimap import MidiMap
-from .params import Values, to_norm
+from .params import SCALES, Values, to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
 from .receives import Receives, list_sources, open_receiver
@@ -907,7 +910,8 @@ class Host:
 
     def resolve(self, address):
         """(instance, parameter, suffix) for a control address, or None if the host has no such
-        parameter. suffix is "", "norm", "depth" or a modulator's "mod/<setting>[/norm]". A
+        parameter. suffix is "", "norm", "depth", a rate's "halve" or "double", or a modulator's
+        "mod/<setting>[/norm]". A
         Group's Control's address (/lumensynth/<group>/<control>...) gives its inner parameter's."""
         parts = [p for p in address.lower().split("/") if p]
         if len(parts) not in (3, 4, 5, 6) or parts[0] != PREFIX.strip("/"):
@@ -920,7 +924,7 @@ class Host:
         p = inst.manifest.parameter(parts[2]) if inst else None
         mod = len(parts) >= 5 and parts[3] == "mod" and parts[4] in MOD_SETTINGS and (
             len(parts) == 5 or (parts[5] == "norm" and parts[4] in NORM_SETTINGS))
-        if p is None or not (suffix in ("", "norm", "depth") or mod):
+        if p is None or not (suffix in ("", "norm", "depth") or mod or (suffix in SCALES and p.rate)):
             return None
         return inst, p, suffix
 
@@ -938,6 +942,10 @@ class Host:
                 inst, p, suffix = found
                 if p.type == "trigger":
                     ok = suffix == "" and self._fire(inst, p)
+                elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
+                    ok = inst.values.scale(p.id, SCALES[suffix])
+                    if ok:
+                        self.fades.stop(inst, p.id)
                 elif suffix.startswith("mod/"):
                     setting = suffix.split("/")[1]
                     ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
@@ -1093,7 +1101,8 @@ class Host:
         """Every Trigger the host and the running patch have, as the page lists them:
         [{"address", "instance" (None for the host's own), "trigger", "quantize"}]. quantize is
         "immediate", "next_beat" or "next_bar" (an instance's choice, where its module lets it
-        choose). Tap tempo is the host's. A Trigger fired with arguments lists them as "args"
+        choose). Tap tempo is the host's. A rate's ÷2 and ×2 buttons are listed as
+        "<rate>/halve" and "<rate>/double". A Trigger fired with arguments lists them as "args"
         (a Router's look: its input and the library Group's name; a Group's swap: the name)."""
         with self.lock:
             out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"},
@@ -1103,6 +1112,11 @@ class Host:
                 for p in inst.manifest.triggers:
                     out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
                                 "instance": inst.id, "trigger": p.id, "quantize": self._quantize(inst, p)})
+                for p in inst.manifest.parameters:      # a rate's ÷2 and ×2 buttons
+                    if p.rate:
+                        out += [{"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id) + "/" + s,
+                                 "instance": inst.id, "trigger": f"{p.id}/{s}", "quantize": "immediate"}
+                                for s in SCALES]
                 if is_bus_router(inst):                 # the Look alias: fired with its input and name
                     out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
                                 "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
