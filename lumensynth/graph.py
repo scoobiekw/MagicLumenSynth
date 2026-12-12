@@ -68,7 +68,7 @@ first time a pass draws it and kept (a target not drawn yet reads as 1x1 transpa
   uniform int pass_index, pass_count    which run this is (0 ..) of how many this frame
 and every pass, the module's own included, reads the targets as
   uniform sampler2D pass_<target>       what was last drawn into it (transparent black at first)
-A pass with when_wired runs only while that output of the module is drawn (it is read, as above),
+A pass with when_wired runs only while that output of the module (or one of those) is drawn (it is read, as above),
 and one with when only while its parameters say (manifest.PrePass.runs); skipped, its target holds what it last drew. Targets are a frame's scratch, not a memory: the
 passes run again whenever the module does (also a second time in a frame, for read()), and aren't
 counted against the history budget. Graph.pre_runs counts their runs.
@@ -653,10 +653,10 @@ class Graph:
 
     def _prepasses(self, inst, values, unit):
         """Run inst's passes before its own, each into its target (manifest "passes"), skipping
-        one whose when_wired output isn't drawn; a repeated pass reads its target as the run
+        one none of whose when_wired outputs is drawn; a repeated pass reads its target as the run
         before left it. Leaves every target's latest bound for inst's own pass, from `unit` on."""
         for p, (program, vao) in zip(inst.manifest.prepasses, inst.prepasses):
-            if p.when_wired is not None and (inst.id, p.when_wired) not in self.watched:
+            if p.when_wired and not any((inst.id, w) in self.watched for w in p.when_wired):
                 continue
             runs = p.runs(values)
             if runs and p.target not in inst.targets:     # made when first drawn, so unused passes take no memory
