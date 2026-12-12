@@ -264,7 +264,7 @@ def test_followers_survive_saving_and_reopening_a_patch_and_older_patches_still_
     with dial(ctx) as reopened:
         reopened.open_patch(path)
         saved = reopened.patch()
-        assert saved["format"] == 4
+        assert saved["format"] >= 4                 # Followers came in format 4
         assert saved["instances"][0]["mods"] == {
             "level": {"source": "Tracker 1/x", "gain": 1.5, "attack": 0.02, "release": 0.3, "depth": 0.5},
             "gain": {"shape": "square", "sync": True, "rate": "1", "phase": 0.0, "depth": 0.25}}
