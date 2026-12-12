@@ -4169,7 +4169,8 @@ const graphPane = (() => {
     const name = prompt("Save the Group to the Group library as (Folder/Name puts it in a folder):",
                         (g.library && g.library.name) || g.name);
     if (name === null || !name.trim()) return;
-    const description = prompt("A line about it, for its tooltip (optional):", "");
+    const saved = ((STATE && STATE.group_library) || []).find(x => x.name.toLowerCase() === name.trim().toLowerCase());
+    const description = prompt("A line about it, for its tooltip (optional):", saved && !saved.builtin ? saved.description : "");
     if (description === null) return;
     const body = {action: "save", group: id, name, description};
     let r = await api("/api/groups", body);

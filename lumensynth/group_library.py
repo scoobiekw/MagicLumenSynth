@@ -241,6 +241,7 @@ class GroupLibrary:
 
     def __init__(self, folder):
         self.folder = None if folder is None else os.path.join(folder, FOLDER)
+        self._listed = (None, [])           # (the files' names, sizes and times, listing()): the page polls it
 
     def _own(self):
         """{name: path} of the user's Groups, names with "/" for sub-folders."""
@@ -323,6 +324,15 @@ class GroupLibrary:
         """What the pane and add menu list: [{"name", "label", "folder": [parts], "description",
         "revision", "builtin", "look"}] sorted by name ignoring case (an unreadable file is left out)."""
         own = self._own()
+        stamp = []
+        for name, path in sorted(own.items()):
+            try:
+                st = os.stat(path)
+                stamp.append((name, st.st_mtime_ns, st.st_size))
+            except OSError:
+                stamp.append((name, None, None))
+        if self._listed[0] == stamp:
+            return copy.deepcopy(self._listed[1])
         out = []
         for name in self.names():
             builtin = name not in own
@@ -334,7 +344,8 @@ class GroupLibrary:
             description = doc.get("description") if isinstance(doc.get("description"), str) else ""
             out.append({"name": name, "label": parts[-1], "folder": parts[:-1], "description": description,
                         "revision": doc.get("revision", 1), "builtin": builtin, "look": GROUP not in doc})
-        return out
+        self._listed = (stamp, out)
+        return copy.deepcopy(out)
 
     def menu(self):
         """The add menu's Groups items: {"label", "title", "library_group": name}, each folder a

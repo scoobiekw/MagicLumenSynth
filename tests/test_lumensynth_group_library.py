@@ -235,6 +235,16 @@ def test_the_built_in_layer_fx_is_key_color_geometry_with_controls_and_a_users_o
     assert [x["builtin"] for x in lib.listing() if x["name"].lower() == "layer fx"] == [False]
 
 
+def test_the_listing_follows_files_changed_on_disk(tmp_path):
+    lib = GroupLibrary(str(tmp_path))
+    lib.save("Mine", {**saved(), "description": "one"})
+    assert [x["description"] for x in lib.listing() if x["name"] == "Mine"] == ["one"]
+    lib.save("Mine", {**saved(), "description": "a longer two"}, replace=True)
+    assert [x["description"] for x in lib.listing() if x["name"] == "Mine"] == ["a longer two"]
+    lib.delete("Mine")
+    assert [x["name"] for x in lib.listing()] == sorted(group_library.BUILT_IN, key=str.lower)   # the built-in ones (#246: the Looks too)
+
+
 def test_a_look_file_in_the_groups_folder_is_listed_and_reads_as_a_group(tmp_path):
     os.makedirs(tmp_path / "Groups")
     (tmp_path / "Groups" / "Rings.json").write_text(json.dumps(LOOKS["Rings"]), "utf-8")
