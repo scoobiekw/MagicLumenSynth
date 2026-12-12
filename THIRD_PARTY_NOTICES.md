@@ -4,8 +4,8 @@ MagicLumenSynth's builds (`MagicLumenSynth.exe`, `MagicLumenSynth-mac-*.zip`) bu
 libraries below, and this file travels inside every build. Their licenses follow, as the
 libraries ship them. The Windows build was listed from its build machine's packages (the
 versions shown); the Mac builds bundle the same Python libraries, at the versions pip picks on
-GitHub's Macs, without SpoutGL, glfw, pythonnet, clr_loader, av and soundcard, and with the macOS
-libraries in the last section.
+GitHub's Macs, without SpoutGL, glfw, pythonnet, clr_loader and soundcard, and with the macOS
+libraries in the last section (av's macOS wheels bundle fewer libraries: see its section).
 
 The Windows build also bundles the Spout SDK inside SpoutGL (Spout, by Lynn Jarvis,
 BSD-2-Clause: https://github.com/leadedge/Spout2). It doesn't bundle the NDI runtime: NDI In uses
@@ -9525,14 +9525,21 @@ freely, subject to the following restrictions:
    distribution.
 ```
 
-## av 19.0.2 (BSD-3-Clause), with FFmpeg 9.0.2 (LGPL-3.0-or-later) and the libraries its wheel bundles
+## av 19.0.2 (BSD-3-Clause), with FFmpeg 9.0.2 (LGPL-3.0-or-later) and the libraries its wheels bundle
 
-Used by Camera In, for cameras that send MJPG at HD and UHD. Windows build only. PyAV's Windows
-wheel bundles FFmpeg as DLLs, built LGPL v3 (`--enable-version3`), and the libraries below. Two of
-them, x264 and x265, are GPL-2.0-or-later: MagicLumenSynth only decodes and never uses their
-encoders, but their DLLs are in the build, so the build as a whole is distributed under the GPL
-v3 (MagicLumenSynth's own licence, LICENSE), with which all of these are compatible. Source for
-FFmpeg is at https://ffmpeg.org, for PyAV and the wheel's build at https://github.com/PyAV-Org/PyAV.
+Used by the Media module, to play video and audio (Windows and Mac builds), and by Camera In, for
+cameras that send MJPG at HD and UHD (Windows build only). PyAV's wheels bundle FFmpeg as shared
+libraries, built LGPL v3 (`--enable-version3`), and the libraries below. Two of them, x264 and
+x265, are GPL-2.0-or-later: MagicLumenSynth only decodes and never uses their encoders, but their
+libraries are in the builds, so each build as a whole is distributed under the GPL v3
+(MagicLumenSynth's own licence, LICENSE), with which all of these are compatible. Source for
+FFmpeg is at https://ffmpeg.org, for PyAV and the wheels' builds at https://github.com/PyAV-Org/PyAV.
+
+The Windows wheel bundles them as DLLs, and every library below. The macOS wheels (Apple Silicon
+and Intel) bundle them as dylibs (`av/.dylibs`): FFmpeg, x264, x265, LAME (inside libavcodec),
+dav1d, libvpx, Opus, SVT-AV1, libvmaf and libwebp; their FFmpeg uses the libiconv, zlib and bzip2
+that come with macOS, so libiconv, zlib, libvpl and the MinGW-w64 runtime are in the Windows build
+only.
 
 ### PyAV
 
@@ -10085,7 +10092,7 @@ Public License instead of this License.
 
 ### libiconv (LGPL-2.1-or-later)
 
-GNU libiconv (https://www.gnu.org/software/libiconv/).
+GNU libiconv (https://www.gnu.org/software/libiconv/). Windows build only.
 
 ```
                   GNU LESSER GENERAL PUBLIC LICENSE
@@ -11421,6 +11428,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### libvpl (MIT)
 
+Intel's Video Processing Library (https://github.com/intel/libvpl). Windows build only.
+
 ```
 MIT License
 
@@ -11446,6 +11455,8 @@ SOFTWARE.
 ```
 
 ### zlib (Zlib)
+
+Windows build only (the Mac builds' FFmpeg uses the zlib that comes with macOS).
 
 ```
 Copyright notice:
@@ -11474,7 +11485,7 @@ Copyright notice:
 
 ### MinGW-w64 runtime: libgcc_s, libstdc++ (GPL-3.0-or-later with the GCC Runtime Library Exception) and libwinpthread
 
-libgcc_s and libstdc++ are under the GPL v3 (MagicLumenSynth's LICENSE) with this exception:
+Windows build only. libgcc_s and libstdc++ are under the GPL v3 (MagicLumenSynth's LICENSE) with this exception:
 
 ```
 GCC RUNTIME LIBRARY EXCEPTION

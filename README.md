@@ -167,8 +167,9 @@ answers and follows its feedback.
 ## Building and releasing
 
 **Windows exe:** `build_lumensynth.bat` (results in `dist\`). **macOS app:** `./build_lumensynth_mac.sh`
-on the Mac (Apple Silicon or Intel). Both bundle the page, the modules, the TouchOSC layout,
-both shaders (`MoireField.glsl` from the submodule) and `THIRD_PARTY_NOTICES.md`.
+on the Mac (Apple Silicon or Intel, macOS 14 or later, which the app needs too). Both bundle the
+page, the modules, the TouchOSC layout, both shaders (`MoireField.glsl` from the submodule) and
+`THIRD_PARTY_NOTICES.md`.
 
 **Releasing:** write the release notes, then on Windows run
 

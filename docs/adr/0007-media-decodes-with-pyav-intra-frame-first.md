@@ -44,5 +44,8 @@ the libraries already listed.
 
 - No new package and no new licence section.
 - HAP and DXV cost a CPU decode per frame. That is fine at 1080p; 4K is the case for option 2.
-- The macOS build doesn't bundle PyAV yet (Camera In uses it only on Windows). There, Media plays
-  stills and image sequences, and the status asks for PyAV for anything else.
+- The macOS build bundles PyAV too (scoobiekw/MagicLumenSynth#225), so Media plays video and audio
+  there as on Windows; Camera In still uses it only on Windows. PyAV's Apple Silicon wheel needs
+  macOS 14, so the Mac app needs macOS 14 or later, on Intel too (`LSMinimumSystemVersion`).
+  Running from source without PyAV, Media plays stills, image sequences and 16-bit WAV, its status
+  asking for PyAV for anything else.
