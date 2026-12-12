@@ -125,7 +125,7 @@ def test_plugins_are_found_in_their_folders_and_offered_under_shaders(ctx, plugi
         found = {f["name"]: f for f in h.plugins_found()}
         assert {"Moire Pattern", "Moire Synth", "Lumen Test"} <= set(found)
         assert all(f["module"] and not f["error"] for f in found.values())
-        offered = {m["id"]: m["group"] for m in node_graph.describe(h)["modules"]}
+        offered = {m["id"]: m["category"] for m in node_graph.describe(h)["modules"]}
     assert offered[MOIRE_PATTERN] == offered[MOIRE_SYNTH] == offered[LUMEN_TEST] == "Shaders"
 
 

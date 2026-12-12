@@ -1,23 +1,34 @@
 """The node graph (#77): what the page's graph pane shows of the running patch.
 
 Instances are boxes, wires join their ports. describe(host) gives the pane everything it draws:
-    {"instances": [{"id", "name", "module", "version", "group" (GROUPS), "position": [x, y] or None,
+    {"instances": [{"id", "name", "module", "version", "category" (CATEGORIES), "position": [x, y] or None,
                     "inputs": [{"id", "kind", "name"}],     a Router's as it has them now
                     "outputs": [{"id", "kind", "name"}],    the first is the main output
                     "fields": [{"id", "name"}],             field-driven parameters: each has
                                                             its own small input port
-                    "place": [x, y]}],                      where it's drawn: its position, or
+                    "place": [x, y],                        where it's drawn: its position, or
                                                             the layout's (places)
+                    "group": the id of the Group it's in, or None}],
      "wires": [{"from", "to", "kind", "feedback"}],         kind: the output's it comes from;
                                                             feedback: it closes a loop (dashed)
-     "modules": [{"id", "name", "version", "main_input", "main_output", "group", "kind", "folder"}],
+     "modules": [{"id", "name", "version", "main_input", "main_output", "category", "kind", "folder"}],
                                                             what a new box can be (kind and folder:
                                                             a shader's or plugin's, shader_folders)
      "menu": [{"label", "items"}],                          the canvas's right-click menu (add_menu)
      "kinds": manifest.KINDS,
-     "groups": GROUP_COLOURS}                               {group: colour}
+     "categories": CATEGORY_COLOURS,                        {category: colour}
+     "groups": [{"id", "name", "members",                   the patch's Groups (groups.py)
+                 "inputs": [{"id", "dir", "port": [member, port], "kind", "name"}],   its Group ports,
+                 "outputs": [...],                          each a member's port, in its kind
+                 "controls": [{"id", "name", "param": [member, parameter], "address"}],
+                 "position": [x, y] or None, "place": [x, y],   its collapsed box's: its position,
+                                                            or its members' top-left
+                 "thumb": the instance its thumbnail is (its first output's), or None}]}
 The page draws each kind in its own colour, on ports and wires alike, and outlines each box in its
-module's group's colour (GROUP_COLOURS); selection, the last Preview and an error draw over it.
+module's category's colour (CATEGORY_COLOURS); selection, the last Preview and an error draw over
+it. A category is one of the add menu's headings (CATEGORIES); a Group is groups.py's.
+A Group draws as one box at the top level, its members hidden and the wires crossing its edge
+drawn to its Group ports; opened, only its members show, with In and Out boxes for its ports.
 
 Every change the pane makes is a live edit (edits.py, through Host.apply_edits and POST
 /api/edit), so editing while the show runs never glitches: add_instance for a module dropped
@@ -48,29 +59,31 @@ its layout place, as one live edit: one step of the node graph's Undo (graph_his
   heights of the boxes it's wired to, so wires run as straight as they can.
 BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_box").
 """
+from . import groups as groups_module
 from . import looks, shader_folders
 from .manifest import KINDS, ManifestError
+from .messages import PREFIX
 
-GROUPS = ("Sources", "Process", "Mix and route", "Shaders", "Outputs")     # the add menu's, in its order
-GROUP_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's outline: clear of the page's
-                 "Mix and route": "#8c7ae6", "Shaders": "#c45f8f",     # accent, text and error colours
-                 "Outputs": "#8fa83a"}
-SERVICE_GROUPS = {"light": "Sources",                            # Interference, Polarizer: they make their light
+CATEGORIES = ("Sources", "Process", "Mix and route", "Shaders", "Outputs")     # the add menu's, in its order
+CATEGORY_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's outline: clear of the page's
+                    "Mix and route": "#8c7ae6", "Shaders": "#c45f8f",     # accent, text and error colours
+                    "Outputs": "#8fa83a"}
+SERVICE_CATEGORIES = {"light": "Sources",                            # Interference, Polarizer: they make their light
                   "router": "Mix and route", "matrix": "Mix and route",
                   "compositor": "Mix and route",
                   "video": "Outputs", "ndi_out": "Outputs", "fullscreen": "Outputs", "mapping": "Outputs",
                   "viewer": "Outputs"}
 
 
-def group(m):
-    """Which of GROUPS a module (manifest.Manifest) is listed under: a shader's or plugin's under
-    Shaders (shader_folders.kind), else by its services where one says (SERVICE_GROUPS), else by its ports: Sources make pictures (no picture input), Outputs end
+def category(m):
+    """Which of CATEGORIES a module (manifest.Manifest) is listed under: a shader's or plugin's under
+    Shaders (shader_folders.kind), else by its services where one says (SERVICE_CATEGORIES), else by its ports: Sources make pictures (no picture input), Outputs end
     a chain (no outputs), Mix and route take several pictures (the Mixer); the rest Process one."""
     if shader_folders.kind(m):
         return "Shaders"
     for s in m.services:
-        if s in SERVICE_GROUPS:
-            return SERVICE_GROUPS[s]
+        if s in SERVICE_CATEGORIES:
+            return SERVICE_CATEGORIES[s]
     pictures = [p for p in m.inputs if p.kind == "picture"]
     if not m.outputs:
         return "Outputs"
@@ -92,12 +105,13 @@ def describe(host):
         if graph is None:
             offered = modules(host.registry)
             return {"instances": [], "wires": [], "modules": offered, "menu": add_menu(offered, _where(host)),
-                    "kinds": list(KINDS), "groups": dict(GROUP_COLOURS)}
+                    "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": []}
         boxes, wires = [], []
         for inst in graph.instances.values():
             m = inst.manifest
             position = inst.extra.get("position")
-            boxes.append({"id": inst.id, "name": inst.name, "module": m.id, "version": m.version, "group": group(m),
+            boxes.append({"id": inst.id, "name": inst.name, "module": m.id, "version": m.version,
+                          "category": category(m),
                           "position": list(position) if isinstance(position, list) else None,
                           "inputs": _ports(m.inputs), "outputs": _ports(m.outputs),
                           "fields": [{"id": p.id, "name": p.id.replace("_", " ")} for p in m.parameters if p.field]})
@@ -107,9 +121,42 @@ def describe(host):
                               "feedback": (inst.id, port) in graph.feedback})
         for b, place in zip(boxes, places(boxes, wires)):
             b["place"] = place
+        shown = _groups(groups_module.of(host.fields), boxes)
         offered = modules(host.registry)
         return {"instances": boxes, "wires": wires, "modules": offered, "menu": add_menu(offered, _where(host)),
-                "kinds": list(KINDS), "groups": dict(GROUP_COLOURS)}
+                "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": shown}
+
+
+def _groups(records, boxes):
+    """describe()'s "groups" (see the module docstring), and each box's "group" set."""
+    by_id = {b["id"]: b for b in boxes}
+    for b in boxes:
+        b["group"] = None
+    out = []
+    for g in records:
+        sides = {"in": [], "out": []}
+        for p in g.get("ports", []):
+            b = by_id.get(p["port"][0])
+            if b is None:
+                continue
+            rows = b["inputs"] + b["fields"] if p["dir"] == "in" else b["outputs"]
+            inner = next((r for r in rows if r["id"] == p["port"][1]), {})
+            sides[p["dir"]].append({"id": p["id"], "dir": p["dir"], "port": list(p["port"]), "kind": inner.get("kind"),
+                                    "name": f"{p['id'].replace('_', ' ')}", "inner": f"{b['name']} · {p['port'][1]}"})
+        members = [m for m in g.get("members", []) if m in by_id]
+        for m in members:
+            by_id[m]["group"] = g["id"]
+        position = g.get("position")
+        drawn = [by_id[m]["place"] for m in members]
+        place = list(position) if isinstance(position, list) else (
+            [min(p[0] for p in drawn), min(p[1] for p in drawn)] if drawn else [0, 0])
+        out.append({"id": g["id"], "name": g.get("name", g["id"]), "members": members,
+                    "inputs": sides["in"], "outputs": sides["out"],
+                    "controls": [{"id": c["id"], "name": c.get("name", c["id"]), "param": list(c["param"]),
+                                  "address": f"{PREFIX}/{g['id']}/{c['id']}"} for c in g.get("controls", [])],
+                    "position": list(position) if isinstance(position, list) else None, "place": place,
+                    "thumb": sides["out"][0]["port"][0] if sides["out"] else (members[0] if members else None)})
+    return out
 
 
 def _where(host):
@@ -130,22 +177,22 @@ def modules(registry):
         m = registry.get(mid)
         main_input, main_output = main_ports(m)
         out.append({"id": m.id, "name": m.name, "version": m.version,
-                    "main_input": main_input, "main_output": main_output, "group": group(m),
+                    "main_input": main_input, "main_output": main_output, "category": category(m),
                     "kind": shader_folders.kind(m), "folder": list(registry.folder(m.id))})
-    return sorted(out, key=lambda m: GROUPS.index(m["group"]))      # the add menu's order
+    return sorted(out, key=lambda m: CATEGORIES.index(m["category"]))      # the add menu's order
 
 
 def add_menu(offered, where=None):
-    """The canvas's right-click menu: a submenu per group (GROUPS, those with modules; Shaders
+    """The canvas's right-click menu: a submenu per category (CATEGORIES, those with modules; Shaders
     always), each module an item {"label", "title", "module"}; Shaders' a submenu per kind with
     its folders nested (shader_folders.menu). offered: modules(); where: shader_folders.folders."""
     out = []
-    for g in GROUPS:
+    for g in CATEGORIES:
         if g == "Shaders":
-            out.append({"label": g, "items": shader_folders.menu([m for m in offered if m["group"] == g], where)})
+            out.append({"label": g, "items": shader_folders.menu([m for m in offered if m["category"] == g], where)})
             continue
         items = [{"label": m["name"], "title": f"{m['name']} ({m['id']} {m['version']})", "module": m["id"]}
-                 for m in offered if m["group"] == g]
+                 for m in offered if m["category"] == g]
         if items:
             out.append({"label": g, "items": items})
     return out
@@ -286,7 +333,7 @@ def _settle(layers, edges, height):
 
 
 def layout(boxes, wires):
-    """{box id: [x, y]} for every box (describe()'s boxes, with their "group", and wires; see the
+    """{box id: [x, y]} for every box (describe()'s boxes, with their "category", and wires; see the
     layout notes in the module docstring)."""
     ids = [b["id"] for b in boxes]
     by_id = {b["id"]: b for b in boxes}
@@ -301,7 +348,7 @@ def layout(boxes, wires):
     for a, b in links:
         into[b].append(a)
     feeds = {a for a, _ in links}
-    sinks = {i for i in ids if by_id[i].get("group") == "Outputs" and i not in feeds}
+    sinks = {i for i in ids if by_id[i].get("category") == "Outputs" and i not in feeds}
     wired = {i for link in joined for i in link}
     bands = [band for band in _bands(ids, joined) if band[0] in wired]
     loose = [i for i in ids if i not in wired]
@@ -350,13 +397,45 @@ def places(boxes, wires):
             for b in boxes]
 
 
+def top_level(shown):
+    """describe()'s boxes and wires as the top level of the graph shows them: each Group one box
+    (its Group ports its inputs and outputs, no fields), its members hidden, and a wire crossing
+    its edge joining its Group port; wires inside a Group left out."""
+    port_of = {}                                    # (member, port, side) -> (group, Group port)
+    for g in shown["groups"]:
+        for p in g["inputs"] + g["outputs"]:
+            port_of[(p["port"][0], p["port"][1], p["dir"])] = (g["id"], p["id"])
+    inside = {m: g["id"] for g in shown["groups"] for m in g["members"]}
+    boxes = [b for b in shown["instances"] if b["id"] not in inside]
+    boxes += [{"id": g["id"], "inputs": g["inputs"], "outputs": g["outputs"], "fields": [], "category": None,
+               "position": g["position"]} for g in shown["groups"]]
+    wires = []
+    for w in shown["wires"]:
+        src, dst = tuple(w["from"]), tuple(w["to"])
+        if src[0] in inside and dst[0] in inside and inside[src[0]] == inside[dst[0]]:
+            continue
+        if src[0] in inside:
+            src = port_of.get((*src, "out"))
+        if dst[0] in inside:
+            dst = port_of.get((*dst, "in"))
+        if src and dst:
+            wires.append({**w, "from": list(src), "to": list(dst)})
+    return boxes, wires
+
+
 def tidy(host):
     """Tidy: lay out every box (layout) as one live edit of place ops, one step of the node
-    graph's history (Undo Tidy puts every box back, graph_history.py). Returns {box id: its new
-    position}."""
+    graph's history (Undo Tidy puts every box back, graph_history.py): the top level with each
+    Group as one box (top_level), and each Group's inside on its own. Returns {box id: its new
+    position}, a Group's too."""
     with host.lock:
         shown = describe(host)
-        laid = layout(shown["instances"], shown["wires"])
+        boxes, wires = top_level(shown)
+        laid = layout(boxes, wires)
+        for g in shown["groups"]:
+            members = set(g["members"])
+            laid.update(layout([b for b in shown["instances"] if b["id"] in members],
+                               [w for w in shown["wires"] if w["from"][0] in members and w["to"][0] in members]))
         host.apply_edits([{"op": "place", "id": i, "position": p} for i, p in laid.items()], label="Tidy")
     return laid
 
@@ -381,10 +460,10 @@ def copy_text(host, ids):
         return looks.clipboard_text(_clip(host, ids))
 
 
-def _paste(host, clip, at, offset, inputs, label):
+def _paste(host, clip, at, offset, inputs, label, group=None):
     if at is not None and not looks._point(list(at) if isinstance(at, (list, tuple)) else at):
         raise ManifestError(f"paste at [x, y], not {at!r}")
-    batch, ids = looks.paste_edits(host.patch(), clip, at=at, offset=offset, inputs=inputs)
+    batch, ids = looks.paste_edits(host.patch(), clip, at=at, offset=offset, inputs=inputs, group=group)
     # an input from an instance of this patch without that output (another patch's, same id) is left out
     outputs = {iid: {p.id for p in inst.manifest.outputs} for iid, inst in host.graph.instances.items()}
     batch = [e for e in batch if not (e["op"] == "add_wire" and e["from"][0] in outputs
@@ -397,18 +476,19 @@ def _paste(host, clip, at, offset, inputs, label):
     return ids
 
 
-def paste(host, text, at=None, inputs=False):
+def paste(host, text, at=None, inputs=False, group=None):
     """Paste the clipboard's `text` (copy_text's, from this patch or another) as one live edit:
     its top-left box at `at` ([x, y], or where it was copied from); inputs: its wires in from
-    outside too (Ctrl+Shift+V). Returns the pasted boxes' ids. Raises ManifestError for text that
+    outside too (Ctrl+Shift+V); group: a Group the copies join (pasted inside it while it's open).
+    Returns the pasted boxes' ids. Raises ManifestError for text that
     isn't boxes to paste, or that the patch can't take; nothing changes then."""
     with host.lock:
         return _paste(host, looks.read_clipboard(text), at, (0, 0), inputs,
-                      "Paste with inputs" if inputs else "Paste")
+                      "Paste with inputs" if inputs else "Paste", group)
 
 
-def duplicate(host, ids):
-    """Duplicate the boxes `ids` in place, DUPLICATE_OFFSET from them, as one live edit. Returns
-    the copies' ids."""
+def duplicate(host, ids, group=None):
+    """Duplicate the boxes `ids` in place, DUPLICATE_OFFSET from them, as one live edit (group: a
+    Group the copies join). Returns the copies' ids."""
     with host.lock:
-        return _paste(host, _clip(host, ids), None, DUPLICATE_OFFSET, False, "Duplicate")
+        return _paste(host, _clip(host, ids), None, DUPLICATE_OFFSET, False, "Duplicate", group)

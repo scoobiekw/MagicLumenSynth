@@ -165,29 +165,29 @@ def test_the_modules_offered_for_a_new_box_say_their_main_ports(ctx):
     assert offered["interference"]["version"] == "0.2.0"            # the newest, not the frozen 0.1.0
 
 
-def test_the_modules_offered_come_in_groups_for_the_add_menu(ctx):
+def test_the_modules_offered_come_in_categories_for_the_add_menu(ctx):
     with make_host(ctx) as h:
-        offered = {m["id"]: m["group"] for m in node_graph.describe(h)["modules"]}
+        offered = {m["id"]: m["category"] for m in node_graph.describe(h)["modules"]}
     sources = ("pattern", "interference", "polarizer", "texture_in", "ndi_in", "camera_in")
     assert {m: offered[m] for m in sources} == dict.fromkeys(sources, "Sources")
     assert offered["color"] == offered["geometry"] == "Process"
     assert offered["router"] == offered["matrix"] == offered["mixer"] == "Mix and route"
     assert offered["video_out"] == offered["viewer"] == "Outputs"
-    assert set(offered.values()) == set(node_graph.GROUPS) - {"Shaders"}     # no shaders or plugins here
+    assert set(offered.values()) == set(node_graph.CATEGORIES) - {"Shaders"}     # no shaders or plugins here
 
 
 
-def test_each_box_carries_its_modules_group_and_every_group_has_an_outline_colour(ctx):
-    """The page outlines a box in its module's group's colour (node_graph.GROUP_COLOURS): each box
-    says its group, the add menu's, and the description carries a colour for every group."""
+def test_each_box_carries_its_modules_category_and_every_category_has_an_outline_colour(ctx):
+    """The page outlines a box in its module's category's colour (node_graph.CATEGORY_COLOURS): each
+    box says its category, the add menu's, and the description carries a colour for every one."""
     with make_host(ctx) as h:
         h.load_patch(pattern_into_router())
         shown = node_graph.describe(h)
-    assert {b["id"]: b["group"] for b in shown["instances"]} == {"pattern1": "Sources", "router1": "Mix and route"}
-    offered = {m["id"]: m["group"] for m in shown["modules"]}
-    assert all(b["group"] == offered[b["module"]] for b in shown["instances"])
-    assert set(shown["groups"]) == set(node_graph.GROUPS)
-    assert len(set(shown["groups"].values())) == len(node_graph.GROUPS)        # each its own
+    assert {b["id"]: b["category"] for b in shown["instances"]} == {"pattern1": "Sources", "router1": "Mix and route"}
+    offered = {m["id"]: m["category"] for m in shown["modules"]}
+    assert all(b["category"] == offered[b["module"]] for b in shown["instances"])
+    assert set(shown["categories"]) == set(node_graph.CATEGORIES)
+    assert len(set(shown["categories"].values())) == len(node_graph.CATEGORIES)        # each its own
 
 
 # --- Placing boxes

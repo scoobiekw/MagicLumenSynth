@@ -1,8 +1,8 @@
 """The node graph's Undo and Redo (scoobiekw/MagicLumenSynth#247): a history of live-edit batches.
 
 Each batch Host.apply_edits applies that changes the graph's structure or layout (see structure:
-which instances there are, their wires, and each box's name, position, a Matrix's hidden points
-and a Compositor's order) is one step, kept as the patch just before it and just after it. A
+which instances there are, their wires, each box's name, position, a Matrix's hidden points
+and a Compositor's order, and the patch's Groups, groups.py) is one step, kept as the patch just before it and just after it. A
 batch that changes none of that (a Mapping's surfaces, an empty batch, a Tidy of a tidy graph) is
 no step.
 
@@ -18,7 +18,7 @@ loads. A Mapping's surfaces keep their own per-Mapping history (Host._map_histor
 """
 import copy
 
-from . import compositor
+from . import compositor, groups
 from .edits import readable
 from .manifest import ManifestError
 
@@ -30,16 +30,17 @@ STRUCTURE = ("module", "version", *LAYOUT)
 
 def structure(patch):
     """What of `patch` the history keeps steps of: ({id: (module, version, name, position,
-    hidden, order)}, the wires as sorted (from, to) pairs)."""
+    hidden, order)}, the wires as sorted (from, to) pairs, its Groups)."""
     boxes = {i["id"]: tuple(_frozen(i.get(k)) for k in STRUCTURE) for i in patch.get("instances", [])}
     wires = sorted((tuple(w["from"]), tuple(w["to"])) for w in patch.get("wires", []))
-    return boxes, wires
+    return boxes, wires, repr(groups.of(patch))
 
 
 def _graph(patch):
-    """What a step keeps of a patch: its instances and wires (not its embedded shaders or other
-    fields, which restore takes from the patch as it is)."""
-    return {"instances": copy.deepcopy(patch.get("instances", [])), "wires": copy.deepcopy(patch.get("wires", []))}
+    """What a step keeps of a patch: its instances, wires and Groups (not its embedded shaders or
+    other fields, which restore takes from the patch as it is)."""
+    return {"instances": copy.deepcopy(patch.get("instances", [])), "wires": copy.deepcopy(patch.get("wires", [])),
+            groups.FIELD: copy.deepcopy(groups.of(patch))}
 
 
 def _frozen(v):
@@ -64,7 +65,11 @@ def restore(current, target):
             else:
                 kept.pop(k, None)
         instances.append(kept)
-    return {**copy.deepcopy(current), "instances": instances, "wires": copy.deepcopy(target.get("wires", []))}
+    out = {**copy.deepcopy(current), "instances": instances, "wires": copy.deepcopy(target.get("wires", []))}
+    out.pop(groups.FIELD, None)
+    if groups.of(target):
+        out[groups.FIELD] = copy.deepcopy(groups.of(target))
+    return out
 
 
 def _name(patch, iid):
@@ -84,6 +89,9 @@ def label(before, edits, after=None):
     Pattern 3 to Mix", "Move 2 boxes". `before`: the patch as it was before it; `after`, if given,
     as it is after (so an instance added without an id is named as it was numbered)."""
     edits = [e for e in edits if isinstance(e, dict)]
+    grouped = groups.label(before, edits)
+    if grouped is not None:
+        return grouped
     ops = [e.get("op") for e in edits]
     one = len(set(ops)) == 1
     if one and ops[0] in ("add_instance", "insert_instance"):
@@ -106,7 +114,8 @@ def label(before, edits, after=None):
                "order": "Reorder"}
     if one and ops[0] in per_box:
         ids = list(dict.fromkeys(str(e.get("id", "")).lower() for e in edits))
-        what = _name(before, edits[0].get("id")) if len(ids) == 1 else f"{len(ids)} boxes"
+        g = groups.find(before, edits[0].get("id"))
+        what = (g["name"] if g else _name(before, edits[0].get("id"))) if len(ids) == 1 else f"{len(ids)} boxes"
         return f"{per_box[ops[0]]} {what}"
     return "Edit the node graph"
 
