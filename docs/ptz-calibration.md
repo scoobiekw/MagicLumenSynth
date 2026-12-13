@@ -2,8 +2,10 @@
 
 Status: **plan**. Written from the first camera measured by hand, the Tongveo (#274, comments of
 2026-12-12), whose numbers are the reference column below. The PTZ module's **Learn** (#274) and
-the mapping scans (#309, stage 3) should automate this; until then it is done with a probe script,
-and its results become the camera's **profile**.
+the mapping scans (#309, stage 3) automate parts of it: Learn finds the raw ranges (step 5, by its
+sweep or by jog and mark) into the camera's **profile**, and the profile's angles and focal-length
+table hold steps 7 and 8's results (set by hand on the module, or in the profile's JSON in
+settings, `ptz_profiles/`). The rest is still done with a probe script.
 
 A new PTZ camera can't be trusted to follow Sony's VISCA ranges, to slow down when asked, or to
 report a move finished when it is. The Tongveo did none of those. This plan finds out what a

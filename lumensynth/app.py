@@ -215,7 +215,7 @@ from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
                    MEASURE_TRIGGER, SWAP_ADDRESS,
                    PARAM_ADDRESS, PICK_ADDRESS,
-                   PRESET_ADDRESS, SALVO_ADDRESS,
+                   PRESET_ADDRESS, PTZ_ADDRESS, SALVO_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
@@ -271,6 +271,7 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "salvo_save": SALVO_ADDRESS.replace("{action}", "save"),          # a Matrix's: {instance} to fill in
     "salvo_load": SALVO_ADDRESS.replace("{action}", "load"),
+    "ptz": PTZ_ADDRESS,                                                   # a PTZ's: {instance}, {action}
     "swap": SWAP_ADDRESS,                                                   # {instance}: a Group; <name>
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # deprecated: <input> <name>
     "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
