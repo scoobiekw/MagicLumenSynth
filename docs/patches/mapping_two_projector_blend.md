@@ -62,6 +62,15 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
   real rig, the wall itself does this: you don't need these three modules. The Wall is set up
   for the patch's own 3000 × 1080 canvas: at another Canvas size (Edit > Canvas size) its
   Geometries no longer line up, and it shows a seam the projectors wouldn't.
+- **Keystone and Bend are left flat.** The patch's projectors are imaginary, so nothing needs
+  correcting: each surface fills its output, with no keystone and no mesh. On a real rig, reach
+  for them in this order. **Keystone** (Keystone in the Mapping pane's Output view) is for a whole
+  projector that sits off-axis or gets knocked: drag the four corners of its frame, and every
+  surface and mask on that Mapping follows by one perspective correction, so the blend between
+  them stays where it was. **Bend** (Bend % L R T B in the Mesh section, with the Cylinder and
+  Barrel presets) is for a screen that isn't flat: it bows a surface's edges into arcs and lays a
+  smooth mesh across it, which you can fine-tune point by point. Corner pins come first, then
+  Keystone for a projector that moves, then Bend for the curve of the screen.
 - **A large overlap.** 840 px is more than most rigs use (10 to 20 % is usual), because it is
   what fits two 1920 projectors onto 3000 px. A wider overlap hides small differences between
   the projectors better; a narrower one keeps more of each projector's pixels.
@@ -83,6 +92,16 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
 - Turn on **Edit** (E): each surface's outline and corner handles are drawn into its output.
   Drag a corner of the right projector's surface in the Mapping pane: on a real rig, this is
   how you pin the picture to where the projector actually lands.
+- Select **Left projector** and, in the Mapping pane's **Output** view, press **Keystone**: a
+  dashed frame with four handles sits on the output's corners. Drag its top-left handle right and
+  down, as if the projector had been knocked: the surface's corner pin follows, and the Left
+  projector's picture leans with it (the Wall shows the seam it would make). Ctrl+Z undoes the
+  whole drag; **Reset frame** puts the frame back on the corners without moving anything.
+- Still on **Left projector**, in the Mesh section type **Bend % L R T B** of -10 -10 -15 -15 (each
+  field bends as you leave it): the picture's edges bow inward, its corners stay put, and a smooth 8 × 8 mesh
+  appears in the pane, ready to fine-tune. A positive bend bows the edges outward, past the
+  output's edge, where they are cut off: on a curved screen, pin the corners a little inside the
+  output first. **Straight** flattens it again.
 - With two projectors connected, open **View > Projector window** for each Mapping on its own
   screen. Point them so their pictures overlap by about 840 / 1920 of their width, and fine-tune
   with the corner pins. If the overlap looks darker than the rest, raise **Blend gamma**; if
