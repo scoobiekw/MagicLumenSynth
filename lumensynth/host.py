@@ -1764,13 +1764,13 @@ class Host:
             return self.scan_status()
 
     def _set_scans(self, projectors):
-        """[(key, name, scanner.Result)] of the projectors' kept scans (their own: a tile's, else
-        its Mapping's), those with none left out."""
+        """[(key, name, scanner.Result)] of the projectors' kept scans (each its own: a tile's
+        own, not its Mapping's whole output's), those with none left out."""
         out = []
         for key in dict.fromkeys(projectors or []):
             key, inst, sid = self._projector(key)
             try:
-                _, result, _ = self._scan_file(inst.id, sid)
+                _, result, _ = self._scan_file(inst.id, sid, exact=True)
             except ValueError:
                 continue
             out.append((key, self._projector_name(inst, sid), result))
@@ -1861,13 +1861,13 @@ class Host:
         s = self._scan
         return None if s is None else {**s.status(), **s.info}
 
-    def _scan_file(self, mapping_id, surface_id=None):
+    def _scan_file(self, mapping_id, surface_id=None, exact=False):
         """(Mapping instance, scanner.Result, info) of the Mapping's kept scan: surface
-        `surface_id`'s own (a scan of its part of the output), else the whole output's. Raises
-        ValueError where it has none."""
+        `surface_id`'s own (a scan of its part of the output), else (unless `exact`) the whole
+        output's. Raises ValueError where it has none."""
         inst = self._mapping(mapping_id)
         paths = [] if self.folder is None else [scanner_module.path_for(self.folder, inst.name, surface_id)] * bool(surface_id) \
-            + [scanner_module.path_for(self.folder, inst.name)]
+            + [scanner_module.path_for(self.folder, inst.name)] * (not (exact and surface_id))
         path = next((p for p in paths if os.path.exists(p)), None)
         if path is None:
             raise ValueError(f"no scan of {inst.name!r} yet")

@@ -358,9 +358,7 @@ class ScanSet:
         return self
 
     def cancel(self):
-        self.cancel_event.set()
-        if self.current is not None:
-            self.current.cancel()
+        self.cancel_event.set()             # the projector scanning now shares it
 
     def join(self, timeout=None):
         if self._thread is not None:
@@ -416,7 +414,9 @@ class ScanSet:
         for i, t in enumerate(seen):
             if self.cancel_event.is_set():
                 raise Cancelled()
-            self.target, self.current = t, Scan(t.show, self.tap, t.size)
+            s = Scan(t.show, self.tap, t.size)
+            s.cancel_event = self.cancel_event          # a cancel between projectors reaches the next one
+            self.target, self.current = t, s
             try:
                 result = self.current.run()
             except scan.ScanError as e:
