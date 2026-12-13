@@ -835,3 +835,15 @@ def test_pan_and_tilt_can_be_set_in_degrees(running):
     assert r.value("pan") == pytest.approx(TONGVEO.from_degrees("pan", 30))
     assert r.run(3.0, until=lambda: abs(r.report()["degrees"].get("pan", 0) - 30) < 0.2)
     assert not r.ptz("degrees", "zoom", 3)[0]
+
+
+def test_the_sweep_keeps_within_max_speed_and_home_cancels_it(running):
+    r = running(FakeCamera(**SMALL), max_speed=0.1)
+    assert r.run(2.0, until=lambda: r.report()["answering"])
+    assert r.ptz("learn", "sweep")[0]
+    r.run(0.5)
+    drives = [c for c in r.cam.commands_since() if c[:4] == bytes([0x81, 0x01, 0x06, 0x01]) and c[6:8] != b"\x03\x03"]
+    assert drives and drives[0][4] == TONGVEO.drive_byte("pan", 0.1 * 2850)    # slowed to max_speed
+    r.send("home")
+    assert r.run(5.0, until=lambda: not r.report()["learning"]), (r.report()["learn"], r.cam.position())
+    assert "sent elsewhere" in r.report()["learn"]

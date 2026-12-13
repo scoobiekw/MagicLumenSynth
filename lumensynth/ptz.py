@@ -299,8 +299,10 @@ class ProfileStore:
         return self.saved(name) or profile_named(name)
 
     def names(self):
-        saved = self.library.names() if self.library is not None else []
-        return sorted({p.name for p in PROFILES.values()} | set(saved), key=str.lower)
+        if getattr(self, "_names", None) is None or self._names[0] != self.generation:
+            saved = self.library.names() if self.library is not None else []
+            self._names = (self.generation, sorted({p.name for p in PROFILES.values()} | set(saved), key=str.lower))
+        return self._names[1]
 
     def save(self, profile):
         """Keep `profile` in settings under its name. Raises ValueError (no settings folder, or a
@@ -693,9 +695,11 @@ class PtzService:
                 self.client.urgent(self.learn.cancel("stopped"))
         self._stops = stops
         if self.learn is not None and not self.learn.done:
-            self._learning(inst, status, now)
-            adopt, _ = self.settings.step(params, status, now, self.client)
+            adopt, moved = self.settings.step(params, status, now, self.client)
             self._adopt(inst, adopt)
+            if moved:                           # Home or a preset: the camera goes there, not back
+                self.client.urgent(self.learn.abandon("the camera was sent elsewhere"))
+            self._learning(inst, status, now)
             return
         blind = {a for a, inquiry in (("pan", "pan_tilt"), ("tilt", "pan_tilt"), ("zoom", "zoom"))
                  if inquiry in status["unread"]}
@@ -774,7 +778,11 @@ class PtzService:
             rb = status["readback"]
             if any(a not in rb for a in AXES):
                 raise ValueError("Learn needs pan, tilt and zoom read back")
-            self.learn = ptz_learn.Sweep({a: rb[a] for a in AXES}, self.client.clock())
+            share = float(params["max_speed"])         # a limit: the sweep goes no faster
+            speeds = {a: min(ptz_learn.PAN_TILT_SPEED, p.drive_byte(a, share * p.drive_table(a)[-1][1]))
+                      for a in ("pan", "tilt")}
+            speeds["zoom"] = min(ptz_learn.ZOOM_SPEED, max(int(math.ceil(share * 8)) - 1, 0))
+            self.learn = ptz_learn.Sweep({a: rb[a] for a in AXES}, self.client.clock(), speeds)
             return self.learn.status()
         if action == "mark":
             if not args or args[0] not in ptz_learn.MARKS:

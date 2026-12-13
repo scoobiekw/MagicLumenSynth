@@ -17,8 +17,8 @@ LEGS = (("pan", -1), ("pan", 1), ("tilt", -1), ("tilt", 1), ("zoom", -1), ("zoom
 END_NAMES = {("pan", -1): "left", ("pan", 1): "right", ("tilt", -1): "down", ("tilt", 1): "up",
              ("zoom", -1): "wide", ("zoom", 1): "tele"}
 MARKS = {name: (axis, 0 if way < 0 else 1) for (axis, way), name in END_NAMES.items()}  # -> (axis, end)
-PAN_TILT_SPEED = 8      # drive speed byte of the sweep (the Tongveo: ~1550 counts/s; a Sony: slower)
-ZOOM_SPEED = 3          # of 0..7
+PAN_TILT_SPEED = 8      # the sweep's fastest drive speed byte (the Tongveo: ~1550 counts/s), and
+ZOOM_SPEED = 3          # zoom's (of 0..7): max_speed may slow it (the service picks speeds)
 STILL = 0.8             # seconds without a change in readback: at the end stop
 SETTLE = 0.6            # seconds a leg runs before stillness counts (the drive takes a moment to start)
 LEG_TIMEOUT = 120.0     # seconds: a leg that never stops is given up
@@ -33,8 +33,9 @@ class Sweep:
     ({axis: [raw low end, raw high end]}, unsigned as read) complete, or `error` saying why it
     stopped."""
 
-    def __init__(self, start, now):
+    def __init__(self, start, now, speeds=None):
         self.start = dict(start)        # raw pan, tilt, zoom where it began
+        self.speeds = dict(speeds or {"pan": PAN_TILT_SPEED, "tilt": PAN_TILT_SPEED, "zoom": ZOOM_SPEED})
         self.leg = -1
         self.ends = {"pan": [None, None], "tilt": [None, None], "zoom": [None, None]}
         self.error = None
@@ -61,12 +62,12 @@ class Sweep:
     def _drive(self):
         axis, way = LEGS[self.leg]
         if axis == "zoom":
-            return visca.zoom_drive(way, ZOOM_SPEED)
+            return visca.zoom_drive(way, self.speeds["zoom"])
         if axis == "pan":
             pan, tilt = (visca.LEFT if way < 0 else visca.RIGHT), visca.HOLD
         else:
             pan, tilt = visca.HOLD, (visca.DOWN if way < 0 else visca.UP)
-        return visca.pan_tilt_drive(pan, tilt, PAN_TILT_SPEED, PAN_TILT_SPEED)
+        return visca.pan_tilt_drive(pan, tilt, self.speeds["pan"], self.speeds["tilt"])
 
     def _back(self, why=None):
         """Halt, then go back to where it started."""
@@ -79,6 +80,13 @@ class Sweep:
         if self.done or self.returning:
             return []
         return self._back(why)
+
+    def abandon(self, why):
+        """Halt and end here, not going back: the camera was sent somewhere (Home, a preset)."""
+        if self.done:
+            return []
+        self.error, self.done = why, True
+        return [visca.pan_tilt_stop(), visca.zoom_stop()]
 
     def step(self, readback, read_at, now):
         if self.done:
