@@ -93,3 +93,13 @@ def test_bend_keeps_rows_and_cols_is_one_undo_step_and_osc_bends(ctx):
         assert not host.apply_control_message("/lumensynth/map1/surface/surface1/bend", [0, 0])
         with pytest.raises(ManifestError):
             bend(host, [0, 0, 0.6, 0])
+
+
+def test_a_bend_makes_a_flat_mesh_smooth_unless_told_otherwise(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(mapped())
+        host.apply_edits([{"op": "map_mesh", "id": "map1", "surface": "surface1"}])      # 2 x 2, flat
+        bend(host, [0, 0, 0.1, 0])
+        assert mesh(host)[0]["smooth"] is True
+        bend(host, [0, 0, 0.1, 0], smooth=False)
+        assert mesh(host)[0]["smooth"] is False

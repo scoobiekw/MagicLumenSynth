@@ -50,7 +50,8 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         give it a mesh (rows x cols, the regular grid: 2 x 2 unless given), or resize its mesh
         keeping its shape, set smooth, flatten it back to the regular grid (reset), or remove it.
         "bend": [left, right, top, bottom] sets its points for a curved screen (mesh.bent(), #307):
-        a surface without a mesh gets a smooth BEND_GRID x BEND_GRID one
+        a surface without a mesh gets a BEND_GRID x BEND_GRID one; a bend makes the mesh smooth
+        unless the edit says otherwise
     {"op": "map_weld", "id", "points": [[surface id, n], ...]}
         weld corners of different surfaces (one each): they move onto the first named, and from
         then on together; welding a corner already welded joins the two welds
@@ -621,7 +622,7 @@ def _set_mesh(s, edit):
     fresh = BEND_GRID if bend is not None else 2                # a new mesh's rows and columns
     rows = _whole(edit.get("rows", old["rows"] if old else fresh), "a mesh's rows", 1, meshes.MOST)
     cols = _whole(edit.get("cols", old["cols"] if old else fresh), "a mesh's columns", 1, meshes.MOST)
-    smooth = edit.get("smooth", old["smooth"] if old else bend is not None)
+    smooth = edit.get("smooth", True if bend is not None else old["smooth"] if old else False)   # a bend curves
     if not isinstance(smooth, bool):
         raise MappingError(f"a mesh's smooth is true or false, not {smooth!r}")
     if bend is not None:                                        # a curved screen's shape (#307)

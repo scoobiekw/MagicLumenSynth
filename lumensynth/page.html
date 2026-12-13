@@ -3341,6 +3341,7 @@ const mappingPane = (() => {
     for (const f of Object.values(fields)) f.disabled = !cur;
     fields.rotate.disabled = fields.scale.disabled = false;
     if (!cur) return;
+    if (fields.bend.for !== cur.id) { fields.bend.for = cur.id; fields.bend.forEach(f => { f.value = 0; }); }   // a tool, not its state
     if (idle(fields.name)) fields.name.value = cur.name;
     if (idle(fields.input)) fields.input.value = cur.input;
     fields.flipH.checked = cur.flip[0]; fields.flipV.checked = cur.flip[1];
