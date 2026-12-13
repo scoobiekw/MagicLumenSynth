@@ -63,7 +63,8 @@ had been running since 0 s, so the same patch and clock give the same frames.
 Control messages (the OSC server passes every message it gets to apply_control_message):
     /lumensynth/<instance>/<param>         value in real units (choices: name or index;
                                            toggles: 1/0, none toggles)
-    /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none; see fire)
+    /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none; see fire); one that
+                                           "takes" a float (manifest.py) sets it to its argument first
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (no args: back
@@ -978,6 +979,8 @@ class Host:
             else:
                 inst, p, suffix = found
                 if p.type == "trigger":
+                    if suffix == "" and p.takes and args:       # its argument sets that float first
+                        inst.values.set(p.takes, args[:1])
                     ok = suffix == "" and self._fire(inst, p)
                 elif suffix == "range":
                     ok = inst.values.set_range(p.id, args)

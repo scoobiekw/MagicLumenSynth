@@ -37,7 +37,7 @@ then starts where the camera is. Connecting to a camera never moves it: each axi
 camera's position first, and the host moves an axis only once its parameter is set to something
 other than what it took (so a camera reading outside its profile's range, a wrong profile, isn't
 pulled in). A drive needs fresh readback to keep within the limits: without it (readback late
-or lost) it stops. A camera that refuses an inquiry (visca.Client.unsupported) has that axis
+or lost) it stops. A camera that refuses an inquiry (visca.Client.unread) has that axis
 driven blind: it starts at the parameter's value, without moving, and a drive's position is
 reckoned from its speed.
 
@@ -52,6 +52,20 @@ from dataclasses import dataclass, field
 from . import visca
 
 AXES = ("pan", "tilt", "zoom")
+# What a camera can do, and the parameters each feature has: a profile's `supports` lists them,
+# and the parameters of one it doesn't, or of a command the camera refuses, show as not supported.
+FEATURES = {"pan_tilt": ("pan", "tilt", "pan_mode", "tilt_mode", "pan_speed", "tilt_speed"),
+            "zoom": ("zoom", "zoom_mode", "zoom_speed"),
+            "focus": ("focus_mode", "focus_one_push", "focus_speed"),
+            "focus_position": ("focus",),       # a direct focus position (the Tongveo has none)
+            "exposure": ("exposure", "gain", "shutter", "iris"),
+            "white_balance": ("white_balance", "white_balance_one_push", "red_gain", "blue_gain"),
+            "home": ("home",),
+            "presets": ("preset", "recall", "store")}
+SETTINGS = ("focus_mode", "exposure", "white_balance", "gain", "shutter", "iris", "red_gain", "blue_gain")
+MODES = {"focus_mode": visca.FOCUS_MODES, "exposure": visca.EXPOSURE_MODES,
+         "white_balance": visca.WHITE_BALANCE_MODES}
+TAKE_SETTINGS = 1.5     # seconds to wait for the camera's settings before going on without them
 DEADZONE = 0.02         # |speed| below this is still
 LOOKAHEAD = 0.35        # seconds of travel a drive stops short of a limit: readback's lag
 ADOPT_AFTER = 1.0       # seconds without a move before readback is taken into a position
@@ -66,13 +80,18 @@ class Profile:
     pan: tuple                  # raw (left, right)
     tilt: tuple                 # raw (down, up)
     zoom: tuple                 # raw (wide, tele)
-    focus: tuple = (0x1000, 0xF000)
+    focus: tuple = (0x1000, 0xF000)     # raw (near, far)... as the camera counts it
+    gain: tuple = (0x00, 0x0F)          # raw positions of the exposure and colour settings
+    shutter: tuple = (0x00, 0x15)
+    iris: tuple = (0x00, 0x11)
+    red_gain: tuple = (0x00, 0xFF)
+    blue_gain: tuple = (0x00, 0xFF)
     signed: frozenset = frozenset({"pan", "tilt"})      # readings that are signed 16-bit
     pan_drive: tuple = ((1, 5.0), (24, 1333.0))         # (speed byte, counts/s) of a drive
     tilt_drive: tuple = ((1, 5.0), (23, 1333.0))
     zoom_rate: float = 6500.0   # raw units/s at the top zoom speed
     step: int = 1               # the head's smallest step, in counts
-    supports: frozenset = frozenset({"pan_tilt", "zoom"})
+    supports: frozenset = frozenset(FEATURES)       # what the camera can do (FEATURES' keys)
     notes: str = ""
 
     def span(self, axis):
@@ -80,7 +99,8 @@ class Profile:
         return hi - lo
 
     def to_raw(self, axis, v):
-        """Module units (pan, tilt -1..1; zoom 0..1) -> a raw position, whole."""
+        """Module units (pan, tilt -1..1; zoom, focus and the settings 0..1) -> a raw position,
+        whole."""
         lo, hi = getattr(self, axis)
         u = (v + 1.0) / 2.0 if axis in ("pan", "tilt") else v
         return int(round(lo + min(max(u, 0.0), 1.0) * (hi - lo)))
@@ -123,13 +143,16 @@ class Profile:
 
 SONY = Profile("Sony", pan=(-2267, 2267), tilt=(-400, 1200), zoom=(0, 0x4000),
                notes="Sony BRC/SRG: pan +-170 deg, tilt -20..+90 deg, zoom 0..0x4000")
-TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), focus=(-0x8000, 0x7FFF),
+TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), focus=(-1973, -3178),
                   signed=frozenset({"focus"}),
                   pan_drive=((1, 110.0), (8, 1550.0), (24, 2850.0)),
                   tilt_drive=((1, 110.0), (8, 1550.0), (23, 2750.0)),
-                  zoom_rate=350.0, step=2,
+                  zoom_rate=350.0, step=2, gain=(0, 99), shutter=(7, 22),
+                  supports=frozenset(FEATURES) - {"focus_position"},
                   notes="Measured on #274 (2026-12-12): pan 96.5 counts/deg, tilt 90.9; "
-                        "absolute moves ignore their speed and clamp at the end stops")
+                        "absolute moves ignore their speed and clamp at the end stops; gain takes 0..99, "
+                        "shutter 7..22; focus only drives (a direct position is ignored), ~50 units/s "
+                        "at speed 7, and its white balance mode reads EE")
 PROFILES = {p.name.lower(): p for p in (SONY, TONGVEO)}
 
 
@@ -319,6 +342,14 @@ class Drive:
         self._ask(m, "zoom", visca.zoom_absolute(self.profile.to_raw("zoom", self.cmd["zoom"])),
                   quiet="zoom" not in self.pushed)
 
+    def release(self, params):
+        """The camera was sent somewhere (Home, a preset): stop gliding, and follow it at once."""
+        for axis in AXES:
+            if self.cmd[axis] is not None:
+                self.held[axis] = float(params[axis])
+                self.moved_at[axis] = -math.inf
+        self.driving = {"pan_tilt": False, "zoom": False}
+
     def stop(self, actual, ranges):
         """Stop: halt at once; positions take readback (or where they were sent)."""
         m = Move(urgent=[visca.pan_tilt_stop(), visca.zoom_stop()])
@@ -340,6 +371,101 @@ class Drive:
         return m
 
 
+class Settings:
+    """Focus, exposure, white balance, Home and presets: each setting's command goes when its
+    parameter changes, each Trigger's when it fires. When the camera is found, its settings are
+    read once (visca.Client.ask) and taken into the parameters, so connecting changes none of them
+    (a mode outside the module's choices, such as the Tongveo's white balance EE, is left as the
+    parameter has it). Focus, read back with the position, is taken into `focus` while the focus
+    mode is auto, so switching to manual starts where autofocus left it."""
+    TRIGGERS = ("focus_one_push", "white_balance_one_push", "home", "recall", "store")
+
+    def __init__(self, profile):
+        self.profile = profile
+        self.last = None            # parameter -> value as last sent or taken; None until taken
+        self.asked_at = None
+        self.fired = None           # the Triggers' counts as last seen
+        self.focusing = None        # the focus drive last sent while focus_speed is off zero
+
+    def _can(self, feature):
+        return feature in self.profile.supports
+
+    def step(self, params, status, now, client):
+        """A frame: commands sent through `client`; returns (values to take into parameters,
+        whether the camera was sent somewhere: Home or a preset)."""
+        adopt, moved = {}, False
+        p, rb = self.profile, status["readback"]
+        names = [n for n in SETTINGS if self._can(_feature(n))]
+        if self.last is None:
+            if self.asked_at is None:
+                client.ask(names)
+                self.asked_at = now
+            missing = [n for n in names if n not in rb and n not in status["unread"]]
+            if missing and now - self.asked_at < TAKE_SETTINGS:
+                return adopt, moved
+            for n in names:
+                if n in rb:
+                    v = self._value(n, rb[n])
+                    if v is not None:
+                        adopt[n] = v
+            if self._can("focus_position") and "focus" in rb:
+                adopt["focus"] = min(max(p.from_raw("focus", rb["focus"]), 0.0), 1.0)
+            self.last = {n: adopt.get(n, params[n]) for n in (*SETTINGS, "focus")}
+            self.fired = {t: params[t] for t in self.TRIGGERS}
+            return adopt, moved
+        for n in names:                         # a setting changed: send it
+            v = params[n]
+            if v != self.last[n]:
+                self.last[n] = v
+                if n in MODES:
+                    sender = {"focus_mode": visca.focus_mode, "exposure": visca.exposure_mode,
+                              "white_balance": visca.white_balance_mode}[n]
+                    client.send(n, sender(v))
+                else:
+                    client.send(n, visca.setting(n, p.to_raw(n, float(v))))
+        if self._can("focus"):                  # focus_speed: drive it, in manual
+            s = float(params["focus_speed"]) if params["focus_mode"] == "manual" else 0.0
+            s = 0.0 if abs(s) < DEADZONE else s
+            drive = visca.focus_drive((s > 0) - (s < 0), int(math.ceil(abs(s) * 8)) - 1 if s else 0)
+            if drive != self.focusing:
+                if s or self.focusing is not None:
+                    client.send("focus_speed", drive)
+                self.focusing = drive if s else None
+        if self._can("focus_position"):
+            f = float(params["focus"])
+            if params["focus_mode"] == "auto":  # autofocus: the parameter follows the camera
+                if "focus" in rb:
+                    read = min(max(p.from_raw("focus", rb["focus"]), 0.0), 1.0)
+                    if abs(read - f) > 0.002:
+                        adopt["focus"] = read
+                        self.last["focus"] = read
+            elif f != self.last["focus"]:
+                self.last["focus"] = f
+                client.send("focus", visca.focus_absolute(p.to_raw("focus", f)))
+        fired = {t: params[t] != self.fired[t] for t in self.TRIGGERS}
+        self.fired = {t: params[t] for t in self.TRIGGERS}
+        preset = int(round(float(params["preset"])))
+        for t, payload, feature in (("focus_one_push", visca.focus_one_push(), "focus"),
+                                    ("white_balance_one_push", visca.white_balance_one_push(), "white_balance"),
+                                    ("home", visca.home(), "home"),
+                                    ("recall", visca.preset_recall(preset), "presets"),
+                                    ("store", visca.preset_store(preset), "presets")):
+            if fired[t] and self._can(feature):
+                client.send(t, payload)
+                moved = moved or t in ("home", "recall")
+        return adopt, moved
+
+    def _value(self, name, raw):
+        """A setting's raw reading as its parameter's value, or None (a mode it hasn't)."""
+        if name in MODES:
+            return next((k for k, b in MODES[name].items() if b == raw), None)
+        return min(max(self.profile.from_raw(name, raw), 0.0), 1.0)
+
+
+def _feature(param):
+    return next(f for f, ps in FEATURES.items() if param in ps)
+
+
 class PtzService:
     """The PTZ module's service ("services": ["ptz"]; see the module docstring). Sets nothing."""
     watched = False
@@ -350,6 +476,7 @@ class PtzService:
         self.client = None
         self.opened = None                  # the address the client talks to
         self.drive = None
+        self.settings = None
         self.profile = SONY
         self.profile_known = True
         self._stops = None                  # the stop Trigger's count as last seen
@@ -399,7 +526,11 @@ class PtzService:
             self._adopt(inst, move.adopt)
         self._stops = stops
         blind = {a for a, inquiry in (("pan", "pan_tilt"), ("tilt", "pan_tilt"), ("zoom", "zoom"))
-                 if inquiry in status["unsupported"]}
+                 if inquiry in status["unread"]}
+        adopt, moved = self.settings.step(params, status, now, self.client)
+        if moved:
+            self.drive.release(params)
+        self._adopt(inst, adopt)
         move = self.drive.step(params, self._ranges(inst), dt, now, actual, blind)
         for kind, payload in move.commands.items():
             self.client.send(kind, payload)
@@ -419,34 +550,42 @@ class PtzService:
     @staticmethod
     def _adopt(inst, values):
         for pid, v in values.items():
-            inst.values.set(pid, [float(v)])
+            inst.values.set(pid, [v if isinstance(v, str) else float(v)])
 
     def _open(self, address, profile):
         if address != self.opened:
             self._close()
             self.opened = address
             if address is not None:
-                self.client = self.client_factory(address)
+                polled = ("pan_tilt", "zoom", *(("focus",) if "focus_position" in profile.supports else ()))
+                self.client = self.client_factory(address, inquiries=polled)
         self.profile = profile
         self.drive = Drive(profile)         # a new camera or profile: take its position afresh
+        self.settings = Settings(profile)
 
     def take_over(self, old):
         """Carry on with the old service's camera (a live edit)."""
-        for k in ("client", "opened", "drive", "profile", "profile_known", "_stops", "_time"):
+        for k in ("client", "opened", "drive", "settings", "profile", "profile_known", "_stops", "_time"):
             setattr(self, k, getattr(old, k))
         old._handed = True
 
     def report(self):
-        """{"status", "error", "readback", "unsupported"} for the page."""
+        """{"status", "error", "readback", "unsupported"} for the page: unsupported lists the
+        parameters of what the profile says the camera can't do, or a command it refused."""
+        params = {q for ps in FEATURES.values() for q in ps}
+        lacking = {q for f, ps in FEATURES.items() if f not in self.profile.supports for q in ps}
         if self.opened is None:
             return {"status": "No camera: set its address (host or host:port)", "error": None,
-                    "readback": {}, "unsupported": []}
+                    "readback": {}, "unsupported": sorted(lacking)}
         host, port = self.opened
         s = self.client.status() if self.client else {"answering": False, "error": None, "readback": {},
-                                                       "unsupported": [], "read_at": None}
+                                                       "unsupported": [], "unread": [], "read_at": None}
+        refused = {q for k in s["unsupported"] for q in (FEATURES[k] if k in FEATURES else (k,) if k in params else ())}
         rb = {axis: round(self.profile.from_raw(axis, s["readback"][axis]), 3)
               for axis in AXES if axis in s["readback"]}
         where = "  ".join(f"{a} {v:+.3f}" if a != "zoom" else f"{a} {v:.3f}" for a, v in rb.items())
+        if "focus" in s["readback"] and "focus_position" in self.profile.supports:
+            where += f"  focus {self.profile.from_raw('focus', s['readback']['focus']):.3f}"
         state = "answering" if s["answering"] else "not answering"
         outside = [a for a, v in rb.items() if not (-1.05 if a != "zoom" else -0.05) <= v <= 1.05]
         if outside:
@@ -454,7 +593,7 @@ class PtzService:
         profile = self.profile.name if self.profile_known else f"{self.profile.name} (profile not found)"
         return {"status": f"VISCA {host}:{port}, {profile}: {state}" + (f"  ·  {where}" if where else ""),
                 "error": s["error"], "readback": rb, "answering": s["answering"],
-                "unsupported": s["unsupported"]}
+                "unsupported": sorted(lacking | refused)}
 
     def _close(self):
         if self.client is not None:

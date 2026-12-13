@@ -82,7 +82,10 @@
   "ptz": {
     "pan_mode": ["position", "speed"],
     "tilt_mode": ["position", "speed"],
-    "zoom_mode": ["position", "speed"]
+    "zoom_mode": ["position", "speed"],
+    "focus_mode": ["auto", "manual"],
+    "exposure": ["auto", "manual", "shutter_priority", "iris_priority"],
+    "white_balance": ["auto", "indoor", "outdoor", "one_push", "manual"]
   },
   "router": {
     "quantize": ["immediate", "next_beat", "next_bar"]
