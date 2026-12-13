@@ -891,3 +891,17 @@ def test_the_rack_grades_and_mirrors_another_apps_picture(ctx):
     assert out[..., :3].max() > 0.3
     np.testing.assert_allclose(out, out[:, ::-1], atol=0.03)
     assert np.abs(graded - out).mean() > 0.01            # mirrored: not the graded picture as it was
+
+
+def test_the_show_name_is_reserved_a_show_section_survives_load_and_resave(ctx, tmp_path):
+    """The `show` section is reserved for a Show (docs/media-server.md, ADR 0009): the timeline is
+    deferred to a show controller, and nothing else may claim the name. Whatever is there is
+    kept as it is."""
+    patch = json.loads(json.dumps(TWO_PATTERNS))
+    patch["show"] = {"tracks": [{"layer": 1, "clips": [{"from": 0.0, "to": 12.5, "chain": "left"}]}],
+                     "cues": [{"at": 4.0, "fire": ["/lumensynth/fringes/take"], "hold": True}]}
+    (tmp_path / "in.json").write_text(json.dumps(patch), encoding="utf-8")
+    with make_host(ctx) as host:
+        host.open_patch(tmp_path / "in.json")
+        host.save_patch(tmp_path / "out.json")
+    assert json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["show"] == patch["show"]

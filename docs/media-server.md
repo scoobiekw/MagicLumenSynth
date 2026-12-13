@@ -5,6 +5,12 @@ The user settled the direction question by question; the decisions are ADRs 0001
 `docs/adr/`, and section 7 lists them. What it asks of the next few releases is small: see
 "Plumbing worth laying soon".
 
+**The timeline is deferred to a show controller** (2026-12-13, ADR 0009, #324). Chataigne (or
+another show controller) runs the show: its sequences and cues drive the Transport and the
+patch over OSC, and it reads the patch through OSCQuery. Steps 5, 6 and 9 below are deferred.
+The `show` name stays reserved in the patch. The rest of this plan (the Compositor, Media,
+the Transport, input regions) stands.
+
 Today MagicLumenSynth is a modular live instrument. A **Patch** of **Instances** joined by
 **Wires** makes the **Composition**, which goes out through **Outputs** in time with the **Master
 clock**. The user wants an optional second way of working, the way a media server works:
@@ -216,7 +222,8 @@ Two questions remain:
 
 **Space B with Time T2, on a Transport** (ADRs 0001 and 0002). In short, the media server is a *view* of a patch:
 - a Compositor module holds the layers;
-- a Show section in the patch holds a timeline that drives them;
+- a Show section in the patch holds a timeline that drives them (deferred: a show controller
+  runs the show instead, ADR 0009);
 - Media modules are sources whose position follows the Transport;
 - Mappings take regions of the canvas.
 
@@ -231,14 +238,15 @@ Each of these is small and useful on its own, and each keeps a door open.
 |------|---------|------|
 | **Keep `time` as host time.** Document in `graph.py`'s shader contract that `time` never jumps or stops, and that a show position, when it comes, is a separate uniform. | Stops a future module from using `time` as a playhead, which would break on the first locate. | XS |
 | **A Transport object beside `MasterClock`**: position (s), playing, rate, and `locate`. Free-running by default, not yet in shaders or the UI. OSC under `/lumensynth/transport/…`. **Built (#327):** `transport.py`, with loop and length; a Media follows it with `follow` and `start_at`. | Media modules and cue points need it. Building it first lets it be tested headless and gives the clock pane a home for a TRT readout. | S |
-| **Patch room for a `"show"` section.** Unknown top-level fields already survive a save, so this is only reserving the name, and a load test that a `show` section round-trips. | So no one claims the name for something else. | XS |
+| **Patch room for a `"show"` section.** Unknown top-level fields already survive a save, so this is only reserving the name, and a load test that a `show` section round-trips. **Done (#332):** `tests/test_lumensynth_patches.py`. The name stays reserved while the timeline is deferred (ADR 0009). | So no one claims the name for something else. | XS |
 | **#65's input region as a shared idea** (ADR 0004). Spell the region (`from`, frame-relative 0..1, +y down) once, and give Video Out and Full Screen it as an optional instance field. Make `SendService`'s texture size per Output, not `graph.size`. | #65 is being built. If its region is Mapping-only, idea 2 later means a second, different region. | S, inside #65 |
 | **Per-port parameters on growing inputs**, not only outputs. | The Compositor needs it; so might a Mapping's per-input settings. It is generic graph work, best done when the first module asks for it. | M, when needed |
 | **Pick step H's audio library (#123) with output in mind** (ADR 0003). `sounddevice` does both; a loopback-only choice would not. | Avoids a second audio library later. | XS (a note on #123) |
 | **Media position and duration as host-owned state, published as Measurements.** Design the Media module's state this way from the first spike, even before a timeline exists. | A free-running clip module is useful live, and it needs no timeline to ship. | M (the module) |
 
-Not now: the Compositor itself, the timeline, the canvas editor, audio output and a cheaper
-wire format. Each is its own spec when the major version starts.
+Not now: the Compositor itself, the canvas editor, audio output and a cheaper wire format.
+Each is its own spec when the major version starts. The timeline is deferred to a show
+controller (ADR 0009).
 
 ## 6. Order and rough size, when the time comes
 
@@ -249,11 +257,11 @@ wire format. Each is its own spec when the major version starts.
 | 2 | Media module (video and stills): decode thread, host-owned position, Measurements, Triggers | M |
 | 3 | Per-port parameters on growing inputs; the Compositor module | M |
 | 4 | Canvas editor pane: layers on the canvas, Output regions drawn over it | M–L |
-| 5 | Show section and timeline model: tracks to Compositor inputs, clips as spans, keyframes, cue points, Transport-driven | L |
-| 6 | Timeline pane | L |
+| 5 | ~~Show section and timeline model: tracks to Compositor inputs, clips as spans, keyframes, cue points, Transport-driven~~ deferred: Chataigne (or another show controller) drives the Transport and the patch over OSC and OSCQuery (ADR 0009) | ~~L~~ |
+| 6 | ~~Timeline pane~~ deferred: Chataigne (or another show controller) drives the Transport and the patch over OSC and OSCQuery (ADR 0009) | ~~L~~ |
 | 7 | Audio output: device, Media audio, sync | M |
 | 8 | Spike: RGBA16F wires (memory and precision against the Pattern and Mixer tests) | S–M |
-| 9 | Timecode chase (LTC/MTC) and following the Master clock in bars | S–M |
+| 9 | ~~Timecode chase (LTC/MTC) and following the Master clock in bars~~ deferred: Chataigne (or another show controller) drives the Transport and the patch over OSC and OSCQuery (ADR 0009). Chataigne chases and sends LTC and MTC, and joins Link | ~~S–M~~ |
 
 ## 7. Decisions (2026-12-10)
 
@@ -270,6 +278,7 @@ Put to the user as questions and answered:
 | Outputs smaller than the canvas | One input region, shared by Mapping, Video Out and Full Screen | 0004 |
 | Glossary | Compositor, Transport, Show, Cue, Media and Clip are added | - |
 | A Compositor's inputs in the UI | Layers; Magic Moire Studio's sense becomes **Pattern layer** (#202) | - |
+| Build the timeline, its pane and timecode chase in the app? (2026-12-13, #324) | No: a show controller (Chataigne) runs the show over OSC and OSCQuery; the `show` name stays reserved | 0009 |
 
 Still open:
 - the video decoder (spike, step 1).
