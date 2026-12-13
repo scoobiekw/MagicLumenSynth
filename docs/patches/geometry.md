@@ -66,6 +66,8 @@ curved fringes across the whole frame.
   between them show.
 - On **Spin off-centre**, set Pivot to (0.5, 0.5): the turn moves back to the centre. Then try
   Edge black: the turning frame floats on black.
+- On **Quad mirror**, set Mirror to quad flipped: the same four-way mirror, each quarter turned
+  round, so the source's top-left corner meets at the centre and its middle sits in the corners.
 - On **Quad mirror**, set Mirror to kaleidoscope and Segments to 6.
 - On any of them, set **Weight** to 1 s, then change Position or Scale by hand: the change
   starts slowly, eases in and keeps its momentum, as if the picture had mass.
