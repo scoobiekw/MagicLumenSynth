@@ -116,3 +116,16 @@ def test_osc_moves_the_keystone_with_feedback(ctx):
         assert host.apply_control_message("/lumensynth/map1/keystone/reset", [])
         assert dict(host.controls())["/lumensynth/map1/keystone/2"] == [1, 0]
         assert not host.apply_control_message("/lumensynth/map1/keystone/5", [0, 0])
+
+
+def test_mask_handles_go_through_the_perspective_and_a_replaced_mapping_restarts_the_frame(ctx):
+    m = surfaces({})
+    m["masks"] = [{"id": "mask1", "points": [[0.5, 0.5], [1, 0], [1, 1]],
+                   "handles": [[[0.5, 0.5], [0.5, 0.5]], None, None]}]
+    with make_host(ctx) as host:
+        host.load_patch(mapped(m))
+        keystone(host, TRAPEZOID)
+        got = host.mapping("map1")["mapping"]["masks"][0]["handles"][0]
+        assert np.allclose(got, [[0.5, 1 / 3], [0.5, 1 / 3]], atol=1e-9)    # the centre's place
+        host.apply_edits([{"op": "map", "id": "map1", "mapping": surfaces({})}])
+        assert host.mapping("map1")["keystone"] == [[0, 0], [1, 0], [1, 1], [0, 1]]

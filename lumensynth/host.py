@@ -1883,6 +1883,8 @@ class Host:
         for e in edits:
             op = e.get("op") if isinstance(e, dict) else None
             if op not in mapping_module.HOST_OPS:
+                if op == mapping_module.MAP:        # surfaces replaced: the keystone frame starts again
+                    self._keystone.pop(str(e.get("id", "")), None)
                 out.append(e)
                 continue
             if op == mapping_module.MAP_BLEND:        # several Mappings: a `map` edit each

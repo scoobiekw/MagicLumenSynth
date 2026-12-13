@@ -853,7 +853,14 @@ def keystone(mapping, frame, edit, size):
               + [[m["id"], n] for m in mapping["masks"] for n in range(1, len(m["points"]) + 1)])
     if not points:
         return to, []
-    return to, transform(mapping, {"which": "to", "points": points, "keystone": [frame, to]}, size)
+    moves = transform(mapping, {"which": "to", "points": points, "keystone": [frame, to]}, size)
+    h = regions.homography(frame, to)       # bezier handles: through it too, after their points
+    for m in mapping["masks"]:
+        for which, side in (("in", 0), ("out", 1)):
+            pts = [[n, *regions.apply(h, hs[side])] for n, hs in enumerate(m["handles"] or [], 1) if hs]
+            if pts:
+                moves.append({"op": MAP_POINTS, "mask": m["id"], "which": which, "points": pts})
+    return to, moves
 
 
 def _keystone(picked, masks, edit, size):
