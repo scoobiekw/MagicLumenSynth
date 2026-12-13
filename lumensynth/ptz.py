@@ -161,6 +161,18 @@ def profile_named(name):
     return PROFILES.get(str(name or "").strip().lower())
 
 
+def glide(at, want, lo, hi, reach):
+    """A glide's next step from `at` towards `want`, at most `reach`, within the Range lo..hi
+    (from outside it, from its nearest end). NDI In's PTZ (ndi_ptz.py) glides with it too."""
+    inside = min(max(at, lo), hi)
+    return inside + max(-reach, min(min(max(want, lo), hi) - inside, reach))
+
+
+def ranges(inst, ids=AXES):
+    """The Range (Min..Max, #284) of each of `inst`'s parameters `ids`: their limits."""
+    return {a: inst.values.range(inst.manifest.parameter(a)) for a in ids}
+
+
 @dataclass
 class Move:
     """What one frame asks of the camera: commands by kind (visca.Client slots), urgent ones
@@ -241,11 +253,8 @@ class Drive:
                     self._take(m, axis, a, lo, hi, now, moved=False)   # moved by something else
                 continue                        # nothing has set it: leave the camera be
             self.held[axis] = None
-            inside = min(max(c, lo), hi)        # from outside the Range: glide from its nearest end
-            target = min(max(want, lo), hi)
-            if target != c:
-                reach = limit * p.top(axis) * dt
-                self.cmd[axis] = inside + max(-reach, min(target - inside, reach))
+            if min(max(want, lo), hi) != c:
+                self.cmd[axis] = glide(c, want, lo, hi, limit * p.top(axis) * dt)
                 self.moved_at[axis] = now
                 self.pushed.add(axis)
             elif (a is not None and now - self.moved_at[axis] > ADOPT_AFTER
@@ -548,7 +557,7 @@ class PtzService:
 
     @staticmethod
     def _ranges(inst):
-        return {a: inst.values.range(inst.manifest.parameter(a)) for a in AXES}
+        return ranges(inst)
 
     def _actual(self, status, now):
         """Readback in module units, if fresh enough to act on."""

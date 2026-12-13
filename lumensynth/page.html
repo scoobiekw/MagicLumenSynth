@@ -81,7 +81,8 @@
      unit never pushes ~ out under the MIDI buttons; the slider gives way instead */
   .param { display: grid; grid-template-columns: 92px 1fr minmax(88px, max-content); gap: 6px; align-items: center; padding: 1px 0; }
   .param[hidden] { display: none; }        /* a row shown_by a toggle that is off */
-  .param.unsupported { opacity: 0.45; }     /* a PTZ control its camera can't do (ptz.py) */
+  .group[hidden] { display: none; }        /* NDI In's PTZ groups, for a source without PTZ (ndi_ptz.py) */
+  .param.unsupported { opacity: 0.45; }     /* a PTZ control its camera can't do (ptz.py, ndi_ptz.py) */
   .param.unsupported > .label::after { content: " · not supported"; color: var(--dim); }
   .param .label { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .param > select, .param > input { min-width: 0; max-width: 100%; }  /* a list or text box shrinks in a narrow pane too */
@@ -1657,7 +1658,9 @@ function render(s) {
         + (r && r.via ? ` · ${r.via}` : "");
       u.sends.textContent = !r ? `${inst.receives_over}: not receiving`
         : r.error ? `${inst.receives_over}: ${r.error}`
-        : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`;
+        : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`
+          + (inst.ndi_ptz && inst.ndi_ptz.supported ? " · PTZ" : "")
+          + (inst.ndi_ptz && inst.ndi_ptz.error ? ` · PTZ: ${inst.ndi_ptz.error}` : "");
       const list = document.getElementById(`sources-${inst.id}`);
       const want = JSON.stringify(inst.sources);
       if (list && list.dataset.names !== want) {
@@ -1669,6 +1672,15 @@ function render(s) {
     if (inst.ptz) {                     // a PTZ's camera (ptz.py): whether it answers, where it reads
       u.sends.textContent = inst.ptz.error || inst.ptz.status || "";
       for (const [id, row] of Object.entries(u.rowEls)) row.classList.toggle("unsupported", inst.ptz.unsupported.includes(id));
+    }
+    if (inst.ndi_ptz) {                 // NDI In's PTZ (ndi_ptz.py): its groups show only for a source that takes PTZ
+      const p = inst.ndi_ptz;
+      for (const id of p.params) {
+        const row = u.rowEls[id];
+        if (!row) continue;
+        row.classList.toggle("unsupported", p.unsupported.includes(id));
+        row.closest(".group").hidden = !p.supported;
+      }
     }
     if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
       u.sends.textContent = inst.media.error || inst.media.status || "";

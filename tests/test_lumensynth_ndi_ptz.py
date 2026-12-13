@@ -1,0 +1,384 @@
+"""NDI In's PTZ control (scoobiekw/MagicLumenSynth#338; ndi_ptz.py): the calls it makes on a
+stand-in for cyndilib's Receiver.ptz, from its moving without I/O (ndi_ptz.Control), through its
+Worker (coalesced, rate-limited, Stop first), and through the headless Host with a stand-in NDI
+receiver.
+
+Expected calls and their arguments come from cyndilib 0.1.4's PTZ methods (receiver.pyx): pan
+and tilt -1..1 (left, down), zoom 0..1 (wide), set_focus 0 at infinity, pan_and_tilt's pan speed
++1 to the left, focus speed +1 in (near), presets 0..99, a Recall's speed 0..1. The real camera
+is checked by hand (its NDI|HX source), never with Store."""
+import os
+import sys
+import threading
+import time
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host, ndi_ptz  # noqa: E402
+from lumensynth.ndi_ptz import REPEAT, TOP, Control, Worker  # noqa: E402
+from lumensynth.receives import CpuReceiver, NdiReceiver, Receives  # noqa: E402
+
+FULL = {"pan": (-1.0, 1.0), "tilt": (-1.0, 1.0), "zoom": (0.0, 1.0)}
+
+
+def params(**changes):
+    p = {"pan": 0.0, "tilt": 0.0, "zoom": 0.0, "pan_mode": "position", "tilt_mode": "position",
+         "zoom_mode": "position", "pan_speed": 0.0, "tilt_speed": 0.0, "zoom_speed": 0.0,
+         "focus_mode": "auto", "focus": 0.5, "focus_speed": 0.0, "exposure": "auto", "gain": 0.0,
+         "shutter": 0.5, "iris": 0.5, "white_balance": "auto", "white_balance_one_push": 0,
+         "red_gain": 0.5, "blue_gain": 0.5, "preset": 0.0, "recall": 0, "store": 0,
+         "max_speed": 0.25, "stop": 0, "command_rate": 20.0}
+    p.update(changes)
+    return p
+
+
+def started(**at):
+    """A Control that has connected with the parameters `at`."""
+    c = Control()
+    assert c.step(params(**at), FULL, 0.0, 0.0).commands == {}
+    return c
+
+
+# ---------------------------------------------------------------- moving, without I/O
+
+def test_connecting_sends_nothing():
+    c = started(pan=0.4, zoom=0.7, focus_mode="manual", exposure="manual", white_balance="indoor")
+    assert c.step(params(pan=0.4, zoom=0.7, focus_mode="manual", exposure="manual", white_balance="indoor"),
+                  FULL, 0.02, 0.02).commands == {}
+
+
+def test_the_first_move_goes_straight_there_and_sends_tilt_as_it_is():
+    c = started()
+    m = c.step(params(pan=0.5, tilt=-0.25), FULL, 0.02, 0.02)
+    assert m.commands == {"pan_tilt": ("set_pan_and_tilt_values", (0.5, -0.25))}
+
+
+def test_position_glides_within_max_speed():
+    c = started()
+    c.step(params(pan=0.1), FULL, 0.02, 0.0)                    # known now: 0.1
+    m = c.step(params(pan=0.9, max_speed=0.5), FULL, 0.1, 0.1)
+    step = 0.5 * TOP["pan"] * 0.1                               # max_speed x the nominal top, a tenth of a second
+    assert m.commands["pan_tilt"] == ("set_pan_and_tilt_values", (pytest.approx(0.1 + step), 0.0))
+    for k in range(40):
+        m = c.step(params(pan=0.9, max_speed=0.5), FULL, 0.1, 0.2 + k / 10)
+    assert c.cmd["pan"] == 0.9 and m.commands == {}             # there, and nothing more to send
+
+
+def test_position_keeps_inside_the_range():
+    c = started()
+    narrow = {**FULL, "pan": (-0.2, 0.3), "zoom": (0.1, 0.6)}
+    m = c.step(params(pan=1.0, zoom=0.9), narrow, 0.02, 0.02)
+    assert m.commands == {"pan_tilt": ("set_pan_and_tilt_values", (0.3, 0.0)), "zoom": ("set_zoom_level", (0.6,))}
+
+
+def test_speed_mode_drives_with_ndis_signs_repeats_and_stops_on_release():
+    c = started(pan_mode="speed", tilt_mode="speed")
+    m = c.step(params(pan_mode="speed", tilt_mode="speed", pan_speed=1.0, tilt_speed=-0.5, max_speed=0.5), FULL, 0.02, 1.0)
+    assert m.commands == {"pan_tilt": ("pan_and_tilt", (-0.5, -0.25))}     # right is NDI's -1
+    held = params(pan_mode="speed", tilt_mode="speed", pan_speed=1.0, tilt_speed=-0.5, max_speed=0.5)
+    assert c.step(held, FULL, 0.02, 1.0 + REPEAT / 2).commands == {}
+    assert c.step(held, FULL, 0.02, 1.0 + REPEAT).commands == {"pan_tilt": ("pan_and_tilt", (-0.5, -0.25))}
+    m = c.step(params(pan_mode="speed", tilt_mode="speed", pan_speed=0.01), FULL, 0.02, 2.0)   # in the deadzone
+    assert m.commands == {"pan_tilt": ("pan_and_tilt", (0.0, 0.0))}
+    assert c.step(params(pan_mode="speed", tilt_mode="speed"), FULL, 0.02, 3.0).commands == {}
+
+
+def test_a_position_change_waits_while_the_other_axis_drives_and_after_a_drive_nothing_moves():
+    c = started(pan_mode="speed")
+    c.step(params(pan_mode="speed", pan_speed=1.0, tilt=0.5), FULL, 0.02, 0.0)
+    assert "set_pan_and_tilt_values" not in str(c.step(params(pan_mode="speed", pan_speed=1.0, tilt=0.5), FULL, 0.02, 0.01).commands)
+    m = c.step(params(pan_mode="speed", tilt=0.5), FULL, 0.02, 0.1)        # released: the stop, and tilt goes
+    assert m.commands["pan_tilt"] == ("pan_and_tilt", (0.0, 0.0))
+    m = c.step(params(pan_mode="speed", tilt=0.5), FULL, 0.02, 0.2)
+    assert m.commands == {"pan_tilt": ("set_pan_and_tilt_values", (0.0, 0.5))}
+    m = c.step(params(pan=0.0, tilt=0.5), FULL, 0.02, 0.3)                 # back to position: pan not set since
+    assert m.commands == {}
+
+
+def test_zoom_in_both_modes():
+    c = started()
+    assert c.step(params(zoom=0.4), FULL, 0.02, 0.0).commands == {"zoom": ("set_zoom_level", (0.4,))}
+    m = c.step(params(zoom_mode="speed", zoom_speed=-1.0, max_speed=0.5), FULL, 0.02, 0.1)
+    assert m.commands == {"zoom": ("zoom", (-0.5,))}                       # out, at max speed
+    assert c.step(params(zoom_mode="speed"), FULL, 0.02, 0.2).commands == {"zoom": ("zoom", (0.0,))}
+
+
+def test_each_setting_makes_its_call():
+    c = started()
+    steps = [(dict(focus_mode="manual", focus=0.25), {"focus": ("set_focus", (0.75,))}),     # NDI: 0 is far
+             (dict(focus_mode="manual", focus=1.0), {"focus": ("set_focus", (0.0,))}),
+             (dict(focus_mode="manual", focus=1.0, focus_speed=-1.0), {"focus_speed": ("focus", (1.0,))}),  # near
+             (dict(focus_mode="auto", focus=1.0), {"focus": ("autofocus", ())}),
+             (dict(exposure="manual", iris=0.2, gain=0.3, shutter=0.4), {"exposure": ("set_exposure_fine", (0.2, 0.3, 0.4))}),
+             (dict(exposure="manual", iris=0.2, gain=0.6, shutter=0.4), {"exposure": ("set_exposure_fine", (0.2, 0.6, 0.4))}),
+             (dict(exposure="auto"), {"exposure": ("exposure_auto", ())}),
+             (dict(white_balance="outdoor"), {"white_balance": ("white_balance_outdoor", ())}),
+             (dict(white_balance="manual", red_gain=0.7), {"white_balance": ("set_white_balance", (0.7, 0.5))}),
+             (dict(white_balance="one_push"), {"white_balance": ("white_balance_oneshot", ())}),
+             (dict(white_balance="one_push", white_balance_one_push=1), {"white_balance_one_push": ("white_balance_oneshot", ())})]
+    for k, (changes, want) in enumerate(steps):
+        m = c.step(params(**changes), FULL, 0.02, k)
+        assert {kind: call for kind, call in m.commands.items() if kind != "focus_speed" or "focus_speed" in want} == want, changes
+
+
+def test_recall_and_store_take_the_preset_and_a_recall_loses_the_position():
+    c = started()
+    c.step(params(pan=0.5), FULL, 0.02, 0.0)
+    m = c.step(params(pan=0.5, preset=7.0, recall=1, max_speed=0.4), FULL, 0.02, 0.1)
+    assert m.commands == {"recall": ("recall_preset", (7, 0.4))}           # at max speed
+    assert c.step(params(pan=0.5, preset=7.0, recall=1), FULL, 0.02, 0.2).commands == {}   # not pulled back
+    m = c.step(params(pan=0.5, preset=120.0, recall=1, store=1), FULL, 0.02, 0.3)
+    assert m.commands == {"store": ("store_preset", (99,))}                # NDI's presets end at 99
+
+
+def test_stop_halts_at_once_and_positions_keep_what_was_last_sent():
+    c = started(zoom_mode="speed")
+    c.step(params(zoom_mode="speed", pan=0.1), FULL, 0.02, 0.0)
+    c.step(params(zoom_mode="speed", pan=0.9, zoom_speed=1.0), FULL, 0.1, 0.1)   # gliding, and zooming
+    m = c.stop(FULL)
+    assert m.urgent == [("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("focus_speed", "focus", (0.0,))]
+    assert m.adopt["pan"] == pytest.approx(0.1 + 0.25 * TOP["pan"] * 0.1) and m.adopt["zoom_speed"] == 0.0
+    assert "zoom" not in m.adopt                                           # driven: not known
+    after = params(zoom_mode="speed", **m.adopt)
+    assert c.step(after, FULL, 0.02, 0.2).commands == {}                   # stays stopped
+
+
+# ---------------------------------------------------------------- the worker, on a stand-in
+
+class FakePtz:
+    """Stands in for cyndilib's Receiver.ptz: records each call; those in `refuse` answer False
+    (the SDK's "not supported"), the rest True."""
+
+    def __init__(self, refuse=()):
+        self.calls, self.refuse, self.lock = [], set(refuse), threading.Lock()
+
+    def __getattr__(self, method):
+        if method.startswith("_"):
+            raise AttributeError(method)
+
+        def call(*args):
+            with self.lock:
+                self.calls.append((time.monotonic(), method, args))
+            return method not in self.refuse
+        return call
+
+    def methods(self):
+        with self.lock:
+            return [(m, a) for _, m, a in self.calls]
+
+
+def wait_for(cond, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
+
+
+def test_the_worker_coalesces_and_keeps_to_the_rate():
+    fake, w = FakePtz(), Worker(rate=10)
+    try:
+        w.target(fake)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 1.0:
+            w.send("pan_tilt", "set_pan_and_tilt_values", (time.monotonic() - t0, 0.0))
+            time.sleep(0.005)
+        assert wait_for(lambda: not w.slots, 0.5)
+        times = [t for t, _, _ in fake.calls]
+        assert 8 <= len(times) <= 12                                       # 10 a second, not 200
+        assert fake.calls[-1][2][0] > 0.9                                  # the newest value won
+    finally:
+        w.close()
+
+
+def test_stop_goes_ahead_of_what_waits_and_closing_stops_the_camera():
+    fake, w = FakePtz(), Worker(rate=1)
+    try:
+        w.target(fake)
+        w.send("zoom", "set_zoom_level", (0.1,))
+        assert wait_for(lambda: len(fake.calls) == 1, 1.0)                 # the beat is spent
+        w.send("pan_tilt", "pan_and_tilt", (0.5, 0.0))
+        w.urgent(ndi_ptz.STOPS, clear=("pan_tilt",))
+        assert wait_for(lambda: len(fake.calls) == 4, 0.3)                 # at once, not a second later
+        assert fake.methods()[1:] == [("pan_and_tilt", (0.0, 0.0)), ("zoom", (0.0,)), ("focus", (0.0,))]
+    finally:
+        w.close(last=ndi_ptz.STOPS)
+    assert fake.methods()[-3:] == [("pan_and_tilt", (0.0, 0.0)), ("zoom", (0.0,)), ("focus", (0.0,))]
+    assert ("pan_and_tilt", (0.5, 0.0)) not in fake.methods()              # dropped by the Stop
+
+
+def test_a_refused_call_marks_its_kind():
+    fake, w = FakePtz(refuse={"set_exposure_fine"}), Worker(rate=50)
+    try:
+        w.target(fake)
+        w.send("exposure", "set_exposure_fine", (0.5, 0.5, 0.5))
+        w.send("zoom", "set_zoom_level", (0.5,))
+        assert wait_for(lambda: len(fake.calls) == 2, 1.0)
+        assert w.status()["refused"] == ["exposure"]
+    finally:
+        w.close()
+
+
+# ---------------------------------------------------------------- NDI In through the Host
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+class PtzFeed(CpuReceiver):
+    """A stand-in NDI receiver: a grey picture, and a FakePtz while `ptz` is set (its source takes PTZ)."""
+
+    def __init__(self, ptz):
+        super().__init__()
+        self.ptz, self.source, self.closed = ptz, "CAMERA (NDI|HX)", False
+
+    def ptz_target(self):
+        return self.ptz
+
+    def latest(self):
+        return np.full((2, 2, 4), 128, np.uint8)
+
+    def close(self):
+        self.closed = True
+        self.release()
+
+
+class Running:
+    def __init__(self, ctx, ptz, **values):
+        self.feed = PtzFeed(ptz)
+        self.host = Host((8, 4), ctx=ctx, receivers=lambda system, name, options, receives: self.feed)
+        self.t0 = time.monotonic()
+        self.host.load_patch({"format": 3, "instances": [{"id": "in1", "module": "ndi_in", "params": values}], "wires": []})
+        self.host.watch(["in1"])
+
+    def run(self, seconds, until=None):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.host.set_time(time.monotonic() - self.t0)
+            self.host.run_frame()
+            if until is not None and until():
+                return True
+            time.sleep(1 / 120)
+        return until is None
+
+    def send(self, param, *args):
+        self.host.apply_control_message(f"/lumensynth/in1/{param}", list(args))
+
+    def value(self, pid):
+        return self.host.graph.values(self.host.graph.instances["in1"])[pid]
+
+    def report(self):
+        return self.host.service("in1", "ndi").ptz.report()
+
+
+@pytest.fixture
+def running(ctx):
+    made = []
+
+    def make(ptz, **values):
+        r = Running(ctx, ptz, **values)
+        made.append(r)
+        return r
+    yield make
+    for r in made:
+        r.host.release()
+
+
+def test_a_source_without_ptz_hides_the_controls_and_gets_no_calls(running):
+    r = running(None)
+    r.run(0.3)
+    rep = r.report()
+    assert rep["supported"] is False and "pan" in rep["params"] and "source" not in rep["params"]
+    r.send("pan", 0.5)
+    r.run(0.2)
+    assert r.host.service("in1", "ndi").ptz.worker is None
+
+
+def test_a_ptz_source_is_moved_by_the_modules_parameters(running):
+    fake = FakePtz()
+    r = running(fake, max_speed=1.0)
+    r.run(0.3)
+    assert r.report()["supported"] is True and fake.calls == []           # connecting sends nothing
+    r.send("zoom", 0.5)
+    r.send("white_balance", "indoor")
+    assert r.run(1.0, until=lambda: ("white_balance_indoor", ()) in fake.methods())
+    assert ("set_zoom_level", (0.5,)) in fake.methods()
+
+
+def test_recall_with_an_argument_sets_the_preset(running):
+    fake = FakePtz()
+    r = running(fake, max_speed=0.5)
+    r.run(0.3)
+    r.send("recall", 3)
+    assert r.value("preset") == 3
+    assert r.run(1.0, until=lambda: ("recall_preset", (3, 0.5)) in fake.methods())
+
+
+def test_stop_halts_the_source_and_zeroes_the_speeds(running):
+    fake = FakePtz()
+    r = running(fake, pan_mode="speed")
+    r.run(0.3)
+    r.send("pan_speed", -1.0)
+    assert r.run(1.0, until=lambda: ("pan_and_tilt", (0.25, 0.0)) in fake.methods())   # left: NDI's +
+    r.send("stop")
+    assert r.run(0.5, until=lambda: fake.methods()[-1] == ("focus", (0.0,)))
+    assert r.value("pan_speed") == 0.0
+    assert ("pan_and_tilt", (0.0, 0.0)) in fake.methods()
+
+
+def test_removing_the_module_mid_drive_stops_the_source(running):
+    fake = FakePtz()
+    r = running(fake, zoom_mode="speed")
+    r.run(0.3)
+    r.send("zoom_speed", 1.0)
+    assert r.run(1.0, until=lambda: ("zoom", (0.25,)) in fake.methods())
+    r.host.apply_control_message("/lumensynth/instance/remove", ["in1"])
+    r.run(0.3)
+    assert fake.methods()[-2] == ("zoom", (0.0,))
+
+
+def test_what_the_source_refuses_shows_as_not_supported(running):
+    fake = FakePtz(refuse={"set_exposure_fine"})
+    r = running(fake)
+    r.run(0.3)
+    r.send("exposure", "manual")
+    assert r.run(1.0, until=lambda: "gain" in r.report()["unsupported"])
+    assert "pan" not in r.report()["unsupported"]
+
+
+def test_a_live_edit_keeps_the_worker_and_the_warm_up_sends_nothing(running):
+    fake = FakePtz()
+    r = running(fake)
+    r.run(0.3)
+    r.send("zoom", 0.3)
+    r.run(0.3)
+    worker = r.host.service("in1", "ndi").ptz.worker
+    sent = len(fake.calls)
+    r.host.apply_control_message("/lumensynth/instance/add", ["ndi_in", "in2"])
+    r.run(0.3)
+    assert r.host.service("in1", "ndi").ptz.worker is worker
+    assert len(fake.calls) == sent
+
+
+@pytest.mark.skipif(not os.environ.get("LUMENSYNTH_NDI_PTZ_SOURCE"),
+                    reason="set LUMENSYNTH_NDI_PTZ_SOURCE to an NDI source that takes PTZ to run it")
+def test_the_real_source_says_it_takes_ptz():
+    """Only asks: moving the real camera is checked by hand, with small slow moves."""
+    receives = Receives()
+    receiver = NdiReceiver(os.environ["LUMENSYNTH_NDI_PTZ_SOURCE"], receives.ndi_finder())
+    try:
+        assert wait_for(lambda: (receiver.poll(), receiver.ptz_target())[1] is not None, 10.0)
+    finally:
+        receiver.close()
+        receives.release()
