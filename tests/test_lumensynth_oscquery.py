@@ -153,7 +153,7 @@ def test_the_tree_has_every_parameter_with_its_type_range_and_choices(server, ho
     assert node(tree, "/lumensynth/pattern1/color")["TYPE"] == "s"
     take = node(tree, "/lumensynth/router1/take")
     assert take["TYPE"] == "I" and take["ACCESS"] == 2 and "VALUE" not in take
-    assert node(tree, "/lumensynth/color1")["DESCRIPTION"] == "Grade"      # its name; its id is its key
+    assert node(tree, "/lumensynth/color1")["DESCRIPTION"] == "Grade (color1)"     # its name and id
     assert node(tree, "/lumensynth/tap")["TYPE"] == "I"
     assert node(tree, "/lumensynth/beats_per_bar")["RANGE"] == [{"MIN": 1, "MAX": 16}]
 
@@ -166,6 +166,7 @@ def test_siblings_never_share_a_description(server, host):
     assert node(tree, "/lumensynth/color1")["DESCRIPTION"] == "Grade (color1)"
     assert node(tree, "/lumensynth/color2")["DESCRIPTION"] == "Grade (color2)"
     assert node(tree, "/lumensynth/pattern1")["DESCRIPTION"] == "pattern1"     # no name: its id
+    assert node(tree, "/lumensynth/pattern1/spacing")["DESCRIPTION"] != node(tree, "/lumensynth/pattern1/zoom")["DESCRIPTION"]
     flat, _ = server.tree()
     siblings = {}
     for path, n in flat.items():
@@ -189,7 +190,7 @@ def test_a_groups_controls_and_swap_are_nodes(server, host):
     _, tree = get(server, "/")
 
     fx = node(tree, "/lumensynth/fx")
-    assert fx["DESCRIPTION"] == "FX"
+    assert fx["DESCRIPTION"] == "FX (fx)"
     control_id = next(iter(k for k in fx["CONTENTS"] if k != "swap"))
     assert fx["CONTENTS"][control_id]["TYPE"] == "f" and fx["CONTENTS"][control_id]["DESCRIPTION"] == "Hue"
     assert fx["CONTENTS"]["swap"]["RANGE"][0]["VALS"] == host.group_library.names()
@@ -245,6 +246,23 @@ def test_listening_to_a_container_streams_what_is_under_it_in_the_form_chataigne
     ws.received()
     host.apply_control_message("/lumensynth/router1/preview", ["1"])   # the choice, as Chataigne sends it
     assert oscs(ws.received()) == {"/lumensynth/router1/preview": ["1"]}
+
+
+def test_listen_sends_the_value_there_now(server, host, ws):
+    """A value changed while no one listened still reaches a client as it begins to LISTEN."""
+    host.apply_control_message("/lumensynth/pattern1/zoom", [3.0])
+    ws.received()
+
+    ws.send("LISTEN", "/lumensynth/pattern1/zoom")
+    assert oscs(ws.received()) == {"/lumensynth/pattern1/zoom": [pytest.approx(3.0)]}
+
+
+def test_a_renamed_instance_has_a_new_description(server, host, ws):
+    """Chataigne finds a container by DESCRIPTION: a rename must change it, or the old address stays."""
+    host.add_instance({"id": "pattern2", "module": "pattern", "name": "Dots"})
+    ws.received()
+    host.rename_instance("pattern2", "dots")
+    assert get(server, "/lumensynth/dots?DESCRIPTION")[1] == {"DESCRIPTION": "Dots (dots)"}
 
 
 def test_a_fast_stream_is_capped(server, host, ws):

@@ -181,7 +181,9 @@ parameters with their ranges and units, choices as drop-downs (a module's Preset
 `preview`), and Triggers as buttons. Values go to MagicLumenSynth over OSC on 9010; switch on a
 container's **Listen** and its values follow the app back over the WebSocket, at most 30 times a
 second. Adding, removing or renaming an instance (or a new wire into a Router, a new Preset) tells
-Chataigne, which reads the tree again. ossia score and other OSCQuery clients read the same tree.
+Chataigne (1.10.5 or later; 1.10.0 needs **Sync Data** pressed), which reads the tree again.
+Instances show as their name and id, "Router A (routera)": Chataigne finds a container by that
+label, so a renamed instance gets a new one at its new address. ossia score and other OSCQuery clients read the same tree.
 TouchOSC doesn't read OSCQuery; it keeps using OSC feedback on 9011. `lumensynth/oscquery.py` has
 the details.
 

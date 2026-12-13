@@ -22,7 +22,8 @@ inner parameters. The host's tap, link, beats_per_bar and stage_white are nodes 
 
 The WebSocket (RFC 6455; the framing is viewer_feed.py's):
   client -> host   text {"COMMAND": "LISTEN", "DATA": "<path>"} / {"COMMAND": "IGNORE", ...}:
-                   stream a node's value (a container's: every value under it), or stop
+                   stream a node's value (a container's: every value under it), starting with
+                   its value now, or stop
   host -> client   binary: one OSC message per value that changed (a toggle as 1/0, a choice by
                    name), the diff and at most 30 a second per client as feedback.py's
                    (feedback.changed, feedback.Throttle);
@@ -108,6 +109,13 @@ def _verb(path, names, description):
             "DESCRIPTION": description}
 
 
+def _entry_name(name, iid):
+    """An instance's or Group's DESCRIPTION: its name and its id, "Router A (routera)". Chataigne
+    finds a container it already has by DESCRIPTION and keeps that one's address, so the id in it
+    makes a renamed instance a new container at its new address (and no two are alike)."""
+    return f"{name} ({iid})" if name and name != iid else iid
+
+
 def _container(path, description):
     return {"FULL_PATH": path, "DESCRIPTION": description, "CONTENTS": {}}
 
@@ -136,7 +144,7 @@ def namespace(host, libs):
         instances = dict(host.graph.instances) if host.graph else {}
         for inst in instances.values():
             base = f"{top}/{inst.id}"
-            flat[base] = _container(base, inst.name or inst.id)
+            flat[base] = _container(base, _entry_name(inst.name, inst.id))
             owners[base] = inst
             outputs = {port.id for port in inst.manifest.outputs} if routers.of(inst) is not None else set()
             for p in inst.manifest.parameters:
@@ -152,7 +160,7 @@ def namespace(host, libs):
             if not isinstance(gid, str) or f"{top}/{gid}" in flat:
                 continue
             base = f"{top}/{gid}"
-            flat[base] = _container(base, g.get("name") or gid)
+            flat[base] = _container(base, _entry_name(g.get("name"), gid))
             owners[base] = g
             for c in g.get("controls", []):
                 inst = instances.get(c["param"][0])
@@ -265,7 +273,8 @@ def path_events(old, new, old_owners, new_owners, new_flat):
         if _parent(p) not in added:
             events.append({"COMMAND": "PATH_ADDED", "DATA": nest(new_flat, p)})
     for p in new:
-        if _entry(p) in kept and p not in added and old.get(before(p)) != new[p]:
+        if (_entry(p) in kept and p not in added and old.get(before(p)) != new[p]
+                and not (p in moved and p == _entry(p))):      # a renamed one's own name: in its PATH_RENAMED
             events.append({"COMMAND": "PATH_CHANGED", "DATA": p})
     return events
 
@@ -359,6 +368,7 @@ class Client:
         path = ("/" + msg["DATA"].strip("/")).lower()
         if msg.get("COMMAND") == "LISTEN":
             self.listening.add(path)
+            self.server.listened(self, path)
         elif msg.get("COMMAND") == "IGNORE":
             self.listening.discard(path)
 
@@ -468,6 +478,20 @@ class OscQueryServer:
             if not self.clients:            # no one to tell: start afresh with the next
                 self.shape = self.owners = None
         client.close()
+
+    def listened(self, client, path):
+        """A client began to LISTEN to `path`: send it the values there now, as they may have
+        changed since it read the tree."""
+        try:
+            flat, _ = self.tree(fresh=False)
+        except Exception:
+            log.exception("OSCQuery LISTEN")
+            return
+        with self.lock:
+            msgs = [(p, wire_args(n)) for p, n in flat.items() if "VALUE" in n and client.listens(p)
+                    and (p.lower() == path or path == "/" or p.lower().startswith(path + "/"))]
+            if msgs:
+                self.throttle.queue(client, msgs)
 
     # ------------------------------------------------------------ events
     def on_change(self, fresh=False):
