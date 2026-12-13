@@ -3246,7 +3246,7 @@ const mappingPane = (() => {
     if (!mid) return;
     const r = await api("/api/scan", {action: "detect", mapping: mid, surface: current});
     if (!r.ok) { camSays.textContent = r.error || "No markers found"; return; }
-    camQuad = r.quad; camSays.textContent = "Found the four markers: Apply to map the surface to them"; drawOverlay();
+    camQuad = r.quad; camSays.textContent = "Found the four markers: Apply to map the surface to them"; draw();          // the Camera view, not the Output view's overlay
   }
   async function applyScan() {
     if (!mid || !current || !camQuad) return;
