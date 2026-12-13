@@ -21,20 +21,23 @@ down, not just "fine": the next build sessions will work from your notes.
 - **The camera scan is a priority**: step 6 has real time for it.
 - **Screen**: not known yet. A **flat** screen is assumed; Bend (7.3) is there if it curves.
 
-**Two routes**, and the sheet covers both:
+**Three routes**, and the sheet covers each:
 - **A. Through the splitter** (the plan): one Mapping at the splitter's input size (3840 ×
   2160), a surface per projector, each pinned inside its tile. Patch: **Mapping: three
   projectors through a 4K quad splitter** ([guide](patches/mapping_quad_splitter_three_projectors.md)).
 - **B. Separate GPU outputs** (the fallback, or to compare): one Mapping per projector. Patch:
   **Mapping: three projectors, edge-blended** ([guide](patches/mapping_three_projector_blend.md)).
 
-**Combine output (#197) isn't built yet, and the test doesn't need it.** Route A works today.
-What it lacks until #197 lands: the blend helper can't set up the surfaces of one Mapping (5.1
-does it by hand); **Keystone**, the **test card** and **Blackout** cover all the projectors at
-once; and a corner pinned past its tile's edge spills onto another projector. A session is
-building #197 around this 2 × 2 layout now; if it lands before the day, its path replaces 5.1's
-hand-set surfaces. Each step
-says where that matters.
+- **C. Through the splitter with Combine output** (#197, being built now for this 2 × 2
+  layout): **if it has landed by the day, use it in place of route A.** One Mapping per
+  projector (as in route B), tiled into the 4K output by a **Combine**, so each projector keeps
+  its own blend helper part, Keystone, test card and Blackout, clipped to its tile. Set up in
+  [3.1](#31-route-c-with-combine-output-197); from then on, follow route B's steps.
+
+**The test doesn't need #197.** Route A works today. What it lacks: the blend helper can't set
+up the surfaces of one Mapping (5.1 does it by hand); **Keystone**, the **test card** and
+**Blackout** cover all the projectors at once; and a corner pinned past its tile's edge spills
+onto another projector. Each step says where that matters.
 
 **Words**: the app's own words are in **bold**, as [GLOSSARY.md](../GLOSSARY.md) defines them.
 A **Mapping** is one output; a **surface** is one corner-pinned picture in it; the **Mapping
@@ -45,7 +48,7 @@ pane** is where they're edited.
 0. [Before the day](#0-before-the-day)
 1. [Record the projectors](#1-record-the-projectors)
 2. [The signal chain: splitter, extenders, Windows](#2-the-signal-chain-splitter-extenders-windows)
-3. [Start the app and open the patch](#3-start-the-app-and-open-the-patch)
+3. [Start the app and open the patch](#3-start-the-app-and-open-the-patch) (3.1: with Combine output)
 4. [One projector at a time](#4-one-projector-at-a-time)
 5. [The blend](#5-the-blend)
 6. [The camera scan (priority)](#6-the-camera-scan-priority)
@@ -246,6 +249,29 @@ untouched on the control monitor. The Mapping's Parameters show `… · projecto
 <screen> at 60.0 Hz` (the rate the window presents at). **Write down**: the screen numbers, and
 the Hz. If a Mapping says **showing in a window**, the screen it remembered isn't connected:
 choose it again from the menu.
+
+### 3.1 Route C: with Combine output (#197)
+
+Only if #197 has landed (check `main` before the day). Start from **Mapping: three projectors,
+edge-blended** (route B's patch: one Mapping per projector, 1920 × 1080 each).
+
+- [ ] Add a **Combine** (right-click the node graph > Outputs). Its defaults are this rig:
+  3840 × 2160, 2 × 2, tile 1 top-left, 2 top-right, 3 bottom-left, 4 bottom-right.
+- [ ] Wire **Left projector** into its **Tile 1**, **Middle projector** into **Tile 2**, and
+  **Right projector** into **Tile 3** (each Mapping to the tile whose controller output feeds
+  that projector). Tile 4 stays unwired: black.
+- [ ] Each Mapping should be its tile's size (1920 × 1080): if not, the Combine's panel warns,
+  and its **Fit Mappings** sets them.
+- [ ] **View > Projector window > Combine > `<n>: <name> (3840 × 2160)`**. Close the Mappings'
+  own projector windows if any are open, and empty their **sender** if you don't want them sent
+  separately as well.
+- [ ] Turn on the Combine's **Identify**. **Good**: each projector shows its tile's number and
+  its Mapping's name, outlined in amber. Turn it off.
+
+From here, follow route B's steps: the blend helper (5.1, for matched projectors), Keystone
+(7.2), the test card and Blackout all work per Mapping, and stay inside its tile: a corner or
+Bend past the edge is cut off at the tile, not drawn on the neighbour. **Write down**: anything
+that leaks between tiles, and the Combine's frame rate in its Parameters.
 
 ## 4. One projector at a time
 
@@ -475,7 +501,9 @@ On the PTZ module, so the scan sees a steady picture:
   four corners on the camera view (or **Detect markers**), and **Apply**. **Good**: its pin and
   mesh land the grid on the target within a few px; one Ctrl+Z puts the surface back.
 - [ ] Then the others, one at a time, and check the overlaps line up (Check: white, Edit).
-- [ ] Route A (a splitter): a scan draws its patterns across the whole Mapping's output, so
+- [ ] Route C (Combine): a scan's patterns are drawn into one Mapping's output, so they show
+  only in its tile, on its projector. Scan each Mapping as in route B.
+- [ ] Route A (a splitter, no Combine): a scan draws its patterns across the whole Mapping's output, so
   all three projectors show them at once, and in the overlaps two projectors' stripes land on
   top of each other. Unless the scan can limit its patterns to one surface's tile, scan one
   projector at a time: **AV mute** (or close the lens shutter of) the others, so only one
@@ -505,9 +533,9 @@ two. **Write down**: the worst misalignment left (mm on the wall), and how long 
 
 ### 7.2 Keystone (0.2.17, saved since 0.2.18)
 
-For a projector that sits off-axis, or gets knocked after the blend is set. **Route B only**:
-through a splitter, Keystone moves all three projectors at once; use the surface's corners
-(7.1) instead.
+For a projector that sits off-axis, or gets knocked after the blend is set. **Routes B and C**:
+in route A, Keystone moves all three projectors at once; use the surface's corners (7.1)
+instead.
 
 - [ ] Select the Mapping, and press **Keystone** in the Mapping pane head, with the **Output**
   view showing: a dashed frame with four handles on the output's corners.
@@ -642,6 +670,7 @@ step.
 | Soft edges: **Blend gamma** (and R G B), **Black level**, luminance, power (#70) | 0.2.x | 5.4 | |
 | A middle projector soft on both sides | (these patches) | 5 | |
 | A splitter: one Mapping, a surface per tile | (this patch) | 2.1, 5, 7 | |
+| Combine output: a Mapping per tile, Identify, Fit Mappings (#197) | if landed | 3.1 | |
 | Camera: PTZ over VISCA, Camera In through the converter, the lock, latency | 0.2.x, #274 | 6.1–6.3 | |
 | Camera scan and Apply (#341–#344) | not yet | 6.4 | |
 | **Keystone**: drag, nudge, Ctrl+Z, Reset frame, OSC (#305) | 0.2.17 | 7.2 (route B) | |
@@ -653,7 +682,7 @@ step.
 
 ### Known gaps going in
 
-- **Combine output (#197)** isn't built: through a splitter, the blend helper, Keystone, the test
+- **Combine output (#197)** may not have landed: without it, through a splitter, the blend helper, Keystone, the test
   card and Blackout work for the whole output, not per projector, and a corner past its tile
   spills onto the neighbour.
 - **Unmatched projectors**: the blend helper refuses an overlap in px for Mappings of different
