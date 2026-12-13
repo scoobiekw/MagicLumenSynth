@@ -1,0 +1,415 @@
+"""NDI In's PTZ control (scoobiekw/MagicLumenSynth#338): an NDI source that takes PTZ commands
+(the NDI SDK's recv_ptz_*, through cyndilib's Receiver.ptz) is moved from NDI In's own
+parameters. PTZ over NDI is part of NDI's spec, so it lives in NDI In; the PTZ module (ptz.py)
+moves cameras over VISCA. The controls are named as the PTZ module's, so Presets, OSC addresses
+and controllers carry across: pan and tilt (-1..1, left to right and down to up) and zoom (0..1,
+wide to tele), each in position or speed mode; focus, exposure, white balance; a preset number
+with Recall and Store Triggers; max_speed, Stop and command_rate.
+
+NDI In shows the PTZ controls only while its source says it takes PTZ (Receiver.is_ptz_supported,
+asked twice a second). NDI has one "supported" for all of PTZ, so a control whose call the source
+answers false (the SDK's "not supported") shows as not supported from then on.
+
+NDI has no readback: the module shows what it last sent, and never where the camera is. So:
+- connecting never moves the camera: nothing is sent until a parameter changes;
+- position mode: the camera is sent towards the parameter, gliding within `max_speed` (a share of
+  TOP, a nominal top speed: NDI doesn't say the camera's), and within the parameter's Range (its
+  Min/Max, #284: its limits). An axis whose position isn't known (never sent since connecting, or
+  since a drive or a Recall) goes straight to its first target, at the camera's own speed.
+  NDI's pan/tilt command sets both, so a change to pan or tilt waits while the other's position
+  isn't known (its parameter is stale: sending it would move the camera back), until the other is
+  set too; the page says which (NdiPtz.report's "waiting");
+- speed mode (`pan_speed`, `tilt_speed`, `zoom_speed`, -1..1): NDI's own speed commands, at that
+  share of max_speed, sent again every REPEAT seconds while off zero (NDI expects them repeated),
+  and a stop when it comes back. With no readback, a drive can't keep within the Range: only
+  position mode keeps to the limits. Pan and tilt share a command: while either drives, a position
+  change to the other waits until the drive ends;
+- Stop sends stops at once, ahead of the rate, sets the speeds to 0, and leaves each position
+  parameter at what was last sent.
+
+Presets are the camera's own (0..99): Recall goes at max_speed. Store writes the camera's memory.
+
+What the Tongveo's NDI|HX source does (checked by hand on #338, against its VISCA readback): the
+speed commands work (one keeps going until a stop, so REPEAT is only for cameras that want them
+repeated), pan +1 left and tilt +1 up as NDI says; set_pan_and_tilt_values moves it only for
+(0, 0), to its home, and set_zoom_level not at all, though both are answered true. So on that
+camera use speed mode, or the PTZ module over VISCA, for positions. Studio Monitor showing a PTZ
+camera says it takes PTZ too, and passes the commands on.
+
+All calls go out on the Worker's thread, coalesced (one slot per kind of command, the newest value
+wins) and at most `command_rate` a second, so a frame never waits on the network. Control turns
+the parameters into calls without I/O, so the tests drive it with a stand-in receiver.
+"""
+import logging
+import math
+import threading
+import time
+from dataclasses import dataclass, field
+
+from .ptz import AXES, DEADZONE, MAX_STEP, glide, ranges
+
+log = logging.getLogger("lumensynth.ndi_ptz")
+
+TOP = {"pan": 1.0, "tilt": 1.0, "zoom": 0.5}    # nominal top speed, module units a second
+REPEAT = 0.25           # seconds: a speed command is sent again this often while it lasts
+RATE = 20.0             # calls a second, at most (command_rate)
+ASK_EVERY = 0.5         # seconds between asking the receiver whether its source takes PTZ
+PRESETS = 99            # NDI's presets are 0..99
+
+# What NDI PTZ does, and the parameters of each: a kind of call the source refuses shows its
+# feature's parameters as not supported.
+FEATURES = {"pan_tilt": ("pan", "tilt", "pan_mode", "tilt_mode", "pan_speed", "tilt_speed"),
+            "zoom": ("zoom", "zoom_mode", "zoom_speed"),
+            "focus": ("focus_mode", "focus", "focus_speed"),
+            "exposure": ("exposure", "gain", "shutter", "iris"),
+            "white_balance": ("white_balance", "white_balance_one_push", "red_gain", "blue_gain"),
+            "presets": ("preset", "recall", "store")}
+PARAMS = (*(q for ps in FEATURES.values() for q in ps), "max_speed", "stop", "command_rate")
+KIND_FEATURE = {"pan_tilt": "pan_tilt", "zoom": "zoom", "focus": "focus", "focus_speed": "focus",
+                "exposure": "exposure", "white_balance": "white_balance",
+                "white_balance_one_push": "white_balance", "recall": "presets", "store": "presets"}
+TRIGGERS = ("white_balance_one_push", "recall", "store")
+SETTINGS = ("focus_mode", "focus", "exposure", "gain", "shutter", "iris", "white_balance", "red_gain", "blue_gain")
+WHITE_BALANCE = {"auto": "white_balance_auto", "indoor": "white_balance_indoor",
+                 "outdoor": "white_balance_outdoor", "one_push": "white_balance_oneshot"}
+STOPS = (("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("focus_speed", "focus", (0.0,)))
+
+
+def _unit(v, lo=0.0):
+    """Kept to lo..1, as cyndilib insists."""
+    return min(max(float(v), lo), 1.0)
+
+
+@dataclass
+class Move:
+    """What one frame asks: calls by kind (kind -> (method, args)), urgent ones (Stop) and the
+    parameters to set (what was last sent, the speeds at 0)."""
+    commands: dict = field(default_factory=dict)
+    urgent: list = field(default_factory=list)
+    adopt: dict = field(default_factory=dict)
+
+
+class Control:
+    """NDI In's PTZ without I/O: step() turns a frame's parameters and Ranges into calls."""
+
+    def __init__(self):
+        self.started = False
+        self.cmd = dict.fromkeys(AXES)      # where the camera was last sent; None: not known
+        self.held = {}                      # an axis's parameter while its position isn't known
+        self.last = {}                      # a setting as last sent (or as it was on connecting)
+        self.fired = {}                     # the Triggers' counts as last seen
+        self.driving = {}                   # kind -> (args, time sent) of a speed drive going on
+        self.waiting = set()                # pan or tilt: set it too, so the other can go
+
+    def step(self, params, ranges, dt, now):
+        m = Move()
+        if not self.started:                # connecting: take the parameters as they are, send nothing
+            self.started = True
+            self.held = {a: float(params[a]) for a in AXES}
+            self.last = {n: params[n] for n in SETTINGS}
+            self.fired = {t: params[t] for t in TRIGGERS}
+            return m
+        limit = _unit(params["max_speed"])
+        dt = min(max(dt, 0.0), MAX_STEP)
+        speeds, pushed = dict.fromkeys(AXES, 0.0), set()
+        for axis in AXES:
+            if params[f"{axis}_mode"] == "speed":
+                s = float(params[f"{axis}_speed"])
+                speeds[axis] = 0.0 if abs(s) < DEADZONE else max(-1.0, min(s, 1.0)) * limit
+                if speeds[axis]:            # driven: where it ends up isn't known
+                    self.cmd[axis], self.held[axis] = None, float(params[axis])
+        # pan and tilt share NDI's command: while either drives, or on the frame its stop goes,
+        # a position change to the other waits
+        pan_tilt_busy = bool(speeds["pan"] or speeds["tilt"]) or "pan_tilt" in self.driving
+        # NDI moves pan and tilt only together, so neither goes while the other's position isn't
+        # known (connecting, a drive, a Recall): its stale parameter would move the camera.
+        # Each waits, unsent, until the other is set too.
+        pan_tilt_known = self.cmd["pan"] is not None and self.cmd["tilt"] is not None
+        ready = set()                       # pan or tilt set, waiting for the other to be known
+        for axis in AXES:
+            lo, hi = ranges[axis]
+            want = float(params[axis])
+            if params[f"{axis}_mode"] == "speed" or (axis != "zoom" and pan_tilt_busy):
+                continue
+            if axis != "zoom" and not pan_tilt_known:
+                c = self.cmd[axis]
+                if want != self.held.get(axis) if c is None else min(max(want, lo), hi) != c:
+                    ready.add(axis)
+                continue
+            if self.cmd[axis] is None:
+                if want == self.held.get(axis):
+                    continue                # not set since its position was lost: leave it be
+                self.cmd[axis] = min(max(want, lo), hi)     # from nowhere known: straight there
+                pushed.add(axis)
+            elif min(max(want, lo), hi) != self.cmd[axis]:
+                self.cmd[axis] = glide(self.cmd[axis], want, lo, hi, limit * TOP[axis] * dt)
+                pushed.add(axis)
+        self.waiting = {a for a in ("pan", "tilt") if self.cmd[a] is None and a not in ready} if ready else set()
+        if ready and not self.waiting:      # both known or set: each goes straight to its parameter
+            for axis in ready:
+                lo, hi = ranges[axis]
+                self.cmd[axis] = min(max(float(params[axis]), lo), hi)
+                pushed.add(axis)
+        self._drive(m, "pan_tilt", "pan_and_tilt", (-speeds["pan"], speeds["tilt"]), now)   # NDI: +pan is left
+        if "pan_tilt" not in self.driving and pushed & {"pan", "tilt"}:
+            m.commands["pan_tilt"] = ("set_pan_and_tilt_values", (self.cmd["pan"], self.cmd["tilt"]))
+        self._drive(m, "zoom", "zoom", (speeds["zoom"],), now)
+        if "zoom" not in self.driving and "zoom" in pushed:
+            m.commands["zoom"] = ("set_zoom_level", (_unit(self.cmd["zoom"]),))
+        self._settings(m, params, now)
+        return m
+
+    def _drive(self, m, kind, method, args, now):
+        """A speed drive: sent when it changes and every REPEAT while it lasts; one stop as it ends."""
+        going = self.driving.get(kind)
+        if any(args):
+            if going is None or going[0] != args or now - going[1] >= REPEAT:
+                m.commands[kind] = (method, args)
+                self.driving[kind] = (args, now)
+        elif going is not None:
+            m.commands[kind] = (method, tuple(0.0 for _ in args))
+            del self.driving[kind]
+
+    def _changed(self, params, names):
+        changed = [n for n in names if params[n] != self.last[n]]
+        for n in names:
+            self.last[n] = params[n]
+        return changed
+
+    def _settings(self, m, params, now):
+        manual = params["focus_mode"] == "manual"
+        if self._changed(params, ("focus_mode",)):
+            m.commands["focus"] = ("set_focus", (_unit(1.0 - float(params["focus"])),)) if manual else ("autofocus", ())
+            self.last["focus"] = params["focus"]
+        elif manual and self._changed(params, ("focus",)):
+            m.commands["focus"] = ("set_focus", (_unit(1.0 - float(params["focus"])),))   # NDI: 0 is far
+        s = float(params["focus_speed"]) if manual else 0.0
+        s = 0.0 if abs(s) < DEADZONE else max(-1.0, min(s, 1.0))
+        self._drive(m, "focus_speed", "focus", (-s,), now)      # NDI: +1 focuses in (near)
+        exposure = params["exposure"]
+        mode = self._changed(params, ("exposure",))
+        fine = self._changed(params, ("iris", "gain", "shutter"))
+        if exposure == "manual" and (mode or fine):
+            m.commands["exposure"] = ("set_exposure_fine", tuple(_unit(params[n]) for n in ("iris", "gain", "shutter")))
+        elif mode:
+            m.commands["exposure"] = ("exposure_auto", ())
+        wb = params["white_balance"]
+        mode = self._changed(params, ("white_balance",))
+        gains = self._changed(params, ("red_gain", "blue_gain"))
+        if wb == "manual" and (mode or gains):
+            m.commands["white_balance"] = ("set_white_balance", (_unit(params["red_gain"]), _unit(params["blue_gain"])))
+        elif mode and wb in WHITE_BALANCE:
+            m.commands["white_balance"] = (WHITE_BALANCE[wb], ())
+        fired = [t for t in TRIGGERS if params[t] != self.fired[t]]
+        self.fired = {t: params[t] for t in TRIGGERS}
+        preset = min(max(int(round(float(params["preset"]))), 0), PRESETS)
+        if "white_balance_one_push" in fired:
+            m.commands["white_balance_one_push"] = ("white_balance_oneshot", ())
+        if "recall" in fired:
+            m.commands["recall"] = ("recall_preset", (preset, _unit(params["max_speed"])))
+            self.lose(params)               # the camera goes where the preset says
+        if "store" in fired:
+            m.commands["store"] = ("store_preset", (preset,))
+
+    def lose(self, params):
+        """The camera was sent somewhere unknown: no position is known until its parameter is set."""
+        self.cmd = dict.fromkeys(AXES)
+        self.held = {a: float(params[a]) for a in AXES}
+
+    def stop(self, ranges):
+        """Stop: halt at once. Each position parameter takes what was last sent; the speeds go to 0."""
+        m = Move(urgent=list(STOPS))
+        for axis in AXES:
+            if self.cmd[axis] is not None:
+                lo, hi = ranges[axis]
+                m.adopt[axis] = self.held[axis] = min(max(self.cmd[axis], lo), hi)
+            m.adopt[f"{axis}_speed"] = 0.0
+        m.adopt["focus_speed"] = 0.0
+        self.driving = {}
+        return m
+
+
+class Worker:
+    """Sends PTZ calls to a receiver's PTZ (cyndilib's Receiver.ptz, or a stand-in) on a thread of
+    its own: one slot per kind, the newest wins, sent in the order first set, at most `rate` a
+    second; urgent calls (Stop) go first, ahead of the rate. A call answered false marks its kind
+    refused (the source doesn't do it); one answered true clears that."""
+    SENT_KEPT = 200
+
+    def __init__(self, rate=RATE, clock=time.monotonic):
+        self.rate = float(rate)
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.ptz = None
+        self.slots = {}                     # kind -> (method, args)
+        self.refused = set()
+        self.error = None
+        self.sent = []                      # (clock(), kind, method, args), the last SENT_KEPT
+        self._urgent = []                   # (ptz, kind, method, args)
+        self._last_send = -1e9
+        self._closed = False
+        self._wake = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="ndi ptz", daemon=True)
+        self._thread.start()
+
+    # ---------------------------------------------------------------- from the frame thread
+    def target(self, ptz):
+        """Send to `ptz` from now on (None: nowhere); the slots and what was refused are forgotten.
+        A drive going on at the old one is stopped first."""
+        with self.lock:
+            if ptz is self.ptz:
+                return
+            if self.ptz is not None:
+                self._urgent += [(self.ptz, *s) for s in STOPS]
+            self.ptz, self.slots, self.refused, self.error = ptz, {}, set(), None
+        self._wake.set()
+
+    def send(self, kind, method, args=()):
+        with self.lock:
+            self.slots[kind] = (method, tuple(args))
+        self._wake.set()
+
+    def urgent(self, calls, clear=()):
+        """Send `calls` ((kind, method, args)) now, dropping the slots `clear` (Stop)."""
+        with self.lock:
+            for kind in clear:
+                self.slots.pop(kind, None)
+            self._urgent += [(self.ptz, *c) for c in calls]
+        self._wake.set()
+
+    def status(self):
+        with self.lock:
+            return {"refused": sorted(self.refused), "error": self.error}
+
+    def close(self, last=()):
+        """Stop the thread, sending `last` first (stops, so a drive doesn't run on)."""
+        self.urgent(last)
+        self._closed = True
+        self._wake.set()
+        self._thread.join(timeout=2)
+
+    # ---------------------------------------------------------------- the thread
+    def _run(self):
+        while True:
+            closed = self._closed
+            try:
+                wait = self._step()
+            except Exception as e:          # a bug: say so, and keep the thread going
+                log.exception("NDI PTZ")
+                with self.lock:
+                    self.error = f"internal error: {e}"
+                wait = 0.1
+            if closed:
+                return
+            self._wake.wait(wait)
+            self._wake.clear()
+
+    def _step(self):
+        """Send what is due; returns how long to wait before stepping again."""
+        with self.lock:
+            urgent, self._urgent = self._urgent, []
+        for ptz, kind, method, args in urgent:
+            self._call(ptz, kind, method, args)
+        if self._closed:
+            return 0.0
+        now = self.clock()
+        interval = 1.0 / max(self.rate, 1e-3)
+        if now - self._last_send < interval:
+            return interval - (now - self._last_send)
+        with self.lock:
+            kind = next(iter(self.slots), None)
+            method, args = self.slots.pop(kind) if kind is not None else (None, None)
+            ptz = self.ptz
+        if kind is None:
+            return 0.1
+        self._call(ptz, kind, method, args)
+        # on the ideal beat, so the rate holds on average; never earlier than one interval ago
+        self._last_send = max(self._last_send + interval, now - interval)
+        return 0.0 if self.slots else 0.1
+
+    def _call(self, ptz, kind, method, args):
+        if ptz is None:
+            return
+        try:
+            ok = getattr(ptz, method)(*args)
+        except Exception as e:              # a receiver that went away, or a value out of range
+            with self.lock:
+                self.error = f"{method} failed: {e}"
+            return
+        with self.lock:
+            self.sent.append((self.clock(), kind, method, tuple(args)))
+            del self.sent[:-self.SENT_KEPT]
+            if ptz is self.ptz:
+                self.error = None
+                if ok is False:
+                    self.refused.add(kind)
+                else:
+                    self.refused.discard(kind)
+
+
+class NdiPtz:
+    """NDI In's PTZ, run by its service each frame on air (NdiService): finds whether the source
+    takes PTZ, and sends the calls Control makes through a Worker, made on first need."""
+    worker_factory = Worker                 # tests may stand one in
+
+    def __init__(self):
+        self.worker = None
+        self.control = Control()
+        self.receiver = None                # the receiver last asked
+        self.target = None                  # its PTZ, while its source takes PTZ
+        self.supported = None               # whether the source takes PTZ (None: no source yet)
+        self._asked = -math.inf
+        self._time = None
+        self._stops = None
+
+    def tick(self, inst, params, receiver, frame_time, now=None):
+        """A frame: `receiver` is the module's (receives.NdiReceiver, or None while it opens)."""
+        now = time.monotonic() if now is None else now
+        if receiver is not self.receiver or now - self._asked >= ASK_EVERY:
+            self.receiver, self._asked = receiver, now
+            target = receiver.ptz_target() if receiver is not None and hasattr(receiver, "ptz_target") else None
+            self.supported = None if receiver is None or receiver.source is None else target is not None
+            if target is not self.target:   # a new source, or it stopped taking PTZ: start afresh
+                self.target, self.control = target, Control()
+                if self.worker is not None:
+                    self.worker.target(target)
+        dt = 0.0 if self._time is None else max(frame_time - self._time, 0.0)
+        self._time = frame_time
+        stopped = self._stops is not None and params["stop"] != self._stops
+        self._stops = params["stop"]
+        if self.target is None:
+            return
+        if self.worker is None:
+            self.worker = self.worker_factory()
+            self.worker.target(self.target)
+        self.worker.rate = float(params["command_rate"])
+        rng = ranges(inst)
+        if stopped and self.control.started:
+            move = self.control.stop(rng)
+            self.worker.urgent(move.urgent, clear=("pan_tilt", "zoom", "focus_speed"))
+            self._adopt(inst, move.adopt)
+            params = {**params, **move.adopt}   # this frame goes on as stopped
+        move = self.control.step(params, rng, dt, now)
+        for kind, (method, args) in move.commands.items():
+            self.worker.send(kind, method, args)
+        self._adopt(inst, move.adopt)
+
+    @staticmethod
+    def _adopt(inst, values):
+        for pid, v in values.items():
+            inst.values.set(pid, [float(v)])
+
+    def report(self):
+        """{"supported", "unsupported", "params", "error", "waiting"} for the page: the PTZ
+        controls show while supported; unsupported lists the parameters of calls the source
+        refused; waiting, pan or tilt, the one to set so a change to the other can go."""
+        s = self.worker.status() if self.worker is not None and self.target is not None else {"refused": [], "error": None}
+        unsupported = sorted({q for k in s["refused"] for q in FEATURES[KIND_FEATURE[k]]})
+        waiting = sorted(self.control.waiting) if self.target is not None else []
+        return {"supported": self.supported, "unsupported": unsupported, "params": list(PARAMS),
+                "error": s["error"], "waiting": waiting}
+
+    def close(self):
+        if self.worker is not None:
+            self.worker.close(last=STOPS if self.target is not None else ())
+            self.worker = None

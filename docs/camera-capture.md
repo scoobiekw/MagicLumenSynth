@@ -276,3 +276,18 @@ usually the tighter one.
   71% with software, both at the camera's 25 fps with the app holding 60.
 - Tests: NV12 against OpenCV's colours, the fallback rules (with a stand-in for PyAV), and, where
   there's an NVIDIA GPU, `cuda`'s picture against software's.
+
+## 10. Uncompressed, for camera-mapping scans (#344)
+
+Camera In's **format** chooses what it asks the camera for:
+- **auto** (as before): MJPG at HD sizes, read with PyAV on Windows; otherwise the camera's own
+  format, with UYVY asked for on Windows (section 2).
+- **mjpg**: MJPG at any size, "auto" size included.
+- **uncompressed**: UYVY, then YUY2 (YUY2 first on Linux; on macOS AVFoundation picks), never MJPG; always read with OpenCV.
+  Pick it for a camera-mapping scan (#309): MJPG compresses each frame on its own, mildly, but
+  still smears the finest Gray code stripes, and a scan reads luma only, so 4:2:2 loses nothing
+  it needs. 1080p uncompressed needs USB 3 (a converter on USB 2 refuses it, or offers it at
+  5–10 fps only); a lower frame rate is fine for a scan, which holds each pattern anyway.
+
+The status's "via" says what the camera gave: "OpenCV, UYVY", or "OpenCV, MJPG (asked for
+uncompressed: the camera refused)". Changing the format reopens the camera.

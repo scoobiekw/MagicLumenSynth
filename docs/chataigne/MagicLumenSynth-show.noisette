@@ -1,0 +1,1129 @@
+{
+ "metaData": {
+  "version": "1.10.0",
+  "versionNumber": 68096
+ },
+ "projectSettings": {
+  "containers": {
+   "dashboardSettings": {
+    "parameters": [
+     {
+      "value": "",
+      "controlAddress": "/showDashboardOnStartup",
+      "enabled": false
+     }
+    ]
+   },
+   "customDefinitions": {}
+  }
+ },
+ "dashboardManager": {
+  "viewOffset": [
+   0,
+   0
+  ],
+  "viewZoom": 1.0
+ },
+ "parrots": {
+  "viewOffset": [
+   0,
+   0
+  ],
+  "viewZoom": 1.0
+ },
+ "modules": {
+  "items": [
+   {
+    "niceName": "LumenSynth",
+    "type": "OSC",
+    "params": {
+     "containers": {
+      "oscInput": {
+       "parameters": [
+        {
+         "value": true,
+         "controlAddress": "/enabled"
+        },
+        {
+         "value": 9011,
+         "controlAddress": "/localPort",
+         "hexMode": false
+        }
+       ]
+      },
+      "oscOutputs": {
+       "parameters": [
+        {
+         "value": true,
+         "controlAddress": "/enabled"
+        }
+       ],
+       "items": [
+        {
+         "niceName": "OSC Output",
+         "type": "BaseItem",
+         "parameters": [
+          {
+           "value": true,
+           "controlAddress": "/enabled"
+          },
+          {
+           "value": true,
+           "controlAddress": "/local"
+          },
+          {
+           "value": "127.0.0.1",
+           "controlAddress": "/remoteHost"
+          },
+          {
+           "value": 9010,
+           "controlAddress": "/remotePort",
+           "hexMode": false
+          }
+         ]
+        }
+       ],
+       "viewOffset": [
+        0,
+        0
+       ],
+       "viewZoom": 1.0
+      },
+      "pass_through": {}
+     }
+    }
+   },
+   {
+    "niceName": "Ableton Link",
+    "type": "Ableton Link",
+    "params": {
+     "parameters": [
+      {
+       "value": 4,
+       "controlAddress": "/quantum",
+       "hexMode": false
+      },
+      {
+       "value": true,
+       "controlAddress": "/beatsStartAt1"
+      }
+     ]
+    }
+   },
+   {
+    "niceName": "Sound Card",
+    "type": "Sound Card",
+    "params": {
+     "containers": {
+      "ltc": {
+       "parameters": [
+        {
+         "value": true,
+         "controlAddress": "/enabled"
+        }
+       ]
+      }
+     }
+    }
+   }
+  ],
+  "viewOffset": [
+   0,
+   0
+  ],
+  "viewZoom": 1.0
+ },
+ "customVariables": {
+  "viewOffset": [
+   0,
+   0
+  ],
+  "viewZoom": 1.0
+ },
+ "states": {
+  "viewOffset": [
+   0,
+   0
+  ],
+  "viewZoom": 1.0,
+  "transitions": {
+   "hideInEditor": true,
+   "viewOffset": [
+    0,
+    0
+   ],
+   "viewZoom": 1.0
+  },
+  "comments": {
+   "hideInEditor": true,
+   "viewOffset": [
+    0,
+    0
+   ],
+   "viewZoom": 1.0
+  }
+ },
+ "sequences": {
+  "items": [
+   {
+    "niceName": "Show",
+    "type": "Sequence",
+    "parameters": [
+     {
+      "value": 40.0,
+      "controlAddress": "/totalTime"
+     },
+     {
+      "value": 50,
+      "controlAddress": "/fps",
+      "hexMode": false
+     },
+     {
+      "value": true,
+      "controlAddress": "/playAtLoad"
+     },
+     {
+      "value": false,
+      "controlAddress": "/loop"
+     },
+     {
+      "value": 40.0,
+      "controlAddress": "/viewEndTime"
+     },
+     {
+      "value": "/soundCard",
+      "controlAddress": "/ltcSyncModule",
+      "enabled": true
+     },
+     {
+      "value": 0.05,
+      "controlAddress": "/ltcSyncTolerance"
+     },
+     {
+      "value": "Receive",
+      "controlAddress": "/ltcMode"
+     }
+    ],
+    "layers": {
+     "hideInEditor": true,
+     "viewOffset": [
+      0,
+      0
+     ],
+     "viewZoom": 1.0,
+     "items": [
+      {
+       "niceName": "Crossfade",
+       "type": "Mapping",
+       "parameters": [
+        {
+         "value": 120.0,
+         "controlAddress": "/listSize"
+        },
+        {
+         "value": 120,
+         "controlAddress": "/uiHeight",
+         "hexMode": false
+        }
+       ],
+       "containers": {
+        "automation": {
+         "parameters": [
+          {
+           "value": 40.0,
+           "controlAddress": "/length"
+          },
+          {
+           "value": [
+            0.0,
+            1.0
+           ],
+           "controlAddress": "/viewValueRange"
+          },
+          {
+           "value": [
+            0.0,
+            1.0
+           ],
+           "controlAddress": "/range",
+           "enabled": true
+          }
+         ],
+         "hideInEditor": true,
+         "viewOffset": [
+          0,
+          0
+         ],
+         "viewZoom": 1.0,
+         "items": [
+          {
+           "niceName": "Key 0",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 0.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 0.0,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 1",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 16.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.0,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 2",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 32.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 0.0,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          }
+         ]
+        },
+        "mapping": {
+         "niceName": "Mapping",
+         "type": "Mapping",
+         "im": {
+          "hideInEditor": true,
+          "items": [
+           {
+            "niceName": "Input Value",
+            "type": "Input Value",
+            "parameters": [
+             {
+              "value": "",
+              "controlAddress": "/inputValue"
+             }
+            ]
+           }
+          ],
+          "viewOffset": [
+           0,
+           0
+          ],
+          "viewZoom": 1.0
+         },
+         "params": {
+          "parameters": [
+           {
+            "value": 50,
+            "controlAddress": "/updateRate",
+            "hexMode": false
+           }
+          ],
+          "editorIsCollapsed": true
+         },
+         "filters": {
+          "viewOffset": [
+           0,
+           0
+          ],
+          "viewZoom": 1.0
+         },
+         "outputs": {
+          "items": [
+           {
+            "niceName": "MappingOutput",
+            "type": "BaseItem",
+            "commandModule": "lumenSynth",
+            "commandPath": "",
+            "commandType": "Custom Message",
+            "command": {
+             "parameters": [
+              {
+               "value": "/lumensynth/mixer/crossfade/norm/now",
+               "controlAddress": "/address"
+              }
+             ],
+             "paramLinks": {},
+             "argManager": {
+              "items": [
+               {
+                "niceName": "#1",
+                "type": "Float",
+                "param": {
+                 "value": 0.0,
+                 "controlAddress": "/#1"
+                },
+                "parameters": [
+                 {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 }
+                ],
+                "paramLink": {
+                 "linkType": 1,
+                 "mappingValueIndex": 0
+                }
+               }
+              ],
+              "viewOffset": [
+               0,
+               0
+              ],
+              "viewZoom": 1.0
+             }
+            }
+           }
+          ],
+          "viewOffset": [
+           0,
+           0
+          ],
+          "viewZoom": 1.0
+         }
+        }
+       }
+      },
+      {
+       "niceName": "Cues",
+       "type": "Trigger",
+       "parameters": [
+        {
+         "value": 60.0,
+         "controlAddress": "/listSize"
+        }
+       ],
+       "triggers": {
+        "items": [
+         {
+          "niceName": "Start",
+          "type": "TimeTrigger",
+          "parameters": [
+           {
+            "value": 0.0,
+            "controlAddress": "/time"
+           }
+          ],
+          "consequences": {
+           "items": [
+            {
+             "niceName": "Start 1",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/locate",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 2",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/link",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 3",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/play",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            }
+           ],
+           "viewOffset": [
+            0,
+            0
+           ],
+           "viewZoom": 1.0
+          }
+         },
+         {
+          "niceName": "Take",
+          "type": "TimeTrigger",
+          "parameters": [
+           {
+            "value": 8.0,
+            "controlAddress": "/time"
+           }
+          ],
+          "consequences": {
+           "items": [
+            {
+             "niceName": "Take 1",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/locate",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 8.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 8.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take 2",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/routera/take",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            }
+           ],
+           "viewOffset": [
+            0,
+            0
+           ],
+           "viewZoom": 1.0
+          }
+         },
+         {
+          "niceName": "Swap",
+          "type": "TimeTrigger",
+          "parameters": [
+           {
+            "value": 16.0,
+            "controlAddress": "/time"
+           }
+          ],
+          "consequences": {
+           "items": [
+            {
+             "niceName": "Swap 1",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/locate",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 16.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 16.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Swap 2",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/group1/swap",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "String",
+                 "param": {
+                  "value": "Rings",
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": "Rings",
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            }
+           ],
+           "viewOffset": [
+            0,
+            0
+           ],
+           "viewZoom": 1.0
+          }
+         },
+         {
+          "niceName": "Preset",
+          "type": "TimeTrigger",
+          "parameters": [
+           {
+            "value": 24.0,
+            "controlAddress": "/time"
+           }
+          ],
+          "consequences": {
+           "items": [
+            {
+             "niceName": "Preset 1",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/locate",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 24.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 24.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Preset 2",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/pattern3/preset/recall",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "String",
+                 "param": {
+                  "value": "Default",
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": "Default",
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            }
+           ],
+           "viewOffset": [
+            0,
+            0
+           ],
+           "viewZoom": 1.0
+          }
+         },
+         {
+          "niceName": "End",
+          "type": "TimeTrigger",
+          "parameters": [
+           {
+            "value": 36.0,
+            "controlAddress": "/time"
+           }
+          ],
+          "consequences": {
+           "items": [
+            {
+             "niceName": "End 1",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/locate",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 36.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 36.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "End 2",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/pause",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            }
+           ],
+           "viewOffset": [
+            0,
+            0
+           ],
+           "viewZoom": 1.0
+          }
+         }
+        ],
+        "viewOffset": [
+         0,
+         0
+        ],
+        "viewZoom": 1.0
+       }
+      },
+      {
+       "niceName": "Show time",
+       "type": "Mapping",
+       "parameters": [
+        {
+         "value": 120.0,
+         "controlAddress": "/listSize"
+        },
+        {
+         "value": 120,
+         "controlAddress": "/uiHeight",
+         "hexMode": false
+        },
+        {
+         "value": false,
+         "controlAddress": "/enabled"
+        }
+       ],
+       "containers": {
+        "automation": {
+         "parameters": [
+          {
+           "value": 40.0,
+           "controlAddress": "/length"
+          },
+          {
+           "value": [
+            0.0,
+            40.0
+           ],
+           "controlAddress": "/viewValueRange"
+          },
+          {
+           "value": [
+            0.0,
+            40.0
+           ],
+           "controlAddress": "/range",
+           "enabled": true
+          }
+         ],
+         "hideInEditor": true,
+         "viewOffset": [
+          0,
+          0
+         ],
+         "viewZoom": 1.0,
+         "items": [
+          {
+           "niceName": "Key 0",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 0.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 0.0,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 1",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 40.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 40.0,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          }
+         ]
+        },
+        "mapping": {
+         "niceName": "Mapping",
+         "type": "Mapping",
+         "im": {
+          "hideInEditor": true,
+          "items": [
+           {
+            "niceName": "Input Value",
+            "type": "Input Value",
+            "parameters": [
+             {
+              "value": "",
+              "controlAddress": "/inputValue"
+             }
+            ]
+           }
+          ],
+          "viewOffset": [
+           0,
+           0
+          ],
+          "viewZoom": 1.0
+         },
+         "params": {
+          "parameters": [
+           {
+            "value": 50,
+            "controlAddress": "/updateRate",
+            "hexMode": false
+           }
+          ],
+          "editorIsCollapsed": true
+         },
+         "filters": {
+          "viewOffset": [
+           0,
+           0
+          ],
+          "viewZoom": 1.0
+         },
+         "outputs": {
+          "items": [
+           {
+            "niceName": "MappingOutput",
+            "type": "BaseItem",
+            "commandModule": "lumenSynth",
+            "commandPath": "",
+            "commandType": "Custom Message",
+            "command": {
+             "parameters": [
+              {
+               "value": "/lumensynth/transport/locate",
+               "controlAddress": "/address"
+              }
+             ],
+             "paramLinks": {},
+             "argManager": {
+              "items": [
+               {
+                "niceName": "#1",
+                "type": "Float",
+                "param": {
+                 "value": 0.0,
+                 "controlAddress": "/#1"
+                },
+                "parameters": [
+                 {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 }
+                ],
+                "paramLink": {
+                 "linkType": 1,
+                 "mappingValueIndex": 0
+                }
+               }
+              ],
+              "viewOffset": [
+               0,
+               0
+              ],
+              "viewZoom": 1.0
+             }
+            }
+           }
+          ],
+          "viewOffset": [
+           0,
+           0
+          ],
+          "viewZoom": 1.0
+         }
+        }
+       }
+      }
+     ]
+    },
+    "cues": {
+     "hideInEditor": true,
+     "viewOffset": [
+      0,
+      0
+     ],
+     "viewZoom": 1.0
+    }
+   }
+  ],
+  "viewOffset": [
+   0,
+   0
+  ],
+  "viewZoom": 1.0
+ },
+ "routers": {
+  "viewOffset": [
+   0,
+   0
+  ],
+  "viewZoom": 1.0
+ }
+}
