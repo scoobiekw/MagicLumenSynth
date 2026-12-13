@@ -109,7 +109,11 @@ The Host also takes, for its undo (Host.apply_edits, History):
         showing its part of the input with `overlap` (a share of each part, or [across, down];
         default OVERLAP) or `overlap_px` ([across, down] in the Mappings' output px, #303) shared
         with its neighbours, soft across it: blend() makes it one `map` edit per Mapping.
-        blend_plan() says beforehand what it would do, for the pane's preview
+        blend_plan() says beforehand what it would do, for the pane's preview. A row or column of
+        unmatched projectors (Mappings of different sizes), or one given "footprints" (each
+        one's picture on the wall, [width, height] in one unit), and "align" ("start", "centre",
+        "end"), is laid out by layout_unmatched() instead (#352): each part sized by its own
+        Mapping or footprint, the overlap_px then in those units
 
 Mapping files (Mappings): a calibration kept on its own, `<name>.lsmap` in the settings
 folder's `mappings` folder: {"format": 1, "mapping": {...}, "width", "height"}.
@@ -1139,7 +1143,8 @@ def blend_plan(columns, rows, canvas, sizes, overlap=None, overlap_px=None):
     out = {"overlap": [across, down], "overlap_px": [across * sizes[0][0], down * sizes[0][1]], "parts": parts,
            "canvas_fit": None, "overlap_fit": None, "why": None}
     if len({tuple(s) for s in sizes}) > 1:
-        out["why"] = "the Mappings are different sizes: the helper can't make every one square"
+        out["why"] = ("the Mappings are different sizes: in a grid the helper can't make every one square, "
+                      "so blend a row or a column at a time")
         return out
     (w, h), (ox, oy) = sizes[0], out["overlap_px"]
     out["canvas_fit"] = [round(columns * w - (columns - 1) * ox), round(rows * h - (rows - 1) * oy)]
@@ -1162,6 +1167,135 @@ def blend_plan(columns, rows, canvas, sizes, overlap=None, overlap_px=None):
                       if fit_across else "the canvas is so short the overlap would be more than half of each projector")
     else:
         out["overlap_fit"] = [round(share * w), round(oy)] if fit_across else [round(ox), round(share * h)]
+    return out
+
+
+ALIGNS = ("start", "centre", "end")     # an unmatched row's parts, down (a column's, across): top, middle, bottom
+
+
+def unmatched(columns, rows, sizes, footprints=None, overlap=None, overlap_px=None):
+    """Whether the blend helper lays these Mappings out by their own sizes (unmatched(), #352):
+    a row or a column of Mappings of different sizes, or any row or column given `footprints`.
+    A grid of different sizes keeps the share layout (blend()), with an overlap as a share.
+    Raises MappingError, for a bad grid too."""
+    _grid(columns, rows)
+    if columns > 1 and rows > 1:
+        if footprints is not None or (overlap_px is not None and len({tuple(s) for s in sizes}) > 1):
+            raise MappingError("Mappings of different sizes, or with footprints, are blended a row or a "
+                               "column at a time")
+        return False
+    return footprints is not None or len({tuple(s) for s in sizes}) > 1
+
+
+def _footprints(raw, n):
+    if not (isinstance(raw, (list, tuple)) and len(raw) == n and all(
+            isinstance(f, (list, tuple)) and len(f) == 2 and all(
+                not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in f)
+            for f in raw)):
+        raise MappingError(f"footprints are one [width, height] per Mapping, each over 0, not {raw!r}")
+    return [(float(w), float(h)) for w, h in raw]
+
+
+def layout_unmatched(columns, rows, sizes, footprints=None, overlap=None, overlap_px=None, align="centre"):
+    """The blend helper's parts for a row (or column) of projectors that aren't matched (#352):
+    each Mapping's part of the canvas is sized by its own footprint, so every projector keeps square
+    pixels, and the overlap is the same stretch of wall in each.
+
+    A footprint is how big its picture is on the wall, [width, height] in any one unit (cm, say);
+    without footprints, each is its Mapping's size in px (its px all the same size on the wall), so
+    the overlap is in every projector's own px. `overlap_px` is the overlap in those units, along
+    the row (across; [across, down], the other ignored); else `overlap` (a share, default OVERLAP)
+    of the narrowest part. Along the row the parts follow each other, each overlapping the next;
+    the other way they are aligned at the `align` side ("start": top, or left in a column), the
+    middle, or the "end".
+
+    {"parts": [{"region": [x0, y0, x1, y1], "soft": [l, r, t, b]}], "overlap": [across, down]
+    units, "length": [w, h] units the row spans, "scale": the most px per unit}. Raises MappingError."""
+    n = len(sizes)
+    if columns * rows != n:
+        raise MappingError(f"{columns} × {rows} is {columns * rows} Mappings, not {n}")
+    if align not in ALIGNS:
+        raise MappingError(f"the blend helper's align is one of {ALIGNS}, not {align!r}")
+    down = rows > 1                             # a column: swap across and down, and back at the end
+    feet = _footprints(footprints, n) if footprints is not None else [(float(w), float(h)) for w, h in sizes]
+    if down:
+        feet = [(h, w) for w, h in feet]
+    along = [f[0] for f in feet]
+    if overlap_px is not None:
+        if (not isinstance(overlap_px, (list, tuple)) or len(overlap_px) != 2 or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for v in overlap_px)):
+            raise MappingError(f"the blend helper's overlap_px is [across, down], not {overlap_px!r}")
+        o = float(overlap_px[1] if down else overlap_px[0])
+    else:
+        across_share, down_share = _shares(OVERLAP if overlap is None else overlap)
+        o = (down_share if down else across_share) * min(along)
+    if n == 1:
+        o = 0.0
+    if o > SOFT_MOST * min(along):
+        raise MappingError(f"an overlap of {o:g} is more than half of the narrowest projector ({min(along):g})")
+    length = sum(along) - (n - 1) * o
+    tall = max(f[1] for f in feet)
+    k = {"start": 0.0, "centre": 0.5, "end": 1.0}[align]
+    parts, at = [], 0.0
+    for i, (fw, fh) in enumerate(feet):
+        x0, x1 = at / length, (at + fw) / length
+        y0 = (tall - fh) * k / tall
+        y1 = y0 + fh / tall
+        soft = [o / fw if i > 0 else 0.0, o / fw if i < n - 1 else 0.0, 0.0, 0.0]
+        if down:
+            x0, y0, x1, y1 = y0, x0, y1, x1
+            soft = soft[2:] + soft[:2]
+        parts.append({"region": [x0, y0, x1, y1], "soft": soft})
+        at += fw - o
+    scale = max((h if down else w) / f[0] for (w, h), f in zip(sizes, feet))     # px per unit, along
+    return {"parts": parts, "overlap": [0.0, o] if down else [o, 0.0],
+            "length": [tall, length] if down else [length, tall], "scale": scale}
+
+
+def blend_unmatched(mappings, columns, rows, sizes, **kw):
+    """blend() for unmatched projectors (layout_unmatched's parts and keywords)."""
+    out = []
+    for m, part in zip(mappings, layout_unmatched(columns, rows, sizes, **kw)["parts"]):
+        x0, y0, x1, y1 = part["region"]
+        m = normalize(m)
+        for s in m["surfaces"]:
+            s["from"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            s["soft"] = list(part["soft"])
+        out.append(m)
+    return out
+
+
+def plan_unmatched(columns, rows, canvas, sizes, **kw):
+    """blend_plan()'s form for unmatched projectors (layout_unmatched's keywords): the parts and
+    their stretch, the overlap in footprint units (px without footprints), and the canvas and the
+    overlap that keep every projector square."""
+    lay = layout_unmatched(columns, rows, sizes, **kw)
+    cw, ch = canvas
+    parts = [{"region": p["region"], "stretch": ((p["region"][2] - p["region"][0]) * cw / w)
+              / ((p["region"][3] - p["region"][1]) * ch / h)} for p, (w, h) in zip(lay["parts"], sizes)]
+    down = rows > 1
+    first = (kw.get("footprints") or sizes)[0]
+    o = lay["overlap"][1] if down else lay["overlap"][0]
+    out = {"overlap": [0.0, o / first[1]] if down else [o / first[0], 0.0], "overlap_px": lay["overlap"],
+           "parts": parts, "canvas_fit": [round(v * lay["scale"]) for v in lay["length"]], "overlap_fit": None,
+           "why": None, "unmatched": True}
+    n = len(sizes)
+    if n == 1:
+        out["why"] = "one Mapping has no overlap to fit: set the canvas to its shape"
+        return out
+    wide, tall = lay["length"]
+    if down:                                    # solve along the column: tall + o = sum of heights
+        fit = (tall + (n - 1) * o - ch * wide / cw) / (n - 1)
+    else:
+        fit = (wide + (n - 1) * o - cw * tall / ch) / (n - 1)
+    narrowest = min(f[1] if down else f[0] for f in (kw.get("footprints") or sizes))
+    if fit < 0:
+        out["why"] = (f"the canvas is {'taller' if down else 'wider'} than these projectors cover without "
+                      "stretching, even with no overlap")
+    elif fit > SOFT_MOST * narrowest:
+        out["why"] = "the canvas is so " + ("short" if down else "narrow") + " the overlap would be more than half of a projector"
+    else:
+        out["overlap_fit"] = [0, round(fit)] if down else [round(fit), 0]
     return out
 
 
