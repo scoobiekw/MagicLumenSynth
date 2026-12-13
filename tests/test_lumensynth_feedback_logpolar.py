@@ -68,10 +68,11 @@ def test_with_spiral_0_the_picture_repeats_in_nested_rings_scale_times_smaller(c
             assert at(picture, dx) < 0.05, dx
 
 
-def test_with_spiral_1_once_round_steps_one_ring(ctx):
-    with Rig(ctx, **LOG, spiral=1) as r:
-        r.frame(ring(16, 24))
-        r.frame()
+@pytest.mark.parametrize("repeat, frames", [("copies", 2), ("trails", 120)])
+def test_with_spiral_1_once_round_steps_one_ring(ctx, repeat, frames):
+    with Rig(ctx, **{**LOG, "repeat": repeat, "decay": 0 if repeat == "copies" else 0.5}, spiral=1) as r:
+        for _ in range(frames):                                         # Trails: two seconds, and it holds
+            r.frame(ring(16, 24))
         picture = r.picture()
         assert at(picture, 5) > 0.5 and at(picture, -5) < 0.05          # half way round: half a ring on
         assert at(picture, -10) > 0.5 and at(picture, 10) < 0.05

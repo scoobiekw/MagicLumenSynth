@@ -18,13 +18,15 @@
 //                      times, blurred, walked and faded by `steps` = k
 // A repeat's transform grows it by zoom and turns it by rotate about the pivot, then moves it by
 // the offset (each read per pixel, as field-driven parameters), all to the power of steps.
-// In Log-polar (#295) there is no offset, and where it reads is folded (droste()): in log-polar
+// In Log-polar (#295) there is no offset, and where it reads is folded (ring()): in log-polar
 // coordinates about the pivot (ln radius, angle), zoom and rotate are slides, and the fold repeats
 // the ring from R = half the canvas's short side in to R / scale every ln(scale) of ln radius, so
-// the picture repeats once a ring, endlessly in and out, and nothing comes in from the edges. With
-// spiral k the fold is along a tilted lattice: w = ln(radius / R) + i angle is multiplied by
-// 1 + i k ln(scale) / 2 pi before folding (Escher's), so going once round steps k rings; the map
-// stays conformal (shapes keep their shape) and seamless across the angle's wrap.
+// the picture repeats once a ring, endlessly in and out, and nothing comes in from the edges. The
+// loop, and Copies' copy after copy, are worked out in these nested rings; with spiral k != 0 the
+// repeats are then shown through Escher's map (spiralled()): w = ln(radius / R) + i angle times
+// 1 + i k ln(scale) / 2 pi, folded into the ring, so going once round steps k rings. That map
+// keeps shapes (conformal) and has no seam where the angle wraps, but it isn't the identity in
+// the ring, so it is applied once, to what is shown: in the loop it would compound every frame.
 //
 // Colour is linear and premultiplied, as wires carry it. The hue walk is in OKLCH; the loop keeps
 // colours outside sRGB's gamut as they are (negative channels), so walking doesn't wear chroma
@@ -156,24 +158,40 @@ vec4 blurred(vec2 q, float r, bool live, bool sharp)
 
 const float TAU = 6.28318530718;
 
-vec2 droste(vec2 d)                 // Log-polar: a point about the pivot, folded into the ring
+vec2 folded(vec2 d, float k)        // a point about the pivot, its log-polar w times 1 + i k, folded into the ring
 {
     float s = log(clamp(scale, 2.0, 16.0)), outer = log(0.5 * min(resolution.x, resolution.y));
-    float k = s * round(spiral) / TAU;
     vec2 w = vec2(log(max(length(d), 1e-4)) - outer, atan(d.y, d.x));     // 0 at the outer ring
-    w = vec2(w.x - k * w.y, w.y + k * w.x);        // times 1 + i k: once round (2 pi i) is then -k ln(scale)
+    w = vec2(w.x - k * w.y, w.y + k * w.x);        // once round (2 pi i) is then -2 pi k: whole rings
     return exp(outer + mod(w.x, s) - s) * vec2(cos(w.y), sin(w.y));
+}
+
+vec2 ring(vec2 d)                   // Log-polar: nested rings (in the ring itself, d as it is)
+{
+    return folded(d, 0.0);
+}
+
+vec2 pivot_at()
+{
+    return (vec2(0.5) + vec2(drive_pivot_x(pivot_x), drive_pivot_y(pivot_y))) * resolution;
+}
+
+vec2 spiralled(vec2 p)              // where the repeats shown at p are worked out (p but in a Log-polar spiral)
+{
+    if (space != 1 || round(spiral) == 0.0) return p;
+    vec2 pivot = pivot_at();
+    return pivot + folded(p - pivot, log(clamp(scale, 2.0, 16.0)) * round(spiral) / TAU);
 }
 
 vec2 back(vec2 q, float steps)
 {
-    vec2 pivot = (vec2(0.5) + vec2(drive_pivot_x(pivot_x), drive_pivot_y(pivot_y))) * resolution;
+    vec2 pivot = pivot_at();
     vec2 offset = space == 1 ? vec2(0.0) : vec2(drive_offset_x(offset_x), drive_offset_y(offset_y)) * resolution * steps;
     float z = pow(max(drive_zoom(zoom), 0.01), steps);
     float a = -radians(drive_rotate(rotate)) * steps;
     vec2 d = (q - offset - pivot) / z;
     d = vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y);
-    return pivot + (space == 1 ? droste(d) : d);
+    return pivot + (space == 1 ? ring(d) : d);
 }
 
 // -- colour: OKLab (Björn Ottosson's) on linear sRGB --
@@ -251,22 +269,26 @@ void main()
     float reveal = key(here, reveal_threshold, reveal_softness, reveal_invert);
     bool frozen = feedback_frozen == 1, live = feedback_capture == 1 && !frozen;
     vec4 repeats = vec4(0.0);
+    vec2 shown = spiralled(p);
     if (repeat == 0) {
         vec4 trail;
         if (frozen) {
             trail = loop_at(p);
             loop = trail;
+            if (shown != p) trail = loop_at(shown);
         } else {
             float s = feedback_dt;
             float gained = feedback_gain == 1.0 ? 1.0 : pow(feedback_gain, s);
             trail = walk(blurred(back(p, s), blur * resolution.y * sqrt(s), false, true), s) * (kept(s) * gained);
             loop = safe(combined(live ? entry_at(p) : vec4(0.0), trail));
+            if (shown != p)
+                trail = walk(blurred(back(shown, s), blur * resolution.y * sqrt(s), false, true), s) * (kept(s) * gained);
         }
         repeats = in_gamut(trail);
     } else {
         loop = live ? entry_at(p) : loop_at(p);
         int n = int(clamp(copies, 1.0, float(MOST_COPIES)));
-        vec2 q = p;
+        vec2 q = shown;
         for (int k = 1; k <= MOST_COPIES; k++) {        // front to back: each copy goes under the last
             if (k > n) break;
             float s = float(k);
