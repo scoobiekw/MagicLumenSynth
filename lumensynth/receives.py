@@ -332,8 +332,8 @@ def choose_format(cap, size, fps="auto", platform=None, format="auto"):
     """Set `cap` to `size` (a RESOLUTIONS key) and `fps` ("auto" or a number) in a format the
     camera sends itself, as `format` (FORMATS) asks.
 
-    "uncompressed" asks for UYVY, then YUY2 (the order on Windows, below; elsewhere YUY2 first,
-    V4L2's usual), and never MJPG: 1080p uncompressed needs USB 3, and a camera may drop its frame
+    "uncompressed" asks for UYVY, then YUY2 (the order on Windows, below; on Linux YUY2 first,
+    V4L2's usual; on macOS nothing, as AVFoundation picks for itself), and never MJPG: 1080p uncompressed needs USB 3, and a camera may drop its frame
     rate for it, or refuse and keep what it had (fourcc_of() says what it got). "mjpg" asks for
     MJPG at any size, "auto" at HD sizes only.
 
@@ -351,8 +351,11 @@ def choose_format(cap, size, fps="auto", platform=None, format="auto"):
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTIONS[size][1])
     if fps != "auto":
         cap.set(cv2.CAP_PROP_FPS, int(fps))
-    windows = (platform or sys.platform) == "win32"
+    platform = platform or sys.platform
+    windows = platform == "win32"
     if format == "uncompressed":
+        if platform == "darwin":
+            return                  # AVFoundation picks for itself, uncompressed as a rule
         for fourcc in UNCOMPRESSED if windows else UNCOMPRESSED[::-1]:
             cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))
             if fourcc_of(cap) == fourcc:

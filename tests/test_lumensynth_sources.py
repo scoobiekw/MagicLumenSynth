@@ -391,6 +391,9 @@ def test_uncompressed_asks_for_uyvy_then_yuy2_and_never_mjpg(size):
     linux = FakeCamera(sends={"YUY2", "UYVY", "MJPG"}, starts="MJPG")
     receives.choose_format(linux, size, "auto", platform="linux", format="uncompressed")
     assert linux.fourcc == "YUY2"
+    mac = FakeCamera(sends={"YUY2", "UYVY", "MJPG"}, starts="MJPG")
+    receives.choose_format(mac, size, "auto", platform="darwin", format="uncompressed")
+    assert mac.fourcc == "MJPG"                                 # AVFoundation picks for itself
 
 
 def test_uncompressed_refused_keeps_what_the_camera_had_and_says_so():

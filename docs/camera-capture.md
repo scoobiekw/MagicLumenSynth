@@ -283,7 +283,7 @@ Camera In's **format** chooses what it asks the camera for:
 - **auto** (as before): MJPG at HD sizes, read with PyAV on Windows; otherwise the camera's own
   format, with UYVY asked for on Windows (section 2).
 - **mjpg**: MJPG at any size, "auto" size included.
-- **uncompressed**: UYVY, then YUY2 (YUY2 first off Windows), never MJPG; always read with OpenCV.
+- **uncompressed**: UYVY, then YUY2 (YUY2 first on Linux; on macOS AVFoundation picks), never MJPG; always read with OpenCV.
   Pick it for a camera-mapping scan (#309): MJPG compresses each frame on its own, mildly, but
   still smears the finest Gray code stripes, and a scan reads luma only, so 4:2:2 loses nothing
   it needs. 1080p uncompressed needs USB 3 (a converter on USB 2 refuses it, or offers it at
