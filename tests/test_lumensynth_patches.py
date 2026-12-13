@@ -17,7 +17,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, ManifestError, bundled, rig, settings  # noqa: E402
+from lumensynth import Host, ManifestError, bundled, mapping, rig, settings  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.modulators import DIVISIONS, SHAPES  # noqa: E402
 from lumensynth.patch import PATCH_FORMAT  # noqa: E402
@@ -434,7 +434,9 @@ def test_the_bundled_patches_are_the_rig_then_the_named_files():
                               "Fields: wires into parameters", "Geometry: mirrors, tiles and edges",
                               "Interference and polarization", "Kaleidoscope",
                               "Light: thin film, beats and stacked retarders", "Magic Moire Studio",
-                              "Mapping: two projectors, edge-blended", "Matrix router: sources to screens", "Modulation: LFOs and a Tracker",
+                              "Mapping: three projectors through a 4K quad splitter", "Mapping: three projectors, edge-blended",
+                              "Mapping: two projectors, edge-blended",
+                              "Matrix router: sources to screens", "Modulation: LFOs and a Tracker",
                               "Video effects rack: another app's picture"]
     with pytest.raises(KeyError):
         bundled.read("nobody")
@@ -632,6 +634,60 @@ def test_two_projectors_blend_across_their_overlap_into_the_whole_canvas(ctx):
     for half in (left[:, 1500], right[:, 420]):
         assert np.median(half[lit] / mid[lit]) == pytest.approx(0.5, abs=0.03)
     assert left[:, -1].max() < 0.01 and right[:, 0].max() < 0.01  # each fades to black at its inner edge
+
+
+def test_three_projectors_blend_across_both_overlaps_into_the_whole_canvas(ctx):
+    """Mapping, three projectors: a 5184 x 1080 canvas across three 1920 x 1080 projectors
+    overlapping by 288 px (15 %), which the blend helper keeps square. The left shows canvas px
+    0-1920, the middle 1632-3552 and the right 3264-5184; halfway across each overlap each
+    neighbour sends half the canvas's light, and the Wall (the three put back and added) is the
+    canvas: no band at either overlap, at any grey of the ramp."""
+    plan = mapping.blend_plan(3, 1, (5184, 1080), [(1920, 1080)] * 3, overlap_px=[288, 0])
+    assert plan["overlap_fit"] == [288, 0] and plan["canvas_fit"] == [5184, 1080]
+    with Host((96, 54), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read("Mapping: three projectors, edge-blended"))
+        canvas, wall = frames(host, "picture", "wall", t=0.5)
+        sent = {k: srgb_to_linear(host.sent_frame(k)) for k in ("left", "middle", "right")}
+        assert host.status()["errors"] == {}
+    assert canvas.shape[:2] == (1080, 5184)
+    assert all(f.shape[:2] == (1080, 1920) for f in sent.values())
+    canvas = canvas[..., :3]
+    assert canvas.max() <= 1.0
+    np.testing.assert_allclose(wall[..., :3], canvas, atol=0.01)
+    left, middle, right = sent["left"], sent["middle"], sent["right"]
+    np.testing.assert_allclose(left[:, :1632], canvas[:, :1632], atol=0.01)          # outside the overlaps
+    np.testing.assert_allclose(middle[:, 288:1632], canvas[:, 1920:3264], atol=0.01)
+    np.testing.assert_allclose(right[:, 288:], canvas[:, 3552:], atol=0.01)
+    for a, ac, b, bc, x in ((left, 1776, middle, 144, 1776), (middle, 1776, right, 144, 3408)):   # each overlap's middle
+        lit = canvas[:, x] > 0.05
+        assert lit.sum() > 100
+        for half in (a[:, ac], b[:, bc]):
+            assert np.median(half[lit] / canvas[:, x][lit]) == pytest.approx(0.5, abs=0.03)
+    grey = canvas[:, 2646, 0]                            # between the grid's lines: the ramp, white at the top to black at the bottom
+    assert np.median(grey[:40]) > 0.8 and np.median(grey[-40:]) < 0.05
+
+
+def test_the_quad_splitter_patch_sends_the_three_projectors_in_three_tiles_of_one_4k_output(ctx):
+    """Mapping, three projectors through a 4K quad splitter: one 3840 x 2160 Mapping whose three
+    surfaces, each pinned to its 1080p tile (1 2 / 3 4, left to right, top to bottom), are what
+    the three-projector patch's three Mappings send, so the wall controller cuts it into the same
+    three pictures; tile 4 is black."""
+    with Host((96, 54), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read("Mapping: three projectors, edge-blended"))
+        frames(host, "picture", t=0.5)
+        three = [host.sent_frame(k).astype(int) for k in ("left", "middle", "right")]
+        host.load_patch(bundled.read("Mapping: three projectors through a 4K quad splitter"))
+        frames(host, "picture", t=0.5)
+        one = host.sent_frame("splitter").astype(int)
+        assert host.status()["errors"] == {}
+    assert one.shape[:2] == (2160, 3840)
+    tiles = [one[1080 * (i // 2):1080 * (i // 2 + 1), 1920 * (i % 2):1920 * (i % 2 + 1)] for i in range(4)]
+    assert tiles[3][..., :3].max() == 0                         # tile 4: no projector, black
+    for i, tile in enumerate(three):
+        diff = np.abs(tiles[i] - tile).max(axis=2)
+        # the same picture: a few antialiased line edges differ (the pins are 6-decimal shares of
+        # the output, a fraction of a px apart), never a band or a shift
+        assert np.percentile(diff, 99.5) <= 2 and diff.max() <= 16 and diff.mean() < 0.1, f"tile {i + 1}"
 
 
 

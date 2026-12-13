@@ -1,0 +1,515 @@
+{
+  "format": 5,
+  "name": "Mapping: three projectors through a 4K quad splitter",
+  "description": "The three-projector blend through a 4K-to-four-1080p wall controller: one 3840 x 2160 Mapping, a surface per projector pinned to its tile (1 2 / 3 4, left to right, top to bottom), tile 4 black. Until Combine output lands, the way to drive a splitter.",
+  "canvas": [
+    5184,
+    1080
+  ],
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "column",
+              "sizes": [
+                0.5,
+                0.5
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_canvas"
+                },
+                {
+                  "pane": "viewer:view_splitter"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.4,
+                    0.3,
+                    0.3
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    },
+                    {
+                      "pane": "mapping"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "ramp",
+      "name": "Ramp",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "lines",
+        "angle": 90.0,
+        "spacing": 0.416667,
+        "offset_y": -0.104167
+      },
+      "position": [
+        40,
+        40
+      ]
+    },
+    {
+      "id": "grey_ramp",
+      "name": "Grey ramp",
+      "module": "color",
+      "seed": 2,
+      "params": {
+        "gain_g": 0.0,
+        "gain_b": 0.0,
+        "saturation": 0.0
+      },
+      "position": [
+        360,
+        40
+      ]
+    },
+    {
+      "id": "grid",
+      "name": "Grid",
+      "module": "pattern",
+      "seed": 3,
+      "params": {
+        "pattern": "square_grid",
+        "spacing": 0.020833,
+        "weight": 0.06,
+        "color": "#00c8ff"
+      },
+      "position": [
+        40,
+        300
+      ]
+    },
+    {
+      "id": "circles",
+      "name": "Circles",
+      "module": "pattern",
+      "seed": 4,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.104167,
+        "weight": 0.04,
+        "color": "#ff40c0"
+      },
+      "position": [
+        40,
+        560
+      ]
+    },
+    {
+      "id": "picture",
+      "name": "Test picture",
+      "module": "compositor",
+      "seed": 5,
+      "params": {},
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "id": "match_left",
+      "name": "Left match",
+      "module": "color",
+      "seed": 20,
+      "params": {},
+      "position": [
+        1000,
+        40
+      ]
+    },
+    {
+      "id": "match_middle",
+      "name": "Middle match",
+      "module": "color",
+      "seed": 21,
+      "params": {},
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "id": "match_right",
+      "name": "Right match",
+      "module": "color",
+      "seed": 22,
+      "params": {},
+      "position": [
+        1000,
+        560
+      ]
+    },
+    {
+      "id": "splitter",
+      "name": "Quad splitter",
+      "module": "mapping",
+      "seed": 9,
+      "params": {
+        "sender": "Quad splitter",
+        "width": 3840,
+        "height": 2160
+      },
+      "mapping": {
+        "masks": [],
+        "surfaces": [
+          {
+            "id": "surface1",
+            "name": "Left projector (tile 1)",
+            "input": 1,
+            "from": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.37037,
+                0.0
+              ],
+              [
+                0.37037,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "to": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.5,
+                0.0
+              ],
+              [
+                0.5,
+                0.5
+              ],
+              [
+                0.0,
+                0.5
+              ]
+            ],
+            "flip": [
+              false,
+              false
+            ],
+            "turn": 0,
+            "soft": [
+              0,
+              0.15,
+              0,
+              0
+            ]
+          },
+          {
+            "id": "surface2",
+            "name": "Middle projector (tile 2)",
+            "input": 2,
+            "from": [
+              [
+                0.314815,
+                0.0
+              ],
+              [
+                0.685185,
+                0.0
+              ],
+              [
+                0.685185,
+                1.0
+              ],
+              [
+                0.314815,
+                1.0
+              ]
+            ],
+            "to": [
+              [
+                0.5,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.5
+              ],
+              [
+                0.5,
+                0.5
+              ]
+            ],
+            "flip": [
+              false,
+              false
+            ],
+            "turn": 0,
+            "soft": [
+              0.15,
+              0.15,
+              0,
+              0
+            ]
+          },
+          {
+            "id": "surface3",
+            "name": "Right projector (tile 3)",
+            "input": 3,
+            "from": [
+              [
+                0.62963,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ],
+              [
+                0.62963,
+                1.0
+              ]
+            ],
+            "to": [
+              [
+                0.0,
+                0.5
+              ],
+              [
+                0.5,
+                0.5
+              ],
+              [
+                0.5,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "flip": [
+              false,
+              false
+            ],
+            "turn": 0,
+            "soft": [
+              0.15,
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "id": "view_canvas",
+      "name": "Canvas (5184 x 1080)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        680,
+        600
+      ]
+    },
+    {
+      "id": "view_splitter",
+      "name": "Splitter output (3840 x 2160): tiles 1 2 / 3 4",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        1640,
+        300
+      ]
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "ramp",
+        "phase"
+      ],
+      "to": [
+        "grey_ramp",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "grey_ramp",
+        "picture"
+      ],
+      "to": [
+        "picture",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
+        "grid",
+        "picture"
+      ],
+      "to": [
+        "picture",
+        "layer2"
+      ]
+    },
+    {
+      "from": [
+        "circles",
+        "picture"
+      ],
+      "to": [
+        "picture",
+        "layer3"
+      ]
+    },
+    {
+      "from": [
+        "picture",
+        "picture"
+      ],
+      "to": [
+        "match_left",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "match_left",
+        "picture"
+      ],
+      "to": [
+        "splitter",
+        "picture1"
+      ]
+    },
+    {
+      "from": [
+        "picture",
+        "picture"
+      ],
+      "to": [
+        "match_middle",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "match_middle",
+        "picture"
+      ],
+      "to": [
+        "splitter",
+        "picture2"
+      ]
+    },
+    {
+      "from": [
+        "picture",
+        "picture"
+      ],
+      "to": [
+        "match_right",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "match_right",
+        "picture"
+      ],
+      "to": [
+        "splitter",
+        "picture3"
+      ]
+    },
+    {
+      "from": [
+        "picture",
+        "picture"
+      ],
+      "to": [
+        "view_canvas",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "splitter",
+        "picture"
+      ],
+      "to": [
+        "view_splitter",
+        "picture"
+      ]
+    }
+  ]
+}

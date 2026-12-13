@@ -1,0 +1,786 @@
+{
+  "format": 5,
+  "name": "Mapping: three projectors, edge-blended",
+  "description": "A 5184 x 1080 canvas across three 1920 x 1080 projectors in a row, overlapping by 288 px (15 %). A grey ramp, a grid and circles show a blend's bands, seams and stretch; a Color per projector matches them. The Wall adds the three. A starting point for a projector test.",
+  "canvas": [
+    5184,
+    1080
+  ],
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.45,
+            0.55
+          ],
+          "children": [
+            {
+              "split": "column",
+              "sizes": [
+                0.5,
+                0.5
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.5,
+                    0.5
+                  ],
+                  "children": [
+                    {
+                      "pane": "viewer:view_canvas"
+                    },
+                    {
+                      "pane": "viewer:view_wall"
+                    }
+                  ]
+                },
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.3333,
+                    0.3334,
+                    0.3333
+                  ],
+                  "children": [
+                    {
+                      "pane": "viewer:view_left"
+                    },
+                    {
+                      "pane": "viewer:view_middle"
+                    },
+                    {
+                      "pane": "viewer:view_right"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.4,
+                    0.3,
+                    0.3
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    },
+                    {
+                      "pane": "mapping"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "ramp",
+      "name": "Ramp",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "lines",
+        "angle": 90.0,
+        "spacing": 0.416667,
+        "offset_y": -0.104167
+      },
+      "position": [
+        40,
+        40
+      ]
+    },
+    {
+      "id": "grey_ramp",
+      "name": "Grey ramp",
+      "module": "color",
+      "seed": 2,
+      "params": {
+        "gain_g": 0.0,
+        "gain_b": 0.0,
+        "saturation": 0.0
+      },
+      "position": [
+        360,
+        40
+      ]
+    },
+    {
+      "id": "grid",
+      "name": "Grid",
+      "module": "pattern",
+      "seed": 3,
+      "params": {
+        "pattern": "square_grid",
+        "spacing": 0.020833,
+        "weight": 0.06,
+        "color": "#00c8ff"
+      },
+      "position": [
+        40,
+        300
+      ]
+    },
+    {
+      "id": "circles",
+      "name": "Circles",
+      "module": "pattern",
+      "seed": 4,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.104167,
+        "weight": 0.04,
+        "color": "#ff40c0"
+      },
+      "position": [
+        40,
+        560
+      ]
+    },
+    {
+      "id": "picture",
+      "name": "Test picture",
+      "module": "compositor",
+      "seed": 5,
+      "params": {},
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "id": "match_left",
+      "name": "Left match",
+      "module": "color",
+      "seed": 20,
+      "params": {},
+      "position": [
+        1000,
+        40
+      ]
+    },
+    {
+      "id": "match_middle",
+      "name": "Middle match",
+      "module": "color",
+      "seed": 21,
+      "params": {},
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "id": "match_right",
+      "name": "Right match",
+      "module": "color",
+      "seed": 22,
+      "params": {},
+      "position": [
+        1000,
+        560
+      ]
+    },
+    {
+      "id": "left",
+      "name": "Left projector",
+      "module": "mapping",
+      "seed": 6,
+      "params": {
+        "sender": "Left projector",
+        "width": 1920,
+        "height": 1080
+      },
+      "mapping": {
+        "masks": [],
+        "surfaces": [
+          {
+            "id": "surface1",
+            "name": "Left projector",
+            "input": 1,
+            "from": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.37037,
+                0.0
+              ],
+              [
+                0.37037,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "to": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "flip": [
+              false,
+              false
+            ],
+            "turn": 0,
+            "soft": [
+              0,
+              0.15,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "position": [
+        1320,
+        40
+      ]
+    },
+    {
+      "id": "middle",
+      "name": "Middle projector",
+      "module": "mapping",
+      "seed": 7,
+      "params": {
+        "sender": "Middle projector",
+        "width": 1920,
+        "height": 1080
+      },
+      "mapping": {
+        "masks": [],
+        "surfaces": [
+          {
+            "id": "surface1",
+            "name": "Middle projector",
+            "input": 1,
+            "from": [
+              [
+                0.314815,
+                0.0
+              ],
+              [
+                0.685185,
+                0.0
+              ],
+              [
+                0.685185,
+                1.0
+              ],
+              [
+                0.314815,
+                1.0
+              ]
+            ],
+            "to": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "flip": [
+              false,
+              false
+            ],
+            "turn": 0,
+            "soft": [
+              0.15,
+              0.15,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "id": "right",
+      "name": "Right projector",
+      "module": "mapping",
+      "seed": 8,
+      "params": {
+        "sender": "Right projector",
+        "width": 1920,
+        "height": 1080
+      },
+      "mapping": {
+        "masks": [],
+        "surfaces": [
+          {
+            "id": "surface1",
+            "name": "Right projector",
+            "input": 1,
+            "from": [
+              [
+                0.62963,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ],
+              [
+                0.62963,
+                1.0
+              ]
+            ],
+            "to": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "flip": [
+              false,
+              false
+            ],
+            "turn": 0,
+            "soft": [
+              0.15,
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "position": [
+        1320,
+        560
+      ]
+    },
+    {
+      "id": "wall_left",
+      "name": "Left on the wall",
+      "module": "geometry",
+      "seed": 9,
+      "params": {
+        "position_x": -0.314815
+      },
+      "position": [
+        1640,
+        40
+      ]
+    },
+    {
+      "id": "wall_middle",
+      "name": "Middle on the wall",
+      "module": "geometry",
+      "seed": 10,
+      "params": {
+        "position_x": 0.0
+      },
+      "position": [
+        1640,
+        300
+      ]
+    },
+    {
+      "id": "wall_right",
+      "name": "Right on the wall",
+      "module": "geometry",
+      "seed": 11,
+      "params": {
+        "position_x": 0.314815
+      },
+      "position": [
+        1640,
+        560
+      ]
+    },
+    {
+      "id": "wall_lm",
+      "name": "Left + middle",
+      "module": "mixer",
+      "seed": 12,
+      "params": {
+        "mode": "add",
+        "crossfade": 0.5
+      },
+      "position": [
+        1960,
+        170
+      ]
+    },
+    {
+      "id": "wall",
+      "name": "Wall",
+      "module": "mixer",
+      "seed": 13,
+      "params": {
+        "mode": "add",
+        "crossfade": 0.5
+      },
+      "position": [
+        2280,
+        300
+      ]
+    },
+    {
+      "id": "view_canvas",
+      "name": "Canvas (5184 x 1080)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        680,
+        600
+      ]
+    },
+    {
+      "id": "view_wall",
+      "name": "Wall: three projectors added",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        2280,
+        600
+      ]
+    },
+    {
+      "id": "view_left",
+      "name": "Left projector (1920 x 1080)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        1640,
+        820
+      ]
+    },
+    {
+      "id": "view_middle",
+      "name": "Middle projector (1920 x 1080)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        1640,
+        980
+      ]
+    },
+    {
+      "id": "view_right",
+      "name": "Right projector (1920 x 1080)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        1640,
+        1140
+      ]
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "ramp",
+        "phase"
+      ],
+      "to": [
+        "grey_ramp",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "grey_ramp",
+        "picture"
+      ],
+      "to": [
+        "picture",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
+        "grid",
+        "picture"
+      ],
+      "to": [
+        "picture",
+        "layer2"
+      ]
+    },
+    {
+      "from": [
+        "circles",
+        "picture"
+      ],
+      "to": [
+        "picture",
+        "layer3"
+      ]
+    },
+    {
+      "from": [
+        "picture",
+        "picture"
+      ],
+      "to": [
+        "match_left",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "match_left",
+        "picture"
+      ],
+      "to": [
+        "left",
+        "picture1"
+      ]
+    },
+    {
+      "from": [
+        "left",
+        "picture"
+      ],
+      "to": [
+        "wall_left",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "left",
+        "picture"
+      ],
+      "to": [
+        "view_left",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "picture",
+        "picture"
+      ],
+      "to": [
+        "match_middle",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "match_middle",
+        "picture"
+      ],
+      "to": [
+        "middle",
+        "picture1"
+      ]
+    },
+    {
+      "from": [
+        "middle",
+        "picture"
+      ],
+      "to": [
+        "wall_middle",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "middle",
+        "picture"
+      ],
+      "to": [
+        "view_middle",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "picture",
+        "picture"
+      ],
+      "to": [
+        "match_right",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "match_right",
+        "picture"
+      ],
+      "to": [
+        "right",
+        "picture1"
+      ]
+    },
+    {
+      "from": [
+        "right",
+        "picture"
+      ],
+      "to": [
+        "wall_right",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "right",
+        "picture"
+      ],
+      "to": [
+        "view_right",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "wall_left",
+        "picture"
+      ],
+      "to": [
+        "wall_lm",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "wall_middle",
+        "picture"
+      ],
+      "to": [
+        "wall_lm",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "wall_lm",
+        "picture"
+      ],
+      "to": [
+        "wall",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "wall_right",
+        "picture"
+      ],
+      "to": [
+        "wall",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "picture",
+        "picture"
+      ],
+      "to": [
+        "view_canvas",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "wall",
+        "picture"
+      ],
+      "to": [
+        "view_wall",
+        "picture"
+      ]
+    }
+  ]
+}
