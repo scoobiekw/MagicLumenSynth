@@ -1441,7 +1441,7 @@ function buildInstances(state) {
       names.append(reload);
     }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
-    if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media) names.append(sends);
+    if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz) names.append(sends);
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, err);
@@ -1663,6 +1663,8 @@ function render(s) {
         fillPick(`pick-sources-${inst.id}`, ["any", ...inst.sources].map(n => new Option(n)));
       }
     }
+    if (inst.ptz)                       // a PTZ's camera (ptz.py): whether it answers, where it reads
+      u.sends.textContent = inst.ptz.error || inst.ptz.status || "";
     if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
       u.sends.textContent = inst.media.error || inst.media.status || "";
     if (inst.full_screen) {

@@ -40,7 +40,8 @@ HTTP API (JSON in and out):
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
-                              (sends_over: "Spout", "Syphon" or "NDI"), for a source module (Texture In, NDI In, Camera In) its
+                              (sends_over: "Spout", "Syphon" or "NDI"), for a PTZ its camera ("ptz": PtzService.report:
+                              status, error, readback, unsupported), for a source module (Texture In, NDI In, Camera In) its
                               receive status ("source": Host.status's), what it receives over
                               (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
                               found ("sources", names) and the parameter that names one
@@ -226,6 +227,7 @@ from .matrix import is_matrix
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
 from .media_host import MediaService
+from .ptz import PtzService
 from .services import FullScreenService, SourceService
 from .thumbs import Thumbnails
 from .updater import Updater
@@ -794,6 +796,7 @@ class App:
             full_screen = is_output and isinstance(inst.send, FullScreenService)
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
             player = next((s for s in inst.services if isinstance(s, MediaService)), None) if inst else None
+            ptz = next((s for s in inst.services if isinstance(s, PtzService)), None) if inst else None
             now = host.graph.values(inst) if inst else {}
             system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
@@ -810,6 +813,7 @@ class App:
                                   "sources": host.receives.sources(system),
                                   "names_source": source.name} if source else {}),
                               **({"media": player.report(), "names_file": "file"} if player else {}),
+                              **({"ptz": ptz.report()} if ptz else {}),
                               "params": [{**parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),
                                                       inst.values if inst else None),
                                           **({"memory": _history_memory(host, inst)}
