@@ -33,6 +33,7 @@ scan included): Mapping px (u, v) of a Mapping w x h in a tile rect [x, y, tw, t
 Edits (edits.py applies them in place: nothing compiles):
     {"op": "combine", "id", "combine": {"tiles": [[x, y, w, h], ...] | null}}   its custom tiles
     {"op": "map_screen", "id", "screen": {...} | null}                          its projector window
+Neither is an undo step: the node graph's Undo keeps the graph, and only a Mapping keeps its own.
 """
 import copy
 
@@ -106,7 +107,7 @@ def apply(field, edit):
 def with_screen(field, screen):
     """`field` with the projector window's screen as map_screen sets it (mapping.apply's form:
     `screen` already checked, or None to close the window keeping the screen)."""
-    out = normalize(field)
+    out = copy.deepcopy(field) if isinstance(field, dict) else {}     # its tiles as they are, checked or not
     if screen is None:
         if isinstance(out.get("screen"), dict):
             out["screen"] = {**out["screen"], "window": False}

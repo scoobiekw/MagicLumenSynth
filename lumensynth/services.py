@@ -923,6 +923,7 @@ class CombineService(SendService):
         self.label_vao = ctx.vertex_array(self.label_program, [])
         self.labels = self._labels_key = None
         self._fit = None                        # the fit_mappings Trigger's count, as last seen
+        self._field_error = None                # why its `combine` field can't be read, or None
         self.status = {"tiles": [], "warning": None}
 
     def _owner(self):
@@ -935,7 +936,12 @@ class CombineService(SendService):
 
     def _sources(self, inst, params):
         """[(tile number, rect, input port, (source id, its port) or None)] for every tile."""
-        rects = combine_module.tiles(params, combine_module.of(inst.extra))
+        try:
+            field = combine_module.normalize(inst.extra.get(combine_module.FIELD))
+            self._field_error = None
+        except combine_module.CombineError as e:      # a hand-edited patch: say so, show no custom tiles
+            field, self._field_error = {}, f"Its custom tiles can't be used: {e}."
+        rects = combine_module.tiles(params, field)
         return [(n, rect, f"picture{n}", inst.wires.get(f"picture{n}")) for n, rect in enumerate(rects, 1)]
 
     def _mapping_of(self, source):
@@ -1056,14 +1062,14 @@ class CombineService(SendService):
         wired = {f"picture{n}" for n, *_ in sources}
         unshown = sorted((p for p in inst.wires if p.startswith("picture") and p not in wired),
                          key=lambda p: int(p[len("picture"):] or 0))
-        warnings = []
+        warnings = [self._field_error] if self._field_error else []
         if unshown:
             warnings.append(f"No tile for {', '.join(unshown)}: the layout has {len(sources)} tiles.")
         if misfits:
             warnings.append("Not the size of its tile, so fitted into it: " + "; ".join(misfits)
                             + ". Fit Mappings sets them to their tiles.")
         warning = " ".join(warnings) or None
-        if params["identify"]:
+        if params["identify"] and not params["blackout"]:     # a blackout is black, setup aids too
             self._identify(size, tiles)
         self.status = {"tiles": tiles, "warning": warning}
         self.output.use(unit)

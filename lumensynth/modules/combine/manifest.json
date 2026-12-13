@@ -24,7 +24,7 @@
     {"id": "fit_mappings", "type": "trigger", "group": "Tiles",
      "tip": "Set each wired Mapping's output size to its tile's, so it lands pixel for pixel"},
     {"id": "identify", "type": "toggle", "default": false, "group": "Output",
-     "tip": "Show each tile's number and what is wired into it, over the picture, to see which projector is which"},
+     "tip": "Show each tile's number and what is wired into it, over the picture, to see which projector is which (not while blacked out)"},
     {"id": "blackout", "type": "toggle", "default": false, "group": "Output", "tip": "Send black on every tile"}
   ],
   "passes": [

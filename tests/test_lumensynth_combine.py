@@ -306,3 +306,18 @@ def test_the_view_menu_offers_a_projector_window_for_a_combine():
     pw = next(i for i in view if i.get("label") == "Projector window")
     wall = next(i for i in pw["items"] if i.get("label") == "Wall")
     assert wall["items"][0]["args"]["id"] == "comb"
+
+
+def test_the_combines_blackout_hides_identify_too(host):
+    host.load_patch(combined(combine_params={"blackout": True, "identify": True}))
+    assert frame(host)[..., :3].max() == 0
+
+
+def test_broken_custom_tiles_are_warned_of_and_the_projector_window_still_opens(host):
+    patch = combined(sources=(RED,), combine_params={"tiling": "custom"}, field={"tiles": [[0, 0, 10]]})
+    host.load_patch(patch)
+    f = frame(host)
+    assert f[..., :3].max() == 0 and "custom tiles can't be used" in host.combine("comb")["warning"]
+    host.apply_edits([{"op": "map_screen", "id": "comb", "screen": {}}])
+    saved = next(i for i in host.patch()["instances"] if i["id"] == "comb")["combine"]
+    assert saved["screen"] == {"window": True} and saved["tiles"] == [[0, 0, 10]]
