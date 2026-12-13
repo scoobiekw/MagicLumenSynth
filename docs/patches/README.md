@@ -39,7 +39,7 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 13 | [Camera: the camera as the light](camera_light.md) | a picture used as light, and as a path difference | a camera |
 | 14 | [Matrix router: sources to screens](matrix_router.md) | the Matrix router and its Crosspoints | |
 | 15 | [Bus Router: Program, Preview and Take](bus_router.md) | Program, Preview, Take, and a Router as an effect switch | |
-| 16 | [Mapping: two projectors, edge-blended](mapping_two_projector_blend.md) | one canvas across two projectors: Mappings, soft edges and the blend helper | |
+| 16 | [Mapping: two projectors, edge-blended](mapping_two_projector_blend.md) | one canvas across two projectors: Mappings, soft edges, the blend helper and Blend check, then Keystone and Bend | |
 | 17 | [Video effects rack: another app's picture](video_rack.md) | Live inputs from other apps, through Effects | another app sending Spout, Syphon or NDI |
 | 18 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
 
