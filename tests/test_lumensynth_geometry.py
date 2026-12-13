@@ -9,6 +9,7 @@ transparent black, with a 2x2 white marker in the top-left corner. The frame is 
 read top row first, so the marker starts at rows 0-1, columns 0-1. As the shared contract
 (CODING_STANDARDS.md) says, positive angles turn clockwise and positive positions move right and
 down; the pivot is measured from the top-left."""
+import json
 import math
 import os
 import sys
@@ -126,6 +127,32 @@ def test_each_mirror_mode_makes_its_symmetry(host):
     out = frame(host, mirror="quad")
     assert np.allclose(out, out[::-1]) and np.allclose(out, out[:, ::-1])
     assert marker(out) == [(0, 0), (0, 6), (6, 0), (6, 6)]
+
+
+def test_quad_flipped_mirrors_each_quarter_the_other_way(host):
+    """Quad mirror puts the source's top-left corner (the marker) in the frame's four corners and
+    its middle at the centre; flipped, the corner meets at the centre and the middle is in the
+    corners: Quad mirror's picture moved half a frame each way."""
+    quad = frame(host, mirror="quad")
+    out = frame(host, mirror="quad_flipped")
+    assert np.allclose(out, out[::-1]) and np.allclose(out, out[:, ::-1])
+    assert marker(out) == [(2, 2)]                              # the four 2x2s meet: one 4x4 at the centre
+    assert white(out[5, 5]) and not white(out[0, 0]) and not white(out[1, 6])
+    assert np.allclose(out, np.roll(quad, (N // 2, N // 2), axis=(0, 1)), atol=1e-5)
+
+
+def test_quad_flipped_leaves_the_outside_to_the_edge_mode_as_quad_does(host):
+    for mirror in ("quad", "quad_flipped"):
+        out = frame(host, mirror=mirror, scale=0.5, edge="black")
+        for border in (out[0], out[-1], out[:, 0], out[:, -1]):
+            assert np.all(border[:, 3] == 0), mirror
+
+
+def test_the_new_mirror_choice_comes_last_so_older_choices_keep_their_index():
+    with open(os.path.join(MODULES_DIR, "geometry", "manifest.json"), encoding="utf-8") as f:
+        mirror = next(p for p in json.load(f)["parameters"] if p["id"] == "mirror")
+    assert mirror["choices"] == ["off", "left_to_right", "right_to_left", "top_to_bottom", "bottom_to_top",
+                                 "quad", "kaleidoscope", "quad_flipped"]
 
 
 @pytest.mark.parametrize("segments", [2, 4])
