@@ -428,6 +428,16 @@ def test_stop_halts_the_camera(running):
     assert r.value("pan_speed") == 0.0
 
 
+def test_leaving_the_camera_mid_drive_stops_it(running):
+    r = running(pan_mode="speed", max_speed=1.0)
+    r.run(0.5)
+    r.send("pan_speed", 1.0)
+    assert r.run(1.0, until=r.cam.moving)
+    r.send("address", "none")                                   # or the module is removed
+    r.run(0.3)
+    assert not r.cam.moving()
+
+
 def test_the_range_is_a_limit_nothing_passes(running):
     r = running(max_speed=1.0)
     r.run(0.5)

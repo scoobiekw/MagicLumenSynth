@@ -457,8 +457,8 @@ class PtzService:
                 "unsupported": s["unsupported"]}
 
     def _close(self):
-        if self.client is not None:
-            self.client.close()
+        if self.client is not None:         # stop whatever it was doing: a drive would run on
+            self.client.close(last=(visca.pan_tilt_stop(), visca.zoom_stop()))
         self.client = None
 
     def release(self):

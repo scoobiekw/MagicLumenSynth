@@ -166,6 +166,7 @@ class Client:
         self.sent = []                  # (clock(), kind) of the commands sent, the last SENT_KEPT
         self.replied = None             # clock() of the last reply
         self._seq = 0
+        self._target = None             # (ip, port) once the name resolves
         self._pending = []              # [(type, kind or readback name, sent at)] awaiting a reply, in order
         self._waiting = None            # the pending entry of the (rate-limited) command awaiting its ack
         self._last_send = -1e9
@@ -200,7 +201,10 @@ class Client:
                     "error": self.error, "unsupported": sorted(self.unsupported),
                     "readback": dict(self.readback), "read_at": self.read_at}
 
-    def close(self):
+    def close(self, last=()):
+        """Stop the thread, sending the commands `last` first (stops, so a drive doesn't run on)."""
+        with self.lock:
+            self._urgent += [bytes(p) for p in last]
         self._closed = True
         self._thread.join(timeout=2)
 
@@ -225,6 +229,14 @@ class Client:
                 with self.lock:
                     self.error = f"internal error: {e}"
                 time.sleep(0.1)
+        with self.lock:
+            last, self._urgent = self._urgent, []
+        if self._target is not None:
+            for payload in last:
+                try:
+                    self._send(COMMAND, payload)
+                except OSError:
+                    break
         self._sock.close()
 
     def _connect(self):
