@@ -1,6 +1,7 @@
 """OSC for MagicLumenSynth: UDP in on 9010, no extra dependencies.
 
-Every message goes to Host.apply_control_message, the same path the rest of the host uses:
+Every message goes to Host.apply_control_messages (in batches, on the frame thread: OscServer),
+the same path the rest of the host uses:
 
     /lumensynth/<instance>/<param>         value in real units (choices: name or index;
                                            toggles: 1/0, no argument toggles)
@@ -8,6 +9,11 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
                                            the next beat or bar of the master clock
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log), over
                                            its Range
+    /lumensynth/<instance>/<param>/now     the value with no glide, there on the next frame: for a
+                                           timeline's automation (Chataigne), which draws its own
+                                           curve (/norm/now: 0..1); a quantized one still waits
+    /lumensynth/<instance>/<param>/glide <s>   a float's glide time in this patch, 0-60 s (none: back
+                                           to the module's), saved with the patch
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (none: back
                                            to the module's own range); values clamp to it
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
@@ -73,6 +79,7 @@ text ("2"), as an OSCQuery choice of a Router's input does.
 Adapted from Magic Moire Studio's osc_control.py (copied, not imported: the host never imports
 the app's Python).
 """
+import logging
 import socket
 import struct
 import threading
@@ -84,6 +91,7 @@ from .messages import address_key
 OSC_PORT = 9010
 ADDRESS_HELP = [line.strip() for line in __doc__.splitlines() if line.strip().startswith("/lumensynth")]
 SYNC = "/lumensynth/sync"
+log = logging.getLogger("lumensynth.osc")
 
 
 # ------------------------------------------------------------------- encoding ---
@@ -165,14 +173,30 @@ def build_bundle(messages):
 
 
 # ------------------------------------------------------------------- server ---
+RECV_BUFFER = 4 << 20       # bytes the OS holds for us while a frame has the host's lock
+STREAM_GAP = 2.0            # seconds: a message to an address quieter than this starts a new log line
+
+
 class OscServer:
     """Listens on UDP and applies each message to the host; tells `feedback` (an OscFeedback)
-    who is talking, so a controller isn't sent back the value it just set."""
+    who is talking, so a controller isn't sent back the value it just set.
 
-    def __init__(self, host, feedback=None):
+    Built for a timeline's load (#329): Chataigne sends each automation layer at its sequence's
+    rate, unthrottled, so ten layers are about 500 messages a second. Each time it wakes, the
+    loop takes every packet already waiting and hands them to the next frame as one batch
+    (Host.at_next_frame, Host.apply_control_messages: applied on the frame thread at the start
+    of the frame, so they land in it, with one round of feedback and OSCQuery), and the
+    socket's buffer is large, so nothing is lost while it waits for the frame. The log (`log`, the newest first, which status() shows) summarises a stream: a
+    message to the address of a line already there, from the same sender, updates that line
+    with its latest value, its "count" and its "rate" (messages a second), so a stream is one
+    line, not a flood."""
+
+    def __init__(self, host, feedback=None, now=time.monotonic):
         self.host = host
         self.feedback = feedback
+        self.now = now
         self.log = deque(maxlen=12)
+        self.received = 0           # messages taken (parsed), ever
         self.sock = None
         self.thread = None
         self.port = None
@@ -183,6 +207,10 @@ class OscServer:
         self.error = ""
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECV_BUFFER)
+            except OSError:
+                pass                # the OS's own size, then
             s.bind(("0.0.0.0", int(port)))   # all interfaces, so tablets on the LAN can reach it
             s.settimeout(0.5)
         except OSError as e:
@@ -203,38 +231,105 @@ class OscServer:
 
     def status(self):
         return {"running": self.sock is not None, "port": self.port, "error": self.error,
-                "log": list(self.log), "addresses": ADDRESS_HELP,
+                "log": [{k: v for k, v in e.items() if not k.startswith("_")} for e in list(self.log)],
+                "received": self.received, "addresses": ADDRESS_HELP,
                 "feedback": self.feedback.status() if self.feedback else None}
+
+    @staticmethod
+    def _waiting(s):
+        """Every packet already waiting on `s`, without blocking: [(data, sender)]."""
+        out = []
+        s.settimeout(0.0)
+        try:
+            while True:
+                out.append(s.recvfrom(65536))
+        except (BlockingIOError, socket.timeout):
+            pass
+        except OSError:             # Windows: a "port unreachable" from an earlier send
+            pass
+        finally:
+            s.settimeout(0.5)
+        return out
 
     def _loop(self, s):
         while self.sock is s:
             try:
-                data, sender = s.recvfrom(65536)
+                packets = [s.recvfrom(65536)]
             except socket.timeout:
                 continue
+            except ConnectionResetError:
+                continue            # Windows: an ICMP "port unreachable" for an earlier send
             except OSError:
-                break
+                break               # closed under us
             try:
-                for addr, args in parse_packet(data):
-                    ok = self.handle(addr, args, sender=sender[0])
-                    shown = " ".join(f"{a:.3f}" if isinstance(a, float) else str(a) for a in args)
-                    self.log.appendleft({"t": time.strftime("%H:%M:%S"), "from": sender[0],
-                                         "msg": f"{addr} {shown}".strip(), "ok": ok})
-            except Exception as e:  # malformed packet
-                self.log.appendleft({"t": time.strftime("%H:%M:%S"), "from": sender[0],
-                                     "msg": f"bad packet: {e}", "ok": False})
+                packets += self._waiting(s)
+            except OSError:
+                break               # closed under us
+            messages = []
+            for data, sender in packets:
+                try:
+                    messages += [(addr, args, sender[0]) for addr, args in parse_packet(data)]
+                except Exception as e:  # malformed packet
+                    self._note(f"bad packet: {e}", sender[0], False)
+            if not messages:
+                continue
+            self.received += len(messages)
+            try:
+                oks = self.host.at_next_frame(lambda: self.handle_many(messages))
+            except Exception as e:  # a bug in the host's control path mustn't stop OSC
+                log.exception("OSC batch")
+                self._note(f"error: {e}", messages[0][2], False)
+                continue
+            for (addr, args, ip), ok in zip(messages, oks):
+                self._note(addr, ip, ok, args)
+
+    def _note(self, addr, sender, ok, args=None):
+        """Log a message, folding it into the line for its address if one is there (see the
+        class docstring)."""
+        shown = " ".join(f"{a:.3f}" if isinstance(a, float) else str(a) for a in args or ())
+        key, t = (sender, addr if args is None else address_key(addr), bool(ok)), self.now()
+        line = {"t": time.strftime("%H:%M:%S"), "from": sender, "msg": f"{addr} {shown}".strip(),
+                "ok": bool(ok), "count": 1, "rate": None, "_key": key, "_first": t, "_last": t}
+        for old in list(self.log):
+            if old["_key"] == key:
+                self.log.remove(old)
+                if t - old["_last"] < STREAM_GAP:
+                    count = old["count"] + 1
+                    span = t - old["_first"]
+                    line.update(count=count, _first=old["_first"],
+                                rate=round((count - 1) / span, 1) if span >= 0.5 else old["rate"])
+                break
+        self.log.appendleft(line)
 
     def handle(self, addr, args, sender=None):
         """Apply one message. `sender` is the controller's IP, so feedback isn't echoed to it."""
-        wants_sync = address_key(addr) == SYNC
-        if not self.feedback:
-            return wants_sync or self.host.apply_control_message(addr, args)
-        ok = wants_sync
-        if not wants_sync:
-            with self.feedback.incoming(sender, addr):
-                ok = self.host.apply_control_message(addr, args)
-        if sender:
-            self.feedback.seen(sender, sync=wants_sync)
-        elif wants_sync:
-            self.feedback.sync()
-        return ok
+        return self.handle_many([(addr, args, sender)])[0]
+
+    def handle_many(self, messages):
+        """Apply [(address, args, sender)] in order; a list of whether each was applied. A run of
+        messages from one sender goes to the host as one batch (Host.apply_control_messages);
+        /lumensynth/sync answers on its own."""
+        oks, i = [], 0
+        while i < len(messages):
+            addr, args, sender = messages[i]
+            if address_key(addr) == SYNC:
+                if self.feedback and sender:
+                    self.feedback.seen(sender, sync=True)
+                elif self.feedback:
+                    self.feedback.sync()
+                oks.append(True)
+                i += 1
+                continue
+            j = i + 1
+            while j < len(messages) and messages[j][2] == sender and address_key(messages[j][0]) != SYNC:
+                j += 1
+            run = [(a, v) for a, v, _ in messages[i:j]]
+            if self.feedback:
+                with self.feedback.incoming(sender, [a for a, _ in run]):
+                    oks += self.host.apply_control_messages(run)
+                if sender:
+                    self.feedback.seen(sender)
+            else:
+                oks += self.host.apply_control_messages(run)
+            i = j
+        return oks

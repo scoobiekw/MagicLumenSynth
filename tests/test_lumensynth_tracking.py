@@ -59,6 +59,7 @@ def test_spread_grows_with_the_blob():
     assert big > 3 * small
 
 
+@pytest.mark.timing
 def test_a_1080p_frame_measures_well_inside_a_frame():
     f = frame(1920, 1080, blob=(500, 500))
     tracking.measure(f)
