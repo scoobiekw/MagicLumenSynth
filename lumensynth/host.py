@@ -2009,6 +2009,13 @@ class Host:
         (host locked): each is its own Mapping's undo step. Raises ManifestError."""
         raws = self._blend_mappings(before, e.get("ids"))
         try:
+            sizes = self._blend_sizes(raws)
+            if mapping_module.unmatched(e["columns"], e["rows"], sizes, e.get("footprints"), e.get("overlap"),
+                                        e.get("overlap_px")):     # unmatched projectors (#352)
+                blended = mapping_module.blend_unmatched(
+                    [mapping_module.of(raw) for raw in raws], e["columns"], e["rows"], sizes,
+                    **{k: e[k] for k in ("footprints", "overlap", "overlap_px", "align") if e.get(k) is not None})
+                return [{"op": mapping_module.MAP, "id": raw["id"], "mapping": m} for raw, m in zip(raws, blended)]
             shares = mapping_module.blend_shares(self._blend_sizes(raws), e.get("overlap"), e.get("overlap_px"),
                                                  e.get("columns"), e.get("rows"))
             blended = mapping_module.blend([mapping_module.of(raw) for raw in raws], e.get("columns"),
@@ -2035,16 +2042,21 @@ class Host:
             raise ManifestError("the blend helper names each Mapping once")
         return raws
 
-    def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None):
+    def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None, footprints=None, align=None):
         """What the blend helper would do with these Mappings on this canvas (mapping.blend_plan:
-        their parts, stretch, and the canvas or overlap that keeps pixels square), for the Mapping
-        pane's preview. Raises ValueError."""
+        their parts, stretch, and the canvas or overlap that keeps pixels square; for a row or
+        column of unmatched projectors, or one with footprints, mapping.plan_unmatched), for the
+        Mapping pane's preview. Raises ValueError."""
         with self.lock:
             raws = self._blend_mappings({"instances": [{"id": i.id, "module": i.manifest.id}
                                                        for i in self.graph.instances.values()]}, ids)
             try:
-                return mapping_module.blend_plan(columns, rows, self.size, self._blend_sizes(raws),
-                                                 overlap, overlap_px)
+                sizes = self._blend_sizes(raws)
+                if mapping_module.unmatched(columns, rows, sizes, footprints, overlap, overlap_px):
+                    kw = {"footprints": footprints, "overlap": overlap, "overlap_px": overlap_px, "align": align}
+                    return mapping_module.plan_unmatched(columns, rows, self.size, sizes,
+                                                         **{k: v for k, v in kw.items() if v is not None})
+                return mapping_module.blend_plan(columns, rows, self.size, sizes, overlap, overlap_px)
             except mapping_module.MappingError as err:
                 raise ValueError(str(err)) from None
 
