@@ -1622,14 +1622,7 @@ class Host:
             if self._scan is not None and self._scan.state in scanner_module.RUNNING:
                 raise ValueError("a scan is already running")
             inst = self._mapping(mapping_id)
-            camera = self._known_instance(camera_id)
-            if camera.manifest.id != "camera_in":
-                raise ValueError(f"{camera.name!r} isn't a Camera In")
-            ptz = None
-            if ptz_id:
-                ptz = self._known_instance(ptz_id)
-                if ptz.manifest.id != "ptz":
-                    raise ValueError(f"{ptz.name!r} isn't a PTZ")
+            camera, ptz = self._scan_camera(camera_id, ptz_id)
             full = MappingService.output_size(self.graph.values(inst))
             rect = self._scan_rect(inst, full, surface_id, region)
             size = rect[2:]
@@ -1669,6 +1662,171 @@ class Host:
             scan.info = info
             self._scan = scan.start()
             return self.scan_status()
+
+    def _scan_camera(self, camera_id, ptz_id):
+        """(Camera In instance, PTZ instance or None) for a scan. Raises ValueError."""
+        camera = self._known_instance(camera_id)
+        if camera.manifest.id != "camera_in":
+            raise ValueError(f"{camera.name!r} isn't a Camera In")
+        ptz = None
+        if ptz_id:
+            ptz = self._known_instance(ptz_id)
+            if ptz.manifest.id != "ptz":
+                raise ValueError(f"{ptz.name!r} isn't a PTZ")
+        return camera, ptz
+
+    def _projector(self, key):
+        """A projector of a scan set (#363) by its key, "<Mapping id>" (all its output) or
+        "<Mapping id>/<surface id>" (the part that surface covers: a splitter's tile):
+        (key, Mapping instance, surface id or None). Raises ValueError."""
+        mid, _, sid = str(key).partition("/")
+        inst = self._mapping(mid)
+        if sid and mapping_module.find(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), sid) is None:
+            raise ValueError(f"{inst.name!r} has no surface {sid!r}")
+        return (f"{inst.id}/{sid}" if sid else inst.id), inst, sid or None
+
+    def _projector_name(self, inst, sid):
+        if not sid:
+            return inst.name
+        s = mapping_module.find(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), sid)
+        return f"{inst.name}: {s.get('name') or sid}" if s else f"{inst.name}: {sid}"
+
+    def start_scan_set(self, projectors, camera_id, ptz_id=None, resume=False):
+        """Scan several projectors in turn with one camera that doesn't move (#363, stage 2 of
+        #309; scanner.ScanSet): `projectors` their keys (see _projector), each shown the patterns
+        while every other one of the set is black, after a first pass that flashes each white to
+        find which ones the camera sees. Each result is kept as it finishes, as start_scan keeps
+        one (scanner.path_for, by Mapping and surface); with `resume`, projectors with a kept
+        result are skipped. scan_status() watches it, cancel_scan() stops it. Raises ValueError."""
+        with self.lock:
+            if self._scan is not None and self._scan.state in scanner_module.RUNNING:
+                raise ValueError("a scan is already running")
+            keys = list(dict.fromkeys(projectors or []))
+            if not keys:
+                raise ValueError("a scan set needs one projector or more")
+            found = [self._projector(k) for k in keys]
+            if len({k for k, _, _ in found}) != len(found):
+                raise ValueError("a projector is in the set twice")
+            camera, ptz = self._scan_camera(camera_id, ptz_id)
+            patterns, folder = self._scan_patterns, self.folder
+            black = scan_module.Pattern(scan_module.BLACK)
+            mids = list(dict.fromkeys(inst.id for _, inst, _ in found))
+            targets, infos = [], {}
+            for key, inst, sid in found:
+                full = MappingService.output_size(self.graph.values(inst))
+                rect = self._scan_rect(inst, full, sid, None)
+                whole = tuple(rect) == (0, 0, *full)
+                path = None if folder is None else scanner_module.path_for(folder, inst.name, sid)
+                info = {"mapping": inst.name, "camera": camera.name, "ptz": ptz.name if ptz else None,
+                        "size": list(full), "surface": sid, "region": list(rect), "set": keys}
+                infos[key] = info
+
+                def show(pattern, mid=inst.id, rect=tuple(rect), full=tuple(full), whole=whole):
+                    p = pattern or black
+                    patterns[mid] = p if whole or pattern is None else (p, rect, full)
+
+                def save(result, path=path, info=info, rect=rect, full=full, whole=whole):
+                    if path is None:
+                        return
+                    kept = result if whole else scanner_module.shifted(result, rect[:2], full)
+                    try:
+                        scanner_module.save(path, kept, info)
+                    except OSError as e:
+                        log.warning("couldn't keep the scan of %s: %s", info["mapping"], e)
+
+                targets.append(scanner_module.Target(key, self._projector_name(inst, sid), tuple(rect[2:]), show, save,
+                                                     kept=path is not None and os.path.exists(path)))
+            tap = scanner_module.FrameTap()
+            try:
+                self.receives.add_tap(camera.id, tap)
+            except ValueError as e:
+                raise ValueError(f"can't scan through {camera.name!r}: {e}") from None
+            lock = None
+            if ptz is not None:
+                lock = scanner_module.PtzLock(lambda k: self._parameter(ptz.id, k),
+                                              lambda k, v: self.apply_control_message(f"{PREFIX}/{ptz.id}/{k}", [v]))
+
+            def blank():
+                for mid in mids:
+                    patterns[mid] = black
+
+            def done(s):
+                with self.lock:                 # the frame thread reads the receivers
+                    self.receives.remove_tap(tap)
+                for mid in mids:
+                    patterns.pop(mid, None)
+
+            scan_set = scanner_module.ScanSet(targets, tap, lock, blank, resume)
+            scan_set.on_done = done
+            scan_set.info = {"projectors": keys, "camera": camera.name, "ptz": ptz.name if ptz else None,
+                             "names": {t.key: t.name for t in targets}}
+            self._scan = scan_set.start()
+            return self.scan_status()
+
+    def _set_scans(self, projectors):
+        """[(key, name, scanner.Result)] of the projectors' kept scans (their own: a tile's, else
+        its Mapping's), those with none left out."""
+        out = []
+        for key in dict.fromkeys(projectors or []):
+            key, inst, sid = self._projector(key)
+            try:
+                _, result, _ = self._scan_file(inst.id, sid)
+            except ValueError:
+                continue
+            out.append((key, self._projector_name(inst, sid), result))
+        return out
+
+    COLOURS = ((255, 120, 90), (90, 170, 255), (130, 220, 110), (240, 200, 70), (200, 120, 240),
+               (80, 220, 210), (255, 150, 200), (180, 180, 180))      # a projector's in the coverage view
+
+    def scan_coverage(self, projectors):
+        """Where several projectors' kept scans (one camera picture) light, and overlap (#363):
+        {"camera_size", "projectors": [{"key", "name", "coverage" (its share of the camera
+        picture), "colour"}], "overlap" (share lit by two or more), "lit" (by one or more),
+        "missing": [keys with no scan]}. Raises ValueError where the scans don't share a
+        camera picture."""
+        with self.lock:
+            scans = self._set_scans(projectors)
+            missing = [self._projector(k)[0] for k in dict.fromkeys(projectors or [])]
+            missing = [k for k in missing if k not in {s[0] for s in scans}]
+            if not scans:
+                return {"camera_size": None, "projectors": [], "overlap": 0.0, "lit": 0.0, "missing": missing}
+            try:
+                count, _ = scan_module.coverage([r.corr for _, _, r in scans])
+            except scan_module.ScanError as e:
+                raise ValueError(str(e)) from None
+            return {"camera_size": list(scans[0][2].corr.camera_size),
+                    "projectors": [{"key": k, "name": n, "coverage": round(r.corr.coverage(), 4),
+                                    "colour": "#%02x%02x%02x" % self.COLOURS[i % len(self.COLOURS)]}
+                                   for i, (k, n, r) in enumerate(scans)],
+                    "overlap": round(float((count >= 2).mean()), 4), "lit": round(float((count >= 1).mean()), 4),
+                    "missing": missing}
+
+    def coverage_view(self, projectors):
+        """The coverage view's picture (RGB uint8): the camera under white (the brightest of the
+        scans), each projector's part tinted its colour, overlaps striped white over the mix.
+        Raises ValueError with no scans, or scans of different camera pictures."""
+        with self.lock:
+            scans = self._set_scans(projectors)
+        if not scans:
+            raise ValueError("no scans of these projectors yet")
+        try:
+            count, which = scan_module.coverage([r.corr for _, _, r in scans])
+        except scan_module.ScanError as e:
+            raise ValueError(str(e)) from None
+        grey = np.max([r.white for _, _, r in scans], axis=0)
+        rgb = np.repeat(np.clip(grey * 255, 0, 255)[..., None], 3, axis=2).astype(np.float32)
+        tint = np.zeros_like(rgb)
+        for i in range(len(scans)):
+            on = (which >> np.uint32(i)) & 1 == 1
+            tint[on] += np.array(self.COLOURS[i % len(self.COLOURS)], np.float32)
+        lit = count >= 1
+        tint[lit] /= count[lit][:, None]
+        rgb[lit] = rgb[lit] * 0.35 + tint[lit] * 0.65
+        ys, xs = np.indices(count.shape)
+        stripes = (count >= 2) & (((xs + ys) // 4) % 2 == 0)
+        rgb[stripes] = rgb[stripes] * 0.4 + 255 * 0.6
+        return np.clip(rgb, 0, 255).astype(np.uint8)
 
     @staticmethod
     def _scan_rect(inst, full, surface_id, region):
