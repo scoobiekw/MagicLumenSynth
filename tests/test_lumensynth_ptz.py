@@ -606,6 +606,22 @@ def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongve
     assert "focus" in r.host.service("ptz1", "ptz").report()["unsupported"]
 
 
+def test_stop_and_leaving_the_camera_stop_the_focus_drive_too(running):
+    r = running()
+    r.run(2.0, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.send("focus_speed", -1.0)
+    assert r.run(1.0, until=lambda: r.cam.focus_axis.moving)
+    r.send("stop")
+    r.run(0.3)
+    assert not r.cam.focus_axis.moving and r.value("focus_speed") == 0.0
+    r.send("focus_speed", -1.0)
+    assert r.run(1.0, until=lambda: r.cam.focus_axis.moving)
+    r.send("address", "none")
+    r.run(0.3)
+    assert not r.cam.focus_axis.moving
+
+
 def test_autofocus_is_followed_and_manual_starts_where_it_left_off(running):
     r = running(FakeCamera(direct_focus=True, focus_range=(0, 0xFFFF), focus=0x1000), profile="Sony")
     r.run(2.0, until=lambda: r.value("gain") != 0)

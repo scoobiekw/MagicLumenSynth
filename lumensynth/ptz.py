@@ -455,6 +455,13 @@ class Settings:
                 moved = moved or t in ("home", "recall")
         return adopt, moved
 
+    def stop(self):
+        """Stop: the focus drive too. Returns (commands to send now, values to take)."""
+        if not self._can("focus"):
+            return [], {}
+        self.focusing = None
+        return [visca.focus_drive(0)], {"focus_speed": 0.0}
+
     def _value(self, name, raw):
         """A setting's raw reading as its parameter's value, or None (a mode it hasn't)."""
         if name in MODES:
@@ -522,8 +529,11 @@ class PtzService:
         stops = params["stop"]
         if self._stops is not None and stops != self._stops:
             move = self.drive.stop(actual, self._ranges(inst))
-            self.client.urgent(move.urgent, clear=("pan_tilt", "zoom"))
-            self._adopt(inst, move.adopt)
+            urgent, adopt = self.settings.stop()
+            self.client.urgent(move.urgent + urgent, clear=("pan_tilt", "zoom", "focus_speed"))
+            adopt = {**move.adopt, **adopt}
+            self._adopt(inst, adopt)
+            params = {**params, **adopt}        # this frame goes on as stopped
         self._stops = stops
         blind = {a for a, inquiry in (("pan", "pan_tilt"), ("tilt", "pan_tilt"), ("zoom", "zoom"))
                  if inquiry in status["unread"]}
@@ -597,7 +607,8 @@ class PtzService:
 
     def _close(self):
         if self.client is not None:         # stop whatever it was doing: a drive would run on
-            self.client.close(last=(visca.pan_tilt_stop(), visca.zoom_stop()))
+            self.client.close(last=(visca.pan_tilt_stop(), visca.zoom_stop(),
+                                    *((visca.focus_drive(0),) if "focus" in self.profile.supports else ())))
         self.client = None
 
     def release(self):
