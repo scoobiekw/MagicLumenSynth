@@ -39,13 +39,14 @@ def bar(x, background=BLACK):
     return f
 
 
-def test_its_controls_are_shown_only_in_spectrum():
+def test_its_controls_are_shown_only_in_spectrum_and_the_rgb_delays_only_in_rgb():
     m = load_manifest(MODULES_DIR / "delay")
     assert m.parameter("mode").choices == ("all", "rgb", "spectrum")
     taps, turn = m.parameter("taps"), m.parameter("hue_turn")
     assert (tuple(taps.range), taps.default, taps.whole) == ((3, 16), 7, True)
     assert (tuple(turn.range), turn.default, turn.unit) == ((-180, 180), 0, "°")
     assert {taps.shown_by, turn.shown_by} == {("mode", ("spectrum",))}
+    assert {m.parameter(f"delay_{c}").shown_by for c in ("red", "green", "blue")} == {("mode", ("rgb",))}
 
 
 @pytest.mark.parametrize("taps, turn", [(3, 0), (7, 0), (7, 77), (16, -150)])
