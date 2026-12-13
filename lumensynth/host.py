@@ -97,6 +97,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>   a Mapping's mask point (output space,
     /lumensynth/<mapping>/mask/<id>/enabled <0|1>       its handles move with it), or the mask
                                            on or off; feedback sends both
+    /lumensynth/<mapping>/keystone/<1-4> <x> <y>   a corner of a Mapping's keystone frame: every
+    /lumensynth/<mapping>/keystone/reset           surface and mask moves with it (#305; feedback
+                                           sends the frame); reset puts the frame back on the
+                                           output's corners, moving nothing
     /lumensynth/<mapping>/mapping/save <name>   save its calibration as a mapping file (.lsmap)
     /lumensynth/<mapping>/mapping/load <name>   load one onto it (one live edit, one undo step)
     /lumensynth/<tracker>/pick <x> <y>     set a Tracker's hue to the dye's at that point of its
@@ -222,6 +226,7 @@ from . import matrix as matrix_module, routers
 from .bus_router import is_bus_router
 from . import patch as patch_file
 from . import rig
+from . import regions
 from . import settings as settings_module
 from .midimap import MidiMap
 from .params import SCALES, Values, to_norm
@@ -277,6 +282,7 @@ PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
 SURFACE_ADDRESS = PREFIX + "/{instance}/surface/{surface}/{which}/{n}"   # a Mapping's corner (feedback too)
 MASK_ADDRESS = PREFIX + "/{instance}/mask/{mask}/point/{n}"           # a Mapping's mask point (feedback too)
 MASK_ENABLED_ADDRESS = PREFIX + "/{instance}/mask/{mask}/enabled"      # and its on/off
+KEYSTONE_ADDRESS = PREFIX + "/{instance}/keystone/{n}"                 # a Mapping's keystone corner (feedback too)
 WHICH_ADDRESS = {"corner": "to", "from": "from"}    # the address's word -> the surface's field
 MESH_ADDRESS = PREFIX + "/{instance}/surface/{surface}/mesh/{row}/{col}"   # a mesh point, on the output (feedback too)
 
@@ -476,6 +482,7 @@ class Host:
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
+        self._keystone = {}                 # Mapping id -> its keystone frame (map_keystone), as moved
         self._graph_history = graph_history.History()   # the node graph's Undo and Redo (#247)
         if self._link_saved():
             self.link.set_enabled(True)
@@ -685,6 +692,7 @@ class Host:
             self.graph, self.size = graph, size
             self._map_history = {}
             self._map_selected.clear()
+            self._keystone.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
             priority, beats = settings["clock"]
@@ -1465,6 +1473,7 @@ class Host:
         /lumensynth/<mapping>/surface/<id>/mesh/<row>/<col> <x> <y>   a mesh point, on the output
         /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>         a mask's point (#71)
         /lumensynth/<mapping>/mask/<id>/enabled <0|1>             a mask on or off
+        /lumensynth/<mapping>/keystone/<1-4> <x> <y>, .../keystone/reset   its keystone (#305)
         /lumensynth/<mapping>/mapping/save <name>, .../mapping/load <name>   mapping files"""
         parts = name.strip("/").split("/")
         if len(parts) < 4 or parts[0] != PREFIX.strip("/"):
@@ -1478,6 +1487,17 @@ class Host:
                 if len(args) != 1 or not isinstance(args[0], str):
                     return False, "not a mapping file's name"
                 (self.save_mapping if parts[3] == "save" else self.load_mapping)(inst.id, args[0], notify=False)
+                return True, ""
+            if parts[2] == "keystone" and len(parts) == 4:
+                if parts[3] == "reset":
+                    self.apply_edits([{"op": mapping_module.MAP_KEYSTONE, "id": inst.id, "reset": True}])
+                    return True, ""
+                if parts[3] not in ("1", "2", "3", "4"):
+                    return None
+                if not numbers:
+                    return False, "not a point x y"
+                self.apply_edits([{"op": mapping_module.MAP_KEYSTONE, "id": inst.id,
+                                   "points": [[int(parts[3]), float(args[0]), float(args[1])]]}])
                 return True, ""
             if parts[2] == "mask":
                 edit = self._mask_message(inst, parts, args, numbers)
@@ -1543,7 +1563,8 @@ class Host:
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
             selected = self._map_selected.get(inst.id)
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
-                    "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None}
+                    "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
+                    "keystone": self._keystone.get(inst.id, regions.as_list(regions.FULL))}
 
     def _projector_closed(self, instance_id):
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
@@ -1723,7 +1744,7 @@ class Host:
         """apply_edits for a batch other than undo or redo (host locked): whether it applied now
         (False: nothing to apply, or it waits for the next frame)."""
         saved = {iid: h.saved() for iid, h in self._map_history.items()}
-        selected = dict(self._map_selected)
+        selected, frames = dict(self._map_selected), dict(self._keystone)
         try:
             edits, undoing = self._map_history_edits(before, edits)
             if edits is None:               # only a gesture's start or end: nothing to apply
@@ -1738,6 +1759,8 @@ class Host:
                 del self._map_history[iid]
             self._map_selected.clear()
             self._map_selected.update(selected)
+            self._keystone.clear()
+            self._keystone.update(frames)
             raise
         in_place = bool(edits) and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits)
         if not self._apply_edited(before, edited, edits, label, in_place):
@@ -1886,6 +1909,17 @@ class Host:
                     raise ManifestError(f"{raw['id']}: {err}") from None
                 out += [{**m, "id": raw["id"]} for m in moves]
                 continue
+            if op == mapping_module.MAP_KEYSTONE:      # the frame's corners: every point follows
+                inst = self.graph.instances[raw["id"]]
+                frame = self._keystone.get(raw["id"], regions.as_list(regions.FULL))
+                try:
+                    frame, moves = mapping_module.keystone(mapping_module.of(raw), frame, e,
+                                                           MappingService.output_size(self.graph.values(inst)))
+                except mapping_module.MappingError as err:
+                    raise ManifestError(f"{raw['id']}: {err}") from None
+                self._keystone[raw["id"]] = frame
+                out += [{**m, "id": raw["id"]} for m in moves]
+                continue
             history = self._history(raw["id"])
             if op == mapping_module.MAP_GESTURE:
                 if e.get("gesture") not in ("start", "end"):
@@ -1893,6 +1927,7 @@ class Host:
                 history.start() if e["gesture"] == "start" else history.end()
                 continue
             to = history.step(mapping_module.of(raw), back=op == mapping_module.MAP_UNDO)
+            self._keystone.pop(raw["id"], None)     # the frame starts again on the output's corners
             if to is not None:              # else nothing to undo (or redo): nothing changes
                 out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})
                 undoing.add(raw["id"])
@@ -2165,6 +2200,9 @@ class Host:
                         out += [(MASK_ADDRESS.format(instance=inst.id, mask=m["id"], n=n + 1), [float(x), float(y)])
                                 for n, (x, y) in enumerate(m["points"])]
                         out.append((MASK_ENABLED_ADDRESS.format(instance=inst.id, mask=m["id"]), [int(m["enabled"])]))
+                    frame = self._keystone.get(inst.id, regions.as_list(regions.FULL))     # its keystone frame
+                    out += [(KEYSTONE_ADDRESS.format(instance=inst.id, n=n + 1), [float(x), float(y)])
+                            for n, (x, y) in enumerate(frame)]
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
