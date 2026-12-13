@@ -53,6 +53,27 @@ def frame_head(opcode, n):
     return head + bytes([127]) + struct.pack(">Q", n)
 
 
+def read_frame(recv, most=MAX_MESSAGE):
+    """(opcode, payload) of the next WebSocket frame, unmasked; recv(n) gives exactly n bytes.
+    (None, None) for a frame declaring more than `most` bytes, whose payload is never read."""
+    b0, b1 = recv(2)
+    n = b1 & 0x7F
+    if n == 126:
+        n = struct.unpack(">H", recv(2))[0]
+    elif n == 127:
+        n = struct.unpack(">Q", recv(8))[0]
+    mask = recv(4) if b1 & 0x80 else b"\0\0\0\0"
+    if n > most:                        # never read (or buffer) a payload that long
+        return None, None
+    return b0 & 0x0F, bytes(c ^ mask[i % 4] for i, c in enumerate(recv(n)))
+
+
+def close_frame(code):
+    """A close frame giving `code` (server to client: unmasked)."""
+    payload = struct.pack(">H", code)
+    return frame_head(OPCODE_CLOSE, len(payload)) + payload
+
+
 class GpuReadback:
     """Viewer pictures read back from the GPU (frame thread only): request() downscales and
     starts the copy into pixel buffers; ready() hands back those asked for on earlier frames."""
@@ -149,18 +170,10 @@ class Client:
         """Read the page's messages until it closes (on the thread that accepted it)."""
         try:
             while not self.closed:
-                b0, b1 = self._recv(2)
-                n = b1 & 0x7F
-                if n == 126:
-                    n = struct.unpack(">H", self._recv(2))[0]
-                elif n == 127:
-                    n = struct.unpack(">Q", self._recv(8))[0]
-                mask = self._recv(4) if b1 & 0x80 else b"\0\0\0\0"
-                if n > MAX_MESSAGE:             # never read (or buffer) a payload that long
+                opcode, payload = read_frame(self._recv)
+                if opcode is None:
                     self._close_frame(CLOSE_TOO_BIG)
                     break
-                payload = bytes(c ^ mask[i % 4] for i, c in enumerate(self._recv(n)))
-                opcode = b0 & 0x0F
                 if opcode == OPCODE_CLOSE:
                     break
                 if opcode == OPCODE_TEXT:
@@ -177,9 +190,8 @@ class Client:
 
     def _close_frame(self, code):
         """Tell the page why it is being closed (from the reading thread; best effort)."""
-        payload = struct.pack(">H", code)
         try:
-            self.sock.sendall(frame_head(OPCODE_CLOSE, len(payload)) + payload)
+            self.sock.sendall(close_frame(code))
         except OSError:
             pass
 

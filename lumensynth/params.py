@@ -117,6 +117,14 @@ class Glide:
 WEIGHT_RATE = 4.0     # the mass's natural frequency is this over the weight: 1 - 5/e^4, 90% there
 
 
+def _numeric(text):
+    """A number written as text ("2", "0.5"), as a float, or None."""
+    try:
+        return float(text.strip())
+    except ValueError:
+        return None
+
+
 def _motion(p, v):
     """Real units -> the units a weighed float moves in: log units on a log curve."""
     return math.log(v) if p.curve == "log" else v
@@ -291,8 +299,8 @@ class Values:
         aren't one. Floats clamp to their Range (/norm: through the curve over it)."""
         arg = args[0] if args else None
         if p.type == "float":
-            v = number(arg)
-            if v is None:
+            v = number(_numeric(arg) if isinstance(arg, str) else arg)  # "2": a Router's input as
+            if v is None:                                               # OSCQuery offers it (a choice)
                 return None
             lo, hi = self.range(p)
             v = from_norm(p, v, (lo, hi)) if norm else min(max(v, lo), hi)

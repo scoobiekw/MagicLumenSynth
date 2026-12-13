@@ -312,6 +312,10 @@ _Avoid_: test pattern, test image
 The picture a patch sends to its Outputs.
 _Avoid_: master, final output
 
+**OSCQuery**:
+The host's parameter tree served over HTTP on TCP 9012 (`oscquery.py`), for show controllers such as Chataigne: every parameter's OSC address with its type, range and choices, its value streamed over a WebSocket while a client listens, and paths added, removed and renamed as instances come and go. Values are still set over OSC on 9010; it is read-only.
+_Avoid_: OSC feedback (the values sent back to controllers over UDP on 9011)
+
 ## Performing
 
 **Effect**:

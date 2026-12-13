@@ -1,6 +1,6 @@
 # Start your own copy of MagicLumenSynth beside the user's: fresh throwaway settings (so their settings
 # and current patch are never touched) and ports of its own (their copy holds the defaults: page 8775,
-# OSC 9010, feedback 9011, RTP-MIDI 5004). Several sessions can each start one at once: each picks free
+# OSC 9010, feedback 9011, RTP-MIDI 5004, OSCQuery 9012). Several sessions can each start one at once: each picks free
 # ports (from page 8900 up; tools\own_copy_lib.ps1) and a settings folder of its own, and never deletes
 # a folder another running copy holds. Prints the id of the process serving its page, the page URL and
 # settings folder, then its ports, then how to stop it.
@@ -16,7 +16,7 @@ param(
     [switch]$Window,                     # open its window (default: --no-window, the page over HTTP only)
     [string]$Exe = "",                   # a built exe instead of python -m lumensynth from this checkout
     [string]$Extra = "",                  # more arguments, e.g. "--patch my.json"
-    [int]$Port = 0, [int]$OscPort = 0, [int]$FeedbackPort = 0, [int]$RtpMidiPort = 0,   # 0: a free one
+    [int]$Port = 0, [int]$OscPort = 0, [int]$FeedbackPort = 0, [int]$RtpMidiPort = 0, [int]$OscQueryPort = 0,   # 0: a free one
     [switch]$Wait,                       # wait for it to exit and print its exit code (with --self-test)
     [string]$Python = "",                # default: this checkout's .venv, else python on the PATH
     [int]$Stop = 0                       # stop this copy (the id it printed) and its child processes
@@ -31,7 +31,7 @@ if ($PSBoundParameters.ContainsKey("Stop")) {
 }
 
 $fixed = @{}
-foreach ($k in "Port", "OscPort", "FeedbackPort", "RtpMidiPort") {
+foreach ($k in "Port", "OscPort", "FeedbackPort", "RtpMidiPort", "OscQueryPort") {
     $v = Get-Variable -Name $k -ValueOnly
     if ($v -gt 0) { $fixed[$k] = $v }
 }
@@ -47,7 +47,7 @@ try {
     $env:LUMENSYNTH_CONFIG_DIR = $config
 
     $argv = @("--port", $ports.Port, "--osc-port", $ports.OscPort, "--feedback-port", $ports.FeedbackPort,
-              "--rtpmidi-port", $ports.RtpMidiPort,
+              "--rtpmidi-port", $ports.RtpMidiPort, "--oscquery-port", $ports.OscQueryPort,
               "--artnet-port", 0, "--sacn-port", 0)     # DMX in on free ports: never the user's copy's
     if (-not $Window -and $Extra -notmatch "--self-test|--headless|--out") { $argv += "--no-window" }
     if ($Extra) { $argv += $Extra -split " " }
@@ -78,7 +78,7 @@ try {
 } finally {
     Exit-OwnCopyLock $lock
 }
-$portLine = "ports  page $($ports.Port)  osc $($ports.OscPort)  feedback $($ports.FeedbackPort)  rtpmidi $($ports.RtpMidiPort)"
+$portLine = "ports  page $($ports.Port)  osc $($ports.OscPort)  feedback $($ports.FeedbackPort)  rtpmidi $($ports.RtpMidiPort)  oscquery $($ports.OscQueryPort)"
 if ($Wait) {
     $portLine
     $p.WaitForExit()

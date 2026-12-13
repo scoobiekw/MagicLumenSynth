@@ -57,9 +57,10 @@ is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)).
 
 Its settings live in its own folder (`LUMENSYNTH_CONFIG_DIR` overrides it, for tests and
 development). The page is on http://127.0.0.1:8775 (or the next free port); OSC comes in on 9010,
-feedback goes out on 9011 and rtpMIDI listens on 5004 and 5005. **File > Settings…** changes these
-ports for the next start (kept in the settings folder's `ports.json`); `--port`, `--osc-port`,
-`--feedback-port` and `--rtpmidi-port` override them for one run. When an update installs itself
+feedback goes out on 9011, rtpMIDI listens on 5004 and 5005, and OSCQuery serves the parameter tree
+on TCP 9012. **File > Settings…** changes these ports for the next start (kept in the settings
+folder's `ports.json`); `--port`, `--osc-port`, `--feedback-port`, `--rtpmidi-port` and
+`--oscquery-port` override them for one run. When an update installs itself
 and restarts, the new copy is started with the same command line, so it uses the same ports.
 
 **Frame rate.** File > Settings… also sets the frame rate, 60, 50, 30 or 25 fps or **Automatic**
@@ -168,6 +169,21 @@ radios driven by a short Lua script: their tag holds the address and the choice 
 `python tools/touchosc_layout.py` rebuilds the file from the rig's modules;
 `tests/test_lumensynth_touchosc.py` checks that every control addresses something the rig
 answers and follows its feedback.
+
+## Chataigne and other OSCQuery clients
+
+MagicLumenSynth serves its parameter tree over **OSCQuery** on TCP **9012**, on every network (the
+page itself stays on 127.0.0.1), and lists it on the network as `_oscjson._tcp` beside `_osc._udp`.
+In Chataigne, add the generic **OSCQuery** module and pick **MagicLumenSynth on <computer>**, or
+set its remote host to the computer's address and its port to 9012: it builds every instance's
+parameters with their ranges and units, choices as drop-downs (a module's Presets under
+`preset/recall`, the Group library under a Group's `swap`, a Router's inputs under `program` and
+`preview`), and Triggers as buttons. Values go to MagicLumenSynth over OSC on 9010; switch on a
+container's **Listen** and its values follow the app back over the WebSocket, at most 30 times a
+second. Adding, removing or renaming an instance (or a new wire into a Router, a new Preset) tells
+Chataigne, which reads the tree again. ossia score and other OSCQuery clients read the same tree.
+TouchOSC doesn't read OSCQuery; it keeps using OSC feedback on 9011. `lumensynth/oscquery.py` has
+the details.
 
 ---
 

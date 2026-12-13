@@ -12,6 +12,9 @@ Targets are a fixed host (if set) and whichever IP last sent OSC (reply_to_sende
 isn't sent back the value it just set (that makes faders jitter) unless `echo` is on; a new
 controller gets every value on first contact, as on /lumensynth/sync.
 
+The diff (changed) and the cap (Throttle) are shared with the OSCQuery server's LISTEN stream
+(oscquery.py).
+
 Adapted from Magic Moire Studio's osc_feedback.py (copied, not imported).
 """
 import socket
@@ -22,6 +25,65 @@ from contextlib import contextmanager
 from .osc import build_bundle
 
 FEEDBACK_PORT = 9011
+MIN_INTERVAL = 1 / 30               # seconds between batches to one target
+
+
+def changed(last, msgs):
+    """The (address, args) of `msgs` that differ from `last` ({address: args}, what was last
+    sent); `last` is updated with them, as sent."""
+    out = [(a, v) for a, v in msgs if last.get(a) != v]
+    last.update(out)
+    return out
+
+
+class Throttle:
+    """At most one batch per `min_interval` to each target: send(target, [(address, args)]) is
+    called with the target's changes, those queued in between merged (the latest wins). `lock`
+    (an RLock) guards it: hold it to call queue(), drop() and sent(); the timer takes it."""
+
+    def __init__(self, send, lock, min_interval=MIN_INTERVAL):
+        self.send, self.lock, self.min_interval = send, lock, min_interval
+        self.pending = {}               # target -> {address: args} waiting for its slot
+        self.next_ok = {}               # target -> time.monotonic() when it may be sent to again
+        self.timer = None
+        self.closed = False
+
+    def queue(self, target, msgs):
+        if not msgs or self.closed:
+            return
+        self.pending.setdefault(target, {}).update(msgs)
+        wait = self.next_ok.get(target, 0) - time.monotonic()
+        if wait <= 0:
+            self.sent(target)
+            self.send(target, list(self.pending.pop(target).items()))
+        elif not self.timer:
+            self.timer = threading.Timer(wait, self._flush)
+            self.timer.daemon = True
+            self.timer.start()
+
+    def sent(self, target):
+        """A batch goes to `target` now (queue's, or one sent around it): the next waits."""
+        self.next_ok[target] = time.monotonic() + self.min_interval
+
+    def drop(self, target):
+        """Forget what waits for `target` (superseded, or the target has gone)."""
+        self.pending.pop(target, None)
+        self.next_ok.pop(target, None)
+
+    def _flush(self):
+        with self.lock:
+            self.timer = None
+            if self.closed:
+                return
+            for target in list(self.pending):
+                self.queue(target, list(self.pending.pop(target).items()))
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            if self.timer:
+                self.timer.cancel()
+                self.timer = None
 
 
 class OscFeedback:
@@ -37,10 +99,7 @@ class OscFeedback:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.lock = threading.RLock()
         self.last = {}                  # address -> args last sent
-        self.min_interval = 1 / 30      # seconds between bundles to one target
-        self.pending = {}               # ip -> {address: args} waiting for its slot
-        self.next_ok = {}               # ip -> time.monotonic() when it may be sent to again
-        self.timer = None
+        self.throttle = Throttle(self._send, self.lock)
         self.closed = False
         self.sent = 0
         self.error = ""
@@ -69,9 +128,7 @@ class OscFeedback:
     def close(self):
         with self.lock:
             self.closed = True
-            if self.timer:
-                self.timer.cancel()
-                self.timer = None
+            self.throttle.close()
             self.sock.close()
         if self.on_change in self.host.listeners:
             self.host.listeners.remove(self.on_change)
@@ -121,7 +178,7 @@ class OscFeedback:
                 msgs = changed
                 if ip == origin and own and not self.echo:
                     msgs = [(a, v) for a, v in changed if a != own and not a.startswith(own + "/")]
-                self._queue(msgs, ip)
+                self.throttle.queue(ip, msgs)
 
     def tick(self):
         """A frame ran: send the modulated values that moved (at most one bundle per target per
@@ -150,37 +207,16 @@ class OscFeedback:
             self.last.update(msgs)
             for target in [ip] if ip else self.targets():
                 self.synced_senders.add(target)
-                self.pending.pop(target, None)      # superseded by the full set
-                self._send(msgs, target)
+                self.throttle.pending.pop(target, None)     # superseded by the full set
+                self.throttle.sent(target)
+                self._send(target, msgs)
 
     def _changed(self, msgs):
         """The (address, args) that differ from what was last sent; remembered as sent."""
-        changed = [(a, v) for a, v in msgs if self.last.get(a) != v]
-        self.last.update(changed)
-        return changed
+        return changed(self.last, msgs)
 
     # --------------------------------------------------------------- sending
-    def _queue(self, msgs, ip):
-        if not msgs:
-            return
-        self.pending.setdefault(ip, {}).update(msgs)
-        wait = self.next_ok.get(ip, 0) - time.monotonic()
-        if wait <= 0:
-            self._send(list(self.pending.pop(ip).items()), ip)
-        elif not self.timer:
-            self.timer = threading.Timer(wait, self._flush)
-            self.timer.daemon = True
-            self.timer.start()
-
-    def _flush(self):
-        with self.lock:
-            self.timer = None
-            if self.closed:
-                return
-            for ip in list(self.pending):
-                self._queue(list(self.pending.pop(ip).items()), ip)
-
-    def _send(self, msgs, ip):
+    def _send(self, ip, msgs):
         if not msgs or self.closed:
             return
         try:
@@ -189,4 +225,3 @@ class OscFeedback:
             self.error = ""
         except OSError as e:
             self.error = f"Can't send to {ip}:{self.port}: {e}"
-        self.next_ok[ip] = time.monotonic() + self.min_interval

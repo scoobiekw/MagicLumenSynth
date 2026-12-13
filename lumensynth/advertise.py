@@ -9,6 +9,9 @@ instance, its host name and the list of service types; announces itself twice as
 says goodbye (TTL 0) as it stops. A query from a port other than 5353 (a one-shot "legacy" query)
 is answered to its sender, with its id and questions, as RFC 6762 6.7 says.
 
+Beside it, under the same name and host name, the OSCQuery server (oscquery.py) is advertised as
+_oscjson._tcp on its own port, so OSCQuery clients (Chataigne, ossia score) find the parameter tree.
+
 No extra dependencies: the standard library's sockets and a little of DNS's wire format. If UDP
 5353 can't be shared on this computer, the app runs on and `error` says why.
 """
@@ -20,6 +23,7 @@ import time
 
 GROUP, MDNS_PORT = "224.0.0.251", 5353
 SERVICE = "_osc._udp.local"
+OSCQUERY_SERVICE = "_oscjson._tcp.local"         # an OSCQuery server's HTTP port
 SERVICES = "_services._dns-sd._udp.local"       # what lists every service type on the network
 A, PTR, TXT, SRV, ANY = 1, 12, 16, 33, 255
 IN, CACHE_FLUSH, UNICAST = 1, 0x8000, 0x8000
@@ -86,21 +90,23 @@ def message(answers, additionals=(), qid=0, asked=()):
 
 
 class Advert:
-    """The records of one OSC service: `instance` (its name as listed), `host` (a .local name),
-    `port` and the IPv4 `addresses` the host name stands for."""
+    """The records of one service: `instance` (its name as listed), `host` (a .local name),
+    `port` and the IPv4 `addresses` the host name stands for; `service` its type (OSC's, else
+    OSCQUERY_SERVICE)."""
 
-    def __init__(self, instance, host, port, addresses):
+    def __init__(self, instance, host, port, addresses, service=SERVICE):
         self.instance, self.host, self.port = instance, host, int(port)
         self.addresses = sorted(addresses)
-        self.full = f"{instance}.{SERVICE}"
+        self.service = service
+        self.full = f"{instance}.{service}"
 
     def records(self, ttl=None, address=None):
         """{(name lowered, type): [record bytes]}: TTL 0 says goodbye; `address`: the one the host
         name stands for (the network it goes out on), else all of them."""
         t = (lambda d: d) if ttl is None else (lambda d: ttl)
         return {
-            (SERVICE.lower(), PTR): [record(SERVICE, PTR, encode_name(self.full), t(OTHER_TTL))],
-            (SERVICES.lower(), PTR): [record(SERVICES, PTR, encode_name(SERVICE), t(OTHER_TTL))],
+            (self.service.lower(), PTR): [record(self.service, PTR, encode_name(self.full), t(OTHER_TTL))],
+            (SERVICES.lower(), PTR): [record(SERVICES, PTR, encode_name(self.service), t(OTHER_TTL))],
             (self.full.lower(), SRV): [record(self.full, SRV, struct.pack("!HHH", 0, 0, self.port)
                                               + encode_name(self.host), t(HOST_TTL), flush=True)],
             (self.full.lower(), TXT): [record(self.full, TXT, b"\x00", t(OTHER_TTL), flush=True)],
@@ -108,36 +114,55 @@ class Advert:
                                      for ip in ([address] if address else self.addresses)],
         }
 
+    def announced(self, ttl=None, address=None):
+        """The records an announcement carries (see announcement)."""
+        rs = self.records(ttl, address)
+        return [r for k in ((self.service.lower(), PTR), (self.full.lower(), SRV),
+                            (self.full.lower(), TXT), (self.host.lower(), A)) for r in rs[k]]
+
     def announcement(self, ttl=None, address=None):
         """Every record in one response (TTL 0: a goodbye), for the network of `address`."""
-        rs = self.records(ttl, address)
-        return message([r for k in ((SERVICE.lower(), PTR), (self.full.lower(), SRV),
-                                    (self.full.lower(), TXT), (self.host.lower(), A)) for r in rs[k]])
+        return announcement([self], ttl, address)
 
     def answer(self, data, legacy=False, address=None):
-        """The response to the query `data`, or None if it asks nothing of ours. `legacy`: it
-        came from a port other than 5353, so the response carries its id and questions.
-        `address`: the network it goes out on (see records)."""
-        try:
-            qid, flags, asked = questions(data)
-        except ValueError:
-            return None
-        if flags & 0x8000:                      # a response, not a query
-            return None
-        rs, answers, extra, ours = self.records(address=address), [], [], []
-        want = {SRV: [SRV], TXT: [TXT], A: [A], PTR: [PTR], ANY: [PTR, SRV, TXT, A]}
-        for name, qtype, qclass in asked:
-            found = [r for t in want.get(qtype, ()) for r in rs.get((name.lower(), t), ())]
-            if not found:
-                continue
-            ours.append((name, qtype, qclass))
-            answers += [r for r in found if r not in answers]
-            if name.lower() in (SERVICE.lower(), self.full.lower()):   # what a browser asks next
-                for k in ((self.full.lower(), SRV), (self.full.lower(), TXT), (self.host.lower(), A)):
+        """The response to the query `data`, or None if it asks nothing of ours (see answer)."""
+        return answer([self], data, legacy, address)
+
+
+def announcement(adverts, ttl=None, address=None):
+    """Every record of the Adverts in one response (TTL 0: a goodbye), for the network of `address`."""
+    out = []
+    for advert in adverts:
+        out += [r for r in advert.announced(ttl, address) if r not in out]     # the host name's once
+    return message(out)
+
+
+def answer(adverts, data, legacy=False, address=None):
+    """The response to the query `data` for the Adverts, or None if it asks nothing of theirs.
+    `legacy`: it came from a port other than 5353, so the response carries its id and questions.
+    `address`: the network it goes out on (see Advert.records)."""
+    try:
+        qid, flags, asked = questions(data)
+    except ValueError:
+        return None
+    if flags & 0x8000:                          # a response, not a query
+        return None
+    records = [a.records(address=address) for a in adverts]
+    answers, extra, ours = [], [], []
+    want = {SRV: [SRV], TXT: [TXT], A: [A], PTR: [PTR], ANY: [PTR, SRV, TXT, A]}
+    for name, qtype, qclass in asked:
+        found = [r for rs in records for t in want.get(qtype, ()) for r in rs.get((name.lower(), t), ())]
+        if not found:
+            continue
+        ours.append((name, qtype, qclass))
+        answers += [r for r in found if r not in answers]
+        for advert, rs in zip(adverts, records):
+            if name.lower() in (advert.service.lower(), advert.full.lower()):   # what a browser asks next
+                for k in ((advert.full.lower(), SRV), (advert.full.lower(), TXT), (advert.host.lower(), A)):
                     extra += [r for r in rs[k] if r not in answers and r not in extra]
-        if not answers:
-            return None
-        return message(answers, extra, qid if legacy else 0, ours if legacy else ())
+    if not answers:
+        return None
+    return message(answers, extra, qid if legacy else 0, ours if legacy else ())
 
 
 def lan_addresses():
@@ -166,24 +191,35 @@ def route_to(ip):
         return None
 
 
-def advert_for(port, computer=None, addresses=None):
-    """This computer's Advert of the OSC port `port`."""
+def service_name(port, computer=None):
+    """The name the app is listed by: "MagicLumenSynth on <computer>", with its OSC port if it
+    isn't the usual one (also the OSCQuery server's NAME)."""
     computer = computer or socket.gethostname().split(".")[0]
-    name = f"MagicLumenSynth on {computer}" + ("" if int(port) == DEFAULT_PORT else f" ({port})")
-    return Advert(name, f"{label(computer)}-lumensynth.local",
-                  port, lan_addresses() if addresses is None else addresses)
+    return f"MagicLumenSynth on {computer}" + ("" if int(port) == DEFAULT_PORT else f" ({port})")
+
+
+def advert_for(port, computer=None, addresses=None, service=SERVICE, name_port=None):
+    """This computer's Advert of `port` as a `service` (OSC's, else OSCQUERY_SERVICE), named for
+    the OSC port `name_port` (else `port`)."""
+    computer = computer or socket.gethostname().split(".")[0]
+    return Advert(service_name(port if name_port is None else name_port, computer),
+                  f"{label(computer)}-lumensynth.local",
+                  port, lan_addresses() if addresses is None else addresses, service)
 
 
 class Advertiser:
     """Answers multicast DNS for an Advert, on a thread, until stop()."""
 
     def __init__(self):
-        self.advert, self.sock, self.thread, self.error = None, None, None, ""
+        self.adverts, self.sock, self.thread, self.error = [], None, None, ""
 
-    def start(self, port):
+    def start(self, port, oscquery_port=None):
+        """Advertise the OSC port `port`, and the OSCQuery server's `oscquery_port` if given."""
         self.stop()
         self.error = ""
         advert = advert_for(port)
+        adverts = [advert] + ([advert_for(oscquery_port, addresses=advert.addresses, service=OSCQUERY_SERVICE,
+                                          name_port=port)] if oscquery_port else [])
         if not advert.addresses:
             self.error = "no network address to advertise on"
             return False
@@ -211,14 +247,14 @@ class Advertiser:
         except OSError as e:
             self.error = f"Can't advertise OSC (mDNS, UDP {MDNS_PORT}): {e}"
             return False
-        self.advert, self.sock = advert, s
+        self.adverts, self.sock = adverts, s
         self.thread = threading.Thread(target=self._loop, args=(s,), name="advertise", daemon=True)
         self.thread.start()
         return True
 
     def _multicast(self, s, make):
         """Send make(address) out of each network it is on (skipping None)."""
-        for ip in self.advert.addresses:
+        for ip in self.adverts[0].addresses:
             data = make(ip)
             if data is None:
                 continue
@@ -229,7 +265,8 @@ class Advertiser:
                 pass
 
     def _loop(self, s):
-        announce = self.advert.announcement
+        def announce(address):
+            return announcement(self.adverts, address=address)
         self._multicast(s, lambda ip: announce(address=ip))
         again = time.monotonic() + 1.0          # RFC 6762 8.3: announce twice, a second apart
         while self.sock is s:
@@ -243,25 +280,26 @@ class Advertiser:
             except OSError:
                 break
             if sender[1] != MDNS_PORT:          # a legacy query: to its sender, from its network
-                reply = self.advert.answer(data, legacy=True, address=route_to(sender[0]))
+                reply = answer(self.adverts, data, legacy=True, address=route_to(sender[0]))
                 try:
                     if reply is not None:
                         s.sendto(reply, sender)
                 except OSError:
                     pass
             else:
-                self._multicast(s, lambda ip: self.advert.answer(data, address=ip))
+                self._multicast(s, lambda ip: answer(self.adverts, data, address=ip))
 
     def stop(self):
         s, self.sock = self.sock, None
         if s is None:
             return
         try:
-            self._multicast(s, lambda ip: self.advert.announcement(ttl=0, address=ip))     # goodbye
+            self._multicast(s, lambda ip: announcement(self.adverts, ttl=0, address=ip))     # goodbye
         finally:
             s.close()
             if self.thread:
                 self.thread.join(timeout=2)
 
     def status(self):
-        return {"name": self.advert.instance if self.sock else None, "error": self.error}
+        return {"name": self.adverts[0].instance if self.sock else None, "error": self.error,
+                "services": [a.service for a in self.adverts] if self.sock else []}

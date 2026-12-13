@@ -8,11 +8,12 @@ current patch live at 60 fps, sending its Outputs over Spout or Syphon.
         --self-test-wait S   how long it waits for the page to start (default 120 s)
         --no-gl         don't draw (no GL): with --self-test it checks the window alone, and
                         exits 2 if it works (a computer without a GPU to test it with)
-        --port, --osc-port, --feedback-port, --rtpmidi-port   other ports than 8775 (or the
-                        next free), 9010, 9011 and 5004
+        --port, --osc-port, --feedback-port, --rtpmidi-port, --oscquery-port   other ports
+                        than 8775 (or the next free), 9010, 9011, 5004 and 9012 (TCP: OSCQuery)
         --artnet-port, --sacn-port   listen for DMX elsewhere than 6454 and 5568, for this run
                         (0: any free port); only while DMX settings watch a universe
-        --no-advertise  don't list the OSC port on the network (TouchOSC's Browse finds it)
+        --no-advertise  don't list the OSC port and OSCQuery on the network (TouchOSC's Browse,
+                        Chataigne's OSCQuery module find them)
     python -m lumensynth --headless [--patch patch.json] [--size WxH] [--seconds S]
         the live run without a window or HTTP, until Ctrl+C (or S seconds)
     python -m lumensynth --out frame.png [--patch patch.json] [--size WxH] [--time T]
@@ -37,6 +38,7 @@ from PIL import Image
 from . import ffgl, settings, window
 from .app import HTTP_PORT, App
 from .feedback import FEEDBACK_PORT
+from .oscquery import OSCQUERY_PORT
 from .host import PATCH_FORMAT, Host
 from .live import report, run_live, to_srgb8
 from .manifest import ManifestError
@@ -70,12 +72,13 @@ def main(argv=None):
     ap.add_argument("--osc-port", type=int, help=f"OSC in (default {OSC_PORT})")
     ap.add_argument("--feedback-port", type=int, help=f"OSC feedback out (default {FEEDBACK_PORT})")
     ap.add_argument("--rtpmidi-port", type=int, help=f"rtpMIDI's control port (default {RTPMIDI_PORT})")
+    ap.add_argument("--oscquery-port", type=int, help=f"the OSCQuery server's TCP port (default {OSCQUERY_PORT})")
     ap.add_argument("--artnet-port", type=int, default=ARTNET_PORT,
                     help=f"listen for Art-Net here, for this run (default {ARTNET_PORT}; 0: any free port)")
     ap.add_argument("--sacn-port", type=int, default=SACN_PORT,
                     help=f"listen for sACN here, for this run (default {SACN_PORT}; 0: any free port)")
     ap.add_argument("--no-advertise", action="store_true",
-                    help="don't list the OSC port on the network (Bonjour/Zeroconf, as TouchOSC browses)")
+                    help="don't list the OSC port and OSCQuery on the network (Bonjour/Zeroconf, as TouchOSC browses)")
     args = ap.parse_args(argv)
     try:
         size = tuple(int(v) for v in args.size.lower().split("x"))
@@ -106,7 +109,8 @@ def show_stacks_if_stuck(wait):
 def launch_ports(args, folder):
     """The ports this run uses: those kept in File > Settings (settings.read_ports), with any given
     on the command line instead; and which keys the command line gave."""
-    given = {"http": args.port, "osc": args.osc_port, "feedback": args.feedback_port, "rtpmidi": args.rtpmidi_port}
+    given = {"http": args.port, "osc": args.osc_port, "feedback": args.feedback_port, "rtpmidi": args.rtpmidi_port,
+             "oscquery": args.oscquery_port}
     ports = settings.read_ports(folder)
     ports.update({k: v for k, v in given.items() if v is not None})
     return ports, {k for k, v in given.items() if v is not None}
@@ -120,7 +124,7 @@ def run_app(args, argv, size):
     ports, flags = launch_ports(args, folder)
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     app = App(folder, size, port=ports["http"], osc_port=ports["osc"], feedback_port=ports["feedback"],
-              rtpmidi_port=ports["rtpmidi"],
+              rtpmidi_port=ports["rtpmidi"], oscquery_port=ports["oscquery"],
               dmx_ports={"artnet": args.artnet_port, "sacn": args.sacn_port}, patch=args.patch, draw=not args.no_gl, port_flags=flags,
               advertise=not (args.no_advertise or args.self_test),     # a self-test isn't a show
               window=mode == "window", projector_windows=mode != "none")
