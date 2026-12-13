@@ -322,3 +322,20 @@ def test_path_events_name_the_topmost_node_added_or_removed():
 
     assert [(e["COMMAND"], e["DATA"]["FULL_PATH"]) for e in events] == [("PATH_ADDED", "/lumensynth/a/preset")]
     assert "recall" in events[0]["DATA"]["CONTENTS"]
+
+
+def test_each_float_has_a_glide_time_node_that_sets_its_glide(server, host):
+    """#331: Chataigne's OSCQuery module can turn a parameter's glide off, so automation sent to
+    its plain address lands as drawn. The node is beside the parameter, not under it: Chataigne
+    makes a node with CONTENTS a container and drops its value."""
+    tree = server.tree()[0]
+    glide = tree["/lumensynth/pattern1/glide/spacing"]
+    assert glide["TYPE"] == "f" and glide["UNIT"] == ["s"] and glide["RANGE"] == [{"MIN": 0.0, "MAX": 60.0}]
+    assert "CONTENTS" not in tree["/lumensynth/pattern1/spacing"]
+    assert not any(p.startswith("/lumensynth/pattern1/glide/") and n.get("TYPE") != "f"
+                   for p, n in tree.items() if p != "/lumensynth/pattern1/glide")
+    assert host.apply_control_message("/lumensynth/pattern1/glide/spacing", [0.0])
+    inst = host.graph.instances["pattern1"]
+    assert inst.values.glide_time(inst.manifest.parameter("spacing")) == 0.0
+    assert server.tree()[0]["/lumensynth/pattern1/glide/spacing"]["VALUE"] == [0.0]
+    assert not any(p.startswith("/lumensynth/routera/glide/program") for p in tree)    # a choice in the tree
