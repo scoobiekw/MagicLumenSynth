@@ -80,6 +80,7 @@ SERVICE_CATEGORIES = {"light": "Sources",                            # Interfere
                   "router": "Mix and route", "matrix": "Mix and route",
                   "compositor": "Mix and route",
                   "video": "Outputs", "ndi_out": "Outputs", "fullscreen": "Outputs", "mapping": "Outputs",
+                  "combine": "Outputs",
                   "viewer": "Outputs"}
 
 

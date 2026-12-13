@@ -8,6 +8,9 @@
   "color": {
     "channel_swap": ["rgb", "rbg", "grb", "gbr", "brg", "bgr"]
   },
+  "combine": {
+    "tiling": ["grid", "custom"]
+  },
   "compositor": {
     "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"]
   },

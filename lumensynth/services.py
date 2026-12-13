@@ -40,6 +40,16 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         a crosshair on each point it has selected (Graph.map_marks), or its keystone corner. Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
           vec2 mapping_size         width, height in px
+combine A Combine's output (combine.py; #197): before the pass, draws each wired Mapping's
+        full-resolution output (mapping's mapping_output, as that Mapping drew it this frame:
+        the wire orders it first) into its tile of a linear, premultiplied texture at the
+        Combine's own size (`width` x `height`), with that Mapping's highlights; another wire's
+        picture is fitted into its tile; a tile with nothing wired, or `blackout`, is black.
+        `identify` draws each tile's number and what feeds it over the top. After the pass,
+        that texture is encoded and sent under `sender` (empty: nothing) and shown in its
+        projector window when its `combine` field's `screen` asks for one (projectors.py). Sets:
+          sampler2D combine_output  the output, width x height, linear filtering
+          vec2 combine_size         width, height in px
 ndi_out NDI Out's send: as video, but as the NDI source named by its `sender` (sends.py,
         NdiSender), on any platform. Sets nothing.
 
@@ -189,7 +199,7 @@ import math
 import moderngl
 import numpy as np
 
-from . import compositor, mapping as mapping_module, mesh as meshes, regions, routers, screens, spectral, testcard, tracking
+from . import combine as combine_module, compositor, mapping as mapping_module, mesh as meshes, regions, routers, screens, spectral, testcard, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .readback import VERTEX, Readback
@@ -866,6 +876,227 @@ class MappingService(SendService):
         super().release()
 
 
+# A Combine's tile (#197): one wired picture drawn into its rectangle of the output (the scissor
+# keeps it there). A Mapping's output is linear and premultiplied, with its own highlights
+# applied here; another wire is read as its kind says. At the tile's size it is read texel for
+# texel; another size is filtered.
+TILE = """uniform sampler2D source;
+uniform int source_kind;    // -1: a Mapping's output (linear, premultiplied)
+uniform vec4 rect;          // where it lands: x, y (GL, from the bottom left), width, height, px
+uniform int exact;          // 1: the picture is the rect's size
+uniform int highlights;     // 1: roll off above the knee (the Mapping's own `highlights`)
+out vec4 picture;
+const float KNEE = 0.5;
+void main() {
+    vec2 at = gl_FragCoord.xy - rect.xy;
+    if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, rect.zw))) discard;    // the tile's black around it
+    vec4 v = exact == 1 ? texelFetch(source, ivec2(at), 0) : texture(source, at / rect.zw);
+    if (source_kind >= 0) v = lumen_picture(v, source_kind);
+    float a = clamp(v.a, 0.0, 1.0);
+    vec3 c = a > 0.0 ? max(v.rgb / a, 0.0) : vec3(0.0);
+    if (highlights == 1) {
+        vec3 e = max(c - KNEE, 0.0);
+        c = mix(c, KNEE + (1.0 - KNEE) * e / (e + 1.0 - KNEE), step(KNEE, c));
+    }
+    picture = vec4(min(c, 1.0) * a, a);
+}
+"""
+IDENTIFY_MAX = 4096                     # px: a larger Combine's Identify overlay is drawn at this and scaled up
+
+
+class CombineService(SendService):
+    """A Combine output (combine.py, #197): before its pass, draws each wired Mapping's
+    full-resolution output (MappingService.output) into its tile of a linear, premultiplied
+    texture at the Combine's own size, over opaque black (what a splitter shows where nothing is), and with `identify` on, each tile's number and what is
+    wired into it over the top. Its pass fits that into the canvas; after it, it is encoded as
+    Video Out's frames are, sent under `sender` (empty: nothing) and shown in its projector
+    window. status: {"tiles": [{"n", "rect", "input", "from", "name", "size", "placed"}],
+    "warning"}, as of the last frame (Host.combine)."""
+
+    def __init__(self, graph):
+        super().__init__(graph)
+        ctx = graph.ctx
+        self.output = self.output_fbo = None
+        self.tile_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + TILE)
+        self.tile_vao = ctx.vertex_array(self.tile_program, [])
+        self.label_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CARD)
+        self.label_vao = ctx.vertex_array(self.label_program, [])
+        self.labels = self._labels_key = None
+        self._fit = None                        # the fit_mappings Trigger's count, as last seen
+        self.status = {"tiles": [], "warning": None}
+
+    def _owner(self):
+        return next(i for i in self.graph.instances.values() if self in i.services)
+
+    @staticmethod
+    def output_size(params):
+        """The Combine's output, (width, height) px."""
+        return max(1, int(round(params["width"]))), max(1, int(round(params["height"])))
+
+    def _sources(self, inst, params):
+        """[(tile number, rect, input port, (source id, its port) or None)] for every tile."""
+        rects = combine_module.tiles(params, combine_module.of(inst.extra))
+        return [(n, rect, f"picture{n}", inst.wires.get(f"picture{n}")) for n, rect in enumerate(rects, 1)]
+
+    def _mapping_of(self, source):
+        """The MappingService of a wire's source when it is a Mapping's main output, else None."""
+        src = self.graph.instances.get(source[0])
+        if src is None or not mapping_module.is_mapping(src) or source[1] != src.manifest.outputs[0].id:
+            return None
+        return next((s for s in src.services if isinstance(s, MappingService)), None)
+
+    def _draw_tile(self, size, rect, texture, kind, highlights):
+        """One picture into its tile (rect: [x, y, w, h] px from the top left), fitted keeping its
+        shape (combine.placed). Returns where it landed, px from the top left (integers where it
+        is the tile's size)."""
+        x, y, w, h = combine_module.placed(texture.size, rect)
+        exact = tuple(texture.size) == (rect[2], rect[3])
+        if exact:
+            x, y, w, h = rect
+        gl_y = size[1] - (y + h)
+        prog = self.tile_program
+        texture.use(0)
+        values = {"source": 0, "source_kind": kind, "rect": (float(x), float(gl_y), float(w), float(h)),
+                  "exact": int(exact), "highlights": int(highlights)}
+        for name, value in values.items():
+            if name in prog:
+                prog[name].value = value
+        ctx = self.graph.ctx
+        self.output_fbo.scissor = (rect[0], size[1] - (rect[1] + rect[3]), rect[2], rect[3])
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over the black
+        try:
+            self.tile_vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
+            self.output_fbo.scissor = None
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+        return [x, y, w, h]
+
+    def _identify(self, size, tiles):
+        """Each tile's number, and what is wired into it, large in its middle over a dark plate,
+        with the tile's edges outlined: drawn on the CPU once per size and layout."""
+        key = (size, repr(tiles))
+        if key != self._labels_key:
+            if self.labels is not None:
+                self.labels.release()
+            k = min(1.0, IDENTIFY_MAX / max(size))
+            drawn = (max(1, round(size[0] * k)), max(1, round(size[1] * k)))
+            pixels = testcard.tiles(drawn, [([v * k for v in t["rect"]], t["n"], t["name"]) for t in tiles])[::-1]
+            self.labels = self.graph.ctx.texture(drawn, 4, np.ascontiguousarray(pixels).tobytes(), dtype="f2")
+            self.labels.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            self._labels_key = key
+        ctx = self.graph.ctx
+        self.labels.use(0)
+        self.label_program["card"].value = 0
+        self.label_program["out_size"].value = (float(size[0]), float(size[1]))
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
+        try:
+            self.label_vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            ctx.disable(moderngl.BLEND)
+
+    def _fit_mappings(self, params, sources):
+        """The fit_mappings Trigger: each wired Mapping's width and height become its tile's (as a
+        control message sets them), from the next frame."""
+        count = params["fit_mappings"]
+        fired = self._fit is not None and count != self._fit
+        self._fit = count
+        if not fired:
+            return
+        for _, rect, _, source in sources:
+            if source is not None and self._mapping_of(source) is not None:
+                values = self.graph.instances[source[0]].values
+                values.set("width", [rect[2]])
+                values.set("height", [rect[3]])
+
+    def uniforms(self, params, unit):
+        size = self.output_size(params)
+        if self.output is None or self.output.size != size:
+            for obj in (self.output_fbo, self.output):
+                if obj is not None:
+                    obj.release()
+            self.output = self.graph.ctx.texture(size, 4, dtype="f2")
+            self.output.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            self.output.repeat_x = self.output.repeat_y = False
+            self.output_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output])
+        self.output_fbo.use()
+        self.output_fbo.clear(0.0, 0.0, 0.0, 1.0)     # opaque black: a splitter shows no alpha
+        inst = self._owner()
+        sources = self._sources(inst, params)
+        self._fit_mappings(params, sources)
+        tiles, misfits = [], []
+        for n, rect, port, source in sources:
+            tile = {"n": n, "rect": list(rect), "input": port, "from": source[0] if source else None,
+                    "name": None, "size": None, "placed": None}
+            tiles.append(tile)
+            if source is None:
+                continue
+            src = self.graph.instances.get(source[0])
+            tile["name"] = src.name if src is not None else source[0]
+            service = self._mapping_of(source)
+            if service is not None:
+                if service.output is None:      # it hasn't drawn yet
+                    continue
+                texture, kind = service.output, -1
+                highlights = self.graph.values(src).get("highlights") == "roll_off"
+            else:
+                wire = self.graph.wire_texture(inst, port)
+                if wire is None:
+                    continue
+                (texture, kind), highlights = wire, False
+            tile["size"] = list(texture.size)
+            if service is not None and tuple(texture.size) != (rect[2], rect[3]):
+                misfits.append(f"{tile['name']} is {texture.size[0]} × {texture.size[1]}, tile {n} "
+                               f"{rect[2]} × {rect[3]}")
+            if not params["blackout"]:
+                tile["placed"] = self._draw_tile(size, rect, texture, kind, highlights)
+        wired = {f"picture{n}" for n, *_ in sources}
+        unshown = sorted((p for p in inst.wires if p.startswith("picture") and p not in wired),
+                         key=lambda p: int(p[len("picture"):] or 0))
+        warnings = []
+        if unshown:
+            warnings.append(f"No tile for {', '.join(unshown)}: the layout has {len(sources)} tiles.")
+        if misfits:
+            warnings.append("Not the size of its tile, so fitted into it: " + "; ".join(misfits)
+                            + ". Fit Mappings sets them to their tiles.")
+        warning = " ".join(warnings) or None
+        if params["identify"]:
+            self._identify(size, tiles)
+        self.status = {"tiles": tiles, "warning": warning}
+        self.output.use(unit)
+        return {"combine_output": unit, "combine_size": (float(size[0]), float(size[1]))}
+
+    def after(self, inst, params, on_air):
+        self.resize(self.output.size)
+        self.output.use(0)
+        self.program["picture"].value = 0
+        self.program["highlights"].value = 0    # each Mapping's own highlights are done
+        self.fbo.use()
+        self.vao.render(moderngl.TRIANGLES, vertices=3)
+        name, sends = params["sender"].strip(), self.graph.sends
+        if not name:                            # no sender name: nothing is sent
+            sends.status.pop(inst.id, None)
+        elif on_air:
+            sends.send(sends.system, name, self.texture, inst.id)
+        else:
+            sends.open(sends.system, name, inst.id)
+        self.show_projector(inst, on_air)
+
+    def projector_screen(self, inst):
+        field = inst.extra.get(combine_module.FIELD)
+        return field.get("screen") if isinstance(field, dict) else None
+
+    def release(self):
+        for obj in (self.tile_vao, self.tile_program, self.label_vao, self.label_program, self.labels,
+                    self.output_fbo, self.output):
+            if obj is not None:
+                obj.release()
+        super().release()
+
+
 def _bind(graph, inst, port, unit):
     """Bind the wire into a Router's input `port` (None: nothing selected) at texture `unit`, or
     1x1 black where there is none. (plug, kind): 1 when it is wired, and the wire's KIND_*."""
@@ -1329,7 +1560,7 @@ class DmxInService(Service):
 
 
 SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendService, "fullscreen": FullScreenService,
-            "mapping": MappingService, "router": RouterService, "matrix": MatrixService,
+            "mapping": MappingService, "combine": CombineService, "router": RouterService, "matrix": MatrixService,
             "compositor": CompositorService,
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
