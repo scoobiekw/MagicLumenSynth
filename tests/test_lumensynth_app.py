@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.request
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -26,7 +27,7 @@ MMS_ROOT = os.path.join(ROOT, "vendor", "MagicMoireStudio")    # the submodule (
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import app as lumen_app, bundled, feedback, live, node_graph, osc, rig, settings, thumbs, window  # noqa: E402
+from lumensynth import app as lumen_app, bundled, feedback, live, node_graph, osc, rig, scan, scanner, settings, thumbs, window  # noqa: E402
 from lumensynth.osc import build_message, parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
 
@@ -1332,6 +1333,35 @@ def test_the_page_sees_a_mappings_surfaces_edits_them_and_keeps_mapping_files(tm
     finally:
         a.close()
     assert (tmp_path / "mappings" / "Venue.lsmap").exists()
+
+
+def test_the_calibration_pane_shows_a_kept_scan_and_applies_it(tmp_path):
+    # the Camera view (#343): a scan kept for Mapping "Left" (here a camera that sees the output
+    # pixel for pixel), its info and picture, the printed markers, and Apply over HTTP
+    needs_gl()
+    xs, ys = np.meshgrid(np.arange(64), np.arange(48))
+    corr = scan.Correspondence(np.dstack([xs, ys]).astype(np.int32), np.ones((48, 64), bool),
+                               np.ones((48, 64), np.float32), (64, 48))
+    white = np.full((48, 64), 0.5, np.float32)
+    scanner.save(scanner.path_for(str(tmp_path), "Left"), scanner.Result(corr, white, white * 0, 0.1, 0.2, 0))
+    patch = tmp_path / "mapped.json"
+    patch.write_text(json.dumps(MAPPING_PATCH), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        info = a.post("/api/scan", {"action": "info", "mapping": "map1"})["info"]
+        assert info["camera_size"] == [64, 48] and info["coverage"] == 1
+        png, headers = a.get("/api/scan/view.png?mapping=map1")
+        assert headers["Content-Type"] == "image/png" and Image.open(io.BytesIO(png)).size == (64, 48)
+        assert Image.open(io.BytesIO(a.get("/api/scan/markers.png")[0])).mode == "L"
+        assert "marker" in a.post("/api/scan", {"action": "detect", "mapping": "map1"})["error"]
+        quad = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]
+        assert a.post("/api/scan", {"action": "apply", "mapping": "map1", "surface": "surface1", "quad": quad,
+                                    "rows": 4, "cols": 4})["ok"]
+        s = instance(a.json("/api/state"), "map1")["mapping"]["mapping"]["surfaces"][0]
+        assert np.allclose(s["to"], quad, atol=0.01) and s["mesh"]["rows"] == 4 and s["camera"]["quad"] == quad
+        assert not a.post("/api/scan", {"action": "apply", "mapping": "map1", "surface": "nope", "quad": quad})["ok"]
+    finally:
+        a.close()
 
 
 def test_the_page_sees_and_drags_a_mappings_keystone(tmp_path):
