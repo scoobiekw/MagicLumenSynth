@@ -310,7 +310,8 @@ def test_a_controller_sets_the_frame_rate_and_is_sent_what_it_runs_at(app):
         assert app.json("/api/settings")["frame_rate"]["rate"] == 50
         assert not app.control("/lumensynth/frame_rate", "48")["ok"]
         deadline, got = time.monotonic() + 10, {}
-        while " / 50 fps" not in got.get("/lumensynth/fps", [""])[0] and time.monotonic() < deadline:
+        while (("/lumensynth/frame_rate" not in got or " / 50 fps" not in got.get("/lumensynth/fps", [""])[0])
+               and time.monotonic() < deadline):      # the two can come in separate packets (#379)
             controller.sendto(build_message("/lumensynth/sync"), ("127.0.0.1", app.osc_port))
             try:
                 for addr, args in parse_packet(listener.recvfrom(65536)[0]):
