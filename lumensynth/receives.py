@@ -280,6 +280,13 @@ class NdiReceiver(CpuReceiver):
                 self.receiver.set_source(self.finder.get_source(found))     # the SDK reconnects by itself
                 self.source = found
 
+    def ptz_target(self):
+        """The receiver's PTZ (cyndilib's Receiver.ptz) while its source takes PTZ commands,
+        else None (NDI In's PTZ: ndi_ptz.py)."""
+        if self.source is None or not self.receiver.is_ptz_supported():
+            return None
+        return self.receiver.ptz
+
     def latest(self):
         self.poll()
         if self.source is None:
@@ -954,9 +961,13 @@ class Receives:
             status["error"] = receiver.waiting()
         return texture
 
+    def opened(self, system, name, options=None):
+        """The receiver of `name` over `system`, once it has opened, else None."""
+        return self.receivers.get((system, name, tuple(sorted((options or {}).items()))))
+
     def top_first(self, system, name, options=None):
         """Whether the receiver's texture has the picture's top row first (see Receiver)."""
-        receiver = self.receivers.get((system, name, tuple(sorted((options or {}).items()))))
+        receiver = self.opened(system, name, options)
         return True if receiver is None else receiver.top_first
 
     def keep(self, system, name, owner, options=None):
