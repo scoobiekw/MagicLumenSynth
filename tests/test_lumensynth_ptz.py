@@ -6,6 +6,8 @@ that ignore their speed, 2-count steps, end stops), and the module through the h
 Expected bytes are Sony's VISCA command list; expected positions come from the profiles' ranges
 (the Tongveo's measured on #274). The camera on the bench is checked by hand, and by
 test_the_real_camera_moves_and_comes_back where LUMENSYNTH_PTZ_CAMERA names it."""
+import dataclasses
+import json
 import math
 import os
 import sys
@@ -19,8 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
 from visca_fake import FakeCamera  # noqa: E402
 
-from lumensynth import Host, visca  # noqa: E402
-from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth import Host, ptz, visca  # noqa: E402
+from lumensynth.manifest import MODULES_DIR, ManifestError, load_manifest  # noqa: E402
 from lumensynth.ptz import ADOPT_AFTER, SONY, TONGVEO, Drive  # noqa: E402
 
 # ---------------------------------------------------------------- the bytes
@@ -61,7 +63,8 @@ def test_profiles_map_module_units_onto_the_cameras_range():
     assert TONGVEO.from_raw("pan", 12550) == pytest.approx(0.0)
     assert SONY.from_raw("pan", 0xF725) == pytest.approx(-1.0)  # Sony's are signed
     assert SONY.to_raw("tilt", -1) == -400
-    assert TONGVEO.from_raw("focus", 0xFFA3) < TONGVEO.from_raw("focus", 0)    # the Tongveo's focus is signed
+    assert TONGVEO.from_raw("focus", 0xF84B) == pytest.approx(0.0)             # the Tongveo's focus is signed:
+    assert TONGVEO.from_raw("focus", -3178 & 0xFFFF) == pytest.approx(1.0)     # near -1973 .. far -3178
 
 
 # ---------------------------------------------------------------- the moving, without I/O
@@ -241,12 +244,12 @@ def wait_for(test, timeout=2.0):
 
 
 def test_the_client_reads_back_and_its_commands_move_the_camera():
-    with FakeCamera(pan=1000, tilt=2000, zoom=300, focus=0xF84F) as cam:
+    with FakeCamera(pan=1000, tilt=2000, zoom=300, focus=0xF6D0) as cam:
         # pipelined, and answered (as the Tongveo does) each with the latest sequence number
         client = visca.Client(("127.0.0.1", cam.port), inquiries=("pan_tilt", "zoom", "focus"))
         try:
             assert wait_for(lambda: client.status()["readback"] == {"pan": 1000, "tilt": 2000, "zoom": 300,
-                                                                    "focus": 0xF84F})
+                                                                    "focus": 0xF6D0})
             assert client.status()["answering"]
             client.send("pan_tilt", visca.pan_tilt_absolute(1400, 2000))
             assert wait_for(lambda: client.status()["readback"]["pan"] == 1400)
@@ -295,8 +298,8 @@ def test_what_the_camera_doesnt_know_is_marked_unsupported():
     with FakeCamera() as cam:
         client = visca.Client(("127.0.0.1", cam.port), inquiries=("pan_tilt", "zoom"))
         try:
-            client.send("home", bytes.fromhex("81010604FF"))    # the fake doesn't know Home
-            assert wait_for(lambda: "home" in client.status()["unsupported"])
+            client.send("mystery", bytes.fromhex("81017E0101FF"))    # a command the fake doesn't know
+            assert wait_for(lambda: "mystery" in client.status()["unsupported"])
         finally:
             client.close()
 
@@ -522,3 +525,168 @@ def test_the_real_camera_moves_and_comes_back():
         client.send("pan_tilt", visca.pan_tilt_absolute(start["pan"], start["tilt"]))
         time.sleep(1.0)
         client.close()
+
+
+# ---------------------------------------------------------------- focus, exposure, white balance, presets
+
+def test_setting_commands_are_sonys_bytes():
+    assert visca.focus_mode("auto") == bytes.fromhex("8101043802FF")
+    assert visca.focus_mode("manual") == bytes.fromhex("8101043803FF")
+    assert visca.focus_one_push() == bytes.fromhex("8101041801FF")
+    assert visca.focus_absolute(0x1234) == bytes.fromhex("8101044801020304FF")
+    assert visca.focus_absolute(-93) == bytes.fromhex("81010448 0F0F0A03 FF".replace(" ", ""))   # signed
+    assert visca.exposure_mode("manual") == bytes.fromhex("8101043903FF")
+    assert visca.exposure_mode("shutter_priority") == bytes.fromhex("810104390AFF")
+    assert visca.exposure_mode("iris_priority") == bytes.fromhex("810104390BFF")
+    assert visca.setting("gain", 9) == bytes.fromhex("8101044C00000009FF")
+    assert visca.setting("shutter", 0x15) == bytes.fromhex("8101044A00000105FF")
+    assert visca.setting("iris", 0x0B) == bytes.fromhex("8101044B0000000BFF")
+    assert visca.setting("red_gain", 0xC8) == bytes.fromhex("810104430000 0C08 FF".replace(" ", ""))
+    assert visca.white_balance_mode("manual") == bytes.fromhex("8101043505FF")
+    assert visca.white_balance_mode("outdoor") == bytes.fromhex("8101043502FF")
+    assert visca.white_balance_one_push() == bytes.fromhex("8101041005FF")
+    assert visca.home() == bytes.fromhex("81010604FF")
+    assert visca.preset_recall(3) == bytes.fromhex("8101043F0203FF")
+    assert visca.preset_store(127) == bytes.fromhex("8101043F017FFF")
+
+
+def commands_of(cam, code):
+    """The setting commands (81 01 04 <code> ...) the camera got."""
+    return [p for p in cam.commands_since() if p[:4] == bytes([0x81, 0x01, 0x04, code])]
+
+
+def test_connecting_takes_the_cameras_settings_and_sends_none(running):
+    r = running()
+    assert r.run(2.5, until=lambda: r.value("gain") != 0)
+    assert r.value("gain") == pytest.approx(3 / 99)                     # the fake's gain 3 of 0..99
+    assert r.value("shutter") == pytest.approx((10 - 7) / 15)           # shutter 10 of 7..22
+    assert r.value("iris") == pytest.approx(8 / 17)
+    assert r.value("focus_mode") == "auto" and r.value("exposure") == "auto"
+    assert r.value("white_balance") == "auto"                           # it reads EE: left as it was
+    assert not any(p[:3] == b"\x81\x01\x04" and p[3] != 0x47 for p in r.cam.commands_since())
+
+
+def test_each_setting_sends_its_command(running):
+    r = running()
+    r.run(2.0, until=lambda: r.value("gain") != 0)
+    r.send("exposure", "manual")
+    r.send("gain", 0.6)
+    r.send("shutter", 1.0)
+    r.send("white_balance", "manual")
+    r.send("red_gain", 0.25)
+    r.send("focus_mode", "manual")
+    r.run(1.0)
+    s = r.cam.settings
+    assert s[0x39] == 0x03 and s[0x4C] == round(0.6 * 99) and s[0x4A] == 22
+    assert s[0x35] == 0x05 and s[0x43] == round(0.25 * 255)
+    assert s[0x38] == 0x03
+    r.send("focus_one_push")
+    r.send("white_balance", "one_push")
+    r.send("white_balance_one_push")
+    r.run(0.5)
+    assert r.cam.one_pushes == ["focus", "white_balance"]
+
+
+def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongveo(running):
+    r = running()
+    r.run(2.0, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.send("focus", 0.75)                                               # no direct focus on it
+    r.send("focus_speed", 1.0)                                          # far
+    r.run(0.6)
+    r.send("focus_speed", 0.0)
+    r.run(0.4)
+    sent = r.cam.commands_since()
+    assert visca.focus_drive(1, 7) in sent and sent[-1] == visca.focus_drive(0)
+    assert not any(p[:4] == b"\x81\x01\x04\x48" for p in sent)
+    focus = visca.signed16(r.cam.focus)
+    assert focus < visca.signed16(0xF830) - 10                          # it went towards far
+    r.run(0.3)
+    assert visca.signed16(r.cam.focus) == focus                         # and stopped
+    assert "focus" in r.host.service("ptz1", "ptz").report()["unsupported"]
+
+
+def test_stop_and_leaving_the_camera_stop_the_focus_drive_too(running):
+    r = running()
+    r.run(2.0, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.send("focus_speed", -1.0)
+    assert r.run(1.0, until=lambda: r.cam.focus_axis.moving)
+    r.send("stop")
+    r.run(0.3)
+    assert not r.cam.focus_axis.moving and r.value("focus_speed") == 0.0
+    r.send("focus_speed", -1.0)
+    assert r.run(1.0, until=lambda: r.cam.focus_axis.moving)
+    r.send("address", "none")
+    r.run(0.3)
+    assert not r.cam.focus_axis.moving
+
+
+def test_autofocus_is_followed_and_manual_starts_where_it_left_off(running):
+    r = running(FakeCamera(direct_focus=True, focus_range=(0, 0xFFFF), focus=0x1000), profile="Sony")
+    r.run(2.0, until=lambda: r.value("gain") != 0)
+    r.cam.focus = SONY.to_raw("focus", 0.3)                             # the camera focuses
+    assert r.run(1.0, until=lambda: abs(r.value("focus") - 0.3) < 0.001)
+    before = len(r.cam.commands_since())
+    r.send("focus_mode", "manual")
+    r.run(0.5)
+    assert r.cam.commands_since()[before:] == [visca.focus_mode("manual")]   # and no focus move
+
+
+def test_recall_with_an_argument_sets_the_preset_and_the_faders_follow(running):
+    r = running()
+    r.run(1.0)
+    with r.cam.lock:
+        r.cam.presets[3] = (18825, 6240, 0)                             # stored: pan 0.5
+    r.send("recall", 3)
+    assert r.value("preset") == 3
+    assert r.run(5.0, until=lambda: abs(r.value("pan") - 0.5) < 1e-3)   # followed as it moved
+    assert visca.preset_recall(3) in r.cam.commands_since()
+    assert abs(r.cam.position()[0] - 18825) <= 2                        # and nothing pulled it back
+
+
+def test_store_and_home(running):
+    r = running(FakeCamera(pan=20000))
+    r.run(1.0)
+    r.send("store", 7)
+    r.run(0.3)
+    assert r.cam.presets[7][0] == 20000
+    r.send("home")
+    assert r.run(5.0, until=lambda: abs(r.value("pan")) < 1e-3)          # home: the middle
+    assert r.cam.position()[0] == 12550
+
+
+def test_what_the_camera_refuses_shows_as_not_supported(running):
+    r = running(FakeCamera(refuse={"home", "gain"}))
+    r.run(1.5, until=lambda: r.value("gain") != 0)
+    r.send("home")
+    r.send("gain", 0.5)
+    assert r.run(1.0, until=lambda: {"home", "gain"} <= set(r.host.service("ptz1", "ptz").report()["unsupported"]))
+    assert "shutter" not in r.host.service("ptz1", "ptz").report()["unsupported"]
+
+
+def test_what_the_profile_says_the_camera_cant_do_is_never_sent(running):
+    lacking = dataclasses.replace(TONGVEO, name="NoPresets", supports=TONGVEO.supports - {"presets"})
+    ptz.PROFILES["nopresets"] = lacking
+    try:
+        r = running(profile="NoPresets")
+        r.run(1.0)
+        r.send("recall", 2)
+        r.run(0.3)
+        assert not any(p[:4] == b"\x81\x01\x04\x3F" for p in r.cam.commands_since())
+        assert {"preset", "recall", "store"} <= set(r.host.service("ptz1", "ptz").report()["unsupported"])
+    finally:
+        del ptz.PROFILES["nopresets"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda ps: ps["recall"].update(takes="address"),            # a text, not a float
+    lambda ps: ps["recall"].update(takes="nothing"),            # not a parameter of the module
+    lambda ps: ps["max_speed"].update(takes="preset"),          # only a trigger takes an argument
+])
+def test_takes_names_a_float_of_its_module_on_a_trigger(tmp_path, change):
+    raw = json.loads((MODULES_DIR / "ptz" / "manifest.json").read_text(encoding="utf-8"))
+    change({p["id"]: p for p in raw["parameters"]})
+    (tmp_path / "manifest.json").write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ManifestError):
+        load_manifest(tmp_path)

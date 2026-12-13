@@ -81,6 +81,8 @@
      unit never pushes ~ out under the MIDI buttons; the slider gives way instead */
   .param { display: grid; grid-template-columns: 92px 1fr minmax(88px, max-content); gap: 6px; align-items: center; padding: 1px 0; }
   .param[hidden] { display: none; }        /* a row shown_by a toggle that is off */
+  .param.unsupported { opacity: 0.45; }     /* a PTZ control its camera can't do (ptz.py) */
+  .param.unsupported > .label::after { content: " · not supported"; color: var(--dim); }
   .param .label { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .param > select, .param > input { min-width: 0; max-width: 100%; }  /* a list or text box shrinks in a narrow pane too */
   .param input[type=range] { width: 100%; }
@@ -1452,7 +1454,7 @@ function buildInstances(state) {
     const buses = isRouter ? routerBuses(inst) : null;
     if (buses) box.append(buses.el);
     if (isRouter) box.append(routerButtons(inst));
-    const rows = {};
+    const rows = {}, rowEls = {};
     const groups = {};
     const grid = inst.matrix ? matrixGrid(inst) : null;
     const crosspoints = new Set(inst.matrix ? inst.matrix.outputs.map(o => o.id) : []);
@@ -1476,6 +1478,7 @@ function buildInstances(state) {
         row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
       }
       groups[g].append(row);
+      rowEls[p.id] = row;
       rows[p.id] = !p.shown_by ? update : q => {      // shown only while its toggle is on (a Matrix's Take), or its choice is one of some
         row.hidden = !shownBy(inst, p.shown_by);
         update(q);
@@ -1483,7 +1486,7 @@ function buildInstances(state) {
     }
     const measures = measuresGroup();
     box.append(measures.el);
-    updaters[inst.id] = {rows, err, sends, presets, grid, layers, buses, measures, title: names.firstChild};
+    updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, layers, buses, measures, title: names.firstChild};
     root.append(box);
   }
   groupUpdaters = {};
@@ -1663,8 +1666,10 @@ function render(s) {
         fillPick(`pick-sources-${inst.id}`, ["any", ...inst.sources].map(n => new Option(n)));
       }
     }
-    if (inst.ptz)                       // a PTZ's camera (ptz.py): whether it answers, where it reads
+    if (inst.ptz) {                     // a PTZ's camera (ptz.py): whether it answers, where it reads
       u.sends.textContent = inst.ptz.error || inst.ptz.status || "";
+      for (const [id, row] of Object.entries(u.rowEls)) row.classList.toggle("unsupported", inst.ptz.unsupported.includes(id));
+    }
     if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
       u.sends.textContent = inst.media.error || inst.media.status || "";
     if (inst.full_screen) {
