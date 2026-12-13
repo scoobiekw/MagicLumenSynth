@@ -1898,11 +1898,25 @@ class Host:
                 undoing.add(raw["id"])
         return (None if edits and not out else out), undoing
 
-    @staticmethod
-    def _blend_edits(before, e):
+    def _blend_edits(self, before, e):
         """The blend helper's edit (mapping.MAP_BLEND) as one `map` edit per Mapping it names
         (host locked): each is its own Mapping's undo step. Raises ManifestError."""
-        ids = e.get("ids")
+        raws = self._blend_mappings(before, e.get("ids"))
+        try:
+            shares = mapping_module.blend_shares(self._blend_sizes(raws), e.get("overlap"), e.get("overlap_px"))
+            blended = mapping_module.blend([mapping_module.of(raw) for raw in raws], e.get("columns"),
+                                           e.get("rows"), shares)
+        except mapping_module.MappingError as err:
+            raise ManifestError(str(err)) from None
+        return [{"op": mapping_module.MAP, "id": raw["id"], "mapping": m} for raw, m in zip(raws, blended)]
+
+    def _blend_sizes(self, raws):
+        """The output sizes (px) of the Mappings whose patch entries are `raws` (host locked)."""
+        return [MappingService.output_size(self.graph.values(self.graph.instances[raw["id"]])) for raw in raws]
+
+    @staticmethod
+    def _blend_mappings(before, ids):
+        """The blend helper's Mappings' patch entries, in its order. Raises ManifestError."""
         if not isinstance(ids, list) or not ids:
             raise ManifestError(f"the blend helper's ids are a list of Mappings, not {ids!r}")
         raws = [edits_module.instance(before, iid) for iid in ids]
@@ -1911,12 +1925,19 @@ class Host:
                 raise ManifestError(f"{raw['id']} isn't a Mapping")
         if len({raw["id"] for raw in raws}) != len(raws):
             raise ManifestError("the blend helper names each Mapping once")
-        try:
-            blended = mapping_module.blend([mapping_module.of(raw) for raw in raws], e.get("columns"),
-                                           e.get("rows"), e.get("overlap", mapping_module.OVERLAP))
-        except mapping_module.MappingError as err:
-            raise ManifestError(str(err)) from None
-        return [{"op": mapping_module.MAP, "id": raw["id"], "mapping": m} for raw, m in zip(raws, blended)]
+        return raws
+
+    def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None):
+        """What the blend helper would do with these Mappings on this canvas (mapping.blend_plan:
+        their parts, stretch, and the canvas or overlap that keeps pixels square), for the Mapping
+        pane's preview. Raises ValueError."""
+        with self.lock:
+            raws = self._blend_mappings(self.patch(), ids)
+            try:
+                return mapping_module.blend_plan(columns, rows, self.size, self._blend_sizes(raws),
+                                                 overlap, overlap_px)
+            except mapping_module.MappingError as err:
+                raise ValueError(str(err)) from None
 
     def _record_mappings(self, before, edited, edits, undoing):
         """Keep each changed Mapping's mapping as it was, for its undo (host locked)."""
