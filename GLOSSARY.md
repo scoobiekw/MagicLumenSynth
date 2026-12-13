@@ -151,7 +151,7 @@ A parameter that also takes a wire, which varies it per pixel.
 _Avoid_: modulation input, CV
 
 **Glide**:
-The host smoothing a parameter's change over time.
+The host smoothing a parameter's change over time. Each float has a glide time, its module's unless the patch sets one (`/glide <s>` over OSC). A value sent to `/now` (or `/norm/now`) skips it and is there on the next frame, as a show controller's automation wants (#328).
 _Avoid_: lag, slew, smoothing
 
 **Weight**:
@@ -289,7 +289,7 @@ A Mapping's `blend_check`: a flat white, grey or black drawn through its surface
 _Avoid_: white mode, solid edge
 
 **Blend helper**:
-The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape.
+The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape. Unmatched projectors (Mappings of different sizes) in a row or column each get a part sized by their own px, or by their picture's size on the wall when you give it (**On the wall**, in cm say), so every one keeps square pixels (#352).
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
 
 **Scan**:

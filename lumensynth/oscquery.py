@@ -19,6 +19,10 @@ or text, and "I" for a Trigger (write only). Verbs with names are choice nodes, 
 names). A Router's outputs (a Bus router's program and preview) are choices of its input numbers,
 "1" up to the highest wired one. A Group's Controls are nodes at the Group's address, as their
 inner parameters. The host's tap, link, beats_per_bar and stage_white are nodes too.
+An instance's floats' glide times are nodes under <instance>/glide/<param> (seconds, 0 to
+params.GLIDE_MAX; #328): an OSCQuery client can set them, as /lumensynth/<instance>/<param>/glide,
+but not nest them under the parameter, since Chataigne makes a node with CONTENTS a container and
+drops its value. Glide 0 lets a timeline's automation, sent to the plain address, land as drawn.
 
 The WebSocket (RFC 6455; the framing is viewer_feed.py's):
   client -> host   text {"COMMAND": "LISTEN", "DATA": "<path>"} / {"COMMAND": "IGNORE", ...}:
@@ -45,6 +49,7 @@ from . import groups as groups_module, routers
 from .feedback import Throttle, changed
 from .messages import PREFIX
 from .osc import build_message
+from .params import GLIDE_MAX
 from .viewer_feed import (CLOSE_TOO_BIG, OPCODE_BINARY, OPCODE_CLOSE, OPCODE_PING, OPCODE_PONG,
                           OPCODE_TEXT, accept_key, close_frame, frame_head, read_frame)
 
@@ -57,6 +62,7 @@ EXTENSIONS = {"ACCESS": True, "VALUE": True, "RANGE": True, "TYPE": True, "DESCR
               "EXTENDED_TYPE": False, "OVERLOADS": False, "HTML": False}
 READ_WRITE, WRITE_ONLY = 3, 2
 LIBRARY_EVERY = 1.0                         # seconds between looks at the Preset and Group libraries
+GLIDE = "glide"                             # <instance>/glide/<param>: a float's glide time
 STATE = ("TYPE", "RANGE", "ACCESS", "UNIT", "DESCRIPTION", "CLIPMODE", "CONTENTS")     # not VALUE
 log = logging.getLogger("lumensynth.oscquery")
 
@@ -93,6 +99,13 @@ def _leaf(path, p, values, description=None):
     else:                                   # a colour ("#rrggbb") or text
         node.update(TYPE="s", VALUE=[str(v)])
     return node
+
+
+def _glide(path, p, values):
+    """A float's glide-time node (<instance>/glide/<param>: #328)."""
+    return {"FULL_PATH": path, "TYPE": "f", "ACCESS": READ_WRITE, "VALUE": [float(values.glide_time(p))],
+            "RANGE": [{"MIN": 0.0, "MAX": GLIDE_MAX}], "UNIT": ["s"], "CLIPMODE": ["both"],
+            "DESCRIPTION": f"{p.name or p.id}: glide time"}
 
 
 def _router_output(node, inst):
@@ -150,6 +163,11 @@ def namespace(host, libs):
             for p in inst.manifest.parameters:
                 node = _leaf(f"{base}/{p.id}", p, inst.values)
                 flat[node["FULL_PATH"]] = _router_output(node, inst) if p.id in outputs and p.type == "float" else node
+            floats = [p for p in inst.manifest.parameters if p.type == "float" and p.id not in outputs]
+            if floats and inst.manifest.parameter(GLIDE) is None:
+                flat[f"{base}/{GLIDE}"] = _container(f"{base}/{GLIDE}", "Glide times")
+                for p in floats:
+                    flat[f"{base}/{GLIDE}/{p.id}"] = _glide(f"{base}/{GLIDE}/{p.id}", p, inst.values)
             if inst.manifest.parameter("preset") is None:
                 flat[base + "/preset"] = _container(base + "/preset", "Presets")
                 flat[base + "/preset/recall"] = _verb(base + "/preset/recall",
@@ -406,7 +424,10 @@ class OscQueryServer:
         self.shape = self.owners = None     # the tree as last told (_state), and its entries' owners
         self.libs = None
         self._libs_at = None
-        self._next_tick = 0.0
+        self._next_update = 0.0             # self.now() when the next update may run
+        self._dirty = False                 # a change waits for it
+        self._ticked = None                 # self.now() at the last tick: frames are running
+        self._timer = None                  # a late update for a change between updates (on_change)
         self.server = self.thread = None
         self.port = None
         self.error = ""
@@ -441,6 +462,10 @@ class OscQueryServer:
     def close(self):
         self.stop()
         self.throttle.close()
+        with self.lock:
+            timer, self._timer = self._timer, None
+        if timer is not None:
+            timer.cancel()
         if self.on_change in self.host.listeners:
             self.host.listeners.remove(self.on_change)
 
@@ -496,12 +521,35 @@ class OscQueryServer:
     # ------------------------------------------------------------ events
     def on_change(self, fresh=False):
         """A control value (or the patch) changed: stream what changed to those LISTENing, and
-        tell every client of the paths that came, went, were renamed or changed. Never raises:
+        tell every client of the paths that came, went, were renamed or changed. At most one
+        update per throttle interval (30 a second, the stream's own cap): a change in between
+        is taken by the next, which tick() runs, or, with no frames running, a timer (#329: a
+        timeline's 500 messages a second, each rebuilding the tree, cost frames). Never raises:
         it runs inside the host's control path."""
+        with self.lock:
+            if not self.clients:
+                return
+            now = self.now()
+            if not fresh and now < self._next_update:
+                self._dirty = True
+                frames = self._ticked is not None and now - self._ticked < 0.5
+                if not frames and self._timer is None:
+                    self._timer = threading.Timer(self._next_update - now, self._late)
+                    self._timer.daemon = True
+                    self._timer.start()
+                return
+            self._next_update, self._dirty = now + self.throttle.min_interval, False
         try:
             self._update(fresh)
         except Exception:
             log.exception("OSCQuery update")
+
+    def _late(self):
+        with self.lock:
+            self._timer = None
+            dirty = self._dirty
+        if dirty:
+            self.on_change()
 
     def _update(self, fresh):
         with self.lock:
@@ -526,9 +574,9 @@ class OscQueryServer:
         """A frame ran: modulated values move, and the libraries may have changed; at most
         30 times a second, and only while a client is connected."""
         with self.lock:
-            if not self.clients or self.now() < self._next_tick:
+            self._ticked = self.now()
+            if not self.clients or self._ticked < self._next_update:
                 return
-            self._next_tick = self.now() + self.throttle.min_interval
         self.on_change()
 
     # ------------------------------------------------------------ HTTP

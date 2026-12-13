@@ -337,13 +337,14 @@ def test_the_plan_says_why_no_overlap_fits_a_canvas_too_wide_or_too_narrow(host)
     assert host.blend_plan(["map1"], 1, 1)["why"]
 
 
-def test_overlap_in_px_needs_mappings_of_one_size_and_a_share_can_differ_across_and_down(host):
+def test_a_grid_of_different_sizes_takes_a_share_not_px_and_a_share_can_differ_across_and_down(host):
     p = rig(4, (1920, 1080))
     p["instances"][2]["params"]["width"] = 1280
     host.load_patch(p)
-    with pytest.raises(ManifestError, match="different sizes"):
-        host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1, "overlap_px": [100, 0]}])
-    assert "different sizes" in host.blend_plan(["map1", "map2"], 2, 1, overlap=0.1)["why"]
+    with pytest.raises(ManifestError, match="a row or a column at a time"):
+        host.apply_edits([{"op": "map_blend", "ids": ["map1", "map3", "map4", "map2"], "columns": 2, "rows": 2,
+                           "overlap_px": [100, 100]}])
+    assert "different sizes" in host.blend_plan(["map1", "map3", "map4", "map2"], 2, 2, overlap=0.1)["why"]
     host.apply_edits([{"op": "map_blend", "ids": ["map1", "map3", "map4", "map2"], "columns": 2, "rows": 2,
                        "overlap": [0.2, 0.1]}])
     assert regions(host, ["map1"])["map1"][1] == pytest.approx([0, 0.2, 0, 0.1])
@@ -366,3 +367,88 @@ def test_the_helper_refuses_a_mapping_new_in_the_same_edit_and_ignores_the_unuse
                           {"op": "map_blend", "ids": ["map1", "map9"], "columns": 2, "rows": 1}])
     host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1, "overlap_px": [840, 5000]}])
     assert regions(host, ["map1"])["map1"][1] == pytest.approx([0, 0.4375, 0, 0])
+
+
+# --- Unmatched projectors (#352): a row or column of Mappings of different sizes, each part of the
+# canvas sized by its own Mapping (one canvas px per projector px at the fitted canvas), or by its
+# footprint on the wall. Worked example from the issue: 1920 x 1080, 1920 x 1200 and 1280 x 800
+# projectors overlapping 160 px span 1920 + 1920 + 1280 - 2 x 160 = 4800 x 1200 px; centred
+# down, the 1080 px one sits 60 px from the top, the 800 px one 200 px.
+
+MIXED = [(1920, 1080), (1920, 1200), (1280, 800)]
+
+
+def mixed(canvas, sizes=MIXED):
+    p = patch(*[(None, {"width": w, "height": h}) for w, h in sizes])
+    p["canvas"] = list(canvas)
+    return p
+
+
+def test_unmatched_projectors_in_a_row_each_get_a_part_sized_by_their_own_px(host):
+    host.load_patch(mixed((4800, 1200)))
+    ids = ["map1", "map2", "map3"]
+    plan = host.blend_plan(ids, 3, 1, overlap_px=[160, 0])
+    assert plan["canvas_fit"] == [4800, 1200] and plan["why"] is None and plan["unmatched"]
+    assert [p["stretch"] for p in plan["parts"]] == pytest.approx([1, 1, 1])
+    host.apply_edits([{"op": "map_blend", "ids": ids, "columns": 3, "rows": 1, "overlap_px": [160, 0]}])
+    got = regions(host, ids)
+    for iid, (x0, y0, x1, y1), soft in (("map1", (0, 60, 1920, 1140), [0, 160 / 1920, 0, 0]),
+                                        ("map2", (1760, 0, 3680, 1200), [160 / 1920, 160 / 1920, 0, 0]),
+                                        ("map3", (3520, 200, 4800, 1000), [160 / 1280, 0, 0, 0])):
+        x0, x1, y0, y1 = x0 / 4800, x1 / 4800, y0 / 1200, y1 / 1200
+        assert np.allclose(got[iid][0], [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], atol=1e-6), iid
+        assert got[iid][1] == pytest.approx(soft), iid
+
+
+def test_the_plan_fits_the_overlap_or_the_canvas_for_unmatched_projectors(host):
+    host.load_patch(mixed((4600, 1200)))
+    plan = host.blend_plan(["map1", "map2", "map3"], 3, 1, overlap_px=[160, 0])
+    assert [p["stretch"] for p in plan["parts"]] == pytest.approx([4600 / 4800] * 3)    # all alike: one canvas
+    assert plan["overlap_fit"] == [260, 0] and plan["canvas_fit"] == [4800, 1200]
+    plan = host.blend_plan(["map1", "map2", "map3"], 3, 1)          # the default: 15 % of the narrowest
+    assert plan["overlap_px"] == pytest.approx([0.15 * 1280, 0])
+
+
+def test_align_puts_unmatched_projectors_at_the_top_or_bottom(host):
+    host.load_patch(mixed((4800, 1200)))
+    top = host.blend_plan(["map1", "map2", "map3"], 3, 1, overlap_px=[160, 0], align="start")
+    assert top["parts"][2]["region"][1] == 0 and top["parts"][2]["region"][3] == pytest.approx(800 / 1200)
+    end = host.blend_plan(["map1", "map2", "map3"], 3, 1, overlap_px=[160, 0], align="end")
+    assert end["parts"][0]["region"][3] == pytest.approx(1)
+    with pytest.raises(ValueError):
+        host.blend_plan(["map1", "map2", "map3"], 3, 1, align="sideways")
+
+
+def test_a_column_of_unmatched_projectors_overlaps_down(host):
+    host.load_patch(mixed((1920, 2160), sizes=[(1920, 1080), (1280, 1200)]))
+    plan = host.blend_plan(["map1", "map2"], 1, 2, overlap_px=[0, 120])
+    assert plan["canvas_fit"] == [1920, 2160] and plan["parts"][1]["stretch"] == pytest.approx(1)
+    (x0, y0, x1, y1) = plan["parts"][1]["region"]
+    assert (x0, x1) == pytest.approx((320 / 1920, 1600 / 1920)) and (y0, y1) == pytest.approx((960 / 2160, 1))
+    host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 1, "rows": 2, "overlap_px": [0, 120]}])
+    assert regions(host, ["map2"])["map2"][1] == pytest.approx([0, 0, 120 / 1200, 0])
+
+
+def test_footprints_size_each_part_by_its_picture_on_the_wall(host):
+    # three 1920 x 1080 outputs (a wall controller's) on projectors throwing 300, 240 and 300 cm wide
+    host.load_patch(mixed((4000, 1080), sizes=[(1920, 1080)] * 3))
+    feet = [[300, 168.75], [240, 135], [300, 168.75]]
+    plan = host.blend_plan(["map1", "map2", "map3"], 3, 1, overlap_px=[30, 0], footprints=feet)
+    assert plan["unmatched"] and plan["overlap_px"] == [30, 0]
+    widths = [p["region"][2] - p["region"][0] for p in plan["parts"]]
+    assert widths == pytest.approx([300 / 780, 240 / 780, 300 / 780])     # 300 + 240 + 300 - 2 x 30 cm
+    assert plan["canvas_fit"] == [round(780 * 1920 / 240), round(168.75 * 1920 / 240)]   # the densest at 1:1
+    host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2", "map3"], "columns": 3, "rows": 1,
+                       "overlap_px": [30, 0], "footprints": feet}])
+    assert regions(host, ["map2"])["map2"][1] == pytest.approx([30 / 240, 30 / 240, 0, 0])
+    for bad in ([[300, 169]] * 2, [[300, 0]] * 3, "300x169"):
+        with pytest.raises(ManifestError):
+            host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2", "map3"], "columns": 3, "rows": 1,
+                               "footprints": bad}])
+
+
+def test_an_unmatched_overlap_past_half_the_narrowest_projector_is_refused(host):
+    host.load_patch(mixed((4800, 1200)))
+    with pytest.raises(ManifestError, match="more than half"):
+        host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2", "map3"], "columns": 3, "rows": 1,
+                           "overlap_px": [700, 0]}])
