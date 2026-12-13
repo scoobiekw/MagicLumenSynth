@@ -253,7 +253,7 @@ wire format. Each is its own spec when the major version starts.
 | 6 | Timeline pane | L |
 | 7 | Audio output: device, Media audio, sync | M |
 | 8 | Spike: RGBA16F wires (memory and precision against the Pattern and Mixer tests) | S–M |
-| 9 | Timecode chase (LTC/MTC) and following the Master clock in bars | S–M |
+| 9 | Timecode chase (LTC; MTC is out of scope) and following the Master clock in bars | S–M |
 
 ## 7. Decisions (2026-12-10)
 
