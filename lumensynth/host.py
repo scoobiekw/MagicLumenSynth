@@ -175,6 +175,13 @@ With its use_take on, those changes are held until its take Trigger lands, and l
                                                else every output's routing; kept in the patch
     /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
     /lumensynth/<matrix>/salvo/remove <name>
+A PTZ's (ptz.py) profile and Learn:
+    /lumensynth/<ptz>/ptz/learn sweep|cancel   the automatic sweep (ptz_learn.py)
+    /lumensynth/<ptz>/ptz/mark left|right|down|up|wide|tele    jog and mark: the camera is at that end
+    /lumensynth/<ptz>/ptz/edit <field> <low> <high>  pan, tilt, zoom, focus (raw), pan_degrees, tilt_degrees
+    /lumensynth/<ptz>/ptz/save [<name>]        keep its profile in settings (as <name>: it then uses it)
+    /lumensynth/<ptz>/ptz/use patch|settings   a patch's copy that differs from settings': keep which
+    /lumensynth/<ptz>/ptz/degrees pan|tilt <degrees>   set pan or tilt in degrees
 A Compositor's (compositor.py) layers grow the same way, each with its opacity<n> and mode<n>;
 its z order is kept in the patch and set in place (nothing compiles):
     /lumensynth/<compositor>/order <n> <n> ...  its layers' numbers, bottom first
@@ -245,6 +252,7 @@ from .midimap import MidiMap
 from .params import SCALES, Values, to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
+from .ptz import ProfileStore, PtzService
 from .receives import Receives, list_sources, open_receiver
 from .sends import Sends, open_sender
 from .services import MappingService
@@ -289,6 +297,8 @@ PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or rec
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
 SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (matrix.py)
 SALVO_ACTIONS = ("save", "load", "remove")
+PTZ_ADDRESS = PREFIX + "/{instance}/ptz/{action}"           # a PTZ's profile and Learn (ptz.py)
+PTZ_ACTIONS = ("learn", "mark", "edit", "save", "use", "degrees")
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name>: the deprecated alias (swap.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 SWAP_ADDRESS = PREFIX + "/{instance}/swap"      # /lumensynth/<group>/swap <name> (swap.py)
@@ -490,6 +500,7 @@ class Host:
         self._history_budget = int(self.history_setting["budget_gb"] * GB)
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
+        self.ptz_profiles = ProfileStore(folder)    # PTZ camera profiles kept in settings (ptz.py)
         self.group_library = GroupLibrary(folder)   # saved Groups, in the settings folder (group_library.py)
         try:                                # the retired Looks library, copied into the Group library once
             looks_module.copy_into_groups(folder)
@@ -682,6 +693,7 @@ class Host:
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
         graph.map_marks = self._map_marks           # and marks these with crosshairs
         graph.scan_patterns = self._scan_patterns   # a scan's pattern, in place of the picture
+        graph.ptz_profiles = self.ptz_profiles      # the PTZ modules' profiles (ptz.ProfileStore)
         return graph
 
     def load_patch(self, patch):
@@ -1031,6 +1043,9 @@ class Host:
         salvo = self._salvo_message(name, args)
         if salvo is not None:
             return salvo
+        ptz = self._ptz_message(name, args)
+        if ptz is not None:
+            return ptz
         look = self._look_message(name, args)
         if look is not None:
             return look
@@ -1330,6 +1345,23 @@ class Host:
                 parts[1], args[0], notify=False)            # apply_control_message notifies
         except ValueError as e:
             return False, str(e)
+        return True, ""
+
+    def _ptz_message(self, name, args):
+        """/lumensynth/<ptz>/ptz/<action> ...: PtzService.action, else None."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] != "ptz" or parts[3] not in PTZ_ACTIONS:
+            return None
+        with self.lock:
+            inst = self._instance(parts[1])
+            service = next((s for s in (inst.services if inst else ()) if isinstance(s, PtzService)), None)
+            if service is None:
+                return False, f"{parts[1]!r} isn't a PTZ"
+            try:
+                service.action(inst, parts[3], list(args))
+            except (ValueError, OSError) as e:
+                service.note = str(e)
+                return False, str(e)
         return True, ""
 
     def _matrix(self, instance_id):
