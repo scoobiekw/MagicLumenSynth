@@ -270,6 +270,8 @@
   #mapping .handle { fill: #0b0c0e; stroke: var(--text); stroke-width: 1.5; cursor: pointer; }
   #mapping .handle.current { stroke: var(--accent); }
   #mapping .handle.selected { fill: var(--warn); stroke: var(--warn); }
+  #mapping .camnum { text-anchor: middle; dominant-baseline: central; fill: var(--accent); font-size: 13px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+  #mapping .map-cam a { color: var(--accent); }
   #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping svg text.corner { fill: var(--accent); }
   #mapping .meshline { fill: none; stroke: #7fb4ff73; stroke-width: 1; pointer-events: none; }
@@ -2924,6 +2926,10 @@ const mappingPane = (() => {
   let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
   let checkSel;                             // the Blend check menu (#304)
   let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
+  // the Camera view (#343): the Mapping's kept camera-mapping scan, a surface's corners dragged on it
+  let camBar, camSel, ptzSel, lightSel, meshSel, scanBtn, camSays;
+  let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
+  let camQuad = null, camFor = "", camDrag = null;  // the corners on the camera picture (0..1), whose; a drag
 
   async function edit(edits) {
     const r = await api("/api/edit", {edits});
@@ -2932,7 +2938,7 @@ const mappingPane = (() => {
   }
   const surfaces = () => (local ? local.surfaces : []);
   const surface = sid => surfaces().find(x => x.id === sid);
-  const size = () => (view === "to" ? info.size : info.input_size);
+  const size = () => (view === "to" ? info.size : view === "camera" ? (scanInfo ? scanInfo.camera_size : [16, 9]) : info.input_size);
   const masks = () => (local && local.masks ? local.masks : []);
   const mask = id => masks().find(x => x.id === id);
   const pointsOf = id => {                  // a surface's points in this view, or a mask's (Output only)
@@ -3019,8 +3025,10 @@ const mappingPane = (() => {
     nameEl = el("span", {className: "name"});
     sizeEl = el("span", {className: "dim"});
     viewBtns = {to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
-                from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from"))};
-    head.append(nameEl, viewBtns.to, viewBtns.from, sizeEl,
+                from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
+                camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
+                               + "on the camera's picture and Apply: its corner pin and mesh follow the wall", () => setView("camera"))};
+    head.append(nameEl, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
                 button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
@@ -3181,7 +3189,7 @@ const mappingPane = (() => {
                 overlapRow, feetRow, blendView, blendSays, fitRow,
                 el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
     body.append(stage, side);
-    box.append(head, body);
+    box.append(head, buildCamera(), body);
     box.hint = hint;
     $("parked").append(box);                // a pane: tiles places it
   }
@@ -3215,7 +3223,161 @@ const mappingPane = (() => {
   }
 
   // ---- what it shows
-  function setView(v) { if (v !== view) { view = v; sel = new Set(); drawing = null; shown = {src: null, frame: -1}; draw(); } }
+  function setView(v) {
+    if (v === view) return;
+    view = v; sel = new Set(); drawing = null; shown = {src: null, frame: -1};
+    if (v === "camera") { scanAsked = null; askScan(); }
+    draw();
+  }
+
+  // ---- the Camera view (#343)
+  function buildCamera() {
+    camBar = el("div", {className: "map-head map-cam"});
+    camSel = el("select", {title: "The Camera In that sees the projector's picture (its format set to uncompressed)"});
+    ptzSel = el("select", {title: "The PTZ module of that camera: it holds focus, exposure and white balance still while the scan runs, "
+                                    + "and puts them back after. None: hold them on the camera yourself"});
+    scanBtn = button("Scan", "Show the scan's patterns on this Mapping's output and read them through the camera "
+                     + "(a minute or so; keep the room dark and still)", () => (scanning() ? scanCancel() : scanStart()));
+    lightSel = el("select", {title: "What the scan lights: all of this Mapping's output, or only the box round the current surface's "
+                                      + "corner pin (one projector's tile of an output a splitter shares), the rest black"});
+    lightSel.append(new Option("Light: all", "all"), new Option("Light: this surface", "surface"));
+    meshSel = el("select", {title: "The mesh Apply makes: how many rows and columns of points follow the wall"});
+    meshSel.append(...[4, 8, 16, 32].map(n => new Option(`Mesh ${n} × ${n}`, n)));
+    meshSel.value = 16;
+    const markers = el("a", {href: "/api/scan/markers.png", target: "_blank", textContent: "Markers",
+                             title: "The printed corner markers: print them, stick each on its corner of the surface, scan, then Detect"});
+    camSays = el("span", {className: "dim"});
+    camBar.append(camSel, ptzSel, lightSel, scanBtn,
+                  button("Detect", "Find the printed corner markers in the scan's picture and put the corners on them", detectCorners),
+                  markers, meshSel,
+                  button("Apply", "Set the current surface's corner pin and mesh from the scan, so the picture lands inside these corners "
+                         + "on the wall (one step: Ctrl+Z undoes it)", applyScan),
+                  camSays);
+    camBar.style.display = "none";              // not hidden: .map-head's display wins over it
+    return camBar;
+  }
+  const scanning = () => !!scanRun && ["ready", "latency", "scanning", "decoding"].includes(scanRun.state);
+  function choices(select, module, none) {  // a select of this patch's instances of a module, its pick kept
+    const all = state.instances.filter(i => i.module_id === module), was = select.value;
+    const sig = JSON.stringify([none, all.map(i => [i.id, i.name])]);
+    if (select.dataset.sig !== sig) {
+      select.dataset.sig = sig;
+      select.replaceChildren(...(none ? [new Option(none, "")] : []), ...all.map(i => new Option(i.name, i.id)));
+      if ([...select.options].some(o => o.value === was)) select.value = was;
+    }
+    return all.length;
+  }
+  async function askScan() {                // the kept scan's info (the current surface's own, else the whole output's), again after a scan
+    const want = `${mid}/${current}`;
+    if (!mid || scanAsked === want) return;
+    scanAsked = want;
+    const r = await api("/api/scan", {action: "info", mapping: mid, surface: current});
+    if (want !== `${mid}/${current}`) return;
+    scanInfo = r.ok ? r.info : null;
+    if (!scanRun) { const st = await api("/api/scan", {action: "status"}); if (st.ok && st.scan) { scanRun = st.scan; if (scanning()) pollScan(); } }
+    draw();
+  }
+  async function scanStart() {
+    if (!mid) return;
+    const r = await api("/api/scan", {action: "start", mapping: mid, camera: camSel.value, ptz: ptzSel.value || null,
+                                      surface: lightSel.value === "surface" ? current : null});
+    if (!r.ok) { camSays.textContent = r.error || "The scan can't start"; return; }
+    scanRun = r.scan;
+    pollScan();
+    draw();
+  }
+  async function scanCancel() { const r = await api("/api/scan", {action: "cancel"}); if (r.ok) scanRun = r.scan; draw(); }
+  function pollScan() {
+    clearInterval(scanPoll);
+    scanPoll = setInterval(async () => {
+      let r;
+      try { r = await api("/api/scan", {action: "status"}); } catch (err) { return; }
+      scanRun = r.ok ? r.scan : null;
+      if (!scanning()) {
+        clearInterval(scanPoll); scanAsked = null; askScan();
+        camSays.textContent = !scanRun ? "" : scanRun.error ? scanRun.error : scanRun.state === "done"
+          ? `Scanned: ${Math.round((scanRun.coverage || 0) * 1000) / 10} % of the camera's picture decoded. Now mark the surface's corners` : scanRun.state;
+      }
+      if (view === "camera") draw();
+    }, 500);
+  }
+  async function detectCorners() {
+    if (!mid) return;
+    const r = await api("/api/scan", {action: "detect", mapping: mid, surface: current});
+    if (!r.ok) { camSays.textContent = r.error || "No markers found"; return; }
+    camQuad = r.quad; camSays.textContent = "Found the four markers: Apply to map the surface to them"; draw();          // the Camera view, not the Output view's overlay
+  }
+  async function applyScan() {
+    if (!mid || !current || !camQuad) return;
+    const n = Number(meshSel.value);
+    const a = await api("/api/scan", {action: "apply", mapping: mid, surface: current, quad: camQuad, rows: n, cols: n});
+    camSays.textContent = a.ok ? `Mapped ${surface(current) ? surface(current).name : "the surface"}: Ctrl+Z undoes it` : a.error || "That can't apply";
+  }
+  function drawCamera() {                   // the Camera view's bar, picture and corners
+    const cams = choices(camSel, "camera_in", null);
+    choices(ptzSel, "ptz", "PTZ: none");
+    const s = surface(current), key = `${mid}/${current}`;
+    if (key !== camFor) {                   // a new surface: its corners as last applied, else a square in the middle
+      camFor = key;
+      camQuad = s && s.camera && Array.isArray(s.camera.quad) ? s.camera.quad.map(p => p.slice())
+        : [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]];
+      if (s && s.camera && s.camera.rows && [...meshSel.options].some(o => Number(o.value) === s.camera.rows)) meshSel.value = s.camera.rows;
+    }
+    scanBtn.textContent = scanning() ? "Cancel" : "Scan";
+    scanBtn.disabled = !scanning() && !cams;
+    if (scanning()) camSays.textContent = `${scanRun.state === "latency" ? "Timing the camera" : scanRun.state === "decoding" ? "Decoding"
+      : "Scanning"} ${scanRun.mapping || ""}: ${Math.round((scanRun.progress || 0) * 100)} %`;
+    else if (!cams) camSays.textContent = "Add a Camera In that sees the projector (format: uncompressed) to scan";
+    const [w, h] = size();
+    sizeEl.textContent = scanInfo ? `Camera ${w} × ${h}, ${Math.round(scanInfo.coverage * 1000) / 10} % decoded`
+      + (scanInfo.surface ? `: ${surface(scanInfo.surface) ? surface(scanInfo.surface).name : scanInfo.surface}'s part` : "") : "No scan yet";
+    fit(w, h);
+    none.textContent = scanInfo ? "" : "No scan of this Mapping yet: pick the camera that sees it, then Scan";
+    img.hidden = !scanInfo;
+    if (scanInfo) {
+      Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
+      const src = `/api/scan/view.png?mapping=${encodeURIComponent(mid)}&surface=${encodeURIComponent(current || "")}&v=${encodeURIComponent(scanInfo.when)}`;
+      if (shown.src !== src) { shown = {src, frame: -1}; img.src = src; }
+    }
+    drawCamOverlay();
+  }
+  function drawCamOverlay() {
+    svg.replaceChildren();
+    if (!camQuad || !surface(current)) return;
+    const pts = camQuad.map(([x, y]) => [x * fw, y * fh]);
+    const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf current"});
+    poly.dataset.camquad = "1";
+    svg.append(poly);
+    pts.forEach(([x, y], i) => {
+      const c = svgEl("circle", {cx: x, cy: y, r: 7, class: "handle current" + (camDrag && camDrag.n === i + 1 ? " selected" : "")});
+      c.dataset.camcorner = i + 1;
+      const cx = pts.reduce((a, p) => a + p[0], 0) / 4, cy = pts.reduce((a, p) => a + p[1], 0) / 4;
+      const d = Math.hypot(x - cx, y - cy) || 1;   // the number outside its corner
+      const t = svgEl("text", {x: x + (x - cx) / d * 16, y: y + (y - cy) / d * 16, class: "camnum"});
+      t.textContent = i + 1;
+      svg.append(c, t);
+    });
+  }
+  function camDown(e) {
+    const t = e.target, [x, y] = at(e);
+    if (!camQuad) return;
+    if (t.dataset.camcorner) camDrag = {n: Number(t.dataset.camcorner), x0: x, y0: y, from: camQuad.map(p => p.slice())};
+    else if (t.dataset.camquad) camDrag = {n: 0, x0: x, y0: y, from: camQuad.map(p => p.slice())};
+    else return;
+    svg.setPointerCapture(e.pointerId);
+  }
+  function camMove(e) {
+    if (!camDrag) return;
+    const [x, y] = at(e), clamp = v => Math.min(Math.max(v, 0), 1);
+    let dx = x - camDrag.x0, dy = y - camDrag.y0;
+    if (!camDrag.n) {                       // the whole quad: kept on the picture
+      dx = Math.min(Math.max(dx, -Math.min(...camDrag.from.map(p => p[0]))), 1 - Math.max(...camDrag.from.map(p => p[0])));
+      dy = Math.min(Math.max(dy, -Math.min(...camDrag.from.map(p => p[1]))), 1 - Math.max(...camDrag.from.map(p => p[1])));
+    }
+    camQuad = camDrag.from.map((p, i) => (!camDrag.n || camDrag.n === i + 1 ? [clamp(p[0] + dx), clamp(p[1] + dy)] : p));
+    drawCamOverlay();
+  }
+  function camUp() { if (camDrag) { camDrag = null; drawCamOverlay(); } }
   function setMapping(id) {
     if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1};
@@ -3408,6 +3570,17 @@ const mappingPane = (() => {
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
     keyBtns.on.classList.toggle("on", keyOn);
     keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
+    camBar.style.display = view === "camera" ? "" : "none";
+    if (view === "camera") {
+      askScan();
+      drawList(); drawFields(); drawPoint(); drawMaskList(); drawMaskFields();
+      box.hint.textContent = "Camera mapping: pick the Camera In that sees the projector (format: uncompressed) and its PTZ, then Scan. "
+        + "Light: this surface scans only the box round its corner pin (one projector of several sharing an output). "
+        + "Drag the four numbered corners onto the current surface's corners on the wall (1 top-left, then clockwise), "
+        + "or stick the printed Markers on them and Detect. Apply sets its corner pin and mesh; Ctrl+Z undoes it.";
+      drawCamera();
+      return;
+    }
     keyBtns.reset.hidden ||= !keyOn;
     const check = param("blend_check");
     if (check && document.activeElement !== checkSel) checkSel.value = check.value;
@@ -3789,6 +3962,7 @@ const mappingPane = (() => {
     if (e.button !== 0 || !mid) return;
     e.preventDefault();
     stage.focus();
+    if (view === "camera") { camDown(e); return; }
     const [x, y] = at(e), t = e.target;
     if (drawing) {                          // drawing a mask: a click adds a point, the first closes it
       const first = drawing.points[0];
@@ -3839,6 +4013,7 @@ const mappingPane = (() => {
     draw();
   }
   function onMove(e) {
+    if (view === "camera") { camMove(e); return; }
     if (drawing) { drawing.hover = at(e); drawOverlay(); return; }
     if (!drag) return;
     [drag.x, drag.y] = at(e);
@@ -3910,6 +4085,7 @@ const mappingPane = (() => {
     return points.map(([n, x, y]) => (n === best.n ? [n, best.tx, best.ty] : [n, x + best.dx, y + best.dy]));
   }
   function onUp() {
+    if (view === "camera") { camUp(); return; }
     if (!drag) return;
     drag = null;
     if (gesture && !inflight && !pending) endGesture();     // else the last send ends it
@@ -3959,6 +4135,13 @@ const mappingPane = (() => {
   function onKey(e) {
     const k = e.key, ctrl = e.ctrlKey || e.metaKey, n = CFG.mapping.nudge;
     if (!mid) return;
+    if (view === "camera") {                // the Camera view: only undo and redo
+      if (ctrl && (k.toLowerCase() === "z" || k.toLowerCase() === "y")) {
+        edit([{op: k.toLowerCase() === "y" || e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
+        e.preventDefault();
+      }
+      return;
+    }
     if (drawing) {                          // drawing a mask
       if (k === "Enter") finishDrawing();
       else if (k === "Escape") { drawing = null; draw(); }

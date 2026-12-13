@@ -769,12 +769,21 @@ class MappingService(SendService):
         self.card_vao.render(moderngl.TRIANGLES, vertices=3)
 
     def _scan_pattern(self, pattern, size):
-        """Draw a camera-mapping scan's pattern into the output, pixel for pixel."""
+        """Draw a camera-mapping scan's pattern into the output, pixel for pixel: a scan.Pattern
+        over all of it, or (Pattern, (x, y, width, height), (W, H) it was meant for) in that
+        rectangle with the rest black (one tile, #343)."""
         key = (pattern, size)
         if key != self._pattern_key:
             if self.pattern is not None:
                 self.pattern.release()
-            grey = np.ascontiguousarray(scan_module.draw(pattern, size)[::-1])    # GL: bottom row first
+            if isinstance(pattern, tuple):
+                p, (x, y, w, h), _ = pattern
+                grey = np.zeros((size[1], size[0]), np.uint8)
+                part = scan_module.draw(p, (w, h))
+                grey[y:y + h, x:x + w] = part[:max(0, size[1] - y), :max(0, size[0] - x)]
+            else:
+                grey = scan_module.draw(pattern, size)
+            grey = np.ascontiguousarray(grey[::-1])                                # GL: bottom row first
             self.pattern = self.graph.ctx.texture(size, 1, grey.tobytes(), dtype="f1")     # 0 or 1, one byte a pixel
             self.pattern.swizzle = "RRR1"
             self.pattern.filter = (moderngl.NEAREST, moderngl.NEAREST)

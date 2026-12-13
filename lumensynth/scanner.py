@@ -38,7 +38,7 @@ import os
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -313,10 +313,22 @@ class Scan:
         return out
 
 
-def path_for(folder, name):
-    """The scan file for the Mapping called `name` in settings folder `folder`."""
-    safe = "".join(c if c.isalnum() or c in "-_ " else "_" for c in name).strip() or "mapping"
-    return os.path.join(folder, SCANS, safe + ".npz")
+def path_for(folder, name, surface=None):
+    """The scan file for the Mapping called `name` in settings folder `folder`: of all its
+    output, or of the part of it that `surface` (its id) covers."""
+    def safe(text):
+        return "".join(c if c.isalnum() or c in "-_ " else "_" for c in text).strip()
+    base = safe(name) or "mapping"
+    return os.path.join(folder, SCANS, base + (f".{safe(surface) or 'surface'}" if surface else "") + ".npz")
+
+
+def shifted(result, offset, size):
+    """A Result scanned in a rectangle of an output (#343: one projector's tile), as of the
+    whole output: decoded columns and rows moved by `offset` (x, y), its size `size`."""
+    c = result.corr
+    xy = c.xy.copy()
+    xy[c.valid] += np.array(offset, dtype=xy.dtype)
+    return replace(result, corr=scan.Correspondence(xy, c.valid, c.contrast, tuple(size)))
 
 
 def save(path, result, info=None):
