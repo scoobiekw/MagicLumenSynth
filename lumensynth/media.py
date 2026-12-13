@@ -104,6 +104,16 @@ class Transport:
         """Jump to a fraction 0..1 of the way from `lo` to `hi`."""
         self.position = self.lo + min(max(float(fraction), 0.0), 1.0) * self.span
 
+    def place(self, elapsed):
+        """Put the play head where it would be had it played `elapsed` seconds from its start
+        (before it: at the start), whether or not it is playing: how a Media that follows the
+        show's Transport is placed each frame, so a locate lands exactly (media_host.py)."""
+        playing = self.playing
+        self.restart()
+        self.playing = True
+        self.step(max(0.0, float(elapsed)))
+        self.playing = playing
+
     def step(self, dt):
         """Move on dt seconds; True if `once` just reached its end (it stops playing)."""
         if not self.playing or dt <= 0 or self.duration <= 0:

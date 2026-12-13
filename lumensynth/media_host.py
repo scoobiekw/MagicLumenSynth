@@ -14,6 +14,11 @@ upload waits until it runs) it:
   with `loop`, between `in` and `out`; with `sync` on, `in`..`out` lasts `beats` beats of the
   master clock, times `speed`. A move of `scrub` jumps there. `once` reaching its end sets
   `playing` off;
+- with `follow` on, plays where the show's Transport (transport.py, graph.show) says instead:
+  each frame its play head is placed where it would be had it played from its start since
+  `start_at` seconds of the show (media.Transport.place: with `speed`, `sync`, `loop`, `in` and
+  `out` as above), and it plays while the show plays. So a locate of the show lands exactly,
+  and `playing`, its Triggers and `scrub` change nothing while it follows;
 - publishes its Measurements, offered under the instance's name (again under a new name when it
   is renamed): "<name>/total" and "remaining" (seconds at the current speed, measurements.SECONDS),
   "position" (seconds into the file, SECONDS) and "progress" (0..1), all clocked, so a Trigger
@@ -91,14 +96,22 @@ class MediaService:
         if self._scrub is not None and scrub != self._scrub:
             t.seek(scrub)
         self._scrub = scrub
+        ok = self.ready and not m.error
+        show = self.graph.show
+        if params["follow"]:                # the show's Transport says where it is (graph.show)
+            t.playing = show.playing and ok
+            if ok:
+                t.place(show.position - float(params["start_at"]))
+                self._publish(m, t, t.playing, params, show.rate)
+            return
         if playing and not t.playing and t.loop == "once" and t.measures()["remaining"] == 0:
             t.restart()                     # played to its end: play starts it again
-        t.playing = playing and self.ready and not m.error
+        t.playing = playing and ok
         if t.step(dt):
             playing = False                 # once: at its end
         if playing != bool(params["playing"]):
             inst.values.set("playing", [playing])
-        if self.ready and not m.error:
+        if ok:
             self._publish(m, t, playing, params)
 
     def _rate(self, params):
@@ -152,7 +165,7 @@ class MediaService:
             store.withdraw(self, stale)
         self.name, self.offered = name, keys
 
-    def _publish(self, m, t, playing, params):
+    def _publish(self, m, t, playing, params, show_rate=1.0):
         values = {f"{self.name}/{k}": v for k, v in t.measures().items()}
         if m.kind == "audio":
             level = 0.0
@@ -161,7 +174,7 @@ class MediaService:
                 level = audio.analyse(window, m.samplerate)["level"]
             values[f"{self.name}/{LEVEL}"] = level
             if self.out is not None:
-                self.out.follow(t.position, t.rate * t.bounce, playing, float(params["volume"]), t.lo, t.hi, t.loop)
+                self.out.follow(t.position, t.rate * t.bounce * show_rate, playing, float(params["volume"]), t.lo, t.hi, t.loop)
         self.graph.measurements.publish(values)
 
     # ---------------------------------------------------------------- the service
@@ -171,7 +184,10 @@ class MediaService:
         frame = None
         m, t = self.media, self.transport
         if self.ready and m is not None and not m.error and m.frames:
-            self.player.want(m.index_at(t.position), t.heading())
+            heading = t.heading()
+            if params["follow"] and self.graph.show.rate < 0:     # a show playing backwards
+                heading = -heading
+            self.player.want(m.index_at(t.position), heading)
             frame = self.player.latest()
         if frame is not None and self.uploaded != (m, frame[0]):
             self._upload(frame[1])

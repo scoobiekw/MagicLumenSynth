@@ -43,7 +43,7 @@ HTTP API (JSON in and out):
                               receive status ("source": Host.status's), what it receives over
                               (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
                               found ("sources", names) and the parameter that names one
-                              ("names_source"), the clock (Host.status), Stage
+                              ("names_source"), the clock and the show Transport (Host.status), Stage
                               white, canvas, GPU warning, (a parameter with a modulator: its
                               settings "mod" and its value as modulated now, "live"), the
                               Measurements a Follower can follow ("measures": Host.measures),
@@ -814,7 +814,7 @@ class App:
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
-                "link": status["link"],
+                "link": status["link"], "transport": status["transport"],
                 "instances": instances, "triggers": host.triggers(),
                 "measures": [m for m in host.measures() if not m["name"].startswith(DMX_MEASURES)],
                 "dmx": self.dmx_state(),
