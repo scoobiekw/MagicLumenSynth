@@ -394,6 +394,8 @@ def test_glide_sets_a_floats_glide_time_in_the_patch_and_saves_it(host):
 def test_glide_takes_seconds_on_floats_only(host):
     assert not host.apply_control_message("/lumensynth/dial1/level/glide", [-1])
     assert not host.apply_control_message("/lumensynth/dial1/level/glide", ["soon"])
+    assert not host.apply_control_message("/lumensynth/dial1/level/glide", ["nan"])
+    assert not host.apply_control_message("/lumensynth/dial1/level/glide", ["inf"])
     assert not host.apply_control_message("/lumensynth/dial1/mode/glide", [0])
     assert not host.apply_control_message("/lumensynth/dial1/fire/glide", [0])
     assert "glide" not in host.patch()["instances"][0] or host.patch()["instances"][0]["glide"] == {}

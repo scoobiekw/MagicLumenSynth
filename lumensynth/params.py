@@ -365,7 +365,7 @@ class Values:
             self.glide_override.pop(p.id, None)
             return True
         v = number(args[0]) if not isinstance(args[0], str) else _numeric(args[0])
-        if v is None or v < 0:
+        if v is None or not math.isfinite(v) or v < 0:
             return False
         self.glide_override[p.id] = min(v, GLIDE_MAX)
         return True

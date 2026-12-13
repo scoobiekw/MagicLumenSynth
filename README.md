@@ -191,7 +191,8 @@ the details.
 parameter's `/now` address, `/lumensynth/<instance>/<param>/now` (or `/norm/now` for 0..1): the
 value lands on the next frame without its glide, so the curve arrives as drawn rather than smoothed
 and late. Or set a parameter's glide time for the patch once, `/lumensynth/<instance>/<param>/glide 0`,
-and send to its plain address.
+and send to its plain address. Neither shows in the OSCQuery tree: send them as an OSC Custom
+Message (Chataigne's generic OSC module).
 
 ---
 
