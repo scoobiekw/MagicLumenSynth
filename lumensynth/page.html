@@ -2987,6 +2987,10 @@ const mappingPane = (() => {
       .map(([v, t]) => new Option(t, v)));
     Object.values(blendFields).forEach(f => { f.oninput = askBlendPlan; });
     blendFields.align.onchange = askBlendPlan;
+    blendFields.feet.onchange = () => {     // footprints on or off: the overlap's unit changes, so back to the default
+      blendFields.ox.value = blendFields.oy.value = "";
+      askBlendPlan();
+    };
     const blendRow = el("div", {className: "row"}), overlapRow = el("div", {className: "row"}), fitRow = el("div", {className: "row"});
     const feetRow = el("div", {className: "row"});      // unmatched projectors (#352)
     feetRow.append(labelled("On the wall", blendFields.feet, "Optional: each checked projector's picture on the wall, "
@@ -3231,7 +3235,7 @@ const mappingPane = (() => {
     if (Math.abs(worst - 1) < 0.005) lines.push("The picture keeps its shape.");
     else {
       lines.push(`On the wall the picture shows ${Math.round(100 / worst)} % as wide as it is: ${worst < 1 ? "stretched wide" : "squeezed narrow"}. `
-                 + (blendPlan.overlap_fit ? `Fit overlap: ${blendPlan.overlap_fit[0]} × ${blendPlan.overlap_fit[1]} px. ` : "")
+                 + (blendPlan.overlap_fit ? `Fit overlap: ${blendPlan.overlap_fit[0]} × ${blendPlan.overlap_fit[1]}${unit}. ` : "")
                  + (blendPlan.canvas_fit ? `Fit canvas: ${blendPlan.canvas_fit[0]} × ${blendPlan.canvas_fit[1]}.` : ""));
       blendSays.classList.add("warn");
     }
