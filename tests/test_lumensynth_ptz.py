@@ -749,6 +749,7 @@ def test_profiles_are_kept_in_settings_over_the_built_in_ones(tmp_path):
 SMALL = dict(pan=1000, tilt=500, zoom=100, pan_range=(100, 2100), tilt_range=(50, 1050), zoom_range=(0, 300))
 
 
+@pytest.mark.timing
 def test_learns_sweep_finds_the_end_stops_and_goes_back(running):
     r = running(FakeCamera(**SMALL))
     assert r.run(2.0, until=lambda: r.report()["answering"])
@@ -765,6 +766,7 @@ def test_learns_sweep_finds_the_end_stops_and_goes_back(running):
     assert r.cam.position() == (1000, 500, 100)                            # which moves nothing
 
 
+@pytest.mark.timing
 def test_the_sweep_keeps_to_a_narrowed_range_by_not_starting_and_stop_cancels_it(running):
     r = running(FakeCamera(**SMALL))
     assert r.run(2.0, until=lambda: r.report()["answering"])
@@ -837,6 +839,7 @@ def test_pan_and_tilt_can_be_set_in_degrees(running):
     assert not r.ptz("degrees", "zoom", 3)[0]
 
 
+@pytest.mark.timing
 def test_the_sweep_keeps_within_max_speed_and_home_cancels_it(running):
     r = running(FakeCamera(**SMALL), max_speed=0.1)
     assert r.run(2.0, until=lambda: r.report()["answering"])
