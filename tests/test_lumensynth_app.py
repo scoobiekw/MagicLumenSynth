@@ -1331,6 +1331,28 @@ def test_the_page_sees_a_mappings_surfaces_edits_them_and_keeps_mapping_files(tm
     assert (tmp_path / "mappings" / "Venue.lsmap").exists()
 
 
+def test_the_page_sees_and_drags_a_mappings_keystone(tmp_path):
+    # the keystone (#305): the state carries its frame, and the pane's drag (map_keystone in a
+    # gesture) moves the corner pin and is one undo step
+    needs_gl()
+    patch = tmp_path / "mapped.json"
+    patch.write_text(json.dumps(MAPPING_PATCH), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        def m():
+            return instance(a.json("/api/state"), "map1")["mapping"]
+        assert m()["keystone"] == [[0, 0], [1, 0], [1, 1], [0, 1]]
+        for x in (0.1, 0.2):                # as the pane's pump sends a drag: the gesture's start once
+            start = [{"op": "map_gesture", "id": "map1", "gesture": "start"}] if x == 0.1 else []
+            assert a.post("/api/edit", {"edits": start + [{"op": "map_keystone", "id": "map1", "points": [[1, x, 0]]}]})["ok"]
+        assert a.post("/api/edit", {"edits": [{"op": "map_gesture", "id": "map1", "gesture": "end"}]})["ok"]
+        assert m()["keystone"][0] == [0.2, 0] and m()["mapping"]["surfaces"][0]["to"][0] == pytest.approx([0.2, 0])
+        assert a.post("/api/edit", {"edits": [{"op": "map_undo", "id": "map1"}]})["ok"]
+        assert m()["mapping"]["surfaces"][0]["to"][0] == [0, 0] and m()["keystone"][0] == [0, 0]
+    finally:
+        a.close()
+
+
 def test_the_blend_helper_plans_over_http_and_fit_canvas_keeps_the_picture_square(tmp_path):
     # the blend helper's preview (#303): two 32 x 48 projectors on a 64 x 48 canvas overlap by
     # nothing to stay square; at an 8 px overlap the square canvas is 56 x 48, which the page sets

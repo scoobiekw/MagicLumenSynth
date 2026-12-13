@@ -273,6 +273,9 @@
   #mapping .weld { fill: none; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 2 2; pointer-events: none; }
   #mapping .soft { fill: #ffb44a2e; stroke: #ffb44a; stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
   #mapping .blend-list { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+  #mapping .keyframe { fill: none; stroke: #e6d36a; stroke-width: 1.5; stroke-dasharray: 8 4; pointer-events: none; }
+  #mapping .khandle { fill: #0b0c0e; stroke: #e6d36a; stroke-width: 2; cursor: move; }
+  #mapping .khandle.selected { fill: #e6d36a; }
   #mapping .blend-preview { flex: none; width: 100%; height: auto; max-height: 110px; background: #0b0c0e; border: 1px solid var(--line); border-radius: 3px; }
   #mapping .blend-preview .part { stroke-width: 1.5; fill-opacity: .18; }
   #mapping .blend-preview text { font-size: 10px; }
@@ -2789,6 +2792,7 @@ const mappingPane = (() => {
   let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
   let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
   let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent ("mid/sid")
+  let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
   let checkSel;                             // the Blend check menu (#304)
   let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
 
@@ -2892,11 +2896,16 @@ const mappingPane = (() => {
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
                test_card: button("Test card", "Show the test card on the output in place of the picture (T)", () => flip("test_card"))};
+    keyBtns = {on: button("Keystone", "Show the keystone frame on the Output view: drag its corners and every surface and mask follows, "
+                          + "a perspective correction of the whole output (a knocked or keystoned projector). Arrows nudge the picked corner", () => {
+                 keyOn = !keyOn; kSel = null; draw(); }),
+               reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing: Ctrl+Z undoes a keystone",
+                             () => mid && edit([{op: "map_keystone", id: mid, reset: true}]))};
     checkSel = el("select", {title: "Blend check: a flat colour through the soft edges in place of the picture, to see the overlap on the wall. "
                                      + "White or grey should look even across the overlap; black shows only Black level"});
     checkSel.append(...["off", "white", "grey", "black"].map(c => new Option(c === "off" ? "Check: off" : `Check: ${c}`, c)));
     checkSel.onchange = () => mid && send(CFG.control.param.replace("{instance}", mid).replace("{param}", "blend_check"), checkSel.value);
-    head.append(toggles.edit, toggles.test_card, checkSel);
+    head.append(toggles.edit, toggles.test_card, checkSel, keyBtns.on, keyBtns.reset);
     const body = el("div", {className: "map-body"});
     stage = el("div", {className: "map-stage", tabIndex: 0});
     frame = el("div", {className: "map-frame"});
@@ -3074,7 +3083,9 @@ const mappingPane = (() => {
     const inst = follow(s);
     if (!inst) { nameEl.textContent = "No Mapping in this patch"; return; }
     info = inst.mapping;
-    if (!drag && !inflight && !pending) { local = JSON.parse(JSON.stringify(info.mapping)); override = {}; }   // OSC, another window
+    const keying = drag && drag.kind === "keystone";     // the host moves the points: show them as it does
+    if (keying || (!drag && !inflight && !pending)) { local = JSON.parse(JSON.stringify(info.mapping)); override = {}; }   // OSC, another window
+    if (!keying) kframe = (info.keystone || [[0, 0], [1, 0], [1, 1], [0, 1]]).map(p => p.slice());
     const added = before && surfaces().find(x => !before.has(x.id));
     if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
     if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
@@ -3226,6 +3237,9 @@ const mappingPane = (() => {
     tell();
     for (const v in viewBtns) viewBtns[v].classList.toggle("on", v === view);
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
+    keyBtns.on.classList.toggle("on", keyOn);
+    keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
+    keyBtns.reset.hidden ||= !keyOn;
     const check = param("blend_check");
     if (check && document.activeElement !== checkSel) checkSel.value = check.value;
     checkSel.classList.toggle("on", !!check && check.value !== "off");
@@ -3324,6 +3338,18 @@ const mappingPane = (() => {
       });
     }
     if (view === "to") drawMasks();
+    if (view === "to" && keyOn && kframe) {    // the keystone frame, over everything
+      const pts = kframe.map(([px, py]) => [px * fw, py * fh]);
+      svg.append(svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "keyframe"}));
+      pts.forEach(([px, py], i) => {
+        const c = svgEl("rect", {x: px - 7, y: py - 7, width: 14, height: 14, class: "khandle" + (kSel === i + 1 ? " selected" : "")});
+        c.dataset.kcorner = i + 1;
+        const t = svgEl("title", {});
+        t.textContent = `Keystone corner ${i + 1}: drag it, and the whole output follows`;
+        c.append(t);
+        svg.append(c);
+      });
+    }
     if (drag && drag.kind === "box" && drag.moved) {
       const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
       svg.append(svgEl("rect", {x: x0 * fw, y: y0 * fh, width: (x1 - x0) * fw, height: (y1 - y0) * fh, class: "boxsel"}));
@@ -3557,6 +3583,14 @@ const mappingPane = (() => {
       return;
     }
     let kind = "box";
+    if (t.dataset.kcorner) {                // a keystone corner: the host moves every point after it
+      kSel = Number(t.dataset.kcorner);
+      drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false};
+      svg.setPointerCapture(e.pointerId);
+      drawOverlay();
+      return;
+    }
+    kSel = null;
     if (t.dataset.handle) {                 // a bezier handle of the current mask
       const [m, n, which] = t.dataset.handle.split("/"), hs = mask(m) && mask(m).handles, h = hs && hs[Number(n) - 1];
       if (!h) return;
@@ -3596,7 +3630,12 @@ const mappingPane = (() => {
     [drag.x, drag.y] = at(e);
     if (!drag.moved && Math.hypot((drag.x - drag.x0) * fw, (drag.y - drag.y0) * fh) < 3) return;
     drag.moved = true;
-    if (drag.kind === "ctl") {
+    if (drag.kind === "keystone") {
+      const p = [drag.start[0] + drag.x - drag.x0, drag.start[1] + drag.y - drag.y0];
+      kframe[drag.n - 1] = p;
+      pending = [{op: "map_keystone", id: mid, points: [[drag.n, ...p]]}];
+      pump();
+    } else if (drag.kind === "ctl") {
       const m = mask(drag.mask), h = m && m.handles && m.handles[drag.n - 1];
       if (!h) return;
       const p = [drag.start[0] + drag.x - drag.x0, drag.start[1] + drag.y - drag.y0];
@@ -3715,7 +3754,13 @@ const mappingPane = (() => {
       e.stopPropagation();
       return;
     }
-    if (k.startsWith("Arrow") && !ctrl) {
+    if (k.startsWith("Arrow") && !ctrl && keyOn && kSel && view === "to") {     // nudge the picked keystone corner
+      const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step, [w, h] = info.size;
+      const [dx, dy] = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k];
+      const [x, y] = kframe[kSel - 1];
+      kframe[kSel - 1] = [x + dx / w, y + dy / h];
+      edit([{op: "map_keystone", id: mid, points: [[kSel, x + dx / w, y + dy / h]]}]);
+    } else if (k.startsWith("Arrow") && !ctrl) {
       const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step;
       transform({move: {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k]});
     } else if (k === "Tab" && !ctrl) stepPoint(e.shiftKey ? -1 : 1);
@@ -3738,7 +3783,8 @@ const mappingPane = (() => {
                                  soft_zones: svg ? svg.querySelectorAll("polygon.soft").length : 0,
                                  mask: curMask, masks: svg ? svg.querySelectorAll("path.maskshape").length : 0,
                                  blend: blendPlan, blend_parts: blendView ? blendView.querySelectorAll("rect.part").length : 0,
-                                 drawing: drawing ? drawing.points.length : null});
+                                 drawing: drawing ? drawing.points.length : null,
+                                 keystone: keyOn ? kframe : null, keystone_handles: svg ? svg.querySelectorAll("rect.khandle").length : 0});
   return {update};
 })();
 // ---------------------------------------------------------------- tiles (#76)

@@ -258,7 +258,11 @@ _Avoid_: crop, input selection
 
 **Corner pin**:
 A surface's four corners on the output, mapped with a true perspective (homography), so flat faces stay flat.
-_Avoid_: keystone, quad warp
+_Avoid_: quad warp; keystone (that is the whole output's)
+
+**Keystone**:
+A perspective correction of a whole Mapping's output: drag the four corners of its keystone frame (at first the output's corners) and every surface's corner pin and every mask point moves by the same homography (#305). It changes the surfaces themselves, so there is no second layer to keep in step; Ctrl+Z undoes it, and Reset frame only puts the frame back.
+_Avoid_: output pin, master pin
 
 **Mesh warp**:
 A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69).

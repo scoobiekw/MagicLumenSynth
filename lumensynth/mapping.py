@@ -81,7 +81,7 @@ The Host also takes, for its undo (Host.apply_edits, History):
                                                               between are one undo step
     {"op": "map_undo", "id"}, {"op": "map_redo", "id"}
     {"op": "map_transform", "id", "which", "points": [[surface id, n], ...], "move"?, "rotate"?,
-     "scale"?, "about"?}
+     "scale"?, "about"?} or {..., "keystone": [from quad, to quad]}
         move, turn (clockwise) and scale a selection of points, in px of the output ("to") or of
         the input picture ("from"): transform() makes it map_points edits (the editor pane's
         nudge, rotate and scale, and OSC's nudge). On the output, a point may also be a mesh
@@ -89,6 +89,12 @@ The Host also takes, for its undo (Host.apply_edits, History):
     {"op": "map_select", "id", "surface": "<surface id>" | null}
         the surface the editor pane has selected, which edit mode highlights on the output (#68):
         the Host's, for the running patch only (not in the patch, not an undo step)
+    {"op": "map_keystone", "id", "points": [[n 1-4, x, y], ...]} | {"op": "map_keystone", "id", "reset": true}
+        the keystone (#305): move corners of the Mapping's keystone frame (the Host keeps one per
+        Mapping, for the running patch: at first the output's corners) and every surface's corner
+        pin and every mask point moves with it, by the homography from the frame as it was to the
+        frame as it is (keystone()). Reset puts the frame back on the output's corners, moving
+        nothing. An undo or redo of the Mapping resets it too
     {"op": "map_blend", "ids": [Mapping ids], "columns", "rows", "overlap"? | "overlap_px"?}
         the blend helper (#70): Mappings side by side, or in a grid, in reading order, each
         showing its part of the input with `overlap` (a share of each part, or [across, down];
@@ -121,9 +127,11 @@ MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM = "map_gesture", "map_undo", "map
 MAP_MESH, MAP_WELD, MAP_UNWELD = "map_mesh", "map_weld", "map_unweld"
 MAP_SELECT = "map_select"
 MAP_BLEND = "map_blend"
+MAP_KEYSTONE = "map_keystone"
 OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN,
        MAP_MASK, MAP_MESH, MAP_WELD, MAP_UNWELD)                                  # edits.py applies
-HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEND)  # the Host's own
+HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEND,
+            MAP_KEYSTONE)                                                       # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 MESH = "mesh"                   # map_points' third kind of point: its mesh's, on the output
@@ -756,7 +764,14 @@ def transform(mapping, edit, size):
     `size` is the frame the points are in, (width, height) px: the output for "to", the input
     picture (the canvas) for "from". The points scale and turn about `about` (frame-relative;
     absent: the centre of the box around them), a positive angle clockwise on screen, then move.
-    The turn is in px, so a square stays square on a frame that isn't. Raises MappingError."""
+    The turn is in px, so a square stays square on a frame that isn't.
+
+    With "keystone": [from quad, to quad] (#305: two quads on the output, frame-relative, corners
+    in screen order) in place of move, rotate and scale, the points move by the homography that
+    takes the one onto the other: a perspective correction of the whole output. That is exact for
+    a corner pin (a homography after a pin's is the pin of its moved corners), and a surface's
+    mesh, kept in its pin's unit square, rides with its corners: its points are moved only on a
+    surface whose corners aren't. Raises MappingError."""
     which = edit.get("which", "to")
     if which not in WHICH:
         raise MappingError(f"points are a surface's {WHICH}, not {which!r}")
@@ -791,6 +806,8 @@ def transform(mapping, edit, size):
                 at = _corner(mesh, r, c) or (r, c)
                 x, y = s["to"][at - 1] if isinstance(at, int) else mesh_output(s)[r][c]
         picked.setdefault(s["id"], {})[at] = (x * w, y * h)
+    if edit.get("keystone") is not None:
+        return _keystone(picked, masks, edit, size)
     if edit.get("about") is not None:
         ax, ay = _pair(edit["about"], "about")
         cx, cy = ax * w, ay * h
@@ -820,6 +837,77 @@ def transform(mapping, edit, size):
             mesh_out.append({"op": MAP_POINTS, "surface": sid, "which": MESH,
                              "points": [[r, c, *moved(*pts[(r, c)])] for r, c in inner]})
     return out + mesh_out
+
+
+def keystone(mapping, frame, edit, size):
+    """A map_keystone edit (#305) on a mapping (normalized) whose keystone frame is `frame` (four
+    corners, frame-relative): (the frame after it, the map_points edits, without "id", that move
+    every surface's corner pin and every mask point with it). `size`: the output, px. Raises
+    MappingError."""
+    if edit.get("reset"):
+        return regions.as_list(regions.FULL), []
+    raw = edit.get("points")
+    if not isinstance(raw, list) or not raw:
+        raise MappingError(f"a keystone moves its frame's corners, [[n, x, y], ...], not {raw!r}")
+    to = [list(c) for c in frame]
+    for p in raw:
+        n, x, y = _point(p)
+        to[n - 1] = _xy([x, y], "a keystone corner")
+    try:
+        to = regions.as_list(regions.quad(to, "the keystone frame"))
+    except ValueError as e:
+        raise MappingError(str(e)) from None
+    turns = [(b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+             for a, b, c in zip(to, to[1:] + to[:1], to[2:] + to[:2])]
+    if not all(t > 0 for t in turns):       # clockwise on screen (+y down), every corner
+        raise MappingError("the keystone frame must stay a convex quad, its corners clockwise, "
+                           "or the picture would fold")
+    points = ([[s["id"], n] for s in mapping["surfaces"] for n in (1, 2, 3, 4)]
+              + [[m["id"], n] for m in mapping["masks"] for n in range(1, len(m["points"]) + 1)])
+    if not points:
+        return to, []
+    moves = transform(mapping, {"which": "to", "points": points, "keystone": [frame, to]}, size)
+    h = regions.homography(frame, to)       # bezier handles: through it too, after their points
+    for m in mapping["masks"]:
+        for which, side in (("in", 0), ("out", 1)):
+            pts = [[n, *regions.apply(h, hs[side])] for n, hs in enumerate(m["handles"] or [], 1) if hs]
+            if pts:
+                moves.append({"op": MAP_POINTS, "mask": m["id"], "which": which, "points": pts})
+    return to, moves
+
+
+def _keystone(picked, masks, edit, size):
+    """transform()'s keystone (#305): `picked` as transform() gathers it (px)."""
+    if any(edit.get(k) is not None for k in ("move", "rotate", "scale", "about")) or edit.get("which", "to") != "to":
+        raise MappingError("a keystone moves points on the output (which: to), and nothing else with it")
+    raw = edit["keystone"]
+    if not (isinstance(raw, (list, tuple)) and len(raw) == 2):
+        raise MappingError(f"a keystone is [from quad, to quad], not {raw!r}")
+    try:
+        src, dst = (regions.quad(q, "a keystone's quad") for q in raw)
+    except ValueError as e:
+        raise MappingError(str(e)) from None
+    h = regions.homography(src, dst)
+    if h is None:
+        raise MappingError("a keystone's quads must each have no three corners on a line")
+    w, ht = size
+
+    def moved(x, y):
+        return list(regions.apply(h, (x / w, y / ht)))
+
+    out = []
+    for sid, pts in picked.items():
+        corners = sorted(n for n in pts if isinstance(n, int))
+        if sid in masks:
+            out.append({"op": MAP_POINTS, "mask": sid, "points": [[n, *moved(*pts[n])] for n in corners]})
+            continue
+        if corners:
+            out.append({"op": MAP_POINTS, "surface": sid, "which": "to",
+                        "points": [[n, *moved(*pts[n])] for n in corners]})
+        else:               # mesh points alone: each moves itself (with its corners, the mesh rides)
+            out.append({"op": MAP_POINTS, "surface": sid, "which": MESH,
+                        "points": [[r, c, *moved(*pts[(r, c)])] for r, c in pts]})
+    return out
 
 
 def _shares(overlap):
