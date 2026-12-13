@@ -305,6 +305,8 @@
   #mapping .map-fields { display: flex; flex-direction: column; gap: 4px; }
   #mapping input[type=number] { width: 4.5em; }
   #mapping input.soft-in { width: 3.3em; }
+  #mapping input.pt-in { width: 5.2em; }
+  #mapping .pt-what { min-height: 1.2em; }
   #mapping .bad { color: var(--bad); font-size: 12px; }
   #mapping .bad:empty { display: none; }
   #mapping { container-type: size; }
@@ -2792,6 +2794,7 @@ const mappingPane = (() => {
   let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
   let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
   let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent ("mid/sid")
+  let pointFields;                          // the one selected point's place, in px: typed in
   let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
   let checkSel;                             // the Blend check menu (#304)
   let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
@@ -3024,7 +3027,14 @@ const mappingPane = (() => {
     saveRow.append(fileName, button("Save", "Keep this Mapping's surfaces and size as a mapping file", saveFile));
     msg = el("div", {className: "bad"});
     const hint = el("div", {className: "hint"});                          // its steps: from CFG, in update
-    side.append(list, listButtons, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
+    pointFields = {x: el("input", {type: "number", className: "pt-in", step: 0.1}),
+                   y: el("input", {type: "number", className: "pt-in", step: 0.1}),
+                   what: el("div", {className: "dim pt-what"})};
+    pointFields.x.onchange = pointFields.y.onchange = typePoint;
+    const pointRow = el("div", {className: "row"});
+    pointRow.append(labelled("X", pointFields.x, "The selected point's place across, in px of the view (output or input) from its left edge"),
+                    labelled("Y", pointFields.y, "The selected point's place down, in px from the view's top edge"));
+    side.append(list, listButtons, el("h3", {textContent: "Point"}), pointFields.what, pointRow, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
                 overlapRow, blendView, blendSays, fitRow,
                 el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
     body.append(stage, side);
@@ -3247,6 +3257,7 @@ const mappingPane = (() => {
     sizeEl.textContent = `${view === "to" ? "Output" : "Input"} ${w} × ${h}`;
     drawList();
     drawFields();
+    drawPoint();
     drawMaskList();
     drawMaskFields();
     fit(w, h);
@@ -3477,6 +3488,44 @@ const mappingPane = (() => {
     if (m && idle(fields.cols)) fields.cols.value = m.cols;
     fields.flatten.disabled = !m;
     fields.soft.forEach((f, i) => { if (idle(f)) f.value = Math.round((cur.soft || [0, 0, 0, 0])[i] * 1000) / 10; });
+  }
+
+  // ---- the selected point, typed in px (#64 phase 2: numeric corners)
+  const CORNERS = ["top-left", "top-right", "bottom-right", "bottom-left"];
+  function onePoint() {                     // {what, xy (frame-relative), set(x, y)} of the one point picked, or null
+    if (view === "to" && keyOn && kSel && kframe) {
+      return {what: `Keystone frame: ${CORNERS[kSel - 1]}`, xy: kframe[kSel - 1],
+              set: (x, y) => edit([{op: "map_keystone", id: mid, points: [[kSel, x, y]]}])};
+    }
+    if (sel.size !== 1) return null;
+    const [sid, n] = parse([...sel][0]), m = view === "to" ? mask(sid) : null, s = surface(sid);
+    if (m && m.points[n - 1]) {
+      return {what: `${m.name}: point ${n}`, xy: m.points[n - 1],
+              set: (x, y) => edit([{op: "map_points", id: mid, mask: sid, points: [[n, x, y]]}])};
+    }
+    if (!s) return null;
+    if (Array.isArray(n)) {
+      const grid = meshOut(s), xy = grid && grid[n[0]] && grid[n[0]][n[1]];
+      return xy ? {what: `${s.name}: mesh point ${n[0]}, ${n[1]}`, xy,
+                   set: (x, y) => edit([{op: "map_points", id: mid, surface: sid, which: "mesh", points: [[n[0], n[1], x, y]]}])} : null;
+    }
+    return {what: `${s.name}: ${CORNERS[n - 1]}${view === "from" ? " (input region)" : ""}`, xy: s[view][n - 1],
+            set: (x, y) => edit([{op: "map_points", id: mid, surface: sid, which: view, points: [[n, x, y]]}])};
+  }
+  const pxText = v => String(Math.round(v * 100) / 100);
+  function drawPoint() {
+    const p = onePoint(), [w, h] = size();
+    pointFields.x.disabled = pointFields.y.disabled = !p;
+    pointFields.what.textContent = p ? p.what : "Select one point to type its place";
+    if (!p) { pointFields.x.value = pointFields.y.value = ""; return; }
+    if (document.activeElement !== pointFields.x) pointFields.x.value = pxText(p.xy[0] * w);
+    if (document.activeElement !== pointFields.y) pointFields.y.value = pxText(p.xy[1] * h);
+  }
+  function typePoint() {
+    const p = onePoint(), [w, h] = size(), x = Number(pointFields.x.value), y = Number(pointFields.y.value);
+    if (!p || pointFields.x.value === "" || pointFields.y.value === "" || !isFinite(x) || !isFinite(y)) return drawPoint();
+    if (view === "to" && keyOn && kSel) kframe[kSel - 1] = [x / w, y / h];
+    p.set(x / w, y / h);
   }
 
   // ---- edits
@@ -3777,6 +3826,7 @@ const mappingPane = (() => {
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
   window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn,
+                                 point: pointFields ? {what: pointFields.what.textContent, x: pointFields.x.value, y: pointFields.y.value} : null,
                                  surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
                                  mesh_handles: svg ? svg.querySelectorAll("circle.mhandle").length : 0,
                                  welds: svg ? svg.querySelectorAll("circle.weld").length : 0,
