@@ -24,7 +24,9 @@ earlier ones. Absent `mapping`: one surface showing all of picture1 over all of 
 (map_screen, projectors.py). A surface may have a `mesh` (#69): a grid of points inside its
 corner pin, kept in the pin's own unit square (mesh.py says how it is kept and drawn). `welds`
 lists groups of welded corners, [[surface id, n], ...]: corners of different surfaces that move
-together (map_weld). Fields this build doesn't read are kept as they are.
+together (map_weld). `keystone` is the Mapping's keystone frame (#305, #314): four corners on the
+output, as a pin's, that the last map_keystone left; absent, the output's corners (frame()).
+Fields this build doesn't read are kept as they are.
 
 `masks` (#71) are shapes in the output, after the warp (_mask() has their form): each blacks out
 its inside, or with `invert` keeps only its inside, ramping over its `feather`; enabled masks
@@ -71,6 +73,9 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
     {"op": "map_add", "id", "mask": {fields}?, "copy": "<mask id>"?}, {"op": "map_remove", "id", "mask"},
     {"op": "map_order", "id", "masks": [mask ids]}: a mask's, as for surfaces
     {"op": "map_mask", "id", "mask", "name"?, "points"?, "handles"?, "feather"?, "invert"?, "enabled"?}
+    {"op": "map_frame", "id", "keystone": [4 corners] | null}
+        set the keystone frame alone, moving nothing (null: back on the output's corners). The
+        Host's map_keystone ends with one, and the pane's Reset frame is one
     {"op": "map_screen", "id", "screen": {"name"?, "x"?, "y"?, "width"?, "height"?} | null}
         open the projector window (projectors.py) on that screen (no fields: an ordinary
         window), kept as `screen` with "window": true; null closes it ("window": false), keeping
@@ -90,11 +95,12 @@ The Host also takes, for its undo (Host.apply_edits, History):
         the surface the editor pane has selected, which edit mode highlights on the output (#68):
         the Host's, for the running patch only (not in the patch, not an undo step)
     {"op": "map_keystone", "id", "points": [[n 1-4, x, y], ...]} | {"op": "map_keystone", "id", "reset": true}
-        the keystone (#305): move corners of the Mapping's keystone frame (the Host keeps one per
-        Mapping, for the running patch: at first the output's corners) and every surface's corner
-        pin and every mask point moves with it, by the homography from the frame as it was to the
-        frame as it is (keystone()). Reset puts the frame back on the output's corners, moving
-        nothing. An undo or redo of the Mapping resets it too
+        the keystone (#305): move corners of the Mapping's keystone frame (its `keystone`: at
+        first the output's corners) and every surface's corner pin and every mask point moves with
+        it, by the homography from the frame as it was to the frame as it is (keystone(): its
+        map_points edits, then a map_frame). Reset puts the frame back on the output's corners,
+        moving nothing (a map_frame). The frame is part of the mapping (#314), so an undo puts it
+        back with the pins, and patches, Swap and mapping files keep it
     {"op": "map_blend", "ids": [Mapping ids], "columns", "rows", "overlap"? | "overlap_px"?}
         the blend helper (#70): Mappings side by side, or in a grid, in reading order, each
         showing its part of the input with `overlap` (a share of each part, or [across, down];
@@ -128,8 +134,10 @@ MAP_MESH, MAP_WELD, MAP_UNWELD = "map_mesh", "map_weld", "map_unweld"
 MAP_SELECT = "map_select"
 MAP_BLEND = "map_blend"
 MAP_KEYSTONE = "map_keystone"
+MAP_FRAME = "map_frame"         # the keystone frame alone (#314)
+KEYSTONE = "keystone"           # the mapping's field for its keystone frame
 OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN,
-       MAP_MASK, MAP_MESH, MAP_WELD, MAP_UNWELD)                                  # edits.py applies
+       MAP_MASK, MAP_MESH, MAP_WELD, MAP_UNWELD, MAP_FRAME)                       # edits.py applies
 HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEND,
             MAP_KEYSTONE)                                                       # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
@@ -483,10 +491,34 @@ def normalize(raw):
     out["masks"] = [_mask(m) for m in masks]
     if "welds" in raw:
         out["welds"] = _welds(raw["welds"], set(ids))
+    if raw.get(KEYSTONE) is not None:
+        out[KEYSTONE] = _frame(raw[KEYSTONE])
+    else:
+        out.pop(KEYSTONE, None)
     ids = [s["id"] for s in out["surfaces"]] + [m["id"] for m in out["masks"]]
     if len(set(ids)) != len(ids):
         raise MappingError(f"every surface and mask needs its own id (got {ids})")
     return out
+
+
+def _frame(raw):
+    """A keystone frame, checked: four corners, frame-relative, a convex quad, clockwise on
+    screen (+y down), or the picture would fold. Raises MappingError."""
+    try:
+        to = regions.as_list(regions.quad(raw, "the keystone frame"))
+    except ValueError as e:
+        raise MappingError(str(e)) from None
+    turns = [(b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+             for a, b, c in zip(to, to[1:] + to[:1], to[2:] + to[:2])]
+    if not all(t > 0 for t in turns):
+        raise MappingError("the keystone frame must stay a convex quad, its corners clockwise, "
+                           "or the picture would fold")
+    return to
+
+
+def frame(mapping):
+    """A normalized mapping's keystone frame: its `keystone`, or the output's corners."""
+    return copy.deepcopy(mapping.get(KEYSTONE)) or regions.as_list(regions.FULL)
 
 
 def of(raw_instance):
@@ -556,6 +588,13 @@ def apply(mapping, edit):
     m = normalize(mapping)
     if "mask" in edit or (op == MAP_ORDER and "masks" in edit) or (op == MAP_ADD and _is_mask(m, edit.get("copy"))):
         return _apply_mask(m, op, edit)
+    if op == MAP_FRAME:                         # moves nothing: map_keystone moved the points
+        m.pop(KEYSTONE, None)
+        if edit.get(KEYSTONE) is not None:
+            m[KEYSTONE] = _frame(edit[KEYSTONE])
+            if m[KEYSTONE] == regions.as_list(regions.FULL):
+                del m[KEYSTONE]                 # the output's corners: as a mapping without one
+        return m
     if op == MAP_SCREEN:
         screen = edit.get("screen")
         if screen is None:
@@ -839,41 +878,35 @@ def transform(mapping, edit, size):
     return out + mesh_out
 
 
-def keystone(mapping, frame, edit, size):
-    """A map_keystone edit (#305) on a mapping (normalized) whose keystone frame is `frame` (four
-    corners, frame-relative): (the frame after it, the map_points edits, without "id", that move
-    every surface's corner pin and every mask point with it). `size`: the output, px. Raises
-    MappingError."""
+def keystone(mapping, edit, size):
+    """A map_keystone edit (#305) on a mapping (normalized): the edits, without "id", that do it:
+    map_points edits that move every surface's corner pin and every mask point with the frame
+    (frame()), then a map_frame that keeps the frame as it now is (#314). `size`: the output, px.
+    Raises MappingError."""
     if edit.get("reset"):
-        return regions.as_list(regions.FULL), []
+        return [{"op": MAP_FRAME, KEYSTONE: None}]
     raw = edit.get("points")
     if not isinstance(raw, list) or not raw:
         raise MappingError(f"a keystone moves its frame's corners, [[n, x, y], ...], not {raw!r}")
-    to = [list(c) for c in frame]
+    was = frame(mapping)
+    to = [list(c) for c in was]
     for p in raw:
         n, x, y = _point(p)
         to[n - 1] = _xy([x, y], "a keystone corner")
-    try:
-        to = regions.as_list(regions.quad(to, "the keystone frame"))
-    except ValueError as e:
-        raise MappingError(str(e)) from None
-    turns = [(b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
-             for a, b, c in zip(to, to[1:] + to[:1], to[2:] + to[:2])]
-    if not all(t > 0 for t in turns):       # clockwise on screen (+y down), every corner
-        raise MappingError("the keystone frame must stay a convex quad, its corners clockwise, "
-                           "or the picture would fold")
+    to = _frame(to)
+    keep = [{"op": MAP_FRAME, KEYSTONE: to}]
     points = ([[s["id"], n] for s in mapping["surfaces"] for n in (1, 2, 3, 4)]
               + [[m["id"], n] for m in mapping["masks"] for n in range(1, len(m["points"]) + 1)])
     if not points:
-        return to, []
-    moves = transform(mapping, {"which": "to", "points": points, "keystone": [frame, to]}, size)
-    h = regions.homography(frame, to)       # bezier handles: through it too, after their points
+        return keep
+    moves = transform(mapping, {"which": "to", "points": points, "keystone": [was, to]}, size)
+    h = regions.homography(was, to)         # bezier handles: through it too, after their points
     for m in mapping["masks"]:
         for which, side in (("in", 0), ("out", 1)):
             pts = [[n, *regions.apply(h, hs[side])] for n, hs in enumerate(m["handles"] or [], 1) if hs]
             if pts:
                 moves.append({"op": MAP_POINTS, "mask": m["id"], "which": which, "points": pts})
-    return to, moves
+    return moves + keep
 
 
 def _keystone(picked, masks, edit, size):

@@ -2899,7 +2899,7 @@ const mappingPane = (() => {
     keyBtns = {on: button("Keystone", "Show the keystone frame on the Output view: drag its corners and every surface and mask follows, "
                           + "a perspective correction of the whole output (a knocked or keystoned projector). Arrows nudge the picked corner", () => {
                  keyOn = !keyOn; kSel = null; draw(); }),
-               reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing: Ctrl+Z undoes a keystone",
+               reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing (Ctrl+Z undoes a keystone, and a reset)",
                              () => mid && edit([{op: "map_keystone", id: mid, reset: true}]))};
     checkSel = el("select", {title: "Blend check: a flat colour through the soft edges in place of the picture, to see the overlap on the wall. "
                                      + "White or grey should look even across the overlap; black shows only Black level"});
