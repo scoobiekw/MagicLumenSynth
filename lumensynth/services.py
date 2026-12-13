@@ -36,7 +36,8 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         its mapping's `screen` asks for one (projectors.py). With `test_card` on, the test card
         (testcard.py) is drawn in place of the surfaces, under the masks (#71); with `edit` on, every surface's outline
         and corner handles are drawn over the top (blackout or not), the one the editor pane has
-        selected (Graph.map_selected, the Host's map_select) in another colour, last (#68). Sets:
+        selected (Graph.map_selected, the Host's map_select) in another colour, last (#68), and
+        a crosshair on each point it has selected (Graph.map_marks), or its keystone corner. Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
           vec2 mapping_size         width, height in px
 ndi_out NDI Out's send: as video, but as the NDI source named by its `sender` (sends.py,
@@ -509,6 +510,32 @@ void main() {
     else discard;
 }
 """
+# Edit mode's crosshair (#317) on each point the editor has selected, so the projectionist
+# sees on the wall which point a nudge moves: arms LINE px each side, a dark rim RIM px beyond
+# them, a ring about the point, and a gap at it so the handle shows. One point's arms cross the
+# whole output (line it up with the wall); several points' reach CROSS_REACH handles.
+CROSSHAIR = """#version 330 core
+uniform vec2 out_size;
+uniform vec2 at;
+uniform vec3 colour;
+uniform float line;
+uniform float rim;
+uniform float gap;
+uniform float reach;
+uniform float ring;
+out vec4 picture;
+void main() {
+    vec2 d = abs(vec2(gl_FragCoord.x, out_size.y - gl_FragCoord.y) - at);
+    float r = abs(length(d) - ring);
+    float w = line + rim;
+    bool h = d.y <= w && d.x >= gap && d.x <= reach;
+    bool v = d.x <= w && d.y >= gap && d.y <= reach;
+    if (!(h || v || r <= w)) discard;
+    bool core = (h && d.y <= line) || (v && d.x <= line) || r <= line;
+    picture = core ? vec4(colour, 1.0) : vec4(0.0, 0.0, 0.0, 1.0);
+}
+"""
+CROSS_GAP, CROSS_RING, CROSS_REACH = 1.6, 2.2, 5.0      # in handles (HANDLE_PX)
 EDGE_PX, HANDLE_PX = 1.0, 10.0          # at a 1080 px output
 OUTLINE = (1.0, 1.0, 1.0)               # linear
 SELECTED = (1.0, 0.35, 0.0)             # amber, sRGB about (255, 160, 0)
@@ -560,6 +587,8 @@ class MappingService(SendService):
         self.coverage_draws = 0                 # how many times the coverage has been drawn (tests)
         self.overlay_program = ctx.program(vertex_shader=VERTEX, fragment_shader=OVERLAY)
         self.overlay_vao = ctx.vertex_array(self.overlay_program, [])
+        self.cross_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CROSSHAIR)
+        self.cross_vao = ctx.vertex_array(self.cross_program, [])
         self.card = self._card_key = None       # the test card, as last drawn
         self.card_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CARD)
         self.card_vao = ctx.vertex_array(self.card_program, [])
@@ -729,9 +758,11 @@ class MappingService(SendService):
         self.card_vao.render(moderngl.TRIANGLES, vertices=3)
 
     def _edit_overlay(self, inst, size):
-        """Every surface's outline and handles at its corner pin, the selected one last."""
+        """Every surface's outline and handles at its corner pin, the selected one last, then a
+        crosshair on each point the editor has selected (Graph.map_marks)."""
         ctx, prog = self.graph.ctx, self.overlay_program
-        surfaces = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]
+        mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+        surfaces = mapping["surfaces"]
         picked = self.graph.map_selected.get(inst.id)
         scale = max(1.0, min(size) / 1080.0)
         prog["out_size"].value = (float(size[0]), float(size[1]))
@@ -746,9 +777,28 @@ class MappingService(SendService):
                 prog["colour"].value = SELECTED if chosen else OUTLINE
                 prog["tint"].value = SELECTED_TINT if chosen else 0.0
                 self.overlay_vao.render(moderngl.TRIANGLES, vertices=3)
+            self._crosshairs(inst, mapping, size, scale)
         finally:
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
+
+    def _crosshairs(self, inst, mapping, size, scale):
+        marks = self.graph.map_marks.get(inst.id) or {}
+        frame = mapping_module.frame(mapping)
+        places = mapping_module.marked(mapping, marks.get("points", []), marks.get("keystone"), frame)
+        if not places:
+            return
+        prog, handle = self.cross_program, HANDLE_PX * scale
+        prog["out_size"].value = (float(size[0]), float(size[1]))
+        prog["colour"].value = SELECTED
+        prog["line"].value = EDGE_PX * scale
+        prog["rim"].value = max(1.0, EDGE_PX * scale)
+        prog["gap"].value = CROSS_GAP * handle
+        prog["ring"].value = CROSS_RING * handle
+        prog["reach"].value = float(max(size)) * 2 if len(places) == 1 else CROSS_REACH * handle
+        for x, y in places:
+            prog["at"].value = (x * size[0], y * size[1])
+            self.cross_vao.render(moderngl.TRIANGLES, vertices=3)
 
     def uniforms(self, params, unit):
         size = self.output_size(params)
@@ -803,7 +853,7 @@ class MappingService(SendService):
 
     def release(self):
         for obj in (*self._meshes, self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler, self.blank,
-                    self.overlay_vao, self.overlay_program, self.card_vao, self.card_program, self.card,
+                    self.overlay_vao, self.overlay_program, self.cross_vao, self.cross_program, self.card_vao, self.card_program, self.card,
                     self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao, self.mask_program,
                     self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
             if obj is not None:

@@ -228,7 +228,6 @@ from . import matrix as matrix_module, routers
 from .bus_router import is_bus_router
 from . import patch as patch_file
 from . import rig
-from . import regions
 from . import settings as settings_module
 from .midimap import MidiMap
 from .params import SCALES, Values, to_norm
@@ -484,7 +483,7 @@ class Host:
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
-        self._keystone = {}                 # Mapping id -> its keystone frame (map_keystone), as moved
+        self._map_marks = {}                # Mapping id -> {"points", "keystone"}: its editor's selected points
         self._graph_history = graph_history.History()   # the node graph's Undo and Redo (#247)
         if self._link_saved():
             self.link.set_enabled(True)
@@ -660,6 +659,7 @@ class Host:
         graph.history_budget = self._history_budget
         graph.ffgl = self.ffgl
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
+        graph.map_marks = self._map_marks           # and marks these with crosshairs
         return graph
 
     def load_patch(self, patch):
@@ -694,7 +694,7 @@ class Host:
             self.graph, self.size = graph, size
             self._map_history = {}
             self._map_selected.clear()
-            self._keystone.clear()
+            self._map_marks.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
             priority, beats = settings["clock"]
@@ -1571,7 +1571,7 @@ class Host:
             selected = self._map_selected.get(inst.id)
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
-                    "keystone": self._keystone.get(inst.id, regions.as_list(regions.FULL))}
+                    "keystone": mapping_module.frame(mapping)}
 
     def _projector_closed(self, instance_id):
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
@@ -1751,7 +1751,7 @@ class Host:
         """apply_edits for a batch other than undo or redo (host locked): whether it applied now
         (False: nothing to apply, or it waits for the next frame)."""
         saved = {iid: h.saved() for iid, h in self._map_history.items()}
-        selected, frames = dict(self._map_selected), dict(self._keystone)
+        selected, marks = dict(self._map_selected), dict(self._map_marks)
         try:
             edits, undoing = self._map_history_edits(before, edits)
             if edits is None:               # only a gesture's start or end: nothing to apply
@@ -1766,8 +1766,8 @@ class Host:
                 del self._map_history[iid]
             self._map_selected.clear()
             self._map_selected.update(selected)
-            self._keystone.clear()
-            self._keystone.update(frames)
+            self._map_marks.clear()
+            self._map_marks.update(marks)
             raise
         in_place = bool(edits) and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits)
         if not self._apply_edited(before, edited, edits, label, in_place):
@@ -1890,8 +1890,6 @@ class Host:
         for e in edits:
             op = e.get("op") if isinstance(e, dict) else None
             if op not in mapping_module.HOST_OPS:
-                if op == mapping_module.MAP:        # surfaces replaced: the keystone frame starts again
-                    self._keystone.pop(str(e.get("id", "")), None)
                 out.append(e)
                 continue
             if op == mapping_module.MAP_BLEND:        # several Mappings: a `map` edit each
@@ -1905,6 +1903,12 @@ class Host:
                 try:
                     self._map_selected[raw["id"]] = None if sid is None else mapping_module.find(
                         mapping_module.of(raw), sid)["id"]
+                    if "points" in e or "keystone" in e:
+                        corner = e.get("keystone")
+                        if corner is not None and (isinstance(corner, bool) or corner not in (1, 2, 3, 4)):
+                            raise mapping_module.MappingError(f"a keystone corner is 1-4, not {corner!r}")
+                        self._map_marks[raw["id"]] = {"points": mapping_module.marks(e.get("points") or []),
+                                                      "keystone": corner}
                 except mapping_module.MappingError as err:
                     raise ManifestError(f"{raw['id']}: {err}") from None
                 continue
@@ -1920,13 +1924,11 @@ class Host:
                 continue
             if op == mapping_module.MAP_KEYSTONE:      # the frame's corners: every point follows
                 inst = self.graph.instances[raw["id"]]
-                frame = self._keystone.get(raw["id"], regions.as_list(regions.FULL))
                 try:
-                    frame, moves = mapping_module.keystone(mapping_module.of(raw), frame, e,
-                                                           MappingService.output_size(self.graph.values(inst)))
+                    moves = mapping_module.keystone(mapping_module.of(raw), e,
+                                                    MappingService.output_size(self.graph.values(inst)))
                 except mapping_module.MappingError as err:
                     raise ManifestError(f"{raw['id']}: {err}") from None
-                self._keystone[raw["id"]] = frame
                 out += [{**m, "id": raw["id"]} for m in moves]
                 continue
             history = self._history(raw["id"])
@@ -1936,7 +1938,6 @@ class Host:
                 history.start() if e["gesture"] == "start" else history.end()
                 continue
             to = history.step(mapping_module.of(raw), back=op == mapping_module.MAP_UNDO)
-            self._keystone.pop(raw["id"], None)     # the frame starts again on the output's corners
             if to is not None:              # else nothing to undo (or redo): nothing changes
                 out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})
                 undoing.add(raw["id"])
@@ -1996,7 +1997,8 @@ class Host:
             ops = {e.get("op") for e in edits if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()}
             if ops == {mapping_module.MAP_SCREEN}:
                 continue                        # the machine's screen, not the calibration: no undo step
-            self._history(raw["id"]).record(mapping_module.of(old), ops == {mapping_module.MAP_POINTS})
+            self._history(raw["id"]).record(mapping_module.of(old),     # a keystone drag: points and its frame
+                                            bool(ops) and ops <= {mapping_module.MAP_POINTS, mapping_module.MAP_FRAME})
 
     def _rename_sources(self, before, edited):
         """Followers of a renamed instance's Measurements follow its new name (host locked)."""
@@ -2233,7 +2235,7 @@ class Host:
                         out += [(MASK_ADDRESS.format(instance=inst.id, mask=m["id"], n=n + 1), [float(x), float(y)])
                                 for n, (x, y) in enumerate(m["points"])]
                         out.append((MASK_ENABLED_ADDRESS.format(instance=inst.id, mask=m["id"]), [int(m["enabled"])]))
-                    frame = self._keystone.get(inst.id, regions.as_list(regions.FULL))     # its keystone frame
+                    frame = mapping_module.frame(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)))
                     out += [(KEYSTONE_ADDRESS.format(instance=inst.id, n=n + 1), [float(x), float(y)])
                             for n, (x, y) in enumerate(frame)]
             if self.clock.priority:             # the clock source a controller picked (#79)

@@ -261,7 +261,7 @@ A surface's four corners on the output, mapped with a true perspective (homograp
 _Avoid_: quad warp; keystone (that is the whole output's)
 
 **Keystone**:
-A perspective correction of a whole Mapping's output: drag the four corners of its keystone frame (at first the output's corners) and every surface's corner pin and every mask point moves by the same homography (#305). It changes the surfaces themselves, so there is no second layer to keep in step; Ctrl+Z undoes it, and Reset frame only puts the frame back.
+A perspective correction of a whole Mapping's output: drag the four corners of its keystone frame (at first the output's corners) and every surface's corner pin and every mask point moves by the same homography (#305). It changes the surfaces themselves, so there is no second layer to keep in step; Ctrl+Z undoes it, and Reset frame only puts the frame back. The frame is kept in the Mapping's mapping, so the patch, Swap and mapping files keep it (#314).
 _Avoid_: output pin, master pin
 
 **Mesh warp**:
