@@ -79,6 +79,11 @@
     "light": ["laser", "two_lines", "band", "white"],
     "reading": ["thickness", "stress"]
   },
+  "ptz": {
+    "pan_mode": ["position", "speed"],
+    "tilt_mode": ["position", "speed"],
+    "zoom_mode": ["position", "speed"]
+  },
   "router": {
     "quantize": ["immediate", "next_beat", "next_bar"]
   },

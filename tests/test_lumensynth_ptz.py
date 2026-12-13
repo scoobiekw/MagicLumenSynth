@@ -1,0 +1,524 @@
+"""The PTZ module (scoobiekw/MagicLumenSynth#274): VISCA over IP's bytes (visca.py), the
+module's moving without I/O (ptz.Drive), the client against a VISCA-over-IP fake camera
+(visca_fake.py, which behaves as the Tongveo measured on #274: early completion, absolute moves
+that ignore their speed, 2-count steps, end stops), and the module through the headless Host.
+
+Expected bytes are Sony's VISCA command list; expected positions come from the profiles' ranges
+(the Tongveo's measured on #274). The camera on the bench is checked by hand, and by
+test_the_real_camera_moves_and_comes_back where LUMENSYNTH_PTZ_CAMERA names it."""
+import math
+import os
+import sys
+import time
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gl_context import standalone_context  # noqa: E402
+from visca_fake import FakeCamera  # noqa: E402
+
+from lumensynth import Host, visca  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.ptz import ADOPT_AFTER, SONY, TONGVEO, Drive  # noqa: E402
+
+# ---------------------------------------------------------------- the bytes
+
+
+def test_commands_are_sonys_bytes():
+    assert visca.pan_tilt_drive(visca.LEFT, visca.UP, 5, 7) == bytes.fromhex("8101060105070101FF")
+    assert visca.pan_tilt_drive(visca.RIGHT, visca.DOWN, 0x30, 0) == bytes.fromhex("8101060118010202FF")  # clamped
+    assert visca.pan_tilt_stop() == bytes.fromhex("8101060101010303FF")
+    assert visca.pan_tilt_absolute(15060, 6240) == bytes.fromhex("81010602181703 0A 0D 04 01 08 06 00 FF".replace(" ", ""))
+    assert visca.pan_tilt_absolute(-400, 0x04B0, 1, 1) == bytes.fromhex("810106020101 0F0E07 00 00 04 0B 00 FF".replace(" ", ""))
+    assert visca.zoom_absolute(1437) == bytes.fromhex("810104470005090DFF")
+    assert visca.zoom_drive(1, 7) == bytes.fromhex("8101040727FF")
+    assert visca.zoom_drive(-1, 2) == bytes.fromhex("8101040732FF")
+    assert visca.zoom_stop() == bytes.fromhex("8101040700FF")
+
+
+def test_readback_replies_decode():
+    assert visca.read_pan_tilt(bytes.fromhex("9050030A0D010108040DFF")) == {"pan": 0x3AD1, "tilt": 0x184D}
+    assert visca.read_four("zoom")(bytes.fromhex("90500005090DFF")) == {"zoom": 1437}
+    assert visca.read_four("zoom")(bytes.fromhex("906002FF")) is None
+
+
+def test_an_address_is_host_and_port():
+    assert visca.parse_address("172.16.104.69") == ("172.16.104.69", 52381)
+    assert visca.parse_address(" cam.local:1259 ") == ("cam.local", 1259)
+    assert visca.parse_address("none") is None
+    assert visca.parse_address("") is None
+    assert visca.parse_address("host:notaport") is None
+    assert visca.parse_address("host:0") is None
+
+
+def test_profiles_map_module_units_onto_the_cameras_range():
+    assert TONGVEO.to_raw("pan", -1) == 0 and TONGVEO.to_raw("pan", 1) == 25100
+    assert TONGVEO.to_raw("tilt", 0) == 6240
+    assert TONGVEO.to_raw("zoom", 1) == 1437
+    assert TONGVEO.to_raw("pan", 3) == 25100                    # never past the end
+    assert TONGVEO.from_raw("pan", 12550) == pytest.approx(0.0)
+    assert SONY.from_raw("pan", 0xF725) == pytest.approx(-1.0)  # Sony's are signed
+    assert SONY.to_raw("tilt", -1) == -400
+    assert TONGVEO.from_raw("focus", 0xFFA3) < TONGVEO.from_raw("focus", 0)    # the Tongveo's focus is signed
+
+
+# ---------------------------------------------------------------- the moving, without I/O
+
+DEFAULTS = {"pan": 0.0, "tilt": 0.0, "zoom": 0.0, "pan_mode": "position", "tilt_mode": "position",
+            "zoom_mode": "position", "pan_speed": 0.0, "tilt_speed": 0.0, "zoom_speed": 0.0, "max_speed": 0.25}
+FULL = {"pan": (-1.0, 1.0), "tilt": (-1.0, 1.0), "zoom": (0.0, 1.0)}
+HERE = {"pan": 0.0, "tilt": 0.0, "zoom": 0.0}
+
+
+def contact(profile=TONGVEO, at=HERE):
+    """A Drive that has had its first readback, at `at`."""
+    d = Drive(profile)
+    first = d.step(DEFAULTS, FULL, 0.0, 0.0, at)
+    assert first.adopt == at and not first.urgent
+    return d
+
+
+def absolute(payload):
+    """An absolute move's raw (pan, tilt)."""
+    assert payload[:4] == b"\x81\x01\x06\x02"
+    return visca.from_nibbles(payload[6:10]), visca.from_nibbles(payload[10:14])
+
+
+def test_first_contact_takes_where_the_camera_is_and_moves_nothing():
+    d = Drive(TONGVEO)
+    assert d.step(DEFAULTS, FULL, 1 / 60, 0.0, {}).commands == {}       # no readback yet: nothing
+    m = d.step({**DEFAULTS, "pan": 0.5}, FULL, 1 / 60, 0.1, {"pan": -0.2, "tilt": 0.1, "zoom": 0.3})
+    assert m.adopt == {"pan": -0.2, "tilt": 0.1, "zoom": 0.3}
+    assert m.commands == {}                                 # it stays where it is: no move to 0.5
+
+
+def test_position_glides_within_the_speed_limit():
+    d = contact()
+    dt, limit = 1 / 60, 0.25
+    reach = limit * TONGVEO.drive_table("pan")[-1][1] * dt      # counts a frame at max_speed
+    last, pans = TONGVEO.to_raw("pan", 0.0), []
+    for n in range(1, 700):
+        m = d.step({**DEFAULTS, "pan": 0.5}, FULL, dt, n * dt, dict(d.cmd))     # a camera that keeps up
+        if "pan_tilt" in m.commands:
+            pan, _ = absolute(m.commands["pan_tilt"])
+            assert abs(pan - last) <= reach + 1
+            last = pan
+            pans.append(pan)
+    assert pans[-1] == TONGVEO.to_raw("pan", 0.5)               # and gets there
+    seconds = (TONGVEO.to_raw("pan", 0.5) - TONGVEO.to_raw("pan", 0.0)) / (limit * 2850)
+    assert len(pans) == pytest.approx(seconds * 60, abs=2)       # no faster
+
+
+def test_position_stays_inside_the_range():
+    d = contact()
+    tight = {**FULL, "pan": (-0.1, 0.2), "zoom": (0.0, 0.5)}
+    for n in range(1, 800):
+        m = d.step({**DEFAULTS, "pan": 1.0, "zoom": 1.0, "max_speed": 1.0}, tight, 1 / 60, n / 60, dict(d.cmd))
+        if "pan_tilt" in m.commands:
+            assert absolute(m.commands["pan_tilt"])[0] <= TONGVEO.to_raw("pan", 0.2)
+        if "zoom" in m.commands:
+            assert visca.from_nibbles(m.commands["zoom"][4:8]) <= TONGVEO.to_raw("zoom", 0.5)
+    assert d.cmd["pan"] == pytest.approx(0.2) and d.cmd["zoom"] == pytest.approx(0.5)
+
+
+def test_speed_mode_drives_while_held_and_stops_on_release():
+    d = contact()
+    held = {**DEFAULTS, "pan_mode": "speed", "tilt_mode": "speed", "pan_speed": 1.0, "tilt_speed": -0.5}
+    m = d.step(held, FULL, 1 / 60, 0.1, HERE)
+    cmd = m.commands["pan_tilt"]
+    assert cmd[:4] == b"\x81\x01\x06\x01" and cmd[6:8] == bytes([visca.RIGHT, visca.DOWN])
+    top = TONGVEO.drive_byte("pan", 0.25 * 2850)                # max_speed caps the speed byte
+    assert TONGVEO.drive_rate("pan", cmd[4]) <= 0.25 * 2850 and cmd[4] in (top, top - 1)
+    assert cmd[5] <= cmd[4]                                     # half the speed
+    assert d.step(held, FULL, 1 / 60, 0.2, HERE).commands == {}  # held: nothing new to send
+    m = d.step({**held, "pan_speed": 0.0, "tilt_speed": 0.01}, FULL, 1 / 60, 0.3, HERE)  # 0.01: the dead zone
+    assert m.commands["pan_tilt"] == visca.pan_tilt_stop()
+
+
+def test_speed_mode_follows_readback_into_the_position():
+    d = contact()
+    held = {**DEFAULTS, "pan_mode": "speed", "pan_speed": 0.5}
+    m = d.step(held, FULL, 1 / 60, 0.1, {**HERE, "pan": 0.3})
+    assert m.adopt["pan"] == pytest.approx(0.3)
+
+
+def test_a_drive_stops_short_of_the_limit_and_lands_on_it():
+    d = contact()
+    tight = {**FULL, "pan": (-1.0, 0.2)}
+    held = {**DEFAULTS, "pan_mode": "speed", "pan_speed": 1.0}
+    assert d.step(held, tight, 1 / 60, 0.1, HERE).commands["pan_tilt"][6] == visca.RIGHT
+    rate = TONGVEO.drive_rate("pan", d._drive_byte("pan", 1.0, 0.25)) / 25100 * 2   # module units/s
+    near = 0.2 - rate * 0.3                                     # inside LOOKAHEAD's travel of the edge
+    m = d.step(held, tight, 1 / 60, 0.2, {**HERE, "pan": near})
+    assert absolute(m.commands["pan_tilt"])[0] == TONGVEO.to_raw("pan", 0.2)   # to the edge exactly
+    assert d.step(held, tight, 1 / 60, 0.3, {**HERE, "pan": 0.2}).commands == {}  # still pushing: held
+    back = d.step({**held, "pan_speed": -1.0}, tight, 1 / 60, 0.4, {**HERE, "pan": 0.2})
+    assert back.commands["pan_tilt"][6] == visca.LEFT           # the other way is free
+
+
+def test_zoom_speed_mode_drives_and_stops():
+    d = contact()
+    m = d.step({**DEFAULTS, "zoom_mode": "speed", "zoom_speed": -1.0, "max_speed": 1.0}, FULL, 1 / 60, 0.1,
+               {**HERE, "zoom": 0.5})
+    assert m.commands["zoom"] == visca.zoom_drive(-1, 7)
+    m = d.step({**DEFAULTS, "zoom_mode": "speed"}, FULL, 1 / 60, 0.2, {**HERE, "zoom": 0.5})
+    assert m.commands["zoom"] == visca.zoom_stop()
+
+
+def test_a_camera_moved_by_something_else_is_followed_once_the_host_is_idle():
+    d = contact()
+    moved = {**HERE, "pan": 0.4}
+    assert "pan" not in d.step(DEFAULTS, FULL, 1 / 60, 0.5, moved).adopt          # too soon after contact
+    m = d.step(DEFAULTS, FULL, 1 / 60, ADOPT_AFTER + 0.1, moved)
+    assert m.adopt == {"pan": pytest.approx(0.4)} and m.commands == {}           # taken, nothing sent
+    m = d.step({**DEFAULTS, "pan": 0.4}, FULL, 1 / 60, ADOPT_AFTER + 0.2, moved)
+    assert m.commands == {}                                     # and nothing moves it back
+    within = {**HERE, "pan": 0.4 + 2 * 2 / 25100}               # backlash: a step or two isn't a move
+    assert d.step({**DEFAULTS, "pan": 0.4}, FULL, 1 / 60, ADOPT_AFTER + 5, within).adopt == {}
+
+
+def test_a_camera_reading_outside_its_profile_isnt_pulled_in():
+    """The default (Sony) profile on the Tongveo: its pan reads 12550, far past Sony's +2267."""
+    d = Drive(SONY)
+    there = {"pan": SONY.from_raw("pan", 12550), "tilt": 0.0, "zoom": 0.0}
+    m = d.step(DEFAULTS, FULL, 1 / 60, 0.0, there)
+    assert m.adopt["pan"] == 1.0                                # the parameter clamps to its Range...
+    for n in range(1, 300):                                     # ...and the camera stays where it is
+        m = d.step({**DEFAULTS, "pan": 1.0}, FULL, 1 / 60, n / 60, there)
+        assert m.commands == {}
+    m = d.step({**DEFAULTS, "pan": 0.9}, FULL, 1 / 60, 6.0, there)  # until someone sets it
+    assert "pan_tilt" in m.commands
+
+
+def test_a_drive_needs_fresh_readback():
+    d = contact()
+    held = {**DEFAULTS, "pan_mode": "speed", "pan_speed": 1.0}
+    assert d.step(held, FULL, 1 / 60, 0.1, HERE).commands["pan_tilt"][6] == visca.RIGHT
+    m = d.step(held, FULL, 1 / 60, 0.2, {})                     # readback late: stop, limits unknown
+    assert m.commands["pan_tilt"] == visca.pan_tilt_stop()
+    assert d.step(held, FULL, 1 / 60, 0.3, {}).commands == {}
+
+
+def test_an_axis_the_camera_cant_read_back_is_driven_blind():
+    d = Drive(TONGVEO)
+    blind = {"pan", "tilt"}
+    m = d.step({**DEFAULTS, "pan": 0.3}, FULL, 1 / 60, 0.0, {"zoom": 0.0}, blind)
+    assert m.commands == {} and "pan" not in m.adopt            # starts at its value, moving nothing
+    m = d.step({**DEFAULTS, "pan": 0.31}, FULL, 1 / 60, 0.1, {"zoom": 0.0}, blind)
+    assert absolute(m.commands["pan_tilt"])[0] > TONGVEO.to_raw("pan", 0.3)    # then moves when set
+    tight = {**FULL, "pan": (-1.0, 0.35)}                       # a drive is reckoned against its limit
+    held = {**DEFAULTS, "pan": 0.31, "pan_mode": "speed", "pan_speed": 1.0}
+    for n in range(2, 600):
+        m = d.step(held, tight, 1 / 60, n / 60, {"zoom": 0.0}, blind)
+        if "pan_tilt" in m.commands and m.commands["pan_tilt"][3] == 0x02:
+            break
+    assert absolute(m.commands["pan_tilt"])[0] == TONGVEO.to_raw("pan", 0.35)
+
+
+def test_stop_halts_at_once_and_holds_where_the_camera_is():
+    d = contact()
+    d.step({**DEFAULTS, "pan": 0.5, "pan_mode": "speed", "zoom_mode": "speed", "zoom_speed": 1}, FULL,
+           1 / 60, 0.1, HERE)
+    m = d.stop({**HERE, "pan": 0.1}, FULL)
+    assert m.urgent == [visca.pan_tilt_stop(), visca.zoom_stop()]
+    assert m.adopt["pan"] == pytest.approx(0.1)
+    assert m.adopt["pan_speed"] == m.adopt["tilt_speed"] == m.adopt["zoom_speed"] == 0.0
+    after = d.step({**DEFAULTS, "pan": 0.1}, FULL, 1 / 60, 0.2, {**HERE, "pan": 0.1})
+    assert after.commands == {}                                 # stopped where it is: nothing to send
+
+
+# ---------------------------------------------------------------- the client against the fake
+
+def wait_for(test, timeout=2.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if test():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_the_client_reads_back_and_its_commands_move_the_camera():
+    with FakeCamera(pan=1000, tilt=2000, zoom=300, focus=0xF84F) as cam:
+        # pipelined, and answered (as the Tongveo does) each with the latest sequence number
+        client = visca.Client(("127.0.0.1", cam.port), inquiries=("pan_tilt", "zoom", "focus"))
+        try:
+            assert wait_for(lambda: client.status()["readback"] == {"pan": 1000, "tilt": 2000, "zoom": 300,
+                                                                    "focus": 0xF84F})
+            assert client.status()["answering"]
+            client.send("pan_tilt", visca.pan_tilt_absolute(1400, 2000))
+            assert wait_for(lambda: client.status()["readback"]["pan"] == 1400)
+            assert cam.controls and cam.controls[0][1] == b"\x01"     # it reset the sequence first
+        finally:
+            client.close()
+
+
+def test_commands_are_coalesced_and_rate_limited():
+    with FakeCamera() as cam:
+        client = visca.Client(("127.0.0.1", cam.port), rate=10)
+        try:
+            wait_for(lambda: client.status()["answering"])
+            t0 = time.monotonic()
+            for n in range(150):                                # a Modulator every frame for 1.5 s
+                client.send("zoom", visca.zoom_absolute(n))
+                time.sleep(0.01)
+            time.sleep(0.2)
+            sent = [p for p in cam.commands_since(t0)]
+            assert sent[-1] == visca.zoom_absolute(149)         # the newest value always arrives
+            times = [at for at, _ in cam.commands if at >= t0]
+            for t in times:                                     # never more than 10 in any second
+                assert sum(t <= u < t + 1.0 for u in times) <= 10 + 1
+            assert len(times) >= 12                             # but it does use the rate
+        finally:
+            client.close()
+
+
+def test_stop_goes_ahead_of_what_waits():
+    with FakeCamera() as cam:
+        client = visca.Client(("127.0.0.1", cam.port), rate=1)
+        try:
+            wait_for(lambda: client.status()["answering"])
+            client.send("zoom", visca.zoom_absolute(1))         # takes the one-a-second slot
+            assert wait_for(lambda: len(cam.commands) == 1)
+            client.send("pan_tilt", visca.pan_tilt_absolute(3000, 3000))
+            client.urgent([visca.pan_tilt_stop()], clear=("pan_tilt",))
+            assert wait_for(lambda: len(cam.commands) == 2, 0.5)
+            time.sleep(1.2)
+            assert cam.commands_since() == [visca.zoom_absolute(1), visca.pan_tilt_stop()]  # the move was dropped
+        finally:
+            client.close()
+
+
+def test_what_the_camera_doesnt_know_is_marked_unsupported():
+    with FakeCamera() as cam:
+        client = visca.Client(("127.0.0.1", cam.port), inquiries=("pan_tilt", "zoom"))
+        try:
+            client.send("home", bytes.fromhex("81010604FF"))    # the fake doesn't know Home
+            assert wait_for(lambda: "home" in client.status()["unsupported"])
+        finally:
+            client.close()
+
+
+def test_a_camera_that_cant_be_found_yet_is_tried_again(monkeypatch):
+    with FakeCamera() as cam:
+        real, tries = visca.socket.gethostbyname, []
+
+        def lookup(name):                                       # the network isn't up at first
+            tries.append(name)
+            if len(tries) == 1:
+                raise OSError("no network")
+            return real(name)
+        monkeypatch.setattr(visca.socket, "gethostbyname", lookup)
+        monkeypatch.setattr(visca, "RETRY", 0.1)
+        client = visca.Client(("127.0.0.1", cam.port))
+        try:
+            assert wait_for(lambda: client.status()["answering"])
+            assert len(tries) == 2 and client.status()["error"] is None
+        finally:
+            client.close()
+
+
+def test_a_camera_that_stops_answering_is_said_to():
+    with FakeCamera() as cam:
+        client = visca.Client(("127.0.0.1", cam.port))
+        try:
+            assert wait_for(lambda: client.status()["answering"])
+            cam.answering = False
+            client.send("zoom", visca.zoom_absolute(5))         # nothing waits on it
+            assert wait_for(lambda: not client.status()["answering"], visca.ANSWERING + 1.0)
+        finally:
+            client.close()
+
+
+# ---------------------------------------------------------------- the module through the Host
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+class Running:
+    """A Host running a PTZ for a fake camera, its clock following the wall clock."""
+
+    def __init__(self, ctx, cam, **params):
+        self.host = Host((8, 4), ctx=ctx, module_dirs=[MODULES_DIR])
+        self.cam = cam
+        self.t0 = time.monotonic()
+        self.host.load_patch({"format": 3, "instances": [{"id": "ptz1", "module": "ptz", "params": {
+            "address": cam.address, "profile": "Tongveo", **params}}]})
+
+    def run(self, seconds, until=None):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.host.set_time(time.monotonic() - self.t0)
+            self.host.run_frame()
+            if until is not None and until():
+                return True
+            time.sleep(1 / 120)
+        return until is None
+
+    def value(self, pid):
+        return self.host.graph.values(self.host.graph.instances["ptz1"])[pid]
+
+    def send(self, param, *args):
+        self.host.apply_control_message(f"/lumensynth/ptz1/{param}", list(args))
+
+    def close(self):
+        self.host.release()
+
+
+@pytest.fixture
+def running(ctx):
+    made = []
+
+    def make(cam=None, **params):
+        cam = cam or FakeCamera()
+        r = Running(ctx, cam, **params)
+        made.append(r)
+        return r
+    yield make
+    for r in made:
+        r.close()
+        r.cam.close()
+
+
+def test_connecting_takes_the_cameras_position_and_moves_nothing(running):
+    r = running(FakeCamera(pan=20080, tilt=3120, zoom=718))
+    assert r.run(1.5, until=lambda: abs(r.value("pan") - 0.6) < 1e-3)
+    assert r.value("tilt") == pytest.approx(-0.5, abs=1e-3) and r.value("zoom") == pytest.approx(0.4996, abs=1e-3)
+    assert r.cam.position() == (20080, 3120, 718)
+    assert "VISCA 127.0.0.1" in r.host.service("ptz1", "ptz").report()["status"]
+
+
+def test_pan_goes_where_its_set_within_max_speed(running):
+    r = running(max_speed=1.0)
+    r.run(0.5)
+    r.send("pan", 0.1)
+    t0 = time.monotonic()
+    assert r.run(3.0, until=lambda: abs(r.cam.position()[0] - TONGVEO.to_raw("pan", 0.1)) <= 2)
+    took = time.monotonic() - t0
+    assert took >= (TONGVEO.to_raw("pan", 0.1) - 12550) / 2850 * 0.8   # no faster than the camera's top
+
+
+def test_speed_mode_moves_while_held(running):
+    r = running(pan_mode="speed", max_speed=0.5)
+    r.run(0.5)
+    start = r.cam.position()[0]
+    r.send("pan_speed", -1.0)
+    r.run(0.6)
+    assert r.cam.moving() and r.cam.position()[0] < start - 200
+    r.send("pan_speed", 0.0)
+    r.run(0.3)
+    assert not r.cam.moving()
+    assert r.value("pan") == pytest.approx(TONGVEO.from_raw("pan", r.cam.position()[0]), abs=0.01)  # followed
+
+
+def test_stop_halts_the_camera(running):
+    r = running(pan_mode="speed", max_speed=1.0)
+    r.run(0.5)
+    r.send("pan_speed", 1.0)
+    assert r.run(1.0, until=r.cam.moving)
+    r.send("stop")
+    r.run(0.15)
+    assert not r.cam.moving()
+    assert r.value("pan_speed") == 0.0
+
+
+def test_leaving_the_camera_mid_drive_stops_it(running):
+    r = running(pan_mode="speed", max_speed=1.0)
+    r.run(0.5)
+    r.send("pan_speed", 1.0)
+    assert r.run(1.0, until=r.cam.moving)
+    r.send("address", "none")                                   # or the module is removed
+    r.run(0.3)
+    assert not r.cam.moving()
+
+
+def test_the_range_is_a_limit_nothing_passes(running):
+    r = running(max_speed=1.0)
+    r.run(0.5)
+    r.send("pan/range", -0.2, 0.05)
+    r.send("pan", 1.0)                                          # clamped
+    r.run(1.5)
+    assert r.cam.position()[0] == TONGVEO.to_raw("pan", 0.05) // 2 * 2
+    r.send("pan_mode", "speed")
+    r.send("pan_speed", 1.0)                                    # a drive stops at it too
+    r.run(1.0)
+    assert r.cam.position()[0] <= TONGVEO.to_raw("pan", 0.05)
+
+
+def test_readback_updates_the_module_and_osc_feedback(running):
+    r = running()
+    r.run(0.5)
+    with r.cam.lock:
+        r.cam.pan.go(18825, 2000)                               # its own remote: to pan 0.5
+    r.run(ADOPT_AFTER + 4.5, until=lambda: abs(r.value("pan") - 0.5) < 1e-3)   # 3.1 s of travel
+    assert r.value("pan") == pytest.approx(0.5, abs=1e-3)
+    sent = dict(r.host.controls())
+    assert sent["/lumensynth/ptz1/pan"] == [pytest.approx(0.5, abs=1e-3)]
+
+
+def test_the_rate_holds_under_a_modulator_driving_pan_every_frame(running):
+    r = running(max_speed=1.0, command_rate=10)
+    r.host.apply_control_message("/lumensynth/ptz1/pan/mod/shape", ["sine"])
+    r.host.apply_control_message("/lumensynth/ptz1/pan/mod/sync", [0])
+    r.host.apply_control_message("/lumensynth/ptz1/pan/mod/rate", [2.0])
+    r.host.apply_control_message("/lumensynth/ptz1/pan/mod/depth", [0.2])
+    r.run(0.5)
+    t0 = time.monotonic()
+    r.run(2.0)
+    times = [at for at, p in r.cam.commands if at >= t0 and p[:4] == b"\x81\x01\x06\x02"]
+    assert len(times) >= 15                                      # it moves...
+    for t in times:
+        assert sum(t <= u < t + 1.0 for u in times) <= 10 + 1   # ...within 10 a second
+
+
+def test_a_live_edit_keeps_the_camera_open(running):
+    r = running()
+    r.run(0.5)
+    client = r.host.service("ptz1", "ptz").client
+    r.host.apply_control_message("/lumensynth/instance/add", ["ptz", "ptz2"])
+    r.run(0.3)
+    assert r.host.service("ptz1", "ptz").client is client       # handed over, not reopened
+    assert len(r.cam.controls) == 1                             # the warm-up opened nothing
+    assert r.host.service("ptz2", "ptz").client is None         # no address: no camera
+
+
+def test_a_silent_camera_never_stalls_a_frame(running):
+    r = running()
+    r.cam.answering = False
+    worst, t0 = 0.0, time.monotonic()
+    while time.monotonic() - t0 < 1.0:
+        s = time.monotonic()
+        r.host.set_time(s - r.t0)
+        r.host.run_frame()
+        r.send("pan", math.sin(s))
+        worst = max(worst, time.monotonic() - s)
+    assert worst < 0.1
+    assert "not answering" in r.host.service("ptz1", "ptz").report()["status"]
+
+
+# ---------------------------------------------------------------- the real camera (by hand)
+
+@pytest.mark.skipif(not os.environ.get("LUMENSYNTH_PTZ_CAMERA"),
+                    reason="set LUMENSYNTH_PTZ_CAMERA to a VISCA camera's host[:port] to run it")
+def test_the_real_camera_moves_and_comes_back():
+    """A small, slow pan and zoom on the real camera, put back where it was."""
+    client = visca.Client(visca.parse_address(os.environ["LUMENSYNTH_PTZ_CAMERA"]))
+    if not wait_for(lambda: {"pan", "tilt", "zoom"} <= set(client.status()["readback"]), 3.0):
+        client.close()
+        pytest.fail("the camera didn't answer")
+    start = dict(client.status()["readback"])
+    try:
+        client.send("pan_tilt", visca.pan_tilt_absolute(start["pan"] + 200, start["tilt"]))
+        assert wait_for(lambda: abs(client.status()["readback"]["pan"] - start["pan"] - 200) <= 4, 5.0)
+        client.send("pan_tilt", visca.pan_tilt_absolute(start["pan"], start["tilt"]))
+        assert wait_for(lambda: abs(client.status()["readback"]["pan"] - start["pan"]) <= 4, 5.0)
+    finally:
+        client.send("pan_tilt", visca.pan_tilt_absolute(start["pan"], start["tilt"]))
+        time.sleep(1.0)
+        client.close()

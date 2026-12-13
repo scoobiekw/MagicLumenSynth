@@ -178,6 +178,10 @@ delay
                                    frames' steps (FPS until it has run a frame), so one long
                                    frame doesn't move what it shows
           int delay_frozen         1 while frozen: its `freeze` Trigger turns that on and off
+
+ptz     A PTZ's camera (ptz.py, visca.py; #274): moves a PTZ camera over VISCA over IP from its
+        parameters and takes its readback into them, on the client's thread. A module with no
+        pass: graph.py calls its idle() every frame. Sets nothing.
 """
 import itertools
 import math
@@ -193,6 +197,7 @@ from .ffgl_host import FfglService
 from .key_host import KeyService
 from .media_host import MediaService
 from .milkdrop_host import MilkService
+from .ptz import PtzService
 from .shader_host import ShaderService
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
@@ -1329,4 +1334,5 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService, "media": MediaService, "key": KeyService,
-            "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService}
+            "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService,
+            "ptz": PtzService}

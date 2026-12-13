@@ -485,7 +485,9 @@ class Graph:
                 self._run(inst, time)
 
     def _run(self, inst, time):
-        if not inst.manifest.outputs:       # no pass (a Viewer)
+        if not inst.manifest.outputs:       # no pass (a Viewer, a PTZ): its services' idle(), as off air
+            for service in inst.services:
+                service.idle(inst)
             return
         if inst.manifest.history:
             self._keep_history(inst)
