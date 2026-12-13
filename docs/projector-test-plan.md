@@ -92,8 +92,10 @@ keep the camera block and shorten 7.
   the settings folder (`%APPDATA%\MagicLumenSynth`). Keep it (step 9).
 - [ ] **Open both patches once** (step 3) on the show PC with no projectors: every Viewer runs,
   and no module shows an error in the Parameters pane.
-- [ ] **Camera**: check what has landed of #341–#344 (camera mapping stage 1), so step 6 is
-  planned for what exists. Install the HDMI/SDI → UVC converter's driver if it needs one, and
+- [ ] **Camera**: check which camera mapping PRs are merged into the build you'll run: #349,
+  #355, #358 and #362 for one projector's scan (6.4), and #370 and #371 as well for all the
+  projectors in one go (6.5). Print the **Markers** (from the Camera view) if you'll use marker
+  detection. Install the HDMI/SDI → UVC converter's driver if it needs one, and
   check it shows in Camera In's **Device** list.
 - [ ] **Make the session folder** (step 9), and copy this sheet into it to write on.
 
@@ -330,7 +332,10 @@ parameters → content**.
 ### 5.1 Input regions and soft edges
 
 Each surface shows its **part of the canvas** (its input region) and fades out across the
-overlaps it shares (its soft edges). There are three ways to set them; use the one for your rig.
+overlaps it shares (its soft edges). There are three ways to set them by hand; use the one for
+your rig. **With the multi-projector camera scan merged (6.5), do that first**: it sets the
+shares and soft edges from what the camera sees, unmatched projectors included, and the recipes
+here become the check.
 
 **Unmatched projectors** (any route), from the measurements in 4.2. This is the recipe for
 projectors of different resolutions (the blend helper can't do it yet, #352):
@@ -458,7 +463,8 @@ projector a frame behind; through a splitter the projectors should never be a fr
 
 Camera-assisted mapping stage 1: #341 (patterns and decode), #342 (patterns on the Mapping,
 capture loop, camera lock), #343 (the Camera view in the Mapping pane: corners on the camera
-picture, Apply), #344 (uncompressed Camera In), in PRs #349, #355, #358 and #362. Plan **about 1½ hours** for this step whatever has
+picture, Apply), #344 (uncompressed Camera In), in PRs #349, #355, #358 and #362, and the multi-projector scan in #370 and #371. Plan
+**about 1½ hours** for this step whatever has
 landed: the hardware checks (6.1–6.3) are needed for every later stage.
 
 **The rig**: the Tongveo PTZ, VISCA over IP at **172.16.104.69** (port 52381); its HDMI or SDI
@@ -534,6 +540,40 @@ there is one. Then all the projectors, and check the overlaps line up (**Check: 
 **Write down**, for each surface: the coverage %, the scan's time, any error, a window shot of
 the Camera view, how far off the result lands on the wall (px or cm), and whether the PTZ's
 settings came back afterwards. Copy the `scans\` folder into `logs\`.
+
+### 6.5 All the projectors in one go (needs PRs #370 and #371 as well)
+
+The multi-projector scan (the camera mapping session's steps). It scans every projector in turn,
+then sets each projector's **share of the picture and its soft edges** from what the camera saw,
+and the pins and meshes onto one target. That's 5.1's job too, so with these PRs merged, do 6.5
+before the hand recipe in 5.1, and use 5.1 only to check or fix what it set.
+
+**Setup** as in 6.4: the camera still from the first scan to the last, Camera In uncompressed,
+the PTZ module optional. A "projector" is a Mapping (routes B and C), or, through the splitter
+without Combine (route A), one tile surface of the 3840 × 2160 Mapping, each surface's pin
+roughly on its tile.
+
+1. [ ] Mapping pane, **Camera** view: pick the Camera In and the PTZ. On the **Projectors** row,
+   tick each projector (the Mappings, or the tile surfaces).
+2. [ ] **Scan all**: each projector flashes white, then scans in turn while the others are black,
+   about 30–60 s each. Read the message at the end: scanned, kept, "the camera doesn't see X",
+   or errors. **Resume** rescans only the ones with no scan; to redo one knocked projector, tick
+   only it.
+3. [ ] **Coverage**: each projector in its own colour, overlaps striped, and each one's coverage %
+   in the legend. Note the overlap % and any gaps.
+4. [ ] Type a **target** name (for example "Screen"), then drag the four corners on the
+   Coverage picture onto the real screen's corners (1 top-left, then clockwise), or stick the
+   printed **Markers** and press **Detect**. **Mesh** 16 × 16, **Apply to all**.
+5. [ ] The status lists each projector's share, for example "Left: 0–35 % across, soft 0/22/0/0
+   %". **Good**: one continuous picture across the screen, with the overlaps blending evenly.
+   Ctrl+Z on a Mapping undoes its part.
+
+Then 5.2–5.4 (Blend check, match, Blend parameters) as usual: the scan sets geometry and soft
+edges, not brightness or colour.
+
+**Write down**: the overlap %, each projector's share and soft edges as the status gives them,
+how far the seams are off on the wall (px or cm), any brightness or colour mismatch in the
+overlaps, and a window shot of the Coverage view.
 
 ## 7. Corner pins, Keystone and Bend
 
@@ -694,6 +734,7 @@ step.
 | Combine output: a Mapping per tile, Identify, Fit Mappings (#197) | if landed | 3.1 | |
 | Camera: PTZ over VISCA, Camera In through the converter, the lock, latency | 0.2.x, #274 | 6.1–6.3 | |
 | Camera scan and Apply: Light this surface, Markers, Mesh 16 × 16 (#341–#344) | PRs #349, #355, #358, #362 | 6.4 | |
+| Camera: Scan all, Coverage, Apply to all (shares and soft edges) | PRs #370, #371 | 6.5 | |
 | **Keystone**: drag, nudge, Ctrl+Z, Reset frame, OSC (#305) | 0.2.17 | 7.2 (route B) | |
 | **Keystone saved in the patch** and mapping files (#314) | 0.2.18 | 8 | |
 | **Bend**: L R T B, Cylinder, Barrel, Straight, OSC (#307) | 0.2.17 | 7.3 | |
