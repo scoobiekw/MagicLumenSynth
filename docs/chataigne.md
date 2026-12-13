@@ -42,7 +42,7 @@ editing the file by hand.
 |---|---|
 | the timeline: sequences, automation curves, cues | everything that must land on a frame or a beat |
 | Go, hold, jumps, a state machine, show logic | quantize: a cue fires a Take or Trigger, and the app lands it on the beat or bar |
-| LTC and MTC: chase and send | glides, Autos (fades) and Modulators |
+| LTC: chase and send | glides, Autos (fades) and Modulators |
 | other gear (DMX, MIDI, audio playback, ...) | Media play heads: Chataigne sends play and locate, and the app runs each one frame-accurately |
 
 A message from Chataigne lands on the app's next frame. If it must land exactly on a beat, fire
@@ -129,17 +129,14 @@ Add an **Ableton Link** module (**Protocol > Ableton Link**) and turn on Link in
 `/lumensynth/link 1`, as the example's first cue does). Both then share one tempo and bar
 phase with every other Link peer on the network, and the app's quantize lands cues on that bar.
 
-### LTC and MTC
+### LTC
 
-To follow timecode from a lighting desk or audio playback, Chataigne chases it and drives the app;
-the app needs no timecode input of its own.
-
-- **LTC**: add a **Sound Card** module (**Hardware > Sound Card**), pick the input that carries LTC, and turn on its **LTC**
-  section (the channel and frame rate are there). In the sequence, set **LTC Sync Module** to that
-  module, **LTC Mode** to *Receive* and **LTC Sync Tolerance** to 0.05 s. The example project has
-  this set up; only the input device needs choosing.
-- **MTC**: in the sequence, turn on **Sync Devices** and pick the MIDI input that carries it, and set
-  **MTC Framerate**. (MTC hasn't been tested with the app; LTC has, #327.)
+To follow timecode from a lighting desk or audio playback, feed LTC into Chataigne: it chases it
+and drives the app, which needs no timecode input of its own. Add a **Sound Card** module
+(**Hardware > Sound Card**), pick the input that carries LTC, and turn on its **LTC** section (the
+channel and frame rate are there). In the sequence, set **LTC Sync Module** to that module, **LTC
+Mode** to *Receive* and **LTC Sync Tolerance** to 0.05 s. The example project has this set up; only
+the input device needs choosing. (Tested on #327. MTC is out of scope.)
 
 The sequence then follows the timecode: it plays when the timecode runs, and jumps when the
 timecode jumps by more than the tolerance. Its cues fire as it passes them. A jump skips the cues
@@ -175,6 +172,6 @@ slides. Fixes, cheapest first:
    Untested: each locate places the Transport where Chataigne was a moment ago, so a video
    following it may show a frame twice now and then. Audio rides through it (it resyncs only past
    80 ms).
-3. **Timecode**: Chataigne chases LTC or MTC from the show's timecode source (above) and drives
+3. **Timecode**: Chataigne chases LTC from the show's timecode source (above) and drives
    the app with cues. For a show locked to other gear: LTC, Tolerance 0.05, and a `locate` on
    each cue.
