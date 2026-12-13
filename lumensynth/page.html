@@ -2816,7 +2816,8 @@ const mappingPane = (() => {
   let camBar, camSel, ptzSel, lightSel, meshSel, scanBtn, camSays;
   let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
   let camQuad = null, camFor = "", camDrag = null;  // the corners on the camera picture (0..1), whose; a drag
-  let camWrap, projList, setBtn, resumeBtn, covBtn, legend;   // several projectors (#363)
+  let camWrap, projList, setBtn, resumeBtn, covBtn, legend, targetIn, allBtn;   // several projectors (#363, #364)
+  let covQuad = null, covFor = "";          // the target's corners on the coverage picture (0..1), whose
   let projOn = new Set(), covOn = false, covInfo = null, covAsked = null, covStamp = 0;
 
   async function edit(edits) {
@@ -3132,7 +3133,14 @@ const mappingPane = (() => {
     covBtn = button("Coverage", "Show where each ticked projector lights the camera picture, a colour each, overlaps striped", () => {
       covOn = !covOn; covAsked = null; shown = {src: null, frame: -1}; draw(); });
     legend = el("span", {className: "dim"});
-    projBar.append(el("span", {className: "dim", textContent: "Projectors:"}), projList, setBtn, resumeBtn, covBtn, legend);
+    targetIn = el("input", {type: "text", size: 9, value: "Screen", title: "The target's name: the picture several projectors share. "
+                                                                         + "Each projector gets a surface for it (Apply to all again updates them)"});
+    targetIn.onchange = () => { covFor = ""; draw(); };
+    allBtn = button("Apply to all", "Drag the four corners onto the target on the Coverage picture, then: each ticked projector gets a "
+                    + "surface showing its share of the picture, aimed at its part of the target, with soft edges where projectors "
+                    + "overlap (one undo step per Mapping)", applyAll);
+    projBar.append(el("span", {className: "dim", textContent: "Projectors:"}), projList, setBtn, resumeBtn, covBtn,
+                   labelled("Target", targetIn, "The target's name"), allBtn, legend);
     camWrap = el("div");
     camWrap.append(camBar, projBar);
     camWrap.style.display = "none";             // not hidden: .map-head's display wins over it
@@ -3159,6 +3167,7 @@ const mappingPane = (() => {
       }));
     }
     setBtn.disabled = resumeBtn.disabled = scanning() || !projOn.size || !camSel.value;
+    allBtn.disabled = !covOn || !covInfo || !covInfo.camera_size || scanning();
     covBtn.classList.toggle("on", covOn);
     covBtn.disabled = !projOn.size;
     if (!projOn.size) covOn = false;
@@ -3177,6 +3186,17 @@ const mappingPane = (() => {
     covInfo = r.ok ? r.coverage : null;
     if (!r.ok) camSays.textContent = r.error || "";
     draw();
+  }
+  async function applyAll() {
+    if (!covQuad || !projOn.size) return;
+    const n = Number(meshSel.value);
+    const r = await api("/api/scan", {action: "apply_all", projectors: [...projOn], quad: covQuad, target: targetIn.value, rows: n, cols: n});
+    if (!r.ok) { camSays.textContent = r.error || "That can't apply"; return; }
+    const names = Object.fromEntries(projectors().map(x => [x.key, x.name])), pc = v => Math.round(v * 100);
+    camSays.textContent = Object.entries(r.surfaces).map(([k, x]) => `${names[k] || k}: ${pc(x.span[0])}-${pc(x.span[2])} % across`
+      + (x.soft.some(v => v > 0) ? `, soft ${x.soft.map(pc).join("/")} %` : "")).join("; ")
+      + (r.outside.length ? `; not on the target: ${r.outside.map(k => names[k] || k).join(", ")}` : "")
+      + (r.warnings.length ? `; ${r.warnings.join("; ")}` : "") + ". Ctrl+Z on a Mapping undoes its part";
   }
   async function setStart(resume) {
     if (!mid) return;
@@ -3246,7 +3266,7 @@ const mappingPane = (() => {
     if (!mid) return;
     const r = await api("/api/scan", {action: "detect", mapping: mid, surface: current});
     if (!r.ok) { camSays.textContent = r.error || "No markers found"; return; }
-    camQuad = r.quad; camSays.textContent = "Found the four markers: Apply to map the surface to them"; drawOverlay();
+    setQuad(r.quad); camSays.textContent = `Found the four markers: ${covOn ? "Apply to all" : "Apply"} to map to them`; draw();
   }
   async function applyScan() {
     if (!mid || !current || !camQuad) return;
@@ -3299,11 +3319,21 @@ const mappingPane = (() => {
     Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
     const src = `/api/scan/coverage.png?projectors=${encodeURIComponent([...projOn].join(","))}&v=${covStamp}`;
     if (shown.src !== src) { shown = {src, frame: -1}; img.src = src; }
+    const name = targetIn.value.trim() || "Target";
+    if (covFor !== name) {                  // the target's corners as last applied, else most of the picture
+      covFor = name;
+      const s = state.instances.filter(i => i.mapping).flatMap(i => i.mapping.mapping.surfaces || [])
+        .find(x => x.camera && x.camera.target === name && Array.isArray(x.camera.quad));
+      covQuad = s ? s.camera.quad.map(p => p.slice()) : [[0.15, 0.25], [0.85, 0.25], [0.85, 0.75], [0.15, 0.75]];
+    }
+    drawCamOverlay();
   }
+  const quadNow = () => (covOn ? covQuad : camQuad);
+  function setQuad(q) { if (covOn) covQuad = q; else camQuad = q; }
   function drawCamOverlay() {
     svg.replaceChildren();
-    if (!camQuad || !surface(current)) return;
-    const pts = camQuad.map(([x, y]) => [x * fw, y * fh]);
+    if (!quadNow() || (!covOn && !surface(current))) return;
+    const pts = quadNow().map(([x, y]) => [x * fw, y * fh]);
     const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf current"});
     poly.dataset.camquad = "1";
     svg.append(poly);
@@ -3318,10 +3348,10 @@ const mappingPane = (() => {
     });
   }
   function camDown(e) {
-    const t = e.target, [x, y] = at(e);
-    if (!camQuad || covOn) return;
-    if (t.dataset.camcorner) camDrag = {n: Number(t.dataset.camcorner), x0: x, y0: y, from: camQuad.map(p => p.slice())};
-    else if (t.dataset.camquad) camDrag = {n: 0, x0: x, y0: y, from: camQuad.map(p => p.slice())};
+    const t = e.target, [x, y] = at(e), q = quadNow();
+    if (!q) return;
+    if (t.dataset.camcorner) camDrag = {n: Number(t.dataset.camcorner), x0: x, y0: y, from: q.map(p => p.slice())};
+    else if (t.dataset.camquad) camDrag = {n: 0, x0: x, y0: y, from: q.map(p => p.slice())};
     else return;
     svg.setPointerCapture(e.pointerId);
   }
@@ -3333,7 +3363,7 @@ const mappingPane = (() => {
       dx = Math.min(Math.max(dx, -Math.min(...camDrag.from.map(p => p[0]))), 1 - Math.max(...camDrag.from.map(p => p[0])));
       dy = Math.min(Math.max(dy, -Math.min(...camDrag.from.map(p => p[1]))), 1 - Math.max(...camDrag.from.map(p => p[1])));
     }
-    camQuad = camDrag.from.map((p, i) => (!camDrag.n || camDrag.n === i + 1 ? [clamp(p[0] + dx), clamp(p[1] + dy)] : p));
+    setQuad(camDrag.from.map((p, i) => (!camDrag.n || camDrag.n === i + 1 ? [clamp(p[0] + dx), clamp(p[1] + dy)] : p)));
     drawCamOverlay();
   }
   function camUp() { if (camDrag) { camDrag = null; drawCamOverlay(); } }

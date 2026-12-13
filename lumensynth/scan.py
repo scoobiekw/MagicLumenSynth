@@ -320,7 +320,7 @@ def _convex(quad):
     return bool(np.isfinite(quad).all() and ((turns > 1e-6).all() or (turns < -1e-6).all()))
 
 
-def solve(corr, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True):
+def solve(corr, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True, region=None):
     """A surface's corner pin and mesh from its four corners on the camera picture (`quad`,
     camera px, in pin order: top-left, top-right, bottom-right, bottom-left), so that, seen from
     the camera, the surface's picture fills that quad as a flat picture would, whatever shape
@@ -328,7 +328,9 @@ def solve(corr, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True):
     at (u, v); lookup() says which projector pixel lights that camera point.
 
     Returns {"to": the corner pin, frame-relative; "mesh": {"rows", "cols", "smooth", "points"}
-    as mapping.py keeps it}. Raises ScanError where part of the quad wasn't decoded."""
+    as mapping.py keeps it}. With `region` (u0, v0, u1, v1), only that rectangle of the quad's
+    (u, v) (one projector's share of a picture several projectors show, #364): the pin's unit
+    square is aimed at it. Raises ScanError where part of the quad wasn't decoded."""
     if not (1 <= rows <= MESH_MOST and 1 <= cols <= MESH_MOST):
         raise ScanError(f"a camera-mapped mesh has 1-{MESH_MOST} rows and columns, not {rows} x {cols}")
     corners = np.asarray(quad, dtype=float).reshape(4, 2)
@@ -338,7 +340,13 @@ def solve(corr, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True):
     h = regions.homography(regions.UNIT, [tuple(p) for p in corners])
     if h is None:
         raise ScanError("the surface's corners on the camera picture are degenerate (three on a line)")
-    camera = meshes.through(h, meshes.regular(rows, cols))
+    grid = meshes.regular(rows, cols)
+    if region is not None:
+        u0, v0, u1, v1 = (float(v) for v in region)
+        if not (0 <= u0 < u1 <= 1 and 0 <= v0 < v1 <= 1):
+            raise ScanError(f"a share of the picture is a rectangle inside 0..1, not {region!r}")
+        grid = grid * np.array([u1 - u0, v1 - v0]) + np.array([u0, v0])
+    camera = meshes.through(h, grid)
     projector = lookup(corr, camera.reshape(-1, 2)).reshape(camera.shape)
     missing = np.isnan(projector).any(axis=-1)
     if missing.any():
@@ -355,3 +363,108 @@ def solve(corr, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True):
         points[r, c] = (float(c != 0), float(r != 0))
     return {"to": to, "mesh": {"rows": rows, "cols": cols, "smooth": bool(smooth),
                                "points": [[float(x), float(y)] for x, y in points.reshape(-1, 2)]}}
+
+
+SPAN_CELLS = 128                # span(): the (u, v) grid a projector's share of a target is found on
+SPAN_LEAST = 4                  # ... and the fewest cells across and down a share may have
+LOOKUP_RADIUS = 6               # lookup()'s, in camera px: span() keeps that far inside the decoded part
+
+
+def _largest_rectangle(cover):
+    """The largest all-True axis-aligned rectangle of a bool (rows, cols) array: (r0, c0, r1,
+    c1), r1 and c1 one past its last, or None."""
+    rows, cols = cover.shape
+    heights = np.zeros(cols, int)
+    best, area = None, 0
+    for r in range(rows):
+        heights = np.where(cover[r], heights + 1, 0)
+        stack = []                              # columns with rising heights
+        for c in range(cols + 1):
+            hgt = heights[c] if c < cols else 0
+            start = c
+            while stack and stack[-1][1] >= hgt:
+                start, top = stack.pop()
+                if top * (c - start) > area:
+                    area, best = top * (c - start), (r - top + 1, start, r + 1, c)
+            stack.append((start, hgt))
+    return best
+
+
+def span(corr, quad, cells=SPAN_CELLS):
+    """A projector's share of a target (#364): the largest axis-aligned rectangle (u0, v0, u1,
+    v1) of the target quad's (u, v) (`quad` camera px in pin order, as solve's) that its scan
+    decoded all over, LOOKUP_RADIUS px inside the decoded part's edges so lookup() finds every
+    point of it; None where it covers too little of the target (SPAN_LEAST cells each way)."""
+    import cv2
+    corners = np.asarray(quad, dtype=float).reshape(4, 2)
+    h = regions.homography(regions.UNIT, [tuple(p) for p in corners])
+    if h is None or not _convex(corners):
+        raise ScanError("the target's corners on the camera picture are degenerate: they must make a "
+                        "convex quad, in order round it")
+    k = 2 * LOOKUP_RADIUS + 1
+    inner = cv2.erode(corr.valid.astype(np.uint8), np.ones((k, k), np.uint8), borderValue=0) > 0
+    centres = (np.arange(cells) + 0.5) / cells
+    us, vs = np.meshgrid(centres, centres)
+    at = meshes.through(h, np.stack([us, vs], axis=-1))
+    xs, ys = np.round(at[..., 0]).astype(int), np.round(at[..., 1]).astype(int)
+    hgt, wid = inner.shape
+    inside = (xs >= 0) & (ys >= 0) & (xs < wid) & (ys < hgt)
+    cover = np.zeros(inside.shape, bool)
+    cover[inside] = inner[ys[inside], xs[inside]]
+    best = _largest_rectangle(cover)
+    if best is None or best[2] - best[0] < SPAN_LEAST or best[3] - best[1] < SPAN_LEAST:
+        return None
+    r0, c0, r1, c1 = best
+    edge = lambda i, first: (0.0 if first else 1.0) if i in (0, cells) else (i + (0.5 if first else -0.5)) / cells   # noqa: E731
+    return (edge(c0, True), edge(r0, True), edge(c1, False), edge(r1, False))
+
+
+def across(corrs, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True):
+    """One target across several projectors (#364, stage 2 of #309): `corrs` {projector key:
+    its Correspondence, all of one camera picture}, `quad` the target's corners on that picture.
+    For each projector that covers some of it: its share of the picture (span(), a surface's
+    input region "from"), the corner pin and mesh that aim that share at its part of the target
+    (solve() with the region), and soft edges [left, right, top, bottom] where its share
+    overlaps a neighbour's in a straight band: the band's width as a share of each one's region,
+    so both blend over the same part of the picture and add up to 1 through the blend curve.
+    Returns {"surfaces": {key: {"span", "from", "to", "mesh", "soft"}}, "outside": [keys that
+    cover too little of it], "warnings": [text]}. Raises ScanError (a degenerate quad, scans of
+    different camera pictures, or no projector covering it)."""
+    if len({c.valid.shape for c in corrs.values()}) > 1:
+        raise ScanError("the scans are of different camera pictures: scan every projector with the camera where it is now")
+    spans, outside = {}, []
+    for key, corr in corrs.items():
+        got = span(corr, quad)
+        (outside.append(key) if got is None else spans.__setitem__(key, got))
+    if not spans:
+        raise ScanError("no projector covers the target: is it on the camera picture where the projectors light?")
+    soft = {k: [0.0, 0.0, 0.0, 0.0] for k in spans}
+    warnings = []
+    for a, (au0, av0, au1, av1) in spans.items():
+        aw, ah = au1 - au0, av1 - av0
+        for b, (bu0, bv0, bu1, bv1) in spans.items():
+            if a == b:
+                continue
+            across_ = min(au1, bu1) - max(au0, bu0)          # how much they share across, and down
+            down = min(av1, bv1) - max(av0, bv0)
+            if across_ <= 0 or down <= 0:
+                continue
+            if down >= 0.5 * ah and bu0 > au0 and bu1 > au1:          # b on a's right
+                soft[a][1] = max(soft[a][1], across_ / aw)
+            if down >= 0.5 * ah and bu0 < au0 and bu1 < au1:          # on its left
+                soft[a][0] = max(soft[a][0], across_ / aw)
+            if across_ >= 0.5 * aw and bv0 > av0 and bv1 > av1:       # below it
+                soft[a][3] = max(soft[a][3], down / ah)
+            if across_ >= 0.5 * aw and bv0 < av0 and bv1 < av1:       # above it
+                soft[a][2] = max(soft[a][2], down / ah)
+    from .mapping import SOFT_MOST
+    out = {}
+    for key, (u0, v0, u1, v1) in spans.items():
+        edges = soft[key]
+        if any(e > SOFT_MOST for e in edges):
+            warnings.append(f"{key}: an overlap wider than half its share; its soft edge stops at half, so the blend there won't add up to 1")
+            edges = [min(e, SOFT_MOST) for e in edges]
+        solved = solve(corrs[key], quad, rows, cols, smooth, region=(u0, v0, u1, v1))
+        out[key] = {"span": [u0, v0, u1, v1], "from": [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                    "to": solved["to"], "mesh": solved["mesh"], "soft": [round(e, 6) for e in edges]}
+    return {"surfaces": out, "outside": outside, "warnings": warnings}

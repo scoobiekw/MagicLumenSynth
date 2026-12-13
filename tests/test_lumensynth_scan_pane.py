@@ -86,7 +86,7 @@ def test_apply_camera_maps_the_surface_as_one_undo_step(host, world):
     assert np.allclose(s["to"], want["to"]) and np.allclose(s["mesh"]["points"], want["mesh"]["points"])
     assert s["mesh"]["rows"] == 12 and s["mesh"]["smooth"] is True
     assert s["flip"] == [True, False] and s["soft"] == [0, 0.1, 0, 0]     # a layer over the surface
-    assert s["camera"] == {"quad": rel, "rows": 12, "cols": 12}           # kept, to apply again
+    assert s["camera"] == {"quad": rel, "rows": 12, "cols": 12, "light": [0, 0, 1, 1]}    # kept, to apply again
     host.apply_edits([{"op": "map_undo", "id": "map1"}])
     assert host.mapping("map1")["mapping"] == before
 
