@@ -433,9 +433,10 @@ On the PTZ module, so the scan sees a steady picture:
 - [ ] Then the others, one at a time, and check the overlaps line up (Check: white, Edit).
 - [ ] Route A (a splitter): a scan draws its patterns across the whole Mapping's output, so
   all three projectors show them at once, and in the overlaps two projectors' stripes land on
-  top of each other. Unless the scan can limit its patterns to one surface's tile, scan with
-  route B for now (separate outputs, or one projector at a time on the splitter, with the
-  others' surfaces hidden through their **visible** parameter), and note how it went.
+  top of each other. Unless the scan can limit its patterns to one surface's tile, scan one
+  projector at a time: **AV mute** (or close the lens shutter of) the others, so only one
+  projector lights the screen. The patterns bypass the surfaces, so hiding a surface doesn't
+  help. Or scan with route B (separate outputs). Note how it went.
 
 **Write down**: what landed, the scan's time, the pin and mesh error you see on the wall, and
 anything the scan or pane got wrong. Keep the scan's saved result (#342 keeps it in the
