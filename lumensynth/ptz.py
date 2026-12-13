@@ -210,7 +210,9 @@ TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), fo
                   notes="Measured on #274 (2026-12-12): pan 96.5 counts/deg, tilt 90.9; "
                         "absolute moves ignore their speed and clamp at the end stops; gain takes 0..99, "
                         "shutter 7..22; focus only drives (a direct position is ignored), ~50 units/s "
-                        "at speed 7, and its white balance mode reads EE")
+                        "at speed 7, and its white balance mode reads EE. Presets: a Sony-style preset reset "
+                        "(81 01 04 3F 00 pp) lost a different preset on it (#274): don't send one; the "
+                        "module never does")
 PROFILES = {p.name.lower(): p for p in (SONY, TONGVEO)}
 
 
