@@ -96,8 +96,11 @@ A profile with, per camera model:
    previous step's f), match features, and take f = shift / tan(counts ÷ counts per degree).
 3. Record f, horizontal and vertical field of view. Interpolate between steps in ln f: f grows
    faster towards tele.
-4. If the tele end finds no matches (too little detail, or autofocus hunting), record it as not
-   measured rather than guessing.
+4. If the tele end finds no matches, check focus first: at tele the closest focus distance may be
+   beyond nearby targets (the Tongveo's was about 3 m or more), so aim at something farther and
+   brighter. Check with a second method: the scale between the last measured zoom and tele at the
+   same aim, through a homography (f_tele = f_previous × scale). If neither matches, record it as
+   not measured rather than guessing.
 
 ## 9. Repeatability and timing
 
@@ -137,7 +140,8 @@ Post the table on the camera's issue (or the PTZ module's, #274) and add the pro
 | Pan counts per degree | 96.5 (±3%) | |
 | Tilt counts per degree | 90.9 (±3%) | |
 | f at wide (1080p) | ~3700 px, HFOV 29° | |
-| f at tele | ~26 600 px at zoom 1198 (HFOV 4.1°); 1437 not measured | |
+| f at tele | ~56 500 px at zoom 1437 (HFOV 1.95°, ~15× wide); 26 600 at 1198 | |
+| Closest focus at tele | about 3 m or more (things at 2–3 m stay blurred) | |
 | Return error, direct | 6–14 px (0.07–0.1°) | |
 | Return error, same side | 2–4 px (0.05° wide, 0.02° at zoom 800) | |
 | Backlash | pan ~5–6 counts, tilt ~2–3 counts | |
