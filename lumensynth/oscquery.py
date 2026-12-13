@@ -43,6 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import groups as groups_module, routers
 from .feedback import Throttle, changed
+from .host import MAX_CANVAS
 from .messages import PREFIX
 from .osc import build_message
 from .viewer_feed import (CLOSE_TOO_BIG, OPCODE_BINARY, OPCODE_CLOSE, OPCODE_PING, OPCODE_PONG,
@@ -141,6 +142,10 @@ def namespace(host, libs):
                                       "VALUE": [float(host.stage_white)], "RANGE": [{"MIN": 1800.0, "MAX": 10000.0}],
                                       "UNIT": ["K"], "CLIPMODE": ["both"],
                                       "DESCRIPTION": "The Stage white: the venue's white light"}
+        flat[top + "/canvas"] = {"FULL_PATH": top + "/canvas", "TYPE": "ii", "ACCESS": READ_WRITE,
+                                 "VALUE": [int(v) for v in host.size], "RANGE": [{"MIN": 1, "MAX": MAX_CANVAS}] * 2,
+                                 "UNIT": ["px", "px"], "CLIPMODE": ["none", "none"],
+                                 "DESCRIPTION": "The canvas the patch runs at: width and height"}
         instances = dict(host.graph.instances) if host.graph else {}
         for inst in instances.values():
             base = f"{top}/{inst.id}"

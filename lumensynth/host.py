@@ -127,6 +127,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to MAX_CANVAS px a side
+                                           (canvas_size): kept in the patch
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py): play, pause, or
                                            pause at 0 s (Triggers); a Media with follow on plays
                                            where it says
@@ -302,6 +304,8 @@ RESOLUME_ADDRESS = PREFIX + "/resolume_address"
 RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
+CANVAS_ADDRESS = PREFIX + "/canvas"             # <width> <height>: the patch runs at that canvas
+MAX_CANVAS = 8192                               # px a side (canvas_size)
 FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every Full Screen off; again: back on (Ctrl+Shift+D)
 UNDO_ADDRESS = PREFIX + "/undo"                 # the node graph's Undo and Redo (graph_history.py):
 REDO_ADDRESS = PREFIX + "/redo"                 # Triggers, so MIDI learn takes them
@@ -372,6 +376,26 @@ def _canvas(size):
         raise ManifestError(f"a patch's canvas is [width, height] in px, not {size!r}") from None
     if w < 1 or h < 1:
         raise ManifestError(f"a patch's canvas is [width, height] in px, not {size!r}")
+    return w, h
+
+
+def canvas_size(width, height):
+    """A canvas the page, OSC or the HTTP API asked for, as (width, height): whole pixels, 1 to
+    MAX_CANVAS a side, each an int, a whole float or its text ("5000", as a form or an OSCQuery
+    client sends it). ValueError says why one isn't."""
+    def side(v):
+        if isinstance(v, str):
+            try:
+                v = float(v.strip())
+            except ValueError:
+                v = None
+        n = whole(v)
+        if n is None:
+            raise ValueError(f"a canvas is whole pixels, not {v!r}")
+        return n
+    w, h = side(width), side(height)
+    if not (1 <= w <= MAX_CANVAS and 1 <= h <= MAX_CANVAS):
+        raise ValueError(f"a canvas is 1 to {MAX_CANVAS} px a side, not {w} × {h}")
     return w, h
 
 
@@ -490,6 +514,7 @@ class Host:
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
+        self._pending_canvas = None         # (w, h) a canvas message from another thread asked for
         self._queued = []                   # waiting to land, as fired: [(beat, instance, trigger or
                                             # quantized parameter, its new value or None)]
         self._held = {}                     # a Matrix's changes held for Take (matrix.py):
@@ -961,6 +986,11 @@ class Host:
                 except ValueError as e:                     # ManifestError is a ValueError
                     log.warning("ignored control message %s [%r]: can't load the patch: %s",
                                 PATCH_LOAD, pending[0], e)
+            size, self._pending_canvas = self._pending_canvas, None
+            if size is not None:
+                ok, why = self._resize(size)
+                if not ok:
+                    log.warning("ignored control message %s %r: %s", CANVAS_ADDRESS, list(size), why)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             self._land_triggers()
@@ -1103,6 +1133,8 @@ class Host:
         name = address_key(address)
         if name == PATCH_LOAD:
             return self._load_message(args)
+        if name == CANVAS_ADDRESS:
+            return self._canvas_message(args)
         preset = self._preset_message(name, args)
         if preset is not None:
             return preset
@@ -1229,6 +1261,30 @@ class Host:
             self.load_patch(patch)
         except ValueError as e:                             # ManifestError is a ValueError
             return False, f"can't load the patch: {e}"
+        return True, ""
+
+    def _canvas_message(self, args):
+        """/lumensynth/canvas <width> <height>: run the patch at that canvas (canvas_size), now on
+        the thread that made the host, else at the next frame (run_frame), as a patch load is."""
+        if len(args) != 2:
+            return False, "not a canvas: <width> <height>"
+        try:
+            size = canvas_size(*args)
+        except ValueError as e:
+            return False, str(e)
+        if threading.get_ident() != self._gl_thread:
+            self._pending_canvas = size
+            return True, ""
+        return self._resize(size)
+
+    def _resize(self, size):
+        """The running patch, as it is now, loaded again at canvas `size` (GL thread, locked)."""
+        patch = self.patch()
+        patch["canvas"] = list(size)
+        try:
+            self.load_patch(patch)
+        except ValueError as e:                             # ManifestError is a ValueError
+            return False, f"can't run the patch at {size[0]} × {size[1]}: {e}"
         return True, ""
 
     # ------------------------------------------------------------ Triggers

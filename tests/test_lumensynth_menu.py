@@ -96,7 +96,22 @@ def test_a_bundled_patch_says_what_it_teaches_in_its_tooltip():
 
 def test_edit_offers_the_canvas_sizes_with_the_current_one_checked():
     sizes = item(menu_of(menu.build("main", CTX), "Edit"), "Canvas size")["items"]
-    assert [(i["label"], i["checked"]) for i in sizes] == [("1280 × 720", False), ("1920 × 1080", True)]
+    assert [(i["label"], i.get("checked")) for i in sizes if "label" in i] == [
+        ("1280 × 720", False), ("1920 × 1080", True), ("Custom…", None)]
+
+
+def test_canvas_size_offers_a_custom_size_and_lists_the_current_one_when_it_isnt_a_preset():
+    # a projection rig's canvas (scoobiekw/MagicLumenSynth#353): typed in, as Custom... asks
+    sizes = item(menu_of(menu.build("main", {**CTX, "canvas": [5184, 1080]}), "Edit"), "Canvas size")["items"]
+    assert [(i.get("label"), i.get("checked")) for i in sizes] == [
+        ("1280 × 720", False), ("1920 × 1080", False), ("5184 × 1080", True), (None, None), ("Custom…", None)]
+    assert sizes[2]["action"] == "canvas" and sizes[2]["args"] == {"width": 5184, "height": 1080}
+    custom = sizes[-1]
+    assert custom["action"] == "canvas_custom" and custom["args"] == {"width": 5184, "height": 1080}
+    assert "canvas_custom" in menu.ACTIONS
+    # with no patch running (no GL) there is no current size to start from
+    custom = item(item(menu_of(menu.build("main", {**CTX, "canvas": None}), "Edit"), "Canvas size")["items"], "Custom…")
+    assert custom["args"] == {}
 
 
 def test_panes_move_between_windows_and_a_pane_window_can_close_itself():
