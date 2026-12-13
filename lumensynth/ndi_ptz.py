@@ -246,7 +246,7 @@ class Worker:
                 return
             if self.ptz is not None:
                 self._urgent += [(self.ptz, *s) for s in STOPS]
-            self.ptz, self.slots, self.refused = ptz, {}, set()
+            self.ptz, self.slots, self.refused, self.error = ptz, {}, set(), None
         self._wake.set()
 
     def send(self, kind, method, args=()):
@@ -325,6 +325,7 @@ class Worker:
             self.sent.append((self.clock(), kind, method, tuple(args)))
             del self.sent[:-self.SENT_KEPT]
             if ptz is self.ptz:
+                self.error = None
                 if ok is False:
                     self.refused.add(kind)
                 else:
