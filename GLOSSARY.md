@@ -304,6 +304,10 @@ _Avoid_: lookup table, pixel map
 Several projectors scanned in turn with one camera that stays put (#363). Each projector shows the patterns while the others are black. A projector here is a Mapping, or one surface's part of a Mapping's output (a splitter's tile). A first pass flashes each one white to find the ones the camera sees. Their **Correspondence maps** share the camera picture, so where two or more decoded is an overlap, and where none did is a gap.
 _Avoid_: multi-scan, batch scan
 
+**Target**:
+In camera mapping, a quad on a **Scan set**'s camera picture that one picture should fill, shared by the projectors that light it (#364). Each projector gets a surface for it: the largest rectangle of the picture that the projector covers (its input region), aimed at its part of the target, with soft edges where neighbours overlap.
+_Avoid_: screen (that is a display, or the real surface), zone
+
 **Mask**:
 A shape on a Mapping's output, after the warp, that blacks out its inside (or, inverted, keeps only its inside), with a feather, an on/off and rounded (bezier) points (#71). Moving a surface never moves a mask. What it leaves of each pixel is the mask's own coverage, not a field's **Coverage**.
 _Avoid_: matte, cut-out
