@@ -1,7 +1,7 @@
 {
   "format": 5,
-  "name": "Mapping: three projectors through one splitter",
-  "description": "The three-projector blend through a Datapath FX4 or Matrox TripleHead: one 5760 x 1080 Mapping, one surface per projector pinned to its third, each soft where it overlaps its neighbour. Until Combine output lands, the way to drive a splitter.",
+  "name": "Mapping: three projectors through a 4K quad splitter",
+  "description": "The three-projector blend through a 4K-to-four-1080p wall controller: one 3840 x 2160 Mapping, a surface per projector pinned to its tile (1 2 / 3 4, left to right, top to bottom), tile 4 black. Until Combine output lands, the way to drive a splitter.",
   "canvas": [
     5184,
     1080
@@ -191,20 +191,20 @@
     },
     {
       "id": "splitter",
-      "name": "Splitter",
+      "name": "Quad splitter",
       "module": "mapping",
       "seed": 9,
       "params": {
-        "sender": "Splitter",
-        "width": 5760,
-        "height": 1080
+        "sender": "Quad splitter",
+        "width": 3840,
+        "height": 2160
       },
       "mapping": {
         "masks": [],
         "surfaces": [
           {
             "id": "surface1",
-            "name": "Left projector",
+            "name": "Left projector (tile 1)",
             "input": 1,
             "from": [
               [
@@ -230,16 +230,16 @@
                 0.0
               ],
               [
-                0.333333,
+                0.5,
                 0.0
               ],
               [
-                0.333333,
-                1.0
+                0.5,
+                0.5
               ],
               [
                 0.0,
-                1.0
+                0.5
               ]
             ],
             "flip": [
@@ -256,7 +256,7 @@
           },
           {
             "id": "surface2",
-            "name": "Middle projector",
+            "name": "Middle projector (tile 2)",
             "input": 2,
             "from": [
               [
@@ -278,20 +278,20 @@
             ],
             "to": [
               [
-                0.333333,
+                0.5,
                 0.0
               ],
               [
-                0.666667,
+                1.0,
                 0.0
               ],
               [
-                0.666667,
-                1.0
+                1.0,
+                0.5
               ],
               [
-                0.333333,
-                1.0
+                0.5,
+                0.5
               ]
             ],
             "flip": [
@@ -308,7 +308,7 @@
           },
           {
             "id": "surface3",
-            "name": "Right projector",
+            "name": "Right projector (tile 3)",
             "input": 3,
             "from": [
               [
@@ -330,19 +330,19 @@
             ],
             "to": [
               [
-                0.666667,
-                0.0
+                0.0,
+                0.5
               ],
               [
-                1.0,
-                0.0
+                0.5,
+                0.5
               ],
               [
-                1.0,
+                0.5,
                 1.0
               ],
               [
-                0.666667,
+                0.0,
                 1.0
               ]
             ],
@@ -379,7 +379,7 @@
     },
     {
       "id": "view_splitter",
-      "name": "Splitter output (5760 x 1080): left, middle, right",
+      "name": "Splitter output (3840 x 2160): tiles 1 2 / 3 4",
       "module": "viewer",
       "params": {
         "follows": "its_wire"

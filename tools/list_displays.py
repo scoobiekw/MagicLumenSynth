@@ -17,6 +17,8 @@ It warns when:
   them, and frame-rate beats in motion across a blend);
 - with --expect, a projector's mode isn't that size (the Mappings' Width and Height should be its
   native size, and Windows may have picked another);
+- with --hz, a projector (or splitter) display isn't at that refresh rate (a 4K splitter input
+  often comes up at 30 Hz);
 - with --projectors, there are fewer displays than projectors plus the one the app runs on.
 
 Display 1 is Windows' main display. The app's own window is taken to be on it (--app says
@@ -60,13 +62,13 @@ def listed():
         glfw.terminate()
 
 
-def report(displays, expect=None, projectors=None, app=1):
+def report(displays, expect=None, projectors=None, app=1, hz=None):
     """(lines, warnings) for `displays` as listed() gives them; display `app` (1-based) has the
     app's own window, and the others are the projectors."""
     lines = []
     for (n, d), raw in zip(enumerate(named([r[:7] for r in displays]), 1), displays):
-        hz, scale = raw[6], raw[7]
-        lines.append(f"{n}: {d.name}  {d.width} x {d.height}  {hz} Hz  scaling {round(scale * 100)} %  "
+        rate, scale = raw[6], raw[7]
+        lines.append(f"{n}: {d.name}  {d.width} x {d.height}  {rate} Hz  scaling {round(scale * 100)} %  "
                      f"at ({d.x}, {d.y})  {d.device}".rstrip()
                      + ("  [the app's]" if n == app else "  [projector?]"))
     warn = []
@@ -83,6 +85,11 @@ def report(displays, expect=None, projectors=None, app=1):
             if (r[4], r[5]) != tuple(expect):
                 warn.append(f"display {n} ({r[0]}) is {r[4]} x {r[5]}, not {expect[0]} x {expect[1]}: "
                             "set its native resolution (Display resolution), or the Mapping's Width and Height to match")
+    if hz:
+        for n, r in rest:
+            if r[6] != hz:
+                warn.append(f"display {n} ({r[0]}) is at {r[6]} Hz, not {hz}: set it in Advanced display "
+                            "(and check the splitter's EDID offers it)")
     if projectors is not None and len(rest) < projectors:
         warn.append(f"{len(displays)} display(s): {projectors} projector(s) and the app's own need {projectors + 1}. "
                     "Check the cables, the projectors' inputs, and Settings > System > Display > "
@@ -94,6 +101,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--expect", type=size, help="each projector's native size, such as 1920x1080")
     ap.add_argument("--projectors", type=int, help="how many projectors should be connected")
+    ap.add_argument("--hz", type=int, help="the refresh rate every projector or splitter display should have, such as 60")
     ap.add_argument("--app", type=int, default=1, help="the display the app's own window is on (default 1, the main display)")
     args = ap.parse_args(argv)
     try:
@@ -101,7 +109,7 @@ def main(argv=None):
     except Exception as e:
         print(f"Couldn't list the displays: {e}", file=sys.stderr)
         return 2
-    lines, warn = report(displays, args.expect, args.projectors, args.app)
+    lines, warn = report(displays, args.expect, args.projectors, args.app, args.hz)
     print("\n".join(lines) or "No displays found.")
     for w in warn:
         print("WARNING: " + w)

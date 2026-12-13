@@ -206,13 +206,15 @@ the blend plan is square at 288 px, the Wall is the canvas, each neighbour sends
 in each overlap's middle, and the ramp runs white to black. `docs/projector-test-plan.md` starts
 from it.
 
-## `mapping_splitter_three_projectors.json`: Mapping: three projectors through one splitter
+## `mapping_quad_splitter_three_projectors.json`: Mapping: three projectors through a 4K quad splitter
 
-The three-projector patch's canvas and test picture, for a splitter (Datapath FX4, Matrox
-TripleHead2Go): one **Mapping**, **Splitter**, at 5760 × 1080, with three surfaces, each pinned
-to its third (0-⅓, ⅓-⅔, ⅔-1 of the output) and showing its own input (picture1-3, each from a
-neutral per-projector **match** Color), with the three-projector patch's input regions and soft
-edges. `tests/test_lumensynth_patches.py` checks each third is what that patch's Mapping sends.
+The three-projector patch's canvas and test picture, for a 4K-to-quad-1080p wall controller (one
+3840 × 2160 input cut 2 × 2, tiles numbered left to right, top to bottom): one **Mapping**, **Quad
+splitter**, at 3840 × 2160, with three surfaces pinned to tiles 1-3 (top-left, top-right,
+bottom-left), each showing its own input (picture1-3, each from a neutral per-projector
+**match** Color), with the three-projector patch's input regions and soft edges; tile 4 has no
+surface. `tests/test_lumensynth_patches.py` checks each tile is what that patch's Mapping sends,
+and tile 4 is black.
 Until Combine output (#197) lands, this is how a splitter is driven.
 
 ## `video_rack.json`: Video effects rack: another app's picture

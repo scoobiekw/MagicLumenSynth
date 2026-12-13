@@ -91,8 +91,9 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
   own projector's. The blend helper then refuses an overlap in px and can't keep every one
   square (#352). Set each surface's input region and soft edges by hand instead: [the run
   sheet](../projector-test-plan.md#unmatched-projectors) has the recipe.
-- **A splitter** (Datapath FX4, Matrox TripleHead2Go): use [Mapping: three projectors through
-  one splitter](mapping_splitter_three_projectors.md).
+- **A splitter** (a 4K-to-quad-1080p wall controller, or a Datapath FX4 or Matrox
+  TripleHead2Go): use [Mapping: three projectors through a 4K quad
+  splitter](mapping_quad_splitter_three_projectors.md).
 
 ## Try this
 

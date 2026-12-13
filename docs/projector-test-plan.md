@@ -11,23 +11,29 @@ down, not just "fine": the next build sessions will work from your notes.
 **What we know about the rig** (the user's answers, 2026-12-12):
 - **Two or three projectors, unmatched**: different models, resolutions and brightness. The
   specifics come on the day, so step 1 records them first.
-- **Driven through a splitter** (a Datapath FX4 or a Matrox TripleHead2Go), not separate GPU
-  outputs. Windows sees the splitter as one wide display.
+- **Driven through a splitter**, not separate GPU outputs: most likely a **4K-to-quad-1080p wall
+  controller**, one 3840 × 2160 (UHD) input cut 2 × 2 into four 1920 × 1080 outputs, numbered
+  **left to right, top to bottom** (tile 1 top-left, 2 top-right, 3 bottom-left, 4
+  bottom-right). The projectors take tiles 1, 2 (and 3); the spare tile is black. A Datapath
+  FX4 or Matrox TripleHead2Go in a 1 × 3 row is the alternative. Either way, Windows sees the
+  splitter as one display.
 - **Cables**: plenty of short runs, plus HDBaseT and HDMI-over-fibre extenders.
 - **The camera scan is a priority**: step 6 has real time for it.
 - **Screen**: not known yet. A **flat** screen is assumed; Bend (7.3) is there if it curves.
 
 **Two routes**, and the sheet covers both:
-- **A. Through the splitter** (the plan): one Mapping at the splitter's input size, a surface
-  per projector. Patch: **Mapping: three projectors through one splitter**
-  ([guide](patches/mapping_splitter_three_projectors.md)).
+- **A. Through the splitter** (the plan): one Mapping at the splitter's input size (3840 ×
+  2160), a surface per projector, each pinned inside its tile. Patch: **Mapping: three
+  projectors through a 4K quad splitter** ([guide](patches/mapping_quad_splitter_three_projectors.md)).
 - **B. Separate GPU outputs** (the fallback, or to compare): one Mapping per projector. Patch:
   **Mapping: three projectors, edge-blended** ([guide](patches/mapping_three_projector_blend.md)).
 
 **Combine output (#197) isn't built yet, and the test doesn't need it.** Route A works today.
 What it lacks until #197 lands: the blend helper can't set up the surfaces of one Mapping (5.1
 does it by hand); **Keystone**, the **test card** and **Blackout** cover all the projectors at
-once; and a corner pinned past its tile's edge spills onto the neighbouring projector. Each step
+once; and a corner pinned past its tile's edge spills onto another projector. A session is
+building #197 around this 2 × 2 layout now; if it lands before the day, its path replaces 5.1's
+hand-set surfaces. Each step
 says where that matters.
 
 **Words**: the app's own words are in **bold**, as [GLOSSARY.md](../GLOSSARY.md) defines them.
@@ -65,14 +71,16 @@ keep the camera block and shorten 7.
   ```
 - [ ] **Pre-flight on the show PC**, with the splitter (or a spare monitor) connected:
   ```powershell
-  .venv\Scripts\python.exe tools\list_displays.py --expect 5760x1080 --projectors 1
+  .venv\Scripts\python.exe tools\list_displays.py --expect 3840x2160 --hz 60 --projectors 1
   ```
   It lists the displays as **View > Projector window** numbers them, with size, refresh rate and
-  Windows scaling. It warns about scaling that isn't 100 %, refresh rates that differ, a display
-  that isn't the `--expect` size, and too few displays. Through a splitter the projectors are
-  **one** display: `--expect 5760x1080` for three 1920 × 1080 tiles, `3840x1080` for two. For
-  route B use `--expect 1920x1080 --projectors 3`. It takes display 1 (Windows' main display)
-  to be the control monitor; if the control monitor is another, add `--app <its number>`.
+  Windows scaling. It warns about scaling that isn't 100 % (Windows often puts a 4K display at
+  150 %), refresh rates that differ, a display that isn't the `--expect` size or the `--hz`
+  refresh, and too few displays. Through a splitter the projectors are **one** display:
+  `--expect 3840x2160` for the quad controller (`5760x1080` for an FX4 or TripleHead2Go with
+  three tiles in a row). For route B: `--expect 1920x1080 --hz 60 --projectors 3`. It takes
+  display 1 (Windows' main display) to be the control monitor; if the control monitor is
+  another, add `--app <its number>`.
 - [ ] **Self-test** the window and preview on that PC:
   ```powershell
   .venv\Scripts\python.exe -m lumensynth --self-test
@@ -87,9 +95,10 @@ keep the camera block and shorten 7.
 - [ ] **Make the session folder** (step 9), and copy this sheet into it to write on.
 
 **Bring**: a spare known-good cable per run; **active** DP → HDMI adapters (passive ones often
-stop at 1080p30 or hand over the wrong mode); the splitter's power supply and its configuration
-software on the show PC (Datapath **Wall Designer** for an FX4, Matrox **PowerDesk** for a
-TripleHead2Go); the extenders' manuals (EDID switch settings); a tape measure; masking tape; a
+stop at 1080p30 or hand over the wrong mode); a **certified high-speed HDMI 2.0 cable** (or a
+DisplayPort-to-HDMI 2.0 adapter) for the 4K input, since 4K at 60 Hz needs one; the splitter's
+manual, power supply and remote, and any configuration software (Datapath **Wall Designer** for
+an FX4, Matrox **PowerDesk** for a TripleHead2Go); the extenders' manuals (EDID switch settings); a tape measure; masking tape; a
 phone on a small tripod (a light-meter app helps in 5.3); the PTZ camera, its converter, a USB 3
 port, and a network cable for VISCA.
 
@@ -121,33 +130,54 @@ Do this first, while they warm up (15–30 minutes before judging colour or brig
 ### 2.1 The splitter
 
 A splitter shows the GPU one display (its **input mode**, from the **EDID** it sends the GPU),
-and cuts the picture into tiles, one per output (its **output layout**). Set it up in its own
-software before Windows.
+and cuts the picture into tiles, one per output (its **output layout**). Set it up (front panel,
+remote or software) before Windows.
 
-- [ ] **Output layout**: 1 × 3 (or 1 × 2 for two projectors), left to right in the same order
-  as L, M, R. **Bezel compensation off** (projectors have no bezels; the overlap is made in the
-  app, not by the splitter).
-- [ ] **Input mode / EDID**: the sum of the tiles, at **60 Hz**: 5760 × 1080 for three 1920 ×
-  1080 tiles, 3840 × 1080 for two. The splitter offers this mode to the GPU through its EDID.
-- [ ] **Each output's mode**: the projector's native resolution, if the splitter allows a mode
-  per output (an FX4's regions can each be scaled to their output). If it only sends one mode to
-  every output (a TripleHead2Go does), choose the one most of the projectors take natively; a
-  projector of another native size then scales it, and its picture is a little softer. Note
-  which.
-- [ ] **No scaling or cropping inside the splitter** beyond cutting the tiles: each tile should
-  be exactly 1/3 (or 1/2) of the input, pixel for pixel.
+**The 4K quad wall controller** (the plan):
 
-**Good**: every projector shows its third of the desktop (drag a window across: it moves from L
-to M to R with no gap or repeat at the tile edges). **Write down**: the splitter's model and
-firmware, the input mode, the output layout, each output's mode, and its EDID setting.
+| Tile | Output | Its part of the 3840 × 2160 input (px) | Projector |
+|---|---|---|---|
+| 1 | top-left | x 0–1920, y 0–1080 | **L** |
+| 2 | top-right | x 1920–3840, y 0–1080 | **M** (**R** with two projectors) |
+| 3 | bottom-left | x 0–1920, y 1080–2160 | **R** |
+| 4 | bottom-right | x 1920–3840, y 1080–2160 | none: black (a spare, or a check monitor) |
+
+- [ ] **Mode**: 2 × 2 **splitter / video wall** mode, each output one quarter of the input,
+  **not** a multiviewer or a "1 to 4" copy (where every output shows the whole picture).
+  **Bezel compensation off**: the overlap is made in the app, not by the controller.
+- [ ] **Input mode / EDID**: **3840 × 2160 at 60 Hz**. Many such controllers default to, or only
+  take, 4K at **30 Hz**, or 60 Hz in YCbCr 4:2:0. Look for an EDID setting (a switch or menu
+  item) offering 4K60 4:4:4 / RGB, and check what the GPU actually sends (2.3). Write down what
+  you got: 30 Hz shows as stutter in moving content, and 4:2:0 as soft coloured edges on the
+  grid.
+- [ ] **Each output's mode**: the controller sends 1920 × 1080 to each output. A projector of
+  another native size (1920 × 1200, 1280 × 800) scales it: a little softer, and (for 16:10) with
+  bars or a stretch, depending on its aspect setting. Set its aspect to **normal / native**
+  (no stretch), and note which.
+- [ ] **No scaling or cropping inside the controller** beyond cutting the tiles: each output
+  should be exactly its quarter, pixel for pixel.
+- [ ] **Cables to the projectors**: tiles 1, 2 and 3. Mark which cable carries which tile.
+
+**FX4 or TripleHead2Go in a row** (the alternative): output layout 1 × 3 (or 1 × 2), left to
+right as L, M, R; input mode the sum of the tiles at 60 Hz, 5760 × 1080 (3840 × 1080 for two);
+each output the projector's native mode if the box allows a mode per output (an FX4's regions
+can each be scaled to their output; a TripleHead2Go sends one mode to all).
+
+**Good**: each projector shows its tile of the desktop, and tile 4 the fourth quarter (drag a
+window around: it moves from tile to tile with no gap or repeat at the edges). **Write down**:
+the controller's make, model and firmware, its mode, its EDID setting, the input mode and
+refresh the GPU sends, and which tile feeds which projector.
 
 ### 2.2 Extenders (HDBaseT, HDMI over fibre)
 
 For each run with an extender in it:
 
-- [ ] **EDID through the extender**: set it to pass the projector's EDID through (or the
-  splitter's, from the GPU's side), not a fixed EDID of its own, unless that fixed one is
-  the mode you want. Its manual names the switch.
+- [ ] **Where the extenders go**: on the 1080p runs from the splitter to the projectors, not on
+  the 4K input. Many HDBaseT extenders carry 4K only at 30 Hz or in 4:2:0; 1080p60 they all
+  carry. Keep the PC next to the splitter, with a short HDMI 2.0 cable between them.
+- [ ] **EDID through the extender**: set it to pass the projector's EDID through to the
+  splitter, not a fixed EDID of its own, unless that fixed one is 1080p60. Its manual names the
+  switch.
 - [ ] **The mode actually received**: read it from the **projector's** own source / information
   menu, not from Windows: resolution, **refresh rate (60 Hz, not 30 or 50)**, and colour
   format. Compare it with what the splitter sends.
@@ -168,10 +198,12 @@ Settings > System > Display:
 
 - [ ] **Extend these displays** (never duplicate). The control monitor is the **main display**,
   with the app's window on it.
-- [ ] The splitter's display (route A), or each projector (route B): **Scale 100 %**, **Display
-  resolution** the splitter's input mode (5760 × 1080), landscape. (A ceiling-mounted projector
+- [ ] The splitter's display (route A), or each projector (route B): **Scale 100 %** (Windows
+  usually puts a 4K display at 150 %: change it), **Display resolution** the splitter's input
+  mode (3840 × 2160), landscape. (A ceiling-mounted projector
   flips the picture in its own menu, not in Windows.)
-- [ ] Advanced display: **60 Hz**. Route B: the same refresh rate on every projector; different
+- [ ] Advanced display: **60 Hz** (not 30). The GPU's own panel shows what it sends: on NVIDIA,
+  Change resolution lists the refresh and the output colour format. Route B: the same refresh rate on every projector; different
   rates make the windows swap at different times, which judders across a blend.
 - [ ] In the GPU's panel, set the splitter's (or each projector's) output to **RGB, full range**.
   HDMI often defaults to "limited" 16–235, which lifts black and shows as a grey band in a
@@ -190,26 +222,26 @@ the splitter (or which feeds which projector).
   $logs = "$env:USERPROFILE\Documents\MagicLumenSynth projector test\<date>\logs"; New-Item -ItemType Directory -Force $logs | Out-Null; cmd /c ".venv\Scripts\python.exe -m lumensynth 2>&1" | Tee-Object -FilePath "$logs\lumensynth.log"
   ```
 - [ ] **File > Open patch**:
-  - Route A: **Mapping: three projectors through one splitter**. One Mapping, **Splitter**, at
-    5760 × 1080, with three surfaces, **Left / Middle / Right projector**, one per third.
+  - Route A: **Mapping: three projectors through a 4K quad splitter**. One Mapping, **Quad
+    splitter**, at 3840 × 2160, with three surfaces, **Left / Middle / Right projector (tile 1 /
+    2 / 3)**, each pinned to its quadrant; tile 4 is black.
   - Route B: **Mapping: three projectors, edge-blended**. Three Mappings at 1920 × 1080.
 
   Both have a 5184 × 1080 canvas: three 1920 px projectors overlapping by 288 px (15 %). The
   picture is a grey ramp (white at the top, black at the bottom), a cyan grid and magenta
   circles, and each projector has a **match** Color (neutral for now, 5.3).
-- [ ] **Two projectors**: route A, set the Splitter's **Width** to 3840, delete the Right
-  projector surface, and pin the other two to the halves (5.1). Route B: see "Changing it for
+- [ ] **Two projectors**: route A, delete the **Right projector (tile 3)** surface; the other
+  two stay in tiles 1 and 2 (the top row), and 5.1 sets their regions for one overlap. Route B: see "Changing it for
   your projectors" in [its guide](patches/mapping_three_projector_blend.md).
 - [ ] **File > Save as** with a name of your own (`projector test 3 opened`), so the bundled
   patch stays as it is.
 - [ ] **View > Projector window > Identify screens**: each screen shows its number for 3 s.
-  Through a splitter the number spans the whole wide display (it shows on one of the
-  projectors).
-- [ ] **View > Projector window > Splitter > `<n>: <name> (5760 × 1080)`** (route B: each
+  Through a splitter the whole 4K display is one screen, so its number lands in one tile.
+- [ ] **View > Projector window > Quad splitter > `<n>: <name> (3840 × 2160)`** (route B: each
   Mapping on its own projector's screen). Esc on a projector window closes it, as the menu's
   **Close** does.
 
-**Good**: a borderless full-screen window across all three projectors, and the app's window
+**Good**: a borderless full-screen window across every tile, each projector showing its own, and the app's window
 untouched on the control monitor. The Mapping's Parameters show `… · projector window on
 <screen> at 60.0 Hz` (the rate the window presents at). **Write down**: the screen numbers, and
 the Hz. If a Mapping says **showing in a window**, the screen it remembered isn't connected:
@@ -220,14 +252,15 @@ choose it again from the menu.
 ### 4.1 Test card, tiles and size
 
 - [ ] Press **Test card** in the Mapping pane head (or T). Route A: one card across the whole
-  5760 × 1080 output, cut into three by the splitter. Route B: one card per Mapping, with its
+  3840 × 2160 output, cut into quarters by the controller: each projector shows a quarter of it,
+  so check edges and sharpness, not names. Route B: one card per Mapping, with its
   name.
 
 **Good**: every edge of the card reaches the edge of each projector's picture (nothing cut off
 by overscan or the splitter); the lines are sharp (a soft card means a mode isn't native: a
 projector scaling, or a window stretching a Mapping whose size isn't its screen's, #346); the
-circles are round on the wall. Route A: the card's lines continue from one projector into the
-next, with no jump at the tile edges. **Write down**: anything cut off, soft or stretched, and
+circles are round on the wall. Route A: each projector shows exactly its quarter, with the
+card's edge on its outer sides and no repeat of the neighbouring quarter's edge. **Write down**: anything cut off, soft or stretched, and
 on which projector.
 
 ### 4.2 Rough placement, and measuring the overlap
@@ -295,11 +328,20 @@ projectors of different resolutions (the blend helper can't do it yet, #352):
 4. Each projector's resolution then only sets how finely it draws its part. The pixels look
    square on the wall when each surface fills its projector's picture (corner pins, step 7).
 
-**Route A, the same three projectors at 1920 × 1080**: the patch already has the surfaces for a
-288 px overlap on a 5184 × 1080 canvas. For another overlap O px: the canvas is (5760 − 2·O) ×
-1080 (set it as in step 1 above), each surface's input region starts at 0, 1920 − O and 2·(1920 − O) canvas px and is 1920
-px wide, and each shared side is soft by O ÷ 1920. Or set the numbers up with the blend helper on
-route B's patch, and copy them over by hand.
+**Route A, every projector taking 1920 × 1080**: the patch already has the surfaces for a 288 px
+overlap on a 5184 × 1080 canvas. For another overlap of O projector px, with three projectors:
+
+| Surface (tile) | Input region across (canvas px) | Down | Soft % L R |
+|---|---|---|---|
+| Left (1) | 0 to 1920 | 0–1080 | 0, O ÷ 1920 |
+| Middle (2) | 1920 − O to 3840 − O | 0–1080 | O ÷ 1920, O ÷ 1920 |
+| Right (3) | 3840 − 2·O to 5760 − 2·O | 0–1080 | O ÷ 1920, 0 |
+
+The canvas is (5760 − 2·O) × 1080 (set it as in step 1 above). With two projectors (tiles 1
+and 2): Left 0 to 1920, Right 1920 − O to 3840 − O, on a (3840 − O) × 1080 canvas. Type the
+input regions in the **Input** view's **Point**, and the soft edges in **Soft % L R T B**. Each
+surface's corner pin stays its tile, as the patch has it. Or set the numbers up with the blend
+helper on route B's patch, and copy them over by hand.
 
 **Route B, matched projectors**: the **blend helper** (0.2.17), in the Mapping pane:
 - [ ] Check **Left projector**, **Middle projector** and **Right projector**, in that order.
@@ -312,8 +354,10 @@ route B's patch, and copy them over by hand.
   and a share stretches each projector differently (#352): use the unmatched recipe.
 
 **Route A, corners stay in their tiles.** With a splitter, a surface's corner pin must stay
-inside its third of the output (0–1920, 1920–3840, 3840–5760 px across): past it, the surface
-draws on the neighbouring projector. Check each corner in **Point** if in doubt.
+inside its tile: tile 1 x 0–1920 y 0–1080, tile 2 x 1920–3840 y 0–1080, tile 3 x 0–1920 y
+1080–2160 (output px). Past it, the surface draws on another projector (on the quad, the tile
+beside or below it). Check each corner in **Point** if in doubt. (In a 1 × 3 row: thirds across,
+x 0–1920, 1920–3840, 3840–5760.)
 
 **Good**: on the wall, the grid lines run on through each overlap, and the circles are round
 across the projectors. **Write down**: the canvas size, and each surface's input region and soft
@@ -545,10 +589,12 @@ crosshair and typed corners (#317, #318), the projector window (#67, #346, #350)
 
 ## 10. Fallbacks
 
-**The splitter won't give the wide mode** (Windows offers only 1920 × 1080, or the projectors
-show nothing): check its EDID setting and output layout in its software; connect the GPU
-straight to the splitter (no extender on the input); try 3840 × 1080 with two outputs. If it
-still won't, go to **route B** (separate GPU outputs) with **Mapping: three projectors,
+**The splitter won't give the 4K mode, or only at 30 Hz** (Windows offers only 1920 × 1080, or
+3840 × 2160 at 30 Hz, or the projectors show nothing): check its EDID setting and its 2 × 2 mode;
+connect the GPU straight to the splitter with a short HDMI 2.0 cable (no extender, adapter or
+switcher on the input); try another GPU port (a DisplayPort output with an active DP-to-HDMI 2.0
+adapter). 4K at 30 Hz still works for the blend, the camera scan and pinning; it only judders in
+motion, so carry on and note it. If it won't give 4K at all, go to **route B** (separate GPU outputs) with **Mapping: three projectors,
 edge-blended**: one Mapping per projector, the blend helper (for matched sizes) and Keystone
 work there.
 

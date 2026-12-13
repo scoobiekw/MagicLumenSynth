@@ -38,6 +38,13 @@ def test_what_gets_in_the_way_is_a_warning(displays, says):
     assert any(says in w for w in warn), warn
 
 
+def test_a_4k_splitter_at_30_hz_is_a_warning():
+    quad = ("4K controller", r"\\.\DISPLAY2", 2560, 0, 3840, 2160, 30, 1.0)
+    _, warn = list_displays.report([MAIN[:7] + (1.0,), quad], expect=(3840, 2160), projectors=1, hz=60)
+    assert warn == ["display 2 (4K controller) is at 30 Hz, not 60: set it in Advanced display "
+                    "(and check the splitter's EDID offers it)"]
+
+
 def test_a_size_is_width_by_height():
     assert list_displays.size("1920x1080") == (1920, 1080)
     with pytest.raises(Exception):

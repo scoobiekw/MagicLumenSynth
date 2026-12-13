@@ -41,7 +41,7 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 15 | [Bus Router: Program, Preview and Take](bus_router.md) | Program, Preview, Take, and a Router as an effect switch | |
 | 16 | [Mapping: two projectors, edge-blended](mapping_two_projector_blend.md) | one canvas across two projectors: Mappings, soft edges, the blend helper and Blend check, then Keystone and Bend | |
 | 17 | [Mapping: three projectors, edge-blended](mapping_three_projector_blend.md) | three projectors in a row, the middle one soft on both sides; a ramp, a grid and circles to judge a blend on; the starting point of [the projector run sheet](../projector-test-plan.md) | |
-| 18 | [Mapping: three projectors through one splitter](mapping_splitter_three_projectors.md) | the same blend through a Datapath FX4 or TripleHead: one Mapping, a surface per projector's tile | |
+| 18 | [Mapping: three projectors through a 4K quad splitter](mapping_quad_splitter_three_projectors.md) | the same blend through a 4K-to-quad-1080p wall controller: one 3840 × 2160 Mapping, a surface per projector's tile | |
 | 19 | [Video effects rack: another app's picture](video_rack.md) | Live inputs from other apps, through Effects | another app sending Spout, Syphon or NDI |
 | 20 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
 
