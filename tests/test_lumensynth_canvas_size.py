@@ -44,6 +44,11 @@ def test_a_canvas_that_isnt_one_says_why(w, h):
         canvas_size(w, h)
 
 
+def test_text_that_isnt_a_number_is_named_as_typed():
+    with pytest.raises(ValueError, match="'wide'"):
+        canvas_size("wide", 1080)
+
+
 def test_the_most_is_said_when_a_side_is_too_big():
     with pytest.raises(ValueError, match=f"1 to {MAX_CANVAS} px"):
         canvas_size(MAX_CANVAS + 1, 10)
@@ -95,6 +100,18 @@ def test_a_canvas_message_from_another_thread_lands_at_the_next_frame(ctx):
         t.join()
         assert answers == [True] and host.size == (64, 36)
         assert frame(host).shape[:2] == (CUSTOM[1], CUSTOM[0]) and host.size == CUSTOM
+
+
+def test_a_patch_loaded_after_a_canvas_message_keeps_its_own_canvas(ctx, tmp_path):
+    (tmp_path / "show.json").write_text('{"format": 1, "canvas": [80, 40], "instances": []}', encoding="utf-8")
+    with make_host(ctx) as host:
+        host.load_patch(PATCH)
+        for args in ((CANVAS_ADDRESS, list(CUSTOM)), ("/lumensynth/patch/load", [str(tmp_path / "show.json")])):
+            t = threading.Thread(target=host.apply_control_message, args=args)
+            t.start()
+            t.join()
+        host.run_frame()
+        assert host.size == (80, 40)
 
 
 # --- Kept like a preset size: in the patch, which reopens at start

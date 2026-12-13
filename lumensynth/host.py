@@ -383,7 +383,8 @@ def canvas_size(width, height):
     """A canvas the page, OSC or the HTTP API asked for, as (width, height): whole pixels, 1 to
     MAX_CANVAS a side, each an int, a whole float or its text ("5000", as a form or an OSCQuery
     client sends it). ValueError says why one isn't."""
-    def side(v):
+    def side(arg):
+        v = arg
         if isinstance(v, str):
             try:
                 v = float(v.strip())
@@ -391,7 +392,7 @@ def canvas_size(width, height):
                 v = None
         n = whole(v)
         if n is None:
-            raise ValueError(f"a canvas is whole pixels, not {v!r}")
+            raise ValueError(f"a canvas is whole pixels, not {arg!r}")
         return n
     w, h = side(width), side(height)
     if not (1 <= w <= MAX_CANVAS and 1 <= h <= MAX_CANVAS):
@@ -1256,6 +1257,7 @@ class Host:
             return False, f"can't read the patch: {e}"
         if threading.get_ident() != self._gl_thread:
             self._pending_patch = (args[0], patch)
+            self._pending_canvas = None                     # a canvas asked for before it: the file's wins
             return True, ""
         try:
             self.load_patch(patch)
