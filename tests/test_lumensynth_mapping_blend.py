@@ -289,3 +289,80 @@ def test_the_helper_is_undone_per_mapping_and_checks_what_it_is_given(host):
                 {"columns": 0, "rows": 1}, {"ids": ["map1", "src1"]}):
         with pytest.raises(ManifestError):
             host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1, **bad}])
+
+
+# --- The blend helper in projector px, and its plan (#303). Sizes are a real rig's: 1920 x 1080
+# projectors; the canvas is what the patch says.
+
+def rig(n, canvas, size=(1920, 1080)):
+    """n Mappings of `size` on a Flat grey, on a canvas of `canvas` px."""
+    p = patch(*[(None, {"width": size[0], "height": size[1]})] * n)
+    p["canvas"] = list(canvas)
+    return p
+
+
+def test_the_plan_finds_the_bundled_patchs_840_px_and_blending_at_it_keeps_pixels_square(host):
+    host.load_patch(rig(2, (3000, 1080)))
+    plan = host.blend_plan(["map1", "map2"], 2, 1, overlap_px=[300, 0])
+    assert plan["overlap_fit"] == [840, 0]
+    assert plan["parts"][0]["stretch"] == pytest.approx(1627.1 / 1920, abs=1e-3)   # 300 px here widens it
+    host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1, "overlap_px": [840, 0]}])
+    got = regions(host, ["map1", "map2"])
+    assert np.allclose(got["map1"][0], [[0, 0], [0.64, 0], [0.64, 1], [0, 1]], atol=1e-6)    # 1920 of 3000 px
+    assert got["map1"][1] == pytest.approx([0, 0.4375, 0, 0])                               # 840 of 1920
+    assert np.allclose(got["map2"][0], [[0.36, 0], [1, 0], [1, 1], [0.36, 1]], atol=1e-6)
+    assert got["map2"][1] == pytest.approx([0.4375, 0, 0, 0])
+    plan = host.blend_plan(["map1", "map2"], 2, 1, overlap_px=[840, 0])
+    assert [p["stretch"] for p in plan["parts"]] == pytest.approx([1, 1])
+    assert plan["canvas_fit"] == [3000, 1080] and plan["why"] is None
+
+
+def test_the_plan_gives_the_canvas_that_is_square_at_an_overlap(host):
+    host.load_patch(rig(2, (1920, 1080)))
+    assert host.blend_plan(["map1", "map2"], 2, 1, overlap_px=[300, 0])["canvas_fit"] == [3540, 1080]
+    host.load_patch(rig(4, (1920, 1080)))
+    plan = host.blend_plan(["map1", "map2", "map3", "map4"], 2, 2, overlap_px=[300, 200])
+    assert plan["canvas_fit"] == [3540, 1960]
+    assert plan["overlap"] == pytest.approx([300 / 1920, 200 / 1080])
+
+
+def test_the_plan_says_why_no_overlap_fits_a_canvas_too_wide_or_too_narrow(host):
+    host.load_patch(rig(2, (4000, 1080)))                   # wider than 2 x 1920 px
+    plan = host.blend_plan(["map1", "map2"], 2, 1, overlap_px=[0, 0])
+    assert plan["overlap_fit"] is None and "wider" in plan["why"]
+    host.load_patch(rig(2, (2400, 1080)))                   # 1920 px each would overlap 1440 px
+    plan = host.blend_plan(["map1", "map2"], 2, 1, overlap_px=[0, 0])
+    assert plan["overlap_fit"] is None and "more than half" in plan["why"]
+    host.load_patch(rig(1, (1920, 1080)))
+    assert host.blend_plan(["map1"], 1, 1)["why"]
+
+
+def test_overlap_in_px_needs_mappings_of_one_size_and_a_share_can_differ_across_and_down(host):
+    p = rig(4, (1920, 1080))
+    p["instances"][2]["params"]["width"] = 1280
+    host.load_patch(p)
+    with pytest.raises(ManifestError, match="different sizes"):
+        host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1, "overlap_px": [100, 0]}])
+    assert "different sizes" in host.blend_plan(["map1", "map2"], 2, 1, overlap=0.1)["why"]
+    host.apply_edits([{"op": "map_blend", "ids": ["map1", "map3", "map4", "map2"], "columns": 2, "rows": 2,
+                       "overlap": [0.2, 0.1]}])
+    assert regions(host, ["map1"])["map1"][1] == pytest.approx([0, 0.2, 0, 0.1])
+    assert regions(host, ["map2"])["map2"][1] == pytest.approx([0.2, 0, 0.1, 0])
+    with pytest.raises(ManifestError):
+        host.apply_edits([{"op": "map_blend", "ids": ["map1", "map3"], "columns": 2, "rows": 1, "overlap_px": [1000, 0]}])
+
+
+def test_a_single_row_or_column_plans_no_overlap_along_it(host):
+    host.load_patch(rig(2, (3000, 1080)))
+    plan = host.blend_plan(["map1", "map2"], 2, 1)              # the default share, across only
+    assert plan["overlap_px"] == pytest.approx([0.15 * 1920, 0])
+    assert plan["overlap_fit"] == [840, 0]
+
+
+def test_the_helper_refuses_a_mapping_new_in_the_same_edit_and_ignores_the_unused_side(host):
+    host.load_patch(rig(2, (3000, 1080)))
+    with pytest.raises(ManifestError, match="no instance"):
+        host.apply_edits([{"op": "add", "id": "map9", "module": "mapping"},
+                          {"op": "map_blend", "ids": ["map1", "map9"], "columns": 2, "rows": 1}])
+    host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1, "overlap_px": [840, 5000]}])
+    assert regions(host, ["map1"])["map1"][1] == pytest.approx([0, 0.4375, 0, 0])

@@ -89,10 +89,12 @@ The Host also takes, for its undo (Host.apply_edits, History):
     {"op": "map_select", "id", "surface": "<surface id>" | null}
         the surface the editor pane has selected, which edit mode highlights on the output (#68):
         the Host's, for the running patch only (not in the patch, not an undo step)
-    {"op": "map_blend", "ids": [Mapping ids], "columns", "rows", "overlap"?}
+    {"op": "map_blend", "ids": [Mapping ids], "columns", "rows", "overlap"? | "overlap_px"?}
         the blend helper (#70): Mappings side by side, or in a grid, in reading order, each
-        showing its part of the input with `overlap` (a share of each part, default OVERLAP)
-        shared with its neighbours, soft across it: blend() makes it one `map` edit per Mapping
+        showing its part of the input with `overlap` (a share of each part, or [across, down];
+        default OVERLAP) or `overlap_px` ([across, down] in the Mappings' output px, #303) shared
+        with its neighbours, soft across it: blend() makes it one `map` edit per Mapping.
+        blend_plan() says beforehand what it would do, for the pane's preview
 
 Mapping files (Mappings): a calibration kept on its own, `<name>.lsmap` in the settings
 folder's `mappings` folder: {"format": 1, "mapping": {...}, "width", "height"}.
@@ -820,33 +822,124 @@ def transform(mapping, edit, size):
     return out + mesh_out
 
 
-def blend(mappings, columns, rows, overlap=OVERLAP):
-    """The blend helper (#70): `mappings` (normalized, columns × rows of them in reading order)
-    with every surface of each showing its part of the input picture and soft across the parts it
-    shares. Each part overlaps its neighbours by `overlap` of its own width (height), so n parts
-    across are w = 1 / (n − (n − 1)·overlap) wide, at steps of w·(1 − overlap); a shared side is
-    soft by `overlap`, an outer side not at all. Raises MappingError."""
+def _shares(overlap):
+    """The blend helper's overlap, a share or [across, down] (0-SOFT_MOST each), as (across,
+    down). Raises MappingError."""
+    pair = list(overlap) if isinstance(overlap, (list, tuple)) else [overlap, overlap]
+    if len(pair) != 2 or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= SOFT_MOST
+                             for v in pair):
+        raise MappingError(f"the blend helper's overlap is a share 0-{SOFT_MOST}, or [across, down] of them, "
+                           f"not {overlap!r}")
+    return float(pair[0]), float(pair[1])
+
+
+def _grid(columns, rows):
     for v, what in ((columns, "columns"), (rows, "rows")):
         if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 16:
             raise MappingError(f"the blend helper's {what} are a whole number 1-16, not {v!r}")
-    if isinstance(overlap, bool) or not isinstance(overlap, (int, float)) or not 0 <= overlap <= SOFT_MOST:
-        raise MappingError(f"the blend helper's overlap is a share 0-{SOFT_MOST}, not {overlap!r}")
+
+
+def _spans(n, share):
+    """[(start, end, soft before, soft after)] of n parts along one side, each overlapping its
+    neighbours by `share` of its own length: each is w = 1 / (n − (n − 1)·share) long, at steps
+    of w·(1 − share); a shared side is soft by `share`, an outer side not at all."""
+    w = 1 / (n - (n - 1) * share)
+    return [(i * w * (1 - share), min(1.0, i * w * (1 - share) + w),
+             share if i > 0 else 0, share if i < n - 1 else 0) for i in range(n)]
+
+
+def blend_shares(sizes, overlap=None, overlap_px=None, columns=2, rows=2):
+    """The blend helper's overlap as shares (across, down) of each part: `overlap` (a share, or
+    [across, down]), or `overlap_px` ([across, down] in the Mappings' own output px, over their
+    width and height, so they must all be one size). A side with one part (`columns` or `rows`
+    1) has no overlap. Raises MappingError."""
+    if overlap_px is None:
+        return _shares(OVERLAP if overlap is None else overlap)
+    if len({tuple(s) for s in sizes}) > 1:
+        raise MappingError("the Mappings are different sizes, so an overlap in px means different shares "
+                           "of each: give the overlap as a share")
+    if (not isinstance(overlap_px, (list, tuple)) or len(overlap_px) != 2
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for v in overlap_px)):
+        raise MappingError(f"the blend helper's overlap_px is [across, down] in px, not {overlap_px!r}")
+    w, h = sizes[0]
+    shares = (overlap_px[0] / w if columns != 1 else 0.0), (overlap_px[1] / h if rows != 1 else 0.0)
+    if max(shares) > SOFT_MOST:
+        raise MappingError(f"an overlap of {overlap_px[0]:g} x {overlap_px[1]:g} px is more than half of a "
+                           f"{w} x {h} Mapping")
+    return shares
+
+
+def blend(mappings, columns, rows, overlap=OVERLAP):
+    """The blend helper (#70): `mappings` (normalized, columns × rows of them in reading order)
+    with every surface of each showing its part of the input picture and soft across the parts it
+    shares. `overlap` is a share of each part's width and height, or [across, down] (_spans says
+    how the parts are laid). Raises MappingError."""
+    _grid(columns, rows)
+    across, down = _shares(overlap)
     if len(mappings) != columns * rows:
         raise MappingError(f"{columns} × {rows} is {columns * rows} Mappings, not {len(mappings)}")
-
-    def spans(n):           # [(start, end, soft before, soft after)] along one side
-        w = 1 / (n - (n - 1) * overlap)
-        return [(i * w * (1 - overlap), min(1.0, i * w * (1 - overlap) + w),
-                 overlap if i > 0 else 0, overlap if i < n - 1 else 0) for i in range(n)]
-
     out = []
     for i, m in enumerate(mappings):
-        (x0, x1, left, right), (y0, y1, top, bottom) = spans(columns)[i % columns], spans(rows)[i // columns]
+        (x0, x1, left, right), (y0, y1, top, bottom) = _spans(columns, across)[i % columns], _spans(rows, down)[i // columns]
         m = normalize(m)
         for s in m["surfaces"]:
             s["from"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
             s["soft"] = [left, right, top, bottom]
         out.append(m)
+    return out
+
+
+def blend_plan(columns, rows, canvas, sizes, overlap=None, overlap_px=None):
+    """What the blend helper would do, for its preview (#303): `sizes` are the Mappings' output
+    sizes (columns × rows of them, reading order) and `canvas` the input picture's size, px.
+
+    {"overlap": [across, down] shares, "overlap_px": [across, down] px of the first Mapping,
+     "parts": [{"region": [x0, y0, x1, y1] (frame-relative), "stretch"}], "canvas_fit",
+     "overlap_fit", "why"}
+
+    A part's stretch is its canvas px per output px across over those down: 1 keeps pixels
+    square; less shows the picture wider than it is on the wall (1 / stretch times), more narrower. `canvas_fit` is the canvas size, at one canvas px per output
+    px, that makes them square at this overlap; `overlap_fit` the overlap (px) that does on this
+    canvas, keeping the overlap down when there are columns to fit (across otherwise). Either is
+    None, with `why`, when it can't be: Mappings of different sizes, one Mapping alone, or a
+    canvas the projectors can't cover square. Raises MappingError."""
+    _grid(columns, rows)
+    if len(sizes) != columns * rows:
+        raise MappingError(f"{columns} × {rows} is {columns * rows} Mappings, not {len(sizes)}")
+    across, down = blend_shares(sizes, overlap, overlap_px, columns, rows)
+    across, down = across if columns > 1 else 0.0, down if rows > 1 else 0.0     # one part: no overlap
+    cw, ch = canvas
+    xs, ys = _spans(columns, across), _spans(rows, down)
+    parts = []
+    for i, (w, h) in enumerate(sizes):
+        (x0, x1, *_), (y0, y1, *_) = xs[i % columns], ys[i // columns]
+        parts.append({"region": [x0, y0, x1, y1], "stretch": ((x1 - x0) * cw / w) / ((y1 - y0) * ch / h)})
+    out = {"overlap": [across, down], "overlap_px": [across * sizes[0][0], down * sizes[0][1]], "parts": parts,
+           "canvas_fit": None, "overlap_fit": None, "why": None}
+    if len({tuple(s) for s in sizes}) > 1:
+        out["why"] = "the Mappings are different sizes: the helper can't make every one square"
+        return out
+    (w, h), (ox, oy) = sizes[0], out["overlap_px"]
+    out["canvas_fit"] = [round(columns * w - (columns - 1) * ox), round(rows * h - (rows - 1) * oy)]
+    if columns == 1 and rows == 1:
+        out["why"] = "one Mapping has no overlap to fit: set the canvas to its shape"
+        return out
+    # solve along the side with several parts, holding the other side's scale (canvas px per
+    # output px) as it is: n parts of w = 1 / (n − (n − 1)·share) each must span size·scale px
+    fit_across = columns > 1
+    n, length, size = (columns, cw, w) if fit_across else (rows, ch, h)
+    held = (ys[0][1] - ys[0][0]) * ch / h if fit_across else (xs[0][1] - xs[0][0]) * cw / w
+    part = held * size / length                     # the part's share of the canvas that is square
+    share = (n - 1 / part) / (n - 1)
+    if share < 0:
+        out["why"] = (f"the canvas is wider than {n} projectors cover without stretching, even with no overlap"
+                      if fit_across else
+                      f"the canvas is taller than {n} projectors cover without stretching, even with no overlap")
+    elif share > SOFT_MOST:
+        out["why"] = ("the canvas is so narrow the overlap would be more than half of each projector"
+                      if fit_across else "the canvas is so short the overlap would be more than half of each projector")
+    else:
+        out["overlap_fit"] = [round(share * w), round(oy)] if fit_across else [round(ox), round(share * h)]
     return out
 
 

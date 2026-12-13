@@ -44,9 +44,10 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
   its own Spout or Syphon picture, or opens a **Projector window** on a screen of its own (View
   > Projector window).
 - **The blend helper made the surfaces.** In the Mapping pane, **Blend helper** with both
-  Mappings checked, Across 2, Down 1 and Overlap 43.75 % sets each one's input region and soft
-  edges (type 43.75 in full: 44 would no longer map one to one). Only the sides they share are
-  soft; the outer edges stay hard.
+  Mappings checked, Across 2, Down 1 and **Fit overlap** finds the 840 px overlap that keeps the
+  picture's shape on this canvas; **Blend** sets each one's input region and soft edges. Only
+  the sides they share are soft; the outer edges stay hard. The helper's preview draws each
+  Mapping's part of the canvas, and says when an overlap would stretch the picture.
 - **Soft edges dim the light, not the picture's coverage.** Across the overlap the left
   projector's light falls from all of it to none, through the **blend curve**, and the right's
   rises the same way. At the default curve (Blend luminance 0.5, Blend power 1) the two always
@@ -74,6 +75,9 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
   at the ends. The Wall stays even (the two still add up), but on real projectors that don't
   line up perfectly, a steeper curve hides the misalignment differently. On one Mapping alone
   the two fades no longer match, and the Wall shows a band.
+- Set **Blend check** to white on both Mappings (Check in the Mapping pane head): each shows
+  flat white through its soft edges, and the Wall shows one even field. Now turn Blend luminance
+  up again: the band shows plainly, with nothing else in the way.
 - Turn on **Test card** on both Mappings (T in the Mapping pane): each projector shows a grid,
   circles and its name and size, for lining the two up on a wall.
 - Turn on **Edit** (E): each surface's outline and corner handles are drawn into its output.
@@ -83,9 +87,11 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
   screen. Point them so their pictures overlap by about 840 / 1920 of their width, and fine-tune
   with the corner pins. If the overlap looks darker than the rest, raise **Blend gamma**; if
   it looks grey where the picture is black, raise **Black level**.
-- Use the blend helper again with Overlap 20 %: each Mapping now takes 1667 px of the canvas and
-  stretches it to its 1920, so the canvas no longer maps one to one (two 1920 projectors at 20 %
-  overlap would cover 3456 px). The Wall no longer lines up either: its Geometries are set for
+- In the blend helper, type an overlap of 384 px (20 % of a projector): the preview says each
+  Mapping now takes 1667 px of the canvas and stretches it to its 1920, so on the wall the
+  picture shows 115 % as wide as it is. **Fit canvas** offers the canvas that would keep its shape
+  (3456 × 1080: two 1920 projectors overlapping by 384 px); Fit overlap goes back to 840 px. If
+  you press Blend at 384 px anyway, the Wall no longer lines up either: its Geometries are set for
   an 840 px overlap. **Undo** in the Mapping pane (Ctrl+Z), once with each Mapping shown, brings its surfaces back.
 
 ## With what's new
