@@ -267,7 +267,7 @@
   #mapping .handle { fill: #0b0c0e; stroke: var(--text); stroke-width: 1.5; cursor: pointer; }
   #mapping .handle.current { stroke: var(--accent); }
   #mapping .handle.selected { fill: var(--warn); stroke: var(--warn); }
-  #mapping .camnum { fill: var(--accent); font-size: 13px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+  #mapping .camnum { text-anchor: middle; dominant-baseline: central; fill: var(--accent); font-size: 13px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping .map-cam a { color: var(--accent); }
   #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping svg text.corner { fill: var(--accent); }
@@ -3118,12 +3118,12 @@ const mappingPane = (() => {
                   button("Apply", "Set the current surface's corner pin and mesh from the scan, so the picture lands inside these corners "
                          + "on the wall (one step: Ctrl+Z undoes it)", applyScan),
                   camSays);
-    camBar.hidden = true;
+    camBar.style.display = "none";              // not hidden: .map-head's display wins over it
     return camBar;
   }
   const scanning = () => !!scanRun && ["ready", "latency", "scanning", "decoding"].includes(scanRun.state);
   function choices(select, module, none) {  // a select of this patch's instances of a module, its pick kept
-    const all = state.instances.filter(i => i.module === module), was = select.value;
+    const all = state.instances.filter(i => i.module_id === module), was = select.value;
     const sig = JSON.stringify([none, all.map(i => [i.id, i.name])]);
     if (select.dataset.sig !== sig) {
       select.dataset.sig = sig;
@@ -3213,7 +3213,9 @@ const mappingPane = (() => {
     pts.forEach(([x, y], i) => {
       const c = svgEl("circle", {cx: x, cy: y, r: 7, class: "handle current" + (camDrag && camDrag.n === i + 1 ? " selected" : "")});
       c.dataset.camcorner = i + 1;
-      const t = svgEl("text", {x: x + 10, y: y - 8, class: "camnum"});
+      const cx = pts.reduce((a, p) => a + p[0], 0) / 4, cy = pts.reduce((a, p) => a + p[1], 0) / 4;
+      const d = Math.hypot(x - cx, y - cy) || 1;   // the number outside its corner
+      const t = svgEl("text", {x: x + (x - cx) / d * 16, y: y + (y - cy) / d * 16, class: "camnum"});
       t.textContent = i + 1;
       svg.append(c, t);
     });
@@ -3420,7 +3422,7 @@ const mappingPane = (() => {
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
     keyBtns.on.classList.toggle("on", keyOn);
     keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
-    camBar.hidden = view !== "camera";
+    camBar.style.display = view === "camera" ? "" : "none";
     if (view === "camera") {
       askScan();
       drawList(); drawFields(); drawPoint(); drawMaskList(); drawMaskFields();

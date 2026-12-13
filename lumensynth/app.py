@@ -809,7 +809,7 @@ class App:
             ptz = next((s for s in inst.services if isinstance(s, PtzService)), None) if inst else None
             now = host.graph.values(inst) if inst else {}
             system = (source.system or host.receives.texture_system) if source else None
-            instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
+            instances.append({"id": raw["id"], "name": raw["name"], "module": m.name, "module_id": m.id,
                               **({"about": [list(a) for a in m.about]} if m.about else {}),
                               **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
                               "error": status["errors"].get(raw["id"]),
