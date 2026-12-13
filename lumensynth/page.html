@@ -2048,8 +2048,10 @@ const menubar = (() => {
   // may take (settings.read_history), which take effect at once.
   async function settingsDialog() {
     const st = await api("/api/settings");
-    const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI"};
-    const notes = {http: "the next free of 20 if it's taken", rtpmidi: "and the port after it"};
+    const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI",
+                    oscquery: "OSCQuery (TCP)"};
+    const notes = {http: "the next free of 20 if it's taken", rtpmidi: "and the port after it",
+                   oscquery: "the parameter tree for Chataigne and other OSCQuery clients"};
     const box = document.createElement("div");
     box.append(Object.assign(document.createElement("h3"), {textContent: "Ports"}));
     const t = document.createElement("table"), inputs = {};

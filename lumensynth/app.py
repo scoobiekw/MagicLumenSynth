@@ -7,7 +7,8 @@
 
 One thread runs the frames (run_live at File > Settings' frame rate) and owns the GL context: the Host is made
 there, and the patch is reopened there (settings.Session). Around it:
-  OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py)
+  OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py); OSCQuery on TCP 9012, on every
+  network (oscquery.py: the parameter tree for Chataigne and other OSCQuery clients)
   the MIDI clock sources (midi.py): rtpMIDI on 5004/5005, and USB MIDI (its first port) when
   python-rtmidi is installed, both on the Host's master clock
   the previews (preview.py), read back at PREVIEW_FPS: a static thumbnail per instance (thumbs.py:
@@ -168,7 +169,7 @@ HTTP API (JSON in and out):
                               "headroom_range", "fps_pinned" (a rate this run was given); "history":
                               {"budget_gb"} (settings.read_history), "history_defaults",
                               "history_range"}
-  POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi"}, "frame_rate": {"rate",
+  POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom"}, "history": {"budget_gb"}} (any of them): keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate) and hold the modules' histories
@@ -212,8 +213,9 @@ from .dmx import DmxIn, group_name as dmx_group
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
 from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES, WINDOW, WINDOW_DEFAULT
-from .advertise import Advertiser
+from .advertise import Advertiser, service_name
 from .osc import ADDRESS_HELP, OSC_PORT, OscServer
+from .oscquery import OSCQUERY_PORT, OscQueryServer
 from .params import to_norm
 from .preview import Previews
 from . import history as history_module
@@ -382,11 +384,12 @@ DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in
 class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
                  rtpmidi_port=RTPMIDI_PORT, fps=None, patch=None, draw=True, advertise=True,
-                 port_flags=(), window=False, dmx_ports=None, projector_windows=False):
+                 port_flags=(), window=False, dmx_ports=None, projector_windows=False, oscquery_port=OSCQUERY_PORT):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
         all, as on a computer without GL 3.3, to check the window where drawing can't be;
-        advertise False (--no-advertise): don't list the OSC port on the network (advertise.py);
+        advertise False (--no-advertise): don't list the OSC port and OSCQuery on the network
+        (advertise.py); oscquery_port: the OSCQuery server's (oscquery.py; 0: any free one);
         window: the app will open its own window, so a Full Screen restored on that window's
         display starts switched off (Host.guard_full_screens);
         fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate);
@@ -403,13 +406,15 @@ class App:
         self.window = window
         self.projector_windows = projector_windows
         self.advertiser = Advertiser() if advertise else None
-        self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port}
+        self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port,
+                      "oscquery": oscquery_port}
         self.port_flags = set(port_flags)       # the ports the command line gave (File > Settings' are the rest)
         self.stopped = threading.Event()        # set: the app is stopping (the window closes)
         self._ready = threading.Event()
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
+        self.oscquery = None
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
         self.meter = FrameMeter(self.fps, headroom=kept["headroom"])   # the fps it runs at (live.py)
@@ -523,6 +528,8 @@ class App:
                 self._run_jobs()
                 if self.feedback is not None:
                     self.feedback.tick()        # modulated values move every frame
+                if self.oscquery is not None:
+                    self.oscquery.tick()
                 self._viewers(host, readback, n)
                 if n % max(1, round(self.fps / PREVIEW_FPS)) == 0:
                     self._images.update(previews.collect())
@@ -552,9 +559,12 @@ class App:
         """OSC, its feedback and the MIDI clock sources, on the Host's master clock."""
         self.feedback = OscFeedback(host, port=self.ports["feedback"])
         self.osc = OscServer(host, self.feedback)
+        self.oscquery = OscQueryServer(host, service_name(self.ports["osc"]), self.ports["osc"])
+        if not self.oscquery.start(self.ports["oscquery"]):
+            print(self.oscquery.error, flush=True)
         if not self.osc.start(self.ports["osc"]):
             print(self.osc.error, flush=True)
-        elif self.advertiser is not None and not self.advertiser.start(self.ports["osc"]):
+        elif self.advertiser is not None and not self.advertiser.start(self.ports["osc"], self.oscquery.port):
             print(self.advertiser.error, flush=True)     # controllers can still be given the address
         source = rtpmidi_source()
         with host.lock:
@@ -595,6 +605,8 @@ class App:
             self.audio.close()
         if self.feedback is not None:
             self.feedback.close()
+        if self.oscquery is not None:
+            self.oscquery.close()
 
     # ------------------------------------------------------------ frame-thread work
     def _run_jobs(self):
@@ -827,7 +839,8 @@ class App:
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
                 "history": host.history(),
                 "history_memory": _status_memory(status["history_memory"]),
-                "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None}
+                "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
+                        "oscquery": self.oscquery.status() if self.oscquery else None}
                 if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())

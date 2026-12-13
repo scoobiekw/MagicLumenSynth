@@ -1,9 +1,9 @@
 # What tools\own_copy.ps1 uses to pick its ports and settings folder (scoobiekw/MagicLumenSynth#250),
 # kept apart so tests\test_own_copy_script.py can call it without starting the app.
 #
-# Ports come in slots: slot n is page 8900+n, OSC 9200+2n, feedback 9201+2n and RTP-MIDI 5200+2n
-# (with 5201+2n, the RTP-MIDI data port). None of them is a default of the user's copy (8775, 9010,
-# 9011, 5004) or the fixed ports older copies of own_copy.ps1 used (8796, 9097, 9098, 5097).
+# Ports come in slots: slot n is page 8900+n, OSC 9200+2n, feedback 9201+2n, RTP-MIDI 5200+2n
+# (with 5201+2n, the RTP-MIDI data port) and OSCQuery 9400+n (TCP). None of them is a default of the
+# user's copy (8775, 9010, 9011, 5004, 9012) or the fixed ports older copies of own_copy.ps1 used (8796, 9097, 9098, 5097).
 # Each run's settings folder is %TEMP%\lumensynth-own-copy-run-<pid>-<random>, with a file beside it,
 # <folder>.owner, naming the process that uses it. Older own_copy.ps1 deleted
 # lumensynth-own-copy-<port>, a name these never take.
@@ -13,7 +13,7 @@ $OwnCopyPrefix = "lumensynth-own-copy-run-"
 $OwnCopyKeepDead = [TimeSpan]::FromHours(1)   # a dead copy's folder stays this long: its self-test.json
 
 function Get-OwnCopySlotPorts([int]$Slot) {
-    @{ Port = 8900 + $Slot; OscPort = 9200 + 2 * $Slot; FeedbackPort = 9201 + 2 * $Slot; RtpMidiPort = 5200 + 2 * $Slot }
+    @{ Port = 8900 + $Slot; OscPort = 9200 + 2 * $Slot; FeedbackPort = 9201 + 2 * $Slot; RtpMidiPort = 5200 + 2 * $Slot; OscQueryPort = 9400 + $Slot }
 }
 
 function Test-OwnCopyPortFree([int]$Port, [string]$Kind) {
@@ -46,7 +46,9 @@ function Find-OwnCopyPorts([hashtable]$Fixed = @{}) {
         $mine = @($picked.Values) + @($picked.Values | ForEach-Object { $_ + 1 })   # RTP-MIDI's data port too
         $given = @($Fixed.Values) + @(if ($Fixed.ContainsKey("RtpMidiPort")) { $Fixed.RtpMidiPort + 1 })
         foreach ($v in $given) { if ($mine -contains $v) { $free = $false } }      # never two of its own alike
-        if ($free -and $picked.ContainsKey("Port")) { $free = Test-OwnCopyPortFree $picked.Port "tcp" }
+        foreach ($k in "Port", "OscQueryPort") {
+            if ($free -and $picked.ContainsKey($k)) { $free = Test-OwnCopyPortFree $picked[$k] "tcp" }
+        }
         foreach ($k in "OscPort", "FeedbackPort") {
             if ($free -and $picked.ContainsKey($k)) { $free = Test-OwnCopyPortFree $picked[$k] "udp" }
         }

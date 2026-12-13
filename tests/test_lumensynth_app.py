@@ -94,11 +94,13 @@ class App:
     def _launch(self, folder, port, extra):
         self.osc_port, self.feedback_port = free_udp_port(), free_udp_port()
         self.rtpmidi_port = free_udp_port(2)
+        self.oscquery_port = free_tcp_port()
         env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(folder)}
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "lumensynth", "--no-window", "--size", "320x180",
              "--port", str(port or free_tcp_port()), "--osc-port", str(self.osc_port),
              "--feedback-port", str(self.feedback_port), "--rtpmidi-port", str(self.rtpmidi_port),
+             "--oscquery-port", str(self.oscquery_port),
              "--artnet-port", "0", "--sacn-port", "0", "--no-advertise", *extra],
             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.lines = queue.Queue()
@@ -231,10 +233,11 @@ def test_with_no_window_it_doesnt_check_for_updates_and_the_page_can_turn_the_ch
 
 def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_command_line_gave(app):
     got = app.json("/api/settings")
-    assert got["ports"] == got["defaults"] == {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004}
-    assert got["from_flags"] == ["feedback", "http", "osc", "rtpmidi"]           # the test gives them all
+    assert got["ports"] == got["defaults"] == {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004,
+                                               "oscquery": 9012}
+    assert got["from_flags"] == ["feedback", "http", "osc", "oscquery", "rtpmidi"]     # the test gives them all
     assert got["running"]["osc"] == app.osc_port and app.url.endswith(f":{got['running']['http']}")
-    wanted = {"http": 8800, "osc": 9100, "feedback": 9101, "rtpmidi": 5104}
+    wanted = {"http": 8800, "osc": 9100, "feedback": 9101, "rtpmidi": 5104, "oscquery": 9112}
     try:
         assert app.post("/api/settings", {"ports": wanted}) == {"ok": True, "ports": wanted}
         assert app.json("/api/settings")["ports"] == wanted

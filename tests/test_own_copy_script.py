@@ -18,7 +18,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(ROOT, "tools", "own_copy_lib.ps1")
 POWERSHELL = shutil.which("powershell") or shutil.which("pwsh")
-USER_DEFAULTS = {8775, 9010, 9011, 5004, 5005}
+USER_DEFAULTS = {8775, 9010, 9011, 5004, 5005, 9012}
 OLD_FIXED = {8796, 9097, 9098, 5097, 5098}
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32" or not POWERSHELL, reason="own_copy.ps1 runs on Windows")
@@ -37,13 +37,14 @@ def _find(fixed="@{}"):
 
 
 def _all(ports):
-    return {ports["Port"], ports["OscPort"], ports["FeedbackPort"], ports["RtpMidiPort"], ports["RtpMidiPort"] + 1}
+    return {ports["Port"], ports["OscPort"], ports["FeedbackPort"], ports["RtpMidiPort"], ports["RtpMidiPort"] + 1,
+            ports["OscQueryPort"]}
 
 
 def test_picks_ports_that_are_none_of_the_users_or_the_old_fixed_ones():
     ports = _find()
 
-    assert len(_all(ports)) == 5
+    assert len(_all(ports)) == 6
     assert not _all(ports) & (USER_DEFAULTS | OLD_FIXED)
 
 
@@ -173,7 +174,7 @@ def test_picked_ports_never_repeat_one_given():
     ports = _find(f"@{{OscPort = {slot0['FeedbackPort']}}}")
 
     assert ports["OscPort"] == slot0["FeedbackPort"]
-    assert len(_all(ports)) == 5
+    assert len(_all(ports)) == 6
 
 
 # Stopping a copy (scoobiekw/MagicLumenSynth#255): the venv's python.exe and a one-file exe each run the

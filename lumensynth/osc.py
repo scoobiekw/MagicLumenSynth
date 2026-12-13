@@ -63,6 +63,10 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
 
 Out-of-range values clamp; unknown addresses change nothing and show as not ok in the log.
 
+OSCQuery clients (Chataigne, ossia score) read these addresses with their types, ranges and choices
+from the OSCQuery server (oscquery.py, TCP 9012), and set them here. A numeric value may come as
+text ("2"), as an OSCQuery choice of a Router's input does.
+
 Adapted from Magic Moire Studio's osc_control.py (copied, not imported: the host never imports
 the app's Python).
 """

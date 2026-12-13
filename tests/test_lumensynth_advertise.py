@@ -9,7 +9,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from lumensynth.advertise import Advert, advert_for, label  # noqa: E402
+from lumensynth.advertise import OSCQUERY_SERVICE, Advert, advert_for, announcement, answer, label  # noqa: E402
 
 A, PTR, TXT, SRV, ANY = 1, 12, 16, 33, 255
 
@@ -125,3 +125,26 @@ def test_each_network_is_told_only_its_own_address():
     assert a == [bytes([10, 0, 0, 5])]
     a = [rd for _, t, _, _, rd in parse(two.announcement(address="192.168.1.20"))[3] if t == A]
     assert a == [bytes([192, 168, 1, 20])]
+
+
+OSCQUERY = Advert("MagicLumenSynth on STUDIO", "STUDIO-lumensynth.local", 9012, ["192.168.1.20"], OSCQUERY_SERVICE)
+BOTH = [ADVERT, OSCQUERY]
+
+
+def test_browsing_for_oscquery_finds_its_own_port_on_the_same_host():
+    """OSCQuery clients (Chataigne) browse _oscjson._tcp: the same name and host, the OSCQuery port."""
+    _, _, _, rrs, answers = parse(answer(BOTH, query((name("_oscjson", "_tcp", "local"), PTR))))
+    by_type = {t: (n, rd) for n, t, _, _, rd in rrs}
+    assert answers == 1
+    assert read_name(by_type[PTR][1], 0)[0] == "MagicLumenSynth on STUDIO._oscjson._tcp.local"
+    assert struct.unpack("!HHH", by_type[SRV][1][:6])[2] == 9012
+    assert by_type[A][1] == bytes([192, 168, 1, 20])
+
+
+def test_the_list_of_service_types_has_both_and_announcing_lists_both():
+    _, _, _, rrs, _ = parse(answer(BOTH, query((name("_services", "_dns-sd", "_udp", "local"), PTR))))
+    assert {read_name(rd, 0)[0] for _, _, _, _, rd in rrs} == {"_osc._udp.local", "_oscjson._tcp.local"}
+    _, _, _, rrs, _ = parse(announcement(BOTH))
+    ports = {struct.unpack("!HHH", rd[:6])[2] for _, t, _, _, rd in rrs if t == SRV}
+    assert ports == {9010, 9012}
+    assert sum(1 for _, t, _, _, _ in rrs if t == A) == 1       # the host name's address once

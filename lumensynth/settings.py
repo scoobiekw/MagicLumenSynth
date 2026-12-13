@@ -27,9 +27,11 @@ LAST_PATCH = "last_patch.json"
 UNOPENED = "last_patch.unopened.json"        # a last patch that wouldn't open, kept for later
 PORTS = "ports.json"
 # The ports, as they come: the page's HTTP server (app.HTTP_PORT: the next free of 20 if it's
-# taken), OSC in (osc.OSC_PORT), OSC feedback out (feedback.FEEDBACK_PORT) and rtpMIDI's control
-# port (midi.RTPMIDI_PORT; its data port is the one after it).
-DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004}
+# taken), OSC in (osc.OSC_PORT), OSC feedback out (feedback.FEEDBACK_PORT), rtpMIDI's control
+# port (midi.RTPMIDI_PORT; its data port is the one after it) and the OSCQuery server's TCP port
+# (oscquery.OSCQUERY_PORT).
+DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004, "oscquery": 9012}
+HTTP_TRIES = 20                             # the page's server takes the next free of this many (app.PORT_TRIES)
 PORT_RANGE = (1024, 65535)
 FRAME_RATE = "frame_rate.json"
 DMX = "dmx.json"
@@ -76,7 +78,8 @@ def config_dir(env=None, platform=None, create=True):
 
 def check_ports(ports):
     """The ports as they will be kept: DEFAULT_PORTS' keys, each a whole number in PORT_RANGE, the
-    UDP ones (OSC in, feedback, rtpMIDI's two) all different. Raises ValueError saying what's wrong."""
+    UDP ones (OSC in, feedback, rtpMIDI's two) all different, and OSCQuery's TCP port outside the
+    page's HTTP_TRIES. Raises ValueError saying what's wrong."""
     if not isinstance(ports, dict) or set(ports) != set(DEFAULT_PORTS):
         raise ValueError(f"ports must be {sorted(DEFAULT_PORTS)}")
     out = {}
@@ -95,6 +98,8 @@ def check_ports(ports):
     udp = [out["osc"], out["feedback"], out["rtpmidi"], out["rtpmidi"] + 1]
     if len(set(udp)) != len(udp):
         raise ValueError("OSC in, OSC feedback and rtpMIDI (its port and the one after it) need different ports")
+    if out["http"] <= out["oscquery"] < out["http"] + HTTP_TRIES:
+        raise ValueError(f"OSCQuery needs a port outside the page's ({out['http']} and the {HTTP_TRIES - 1} after it)")
     return out
 
 
