@@ -18,6 +18,15 @@
 //                      times, blurred, walked and faded by `steps` = k
 // A repeat's transform grows it by zoom and turns it by rotate about the pivot, then moves it by
 // the offset (each read per pixel, as field-driven parameters), all to the power of steps.
+// In Log-polar (#295) there is no offset, and where it reads is folded (ring()): in log-polar
+// coordinates about the pivot (ln radius, angle), zoom and rotate are slides, and the fold repeats
+// the ring from R = half the canvas's short side in to R / scale every ln(scale) of ln radius, so
+// the picture repeats once a ring, endlessly in and out, and nothing comes in from the edges. The
+// loop, and Copies' copy after copy, are worked out in these nested rings; with spiral k != 0 the
+// repeats are then shown through Escher's map (spiralled()): w = ln(radius / R) + i angle times
+// 1 + i k ln(scale) / 2 pi, folded into the ring, so going once round steps k rings. That map
+// keeps shapes (conformal) and has no seam where the angle wraps, but it isn't the identity in
+// the ring, so it is applied once, to what is shown: in the loop it would compound every frame.
 //
 // Colour is linear and premultiplied, as wires carry it. The hue walk is in OKLCH; the loop keeps
 // colours outside sRGB's gamut as they are (negative channels), so walking doesn't wear chroma
@@ -32,6 +41,8 @@ uniform float decay;
 uniform float copies;
 uniform float zoom, rotate, offset_x, offset_y, pivot_x, pivot_y;
 uniform int edge;                   // 0 clamp, 1 wrap, 2 mirror
+uniform int space;                  // 0 plane, 1 log-polar
+uniform float scale, spiral;
 uniform float blur;
 uniform int combine;                // 0 over, 1 add, 2 screen, 3 max
 uniform float hue_walk, chroma_walk, lightness_walk;
@@ -58,8 +69,14 @@ vec4 safe(vec4 v)
 
 // -- reading: the input and the loop at a point (px, as gl_FragCoord), the edge mode applied --
 
+int edging()                        // the edge mode: Log-polar hides it, and clamps (its fold mostly keeps reads in)
+{
+    return space == 1 ? 0 : edge;
+}
+
 vec2 edged(vec2 q)
 {
+    int edge = edging();
     if (edge == 1) return mod(q, resolution);
     if (edge == 2) {
         vec2 m = mod(q, 2.0 * resolution);
@@ -71,6 +88,7 @@ vec2 edged(vec2 q)
 vec4 input_texel(ivec2 i)            // the edge mode on texels too, so a wrap or mirror has no seam
 {
     ivec2 n = ivec2(resolution);
+    int edge = edging();
     if (edge == 1) i = (i % n + n) % n;
     else if (edge == 2) {
         for (int k = 0; k < 2; k++) {
@@ -114,19 +132,19 @@ vec4 loop_at(vec2 q)                // the loop as last drawn
 vec4 loop_sharp(vec2 q)
 {
     if (feedback_reset == 1) return vec4(0.0);
-    vec2 scale = resolution / vec2(textureSize(lumen_history_loop, 0).xy);     // canvas px a texel
-    vec2 t = edged(q) / scale, t1 = floor(t - 0.5) + 0.5, f = t - t1;
+    vec2 texel = resolution / vec2(textureSize(lumen_history_loop, 0).xy);     // canvas px a texel
+    vec2 t = edged(q) / texel, t1 = floor(t - 0.5) + 0.5, f = t - t1;
     vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
     vec2 w12 = w1 + w2, t12 = t1 + w2 / w12;
-    vec2 at[3] = vec2[3]((t1 - 1.0) * scale, t12 * scale, (t1 + 2.0) * scale);
+    vec2 at[3] = vec2[3]((t1 - 1.0) * texel, t12 * texel, (t1 + 2.0) * texel);
     vec2 w[3] = vec2[3](w0, w12, w3);
     vec4 v = vec4(0.0);
     for (int y = 0; y < 3; y++)
         for (int x = 0; x < 3; x++)
             v += history_loop(1.0, vec2(at[x].x, at[y].y)) * w[x].x * w[y].y;
-    vec4 a = history_loop(1.0, t1 * scale), b = history_loop(1.0, (t1 + vec2(1.0, 0.0)) * scale);
-    vec4 c = history_loop(1.0, (t1 + vec2(0.0, 1.0)) * scale), d = history_loop(1.0, (t1 + 1.0) * scale);
+    vec4 a = history_loop(1.0, t1 * texel), b = history_loop(1.0, (t1 + vec2(1.0, 0.0)) * texel);
+    vec4 c = history_loop(1.0, (t1 + vec2(0.0, 1.0)) * texel), d = history_loop(1.0, (t1 + 1.0) * texel);
     return safe(clamp(v, min(min(a, b), min(c, d)), max(max(a, b), max(c, d))));
 }
 
@@ -145,14 +163,42 @@ vec4 blurred(vec2 q, float r, bool live, bool sharp)
 
 // -- the transform: where a repeat `steps` on reads from, for the pixel at p --
 
+const float TAU = 6.28318530718;
+
+vec2 folded(vec2 d, float k)        // a point about the pivot, its log-polar w times 1 + i k, folded into the ring
+{
+    float s = log(clamp(scale, 2.0, 16.0)), outer = log(0.5 * min(resolution.x, resolution.y));
+    vec2 w = vec2(log(max(length(d), 1e-4)) - outer, atan(d.y, d.x));     // 0 at the outer ring
+    w = vec2(w.x - k * w.y, w.y + k * w.x);        // once round (2 pi i) is then -2 pi k: whole rings
+    return exp(outer + mod(w.x, s) - s) * vec2(cos(w.y), sin(w.y));
+}
+
+vec2 ring(vec2 d)                   // Log-polar: nested rings (in the ring itself, d as it is)
+{
+    return folded(d, 0.0);
+}
+
+vec2 pivot_at()
+{
+    return (vec2(0.5) + vec2(drive_pivot_x(pivot_x), drive_pivot_y(pivot_y))) * resolution;
+}
+
+vec2 spiralled(vec2 p)              // where the repeats shown at p are worked out (p but in a Log-polar spiral)
+{
+    if (space != 1 || round(spiral) == 0.0) return p;
+    vec2 pivot = pivot_at();
+    return pivot + folded(p - pivot, log(clamp(scale, 2.0, 16.0)) * round(spiral) / TAU);
+}
+
 vec2 back(vec2 q, float steps)
 {
-    vec2 pivot = (vec2(0.5) + vec2(drive_pivot_x(pivot_x), drive_pivot_y(pivot_y))) * resolution;
-    vec2 offset = vec2(drive_offset_x(offset_x), drive_offset_y(offset_y)) * resolution * steps;
+    vec2 pivot = pivot_at();
+    vec2 offset = space == 1 ? vec2(0.0) : vec2(drive_offset_x(offset_x), drive_offset_y(offset_y)) * resolution * steps;
     float z = pow(max(drive_zoom(zoom), 0.01), steps);
     float a = -radians(drive_rotate(rotate)) * steps;
     vec2 d = (q - offset - pivot) / z;
-    return pivot + vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y);
+    d = vec2(cos(a) * d.x - sin(a) * d.y, sin(a) * d.x + cos(a) * d.y);
+    return pivot + (space == 1 ? ring(d) : d);
 }
 
 // -- colour: OKLab (Björn Ottosson's) on linear sRGB --
@@ -230,22 +276,26 @@ void main()
     float reveal = key(here, reveal_threshold, reveal_softness, reveal_invert);
     bool frozen = feedback_frozen == 1, live = feedback_capture == 1 && !frozen;
     vec4 repeats = vec4(0.0);
+    vec2 shown = spiralled(p);
     if (repeat == 0) {
         vec4 trail;
         if (frozen) {
             trail = loop_at(p);
             loop = trail;
+            if (shown != p) trail = loop_at(shown);
         } else {
             float s = feedback_dt;
             float gained = feedback_gain == 1.0 ? 1.0 : pow(feedback_gain, s);
             trail = walk(blurred(back(p, s), blur * resolution.y * sqrt(s), false, true), s) * (kept(s) * gained);
             loop = safe(combined(live ? entry_at(p) : vec4(0.0), trail));
+            if (shown != p)
+                trail = walk(blurred(back(shown, s), blur * resolution.y * sqrt(s), false, true), s) * (kept(s) * gained);
         }
         repeats = in_gamut(trail);
     } else {
         loop = live ? entry_at(p) : loop_at(p);
         int n = int(clamp(copies, 1.0, float(MOST_COPIES)));
-        vec2 q = p;
+        vec2 q = shown;
         for (int k = 1; k <= MOST_COPIES; k++) {        // front to back: each copy goes under the last
             if (k > n) break;
             float s = float(k);
