@@ -9,6 +9,11 @@ the same path the rest of the host uses:
                                            the next beat or bar of the master clock
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log), over
                                            its Range
+    /lumensynth/<instance>/<param>/now     the value with no glide, there on the next frame: for a
+                                           timeline's automation (Chataigne), which draws its own
+                                           curve (/norm/now: 0..1); a quantized one still waits
+    /lumensynth/<instance>/<param>/glide <s>   a float's glide time in this patch, 0-60 s (none: back
+                                           to the module's), saved with the patch
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (none: back
                                            to the module's own range); values clamp to it
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth

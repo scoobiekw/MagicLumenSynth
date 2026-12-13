@@ -41,7 +41,8 @@ HTTP API (JSON in and out):
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
                               (sends_over: "Spout", "Syphon" or "NDI"), for a PTZ its camera ("ptz": PtzService.report:
-                              status, error, readback, unsupported), for a source module (Texture In, NDI In, Camera In) its
+                              status, error, readback, unsupported), for an NDI In its PTZ ("ndi_ptz":
+                              NdiPtz.report: supported, unsupported, params, error), for a source module (Texture In, NDI In, Camera In) its
                               receive status ("source": Host.status's), what it receives over
                               (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
                               found ("sources", names) and the parameter that names one
@@ -228,7 +229,7 @@ from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
 from .media_host import MediaService
 from .ptz import PtzService
-from .services import FullScreenService, SourceService
+from .services import FullScreenService, NdiService, SourceService
 from .thumbs import Thumbnails
 from .updater import Updater
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
@@ -814,6 +815,7 @@ class App:
                                   "receives_over": RECEIVE_SYSTEMS[system],
                                   "sources": host.receives.sources(system),
                                   "names_source": source.name} if source else {}),
+                              **({"ndi_ptz": source.ptz.report()} if isinstance(source, NdiService) else {}),
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": [{**parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),

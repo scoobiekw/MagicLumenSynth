@@ -68,7 +68,13 @@
   },
   "ndi_in": {
     "bandwidth": ["highest", "lowest"],
-    "fit": ["fit", "fill", "stretch", "native"]
+    "fit": ["fit", "fill", "stretch", "native"],
+    "pan_mode": ["position", "speed"],
+    "tilt_mode": ["position", "speed"],
+    "zoom_mode": ["position", "speed"],
+    "focus_mode": ["auto", "manual"],
+    "exposure": ["auto", "manual"],
+    "white_balance": ["auto", "indoor", "outdoor", "one_push", "manual"]
   },
   "ndi_out": {
     "highlights": ["clip", "roll_off"]
