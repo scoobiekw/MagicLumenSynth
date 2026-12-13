@@ -1606,13 +1606,18 @@ class Host:
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
-    def start_scan(self, mapping_id, camera_id, ptz_id=None):
+    def start_scan(self, mapping_id, camera_id, ptz_id=None, surface_id=None, region=None):
         """Start a camera-mapping scan (scanner.py, #342) of Mapping `mapping_id` seen by Camera
         In `camera_id`, with PTZ `ptz_id`'s focus, exposure and white balance held for it (none:
         the camera is left as it is). It runs on a thread of its own; scan_status() watches it.
-        When it is done, its result is kept in the settings folder (scanner.path_for, by the
-        Mapping's name). The Camera In must be receiving (on air or previewed), through the CPU
-        (Receives.add_tap). Raises ValueError where it can't start."""
+        The patterns light all the Mapping's output, or only `region` ([x0, y0, x1, y1],
+        frame-relative) with the rest black, or with `surface_id` and no region, the box round
+        that surface's corner pin: one projector's tile of an output a splitter shares (#343;
+        two projectors' stripes overlapping would break the decode). When it is done, its result
+        (in the whole output's px either way) is kept in the settings folder (scanner.path_for,
+        by the Mapping's name, and the surface's with one). The Camera In must be receiving (on
+        air or previewed), through the CPU (Receives.add_tap). Raises ValueError where it can't
+        start."""
         with self.lock:
             if self._scan is not None and self._scan.state in scanner_module.RUNNING:
                 raise ValueError("a scan is already running")
@@ -1625,7 +1630,9 @@ class Host:
                 ptz = self._known_instance(ptz_id)
                 if ptz.manifest.id != "ptz":
                     raise ValueError(f"{ptz.name!r} isn't a PTZ")
-            size = MappingService.output_size(self.graph.values(inst))
+            full = MappingService.output_size(self.graph.values(inst))
+            rect = self._scan_rect(inst, full, surface_id, region)
+            size = rect[2:]
             tap = scanner_module.FrameTap()
             try:
                 self.receives.add_tap(camera.id, tap)
@@ -1637,21 +1644,23 @@ class Host:
                                               lambda k, v: self.apply_control_message(f"{PREFIX}/{ptz.id}/{k}", [v]))
             mid, patterns = inst.id, self._scan_patterns
             info = {"mapping": inst.name, "camera": camera.name, "ptz": ptz.name if ptz else None,
-                    "size": list(size)}
+                    "size": list(full), "surface": surface_id or None, "region": list(rect)}
             folder = self.folder
+            whole = tuple(rect) == (0, 0, *full)
 
             def show(pattern):
                 if pattern is None:
                     patterns.pop(mid, None)
                 else:
-                    patterns[mid] = pattern
+                    patterns[mid] = pattern if whole else (pattern, tuple(rect), tuple(full))
 
             def done(s):
                 with self.lock:                 # the frame thread reads the receivers
                     self.receives.remove_tap(tap)
                 if s.result is not None and folder is not None:
+                    result = s.result if whole else scanner_module.shifted(s.result, rect[:2], full)
                     try:
-                        scanner_module.save(scanner_module.path_for(folder, info["mapping"]), s.result, info)
+                        scanner_module.save(scanner_module.path_for(folder, info["mapping"], info["surface"]), result, info)
                     except OSError as e:
                         log.warning("couldn't keep the scan of %s: %s", info["mapping"], e)
 
@@ -1660,6 +1669,30 @@ class Host:
             scan.info = info
             self._scan = scan.start()
             return self.scan_status()
+
+    @staticmethod
+    def _scan_rect(inst, full, surface_id, region):
+        """The part of a Mapping's output (W, H) a scan lights: (x, y, width, height) in px, from
+        `region` (frame-relative [x0, y0, x1, y1]), else the box round surface `surface_id`'s
+        corner pin, else all of it."""
+        w, h = full
+        if region is None and surface_id:
+            s = mapping_module.find(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), surface_id)
+            if s is None:
+                raise ValueError(f"{inst.name!r} has no surface {surface_id!r}")
+            xs, ys = [p[0] for p in s["to"]], [p[1] for p in s["to"]]
+            region = [min(xs), min(ys), max(xs), max(ys)]
+        if region is None:
+            return (0, 0, w, h)
+        try:
+            x0, y0, x1, y1 = (min(max(float(v), 0.0), 1.0) for v in region)
+        except (TypeError, ValueError):
+            raise ValueError("a scan's region is [x0, y0, x1, y1], parts of the output") from None
+        left, top = math.floor(min(x0, x1) * w + 1e-6), math.floor(min(y0, y1) * h + 1e-6)
+        right, bottom = math.ceil(max(x0, x1) * w - 1e-6), math.ceil(max(y0, y1) * h - 1e-6)
+        if right - left < 8 or bottom - top < 8:
+            raise ValueError(f"a scan's region needs 8 px or more each way of the output, not {right - left} x {bottom - top}")
+        return (left, top, right - left, bottom - top)
 
     def _parameter(self, instance_id, k):
         with self.lock:
@@ -1670,12 +1703,15 @@ class Host:
         s = self._scan
         return None if s is None else {**s.status(), **s.info}
 
-    def _scan_file(self, mapping_id):
-        """(Mapping instance, scanner.Result, info) of the Mapping's kept scan. Raises ValueError
-        where it has none."""
+    def _scan_file(self, mapping_id, surface_id=None):
+        """(Mapping instance, scanner.Result, info) of the Mapping's kept scan: surface
+        `surface_id`'s own (a scan of its part of the output), else the whole output's. Raises
+        ValueError where it has none."""
         inst = self._mapping(mapping_id)
-        path = None if self.folder is None else scanner_module.path_for(self.folder, inst.name)
-        if path is None or not os.path.exists(path):
+        paths = [] if self.folder is None else [scanner_module.path_for(self.folder, inst.name, surface_id)] * bool(surface_id) \
+            + [scanner_module.path_for(self.folder, inst.name)]
+        path = next((p for p in paths if os.path.exists(p)), None)
+        if path is None:
             raise ValueError(f"no scan of {inst.name!r} yet")
         cached = self._scan_cache.get(path)
         when = os.path.getmtime(path)
@@ -1686,34 +1722,36 @@ class Host:
                 raise ValueError(f"the scan of {inst.name!r} can't be read: {e}") from None
         return inst, cached[1], {**cached[2], "when": when}
 
-    def scan_info(self, mapping_id):
-        """What the Mapping's kept scan is: {"camera_size", "size", "coverage", "latency",
-        "camera", "when"}, or None with no scan."""
+    def scan_info(self, mapping_id, surface_id=None):
+        """What the Mapping's kept scan is (surface `surface_id`'s, else the whole output's):
+        {"camera_size", "size", "coverage", "latency", "camera", "surface" (whose: None for the
+        whole output), "region" ([x, y, width, height] it lit, output px), "when"}, or None."""
         with self.lock:
             try:
-                _, result, info = self._scan_file(mapping_id)
+                _, result, info = self._scan_file(mapping_id, surface_id)
             except ValueError:
                 return None
             c = result.corr
             return {"camera_size": list(c.camera_size), "size": list(c.size), "coverage": round(c.coverage(), 4),
-                    "latency": result.latency, "camera": info.get("camera"), "when": info["when"]}
+                    "latency": result.latency, "camera": info.get("camera"), "surface": info.get("surface"),
+                    "region": info.get("region") or [0, 0, *c.size], "when": info["when"]}
 
-    def scan_view(self, mapping_id):
+    def scan_view(self, mapping_id, surface_id=None):
         """The Mapping's kept scan as the calibration pane shows it: the camera's picture under
         white (RGB uint8, top row first), where the scan decoded the projector tinted."""
         with self.lock:
-            _, result, _ = self._scan_file(mapping_id)
+            _, result, _ = self._scan_file(mapping_id, surface_id)
         grey = np.clip(result.white * 255, 0, 255).astype(np.uint8)
         rgb = np.dstack([grey, grey, grey]).astype(np.uint16)
         valid = result.corr.valid
         rgb[valid] = (rgb[valid] * 3 + np.array([40, 200, 120])) // 4      # decoded: a green tint
         return rgb.astype(np.uint8)
 
-    def detect_corners(self, mapping_id):
+    def detect_corners(self, mapping_id, surface_id=None):
         """The printed corner markers (scan.find_corners) in the Mapping's kept scan's picture,
         frame-relative in pin order. Raises ValueError."""
         with self.lock:
-            _, result, _ = self._scan_file(mapping_id)
+            _, result, _ = self._scan_file(mapping_id, surface_id)
         try:
             quad = scan_module.find_corners(result.white)
         except scan_module.ScanError as e:
@@ -1723,11 +1761,12 @@ class Host:
 
     def apply_scan(self, mapping_id, surface_id, quad, rows=scan_module.MESH_SIZE, cols=scan_module.MESH_SIZE):
         """Camera-map a surface (#343): its corner pin and mesh from its four corners on the
-        Mapping's kept scan's picture (`quad`, frame-relative, pin order; scan.solve), as one
+        Mapping's kept scan's picture (the surface's own, else the whole output's; `quad`,
+        frame-relative, pin order; scan.solve), as one
         `map` edit, so one undo step. Its flip, turn and soft edges are kept; the quad is kept
         with it ("camera") so it can be applied again. Raises ValueError."""
         with self.lock:
-            inst, result, _ = self._scan_file(mapping_id)
+            inst, result, _ = self._scan_file(mapping_id, surface_id)
             try:
                 q = [[float(x), float(y)] for x, y in quad]
                 if len(q) != 4:

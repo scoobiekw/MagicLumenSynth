@@ -167,3 +167,50 @@ def test_a_camera_whose_frames_dont_come_through_the_cpu_is_refused(host):
     receiver.__class__ = type("OnTheGpu", (object,), {"via": "PyAV, MJPG", "taps": ()})
     with pytest.raises(ValueError, match="format to uncompressed"):
         host.start_scan("map1", "cam1")
+
+
+TILE = (25, 0, 75, 9)            # [0.2, 0, 0.8, 1] of SIZE, in px: one projector's part of the output
+
+
+def test_a_tile_scan_lights_only_its_rectangle(host):
+    host.load_patch(patch())
+    p = scan.Pattern(scan.GRAY, "x", 5)
+    host._scan_patterns["map1"] = (p, TILE, SIZE)
+    host.run_frame()
+    sent = host.sent_frame("map1")[..., 0]
+    x, y, w, h = TILE
+    assert (sent[:, x:x + w] == scan.draw(p, (w, h))).all()
+    assert not sent[:, :x].any() and not sent[:, x + w:].any()          # the other projectors: black
+
+
+def test_a_scans_rectangle_from_a_region_or_a_surfaces_pin(host):
+    host.load_patch(patch())
+    inst = host.graph.instances["map1"]
+    assert host._scan_rect(inst, SIZE, None, None) == (0, 0, *SIZE)
+    assert host._scan_rect(inst, SIZE, "surface1", [0.2, 0, 0.8, 1]) == TILE
+    assert host._scan_rect(inst, SIZE, "surface1", None) == (0, 0, *SIZE)     # its pin's box: all of it
+    with pytest.raises(ValueError, match="8 px"):
+        host._scan_rect(inst, SIZE, None, [0.2, 0, 0.21, 1])
+    with pytest.raises(ValueError, match="no surface"):
+        host._scan_rect(inst, SIZE, "surface9", None)
+
+
+def test_a_tile_scan_decodes_in_the_whole_outputs_px_and_is_kept_as_the_surfaces(host, monkeypatch, tmp_path):
+    monkeypatch.setattr(scanner, "SETTLE", 0.1)
+    monkeypatch.setattr(scanner, "LATENCY_MOST", 0.3)
+    host.load_patch(patch())
+    host.watch(["cam1"])
+    host.run_frame()
+    host.start_scan("map1", "cam1", None, "surface1", [0.2, 0, 0.8, 1])
+    _run(host, host._scan)
+    assert host.scan_status()["state"] == "done", host.scan_status()
+    back, info = scanner.load(scanner.path_for(str(tmp_path), "map1", "surface1"))
+    x, y, w, h = TILE
+    xs, ys = np.meshgrid(np.arange(SIZE[0]), np.arange(SIZE[1]))
+    corr = back.corr
+    assert corr.size == SIZE and info["region"] == list(TILE) and info["surface"] == "surface1"
+    assert corr.valid[:, x:x + w].all() and not corr.valid[:, :x].any() and not corr.valid[:, x + w:].any()
+    assert (corr.xy[:, x:x + w, 0] == xs[:, x:x + w]).all() and (corr.xy[:, x:x + w, 1] == ys[:, x:x + w]).all()
+    assert host.scan_info("map1", "surface1")["surface"] == "surface1"
+    assert host.scan_info("map1") is None                                # no scan of the whole output
+    assert host.scan_info("map1", "surface2") is None

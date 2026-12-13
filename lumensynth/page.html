@@ -2812,7 +2812,7 @@ const mappingPane = (() => {
   let checkSel;                             // the Blend check menu (#304)
   let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
   // the Camera view (#343): the Mapping's kept camera-mapping scan, a surface's corners dragged on it
-  let camBar, camSel, ptzSel, meshSel, scanBtn, camSays;
+  let camBar, camSel, ptzSel, lightSel, meshSel, scanBtn, camSays;
   let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
   let camQuad = null, camFor = "", camDrag = null;  // the corners on the camera picture (0..1), whose; a drag
 
@@ -3106,13 +3106,16 @@ const mappingPane = (() => {
                                     + "and puts them back after. None: hold them on the camera yourself"});
     scanBtn = button("Scan", "Show the scan's patterns on this Mapping's output and read them through the camera "
                      + "(a minute or so; keep the room dark and still)", () => (scanning() ? scanCancel() : scanStart()));
+    lightSel = el("select", {title: "What the scan lights: all of this Mapping's output, or only the box round the current surface's "
+                                      + "corner pin (one projector's tile of an output a splitter shares), the rest black"});
+    lightSel.append(new Option("Light: all", "all"), new Option("Light: this surface", "surface"));
     meshSel = el("select", {title: "The mesh Apply makes: how many rows and columns of points follow the wall"});
     meshSel.append(...[4, 8, 16, 32].map(n => new Option(`Mesh ${n} × ${n}`, n)));
     meshSel.value = 16;
     const markers = el("a", {href: "/api/scan/markers.png", target: "_blank", textContent: "Markers",
                              title: "The printed corner markers: print them, stick each on its corner of the surface, scan, then Detect"});
     camSays = el("span", {className: "dim"});
-    camBar.append(camSel, ptzSel, scanBtn,
+    camBar.append(camSel, ptzSel, lightSel, scanBtn,
                   button("Detect", "Find the printed corner markers in the scan's picture and put the corners on them", detectCorners),
                   markers, meshSel,
                   button("Apply", "Set the current surface's corner pin and mesh from the scan, so the picture lands inside these corners "
@@ -3132,18 +3135,20 @@ const mappingPane = (() => {
     }
     return all.length;
   }
-  async function askScan() {                // the kept scan's info, once a Mapping (and again after a scan)
-    if (!mid || scanAsked === mid) return;
-    scanAsked = mid;
-    const asked = mid, r = await api("/api/scan", {action: "info", mapping: mid});
-    if (asked !== mid) return;
+  async function askScan() {                // the kept scan's info (the current surface's own, else the whole output's), again after a scan
+    const want = `${mid}/${current}`;
+    if (!mid || scanAsked === want) return;
+    scanAsked = want;
+    const r = await api("/api/scan", {action: "info", mapping: mid, surface: current});
+    if (want !== `${mid}/${current}`) return;
     scanInfo = r.ok ? r.info : null;
     if (!scanRun) { const st = await api("/api/scan", {action: "status"}); if (st.ok && st.scan) { scanRun = st.scan; if (scanning()) pollScan(); } }
     draw();
   }
   async function scanStart() {
     if (!mid) return;
-    const r = await api("/api/scan", {action: "start", mapping: mid, camera: camSel.value, ptz: ptzSel.value || null});
+    const r = await api("/api/scan", {action: "start", mapping: mid, camera: camSel.value, ptz: ptzSel.value || null,
+                                      surface: lightSel.value === "surface" ? current : null});
     if (!r.ok) { camSays.textContent = r.error || "The scan can't start"; return; }
     scanRun = r.scan;
     pollScan();
@@ -3166,7 +3171,7 @@ const mappingPane = (() => {
   }
   async function detectCorners() {
     if (!mid) return;
-    const r = await api("/api/scan", {action: "detect", mapping: mid});
+    const r = await api("/api/scan", {action: "detect", mapping: mid, surface: current});
     if (!r.ok) { camSays.textContent = r.error || "No markers found"; return; }
     camQuad = r.quad; camSays.textContent = "Found the four markers: Apply to map the surface to them"; drawOverlay();
   }
@@ -3192,13 +3197,14 @@ const mappingPane = (() => {
       : "Scanning"} ${scanRun.mapping || ""}: ${Math.round((scanRun.progress || 0) * 100)} %`;
     else if (!cams) camSays.textContent = "Add a Camera In that sees the projector (format: uncompressed) to scan";
     const [w, h] = size();
-    sizeEl.textContent = scanInfo ? `Camera ${w} × ${h}, ${Math.round(scanInfo.coverage * 1000) / 10} % decoded` : "No scan yet";
+    sizeEl.textContent = scanInfo ? `Camera ${w} × ${h}, ${Math.round(scanInfo.coverage * 1000) / 10} % decoded`
+      + (scanInfo.surface ? `: ${surface(scanInfo.surface) ? surface(scanInfo.surface).name : scanInfo.surface}'s part` : "") : "No scan yet";
     fit(w, h);
     none.textContent = scanInfo ? "" : "No scan of this Mapping yet: pick the camera that sees it, then Scan";
     img.hidden = !scanInfo;
     if (scanInfo) {
       Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
-      const src = `/api/scan/view.png?mapping=${encodeURIComponent(mid)}&v=${encodeURIComponent(scanInfo.when)}`;
+      const src = `/api/scan/view.png?mapping=${encodeURIComponent(mid)}&surface=${encodeURIComponent(current || "")}&v=${encodeURIComponent(scanInfo.when)}`;
       if (shown.src !== src) { shown = {src, frame: -1}; img.src = src; }
     }
     drawCamOverlay();
@@ -3427,6 +3433,7 @@ const mappingPane = (() => {
       askScan();
       drawList(); drawFields(); drawPoint(); drawMaskList(); drawMaskFields();
       box.hint.textContent = "Camera mapping: pick the Camera In that sees the projector (format: uncompressed) and its PTZ, then Scan. "
+        + "Light: this surface scans only the box round its corner pin (one projector of several sharing an output). "
         + "Drag the four numbered corners onto the current surface's corners on the wall (1 top-left, then clockwise), "
         + "or stick the printed Markers on them and Detect. Apply sets its corner pin and mesh; Ctrl+Z undoes it.";
       drawCamera();

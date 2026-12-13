@@ -101,13 +101,15 @@ HTTP API (JSON in and out):
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
   POST /api/scan              a camera-mapping scan (#342, scanner.py): {"action": "start", "mapping",
-                              "camera", "ptz"?} (Host.start_scan), {"action": "cancel"} or {"action":
+                              "camera", "ptz"?, "surface"?, "region"?} (Host.start_scan: lights all the
+                              output, a region of it or a surface's part), {"action": "cancel"} or {"action":
                               "status"} -> {"ok", "scan": its status or null} or {"ok": false, "error"};
-                              the calibration pane's (#343): {"action": "info", "mapping"} -> {"ok",
+                              the calibration pane's (#343; "surface"?: its own scan, else the whole
+                              output's): {"action": "info", "mapping"} -> {"ok",
                               "info": Host.scan_info or null}; {"action": "detect", "mapping"} ->
                               {"ok", "quad"} (the printed corner markers); {"action": "apply",
                               "mapping", "surface", "quad", "rows"?, "cols"?} -> {"ok", "frame"}
-  GET  /api/scan/view.png     ?mapping=<id>: its kept scan's picture, decoded parts tinted (Host.scan_view)
+  GET  /api/scan/view.png     ?mapping=<id>&surface=<id>?: its kept scan's picture, decoded parts tinted (Host.scan_view)
   GET  /api/scan/markers.png  the printed corner markers' page (scan.marker_sheet)
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
@@ -1053,15 +1055,16 @@ class App:
         action = body.get("action", "status")
         try:
             if action == "info":
-                return {"ok": True, "info": host.scan_info(str(body.get("mapping", "")))}
+                return {"ok": True, "info": host.scan_info(str(body.get("mapping", "")), body.get("surface") or None)}
             if action == "detect":
-                return {"ok": True, "quad": host.detect_corners(str(body.get("mapping", "")))}
+                return {"ok": True, "quad": host.detect_corners(str(body.get("mapping", "")), body.get("surface") or None)}
             if action == "apply":
                 host.apply_scan(str(body.get("mapping", "")), str(body.get("surface", "")), body.get("quad"),
                                 body.get("rows", scan_module.MESH_SIZE), body.get("cols", scan_module.MESH_SIZE))
                 return {"ok": True, "frame": self.frame}
             if action == "start":
-                host.start_scan(str(body.get("mapping", "")), str(body.get("camera", "")), body.get("ptz") or None)
+                host.start_scan(str(body.get("mapping", "")), str(body.get("camera", "")), body.get("ptz") or None,
+                                body.get("surface") or None, body.get("region"))
             elif action == "cancel":
                 host.cancel_scan()
             elif action != "status":
@@ -1070,13 +1073,13 @@ class App:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "scan": host.scan_status()}
 
-    def scan_view_png(self, mapping):
+    def scan_view_png(self, mapping, surface=None):
         """The PNG of a Mapping's kept scan's picture (GET /api/scan/view.png), or None."""
         host = self.host
         if host is None:
             return None
         try:
-            rgb = host.scan_view(mapping)
+            rgb = host.scan_view(mapping, surface or None)
         except ValueError:
             return None
         buf = io.BytesIO()
@@ -1438,7 +1441,8 @@ def _handler(app):
             if path == "/api/audio":
                 return self._json(app.audio_get(urllib.parse.parse_qs(query).get("devices", [""])[0] == "1"))
             if path == "/api/scan/view.png":
-                found = app.scan_view_png(urllib.parse.parse_qs(query).get("mapping", [""])[0])
+                q = urllib.parse.parse_qs(query)
+                found = app.scan_view_png(q.get("mapping", [""])[0], q.get("surface", [None])[0])
                 if found is None:
                     return self._json({"error": "no scan yet"}, 404)
                 return self._send(200, found, "image/png")
