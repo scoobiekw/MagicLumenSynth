@@ -30,6 +30,7 @@ BAND_EXTENT = 4.0               # Band's table runs to this many coherence lengt
 TAPER = 0.25                    # the last quarter of a non-repeating table eases E to 0: no edge
 NUFFT_OVERSAMPLE = 2            # envelope(): the FFT grid is this many times TABLE_SIZE
 NUFFT_SPREAD = 12               # envelope(): grid points each side a sample spreads onto (error ~1e-13)
+DIRECT_LINES = 8                # envelope(): this many lines or fewer are summed directly (faster)
 
 
 def _lobe(lam, mu, s1, s2):
@@ -124,10 +125,15 @@ def envelope(extent_nm, offsets, weights):
     type-1 non-uniform FFT, done here by Gaussian gridding (Greengard & Lee 2004, "Accelerating
     the nonuniform fast Fourier transform", SIAM Review 46): spread each sample onto a uniform
     grid with a Gaussian, take one FFT, and divide out the Gaussian's own transform. About 2 ms,
-    within ~1e-13 of the direct sum (tests/test_lumensynth_spectral.py)."""
+    within ~1e-13 of the direct sum (tests/test_lumensynth_spectral.py), while each theta_k is well
+    inside (-pi, pi): E changes by much less than a cycle a texel, as a table of it must anyway
+    (Band and White reach ~0.04 rad). A Light of a few lines (Laser, Two lines) is summed directly."""
     size, m, spread = TABLE_SIZE, NUFFT_OVERSAMPLE * TABLE_SIZE, NUFFT_SPREAD
     theta = 2.0 * np.pi * extent_nm / (size - 1) * np.asarray(offsets, dtype=float)
     weights = np.asarray(weights, dtype=float)
+    if len(theta) <= DIRECT_LINES:
+        return np.exp(1j * np.outer(np.arange(size), theta)) @ weights
+    assert size % 2 == 0 and np.abs(theta).max() < 0.5 * np.pi, "the gridding needs these"
     tau = np.pi * spread / (size * size * NUFFT_OVERSAMPLE * (NUFFT_OVERSAMPLE - 0.5))
     c = weights * np.exp(0.5j * size * theta)[:, None]        # j = j' + size/2, j' in [-size/2, size/2)
     h = 2.0 * np.pi / m

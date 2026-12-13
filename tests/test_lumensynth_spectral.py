@@ -73,4 +73,5 @@ def test_a_band_or_white_table_builds_well_inside_a_frame(light, kw):
         spectral.table(light, **args)
         times.append(time.perf_counter() - start)
     median = statistics.median(times[2:])
-    assert median < 0.005, f"{median * 1000:.1f} ms a table"      # was ~45 ms; a frame at 60 fps is 16.7
+    # ~3 ms on the maintainer's PC, was ~45; room for a slow CI runner, inside a 16.7 ms frame
+    assert median < 0.012, f"{median * 1000:.1f} ms a table"
