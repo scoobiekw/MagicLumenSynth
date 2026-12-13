@@ -94,6 +94,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>         region (frame-relative, +y down;
                                            feedback sends the corners), or the whole pin moved
                                            by output px; one live edit each, in place
+    /lumensynth/<mapping>/surface/<id>/bend <l> <r> <t> <b>    its mesh bent for a curved screen:
+                                           each edge's bow, a share of the pin (#307)
     /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>   a Mapping's mask point (output space,
     /lumensynth/<mapping>/mask/<id>/enabled <0|1>       its handles move with it), or the mask
                                            on or off; feedback sends both
@@ -1470,6 +1472,7 @@ class Host:
         /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a corner of its corner pin
         /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     a corner of its input region
         /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        the whole pin, in output px
+        /lumensynth/<mapping>/surface/<id>/bend <l> <r> <t> <b>   its mesh bent for a curved screen (#307)
         /lumensynth/<mapping>/surface/<id>/mesh/<row>/<col> <x> <y>   a mesh point, on the output
         /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>         a mask's point (#71)
         /lumensynth/<mapping>/mask/<id>/enabled <0|1>             a mask on or off
@@ -1517,6 +1520,10 @@ class Host:
                     return False, "not a point x y"
                 edit = {"op": mapping_module.MAP_POINTS, "id": inst.id, "surface": parts[3], "which": mapping_module.MESH,
                         "points": [[int(parts[5]), int(parts[6]), float(args[0]), float(args[1])]]}
+            elif len(parts) == 5 and parts[4] == "bend":     # its mesh, for a curved screen (#307)
+                if len(args) != 4 or not all(isinstance(a, (int, float)) and not isinstance(a, bool) for a in args):
+                    return False, "not a bend left right top bottom"
+                edit = {"op": mapping_module.MAP_MESH, "id": inst.id, "surface": parts[3], "bend": [float(a) for a in args]}
             elif len(parts) == 5 and parts[4] == "nudge":
                 if not numbers:
                     return False, "not a move dx dy (output px)"
@@ -1935,11 +1942,27 @@ class Host:
                 undoing.add(raw["id"])
         return (None if edits and not out else out), undoing
 
-    @staticmethod
-    def _blend_edits(before, e):
+    def _blend_edits(self, before, e):
         """The blend helper's edit (mapping.MAP_BLEND) as one `map` edit per Mapping it names
         (host locked): each is its own Mapping's undo step. Raises ManifestError."""
-        ids = e.get("ids")
+        raws = self._blend_mappings(before, e.get("ids"))
+        try:
+            shares = mapping_module.blend_shares(self._blend_sizes(raws), e.get("overlap"), e.get("overlap_px"),
+                                                 e.get("columns"), e.get("rows"))
+            blended = mapping_module.blend([mapping_module.of(raw) for raw in raws], e.get("columns"),
+                                           e.get("rows"), shares)
+        except mapping_module.MappingError as err:
+            raise ManifestError(str(err)) from None
+        return [{"op": mapping_module.MAP, "id": raw["id"], "mapping": m} for raw, m in zip(raws, blended)]
+
+    def _blend_sizes(self, raws):
+        """The output sizes (px) of the Mappings whose patch entries are `raws` (host locked; the
+        batch's own patch is the running one, so they are all in the graph)."""
+        return [MappingService.output_size(self.graph.values(self.graph.instances[raw["id"]])) for raw in raws]
+
+    @staticmethod
+    def _blend_mappings(before, ids):
+        """The blend helper's Mappings' patch entries, in its order. Raises ManifestError."""
         if not isinstance(ids, list) or not ids:
             raise ManifestError(f"the blend helper's ids are a list of Mappings, not {ids!r}")
         raws = [edits_module.instance(before, iid) for iid in ids]
@@ -1948,12 +1971,20 @@ class Host:
                 raise ManifestError(f"{raw['id']} isn't a Mapping")
         if len({raw["id"] for raw in raws}) != len(raws):
             raise ManifestError("the blend helper names each Mapping once")
-        try:
-            blended = mapping_module.blend([mapping_module.of(raw) for raw in raws], e.get("columns"),
-                                           e.get("rows"), e.get("overlap", mapping_module.OVERLAP))
-        except mapping_module.MappingError as err:
-            raise ManifestError(str(err)) from None
-        return [{"op": mapping_module.MAP, "id": raw["id"], "mapping": m} for raw, m in zip(raws, blended)]
+        return raws
+
+    def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None):
+        """What the blend helper would do with these Mappings on this canvas (mapping.blend_plan:
+        their parts, stretch, and the canvas or overlap that keeps pixels square), for the Mapping
+        pane's preview. Raises ValueError."""
+        with self.lock:
+            raws = self._blend_mappings({"instances": [{"id": i.id, "module": i.manifest.id}
+                                                       for i in self.graph.instances.values()]}, ids)
+            try:
+                return mapping_module.blend_plan(columns, rows, self.size, self._blend_sizes(raws),
+                                                 overlap, overlap_px)
+            except mapping_module.MappingError as err:
+                raise ValueError(str(err)) from None
 
     def _record_mappings(self, before, edited, edits, undoing):
         """Keep each changed Mapping's mapping as it was, for its undo (host locked)."""

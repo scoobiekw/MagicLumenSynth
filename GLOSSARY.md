@@ -268,6 +268,10 @@ _Avoid_: output pin, master pin
 A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69).
 _Avoid_: grid warp, bezier warp
 
+**Bend**:
+Setting a surface's **Mesh warp** for a curved screen from how far each edge bows (left, right, top, bottom, outward positive): each edge an arc, the middle following smoothly (#307). The points can be fine-tuned by hand after; Bend again replaces them.
+_Avoid_: curve warp, cylinder mode
+
 **Weld**:
 Corners of different surfaces joined so they move together; snapping only puts a corner on another, a weld keeps it there (#69).
 _Avoid_: link, glue
@@ -280,8 +284,12 @@ _Avoid_: edge blend (for one edge), feather (that is a mask's)
 A Mapping's `black_level`: light added outside its soft edges, so the overlap's two projectors' black doesn't show as a grey band.
 _Avoid_: black compensation, pedestal
 
+**Blend check**:
+A Mapping's `blend_check`: a flat white, grey or black drawn through its surfaces' soft edges in place of the picture, so an overlap shows on the wall without content in the way (#304). White or grey should look even across the overlap; black shows only **Black level**.
+_Avoid_: white mode, solid edge
+
 **Blend helper**:
-The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap (default 15 %).
+The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape.
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
 
 **Mask**:
