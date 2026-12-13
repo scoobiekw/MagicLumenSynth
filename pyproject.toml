@@ -3,6 +3,9 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--tb=short"
+# CI runs the suite in parallel (pytest-xdist, -m "not timing"), then the timing tests on their own,
+# since a test that measures speed, or waits on the clock, fails when other tests load the machine beside it.
+markers = ["timing: measures speed, or waits on wall-clock time; CI runs these alone, after the parallel pass"]
 
 [tool.ruff]
 line-length = 120
