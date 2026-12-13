@@ -3,6 +3,7 @@ what would get in the way of a blend.
 
     python tools/list_displays.py                         # every display: number, name, size, Hz, scaling
     python tools/list_displays.py --expect 1920x1080 --projectors 3
+    python tools/list_displays.py --app 2 ...             # the app's own window is on display 2
 
 The displays come from GLFW, as the projector windows (lumensynth/projectors.py) and Full Screen
 outputs (lumensynth/screens.py) list them, numbered and named the same way: the numbers are View
@@ -18,8 +19,8 @@ It warns when:
   native size, and Windows may have picked another);
 - with --projectors, there are fewer displays than projectors plus the one the app runs on.
 
-The first display is Windows' main display, where the app's own window usually is: the others
-are taken as the projectors. Exit status 0 with no warnings, 1 with any, 2 when GLFW can't start.
+Display 1 is Windows' main display. The app's own window is taken to be on it (--app says
+another), and every other display is taken as a projector; the output says which is which. Exit status 0 with no warnings, 1 with any, 2 when GLFW can't start.
 """
 import argparse
 import os
@@ -59,25 +60,26 @@ def listed():
         glfw.terminate()
 
 
-def report(displays, expect=None, projectors=None):
-    """(lines, warnings) for `displays` as listed() gives them."""
+def report(displays, expect=None, projectors=None, app=1):
+    """(lines, warnings) for `displays` as listed() gives them; display `app` (1-based) has the
+    app's own window, and the others are the projectors."""
     lines = []
     for (n, d), raw in zip(enumerate(named([r[:7] for r in displays]), 1), displays):
         hz, scale = raw[6], raw[7]
         lines.append(f"{n}: {d.name}  {d.width} x {d.height}  {hz} Hz  scaling {round(scale * 100)} %  "
                      f"at ({d.x}, {d.y})  {d.device}".rstrip()
-                     + ("  [main display]" if n == 1 else "  [projector?]"))
+                     + ("  [the app's]" if n == app else "  [projector?]"))
     warn = []
     for n, raw in enumerate(displays, 1):
         if abs(raw[7] - 1) > 0.01:
             warn.append(f"display {n} ({raw[0]}) is at {round(raw[7] * 100)} % scaling: set 100 % "
                         "(Settings > System > Display > Scale)")
-    rest = displays[1:]
-    if len({r[6] for r in rest}) > 1:
-        warn.append("the projectors' refresh rates differ (" + ", ".join(f"{n}: {r[6]} Hz" for n, r in enumerate(rest, 2))
+    rest = [(n, r) for n, r in enumerate(displays, 1) if n != app]
+    if len({r[6] for _, r in rest}) > 1:
+        warn.append("the projectors' refresh rates differ (" + ", ".join(f"{n}: {r[6]} Hz" for n, r in rest)
                     + "): set them all alike (Advanced display > Choose a refresh rate)")
     if expect:
-        for n, r in enumerate(rest, 2):
+        for n, r in rest:
             if (r[4], r[5]) != tuple(expect):
                 warn.append(f"display {n} ({r[0]}) is {r[4]} x {r[5]}, not {expect[0]} x {expect[1]}: "
                             "set its native resolution (Display resolution), or the Mapping's Width and Height to match")
@@ -92,13 +94,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--expect", type=size, help="each projector's native size, such as 1920x1080")
     ap.add_argument("--projectors", type=int, help="how many projectors should be connected")
+    ap.add_argument("--app", type=int, default=1, help="the display the app's own window is on (default 1, the main display)")
     args = ap.parse_args(argv)
     try:
         displays = listed()
     except Exception as e:
         print(f"Couldn't list the displays: {e}", file=sys.stderr)
         return 2
-    lines, warn = report(displays, args.expect, args.projectors)
+    lines, warn = report(displays, args.expect, args.projectors, args.app)
     print("\n".join(lines) or "No displays found.")
     for w in warn:
         print("WARNING: " + w)

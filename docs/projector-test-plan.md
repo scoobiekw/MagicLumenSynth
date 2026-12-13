@@ -47,8 +47,9 @@ A **Mapping** is one projector's output; a **surface** is one corner-pinned pict
   ```
   It lists the displays as **View > Projector window** numbers them, each with its size,
   refresh rate and Windows scaling, and warns about scaling that isn't 100 %, refresh rates
-  that differ, a projector not at 1920 × 1080, and too few displays. Run it again on the day
-  with everything connected.
+  that differ, a projector not at 1920 × 1080, and too few displays. It takes display 1
+  (Windows' main display) to be the control monitor; if the control monitor is another, add
+  `--app <its number>`. Run it again on the day with everything connected.
 - [ ] **Self-test** the window and preview on that PC:
   ```powershell
   .venv\Scripts\python.exe -m lumensynth --self-test
@@ -117,11 +118,14 @@ Settings > System > Display:
 
 ## 2. Start the app and open the patch
 
-- [ ] Start it from a terminal, keeping the log in the session folder:
+- [ ] Start it from a terminal in the checkout, keeping the log in the session folder (step 8;
+  put the day's date in the first line):
   ```powershell
-  cmd /c ".venv\Scripts\python.exe -m lumensynth 2>&1" | Tee-Object -FilePath "$env:USERPROFILE\Documents\MagicLumenSynth projector test\<date>\lumensynth.log"
+  $logs = "$env:USERPROFILE\Documents\MagicLumenSynth projector test\<date>\logs"; New-Item -ItemType Directory -Force $logs | Out-Null; cmd /c ".venv\Scripts\python.exe -m lumensynth 2>&1" | Tee-Object -FilePath "$logs\lumensynth.log"
   ```
-- [ ] Put the app's own window on the control monitor (display 1).
+- [ ] Put the app's own window on the control monitor (display 1, Windows' main display: make
+  the control monitor the main display in Settings > System > Display, so the pre-flight's
+  checks apply to the projectors).
 - [ ] **File > Open patch > Mapping: three projectors, edge-blended**
   ([its guide](patches/mapping_three_projector_blend.md)). The canvas is 5184 × 1080: three
   1920 × 1080 Mappings, **Left projector**, **Middle projector** and **Right projector**,
@@ -199,9 +203,10 @@ In the Mapping pane's **Blend helper** section:
 - [ ] Check **Left projector**, **Middle projector** and **Right projector**, in that order.
 - [ ] **Across** 3, **Down** 1. **Overlap px ↔**: your measured overlap (for example 288).
 - [ ] Read the preview: each projector's part of the canvas, overlaps darker. If it says the
-  picture would be **stretched**, press **Fit canvas**: it gives the canvas that keeps the
-  pixels square at this overlap (3 × 1920 − 2 × overlap wide, 1080 high). Set that in **Edit >
-  Canvas size**. (**Fit overlap** goes the other way: the overlap that fits the canvas you have.)
+  picture would be **stretched**, press **Fit canvas**: it sets the canvas to the size that
+  keeps the pixels square at this overlap (3 × 1920 − 2 × overlap wide, 1080 high), at once.
+  (Edit > Canvas size only has presets: leave it alone.) **Fit overlap** goes the other way: the
+  overlap that fits the canvas you have.
 - [ ] Press **Blend**. Every surface of each Mapping takes its part of the canvas, soft across
   the sides it shares: the middle on both sides, the outer two on their inner side only.
 

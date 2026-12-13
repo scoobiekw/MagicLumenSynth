@@ -23,7 +23,7 @@ def test_three_matching_projectors_pass_and_are_named_as_the_projector_window_na
     lines, warn = list_displays.report([MAIN[:7] + (1.0,), projector(1), projector(2), projector(3)],
                                        expect=(1920, 1080), projectors=3)
     assert warn == []
-    assert lines[0].startswith("1: Laptop  2560 x 1600  60 Hz  scaling 100 %") and "[main display]" in lines[0]
+    assert lines[0].startswith("1: Laptop  2560 x 1600  60 Hz  scaling 100 %") and "[the app's]" in lines[0]
     assert [ln.split("  ")[0] for ln in lines[1:]] == ["2: EPSON PJ", "3: EPSON PJ 2", "4: EPSON PJ 3"]
 
 
@@ -42,3 +42,13 @@ def test_a_size_is_width_by_height():
     assert list_displays.size("1920x1080") == (1920, 1080)
     with pytest.raises(Exception):
         list_displays.size("1080p")
+
+
+def test_the_app_can_be_on_another_display_and_then_display_1_is_checked_as_a_projector():
+    four_k = ("Control", r"\\.\DISPLAY4", -3840, 0, 3840, 2160, 60, 1.0)
+    lines, warn = list_displays.report([projector(1), projector(2), projector(3), four_k],
+                                       expect=(1920, 1080), projectors=3, app=4)
+    assert warn == [] and "[the app's]" in lines[3] and "[projector?]" in lines[0]
+    _, warn = list_displays.report([projector(1, hz=50), projector(2), projector(3), four_k],
+                                   expect=(1920, 1080), projectors=3, app=4)
+    assert any("1: 50 Hz" in w for w in warn), warn

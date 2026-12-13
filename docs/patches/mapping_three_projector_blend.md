@@ -54,7 +54,7 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
   checked, **Across** 3, **Down** 1, **Overlap px ↔** 288 and **Blend** gives these surfaces.
   On this canvas **Fit overlap** finds 288 px, and at 288 px **Fit canvas** finds 5184 × 1080:
   the preview shows no stretch. On a real rig, measure the overlap the projectors actually
-  have, type it, press **Fit canvas** (Edit > Canvas size takes the size it gives), then **Blend**.
+  have, type it, press **Fit canvas** (it sets the canvas to that size at once), then **Blend**.
 - **15 %, not the two-projector patch's 44 %.** 10 to 20 % is usual. A wider overlap hides
   differences between projectors better; a narrower one keeps more of each projector's pixels.
   Here the canvas was picked to fit the overlap, not the overlap to fit the canvas.
@@ -85,8 +85,9 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
   grey. Real projectors often don't, and then a band shows at some greys and not at others.
   That's what the ramp is for. Put it back to 1.
 - In the blend helper, type an overlap of 384 px (20 %): the preview says each Mapping now
-  stretches its part, and **Fit canvas** offers 4992 × 1080. Press Undo in the Mapping pane
-  (Ctrl+Z) on each Mapping to go back.
+  stretches its part, and reads **Fit canvas: 4992 × 1080**. Don't press Fit canvas or Blend
+  here: Fit canvas would resize the canvas at once, and the Wall only lines up at 5184 × 1080.
+  Type 288 again (or press **Fit overlap**) to go back.
 - Select **Right projector**, press **Keystone** in the Output view, and drag a corner as if the
   projector were knocked: the Wall shows the seam it makes at the right overlap. **Reset frame**
   and Ctrl+Z put it back.
