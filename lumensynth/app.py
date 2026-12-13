@@ -114,8 +114,12 @@ HTTP API (JSON in and out):
                               id>" or "<Mapping id>/<surface id>"], "camera", "ptz"?, "resume"?}
                               (Host.start_scan_set); {"action": "coverage", "projectors"} -> {"ok",
                               "coverage": Host.scan_coverage}; {"action": "apply_all", "projectors", "quad",
-                              "target"?, "rows"?, "cols"?}: one target across them (Host.apply_across)
-                              -> {"ok", "frame", "surfaces", "outside", "warnings"}
+                              "target"?, "rows"?, "cols"?, "blend"? auto | soft | map}: one target
+                              across them (Host.apply_across) -> {"ok", "frame", "surfaces", "blend",
+                              "overlaps", "outside", "warnings"}; {"action": "blend", "projectors"}:
+                              blend maps for their overlaps as they are (Host.blend_maps) -> {"ok",
+                              "frame", "mappings"}; {"action": "clear_blend", "mappings": [ids]}
+                              (Host.clear_blend) -> {"ok", "frame", "mappings"}
   GET  /api/scan/coverage.png ?projectors=<key>,<key>: their coverage (Host.coverage_view)
   GET  /api/scan/markers.png  the printed corner markers' page (scan.marker_sheet)
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
@@ -400,6 +404,11 @@ class _Server(ThreadingHTTPServer):
 
 
 DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in /api/state's list
+
+
+def _page_mapping(state):
+    """A Mapping's state (Host.mapping) as the page is sent it: its blend map's picture left out."""
+    return dict(state, mapping=mapping_module.for_page(state["mapping"]))
 
 
 def _keys(projectors):
@@ -850,7 +859,7 @@ class App:
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"])} if inst and is_bus_router(inst) else {}),
                               **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {}),
-                              **({"mapping": host.mapping(raw["id"])}
+                              **({"mapping": _page_mapping(host.mapping(raw["id"]))}
                                  if inst and mapping_module.is_mapping(inst) else {}),
                               **({"layers": self._layers(host, raw["id"])} if inst and is_compositor(inst) else {})})
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
@@ -1079,7 +1088,12 @@ class App:
             if action == "apply_all":
                 return {"ok": True, "frame": self.frame,
                         **host.apply_across(_keys(body.get("projectors")), body.get("quad"), body.get("target") or "Target",
-                                            body.get("rows", scan_module.MESH_SIZE), body.get("cols", scan_module.MESH_SIZE))}
+                                            body.get("rows", scan_module.MESH_SIZE), body.get("cols", scan_module.MESH_SIZE),
+                                            body.get("blend") or "auto")}
+            if action == "blend":
+                return {"ok": True, "frame": self.frame, **host.blend_maps(_keys(body.get("projectors")))}
+            if action == "clear_blend":
+                return {"ok": True, "frame": self.frame, **host.clear_blend(_keys(body.get("mappings")))}
             if action == "coverage":
                 return {"ok": True, "coverage": host.scan_coverage(_keys(body.get("projectors")))}
             if action == "set":

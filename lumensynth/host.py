@@ -1788,7 +1788,8 @@ class Host:
         x, y, rw, rh = info.get("region") or [0, 0, w, h]
         return [x / w, y / h, (x + rw) / w, (y + rh) / h]
 
-    def apply_across(self, projectors, quad, target="Target", rows=scan_module.MESH_SIZE, cols=scan_module.MESH_SIZE):
+    def apply_across(self, projectors, quad, target="Target", rows=scan_module.MESH_SIZE, cols=scan_module.MESH_SIZE,
+                     blend="auto"):
         """One target across several projectors (#364, stage 2 of #309; scan.across): `quad` the
         target's corners on the projectors' shared camera picture (frame-relative, pin order),
         `projectors` their keys (as start_scan_set's), each with its own kept scan. Each projector
@@ -1797,8 +1798,11 @@ class Host:
         it overlaps a neighbour: the surface camera-mapped to this target and projector before,
         else a tile's own surface or a Mapping's one surface not camera-mapped yet, else a new
         one named after the target. Flip, turn and the keystone frame are kept; one undo step
-        per Mapping. Returns {"surfaces": {key: {"mapping", "surface", "span", "soft"}},
-        "outside": [keys], "warnings": [text]}. Raises ValueError."""
+        per Mapping. Where soft edges can't describe the overlaps, or `blend` is "map", each
+        Mapping gets a blend map instead (#365, blend_maps); else any it had goes ("soft" keeps
+        soft edges whatever). Returns {"surfaces": {key: {"mapping", "surface", "span", "soft"}},
+        "blend": "soft" | "map" | None, "overlaps": [[key, key]], "outside": [keys], "warnings":
+        [text]}. Raises ValueError."""
         name = str(target or "").strip() or "Target"
         try:
             q = [[float(x), float(y)] for x, y in quad]
@@ -1828,7 +1832,7 @@ class Host:
             w, h = scans[0][2].corr.camera_size
             try:
                 plan = scan_module.across({k: r.corr for k, _, r in scans}, [[x * w - 0.5, y * h - 0.5] for x, y in q],
-                                          rows, cols)
+                                          rows, cols, blend=blend)
             except scan_module.ScanError as e:
                 raise ValueError(str(e)) from None
             results = {k: r for k, _, r in scans}
@@ -1853,9 +1857,72 @@ class Host:
                 surface["camera"] = {"target": name, "projector": key, "quad": q, "rows": rows, "cols": cols,
                                      "light": self._light(infos[key], results[key])}
                 out[key] = {"mapping": inst.id, "surface": surface["id"], "span": got["span"], "soft": got["soft"]}
+            if plan["blend"] == "map":
+                self._blend_into(mappings, [(k, r) for k, _, r in scans if k in plan["surfaces"]])
+            else:
+                for m in mappings.values():
+                    m.pop(mapping_module.BLEND_MAP, None)
         self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": m} for iid, m in mappings.items()],
                          label="Camera map")
-        return {"surfaces": out, "outside": plan["outside"], "warnings": plan["warnings"]}
+        return {"surfaces": out, "blend": plan["blend"], "overlaps": plan["overlaps"], "outside": plan["outside"],
+                "warnings": plan["warnings"]}
+
+    def _blend_into(self, mappings, scans):
+        """Put a blend map (scan.blend_weights) into each Mapping the projectors of `scans` [(key,
+        Result)] belong to, in `mappings` {Mapping id: normalized mapping, edited in place; the
+        rest are read from their instances and added}, from each projector's outline: every
+        surface of its Mapping (a tile's scan reaches only its tile). Under the lock. Raises
+        ValueError."""
+        corrs, outlines, mapping_of, sizes = {}, {}, {}, {}
+        for key, result in scans:
+            _, inst, _ = self._projector(key)
+            m = mappings.setdefault(inst.id, mapping_module.normalize(inst.extra.get(mapping_module.FIELD)))
+            corrs[key], mapping_of[key] = result.corr, inst.id
+            sizes[inst.id] = MappingService.output_size(self.graph.values(inst))
+            outlines[key] = [mapping_module.surface_outline(s) for s in m["surfaces"]]
+        try:
+            maps = scan_module.blend_weights(corrs, outlines, mapping_of, sizes, mapping_module.BLEND_MAP_MOST)
+        except scan_module.ScanError as e:
+            raise ValueError(str(e)) from None
+        for iid, weights in maps.items():
+            mappings[iid][mapping_module.BLEND_MAP] = mapping_module.blend_map_field(weights)
+
+    def blend_maps(self, projectors):
+        """Blend maps from these projectors' kept scans and their Mappings' surfaces as they are
+        now (#365), for overlaps however they were made: one undo step per Mapping. Returns
+        {"mappings": [ids]}. Raises ValueError."""
+        with self.lock:
+            keys = [self._projector(k)[0] for k in dict.fromkeys(projectors or [])]
+            if len(keys) < 2:
+                raise ValueError("a blend map needs two projectors or more")
+            scans = self._set_scans(keys)
+            missing = [k for k in keys if k not in {s[0] for s in scans}]
+            if missing:
+                raise ValueError("no scan yet of " + ", ".join(self._projector_name(*self._projector(k)[1:]) for k in missing))
+            for key, _, result in scans:
+                _, inst, _ = self._projector(key)
+                if tuple(MappingService.output_size(self.graph.values(inst))) != tuple(result.corr.size):
+                    raise ValueError(f"the scan of {self._projector_name(*self._projector(key)[1:])} was taken at another "
+                                     "output size: scan it again")
+            mappings = {}
+            self._blend_into(mappings, [(k, r) for k, _, r in scans])
+        self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": m} for iid, m in mappings.items()],
+                         label="Blend map")
+        return {"mappings": list(mappings)}
+
+    def clear_blend(self, mapping_ids):
+        """Take the blend map off each of these Mappings that has one: one undo step each.
+        Returns {"mappings": [ids it came off]}. Raises ValueError."""
+        with self.lock:
+            mappings = {}
+            for iid in dict.fromkeys(mapping_ids or []):
+                m = mapping_module.normalize(self._mapping(str(iid)).extra.get(mapping_module.FIELD))
+                if m.pop(mapping_module.BLEND_MAP, None) is not None:
+                    mappings[str(iid)] = m
+        if mappings:
+            self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": m} for iid, m in mappings.items()],
+                             label="Clear blend map")
+        return {"mappings": list(mappings)}
 
     COLOURS = ((255, 120, 90), (90, 170, 255), (130, 220, 110), (240, 200, 70), (200, 120, 240),
                (80, 220, 210), (255, 150, 200), (180, 180, 180))      # a projector's in the coverage view

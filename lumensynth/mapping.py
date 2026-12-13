@@ -114,13 +114,17 @@ The Host also takes, for its undo (Host.apply_edits, History):
 Mapping files (Mappings): a calibration kept on its own, `<name>.lsmap` in the settings
 folder's `mappings` folder: {"format": 1, "mapping": {...}, "width", "height"}.
 """
+import base64
+import binascii
 import copy
+import io
 import math
 import os
 import re
 import time
 
 import numpy as np
+from PIL import Image
 
 from . import mesh as meshes
 from . import regions
@@ -156,6 +160,8 @@ EXT = ".lsmap"
 FILE_FORMAT = 1
 NO_SOFT = [0, 0, 0, 0]          # a surface's soft edges, left, right, top, bottom: none
 SOFT_MOST = 0.5                 # a soft edge's widest, as a share of its input region
+BLEND_MAP = "blend_map"         # a Mapping's blend map (#365): {"size": [w, h], "png": base64 16-bit grey PNG}
+BLEND_MAP_MOST = 1024           # ... its widest side, px: it spans the whole output, sampled smoothly
 OVERLAP = 0.15                  # the blend helper's overlap, as a share of each Mapping's part
 # The Mapping's blend parameters, which a mapping file keeps with the calibration (#70)
 BLEND_PARAMETERS = ("blend_power", "blend_luminance", "blend_gamma", "blend_gamma_r", "blend_gamma_g",
@@ -427,6 +433,20 @@ def _is_mask(mapping, mid):
 OUTLINE_MOST = 1024             # the most points a mask's outline has (a texture's guaranteed width)
 
 
+def surface_outline(s):
+    """Where a surface draws on its output: a closed polygon [(x, y), ...], frame-relative: its
+    corner pin, or with a mesh, the mesh's edge through the pin (#365's blend maps)."""
+    pin = regions.homography(regions.UNIT, s["to"])
+    if pin is None:
+        return []
+    if not s.get("mesh"):
+        return [tuple(p) for p in s["to"]]
+    pts = meshes.fine(s["mesh"])[0]
+    edge = np.concatenate([pts[0, :-1], pts[:-1, -1], pts[-1, :0:-1], pts[:0:-1, 0]])
+    h = edge @ pin[:, :2].T + pin[:, 2]
+    return [tuple(p) for p in (h[:, :2] / h[:, 2:]).tolist()]
+
+
 def outline(m, steps=24):
     """A mask's edge as a closed polygon, [(x, y), ...] of at most OUTLINE_MOST points: its curved
     edges flattened into `steps` straight pieces each (fewer where there are many): what its
@@ -534,6 +554,12 @@ def normalize(raw):
     out["masks"] = [_mask(m) for m in masks]
     if "welds" in raw:
         out["welds"] = _welds(raw["welds"], set(ids))
+    if BLEND_MAP in raw:
+        b = raw[BLEND_MAP]
+        if not (isinstance(b, dict) and isinstance(b.get("png"), str) and isinstance(b.get("size"), (list, tuple))
+                and len(b["size"]) == 2 and all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= BLEND_MAP_MOST
+                                                for v in b["size"])):
+            raise MappingError(f"a mapping's blend map is {{\"size\": [w, h], \"png\": base64 PNG}}, not {str(b)[:60]!r}")
     if raw.get(KEYSTONE) is not None:
         out[KEYSTONE] = _frame(raw[KEYSTONE])
     else:
@@ -542,6 +568,38 @@ def normalize(raw):
     if len(set(ids)) != len(ids):
         raise MappingError(f"every surface and mask needs its own id (got {ids})")
     return out
+
+
+def blend_map_field(weights):
+    """A Mapping's blend map field (BLEND_MAP) from its weights, (rows, cols) 0..1 over its whole
+    output, top row first: a 16-bit grey PNG, base64, so patches and mapping files carry it."""
+    w = np.clip(np.nan_to_num(np.asarray(weights, dtype=np.float64), nan=1.0), 0.0, 1.0)
+    if w.ndim != 2 or min(w.shape) < 1 or max(w.shape) > BLEND_MAP_MOST:
+        raise MappingError(f"a blend map is 1-{BLEND_MAP_MOST} px each way, not {w.shape}")
+    buf = io.BytesIO()
+    Image.fromarray(np.round(w * 65535).astype(np.uint16)).save(buf, "PNG", optimize=True)
+    return {"size": [int(w.shape[1]), int(w.shape[0])], "png": base64.b64encode(buf.getvalue()).decode("ascii")}
+
+
+def blend_map_weights(field):
+    """The weights (rows, cols) float32 0..1, top row first, of a blend map field. Raises
+    MappingError where it isn't one."""
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(field["png"], validate=True))) as im:
+            mode, a = im.mode, np.asarray(im)
+    except (KeyError, TypeError, ValueError, OSError, binascii.Error) as e:
+        raise MappingError(f"a blend map that can't be read: {e}") from None
+    if a.ndim != 2 or [a.shape[1], a.shape[0]] != list(field.get("size", [])):
+        raise MappingError("a blend map's picture isn't grey, or isn't its size")
+    return (a.astype(np.float32) / (255.0 if mode == "L" else 65535.0)).clip(0.0, 1.0)
+
+
+def for_page(mapping):
+    """A normalized mapping as the page is sent it: a blend map's picture left out (its size
+    kept), so the state stays small. The page never sends a whole mapping back."""
+    if not isinstance(mapping.get(BLEND_MAP), dict):
+        return mapping
+    return dict(mapping, **{BLEND_MAP: {"size": mapping[BLEND_MAP].get("size")}})
 
 
 def _frame(raw):

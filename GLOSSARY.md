@@ -288,6 +288,10 @@ _Avoid_: black compensation, pedestal
 A Mapping's `blend_check`: a flat white, grey or black drawn through its surfaces' soft edges in place of the picture, so an overlap shows on the wall without content in the way (#304). White or grey should look even across the overlap; black shows only **Black level**.
 _Avoid_: white mode, solid edge
 
+**Blend map**:
+A Mapping's weight per output pixel, 0 to 1, made from a **Scan set** for overlaps that **soft edges** can't describe: three projectors over one point, or a share that overlaps only part of a neighbour's side (#365). Each projector's weight is its distance to the edge of its part, over the sum of every projector's distances at that point (Raskar et al.), so the weights at one point add up to 1. It dims the picture through the same **blend curve** as a soft edge, and **Black level** stays off where it dims. It is kept in the mapping (`blend_map`, a 16-bit grey PNG), so mapping files carry it.
+_Avoid_: blend mask, alpha map, weight map
+
 **Blend helper**:
 The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape.
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
