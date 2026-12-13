@@ -57,9 +57,15 @@
      "tip": "Let the picture into the loop only on the master clock's beats (or bars), so the echoes march in time"},
     {"id": "beat_unit", "type": "choice", "choices": ["beat", "bar"], "default": "beat", "group": "Timing",
      "tip": "With on the beat: a new copy each beat, or each bar"},
-    {"id": "reset", "type": "trigger", "group": "Timing", "tip": "Clear the loop"},
+    {"id": "auto_gain", "type": "toggle", "default": false, "group": "Auto gain", "shown_by": {"parameter": "repeat", "in": ["trails"]},
+     "tip": "Trails: the loop steers its own gain (x0.5 .. x2 a second, on top of Decay) toward Target's mean brightness, so it never dies to black or blows out to white"},
+    {"id": "target", "type": "float", "range": [0, 1], "default": 0.35, "group": "Auto gain", "shown_by": {"parameter": "repeat", "in": ["trails"]},
+     "tip": "Auto gain: the loop's mean brightness (linear luminance, 0 black .. 1 white) it steers toward"},
+    {"id": "response", "type": "float", "unit": "s", "range": [0.1, 10], "curve": "log", "default": 1, "group": "Auto gain", "shown_by": {"parameter": "repeat", "in": ["trails"]},
+     "tip": "Auto gain: how fast it corrects, in seconds (the same at any frame rate)"},
+    {"id": "reset", "type": "trigger", "group": "Timing", "tip": "Clear the loop (and Auto gain's gain back to 1)"},
     {"id": "freeze", "type": "trigger", "group": "Timing",
-     "tip": "Hold the loop as it is (nothing enters, moves or fades); press again to let it go"}
+     "tip": "Hold the loop as it is (nothing enters, moves or fades; Auto gain holds too); press again to let it go"}
   ],
   "history": [{"id": "loop", "of": "output", "port": "loop", "frames": 1}],
   "passes": [

@@ -319,7 +319,7 @@ A grey picture saying how much of each pixel a Key keeps: white is kept, black k
 _Avoid_: mask, alpha channel (where it ends up), stencil
 
 **Feedback**:
-An Effect that draws its picture back under itself, moved, faded and walked round the hue circle, so it repeats: as **Trails** (each frame the last frame's loop, faded by decay per second, so they look the same at any frame rate) or as **Copies** (exactly N copies in one frame, each a repeat on from the last). It keeps its own **Loop** (its `loop` output, a History of one frame) apart from what it shows, so an **Entry key** chooses what of the picture goes into the loop and a **Reveal key** where the repeats show through it. A Feedback loop of wires still works beside it.
+An Effect that draws its picture back under itself, moved, faded and walked round the hue circle, so it repeats: as **Trails** (each frame the last frame's loop, faded by decay per second, so they look the same at any frame rate) or as **Copies** (exactly N copies in one frame, each a repeat on from the last). It keeps its own **Loop** (its `loop` output, a History of one frame) apart from what it shows, so an **Entry key** chooses what of the picture goes into the loop and a **Reveal key** where the repeats show through it. In Trails, **Auto gain** lets the loop steer its own gain (x0.5 .. x2 a second, on top of decay) toward a **Target** mean brightness, so it neither dies to black nor blows out to white. A Feedback loop of wires still works beside it.
 _Avoid_: echo, ghosts (Copies), feedback loop (the wires)
 
 **Edges**:

@@ -522,7 +522,7 @@ def test_a_parameter_is_shown_by_a_toggle_of_its_module(tmp_path, shown_by):
 def test_the_page_hides_a_parameter_while_its_toggle_is_off_and_the_grid_shows_held_points():
     with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
         page = f.read()
-    assert "row.hidden = !liveValue(inst, p.shown_by);" in page
+    assert "row.hidden = !shownBy(inst, p.shown_by);" in page
     assert ".param[hidden] { display: none; }" in page        # .param's display: grid would show it
     assert 'held ? "held" : ""' in page
 

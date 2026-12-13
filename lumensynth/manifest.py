@@ -77,7 +77,10 @@ the host reads the manifest and runs the passes. A manifest says:
                     it changes nothing. Not in the shader: the host's service reads them.
                     "tip": a sentence the page shows on the parameter's label (optional).
                     "shown_by": "<toggle id>": the page shows the parameter only while that
-                    toggle of the module is on (the Matrix's Take, shown by use take).
+                    toggle of the module is on (the Matrix's Take, shown by use take); or
+                    {"parameter": "<choice id>", "in": [choices]}: only while that choice is
+                    one of these (the Feedback's Auto gain, in Trails). Parameter.shown_by is
+                    the toggle's id, or (choice id, (choices, ...)).
   mix               true on an Effect (its main input and main output both pictures): the host
                     adds the Mix parameter (MIX, "mix", 0..1, default 1) and blends the pass's
                     main output over its main input by it, in linear light (graph.py). 0 passes
@@ -252,7 +255,7 @@ class Parameter:
     weighs: tuple = ()          # floats: the floats it gives weight to, in seconds ("weighs")
     tip: str = ""               # what the page shows on its label
     name: str = ""              # its label, where it isn't its id (a shader's INPUT's LABEL)
-    shown_by: str = None        # a toggle of the module: the page shows it only while that is on
+    shown_by: object = None     # a toggle's id, or (a choice's id, (its choices)): the page shows it only then
     hidden: bool = False        # the page doesn't show it (an FFGL plugin hid it); still saved and controlled
 
 
@@ -491,7 +494,7 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
-                     absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=raw.get("shown_by"))
+                     absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")))
 
 
 def _beats(choice):
@@ -534,13 +537,28 @@ def _check_weighs(params, where):
             seen.add(w)
 
 
+def _shown_by(raw):
+    """A manifest "shown_by" as Parameter.shown_by keeps it (checked by _check_shown_by)."""
+    if isinstance(raw, dict) and set(raw) == {"parameter", "in"} and isinstance(raw["in"], list):
+        return (raw["parameter"], tuple(raw["in"]))
+    return raw
+
+
 def _check_shown_by(params, where):
-    """What shows a parameter (manifest "shown_by") is another parameter of the module, a toggle."""
+    """What shows a parameter (manifest "shown_by") is another parameter of the module: a toggle,
+    or a choice with some of its choices."""
     for p in params:
-        if p.shown_by is not None and not any(c.id == p.shown_by and c.type == "toggle" and c is not p
-                                              for c in params):
-            raise ManifestError(f"{where}: parameter {p.id}'s shown_by must name a toggle parameter, "
-                                f"not {p.shown_by!r}")
+        s = p.shown_by
+        if s is None:
+            continue
+        if isinstance(s, tuple):
+            ok = len(s[1]) > 0 and any(c.id == s[0] and c.type == "choice" and c is not p
+                                       and all(v in c.choices for v in s[1]) for c in params)
+        else:
+            ok = any(c.id == s and c.type == "toggle" and c is not p for c in params)
+        if not ok:
+            raise ManifestError(f"{where}: parameter {p.id}'s shown_by must name a toggle parameter, or be "
+                                f'{{"parameter": <a choice>, "in": [some of its choices]}}, not {s!r}')
 
 
 def _check_quantize(params, where):

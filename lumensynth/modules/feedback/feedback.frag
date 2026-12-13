@@ -5,11 +5,13 @@
 //   entry key   which parts of the picture go into the loop
 //   reveal key  where the repeats show through the picture
 // Its service (services.py, "feedback") says what a shader can't remember: the seconds since the
-// last frame, and whether Reset fired, Freeze holds or the picture enters this frame (On the beat).
+// last frame, and whether Reset fired, Freeze holds or the picture enters this frame (On the beat);
+// and, with Auto gain (Trails), the gain per second it steers the loop by from its mean brightness
+// (feedback_gain: 1 with it off).
 //
 //   Trails   loop    = combine(entry, trail), trail = the loop as last drawn, transformed,
 //                      blurred, walked and faded by `steps` = the frame's seconds, so trails
-//                      look the same at any frame rate
+//                      look the same at any frame rate, and times feedback_gain ^ steps
 //            picture = combine(input, trail x reveal)
 //   Copies   loop    = the picture as last let in (every frame, or on the beat)
 //            picture = combine(input, copies 1 .. N of the loop x reveal), copy k transformed k
@@ -38,6 +40,7 @@ uniform int entry_invert;
 uniform float reveal_threshold, reveal_softness;
 uniform int reveal_invert;
 uniform float feedback_dt;
+uniform float feedback_gain;        // Auto gain's, per second (1: off)
 uniform int feedback_reset, feedback_frozen, feedback_capture;
 
 layout(location = 0) out vec4 picture;
@@ -234,7 +237,8 @@ void main()
             loop = trail;
         } else {
             float s = feedback_dt;
-            trail = walk(blurred(back(p, s), blur * resolution.y * sqrt(s), false, true), s) * kept(s);
+            float gained = feedback_gain == 1.0 ? 1.0 : pow(feedback_gain, s);
+            trail = walk(blurred(back(p, s), blur * resolution.y * sqrt(s), false, true), s) * (kept(s) * gained);
             loop = safe(combined(live ? entry_at(p) : vec4(0.0), trail));
         }
         repeats = in_gamut(trail);

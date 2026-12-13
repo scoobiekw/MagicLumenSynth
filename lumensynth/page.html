@@ -422,6 +422,8 @@ function fillPick(id, options) {
   if (pick) pick.replaceChildren(new Option("", ""), ...options);
 }
 
+const shownBy = (inst, s) =>                       // a parameter's shown_by holds: a toggle on, or a choice one of some
+  typeof s === "string" ? !!liveValue(inst, s) : s.in.includes(liveValue(inst, s.parameter));
 const liveValue = (inst, id) => {                   // an instance's parameter as the page last saw it
   const now = STATE && STATE.instances.find(i => i.id === inst.id);
   const p = (now || inst).params.find(p => p.id === id);
@@ -1464,8 +1466,8 @@ function buildInstances(state) {
         row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
       }
       groups[g].append(row);
-      rows[p.id] = !p.shown_by ? update : q => {      // shown only while its toggle is on (a Matrix's Take)
-        row.hidden = !liveValue(inst, p.shown_by);
+      rows[p.id] = !p.shown_by ? update : q => {      // shown only while its toggle is on (a Matrix's Take), or its choice is one of some
+        row.hidden = !shownBy(inst, p.shown_by);
         update(q);
       };
     }

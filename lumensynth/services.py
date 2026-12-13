@@ -153,6 +153,10 @@ feedback
           int feedback_capture     1 when the input enters the loop this frame: every frame,
                                    or with `on_beat` only on its first frame and the first
                                    after each beat (or bar, `beat_unit`) of the master clock
+          float feedback_gain      Auto gain's gain per second on the loop (#294; 1 unless
+                                   `auto_gain` is on in Trails): steer's, from the loop's mean
+                                   luminance as the GPU reduced it (mips) and read back without
+                                   waiting after a frame, so a frame late
 
 frame_step
         The seconds a module's frame steps on (scoobiekw/MagicLumenSynth#259: an Edges' Steady
@@ -175,6 +179,7 @@ delay
           int delay_frozen         1 while frozen: its `freeze` Trigger turns that on and off
 """
 import itertools
+import math
 
 import moderngl
 import numpy as np
@@ -1029,11 +1034,26 @@ class TrackerService(Service):
             obj.release()
 
 
+HALVE = """#version 330 core
+uniform sampler2D source;
+out vec4 halved;
+void main() {       // each texel the mean of a 2x2 block of the source
+    ivec2 q = ivec2(gl_FragCoord.xy) * 2;
+    halved = 0.25 * (texelFetch(source, q, 0) + texelFetch(source, q + ivec2(1, 0), 0)
+                     + texelFetch(source, q + ivec2(0, 1), 0) + texelFetch(source, q + ivec2(1, 1), 0));
+}
+"""
+
+
 class FeedbackService(Service):
     MOST_DT = 0.25          # seconds: the longest step a frame takes the loop
+    MOST_GAIN = math.log(2)     # Auto gain's ln(gain per second) stays within +-this: x0.5 .. x2
+    FLOOR = 1e-4            # the least mean (and target) it steers by, so black isn't ln 0
+    SMALL = 32              # px: the mip level it reads back is at most this on its long side
 
     def __init__(self, graph):
         self.graph = graph
+        self.small = self.small_fbo = self.buffer = self.copy = None   # made when Auto gain first measures
         self.reset()
 
     def reset(self):
@@ -1042,10 +1062,75 @@ class FeedbackService(Service):
         self.slot = None        # the beat (or bar) it was in
         self.frozen = False
         self.frame, self.set = None, {}
+        self.gain, self.integral = 1.0, 0.0     # Auto gain's (steer)
+        self.pending, self.measured = False, None   # a read under way; the frame it measured
 
     def take_over(self, old):
         self.time, self.resets, self.freezes = old.time, old.resets, old.freezes
         self.slot, self.frozen, self.frame, self.set = old.slot, old.frozen, old.frame, old.set
+        self.gain, self.integral = old.gain, old.integral
+
+    def steer(self, mean, target, response, dt):
+        """Auto gain: move the gain on `dt` seconds toward bringing the loop's `mean` luminance to
+        `target`, `response` seconds fast. The loop's ln(mean) grows by ln(gain) a second (plus
+        what decay and the transform add), so ln(gain) is a PI controller's output on
+        e = ln(target / mean): 2e / response + the integral of e / response^2, critically damped
+        with time constant `response`. It integrates only while that doesn't push it further
+        past +-MOST_GAIN, so an empty loop (as low as can be) doesn't hold the gain at its limit
+        once something enters it."""
+        e = math.log(max(target, self.FLOOR)) - math.log(max(mean, self.FLOOR))
+        tau = max(response, 1e-3)
+        integral = self.integral + e * dt / (tau * tau)
+        u = 2.0 * e / tau + integral
+        if abs(u) <= self.MOST_GAIN or (u > 0) != (e > 0):
+            self.integral = max(-self.MOST_GAIN, min(integral, self.MOST_GAIN))
+        else:
+            u = 2.0 * e / tau + self.integral
+        self.gain = math.exp(max(-self.MOST_GAIN, min(u, self.MOST_GAIN)))
+
+    def _take(self):
+        """The mean luminance of the loop last read back (None: none under way)."""
+        if not self.pending:
+            return None
+        self.pending = False
+        rgba = np.frombuffer(self.buffer.read(), np.float16).reshape(-1, 4).astype(np.float64)
+        return float(np.mean(rgba[:, :3] @ (0.2126, 0.7152, 0.0722)))
+
+    @staticmethod
+    def _steering(params):
+        return params["repeat"] == "trails" and bool(params["auto_gain"])
+
+    def after(self, inst, params, on_air):
+        """Start reading the loop back, reduced, for the next frame's steer (once a frame)."""
+        g = self.graph
+        if not self._steering(params) or self.frozen or self.measured == g.frame or "loop" not in inst.outputs:
+            return
+        if self.small is None:                  # half the canvas's size, then its mips
+            ctx = g.ctx
+            w, h = max(g.size[0] // 2, 1), max(g.size[1] // 2, 1)
+            self.level = next(k for k in range(32) if max(w >> k, h >> k) <= self.SMALL)
+            self.small = ctx.texture((w, h), 4, dtype="f2")
+            self.small_fbo = ctx.framebuffer(color_attachments=[self.small])
+            small = (max(w >> self.level, 1), max(h >> self.level, 1))
+            self.buffer = ctx.buffer(reserve=small[0] * small[1] * 4 * 2)
+            program = ctx.program(vertex_shader=VERTEX, fragment_shader=HALVE)
+            self.copy = (program, ctx.vertex_array(program, []))
+        program, vao = self.copy                # drawn, not copied: a copy clamps to 0 .. 1
+        inst.outputs["loop"].texture.use(0)
+        program["source"].value = 0
+        self.small_fbo.use()
+        vao.render(moderngl.TRIANGLES, vertices=3)
+        self.small.build_mipmaps(0, self.level)
+        self.small.read_into(self.buffer, level=self.level)
+        self.pending, self.measured = True, g.frame
+
+    def release(self):
+        """Free what Auto gain measures with (made again when it next measures)."""
+        for obj in (self.small_fbo, self.small, self.buffer, *(self.copy or ())):
+            if obj is not None:
+                obj.release()
+        self.small = self.small_fbo = self.buffer = self.copy = None
+        self.pending = False
 
     def uniforms(self, params, unit):
         g = self.graph
@@ -1058,7 +1143,15 @@ class FeedbackService(Service):
         if not first and (freezes - self.freezes) % 2:
             self.frozen = not self.frozen
         dt = 0.0 if first else min(max(g.frame_time - self.time, 0.0), self.MOST_DT)
-        self.set = {"feedback_dt": float(dt), "feedback_reset": int(not first and resets != self.resets),
+        reset = not first and resets != self.resets
+        mean = self._take()
+        if not self._steering(params) and self.small is not None:
+            self.release()                      # off, or in Copies: its textures go
+        if reset or not self._steering(params):
+            self.gain, self.integral = 1.0, 0.0
+        elif mean is not None and not self.frozen:
+            self.steer(mean, float(params["target"]), float(params["response"]), dt)
+        self.set = {"feedback_dt": float(dt), "feedback_reset": int(reset), "feedback_gain": float(self.gain),
                     "feedback_frozen": int(self.frozen),
                     "feedback_capture": int(first or not params["on_beat"] or slot != self.slot)}
         self.time, self.resets, self.freezes, self.slot, self.frame = g.frame_time, resets, freezes, slot, g.frame
