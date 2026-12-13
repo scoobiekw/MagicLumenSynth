@@ -7,12 +7,12 @@ section 6, steps 5, 6 and 9. Amends 0001 and 0002 where they assume the Show is 
 
 `docs/media-server.md` planned a timeline inside the app: a Show section in the patch (step 5),
 a timeline pane (step 6) and timecode chase (step 9). Each is large. A timeline editor with
-automation curves, a cue list with Go and hold, and LTC/MTC chase already exist in show
+automation curves, a cue list with Go and hold, and LTC chase already exist in show
 controllers.
 
 #324 studied [Chataigne](https://benjamin.kuperberg.fr/chataigne/), which is open source and,
 like the app, GPL-3.0. It has sequences with Mapping (automation) and Trigger (cue) layers, a
-cue list, LTC/MTC chase and send, Ableton Link, a state machine, and a generic OSCQuery module.
+cue list, LTC chase and send, Ableton Link, a state machine, and a generic OSCQuery module.
 A Chataigne sequence drove the app over plain OSC on the first try. Measured since then, with
 both programs on one PC:
 - the Transport followed a Chataigne sequence within a frame (#327);
@@ -27,6 +27,7 @@ both programs on one PC:
   Nothing in the app depends on Chataigne.
 - **Deferred:** the Show timeline model (step 5), the timeline pane (step 6) and timecode chase
   (step 9). Reopen them only if a real show finds something a show controller can't do.
+  Timecode means LTC into the show controller; MTC is out of scope (the maintainer, on #332).
 - **The `show` name stays reserved** in the patch: a top-level `show` section is kept and
   written back, so nothing else claims it (a test checks).
 - **What stays in the app:** everything that must land on a frame or a beat, or that a
