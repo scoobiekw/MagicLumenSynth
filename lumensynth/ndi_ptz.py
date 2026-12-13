@@ -15,8 +15,10 @@ NDI has no readback: the module shows what it last sent, and never where the cam
 - position mode: the camera is sent towards the parameter, gliding within `max_speed` (a share of
   TOP, a nominal top speed: NDI doesn't say the camera's), and within the parameter's Range (its
   Min/Max, #284: its limits). An axis whose position isn't known (never sent since connecting, or
-  since a drive, a Recall or a Stop) goes straight to its first target, at the camera's own speed.
-  NDI's pan/tilt command sets both, so moving one sends the other as its parameter is;
+  since a drive or a Recall) goes straight to its first target, at the camera's own speed.
+  NDI's pan/tilt command sets both, so a change to pan or tilt waits while the other's position
+  isn't known (its parameter is stale: sending it would move the camera back), until the other is
+  set too; the page says which (NdiPtz.report's "waiting");
 - speed mode (`pan_speed`, `tilt_speed`, `zoom_speed`, -1..1): NDI's own speed commands, at that
   share of max_speed, sent again every REPEAT seconds while off zero (NDI expects them repeated),
   and a stop when it comes back. With no readback, a drive can't keep within the Range: only
@@ -97,6 +99,7 @@ class Control:
         self.last = {}                      # a setting as last sent (or as it was on connecting)
         self.fired = {}                     # the Triggers' counts as last seen
         self.driving = {}                   # kind -> (args, time sent) of a speed drive going on
+        self.waiting = set()                # pan or tilt: set it too, so the other can go
 
     def step(self, params, ranges, dt, now):
         m = Move()
@@ -118,10 +121,20 @@ class Control:
         # pan and tilt share NDI's command: while either drives, or on the frame its stop goes,
         # a position change to the other waits
         pan_tilt_busy = bool(speeds["pan"] or speeds["tilt"]) or "pan_tilt" in self.driving
+        # NDI moves pan and tilt only together, so neither goes while the other's position isn't
+        # known (connecting, a drive, a Recall): its stale parameter would move the camera.
+        # Each waits, unsent, until the other is set too.
+        pan_tilt_known = self.cmd["pan"] is not None and self.cmd["tilt"] is not None
+        ready = set()                       # pan or tilt set, waiting for the other to be known
         for axis in AXES:
             lo, hi = ranges[axis]
             want = float(params[axis])
             if params[f"{axis}_mode"] == "speed" or (axis != "zoom" and pan_tilt_busy):
+                continue
+            if axis != "zoom" and not pan_tilt_known:
+                c = self.cmd[axis]
+                if want != self.held.get(axis) if c is None else min(max(want, lo), hi) != c:
+                    ready.add(axis)
                 continue
             if self.cmd[axis] is None:
                 if want == self.held.get(axis):
@@ -131,12 +144,14 @@ class Control:
             elif min(max(want, lo), hi) != self.cmd[axis]:
                 self.cmd[axis] = glide(self.cmd[axis], want, lo, hi, limit * TOP[axis] * dt)
                 pushed.add(axis)
+        self.waiting = {a for a in ("pan", "tilt") if self.cmd[a] is None and a not in ready} if ready else set()
+        if ready and not self.waiting:      # both known or set: each goes straight to its parameter
+            for axis in ready:
+                lo, hi = ranges[axis]
+                self.cmd[axis] = min(max(float(params[axis]), lo), hi)
+                pushed.add(axis)
         self._drive(m, "pan_tilt", "pan_and_tilt", (-speeds["pan"], speeds["tilt"]), now)   # NDI: +pan is left
         if "pan_tilt" not in self.driving and pushed & {"pan", "tilt"}:
-            for axis in ("pan", "tilt"):    # NDI sets both: the other as its parameter is
-                if self.cmd[axis] is None:
-                    lo, hi = ranges[axis]
-                    self.cmd[axis] = min(max(float(params[axis]), lo), hi)
             m.commands["pan_tilt"] = ("set_pan_and_tilt_values", (self.cmd["pan"], self.cmd["tilt"]))
         self._drive(m, "zoom", "zoom", (speeds["zoom"],), now)
         if "zoom" not in self.driving and "zoom" in pushed:
@@ -385,11 +400,14 @@ class NdiPtz:
             inst.values.set(pid, [float(v)])
 
     def report(self):
-        """{"supported", "unsupported", "params", "error"} for the page: the PTZ controls show
-        while supported; unsupported lists the parameters of calls the source refused."""
+        """{"supported", "unsupported", "params", "error", "waiting"} for the page: the PTZ
+        controls show while supported; unsupported lists the parameters of calls the source
+        refused; waiting, pan or tilt, the one to set so a change to the other can go."""
         s = self.worker.status() if self.worker is not None and self.target is not None else {"refused": [], "error": None}
         unsupported = sorted({q for k in s["refused"] for q in FEATURES[KIND_FEATURE[k]]})
-        return {"supported": self.supported, "unsupported": unsupported, "params": list(PARAMS), "error": s["error"]}
+        waiting = sorted(self.control.waiting) if self.target is not None else []
+        return {"supported": self.supported, "unsupported": unsupported, "params": list(PARAMS),
+                "error": s["error"], "waiting": waiting}
 
     def close(self):
         if self.worker is not None:

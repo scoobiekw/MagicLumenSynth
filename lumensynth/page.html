@@ -1660,7 +1660,9 @@ function render(s) {
         : r.error ? `${inst.receives_over}: ${r.error}`
         : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`
           + (inst.ndi_ptz && inst.ndi_ptz.supported ? " · PTZ" : "")
-          + (inst.ndi_ptz && inst.ndi_ptz.error ? ` · PTZ: ${inst.ndi_ptz.error}` : "");
+          + (inst.ndi_ptz && inst.ndi_ptz.error ? ` · PTZ: ${inst.ndi_ptz.error}` : "")
+          + (inst.ndi_ptz && inst.ndi_ptz.waiting && inst.ndi_ptz.waiting.length
+             ? ` · set ${inst.ndi_ptz.waiting.join(" and ")} too: its position isn't known` : "");
       const list = document.getElementById(`sources-${inst.id}`);
       const want = JSON.stringify(inst.sources);
       if (list && list.dataset.names !== want) {

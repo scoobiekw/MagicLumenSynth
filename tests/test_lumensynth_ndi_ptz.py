@@ -54,28 +54,37 @@ def test_connecting_sends_nothing():
                   FULL, 0.02, 0.02).commands == {}
 
 
-def test_the_first_move_goes_straight_there_and_sends_tilt_as_it_is():
+def test_the_first_move_goes_straight_there_once_pan_and_tilt_are_both_set():
     c = started()
     m = c.step(params(pan=0.5, tilt=-0.25), FULL, 0.02, 0.02)
     assert m.commands == {"pan_tilt": ("set_pan_and_tilt_values", (0.5, -0.25))}
 
 
+def test_pan_waits_for_tilt_while_tilts_position_isnt_known():
+    c = started(tilt=0.3)                                                  # tilt 0.3: stale, not where the camera is
+    assert c.step(params(pan=0.5, tilt=0.3), FULL, 0.02, 0.0).commands == {}   # never sends tilt 0.3
+    assert c.waiting == {"tilt"}
+    m = c.step(params(pan=0.5, tilt=-0.1), FULL, 0.02, 0.1)               # tilt set: both go
+    assert m.commands == {"pan_tilt": ("set_pan_and_tilt_values", (0.5, -0.1))}
+    assert c.waiting == set()
+
+
 def test_position_glides_within_max_speed():
     c = started()
-    c.step(params(pan=0.1), FULL, 0.02, 0.0)                    # known now: 0.1
-    m = c.step(params(pan=0.9, max_speed=0.5), FULL, 0.1, 0.1)
+    c.step(params(pan=0.1, tilt=0.2), FULL, 0.02, 0.0)          # known now: 0.1, 0.2
+    m = c.step(params(pan=0.9, tilt=0.2, max_speed=0.5), FULL, 0.1, 0.1)
     step = 0.5 * TOP["pan"] * 0.1                               # max_speed x the nominal top, a tenth of a second
-    assert m.commands["pan_tilt"] == ("set_pan_and_tilt_values", (pytest.approx(0.1 + step), 0.0))
+    assert m.commands["pan_tilt"] == ("set_pan_and_tilt_values", (pytest.approx(0.1 + step), 0.2))
     for k in range(40):
-        m = c.step(params(pan=0.9, max_speed=0.5), FULL, 0.1, 0.2 + k / 10)
+        m = c.step(params(pan=0.9, tilt=0.2, max_speed=0.5), FULL, 0.1, 0.2 + k / 10)
     assert c.cmd["pan"] == 0.9 and m.commands == {}             # there, and nothing more to send
 
 
 def test_position_keeps_inside_the_range():
     c = started()
     narrow = {**FULL, "pan": (-0.2, 0.3), "zoom": (0.1, 0.6)}
-    m = c.step(params(pan=1.0, zoom=0.9), narrow, 0.02, 0.02)
-    assert m.commands == {"pan_tilt": ("set_pan_and_tilt_values", (0.3, 0.0)), "zoom": ("set_zoom_level", (0.6,))}
+    m = c.step(params(pan=1.0, tilt=0.5, zoom=0.9), narrow, 0.02, 0.02)
+    assert m.commands == {"pan_tilt": ("set_pan_and_tilt_values", (0.3, 0.5)), "zoom": ("set_zoom_level", (0.6,))}
 
 
 def test_speed_mode_drives_with_ndis_signs_repeats_and_stops_on_release():
@@ -90,16 +99,20 @@ def test_speed_mode_drives_with_ndis_signs_repeats_and_stops_on_release():
     assert c.step(params(pan_mode="speed", tilt_mode="speed"), FULL, 0.02, 3.0).commands == {}
 
 
-def test_a_position_change_waits_while_the_other_axis_drives_and_after_a_drive_nothing_moves():
-    c = started(pan_mode="speed")
-    c.step(params(pan_mode="speed", pan_speed=1.0, tilt=0.5), FULL, 0.02, 0.0)
-    assert "set_pan_and_tilt_values" not in str(c.step(params(pan_mode="speed", pan_speed=1.0, tilt=0.5), FULL, 0.02, 0.01).commands)
-    m = c.step(params(pan_mode="speed", tilt=0.5), FULL, 0.02, 0.1)        # released: the stop, and tilt goes
-    assert m.commands["pan_tilt"] == ("pan_and_tilt", (0.0, 0.0))
-    m = c.step(params(pan_mode="speed", tilt=0.5), FULL, 0.02, 0.2)
-    assert m.commands == {"pan_tilt": ("set_pan_and_tilt_values", (0.0, 0.5))}
-    m = c.step(params(pan=0.0, tilt=0.5), FULL, 0.02, 0.3)                 # back to position: pan not set since
-    assert m.commands == {}
+def test_after_a_pan_drive_a_tilt_change_never_sends_pan_back():
+    c = started()
+    c.step(params(pan=0.2, tilt=0.1), FULL, 0.02, 0.0)                     # both known
+    m = c.step(params(pan=0.2, tilt=0.1, pan_mode="speed", pan_speed=1.0), FULL, 0.02, 0.1)   # the stick
+    assert m.commands == {"pan_tilt": ("pan_and_tilt", (-0.25, 0.0))}
+    m = c.step(params(pan=0.2, tilt=0.4, pan_mode="speed", pan_speed=1.0), FULL, 0.02, 0.15)
+    assert m.commands == {}                                                # tilt waits while pan drives
+    m = c.step(params(pan=0.2, tilt=0.4, pan_mode="speed"), FULL, 0.02, 0.2)   # released: only the stop
+    assert m.commands == {"pan_tilt": ("pan_and_tilt", (0.0, 0.0))}
+    for t in (0.3, 0.4):                                                   # back to position: pan 0.2 is stale
+        assert c.step(params(pan=0.2, tilt=0.4), FULL, 0.02, t).commands == {}
+    assert c.waiting == {"pan"}
+    m = c.step(params(pan=0.6, tilt=0.4), FULL, 0.02, 0.5)                # pan set: both go, straight there
+    assert m.commands == {"pan_tilt": ("set_pan_and_tilt_values", (0.6, 0.4))}
 
 
 def test_zoom_in_both_modes():
@@ -130,18 +143,20 @@ def test_each_setting_makes_its_call():
 
 def test_recall_and_store_take_the_preset_and_a_recall_loses_the_position():
     c = started()
-    c.step(params(pan=0.5), FULL, 0.02, 0.0)
-    m = c.step(params(pan=0.5, preset=7.0, recall=1, max_speed=0.4), FULL, 0.02, 0.1)
+    c.step(params(pan=0.5, tilt=0.1), FULL, 0.02, 0.0)
+    m = c.step(params(pan=0.5, tilt=0.1, preset=7.0, recall=1, max_speed=0.4), FULL, 0.02, 0.1)
     assert m.commands == {"recall": ("recall_preset", (7, 0.4))}           # at max speed
-    assert c.step(params(pan=0.5, preset=7.0, recall=1), FULL, 0.02, 0.2).commands == {}   # not pulled back
+    assert c.step(params(pan=0.5, tilt=0.1, preset=7.0, recall=1), FULL, 0.02, 0.2).commands == {}   # not pulled back
+    m = c.step(params(pan=0.5, tilt=0.3, preset=7.0, recall=1), FULL, 0.02, 0.25)
+    assert m.commands == {} and c.waiting == {"pan"}                       # tilt alone would undo the preset's pan
     m = c.step(params(pan=0.5, preset=120.0, recall=1, store=1), FULL, 0.02, 0.3)
     assert m.commands == {"store": ("store_preset", (99,))}                # NDI's presets end at 99
 
 
 def test_stop_halts_at_once_and_positions_keep_what_was_last_sent():
     c = started(zoom_mode="speed")
-    c.step(params(zoom_mode="speed", pan=0.1), FULL, 0.02, 0.0)
-    c.step(params(zoom_mode="speed", pan=0.9, zoom_speed=1.0), FULL, 0.1, 0.1)   # gliding, and zooming
+    c.step(params(zoom_mode="speed", pan=0.1, tilt=0.2), FULL, 0.02, 0.0)
+    c.step(params(zoom_mode="speed", pan=0.9, tilt=0.2, zoom_speed=1.0), FULL, 0.1, 0.1)   # gliding, and zooming
     m = c.stop(FULL)
     assert m.urgent == [("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("focus_speed", "focus", (0.0,))]
     assert m.adopt["pan"] == pytest.approx(0.1 + 0.25 * TOP["pan"] * 0.1) and m.adopt["zoom_speed"] == 0.0
@@ -314,6 +329,18 @@ def test_a_ptz_source_is_moved_by_the_modules_parameters(running):
     r.send("white_balance", "indoor")
     assert r.run(1.0, until=lambda: ("white_balance_indoor", ()) in fake.methods())
     assert ("set_zoom_level", (0.5,)) in fake.methods()
+
+
+def test_the_page_is_told_which_axis_to_set_and_nothing_stale_is_sent(running):
+    fake = FakePtz()
+    r = running(fake, tilt=0.4)
+    r.run(0.3)
+    r.send("pan", 0.2)
+    assert r.run(1.0, until=lambda: r.report()["waiting"] == ["tilt"])
+    assert not any(m == "set_pan_and_tilt_values" for m, _ in fake.methods())
+    r.send("tilt", 0.1)
+    assert r.run(1.0, until=lambda: ("set_pan_and_tilt_values", (0.2, 0.1)) in fake.methods())
+    assert r.report()["waiting"] == []
 
 
 def test_recall_with_an_argument_sets_the_preset(running):
