@@ -7,7 +7,6 @@ and welding corners of neighbouring surfaces.
 Pictures come from the test-only Markers module (tests/lumensynth_modules/markers): coloured
 squares at the corners, a magenta one at the centre and a cyan vertical line at x = 0.25 from
 y = 0.25 to 0.75. Expected places are worked by hand below, not from the module's own maths."""
-import statistics
 import time
 
 import numpy as np
@@ -291,24 +290,45 @@ def test_a_weld_goes_with_its_surface_and_refuses_one_surface_alone(ctx):
 
 # --- Within the frame budget
 
+BARE_EDIT_S = 0.0006     # a bare corner pin's fastest edit on the maintainer's PC, idle
+
+
 def test_an_8x8_smooth_mesh_dragged_every_frame_fits_the_frame_budget(ctx):
     """A drag rebuilds the mesh each frame: at 1080p, an 8 x 8 smooth mesh costs a frame (its edit
-    included) no more than a few ms over the bare corner pin (the budget, at 60 fps, is 16.7 ms)."""
-    with make_host(ctx, size=(1920, 1080)) as host:
-        host.load_patch(mapped(surfaces({"to": TRAPEZOID})))
+    included) no more than a few ms over the bare corner pin (the budget, at 60 fps, is 16.7 ms).
 
-        def timed(edit):
-            times = []
-            for i in range(12):
-                start = time.perf_counter()             # the edit too: it holds the Host's lock
-                host.apply_edits([edit(i)])
+    Wall-clock time on a shared machine (MagicLumenSynth#240): two Hosts, one bare and one meshed,
+    take turns frame by frame, so a burst of load from another process lands on both sides alike
+    rather than on one side's whole run, and the fastest frame of each side is compared, the one
+    with the least load on it. A busy CPU still runs all of it slower (with other suites running,
+    about 1.5 times: the mesh's 3 ms grows to 4.5), so the 4 ms allowance grows by how much slower
+    the bare edit, plain Python on this thread, runs here and now than BARE_EDIT_S."""
+    hosts = [make_host(ctx, size=(1920, 1080)) for _ in range(2)]
+    with hosts[0] as bare, hosts[1] as meshed:
+        for host in hosts:
+            host.load_patch(mapped(surfaces({"to": TRAPEZOID})))
+        meshed.apply_edits([mesh_edit(rows=8, cols=8, smooth=True)])
+        drags = {
+            bare: lambda i: {"op": "map_points", "id": "map1", "surface": "surface1", "which": "to",
+                             "points": [[1, 0.25 + i / 1000, 0.1]]},
+            meshed: lambda i: move([[4, 4, 0.5 + i / 1000, 0.5]]),
+        }
+        frames, edits = {bare: [], meshed: []}, {bare: [], meshed: []}
+        for i in range(32):
+            for host in hosts if i % 2 else hosts[::-1]:     # each side goes first half the time
+                ctx.finish()                                # from an idle GPU ...
+                start = time.perf_counter()                 # ... the edit too: it holds the Host's lock
+                host.apply_edits([drags[host](i)])
+                edited = time.perf_counter()
                 host.run_frame()
-                times.append(time.perf_counter() - start)
-            return statistics.median(times[2:])
-
-        bare = timed(lambda i: {"op": "map_points", "id": "map1", "surface": "surface1", "which": "to",
-                                "points": [[1, 0.25 + i / 1000, 0.1]]})
-        host.apply_edits([mesh_edit(rows=8, cols=8, smooth=True)])
-        meshed = timed(lambda i: move([[4, 4, 0.5 + i / 1000, 0.5]]))
-    # 4 ms, or a quarter more where frames are slow anyway (software GL), where jitter is larger
-    assert meshed - bare < max(0.004, 0.25 * bare), f"bare {bare * 1000:.1f} ms, meshed {meshed * 1000:.1f} ms"
+                ctx.finish()                                # ... to the frame drawn
+                if i >= 2:                                  # the first frames warm up
+                    frames[host].append(time.perf_counter() - start)
+                    edits[host].append(edited - start)
+    bare_s, meshed_s = min(frames[bare]), min(frames[meshed])
+    slower = max(1.0, min(edits[bare]) / BARE_EDIT_S)
+    # 4 ms (times how much slower the CPU is), or a quarter more where frames are slow anyway
+    # (software GL, where the frame grows with the load by itself)
+    assert meshed_s - bare_s < max(0.004 * slower, 0.25 * bare_s), (
+        f"bare {bare_s * 1000:.1f} ms, meshed {meshed_s * 1000:.1f} ms, the CPU {slower:.2f} times slower "
+        f"(fastest of {len(frames[bare])} each)")
