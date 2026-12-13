@@ -24,7 +24,7 @@
     {"id": "weight", "type": "float", "unit": "s", "range": [0, 5], "default": 0, "glide": 0, "group": "Move",
      "weighs": ["position_x", "position_y", "rotate", "scale", "scale_x", "scale_y"],
      "tip": "Inertia: a change to position, rotate or scale starts slowly and eases in, most of the way there after this many seconds (0: off)"},
-    {"id": "mirror", "type": "choice", "choices": ["off", "left_to_right", "right_to_left", "top_to_bottom", "bottom_to_top", "quad", "kaleidoscope", "quad_flipped"], "default": "off", "group": "Mirror"},
+    {"id": "mirror", "type": "choice", "choices": ["off", "left_to_right", "right_to_left", "top_to_bottom", "bottom_to_top", "quad", "quad_flipped", "kaleidoscope"], "default": "off", "group": "Mirror"},
     {"id": "segments", "type": "float", "whole": true, "range": [2, 16], "default": 6, "group": "Mirror"},
     {"id": "tiles", "type": "float", "whole": true, "range": [1, 8], "default": 1, "group": "Tile"},
     {"id": "edge", "type": "choice", "choices": ["black", "clamp", "repeat", "mirror"], "default": "black", "group": "Tile"}

@@ -18,8 +18,8 @@ uniform int kind_picture;
 uniform int flip_h, flip_v;
 uniform float position_x, position_y, rotate, spin;
 uniform float scale, scale_x, scale_y, pivot_x, pivot_y;
-uniform int mirror;                     // off, left_to_right, right_to_left, top_to_bottom, bottom_to_top, quad, kaleidoscope,
-                                        // quad_flipped (last, so every other choice keeps its index)
+uniform int mirror;                     // off, left_to_right, right_to_left, top_to_bottom, bottom_to_top, quad, quad_flipped,
+                                        // kaleidoscope
 uniform float segments;
 uniform float tiles;
 uniform int edge;                       // black, clamp, repeat, mirror
@@ -68,11 +68,11 @@ void main()
     else if (mirror == 5) {
         if (s.x > 0.5) s.x = 1.0 - s.x;
         if (s.y < 0.5) s.y = 1.0 - s.y;
-    } else if (mirror == 7) {                   // quad, each quarter turned round: the source's top-left
+    } else if (mirror == 6) {                   // quad, each quarter turned round: the source's top-left
         vec2 a = abs(s - 0.5);                  // corner meets at the centre, its middle in the corners;
         if (a.x <= 0.5) s.x = a.x; else s.x = 0.5 - a.x;      // past the frame it folds as quad does,
         if (a.y <= 0.5) s.y = 1.0 - a.y; else s.y = 0.5 + a.y; // so the edge mode fills it the same
-    } else if (mirror == 6) {                   // wedges about the centre: the first starts straight up
+    } else if (mirror == 7) {                   // wedges about the centre: the first starts straight up
         vec2 p = (s - 0.5) * res;               // and turns left; each is mirrored into it
         float wedge = TAU / segments;
         float a = mod(atan(p.y, p.x) - TAU / 4.0, wedge);
