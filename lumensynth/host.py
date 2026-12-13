@@ -212,6 +212,7 @@ import os
 import re
 import secrets
 import threading
+import time
 import zlib
 
 import moderngl
@@ -227,7 +228,7 @@ from . import ffgl, ffgl_host, ffgl_sources, shader_import, shader_sources
 from .measurements import Measurements
 from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
-from .messages import PREFIX, address_key, first_number, whole
+from .messages import PREFIX, IgnoredLog, address_key, first_number, whole
 from . import compositor as compositor_module
 from . import edits as edits_module
 from . import graph_history
@@ -265,6 +266,24 @@ BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this c
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 HOST_IDS = ("transport",)       # ids whose addresses the host takes first (/lumensynth/transport/...)
+FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
+
+
+class _Job:
+    """Work another thread hands the next frame (Host.at_next_frame)."""
+
+    def __init__(self, fn):
+        self.fn, self.done, self.taken = fn, threading.Event(), False
+        self.result = self.error = None
+
+    def run(self):
+        try:
+            self.result = self.fn()
+        except Exception as e:      # handed back to the thread that asked
+            self.error = e
+        self.done.set()
+
+
 log = logging.getLogger("lumensynth.control")
 NOT_A_VALUE = "not a value it takes"
 NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
@@ -476,6 +495,10 @@ class Host:
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
+        self._ignored = IgnoredLog(log)     # "ignored control message", a stream's summarised
+        self._jobs = []                     # [_Job] for the next frame to run first (at_next_frame)
+        self._jobs_lock = threading.Lock()
+        self._frame_at = None               # (time.monotonic(), thread id) of the last frame's start
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
                                             # on the frame thread before the frame runs
         self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
@@ -917,9 +940,16 @@ class Host:
             self.apply_control_message(target, args)        # its Trigger (measure_triggers.py)
 
     def run_frame(self):
-        """Run a frame at the clock's time; a patch a control message loaded from another thread
-        loads first."""
+        """Run a frame at the clock's time; work handed to it (at_next_frame), then a patch a control
+        message loaded from another thread, come first."""
         with self.lock:
+            self._frame_at = (time.monotonic(), threading.get_ident())
+            with self._jobs_lock:
+                jobs, self._jobs = self._jobs, []
+                for job in jobs:
+                    job.taken = True
+            for job in jobs:              # OSC's batches (at_next_frame): before a patch they load
+                job.run()
             pending, self._pending_patch = self._pending_patch, None
             if pending is not None:
                 try:
@@ -939,6 +969,32 @@ class Host:
             self.graph.run(self.time, self.clock.reading())
         if faded:
             self._changed()                 # where an Auto ended is kept
+
+    def at_next_frame(self, fn, wait=FRAMES_STALE):
+        """fn()'s result, run on the frame thread at the start of the next frame (under the lock,
+        so what it changes lands in that frame), or on this thread if frames aren't running
+        (none started in the last FRAMES_STALE s, or none takes it within `wait` s). The OSC
+        server's batches come this way (#329): applied between frames from another thread, a
+        stream of 500 messages a second fought the frame for the lock and made frames late.
+        Raises what fn raises."""
+        at = self._frame_at
+        if at is None or at[1] == threading.get_ident() or time.monotonic() - at[0] > FRAMES_STALE:
+            return fn()
+        job = _Job(fn)
+        with self._jobs_lock:
+            self._jobs.append(job)
+        if not job.done.wait(wait):
+            with self._jobs_lock:
+                mine = not job.taken
+                if mine:
+                    job.taken = True
+                    self._jobs.remove(job)
+            if mine:                        # the frames stopped: run it here
+                return fn()
+            job.done.wait()
+        if job.error is not None:
+            raise job.error
+        return job.result
 
     # ------------------------------------------------------------ control path
     def _instance(self, name):
@@ -980,51 +1036,67 @@ class Host:
 
     def apply_control_message(self, address, args):
         """Apply one control message (see the module docstring); True if it changed something
-        the host knows. This is the path the OSC server uses."""
+        the host knows. This is the path the page and MIDI use (OSC: apply_control_messages)."""
         with self.lock:
-            done = self._host_message(address, args)
-            found = self.resolve(address) if done is None else None
-            if done is not None:
-                ok, why = done
-            elif found is None:
-                ok, why = False, "unknown address"
+            ok = self._control_message(address, args)
+        if ok:
+            self._changed()
+        return ok
+
+    def apply_control_messages(self, messages):
+        """Apply [(address, args)] in order, under one hold of the lock, and tell the listeners
+        (feedback, OSCQuery, MIDI feedback, the session) once at the end: the OSC server's path,
+        so a timeline's stream of hundreds a second costs one diff per batch, not one per
+        message (#329). A list of whether each changed something."""
+        with self.lock:
+            oks = [self._control_message(address, args) for address, args in messages]
+        if any(oks):
+            self._changed()
+        return oks
+
+    def _control_message(self, address, args):
+        """apply_control_message's work, under the lock, without telling the listeners."""
+        done = self._host_message(address, args)
+        found = self.resolve(address) if done is None else None
+        if done is not None:
+            ok, why = done
+        elif found is None:
+            ok, why = False, "unknown address"
+        else:
+            inst, p, suffix = found
+            if p.type == "trigger":
+                if suffix == "" and p.takes and args:       # its argument sets that float first
+                    inst.values.set(p.takes, args[:1])
+                ok = suffix == "" and self._fire(inst, p)
+            elif suffix == "glide":
+                ok = inst.values.set_glide(p.id, args)
+            elif suffix == "range":
+                ok = inst.values.set_range(p.id, args)
+                if ok:
+                    self.fades.stop(inst, p.id)         # an Auto running stops inside the new Range
+            elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
+                ok = inst.values.scale(p.id, SCALES[suffix])
+                if ok:
+                    self.fades.stop(inst, p.id)
+            elif suffix.startswith("mod/"):
+                setting = suffix.split("/")[1]
+                ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
+            elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
+                ok = self._hold_value(inst, p, args, norm=suffix in NORM_SUFFIXES)     # waits for Take
+            elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
+                ok = self._queue_value(inst, p, args, norm=suffix in NORM_SUFFIXES)
+            elif suffix == "depth":
+                ok = inst.values.set_depth(p.id, args)
             else:
-                inst, p, suffix = found
-                if p.type == "trigger":
-                    if suffix == "" and p.takes and args:       # its argument sets that float first
-                        inst.values.set(p.takes, args[:1])
-                    ok = suffix == "" and self._fire(inst, p)
-                elif suffix == "glide":
-                    ok = inst.values.set_glide(p.id, args)
-                elif suffix == "range":
-                    ok = inst.values.set_range(p.id, args)
-                    if ok:
-                        self.fades.stop(inst, p.id)         # an Auto running stops inside the new Range
-                elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
-                    ok = inst.values.scale(p.id, SCALES[suffix])
-                    if ok:
-                        self.fades.stop(inst, p.id)
-                elif suffix.startswith("mod/"):
-                    setting = suffix.split("/")[1]
-                    ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
-                elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
-                    ok = self._hold_value(inst, p, args, norm=suffix in NORM_SUFFIXES)     # waits for Take
-                elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
-                    ok = self._queue_value(inst, p, args, norm=suffix in NORM_SUFFIXES)
-                elif suffix == "depth":
-                    ok = inst.values.set_depth(p.id, args)
-                else:
-                    ok = inst.values.set(p.id, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
-                    if ok:
-                        self.fades.stop(inst, p.id)         # a hand on it stops an Auto
-                    if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
-                        self._release_held(set(map(id, self.graph.instances.values())))
-                why = NOT_A_VALUE
+                ok = inst.values.set(p.id, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
+                if ok:
+                    self.fades.stop(inst, p.id)         # a hand on it stops an Auto
+                if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
+                    self._release_held(set(map(id, self.graph.instances.values())))
+            why = NOT_A_VALUE
         if not ok:
-            log.warning("ignored control message %s %s: %s", address, list(args), why)
-            return False
-        self._changed()
-        return True
+            self._ignored.warn(address, args, why)
+        return bool(ok)
 
     def _host_message(self, address, args):
         """The host-level messages (patch load, the Stage white, the master clock's and the
