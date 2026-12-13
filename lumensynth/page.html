@@ -2747,7 +2747,8 @@ const viewerPanes = (() => {
 // Mapping's edit and test_card parameters, which draw the outlines and the test card into its
 // output (#68); the pane tells the host its current surface and the points selected on the
 // Output view, or the keystone corner picked (map_select), which edit mode highlights, with a
-// crosshair on each point so the wall shows which point a nudge moves. A drag is one gesture (map_gesture start ... end) around
+// crosshair on each point so the wall shows which point a nudge moves (#317). A drag is one
+// gesture (map_gesture start ... end) around
 // map_points edits sent one at a time, each the latest position (so no faster than the host takes
 // them): one undo step. Nudge, rotate and scale are map_transform edits: the host does the maths,
 // a positive angle turning clockwise. Between drags the pane follows the host's state, so changes

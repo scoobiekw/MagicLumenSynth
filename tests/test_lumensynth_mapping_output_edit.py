@@ -220,7 +220,7 @@ def test_a_test_card_past_its_drawing_size_still_fills_the_output(host, monkeypa
         assert where(f, colour) is not None, colour
 
 
-# --- The crosshair on the selected points (#64 phase 2): the pane's map_select names the points
+# --- The crosshair on the selected points (#317): the pane's map_select names the points
 # selected on its Output view (or the keystone corner picked), and edit mode marks each with a
 # crosshair. On the 120 px output a handle is 10 px, so the gap is 16 px, the ring's radius
 # 22 px, and several points' arms reach 50 px; one point's arms cross the whole output.

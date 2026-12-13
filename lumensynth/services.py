@@ -510,7 +510,7 @@ void main() {
     else discard;
 }
 """
-# Edit mode's crosshair (#64 phase 2) on each point the editor has selected, so the projectionist
+# Edit mode's crosshair (#317) on each point the editor has selected, so the projectionist
 # sees on the wall which point a nudge moves: arms LINE px each side, a dark rim RIM px beyond
 # them, a ring about the point, and a gap at it so the handle shows. One point's arms cross the
 # whole output (line it up with the wall); several points' reach CROSS_REACH handles.
@@ -853,7 +853,7 @@ class MappingService(SendService):
 
     def release(self):
         for obj in (*self._meshes, self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler, self.blank,
-                    self.overlay_vao, self.overlay_program, self.card_vao, self.card_program, self.card,
+                    self.overlay_vao, self.overlay_program, self.cross_vao, self.cross_program, self.card_vao, self.card_program, self.card,
                     self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao, self.mask_program,
                     self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
             if obj is not None:

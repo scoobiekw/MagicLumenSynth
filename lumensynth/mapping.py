@@ -338,7 +338,7 @@ def marks(raw):
 
 
 def marked(mapping, points, keystone_corner=None, frame=None):
-    """Where edit mode's crosshairs go (#64 phase 2): the output places, frame-relative, of
+    """Where edit mode's crosshairs go (#317): the output places, frame-relative, of
     `points` (marks()) in a normalized mapping, skipping any it no longer has; or, with
     `keystone_corner` (1-4), that corner of `frame` (the keystone frame) alone. None of them past
     MARK_MOST points."""
