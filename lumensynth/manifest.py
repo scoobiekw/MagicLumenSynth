@@ -64,6 +64,9 @@ the host reads the manifest and runs the passes. A manifest says:
                     that point on the master clock, as a trigger does (the Router's cuts).
                     "swaps": [a, b] on a trigger swaps the values of parameters a and b (of
                     one type) as it lands (the Router's Take).
+                    "takes": "<float id>" on a trigger: an argument it is fired with sets that
+                    float first (/lumensynth/ptz1/recall 3 sets preset to 3, then recalls it);
+                    fired without one, it uses the float as it is.
                     "per_port": "<growing port id>" declares a parameter once for a growing
                     row, of outputs or of inputs: it repeats for each port, as <id>1, <id>2, ...
                     (one per port, numbered as they are), and each is an ordinary parameter (OSC,
@@ -245,6 +248,7 @@ class Parameter:
     quantize: str = None        # triggers: a QUANTIZE mode, or the choice parameter that picks one
     whole: bool = False         # floats: whole numbers only (no glide)
     swaps: tuple = ()           # triggers: the two parameters whose values it swaps as it lands
+    takes: str = None           # triggers: the float an argument it is fired with sets ("takes")
     fade: tuple = None          # triggers: (float id, choice id of its length in beats) for an Auto
     per_port: str = None        # declared once for a growing row, out or in (manifests only)
     per_item: str = None        # declared once for each item of an instance's list (manifests only)
@@ -462,6 +466,9 @@ def _parameter(raw, where):
         if default != round(default):
             raise ManifestError(f"{where}: whole parameter {pid}'s default must be a whole number")
     swaps = tuple(raw.get("swaps", ()))
+    takes = raw.get("takes")
+    if takes is not None and ptype != "trigger":
+        raise ManifestError(f"{where}: only a trigger takes an argument ({pid})")
     if swaps and (ptype != "trigger" or len(swaps) != 2):
         raise ManifestError(f"{where}: only a trigger swaps, and it swaps two parameters ({pid})")
     fade = raw.get("fade")
@@ -493,7 +500,7 @@ def _parameter(raw, where):
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
-                     whole=whole, swaps=swaps, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
+                     whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
                      absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")))
 
 
@@ -569,6 +576,8 @@ def _check_quantize(params, where):
             a, b = (next((q for q in params if q.id == s), None) for s in p.swaps)
             if a is None or b is None or a.type != b.type or a.type == "trigger" or a is b:
                 raise ManifestError(f"{where}: trigger {p.id} swaps two parameters of one type, not {p.swaps!r}")
+        if p.takes is not None and not any(q.id == p.takes and q.type == "float" for q in params):
+            raise ManifestError(f"{where}: trigger {p.id} takes a float parameter of its module, not {p.takes!r}")
         if p.quantize is None or p.quantize in QUANTIZE:
             continue
         choice = next((c for c in params if c.id == p.quantize and c.type == "choice"), None)
