@@ -68,31 +68,36 @@ values back over its own WebSocket instead, so it doesn't depend on this.
 
 ### The module
 
-Add a generic **OSC** module (**Protocol > OSC** in the Modules panel's add menu). Under **Output**, set the remote
-host (127.0.0.1 on the same computer) and remote port **9010**. Under **Input**, set the local
-port **9011** for feedback. **Auto Add** (on by default) lists every value the app feeds back
-under the module's Values.
+Add an **OSCQuery** module (**Protocol > OSCQuery** in the Modules panel's add menu) and pick
+*MagicLumenSynth on <computer>*, or set its remote host to the app's computer and its port to
+**9012**. It builds the patch's parameters as Chataigne values, with their ranges, choices as
+drop-downs and Triggers as buttons (README, "Chataigne and other OSCQuery clients"). Turn on an
+instance's **Listen** to see its values follow the app.
 
-Or add an **OSCQuery** module and pick *MagicLumenSynth on <computer>*. It builds the patch's
-parameters as Chataigne values, choices as drop-downs and Triggers as buttons (README, "Chataigne
-and other OSCQuery clients"). It is the quicker way to find a parameter. One limit: the tree
-has each parameter's plain address only, so its automation glides (next section). Many shows
-use both: the OSCQuery module to browse and set, the OSC module for the timeline.
+For messages the tree doesn't list (`/now`, the Transport, `patch/load`), add a generic **OSC**
+module too (**Protocol > OSC**). Under **Output**, set the remote host (127.0.0.1 on the same
+computer) and remote port **9010**. Under **Input**, set the local port **9011** for feedback;
+**Auto Add** (on by default) lists every value the app feeds back under the module's Values. The
+example project uses this module alone.
 
 ### Automation
 
-Add a **Mapping** layer to a sequence, draw its curve, and in its Outputs add a command on the OSC
-module: **Custom Message**, with the address and one Float argument linked to the mapping's value.
+A plain address glides to each new value over the parameter's glide time, so a curve sent 50
+times a second would arrive smoothed and late. Two ways to have it land as drawn:
 
-**Send automation to a parameter's `/now` address**: `/lumensynth/<instance>/<param>/now`, or
-`/norm/now` for 0..1 across the parameter's range. A plain address glides to each new value over
-the parameter's glide time, so a curve sent 50 times a second arrives smoothed and late. `/now`
-lands it on the next frame as drawn.
+- **With the OSCQuery module: set the parameter's glide to 0.** Each instance has a **Glide
+  times** container with every float's glide time in seconds (`/lumensynth/<instance>/glide/<param>`).
+  Set the parameter's to 0 there; it is saved with the patch, so once is enough. Then add a
+  **Mapping** layer, draw its curve, and in its Outputs set that parameter's value on the OSCQuery
+  module.
+- **With the OSC module: send to the parameter's `/now` address**, `/lumensynth/<instance>/<param>/now`,
+  or `/norm/now` for 0..1 across the parameter's range. In the Mapping layer's Outputs, add a
+  **Custom Message** with the address and one Float argument linked to the mapping's value. `/now`
+  skips the glide for that message only, so the parameter still glides when moved by hand or by
+  TouchOSC. The example project does this.
 
-If the curve has to go to a plain address (an OSCQuery module's value), turn the parameter's glide
-off for the patch once: send `/lumensynth/<instance>/<param>/glide 0` (a Custom Message at the
-start of the show will do). The glide time is saved with the patch; `/glide` with no argument
-puts the module's back.
+Over OSC, a glide time is `/lumensynth/<instance>/<param>/glide <s>` (no argument: back to the
+module's).
 
 The app takes several hundred messages a second without losing any (tested at 500 a second from
 ten Mapping layers).
@@ -111,6 +116,9 @@ OSC module, **Custom Message**, with the address and its arguments:
 | set a value | `/lumensynth/<instance>/<param>` (or `/now`) | the value |
 | run the Transport | `/lumensynth/transport/play`, `pause`, `stop`, `locate <s>` | |
 | open a patch | `/lumensynth/patch/load` | the patch file's path (String) |
+
+With the OSCQuery module, a cue can set the same things as values instead: a Router's `take` is a
+button, and `swap` and `preset/recall` are drop-downs of the names there are.
 
 Put a `locate <cue time>` on cues as well when Media follow the Transport: it costs nothing and
 keeps the two in step (see "Two computers").
