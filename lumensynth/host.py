@@ -94,6 +94,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>         region (frame-relative, +y down;
                                            feedback sends the corners), or the whole pin moved
                                            by output px; one live edit each, in place
+    /lumensynth/<mapping>/surface/<id>/bend <l> <r> <t> <b>    its mesh bent for a curved screen:
+                                           each edge's bow, a share of the pin (#307)
     /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>   a Mapping's mask point (output space,
     /lumensynth/<mapping>/mask/<id>/enabled <0|1>       its handles move with it), or the mask
                                            on or off; feedback sends both
@@ -1462,6 +1464,7 @@ class Host:
         /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a corner of its corner pin
         /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     a corner of its input region
         /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        the whole pin, in output px
+        /lumensynth/<mapping>/surface/<id>/bend <l> <r> <t> <b>   its mesh bent for a curved screen (#307)
         /lumensynth/<mapping>/surface/<id>/mesh/<row>/<col> <x> <y>   a mesh point, on the output
         /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>         a mask's point (#71)
         /lumensynth/<mapping>/mask/<id>/enabled <0|1>             a mask on or off
@@ -1497,6 +1500,10 @@ class Host:
                     return False, "not a point x y"
                 edit = {"op": mapping_module.MAP_POINTS, "id": inst.id, "surface": parts[3], "which": mapping_module.MESH,
                         "points": [[int(parts[5]), int(parts[6]), float(args[0]), float(args[1])]]}
+            elif len(parts) == 5 and parts[4] == "bend":     # its mesh, for a curved screen (#307)
+                if len(args) != 4 or not all(isinstance(a, (int, float)) and not isinstance(a, bool) for a in args):
+                    return False, "not a bend left right top bottom"
+                edit = {"op": mapping_module.MAP_MESH, "id": inst.id, "surface": parts[3], "bend": [float(a) for a in args]}
             elif len(parts) == 5 and parts[4] == "nudge":
                 if not numbers:
                     return False, "not a move dx dy (output px)"

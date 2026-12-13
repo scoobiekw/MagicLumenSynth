@@ -264,6 +264,10 @@ _Avoid_: keystone, quad warp
 A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69).
 _Avoid_: grid warp, bezier warp
 
+**Bend**:
+Setting a surface's **Mesh warp** for a curved screen from how far each edge bows (left, right, top, bottom, outward positive): each edge an arc, the middle following smoothly (#307). The points can be fine-tuned by hand after; Bend again replaces them.
+_Avoid_: curve warp, cylinder mode
+
 **Weld**:
 Corners of different surfaces joined so they move together; snapping only puts a corner on another, a weld keeps it there (#69).
 _Avoid_: link, glue
