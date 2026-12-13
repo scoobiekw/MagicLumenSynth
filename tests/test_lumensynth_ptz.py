@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
 from visca_fake import FakeCamera  # noqa: E402
 
-from lumensynth import Host, ptz, visca  # noqa: E402
+from lumensynth import Host, ptz, ptz_learn, visca  # noqa: E402
 from lumensynth.manifest import MODULES_DIR, ManifestError, load_manifest  # noqa: E402
 from lumensynth.ptz import ADOPT_AFTER, SONY, TONGVEO, Drive  # noqa: E402
 
@@ -347,11 +347,11 @@ def ctx():
 class Running:
     """A Host running a PTZ for a fake camera, its clock following the wall clock."""
 
-    def __init__(self, ctx, cam, **params):
-        self.host = Host((8, 4), ctx=ctx, module_dirs=[MODULES_DIR])
+    def __init__(self, ctx, cam, folder=None, extra=None, **params):
+        self.host = Host((8, 4), ctx=ctx, module_dirs=[MODULES_DIR], folder=folder)
         self.cam = cam
         self.t0 = time.monotonic()
-        self.host.load_patch({"format": 3, "instances": [{"id": "ptz1", "module": "ptz", "params": {
+        self.host.load_patch({"format": 3, "instances": [{"id": "ptz1", "module": "ptz", **(extra or {}), "params": {
             "address": cam.address, "profile": "Tongveo", **params}}]})
 
     def run(self, seconds, until=None):
@@ -370,6 +370,18 @@ class Running:
     def send(self, param, *args):
         self.host.apply_control_message(f"/lumensynth/ptz1/{param}", list(args))
 
+    def ptz(self, action, *args):
+        """A profile or Learn action; returns (applied, what the module says: why not, if not)."""
+        ok = self.host.apply_control_message(f"/lumensynth/ptz1/ptz/{action}", list(args))
+        return ok, self.report()["note"]
+
+    def report(self):
+        return self.host.service("ptz1", "ptz").report()
+
+    def copy(self):
+        """The patch's copy of the profile, as the patch saves it."""
+        return next(i for i in self.host.patch()["instances"] if i["id"] == "ptz1").get("ptz_profile")
+
     def close(self):
         self.host.release()
 
@@ -378,9 +390,9 @@ class Running:
 def running(ctx):
     made = []
 
-    def make(cam=None, **params):
+    def make(cam=None, folder=None, extra=None, **params):
         cam = cam or FakeCamera()
-        r = Running(ctx, cam, **params)
+        r = Running(ctx, cam, folder=folder, extra=extra, **params)
         made.append(r)
         return r
     yield make
@@ -690,3 +702,148 @@ def test_takes_names_a_float_of_its_module_on_a_trigger(tmp_path, change):
     (tmp_path / "manifest.json").write_text(json.dumps(raw), encoding="utf-8")
     with pytest.raises(ManifestError):
         load_manifest(tmp_path)
+
+
+# ---------------------------------------------------------------- profiles, degrees, Learn (part 3)
+def test_a_profile_keeps_as_json_and_a_bad_one_is_refused():
+    for p in (SONY, TONGVEO):
+        assert ptz.profile_from_dict(json.loads(json.dumps(p.to_dict()))) == p
+    for bad in ({"name": "x", "pan": [0, 1], "tilt": [0, 1]},                       # no zoom
+                {"name": "x", "pan": [5, 5], "tilt": [0, 1], "zoom": [0, 1]},       # flat
+                {"name": "x", "pan": [0, 1], "tilt": [0, 1], "zoom": [0, 1], "signed": ["roll"]},
+                {"name": "x", "pan": [0, 1], "tilt": [0, 1], "zoom": [0, 1], "colour": 3},
+                {"name": "", "pan": [0, 1], "tilt": [0, 1], "zoom": [0, 1]}, ["not", "a", "profile"]):
+        with pytest.raises(ValueError):
+            ptz.profile_from_dict(bad)
+
+
+def test_degrees_and_focal_length_map_through_the_profile():
+    assert TONGVEO.degrees("pan", 0.0) == pytest.approx(0.0)
+    assert TONGVEO.degrees("pan", 1.0) == pytest.approx(25100 / 96.5 / 2)          # 96.5 counts a degree
+    assert TONGVEO.from_degrees("tilt", 30.0) == pytest.approx(30 * 90.9 * 2 / 12480)
+    assert SONY.degrees("tilt", -1.0) == pytest.approx(-20.0) and SONY.from_degrees("pan", 170) == pytest.approx(1.0)
+    assert dataclasses.replace(SONY, pan_degrees=None).degrees("pan", 0.5) is None
+    assert TONGVEO.focal_length(0) == pytest.approx(3700) and TONGVEO.focal_length(1437) == pytest.approx(56500)
+    mid = TONGVEO.focal_length(599)                                                # ln f halfway
+    assert mid == pytest.approx(math.sqrt(3700 * 26600))
+
+
+def test_learned_ends_say_which_axes_are_signed():
+    ranges, signed = ptz_learn.learned({"pan": [0xF725, 0x08DB], "tilt": [0, 12480], "zoom": [None, 5]},
+                                       frozenset({"tilt", "focus"}))
+    assert ranges == {"pan": (-2267, 2267), "tilt": (0, 12480)}
+    assert signed == {"pan", "focus"}
+
+
+def test_profiles_are_kept_in_settings_over_the_built_in_ones(tmp_path):
+    store = ptz.ProfileStore(str(tmp_path))
+    assert store.get("tongveo") == TONGVEO and "Sony" in store.names()
+    mine = dataclasses.replace(TONGVEO, pan=(10, 20000))
+    store.save(mine)
+    again = ptz.ProfileStore(str(tmp_path))
+    assert again.get("Tongveo") == mine and again.get("Studio B") is None
+    with pytest.raises(ValueError):
+        ptz.ProfileStore(None).save(mine)                                       # nowhere to keep it
+
+
+SMALL = dict(pan=1000, tilt=500, zoom=100, pan_range=(100, 2100), tilt_range=(50, 1050), zoom_range=(0, 300))
+
+
+def test_learns_sweep_finds_the_end_stops_and_goes_back(running):
+    r = running(FakeCamera(**SMALL))
+    assert r.run(2.0, until=lambda: r.report()["answering"])
+    assert r.ptz("learn", "sweep")[0]
+    assert r.report()["learning"]
+    assert r.run(40.0, until=lambda: not r.report()["learning"])
+    assert "Learned" in r.report()["learn"], r.report()["learn"]
+    copy = r.copy()
+    assert (copy["pan"], copy["tilt"], copy["zoom"]) == ([100, 2100], [50, 1050], [0, 300])
+    assert r.run(3.0, until=lambda: not r.cam.moving())
+    assert r.cam.position() == (1000, 500, 100)                            # back where it started
+    assert r.report()["profile_state"] == "differs"                        # from the built-in Tongveo
+    assert r.report()["profile"]["pan"] == [100, 2100]                     # and it is used
+    assert r.cam.position() == (1000, 500, 100)                            # which moves nothing
+
+
+def test_the_sweep_keeps_to_a_narrowed_range_by_not_starting_and_stop_cancels_it(running):
+    r = running(FakeCamera(**SMALL))
+    assert r.run(2.0, until=lambda: r.report()["answering"])
+    r.send("pan/range", -0.5, 0.5)
+    ok, why = r.ptz("learn", "sweep")
+    assert not ok and "widen" in why
+    r.send("pan/range", -1, 1)
+    assert r.ptz("learn", "sweep")[0]
+    assert r.run(2.0, until=r.cam.moving)
+    r.send("stop")
+    r.run(0.3)
+    assert r.run(3.0, until=lambda: not r.report()["learning"] and not r.cam.moving())
+    assert "stopped" in r.report()["learn"]
+    assert r.cam.position() == (1000, 500, 100)
+    assert r.copy()["pan"] == [0, 25100]                                   # nothing learned
+    assert r.ptz("learn", "sweep")[0]
+    assert r.run(2.0, until=r.cam.moving)
+    r.send("address", "none")                                              # leaving the camera ends it
+    r.run(0.3)
+    assert not r.cam.moving() and not r.report()["learning"]
+
+
+def test_jog_and_mark_records_each_end(running):
+    r = running(FakeCamera(**SMALL))
+    assert r.run(2.0, until=lambda: r.report()["answering"])
+    for mark, axis, at in (("left", "pan", 300), ("right", "pan", 1900), ("up", "tilt", 900), ("wide", "zoom", 20)):
+        with r.cam.lock:
+            getattr(r.cam, axis).pos = float(at)                           # jogged there
+        r.run(0.6)
+        assert r.ptz("mark", mark)[0]
+    copy = r.copy()
+    assert copy["pan"] == [300, 1900] and copy["tilt"] == [0, 900] and copy["zoom"] == [20, 1437]
+    assert not r.ptz("mark", "sideways")[0]
+
+
+def test_a_patch_carries_its_profile_and_a_differing_copy_asks_which(running, tmp_path):
+    folder = str(tmp_path)
+    ptz.ProfileStore(folder).save(dataclasses.replace(TONGVEO, pan=(10, 20000)))
+    r = running(folder=folder, extra={"ptz_profile": TONGVEO.to_dict()})   # made on another machine
+    r.run(0.5)
+    rep = r.report()
+    assert rep["profile_state"] == "differs" and rep["profile"]["pan"] == [0, 25100]   # the patch's, as saved
+    assert r.ptz("use", "settings")[0]
+    r.run(0.2)
+    assert r.report()["profile_state"] == "same" and r.copy()["pan"] == [10, 20000]
+    assert r.ptz("edit", "pan", 5, 24000)[0]                               # edited on the module
+    r.run(0.2)
+    assert r.report()["profile_state"] == "differs"
+    assert r.ptz("use", "patch")[0]                                        # kept in settings
+    assert ptz.ProfileStore(folder).get("Tongveo").pan == (5, 24000)
+    assert r.ptz("save", "Studio B")[0]                                    # under a new name
+    r.run(0.2)
+    assert r.value("profile") == "Studio B" and r.report()["profile_state"] == "same"
+    assert "Studio B" in r.report()["profiles"]
+    assert not r.ptz("edit", "pan", 7, 7)[0]                               # not a range
+
+
+def test_a_profile_found_in_settings_becomes_the_patchs_copy(running):
+    r = running()
+    r.run(0.3)
+    assert r.copy() == TONGVEO.to_dict() and r.report()["profile_state"] == "same"
+
+
+def test_pan_and_tilt_can_be_set_in_degrees(running):
+    r = running(max_speed=1.0)
+    r.run(1.0)
+    assert r.ptz("degrees", "pan", 30)[0]
+    assert r.value("pan") == pytest.approx(TONGVEO.from_degrees("pan", 30))
+    assert r.run(3.0, until=lambda: abs(r.report()["degrees"].get("pan", 0) - 30) < 0.2)
+    assert not r.ptz("degrees", "zoom", 3)[0]
+
+
+def test_the_sweep_keeps_within_max_speed_and_home_cancels_it(running):
+    r = running(FakeCamera(**SMALL), max_speed=0.1)
+    assert r.run(2.0, until=lambda: r.report()["answering"])
+    assert r.ptz("learn", "sweep")[0]
+    r.run(0.5)
+    drives = [c for c in r.cam.commands_since() if c[:4] == bytes([0x81, 0x01, 0x06, 0x01]) and c[6:8] != b"\x03\x03"]
+    assert drives and drives[0][4] == TONGVEO.drive_byte("pan", 0.1 * 2850)    # slowed to max_speed
+    r.send("home")
+    assert r.run(5.0, until=lambda: not r.report()["learning"]), (r.report()["learn"], r.cam.position())
+    assert "sent elsewhere" in r.report()["learn"]

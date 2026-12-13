@@ -996,6 +996,61 @@ function salvoRow(inst) {
   };
   return {el, update};
 }
+// A PTZ's profile and Learn (ptz.py, ptz_learn.py), through CFG.control.ptz's addresses: a patch
+// copy that differs from settings' asks which to keep; Learn sweeps the camera to its end stops,
+// or Mark records where it was jogged to; the profile's ranges are edited here, and pan and tilt
+// can be set in degrees. What they find or change is the patch's copy until saved to settings.
+function ptzRow(inst) {
+  const el = Object.assign(document.createElement("div"), {className: "ptz"});
+  const act = (action, ...args) => send(CFG.control.ptz.replace("{instance}", inst.id).replace("{action}", action), ...args);
+  const button = (text, title, onclick) => Object.assign(document.createElement("button"), {className: "small", textContent: text, title, onclick});
+  const line = () => Object.assign(document.createElement("div"), {className: "salvos"});
+  const number = (placeholder, width = "6em") => Object.assign(document.createElement("input"), {type: "number", placeholder, style: `width:${width}`});
+  const ask = line(), askText = document.createElement("span");
+  ask.append(askText, button("Save it to settings", "Keep this patch's profile in settings, under its name", () => act("use", "patch")),
+             button("Use settings'", "Use the profile kept in settings, in this patch too", () => act("use", "settings")));
+  const learn = line(), said = Object.assign(document.createElement("span"), {className: "dim"});
+  learn.append("Learn", button("Sweep", "Drive to each end of pan, tilt and zoom, find the end stops, then go back", () => act("learn", "sweep")),
+               button("Cancel", "Stop the sweep and go back", () => act("learn", "cancel")), "Mark",
+               ...["left", "right", "down", "up", "wide", "tele"].map(m => button(m, `The camera is at its ${m} end`, () => act("mark", m))), said);
+  const deg = line(), panDeg = number("pan °"), tiltDeg = number("tilt °");
+  for (const [axis, box] of [["pan", panDeg], ["tilt", tiltDeg]])
+    box.onkeydown = e => { if (e.key === "Enter" && box.value !== "") act("degrees", axis, Number(box.value)); };
+  deg.append("Degrees", panDeg, tiltDeg);
+  const prof = document.createElement("details"), fields = {};
+  prof.append(Object.assign(document.createElement("summary"), {textContent: "Profile"}));
+  for (const [f, label] of [["pan", "pan (raw)"], ["tilt", "tilt (raw)"], ["zoom", "zoom (raw)"], ["focus", "focus (raw)"],
+                            ["pan_degrees", "pan (°)"], ["tilt_degrees", "tilt (°)"]]) {
+    const row = line(), lo = number("low"), hi = number("high");
+    const set = () => { if (lo.value !== "" && hi.value !== "") act("edit", f, Number(lo.value), Number(hi.value)); };
+    lo.onchange = hi.onchange = set;
+    row.append(label, lo, hi);
+    fields[f] = [lo, hi];
+    prof.append(row);
+  }
+  const saveRow = line(), name = Object.assign(document.createElement("input"), {type: "text", placeholder: "profile name"});
+  saveRow.append(name, button("Save to settings", "Keep this profile in settings under this name, and use it", () => act("save", ...(name.value.trim() ? [name.value.trim()] : []))));
+  prof.append(saveRow);
+  el.append(ask, learn, deg, prof);
+  const update = z => {
+    ask.hidden = !["differs", "patch only"].includes(z.profile_state);
+    askText.textContent = z.profile_state === "differs" ? `This patch's ${z.profile.name} profile differs from the one in settings.`
+                                                        : `Settings have no ${z.profile.name} profile.`;
+    ask.lastChild.hidden = z.profile_state !== "differs";
+    said.textContent = z.learn || z.note || "";
+    for (const [axis, box] of [["pan", panDeg], ["tilt", tiltDeg]]) {
+      box.disabled = !z.profile[`${axis}_degrees`];
+      if (document.activeElement !== box && z.degrees && z.degrees[axis] !== undefined) box.value = z.degrees[axis].toFixed(1);
+    }
+    for (const [f, [lo, hi]] of Object.entries(fields)) {
+      const v = z.profile[f];
+      if (document.activeElement === lo || document.activeElement === hi) continue;
+      lo.value = v ? +(+v[0]).toFixed(2) : ""; hi.value = v ? +(+v[1]).toFixed(2) : "";
+    }
+    if (document.activeElement !== name && !name.value) name.placeholder = z.profile.name;
+  };
+  return {el, update};
+}
 // A Compositor's layers (#202), top first: what is wired into each, its opacity and its mode. Drag
 // a layer by its grip, or move it with ↑ ↓, to change its place in the stack: an order edit
 // (edits.py), kept in the patch, which compiles nothing. `rows` gets each layer control's updater.
@@ -1459,6 +1514,8 @@ function buildInstances(state) {
     const grid = inst.matrix ? matrixGrid(inst) : null;
     const crosspoints = new Set(inst.matrix ? inst.matrix.outputs.map(o => o.id) : []);
     if (grid) box.append(grid.el);
+    const ptz = inst.ptz ? ptzRow(inst) : null;
+    if (ptz) box.append(ptz.el);
     const layers = inst.layers ? layersList(inst, rows) : null;
     if (layers) box.append(layers.el);
     for (const p of inst.params) {
@@ -1486,7 +1543,7 @@ function buildInstances(state) {
     }
     const measures = measuresGroup();
     box.append(measures.el);
-    updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, layers, buses, measures, title: names.firstChild};
+    updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, ptz, layers, buses, measures, title: names.firstChild};
     root.append(box);
   }
   groupUpdaters = {};
@@ -1669,6 +1726,7 @@ function render(s) {
     if (inst.ptz) {                     // a PTZ's camera (ptz.py): whether it answers, where it reads
       u.sends.textContent = inst.ptz.error || inst.ptz.status || "";
       for (const [id, row] of Object.entries(u.rowEls)) row.classList.toggle("unsupported", inst.ptz.unsupported.includes(id));
+      if (u.ptz) u.ptz.update(inst.ptz);
     }
     if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
       u.sends.textContent = inst.media.error || inst.media.status || "";
@@ -2982,9 +3040,26 @@ const mappingPane = (() => {
     blendFields = {columns: el("input", {type: "number", min: 1, max: 16, step: 1, value: 2}),
                    rows: el("input", {type: "number", min: 1, max: 16, step: 1, value: 1}),
                    ox: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"}),
-                   oy: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"})};
+                   oy: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"}),
+                   feet: el("input", {type: "text", placeholder: "e.g. 300x169, 280x175, 240x150"}),
+                   align: el("select")};
+    blendFields.align.append(...[["centre", "Middle"], ["start", "Top / left"], ["end", "Bottom / right"]]
+      .map(([v, t]) => new Option(t, v)));
     Object.values(blendFields).forEach(f => { f.oninput = askBlendPlan; });
+    blendFields.align.onchange = askBlendPlan;
+    let feetOn = false;                     // footprints on or off: the overlap's unit changes, so back to the default
+    blendFields.feet.oninput = () => {
+      const on = blendFields.feet.value.trim() !== "";
+      if (on !== feetOn) blendFields.ox.value = blendFields.oy.value = "";
+      feetOn = on;
+      askBlendPlan();
+    };
     const blendRow = el("div", {className: "row"}), overlapRow = el("div", {className: "row"}), fitRow = el("div", {className: "row"});
+    const feetRow = el("div", {className: "row"});      // unmatched projectors (#352)
+    feetRow.append(labelled("On the wall", blendFields.feet, "Optional: each checked projector's picture on the wall, "
+                            + "width x height in one unit (cm, say), in order. Then the overlap is in that unit. Without them, "
+                            + "projectors of different sizes are laid out with their px the same size on the wall"),
+                   labelled("Align", blendFields.align, "Where projectors of different heights (in a column: widths) line up"));
     blendRow.append(labelled("Across", blendFields.columns, "How many Mappings side by side"),
                     labelled("Down", blendFields.rows, "How many rows of them"));
     overlapRow.append(el("span", {className: "dim", textContent: "Overlap px",
@@ -3048,7 +3123,7 @@ const mappingPane = (() => {
     pointRow.append(labelled("X", pointFields.x, "The selected point's place across, in px of the view (output or input) from its left edge"),
                     labelled("Y", pointFields.y, "The selected point's place down, in px from the view's top edge"));
     side.append(list, listButtons, el("h3", {textContent: "Point"}), pointFields.what, pointRow, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
-                overlapRow, blendView, blendSays, fitRow,
+                overlapRow, feetRow, blendView, blendSays, fitRow,
                 el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
     body.append(stage, side);
     box.append(head, body);
@@ -3165,6 +3240,13 @@ const mappingPane = (() => {
     const ask = {ids, columns, rows};
     if (blendFields.ox.value !== "" || blendFields.oy.value !== "")
       ask.overlap_px = [Math.max(Number(blendFields.ox.value) || 0, 0), Math.max(Number(blendFields.oy.value) || 0, 0)];
+    const feet = blendFields.feet.value.trim();
+    if (feet) {
+      ask.footprints = feet.split(/[,;]/).map(f => f.trim()).filter(Boolean).map(f => f.split(/\s*[x×*]\s*/).map(Number));
+      if (ask.footprints.length !== ids.length || ask.footprints.some(f => f.length !== 2 || !(f[0] > 0) || !(f[1] > 0)))
+        return {why: `On the wall: give width x height for each of the ${ids.length} checked projectors, in order`};
+    }
+    if (blendFields.align.value !== "centre") ask.align = blendFields.align.value;
     return {ask};
   }
   function askBlendPlan() {                 // what the helper would do, asked of the host shortly after a change
@@ -3209,11 +3291,14 @@ const mappingPane = (() => {
     const [ox, oy] = blendPlan.overlap_px, [sx, sy] = blendPlan.overlap;
     const pct = v => `${Math.round(v * 1000) / 10} %`;
     const worst = blendPlan.parts.reduce((a, p) => Math.abs(Math.log(p.stretch)) > Math.abs(Math.log(a)) ? p.stretch : a, 1);
-    const lines = [`Overlap ${Math.round(ox)} × ${Math.round(oy)} px (${pct(sx)} × ${pct(sy)} of each projector).`];
+    const unit = blendFields.feet.value.trim() ? "" : " px";
+    const lines = [blendPlan.unmatched
+      ? `Overlap ${Math.round(ox)} × ${Math.round(oy)}${unit} on the wall, each projector's part sized by its own ${unit ? "px" : "size"}.`
+      : `Overlap ${Math.round(ox)} × ${Math.round(oy)} px (${pct(sx)} × ${pct(sy)} of each projector).`];
     if (Math.abs(worst - 1) < 0.005) lines.push("The picture keeps its shape.");
     else {
       lines.push(`On the wall the picture shows ${Math.round(100 / worst)} % as wide as it is: ${worst < 1 ? "stretched wide" : "squeezed narrow"}. `
-                 + (blendPlan.overlap_fit ? `Fit overlap: ${blendPlan.overlap_fit[0]} × ${blendPlan.overlap_fit[1]} px. ` : "")
+                 + (blendPlan.overlap_fit ? `Fit overlap: ${blendPlan.overlap_fit[0]} × ${blendPlan.overlap_fit[1]}${unit}. ` : "")
                  + (blendPlan.canvas_fit ? `Fit canvas: ${blendPlan.canvas_fit[0]} × ${blendPlan.canvas_fit[1]}.` : ""));
       blendSays.classList.add("warn");
     }
