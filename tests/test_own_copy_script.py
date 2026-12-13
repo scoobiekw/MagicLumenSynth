@@ -265,10 +265,14 @@ def test_refuses_a_process_that_is_not_one_of_its_copies(tmp_path):
         other.wait()
 
 
-def _listening(ports):
+def _listening(ports, owners):
+    """How many of `ports` the processes `owners` still listen on (TCP) or hold (UDP). Only the
+    copy's own: another program may hold the same number in the other protocol (Roon's
+    RAATServer listens on TCP 9200, the copy's first OSC port, which is UDP)."""
     return _ps("@(" + ", ".join(map(str, ports)) + " | ForEach-Object { "
                "Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue; "
-               "Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue }).Count")
+               "Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue } | "
+               "Where-Object { @(" + ", ".join(map(str, owners)) + ") -contains $_.OwningProcess }).Count")
 
 
 def test_the_script_stops_a_real_copy_the_way_it_says():
@@ -291,7 +295,7 @@ def test_the_script_stops_a_real_copy_the_way_it_says():
 
         assert stopped.returncode == 0, stopped.stdout + stopped.stderr
         assert not [i for i in tree if _running(i)]
-        assert _wait_until(lambda: _listening(ports) == "0", 10)
+        assert _wait_until(lambda: _listening(ports, tree) == "0", 10)
     finally:
         if pid:
             subprocess.run(run + ["-Stop", str(pid)], cwd=ROOT, capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
