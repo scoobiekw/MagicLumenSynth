@@ -5,8 +5,12 @@ Sony's VISCA over IP is UDP, port 52381 by default: each datagram is an 8-byte h
 type, payload length, sequence number; big-endian) and a VISCA message. A command (type 0x0100)
 is answered by an acknowledgement (`90 4y FF`) and later a completion (`90 5y FF`), an inquiry
 (0x0110) by `90 50 ... FF`, either by an error (`90 6y ee FF`; ee 02 is a syntax error: the camera
-doesn't know it). Every reply (0x0111) echoes its message's sequence number. A control message
-(0x0200, payload 01) resets the sequence; its reply is 0x0201.
+doesn't know it). Every reply (0x0111) carries a sequence number, but not always its message's: the
+Tongveo answers pipelined inquiries each with the latest one sent. So replies are matched to what
+was sent in order, as cameras answer: an acknowledgement to the oldest command awaiting one, an
+inquiry's answer to the oldest inquiry awaiting one of its length (any before it are lost), an
+error to the oldest message of either. A control message (0x0200, payload 01) resets the
+sequence; its reply is 0x0201.
 
 What the cameras really do (docs/ptz-calibration.md; the Tongveo measured on #274): the
 completion can come with the acknowledgement, before the head has moved, so the client never
@@ -36,6 +40,7 @@ POLL = 0.2              # seconds between readbacks: 5 a second
 ACK_TIMEOUT = 0.3       # seconds: a command whose acknowledgement hasn't come by then is let go
 ANSWERING = 2.0         # seconds: a camera that has replied within this is answering
 SYNTAX_ERROR = 0x02
+RETRY = 2.0             # seconds between tries to reach a camera that couldn't be found
 
 # Pan/tilt drive directions (81 01 06 01 VV WW XX YY FF)
 LEFT, RIGHT, UP, DOWN, HOLD = 0x01, 0x02, 0x01, 0x02, 0x03
@@ -115,8 +120,9 @@ def read_four(name):
     return read
 
 
-READBACK = {"pan_tilt": (PAN_TILT_INQUIRY, read_pan_tilt), "zoom": (ZOOM_INQUIRY, read_four("zoom")),
-            "focus": (FOCUS_INQUIRY, read_four("focus"))}
+# name -> (inquiry, its reader, its reply's length)
+READBACK = {"pan_tilt": (PAN_TILT_INQUIRY, read_pan_tilt, 11), "zoom": (ZOOM_INQUIRY, read_four("zoom"), 7),
+            "focus": (FOCUS_INQUIRY, read_four("focus"), 7)}
 
 
 def _clamp(v, lo, hi):
@@ -160,8 +166,8 @@ class Client:
         self.sent = []                  # (clock(), kind) of the commands sent, the last SENT_KEPT
         self.replied = None             # clock() of the last reply
         self._seq = 0
-        self._waiting = None            # (seq, kind, sent at) of the command awaiting its ack
-        self._asked = {}                # seq -> readback name of an inquiry under way
+        self._pending = []              # [(type, kind or readback name, sent at)] awaiting a reply, in order
+        self._waiting = None            # the pending entry of the (rate-limited) command awaiting its ack
         self._last_send = -1e9
         self._next_poll = 0.0
         self._urgent = []               # commands to send now, ahead of everything (Stop)
@@ -200,16 +206,12 @@ class Client:
 
     # ---------------------------------------------------------------- the thread
     def _run(self):
-        try:
-            self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self._sock.settimeout(0.02)
-            self._target = (socket.gethostbyname(self.address[0]), self.address[1])
-            self._send(CONTROL, b"\x01")        # reset the sequence
-        except OSError as e:
-            with self.lock:
-                self.error = f"can't reach {self.address[0]}:{self.address[1]}: {e}"
-            log.warning("VISCA %s", self.error)
-            self._closed = True
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        while not self._closed and not self._connect():
+            for _ in range(int(RETRY / 0.05)):  # no network yet, or a name that won't resolve
+                if self._closed:
+                    break
+                time.sleep(0.05)
         while not self._closed:
             try:
                 self._step()
@@ -218,8 +220,24 @@ class Client:
                 with self.lock:
                     self.error = str(e)
                 time.sleep(0.1)
-        if self._sock is not None:
-            self._sock.close()
+            except Exception as e:              # a bug: say so, and keep the camera's thread going
+                log.exception("VISCA %s:%s", *self.address)
+                with self.lock:
+                    self.error = f"internal error: {e}"
+                time.sleep(0.1)
+        self._sock.close()
+
+    def _connect(self):
+        """Find the camera and reset the sequence; False (and why, in error) if it can't yet."""
+        try:
+            self._target = (socket.gethostbyname(self.address[0]), self.address[1])
+            self._send(CONTROL, b"\x01")        # reset the sequence
+            return True
+        except OSError as e:
+            with self.lock:
+                self.error = f"can't reach {self.address[0]}:{self.address[1]}: {e}"
+            log.warning("VISCA %s (trying again in %g s)", self.error, RETRY)
+            return False
 
     def _send(self, ptype, payload):
         self._seq = (self._seq + 1) & 0xFFFFFFFF if ptype != CONTROL else 0
@@ -232,28 +250,32 @@ class Client:
             urgent, self._urgent = self._urgent, []
         for payload in urgent:
             self._send(COMMAND, payload)
+            self._pending.append((COMMAND, "urgent", now))
             self._waiting = None
             self._note_sent(now, "urgent")
-        if self._waiting is not None and now - self._waiting[2] > ACK_TIMEOUT:
-            self._waiting = None                # no acknowledgement: let it go
+        self._pending = [e for e in self._pending          # no reply in time: let it go
+                         if now - e[2] <= (ACK_TIMEOUT if e[0] == COMMAND else 2 * POLL)]
+        if not any(e is self._waiting for e in self._pending):
+            self._waiting = None
         if self._waiting is None and now - self._last_send >= 1.0 / self.rate:
             with self.lock:
                 kind = next(iter(self.slots), None)
                 payload = self.slots.pop(kind) if kind is not None else None
             if payload is not None:
-                seq = self._send(COMMAND, payload)
+                self._send(COMMAND, payload)
+                self._waiting = (COMMAND, kind, now)
+                self._pending.append(self._waiting)
                 # on the ideal beat, not when the (coarse: ~16 ms on Windows) wait ended, so the
                 # rate holds on average; never earlier than one interval ago, so no burst
                 interval = 1.0 / self.rate
-                self._waiting = (seq, kind, now)
                 self._last_send = max(self._last_send + interval, now - interval)
                 self._note_sent(now, kind)
         if now >= self._next_poll:
             self._next_poll = now + POLL
-            self._asked = {}                    # answers to older ones are stale
             for name in self.inquiries:
                 if name not in self.unsupported:
-                    self._asked[self._send(INQUIRY, READBACK[name][0])] = name
+                    self._send(INQUIRY, READBACK[name][0])
+                    self._pending.append((INQUIRY, name, now))
 
     def _timeout(self):
         """Seconds to wait for a reply before stepping again: until the next readback or the next
@@ -283,7 +305,7 @@ class Client:
             return
         if len(data) < 8:
             return
-        ptype, _, seq = struct.unpack(">HHI", data[:8])
+        ptype = struct.unpack(">H", data[:2])[0]
         msg = data[8:]
         now = self.clock()
         with self.lock:
@@ -291,24 +313,28 @@ class Client:
         if ptype != REPLY or len(msg) < 3:
             return
         kind = msg[1] & 0xF0
-        waiting = self._waiting
-        if seq in self._asked:
-            name = self._asked.pop(seq)
-            if kind == 0x60:
-                if msg[2] == SYNTAX_ERROR:
-                    with self.lock:
-                        self.unsupported.add(name)
-                return
-            found = READBACK[name][1](msg)
-            if found is not None:
+        if kind == 0x40:                        # an acknowledgement: the oldest command's
+            self._answered(next((e for e in self._pending if e[0] == COMMAND), None))
+        elif kind == 0x50 and len(msg) > 3:     # an inquiry's answer: the oldest of its length
+            for n, e in enumerate(self._pending):
+                if e[0] == INQUIRY and READBACK[e[1]][2] == len(msg):
+                    self._pending = [o for o in self._pending[:n] if o[0] != INQUIRY] + self._pending[n + 1:]
+                    found = READBACK[e[1]][1](msg)
+                    if found is not None:
+                        with self.lock:
+                            self.readback.update(found)
+                            self.read_at = now
+                    break
+        elif kind == 0x60:                      # an error: the oldest message's
+            e = self._answered(self._pending[0] if self._pending else None)
+            if e is not None and msg[2] == SYNTAX_ERROR:
                 with self.lock:
-                    self.readback.update(found)
-                    self.read_at = now
-        elif waiting is not None and seq == waiting[0]:
-            if kind == 0x40 or kind == 0x50:
+                    self.unsupported.add(e[1])
+        # a completion (90 5y FF) is ignored: it may come before the move is done, or long after
+
+    def _answered(self, entry):
+        if entry is not None:
+            self._pending = [e for e in self._pending if e is not entry]
+            if entry is self._waiting:
                 self._waiting = None
-            elif kind == 0x60:
-                self._waiting = None
-                if msg[2] == SYNTAX_ERROR:
-                    with self.lock:
-                        self.unsupported.add(waiting[1])
+        return entry

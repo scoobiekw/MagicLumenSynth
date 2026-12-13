@@ -8,7 +8,9 @@
 - the head works in STEP-count steps, and stops at its end stops (absolute moves past one are
   clamped and acknowledged, with no error);
 - an inquiry is answered with where the head is now, also mid-move;
-- anything it doesn't know gets a syntax error (`90 60 02 FF`), within the reply tick.
+- anything it doesn't know gets a syntax error (`90 60 02 FF`);
+- it replies on a `tick` (50 ms), and every reply carries the latest sequence number it has
+  received, not its own message's (so pipelined inquiries' answers all carry the last one's).
 
 It keeps every message it got (`commands`, `inquiries`: (time, payload)) for the tests to read.
 `answering = False` makes it drop everything (a camera that stops answering).
@@ -89,13 +91,15 @@ class Axis:
 
 
 class FakeCamera:
-    def __init__(self, pan=12550, tilt=6240, zoom=0, focus=0, tick=0.0,
+    def __init__(self, pan=12550, tilt=6240, zoom=0, focus=0, tick=0.05,
                  pan_range=PAN_RANGE, tilt_range=TILT_RANGE, zoom_range=ZOOM_RANGE):
         self.pan = Axis(*pan_range, pan)
         self.tilt = Axis(*tilt_range, tilt)
         self.zoom = Axis(*zoom_range, zoom, step=1)
         self.focus = focus
-        self.tick = tick                # seconds the replies wait (the camera's reply tick)
+        self.tick = tick                # seconds between its batches of replies (the camera's reply tick)
+        self._replies = []              # (address, payload type, payload) waiting for the tick
+        self._latest = 0                # the latest sequence number received
         self.answering = True
         self.commands, self.inquiries, self.controls = [], [], []
         self.lock = threading.Lock()
@@ -143,37 +147,43 @@ class FakeCamera:
 
     # ---------------------------------------------------------------- the server
     def _run(self):
+        next_tick = time.monotonic() + self.tick
         while not self._closed:
+            self.sock.settimeout(max(min(next_tick - time.monotonic(), 0.05), 0.001))
             try:
                 data, addr = self.sock.recvfrom(2048)
             except (socket.timeout, OSError):
-                continue
-            if not self.answering or len(data) < 8:
-                continue
-            ptype, _, seq = struct.unpack(">HHI", data[:8])
-            msg = data[8:]
-            self.advance()
-            if ptype == 0x0200:
-                self.controls.append((time.monotonic(), msg))
-                self._reply(addr, 0x0201, seq, b"\x01")
-                continue
-            if ptype == 0x0110:
-                with self.lock:
-                    self.inquiries.append((time.monotonic(), msg))
-                self._reply(addr, 0x0111, seq, self._inquiry(msg))
-            elif ptype == 0x0100:
-                with self.lock:
-                    self.commands.append((time.monotonic(), msg))
-                if self._command(msg):
-                    self._reply(addr, 0x0111, seq, b"\x90\x41\xFF")
-                    self._reply(addr, 0x0111, seq, b"\x90\x51\xFF")     # at once: the early completion
-                else:
-                    self._reply(addr, 0x0111, seq, b"\x90\x60\x02\xFF")
+                data = None
+            if data is not None:
+                self._handle(data, addr)
+            if time.monotonic() >= next_tick:
+                next_tick = time.monotonic() + self.tick
+                for addr, ptype, payload in self._replies:
+                    self.sock.sendto(struct.pack(">HHI", ptype, len(payload), self._latest) + payload, addr)
+                self._replies = []
 
-    def _reply(self, addr, ptype, seq, payload):
-        if self.tick:
-            time.sleep(self.tick)
-        self.sock.sendto(struct.pack(">HHI", ptype, len(payload), seq) + payload, addr)
+    def _handle(self, data, addr):
+        if not self.answering or len(data) < 8:
+            return
+        ptype, _, seq = struct.unpack(">HHI", data[:8])
+        self._latest = seq
+        msg = data[8:]
+        self.advance()
+        if ptype == 0x0200:
+            self.controls.append((time.monotonic(), msg))
+            self._replies.append((addr, 0x0201, b"\x01"))
+        elif ptype == 0x0110:
+            with self.lock:
+                self.inquiries.append((time.monotonic(), msg))
+            self._replies.append((addr, 0x0111, self._inquiry(msg)))
+        elif ptype == 0x0100:
+            with self.lock:
+                self.commands.append((time.monotonic(), msg))
+            if self._command(msg):
+                self._replies.append((addr, 0x0111, b"\x90\x41\xFF"))
+                self._replies.append((addr, 0x0111, b"\x90\x51\xFF"))  # at once: the early completion
+            else:
+                self._replies.append((addr, 0x0111, b"\x90\x60\x02\xFF"))
 
     def _inquiry(self, m):
         if m == b"\x81\x09\x06\x12\xFF":

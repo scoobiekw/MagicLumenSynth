@@ -179,11 +179,49 @@ def test_a_camera_moved_by_something_else_is_followed_once_the_host_is_idle():
     assert d.step({**DEFAULTS, "pan": 0.4}, FULL, 1 / 60, ADOPT_AFTER + 5, within).adopt == {}
 
 
+def test_a_camera_reading_outside_its_profile_isnt_pulled_in():
+    """The default (Sony) profile on the Tongveo: its pan reads 12550, far past Sony's +2267."""
+    d = Drive(SONY)
+    there = {"pan": SONY.from_raw("pan", 12550), "tilt": 0.0, "zoom": 0.0}
+    m = d.step(DEFAULTS, FULL, 1 / 60, 0.0, there)
+    assert m.adopt["pan"] == 1.0                                # the parameter clamps to its Range...
+    for n in range(1, 300):                                     # ...and the camera stays where it is
+        m = d.step({**DEFAULTS, "pan": 1.0}, FULL, 1 / 60, n / 60, there)
+        assert m.commands == {}
+    m = d.step({**DEFAULTS, "pan": 0.9}, FULL, 1 / 60, 6.0, there)  # until someone sets it
+    assert "pan_tilt" in m.commands
+
+
+def test_a_drive_needs_fresh_readback():
+    d = contact()
+    held = {**DEFAULTS, "pan_mode": "speed", "pan_speed": 1.0}
+    assert d.step(held, FULL, 1 / 60, 0.1, HERE).commands["pan_tilt"][6] == visca.RIGHT
+    m = d.step(held, FULL, 1 / 60, 0.2, {})                     # readback late: stop, limits unknown
+    assert m.commands["pan_tilt"] == visca.pan_tilt_stop()
+    assert d.step(held, FULL, 1 / 60, 0.3, {}).commands == {}
+
+
+def test_an_axis_the_camera_cant_read_back_is_driven_blind():
+    d = Drive(TONGVEO)
+    blind = {"pan", "tilt"}
+    m = d.step({**DEFAULTS, "pan": 0.3}, FULL, 1 / 60, 0.0, {"zoom": 0.0}, blind)
+    assert m.commands == {} and "pan" not in m.adopt            # starts at its value, moving nothing
+    m = d.step({**DEFAULTS, "pan": 0.31}, FULL, 1 / 60, 0.1, {"zoom": 0.0}, blind)
+    assert absolute(m.commands["pan_tilt"])[0] > TONGVEO.to_raw("pan", 0.3)    # then moves when set
+    tight = {**FULL, "pan": (-1.0, 0.35)}                       # a drive is reckoned against its limit
+    held = {**DEFAULTS, "pan": 0.31, "pan_mode": "speed", "pan_speed": 1.0}
+    for n in range(2, 600):
+        m = d.step(held, tight, 1 / 60, n / 60, {"zoom": 0.0}, blind)
+        if "pan_tilt" in m.commands and m.commands["pan_tilt"][3] == 0x02:
+            break
+    assert absolute(m.commands["pan_tilt"])[0] == TONGVEO.to_raw("pan", 0.35)
+
+
 def test_stop_halts_at_once_and_holds_where_the_camera_is():
     d = contact()
     d.step({**DEFAULTS, "pan": 0.5, "pan_mode": "speed", "zoom_mode": "speed", "zoom_speed": 1}, FULL,
            1 / 60, 0.1, HERE)
-    m = d.stop({**HERE, "pan": 0.1})
+    m = d.stop({**HERE, "pan": 0.1}, FULL)
     assert m.urgent == [visca.pan_tilt_stop(), visca.zoom_stop()]
     assert m.adopt["pan"] == pytest.approx(0.1)
     assert m.adopt["pan_speed"] == m.adopt["tilt_speed"] == m.adopt["zoom_speed"] == 0.0
@@ -203,10 +241,12 @@ def wait_for(test, timeout=2.0):
 
 
 def test_the_client_reads_back_and_its_commands_move_the_camera():
-    with FakeCamera(pan=1000, tilt=2000, zoom=300) as cam:
-        client = visca.Client(("127.0.0.1", cam.port))
+    with FakeCamera(pan=1000, tilt=2000, zoom=300, focus=0xF84F) as cam:
+        # pipelined, and answered (as the Tongveo does) each with the latest sequence number
+        client = visca.Client(("127.0.0.1", cam.port), inquiries=("pan_tilt", "zoom", "focus"))
         try:
-            assert wait_for(lambda: client.status()["readback"] == {"pan": 1000, "tilt": 2000, "zoom": 300})
+            assert wait_for(lambda: client.status()["readback"] == {"pan": 1000, "tilt": 2000, "zoom": 300,
+                                                                    "focus": 0xF84F})
             assert client.status()["answering"]
             client.send("pan_tilt", visca.pan_tilt_absolute(1400, 2000))
             assert wait_for(lambda: client.status()["readback"]["pan"] == 1400)
@@ -257,6 +297,25 @@ def test_what_the_camera_doesnt_know_is_marked_unsupported():
         try:
             client.send("home", bytes.fromhex("81010604FF"))    # the fake doesn't know Home
             assert wait_for(lambda: "home" in client.status()["unsupported"])
+        finally:
+            client.close()
+
+
+def test_a_camera_that_cant_be_found_yet_is_tried_again(monkeypatch):
+    with FakeCamera() as cam:
+        real, tries = visca.socket.gethostbyname, []
+
+        def lookup(name):                                       # the network isn't up at first
+            tries.append(name)
+            if len(tries) == 1:
+                raise OSError("no network")
+            return real(name)
+        monkeypatch.setattr(visca.socket, "gethostbyname", lookup)
+        monkeypatch.setattr(visca, "RETRY", 0.1)
+        client = visca.Client(("127.0.0.1", cam.port))
+        try:
+            assert wait_for(lambda: client.status()["answering"])
+            assert len(tries) == 2 and client.status()["error"] is None
         finally:
             client.close()
 

@@ -22,7 +22,10 @@ to it waits until the drive ends).
 Limits are the parameters' own Range (#284: Min..Max in the patch): pan, tilt and zoom never go
 outside theirs, nor does a drive, which stops LOOKAHEAD seconds of travel short of the edge
 (readback is that far behind) and, if nothing else is driving, goes to the edge with an absolute
-move. `max_speed` caps both modes. The Stop Trigger halts everything at once: the movement waiting
+move. `max_speed` caps both modes, down to the camera's slowest drive (speed byte 1, or an eighth
+of the top zoom speed); an absolute move (the glide's steps, a landing on a limit) runs at the
+camera's own speed, so the glide's steps are kept small by sending them often (`command_rate`).
+The Stop Trigger halts everything at once: the movement waiting
 to go is dropped, stop commands go out ahead of the rate, the speeds go to 0, and the positions
 take where the camera is.
 
@@ -31,7 +34,12 @@ an axis (speed mode, or position mode with nothing sent for ADOPT_AFTER seconds)
 position is written into the axis's parameter, so the module, and controllers through OSC
 feedback, follow a camera moved by its own remote or a preset; switching from speed to position
 then starts where the camera is. Connecting to a camera never moves it: each axis takes the
-camera's position first.
+camera's position first, and the host moves an axis only once its parameter is set to something
+other than what it took (so a camera reading outside its profile's range, a wrong profile, isn't
+pulled in). A drive needs fresh readback to keep within the limits: without it (readback late
+or lost) it stops. A camera that refuses an inquiry (visca.Client.unsupported) has that axis
+driven blind: it starts at the parameter's value, without moving, and a drive's position is
+reckoned from its speed.
 
 All camera I/O is on the client's thread (visca.Client); a frame only hands it the newest
 commands. The service runs on every frame, on air or not (a module with no outputs: graph.py),
@@ -151,6 +159,8 @@ class Drive:
         self.driving = {"pan_tilt": False, "zoom": False}
         self.sent = {}                          # kind -> the payload last asked for
         self.pushed = set()
+        self.held = dict.fromkeys(AXES)         # the value an axis's parameter took from the camera,
+                                                # while nothing has set it since (None: set since)
 
     def tolerance(self, axis):
         """How far readback may be from where the host sent it before it counts as moved:
@@ -158,53 +168,77 @@ class Drive:
         unit = 2.0 / self.profile.span(axis) if axis != "zoom" else 1.0 / self.profile.span(axis)
         return max(4 * self.profile.step * unit, 0.001 * (2.0 if axis != "zoom" else 1.0))
 
-    def step(self, params, ranges, dt, now, actual):
+    def step(self, params, ranges, dt, now, actual, blind=frozenset()):
+        """A frame: `actual` is the readback in module units (an axis missing: none fresh),
+        `blind` the axes the camera can't read back."""
         m = Move()
         self.pushed = set()                     # the axes the host moves this frame
         p = self.profile
         limit = float(params["max_speed"])
         speeds = dict.fromkeys(AXES, 0.0)
+        dt = min(max(dt, 0.0), MAX_STEP)
         for axis in AXES:
-            a = actual.get(axis)
             lo, hi = ranges[axis]
+            a = actual.get(axis)
+            if axis in blind:                   # no readback: where the host reckons it is
+                a = None
+            want = float(params[axis])
             if self.cmd[axis] is None:          # first contact: take where the camera is
-                if a is not None:
-                    self.cmd[axis] = a
-                    m.adopt[axis] = a
-                    self.moved_at[axis] = now
+                if axis in blind:
+                    self.cmd[axis] = self.held[axis] = min(max(want, lo), hi)
+                elif a is not None:
+                    self._take(m, axis, a, lo, hi, now)
                 continue
             if params[f"{axis}_mode"] == "speed":
                 s = float(params[f"{axis}_speed"])
                 s = 0.0 if abs(s) < DEADZONE else s
-                if a is not None:
-                    self.cmd[axis] = a
-                    if abs(float(params[axis]) - a) > self.tolerance(axis):
-                        m.adopt[axis] = a
+                at = self.cmd[axis] if axis in blind else a
+                if at is None:
+                    s = 0.0                     # readback late or lost: no limit to keep to, so no drive
+                else:
+                    if axis not in blind and abs(want - a) > self.tolerance(axis):
+                        self._take(m, axis, a, lo, hi, now)
+                    self.cmd[axis] = at
                     rate = self._rate(axis, abs(s), limit)
                     edge = hi if s > 0 else lo
-                    if s and (a + math.copysign(rate * LOOKAHEAD, s) - edge) * math.copysign(1, s) >= 0:
+                    if s and (at + math.copysign(rate * LOOKAHEAD, s) - edge) * math.copysign(1, s) >= 0:
                         self.blocked[axis] = 1 if s > 0 else -1
                 if self.blocked[axis] and (s == 0 or (s > 0) != (self.blocked[axis] > 0)):
                     self.blocked[axis] = 0      # released, or turned back
                 speeds[axis] = 0.0 if self.blocked[axis] else s
+                if axis in blind and speeds[axis]:      # reckon where the drive takes it
+                    self.cmd[axis] += math.copysign(self._rate(axis, abs(s), limit) * dt, s)
                 continue
-            speeds[axis] = 0.0
             if axis != "zoom" and self.driving["pan_tilt"]:
                 continue                        # held while the other drives
-            target = min(max(float(params[axis]), lo), hi)
             c = self.cmd[axis]
-            reach = limit * p.top(axis) * min(max(dt, 0.0), MAX_STEP)
+            if self.held[axis] is not None and abs(want - self.held[axis]) < 1e-9:
+                if (a is not None and now - self.moved_at[axis] > ADOPT_AFTER
+                        and abs(a - c) > self.tolerance(axis)):
+                    self._take(m, axis, a, lo, hi, now, moved=False)   # moved by something else
+                continue                        # nothing has set it: leave the camera be
+            self.held[axis] = None
+            inside = min(max(c, lo), hi)        # from outside the Range: glide from its nearest end
+            target = min(max(want, lo), hi)
             if target != c:
-                self.cmd[axis] = c + max(-reach, min(target - c, reach))
+                reach = limit * p.top(axis) * dt
+                self.cmd[axis] = inside + max(-reach, min(target - inside, reach))
                 self.moved_at[axis] = now
                 self.pushed.add(axis)
             elif (a is not None and now - self.moved_at[axis] > ADOPT_AFTER
                   and abs(a - c) > self.tolerance(axis)):
-                self.cmd[axis] = a              # moved by something else: follow it
-                m.adopt[axis] = min(max(a, lo), hi)
+                self._take(m, axis, a, lo, hi, now, moved=False)       # moved by something else
         self._pan_tilt(m, params, ranges, speeds, limit)
         self._zoom(m, params, ranges, speeds, limit)
         return m
+
+    def _take(self, m, axis, a, lo, hi, now, moved=True):
+        """Take readback `a` into the axis: where the host has it, and its parameter (clamped to
+        its Range, as the parameter is), held until something sets it."""
+        self.cmd[axis] = a
+        self.held[axis] = m.adopt[axis] = min(max(a, lo), hi)
+        if moved:
+            self.moved_at[axis] = now
 
     def _rate(self, axis, share, limit):
         """Module units a second of a drive at `share` of max_speed (as _drive_byte sends it)."""
@@ -285,14 +319,15 @@ class Drive:
         self._ask(m, "zoom", visca.zoom_absolute(self.profile.to_raw("zoom", self.cmd["zoom"])),
                   quiet="zoom" not in self.pushed)
 
-    def stop(self, actual):
+    def stop(self, actual, ranges):
         """Stop: halt at once; positions take readback (or where they were sent)."""
         m = Move(urgent=[visca.pan_tilt_stop(), visca.zoom_stop()])
         for axis in AXES:
             if actual.get(axis) is not None:
                 self.cmd[axis] = actual[axis]
             if self.cmd[axis] is not None:
-                m.adopt[axis] = self.cmd[axis]
+                lo, hi = ranges[axis]
+                self.held[axis] = m.adopt[axis] = min(max(self.cmd[axis], lo), hi)
             m.adopt[f"{axis}_speed"] = 0.0
             self.blocked[axis] = 0
         self.driving = {"pan_tilt": False, "zoom": False}
@@ -359,15 +394,20 @@ class PtzService:
         actual = self._actual(status, now)
         stops = params["stop"]
         if self._stops is not None and stops != self._stops:
-            move = self.drive.stop(actual)
+            move = self.drive.stop(actual, self._ranges(inst))
             self.client.urgent(move.urgent, clear=("pan_tilt", "zoom"))
             self._adopt(inst, move.adopt)
         self._stops = stops
-        ranges = {a: inst.values.range(inst.manifest.parameter(a)) for a in AXES}
-        move = self.drive.step(params, ranges, dt, now, actual)
+        blind = {a for a, inquiry in (("pan", "pan_tilt"), ("tilt", "pan_tilt"), ("zoom", "zoom"))
+                 if inquiry in status["unsupported"]}
+        move = self.drive.step(params, self._ranges(inst), dt, now, actual, blind)
         for kind, payload in move.commands.items():
             self.client.send(kind, payload)
         self._adopt(inst, move.adopt)
+
+    @staticmethod
+    def _ranges(inst):
+        return {a: inst.values.range(inst.manifest.parameter(a)) for a in AXES}
 
     def _actual(self, status, now):
         """Readback in module units, if fresh enough to act on."""
@@ -408,6 +448,9 @@ class PtzService:
               for axis in AXES if axis in s["readback"]}
         where = "  ".join(f"{a} {v:+.3f}" if a != "zoom" else f"{a} {v:.3f}" for a, v in rb.items())
         state = "answering" if s["answering"] else "not answering"
+        outside = [a for a, v in rb.items() if not (-1.05 if a != "zoom" else -0.05) <= v <= 1.05]
+        if outside:
+            state += f"; {' and '.join(outside)} read outside the profile's range: is it the right profile?"
         profile = self.profile.name if self.profile_known else f"{self.profile.name} (profile not found)"
         return {"status": f"VISCA {host}:{port}, {profile}: {state}" + (f"  ·  {where}" if where else ""),
                 "error": s["error"], "readback": rb, "answering": s["answering"],

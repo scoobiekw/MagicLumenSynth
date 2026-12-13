@@ -30,7 +30,7 @@
     {"id": "zoom_speed", "type": "float", "range": [-1, 1], "default": 0, "glide": 0, "group": "Zoom",
      "shown_by": {"parameter": "zoom_mode", "in": ["speed"]}, "tip": "In speed mode: wide (-1) to tele (1), a share of max speed"},
     {"id": "max_speed", "type": "float", "range": [0.01, 1], "default": 0.25, "group": "Limits",
-     "tip": "The fastest the camera moves, in either mode, as a share of its top speed. Pan, tilt and zoom's limits are their Min/Max"},
+     "tip": "The fastest the camera moves, in either mode, as a share of its top speed (no slower than its slowest drive). Pan, tilt and zoom's limits are their Min/Max"},
     {"id": "stop", "type": "trigger", "group": "Limits", "tip": "Halt all movement at once"}
   ],
   "passes": [],
