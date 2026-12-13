@@ -24,6 +24,12 @@ on:
 permissions:
   contents: read            # the token can read this repo and nothing more
 
+# One run per pull request (or per push branch): a newer commit cancels the older run, queued or
+# running, so the self-hosted runner never spends ~10 minutes on a commit nobody will merge.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Lint and tests (Windows, self-hosted)
