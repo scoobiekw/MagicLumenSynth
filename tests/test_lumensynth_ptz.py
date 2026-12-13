@@ -403,7 +403,8 @@ def running(ctx):
 
 def test_connecting_takes_the_cameras_position_and_moves_nothing(running):
     r = running(FakeCamera(pan=20080, tilt=3120, zoom=718))
-    assert r.run(1.5, until=lambda: abs(r.value("pan") - 0.6) < 1e-3)
+    # pan, tilt and zoom come back in separate inquiries: wait for all three
+    assert r.run(1.5, until=lambda: abs(r.value("pan") - 0.6) < 1e-3 and abs(r.value("zoom") - 0.4996) < 1e-3)
     assert r.value("tilt") == pytest.approx(-0.5, abs=1e-3) and r.value("zoom") == pytest.approx(0.4996, abs=1e-3)
     assert r.cam.position() == (20080, 3120, 718)
     assert "VISCA 127.0.0.1" in r.host.service("ptz1", "ptz").report()["status"]
