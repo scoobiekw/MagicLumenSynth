@@ -3490,7 +3490,7 @@ const mappingPane = (() => {
     fields.soft.forEach((f, i) => { if (idle(f)) f.value = Math.round((cur.soft || [0, 0, 0, 0])[i] * 1000) / 10; });
   }
 
-  // ---- the selected point, typed in px (#64 phase 2: numeric corners)
+  // ---- the selected point, typed in px (numeric corners, #318)
   const CORNERS = ["top-left", "top-right", "bottom-right", "bottom-left"];
   function onePoint() {                     // {what, xy (frame-relative), set(x, y)} of the one point picked, or null
     if (view === "to" && keyOn && kSel && kframe) {
@@ -3506,7 +3506,7 @@ const mappingPane = (() => {
     if (!s) return null;
     if (Array.isArray(n)) {
       const grid = meshOut(s), xy = grid && grid[n[0]] && grid[n[0]][n[1]];
-      return xy ? {what: `${s.name}: mesh point ${n[0]}, ${n[1]}`, xy,
+      return xy ? {what: `${s.name}: mesh row ${n[0]}, col ${n[1]}`, xy,
                    set: (x, y) => edit([{op: "map_points", id: mid, surface: sid, which: "mesh", points: [[n[0], n[1], x, y]]}])} : null;
     }
     return {what: `${s.name}: ${CORNERS[n - 1]}${view === "from" ? " (input region)" : ""}`, xy: s[view][n - 1],
@@ -3521,11 +3521,17 @@ const mappingPane = (() => {
     if (document.activeElement !== pointFields.x) pointFields.x.value = pxText(p.xy[0] * w);
     if (document.activeElement !== pointFields.y) pointFields.y.value = pxText(p.xy[1] * h);
   }
-  function typePoint() {
+  async function typePoint() {
     const p = onePoint(), [w, h] = size(), x = Number(pointFields.x.value), y = Number(pointFields.y.value);
     if (!p || pointFields.x.value === "" || pointFields.y.value === "" || !isFinite(x) || !isFinite(y)) return drawPoint();
-    if (view === "to" && keyOn && kSel) kframe[kSel - 1] = [x / w, y / h];
-    p.set(x / w, y / h);
+    const keying = view === "to" && keyOn && kSel, was = keying ? kframe[kSel - 1] : null;
+    if (keying) kframe[kSel - 1] = [x / w, y / h];
+    const r = await p.set(x / w, y / h);
+    if (r && !r.ok) {                       // refused (a folded keystone frame): show it as it is
+      if (keying && kframe) kframe[kSel - 1] = was;
+      for (const f of [pointFields.x, pointFields.y]) f.blur();
+      draw();
+    }
   }
 
   // ---- edits
