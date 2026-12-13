@@ -28,6 +28,8 @@ TABLE_SIZE = 4096
 WHITE_EXTENT_NM = 20000.0       # a white light's fringes are gone well before this (~1-2 um)
 BAND_EXTENT = 4.0               # Band's table runs to this many coherence lengths (|gamma| ~ 2^-16)
 TAPER = 0.25                    # the last quarter of a non-repeating table eases E to 0: no edge
+NUFFT_OVERSAMPLE = 2            # envelope(): the FFT grid is this many times TABLE_SIZE
+NUFFT_SPREAD = 12               # envelope(): grid points each side a sample spreads onto (error ~1e-13)
 
 
 def _lobe(lam, mu, s1, s2):
@@ -112,6 +114,33 @@ class Table:
     repeats: bool
 
 
+def envelope(extent_nm, offsets, weights):
+    """E(delta) = sum_k weights_k exp(2 pi i delta offsets_k) at the table's TABLE_SIZE deltas,
+    0 .. extent_nm: complex (TABLE_SIZE, channels), float64.
+
+    Summed directly, the TABLE_SIZE x n exponentials took ~45 ms with Band's and White's ~400
+    samples (scoobiekw/MagicLumenSynth#360), every frame while they were automated. With
+    theta_k = 2 pi offsets_k extent_nm / (TABLE_SIZE - 1), E_j = sum_k w_k exp(i j theta_k) is a
+    type-1 non-uniform FFT, done here by Gaussian gridding (Greengard & Lee 2004, "Accelerating
+    the nonuniform fast Fourier transform", SIAM Review 46): spread each sample onto a uniform
+    grid with a Gaussian, take one FFT, and divide out the Gaussian's own transform. About 2 ms,
+    within ~1e-13 of the direct sum (tests/test_lumensynth_spectral.py)."""
+    size, m, spread = TABLE_SIZE, NUFFT_OVERSAMPLE * TABLE_SIZE, NUFFT_SPREAD
+    theta = 2.0 * np.pi * extent_nm / (size - 1) * np.asarray(offsets, dtype=float)
+    weights = np.asarray(weights, dtype=float)
+    tau = np.pi * spread / (size * size * NUFFT_OVERSAMPLE * (NUFFT_OVERSAMPLE - 0.5))
+    c = weights * np.exp(0.5j * size * theta)[:, None]        # j = j' + size/2, j' in [-size/2, size/2)
+    h = 2.0 * np.pi / m
+    near = np.round(theta / h).astype(int)[:, None] + np.arange(-spread, spread + 1)    # (n, 2 spread + 1)
+    g = np.exp(-(near * h - theta[:, None]) ** 2 / (4.0 * tau))
+    cells, spread_c = near.ravel() % m, (g[:, :, None] * c[:, None, :]).reshape(-1, c.shape[1])
+    grid = np.stack([np.bincount(cells, spread_c[:, k].real, m) + 1j * np.bincount(cells, spread_c[:, k].imag, m)
+                     for k in range(c.shape[1])], axis=1)
+    j = np.arange(-size // 2, size // 2)
+    f = np.fft.ifft(grid, axis=0)[j % m]                      # (1/m) sum_cells grid e^{+i j 2 pi cell/m}
+    return np.sqrt(np.pi / tau) * np.exp(j * j * tau)[:, None] * f
+
+
 def table(light, wavelength=550.0, wavelength_2=600.0, bandwidth=40.0, temperature=5200.0):
     sigma, rgb = spectrum(light, wavelength, wavelength_2, bandwidth, temperature)
     weights = np.concatenate([rgb, (rgb @ LUMA)[:, None]], axis=1)       # (n, 4)
@@ -126,8 +155,8 @@ def table(light, wavelength=550.0, wavelength_2=600.0, bandwidth=40.0, temperatu
     else:
         extent, repeats = WHITE_EXTENT_NM, False
     delta = np.linspace(0.0, extent, TABLE_SIZE)
-    phase = 2.0 * np.pi * np.outer(delta, sigma - sigma0)
-    texels = np.stack([np.cos(phase) @ weights, np.sin(phase) @ weights])
+    e = envelope(extent, sigma - sigma0, weights)
+    texels = np.stack([e.real, e.imag])
     if not repeats:
         u = np.clip((delta / extent - (1.0 - TAPER)) / TAPER, 0.0, 1.0)
         texels *= (0.5 + 0.5 * np.cos(np.pi * u))[None, :, None]
