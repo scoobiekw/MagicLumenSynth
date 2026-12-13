@@ -643,6 +643,8 @@ def test_stage_white_is_set_from_the_page(app):
 @pytest.mark.timing
 def test_the_clock_shows_its_leader_bpm_and_beat_and_tap_sets_the_tempo(app):
     needs_real_time(app)
+    # the priority this checks, set here: in CI's timing pass the test that sets it doesn't run first
+    assert app.control(app.json("/api/config")["control"]["clock_priority"], "pulse", "resolume")["ok"]
     first = app.json("/api/state")["clock"]
     time.sleep(0.3)
     clock = app.json("/api/state")["clock"]
