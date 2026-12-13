@@ -98,6 +98,11 @@ def test_apply_refuses_what_it_cant_do(host):
         host.apply_scan("map1", "surface1", [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]])
     with pytest.raises(ValueError, match="four"):
         host.apply_scan("map1", "surface1", [[0, 0], [1, 1]])
+    with pytest.raises(ValueError, match="whole numbers"):
+        host.apply_scan("map1", "surface1", [[0.3, 0.3], [0.6, 0.3], [0.6, 0.6], [0.3, 0.6]], None, 8)
+    host.apply_control_message("/lumensynth/map1/width", [PROJECTOR[0] // 2])
+    with pytest.raises(ValueError, match="scan it again"):
+        host.apply_scan("map1", "surface1", [[0.3, 0.3], [0.6, 0.3], [0.6, 0.6], [0.3, 0.6]])
 
 
 def test_the_printed_markers_are_found_at_their_centres(host, world, tmp_path):

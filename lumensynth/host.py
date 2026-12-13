@@ -1734,10 +1734,17 @@ class Host:
                     raise ValueError
             except (TypeError, ValueError):
                 raise ValueError("a surface's corners on the camera picture are four [x, y]") from None
+            try:
+                rows, cols = int(rows), int(cols)
+            except (TypeError, ValueError):
+                raise ValueError(f"a mesh's rows and columns are whole numbers, not {rows!r} x {cols!r}") from None
+            size = tuple(MappingService.output_size(self.graph.values(inst)))
+            if size != tuple(result.corr.size):
+                raise ValueError(f"the scan of {inst.name!r} was taken at {result.corr.size[0]} x {result.corr.size[1]}, "
+                                 f"its output is {size[0]} x {size[1]} now: scan it again")
             w, h = result.corr.camera_size
             try:
-                solved = scan_module.solve(result.corr, [[x * w - 0.5, y * h - 0.5] for x, y in q],
-                                           int(rows), int(cols))
+                solved = scan_module.solve(result.corr, [[x * w - 0.5, y * h - 0.5] for x, y in q], rows, cols)
             except scan_module.ScanError as e:
                 raise ValueError(str(e)) from None
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
@@ -1745,7 +1752,7 @@ class Host:
             if s is None:
                 raise ValueError(f"{inst.name!r} has no surface {surface_id!r}")
             s["to"], s["mesh"] = solved["to"], solved["mesh"]
-            s["camera"] = {"quad": q, "rows": int(rows), "cols": int(cols)}
+            s["camera"] = {"quad": q, "rows": rows, "cols": cols}
             iid = inst.id
         self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": mapping}], label="Camera map")
 
