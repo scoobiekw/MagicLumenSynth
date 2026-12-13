@@ -97,6 +97,7 @@ def free_port():
     return port
 
 
+@pytest.mark.timing
 def test_500_messages_a_second_are_all_applied_and_cost_no_frames(host):
     fb = OscFeedback(host, port=free_port())          # feedback on, to a port no one reads
     server = OscServer(host, fb)

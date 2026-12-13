@@ -294,6 +294,7 @@ BARE_EDIT_S = 0.0006     # a bare corner pin's fastest edit on the maintainer's 
 SLOWER_AT_MOST = 3       # the allowance grows no further, so a slower edit can't hide a slower mesh
 
 
+@pytest.mark.timing
 def test_an_8x8_smooth_mesh_dragged_every_frame_fits_the_frame_budget(ctx):
     """A drag rebuilds the mesh each frame: at 1080p, an 8 x 8 smooth mesh costs a frame (its edit
     included) no more than a few ms over the bare corner pin (the budget, at 60 fps, is 16.7 ms).
