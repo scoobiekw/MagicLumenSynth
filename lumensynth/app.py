@@ -111,7 +111,7 @@ HTTP API (JSON in and out):
                               "mapping", "surface", "quad", "rows"?, "cols"?} -> {"ok", "frame"}
   GET  /api/scan/view.png     ?mapping=<id>&surface=<id>?: its kept scan's picture, decoded parts tinted (Host.scan_view)
   POST /api/scan              several projectors (#363): {"action": "set", "projectors": [keys: "<Mapping
-                              id>" or "<Mapping id>/<surface id>"], "camera", "ptz"?, "resume"?}
+                              id>" or "<Mapping id>/<surface id>"], "camera", "ptz"?, "resume"?, "together"?}
                               (Host.start_scan_set); {"action": "coverage", "projectors"} -> {"ok",
                               "coverage": Host.scan_coverage}; {"action": "apply_all", "projectors", "quad",
                               "target"?, "rows"?, "cols"?, "blend"? auto | soft | map}: one target
@@ -1101,7 +1101,7 @@ class App:
                 return {"ok": True, "coverage": host.scan_coverage(_keys(body.get("projectors")))}
             if action == "set":
                 host.start_scan_set(_keys(body.get("projectors")), str(body.get("camera", "")), body.get("ptz") or None,
-                                    bool(body.get("resume")))
+                                    bool(body.get("resume")), bool(body.get("together")))
             elif action == "start":
                 host.start_scan(str(body.get("mapping", "")), str(body.get("camera", "")), body.get("ptz") or None,
                                 body.get("surface") or None, body.get("region"))

@@ -265,6 +265,15 @@ def decode(frames, size, min_range=MIN_RANGE, clear=CLEAR):
     return Correspondence(xy, valid, contrast, tuple(int(v) for v in size))
 
 
+def near(mask, radius):
+    """The pixels within `radius` px of `mask`'s (bool, (rows, cols))."""
+    import cv2
+    if radius <= 0:
+        return np.array(mask, bool)
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    return cv2.dilate(np.ascontiguousarray(mask, np.uint8), disc).astype(bool)
+
+
 def _fit(src, dst):
     """The homography (3x3) taking points src (n, 2) to dst (n, 2), least squares (normalised
     DLT), or None where they don't fix one."""
