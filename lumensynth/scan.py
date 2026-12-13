@@ -1,7 +1,8 @@
 """Camera-assisted mapping's maths (#341, stage 1 of #309): the calibration patterns a Mapping
 shows, the decode of what a camera saw of them, and the solve that turns a surface's four corners
-on the camera picture into its corner pin and mesh. Numpy, and OpenCV (in every build, for Camera In) for the ArUco
-grid and the local homographies: the capture loop (#342) shows the patterns and collects the frames, the
+on the camera picture into its corner pin and mesh. Numpy, and OpenCV (in every build, for Camera
+In; imported only when needed, so the host runs without it) for the ArUco markers and the local
+homographies: the capture loop (#342) shows the patterns and collects the frames, the
 calibration pane (#343) asks for the solve.
 
 A **Scan** projects the patterns from one Mapping and captures them from one camera view; its
@@ -28,7 +29,6 @@ only at a surface's mesh points. solve() is #309's "How it works", step 5.
 import math
 from dataclasses import dataclass
 
-import cv2
 import numpy as np
 
 from . import mesh as meshes
@@ -48,6 +48,7 @@ SPREAD = 1.5                    # lookup(): camera px the decoded pixels must sp
 ARUCO_DICTIONARY = "DICT_4X4_250"
 ARUCO_MARKERS = 250             # ... its markers (ids 0..249)
 ARUCO_ACROSS = 6                # aruco_grid()'s markers across (and as many down as fit)
+CORNER_IDS = (0, 1, 2, 3)       # printed markers (#343): their ids, a surface's corners in pin order
 
 
 class ScanError(ValueError):
@@ -115,8 +116,9 @@ def aruco_grid(size, across=ARUCO_ACROSS):
     white; {marker id: its four corners in projector px, (4, 2), top-left first, clockwise}).
     Markers are square, `across` of them across, with a marker's width of white between and
     around them, centred."""
+    import cv2
     w, h = size
-    dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, ARUCO_DICTIONARY))
+    dictionary = _dictionary()
     side = int(w // (2 * across + 1))
     down = min(int((h - side) // (2 * side)), ARUCO_MARKERS // across)
     if side < 12 or down < 1:
@@ -133,6 +135,46 @@ def aruco_grid(size, across=ARUCO_ACROSS):
             corners[mid] = np.array([[x - 0.5, y - 0.5], [x + side - 0.5, y - 0.5],
                                      [x + side - 0.5, y + side - 0.5], [x - 0.5, y + side - 0.5]])
     return img, corners
+
+
+def _dictionary():
+    import cv2
+    return cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, ARUCO_DICTIONARY))
+
+
+def marker_sheet(side=400):
+    """The printed corner markers (#343): an (side * 2 + margins) square uint8 page, markers
+    CORNER_IDS each at its corner of the page, with their corner's number under each, for sticking at a
+    surface's corners (each marker's centre marks its corner)."""
+    import cv2
+    from PIL import Image, ImageDraw, ImageFont
+
+    pad = side // 4
+    page = Image.new("L", (2 * side + 3 * pad, 2 * side + 3 * pad + pad), 255)
+    d = ImageDraw.Draw(page)
+    font = ImageFont.load_default(size=max(10, pad // 2))
+    names = ("1 top-left", "2 top-right", "3 bottom-right", "4 bottom-left")
+    for (col, row), mid, name in zip(((0, 0), (1, 0), (1, 1), (0, 1)), CORNER_IDS, names):
+        x, y = pad + col * (side + pad), pad + row * (side + pad + pad // 2)
+        page.paste(Image.fromarray(cv2.aruco.generateImageMarker(_dictionary(), mid, side)), (x, y))
+        d.text((x, y + side + 4), f"corner {name}", font=font, fill=0)
+    return np.asarray(page)
+
+
+def find_corners(image):
+    """The printed corner markers in a camera picture (luma, uint8 or 0..1): the four corners
+    (4, 2) in camera px, in pin order (each marker's centre). Raises ScanError naming the
+    markers it can't find."""
+    import cv2
+    a = np.asarray(image)
+    if a.dtype != np.uint8:
+        a = np.clip(np.round(a * 255), 0, 255).astype(np.uint8)
+    found, ids, _ = cv2.aruco.ArucoDetector(_dictionary()).detectMarkers(a)
+    seen = {} if ids is None else {int(i): q.reshape(4, 2).mean(axis=0) for q, i in zip(found, ids.ravel())}
+    missing = [n + 1 for n, mid in enumerate(CORNER_IDS) if mid not in seen]
+    if missing:
+        raise ScanError("can't see the printed marker for corner " + ", ".join(map(str, missing)))
+    return np.array([seen[mid] for mid in CORNER_IDS])
 
 
 @dataclass
@@ -205,6 +247,7 @@ def decode(frames, size, min_range=MIN_RANGE, clear=CLEAR):
 def _fit(src, dst):
     """The homography (3x3) taking points src (n, 2) to dst (n, 2), least squares (normalised
     DLT), or None where they don't fix one."""
+    import cv2
     h, _ = cv2.findHomography(src.astype(np.float64), dst.astype(np.float64), 0)
     return h
 

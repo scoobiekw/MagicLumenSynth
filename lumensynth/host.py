@@ -229,6 +229,7 @@ from .history import GB
 from . import groups as groups_module
 from . import layout as layout_module
 from . import mapping as mapping_module
+from . import scan as scan_module
 from . import scanner as scanner_module
 from . import looks as looks_module
 from . import swap as swap_module
@@ -500,6 +501,7 @@ class Host:
         self._map_marks = {}                # Mapping id -> {"points", "keystone"}: its editor's selected points
         self._scan_patterns = {}            # Mapping id -> the pattern a camera-mapping scan shows on it (#342)
         self._scan = None                   # the last camera-mapping scan (scanner.Scan), running or done
+        self._scan_cache = {}               # scan file -> (its mtime, scanner.Result, info): the pane reads them often
         self._graph_history = graph_history.History()   # the node graph's Undo and Redo (#247)
         if self._link_saved():
             self.link.set_enabled(True)
@@ -1667,6 +1669,85 @@ class Host:
         """The last scan's status (scanner.Scan.status, with what it scans), or None."""
         s = self._scan
         return None if s is None else {**s.status(), **s.info}
+
+    def _scan_file(self, mapping_id):
+        """(Mapping instance, scanner.Result, info) of the Mapping's kept scan. Raises ValueError
+        where it has none."""
+        inst = self._mapping(mapping_id)
+        path = None if self.folder is None else scanner_module.path_for(self.folder, inst.name)
+        if path is None or not os.path.exists(path):
+            raise ValueError(f"no scan of {inst.name!r} yet")
+        cached = self._scan_cache.get(path)
+        when = os.path.getmtime(path)
+        if cached is None or cached[0] != when:
+            try:
+                cached = self._scan_cache[path] = (when, *scanner_module.load(path))
+            except (OSError, ValueError, KeyError) as e:
+                raise ValueError(f"the scan of {inst.name!r} can't be read: {e}") from None
+        return inst, cached[1], {**cached[2], "when": when}
+
+    def scan_info(self, mapping_id):
+        """What the Mapping's kept scan is: {"camera_size", "size", "coverage", "latency",
+        "camera", "when"}, or None with no scan."""
+        with self.lock:
+            try:
+                _, result, info = self._scan_file(mapping_id)
+            except ValueError:
+                return None
+            c = result.corr
+            return {"camera_size": list(c.camera_size), "size": list(c.size), "coverage": round(c.coverage(), 4),
+                    "latency": result.latency, "camera": info.get("camera"), "when": info["when"]}
+
+    def scan_view(self, mapping_id):
+        """The Mapping's kept scan as the calibration pane shows it: the camera's picture under
+        white (RGB uint8, top row first), where the scan decoded the projector tinted."""
+        with self.lock:
+            _, result, _ = self._scan_file(mapping_id)
+        grey = np.clip(result.white * 255, 0, 255).astype(np.uint8)
+        rgb = np.dstack([grey, grey, grey]).astype(np.uint16)
+        valid = result.corr.valid
+        rgb[valid] = (rgb[valid] * 3 + np.array([40, 200, 120])) // 4      # decoded: a green tint
+        return rgb.astype(np.uint8)
+
+    def detect_corners(self, mapping_id):
+        """The printed corner markers (scan.find_corners) in the Mapping's kept scan's picture,
+        frame-relative in pin order. Raises ValueError."""
+        with self.lock:
+            _, result, _ = self._scan_file(mapping_id)
+        try:
+            quad = scan_module.find_corners(result.white)
+        except scan_module.ScanError as e:
+            raise ValueError(str(e)) from None
+        w, h = result.corr.camera_size
+        return [[float((x + 0.5) / w), float((y + 0.5) / h)] for x, y in quad]
+
+    def apply_scan(self, mapping_id, surface_id, quad, rows=scan_module.MESH_SIZE, cols=scan_module.MESH_SIZE):
+        """Camera-map a surface (#343): its corner pin and mesh from its four corners on the
+        Mapping's kept scan's picture (`quad`, frame-relative, pin order; scan.solve), as one
+        `map` edit, so one undo step. Its flip, turn and soft edges are kept; the quad is kept
+        with it ("camera") so it can be applied again. Raises ValueError."""
+        with self.lock:
+            inst, result, _ = self._scan_file(mapping_id)
+            try:
+                q = [[float(x), float(y)] for x, y in quad]
+                if len(q) != 4:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise ValueError("a surface's corners on the camera picture are four [x, y]") from None
+            w, h = result.corr.camera_size
+            try:
+                solved = scan_module.solve(result.corr, [[x * w - 0.5, y * h - 0.5] for x, y in q],
+                                           int(rows), int(cols))
+            except scan_module.ScanError as e:
+                raise ValueError(str(e)) from None
+            mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+            s = mapping_module.find(mapping, surface_id)
+            if s is None:
+                raise ValueError(f"{inst.name!r} has no surface {surface_id!r}")
+            s["to"], s["mesh"] = solved["to"], solved["mesh"]
+            s["camera"] = {"quad": q, "rows": int(rows), "cols": int(cols)}
+            iid = inst.id
+        self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": mapping}], label="Camera map")
 
     def cancel_scan(self):
         """Cancel the running scan, if there is one: the Mapping and camera are put back."""
