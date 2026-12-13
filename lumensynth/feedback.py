@@ -158,9 +158,12 @@ class OscFeedback:
         return own + "/depth" if suffix == "depth" else own
 
     @contextmanager
-    def incoming(self, ip, addr):
-        """Wrap the handling of one controller message, so the value it sets isn't echoed."""
-        self._incoming.value = (ip, self._own_address(addr)) if ip else None
+    def incoming(self, ip, addrs):
+        """Wrap the handling of a controller's messages (an address, or a list of them: a
+        batch), so the values they set aren't echoed to it."""
+        addrs = [addrs] if isinstance(addrs, str) else addrs
+        own = {a for a in map(self._own_address, set(addrs)) if a}
+        self._incoming.value = (ip, own) if ip else None
         try:
             yield
         finally:
@@ -177,7 +180,8 @@ class OscFeedback:
             for ip in self.targets():
                 msgs = changed
                 if ip == origin and own and not self.echo:
-                    msgs = [(a, v) for a, v in changed if a != own and not a.startswith(own + "/")]
+                    msgs = [(a, v) for a, v in changed
+                            if not any(a == o or a.startswith(o + "/") for o in own)]
                 self.throttle.queue(ip, msgs)
 
     def tick(self):

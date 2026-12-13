@@ -175,6 +175,13 @@ With its use_take on, those changes are held until its take Trigger lands, and l
                                                else every output's routing; kept in the patch
     /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
     /lumensynth/<matrix>/salvo/remove <name>
+A PTZ's (ptz.py) profile and Learn:
+    /lumensynth/<ptz>/ptz/learn sweep|cancel   the automatic sweep (ptz_learn.py)
+    /lumensynth/<ptz>/ptz/mark left|right|down|up|wide|tele    jog and mark: the camera is at that end
+    /lumensynth/<ptz>/ptz/edit <field> <low> <high>  pan, tilt, zoom, focus (raw), pan_degrees, tilt_degrees
+    /lumensynth/<ptz>/ptz/save [<name>]        keep its profile in settings (as <name>: it then uses it)
+    /lumensynth/<ptz>/ptz/use patch|settings   a patch's copy that differs from settings': keep which
+    /lumensynth/<ptz>/ptz/degrees pan|tilt <degrees>   set pan or tilt in degrees
 A Compositor's (compositor.py) layers grow the same way, each with its opacity<n> and mode<n>;
 its z order is kept in the patch and set in place (nothing compiles):
     /lumensynth/<compositor>/order <n> <n> ...  its layers' numbers, bottom first
@@ -206,6 +213,7 @@ import os
 import re
 import secrets
 import threading
+import time
 import zlib
 
 import moderngl
@@ -221,7 +229,7 @@ from . import ffgl, ffgl_host, ffgl_sources, shader_import, shader_sources
 from .measurements import Measurements
 from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
-from .messages import PREFIX, address_key, first_number, whole
+from .messages import PREFIX, IgnoredLog, address_key, first_number, whole
 from . import compositor as compositor_module
 from . import edits as edits_module
 from . import graph_history
@@ -243,6 +251,7 @@ from .midimap import MidiMap
 from .params import SCALES, Values, to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
+from .ptz import ProfileStore, PtzService
 from .receives import Receives, list_sources, open_receiver
 from .sends import Sends, open_sender
 from .services import MappingService
@@ -259,6 +268,24 @@ BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this c
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 HOST_IDS = ("transport",)       # ids whose addresses the host takes first (/lumensynth/transport/...)
+FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
+
+
+class _Job:
+    """Work another thread hands the next frame (Host.at_next_frame)."""
+
+    def __init__(self, fn):
+        self.fn, self.done, self.taken = fn, threading.Event(), False
+        self.result = self.error = None
+
+    def run(self):
+        try:
+            self.result = self.fn()
+        except Exception as e:      # handed back to the thread that asked
+            self.error = e
+        self.done.set()
+
+
 log = logging.getLogger("lumensynth.control")
 NOT_A_VALUE = "not a value it takes"
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
@@ -287,6 +314,8 @@ PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or rec
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
 SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (matrix.py)
 SALVO_ACTIONS = ("save", "load", "remove")
+PTZ_ADDRESS = PREFIX + "/{instance}/ptz/{action}"           # a PTZ's profile and Learn (ptz.py)
+PTZ_ACTIONS = ("learn", "mark", "edit", "save", "use", "degrees")
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name>: the deprecated alias (swap.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 SWAP_ADDRESS = PREFIX + "/{instance}/swap"      # /lumensynth/<group>/swap <name> (swap.py)
@@ -468,6 +497,10 @@ class Host:
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
+        self._ignored = IgnoredLog(log)     # "ignored control message", a stream's summarised
+        self._jobs = []                     # [_Job] for the next frame to run first (at_next_frame)
+        self._jobs_lock = threading.Lock()
+        self._frame_at = None               # (time.monotonic(), thread id) of the last frame's start
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
                                             # on the frame thread before the frame runs
         self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
@@ -488,6 +521,7 @@ class Host:
         self._history_budget = int(self.history_setting["budget_gb"] * GB)
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
+        self.ptz_profiles = ProfileStore(folder)    # PTZ camera profiles kept in settings (ptz.py)
         self.group_library = GroupLibrary(folder)   # saved Groups, in the settings folder (group_library.py)
         try:                                # the retired Looks library, copied into the Group library once
             looks_module.copy_into_groups(folder)
@@ -676,6 +710,7 @@ class Host:
         graph.ffgl = self.ffgl
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
         graph.map_marks = self._map_marks           # and marks these with crosshairs
+        graph.ptz_profiles = self.ptz_profiles      # the PTZ modules' profiles (ptz.ProfileStore)
         return graph
 
     def load_patch(self, patch):
@@ -909,9 +944,16 @@ class Host:
             self.apply_control_message(target, args)        # its Trigger (measure_triggers.py)
 
     def run_frame(self):
-        """Run a frame at the clock's time; a patch a control message loaded from another thread
-        loads first."""
+        """Run a frame at the clock's time; work handed to it (at_next_frame), then a patch a control
+        message loaded from another thread, come first."""
         with self.lock:
+            self._frame_at = (time.monotonic(), threading.get_ident())
+            with self._jobs_lock:
+                jobs, self._jobs = self._jobs, []
+                for job in jobs:
+                    job.taken = True
+            for job in jobs:              # OSC's batches (at_next_frame): before a patch they load
+                job.run()
             pending, self._pending_patch = self._pending_patch, None
             if pending is not None:
                 try:
@@ -931,6 +973,32 @@ class Host:
             self.graph.run(self.time, self.clock.reading())
         if faded:
             self._changed()                 # where an Auto ended is kept
+
+    def at_next_frame(self, fn, wait=FRAMES_STALE):
+        """fn()'s result, run on the frame thread at the start of the next frame (under the lock,
+        so what it changes lands in that frame), or on this thread if frames aren't running
+        (none started in the last FRAMES_STALE s, or none takes it within `wait` s). The OSC
+        server's batches come this way (#329): applied between frames from another thread, a
+        stream of 500 messages a second fought the frame for the lock and made frames late.
+        Raises what fn raises."""
+        at = self._frame_at
+        if at is None or at[1] == threading.get_ident() or time.monotonic() - at[0] > FRAMES_STALE:
+            return fn()
+        job = _Job(fn)
+        with self._jobs_lock:
+            self._jobs.append(job)
+        if not job.done.wait(wait):
+            with self._jobs_lock:
+                mine = not job.taken
+                if mine:
+                    job.taken = True
+                    self._jobs.remove(job)
+            if mine:                        # the frames stopped: run it here
+                return fn()
+            job.done.wait()
+        if job.error is not None:
+            raise job.error
+        return job.result
 
     # ------------------------------------------------------------ control path
     def _instance(self, name):
@@ -968,49 +1036,65 @@ class Host:
 
     def apply_control_message(self, address, args):
         """Apply one control message (see the module docstring); True if it changed something
-        the host knows. This is the path the OSC server uses."""
+        the host knows. This is the path the page and MIDI use (OSC: apply_control_messages)."""
         with self.lock:
-            done = self._host_message(address, args)
-            found = self.resolve(address) if done is None else None
-            if done is not None:
-                ok, why = done
-            elif found is None:
-                ok, why = False, "unknown address"
+            ok = self._control_message(address, args)
+        if ok:
+            self._changed()
+        return ok
+
+    def apply_control_messages(self, messages):
+        """Apply [(address, args)] in order, under one hold of the lock, and tell the listeners
+        (feedback, OSCQuery, MIDI feedback, the session) once at the end: the OSC server's path,
+        so a timeline's stream of hundreds a second costs one diff per batch, not one per
+        message (#329). A list of whether each changed something."""
+        with self.lock:
+            oks = [self._control_message(address, args) for address, args in messages]
+        if any(oks):
+            self._changed()
+        return oks
+
+    def _control_message(self, address, args):
+        """apply_control_message's work, under the lock, without telling the listeners."""
+        done = self._host_message(address, args)
+        found = self.resolve(address) if done is None else None
+        if done is not None:
+            ok, why = done
+        elif found is None:
+            ok, why = False, "unknown address"
+        else:
+            inst, p, suffix = found
+            if p.type == "trigger":
+                if suffix == "" and p.takes and args:       # its argument sets that float first
+                    inst.values.set(p.takes, args[:1])
+                ok = suffix == "" and self._fire(inst, p)
+            elif suffix == "range":
+                ok = inst.values.set_range(p.id, args)
+                if ok:
+                    self.fades.stop(inst, p.id)         # an Auto running stops inside the new Range
+            elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
+                ok = inst.values.scale(p.id, SCALES[suffix])
+                if ok:
+                    self.fades.stop(inst, p.id)
+            elif suffix.startswith("mod/"):
+                setting = suffix.split("/")[1]
+                ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
+            elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
+                ok = self._hold_value(inst, p, args, norm=suffix == "norm")     # waits for Take
+            elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
+                ok = self._queue_value(inst, p, args, norm=suffix == "norm")
+            elif suffix == "depth":
+                ok = inst.values.set_depth(p.id, args)
             else:
-                inst, p, suffix = found
-                if p.type == "trigger":
-                    if suffix == "" and p.takes and args:       # its argument sets that float first
-                        inst.values.set(p.takes, args[:1])
-                    ok = suffix == "" and self._fire(inst, p)
-                elif suffix == "range":
-                    ok = inst.values.set_range(p.id, args)
-                    if ok:
-                        self.fades.stop(inst, p.id)         # an Auto running stops inside the new Range
-                elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
-                    ok = inst.values.scale(p.id, SCALES[suffix])
-                    if ok:
-                        self.fades.stop(inst, p.id)
-                elif suffix.startswith("mod/"):
-                    setting = suffix.split("/")[1]
-                    ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
-                elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
-                    ok = self._hold_value(inst, p, args, norm=suffix == "norm")     # waits for Take
-                elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
-                    ok = self._queue_value(inst, p, args, norm=suffix == "norm")
-                elif suffix == "depth":
-                    ok = inst.values.set_depth(p.id, args)
-                else:
-                    ok = inst.values.set(p.id, args, norm=suffix == "norm")
-                    if ok:
-                        self.fades.stop(inst, p.id)         # a hand on it stops an Auto
-                    if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
-                        self._release_held(set(map(id, self.graph.instances.values())))
-                why = NOT_A_VALUE
+                ok = inst.values.set(p.id, args, norm=suffix == "norm")
+                if ok:
+                    self.fades.stop(inst, p.id)         # a hand on it stops an Auto
+                if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
+                    self._release_held(set(map(id, self.graph.instances.values())))
+            why = NOT_A_VALUE
         if not ok:
-            log.warning("ignored control message %s %s: %s", address, list(args), why)
-            return False
-        self._changed()
-        return True
+            self._ignored.warn(address, args, why)
+        return bool(ok)
 
     def _host_message(self, address, args):
         """The host-level messages (patch load, the Stage white, the master clock's and the
@@ -1025,6 +1109,9 @@ class Host:
         salvo = self._salvo_message(name, args)
         if salvo is not None:
             return salvo
+        ptz = self._ptz_message(name, args)
+        if ptz is not None:
+            return ptz
         look = self._look_message(name, args)
         if look is not None:
             return look
@@ -1324,6 +1411,23 @@ class Host:
                 parts[1], args[0], notify=False)            # apply_control_message notifies
         except ValueError as e:
             return False, str(e)
+        return True, ""
+
+    def _ptz_message(self, name, args):
+        """/lumensynth/<ptz>/ptz/<action> ...: PtzService.action, else None."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] != "ptz" or parts[3] not in PTZ_ACTIONS:
+            return None
+        with self.lock:
+            inst = self._instance(parts[1])
+            service = next((s for s in (inst.services if inst else ()) if isinstance(s, PtzService)), None)
+            if service is None:
+                return False, f"{parts[1]!r} isn't a PTZ"
+            try:
+                service.action(inst, parts[3], list(args))
+            except (ValueError, OSError) as e:
+                service.note = str(e)
+                return False, str(e)
         return True, ""
 
     def _matrix(self, instance_id):
@@ -1977,6 +2081,13 @@ class Host:
         (host locked): each is its own Mapping's undo step. Raises ManifestError."""
         raws = self._blend_mappings(before, e.get("ids"))
         try:
+            sizes = self._blend_sizes(raws)
+            if mapping_module.unmatched(e["columns"], e["rows"], sizes, e.get("footprints"), e.get("overlap"),
+                                        e.get("overlap_px")):     # unmatched projectors (#352)
+                blended = mapping_module.blend_unmatched(
+                    [mapping_module.of(raw) for raw in raws], e["columns"], e["rows"], sizes,
+                    **{k: e[k] for k in ("footprints", "overlap", "overlap_px", "align") if e.get(k) is not None})
+                return [{"op": mapping_module.MAP, "id": raw["id"], "mapping": m} for raw, m in zip(raws, blended)]
             shares = mapping_module.blend_shares(self._blend_sizes(raws), e.get("overlap"), e.get("overlap_px"),
                                                  e.get("columns"), e.get("rows"))
             blended = mapping_module.blend([mapping_module.of(raw) for raw in raws], e.get("columns"),
@@ -2003,16 +2114,21 @@ class Host:
             raise ManifestError("the blend helper names each Mapping once")
         return raws
 
-    def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None):
+    def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None, footprints=None, align=None):
         """What the blend helper would do with these Mappings on this canvas (mapping.blend_plan:
-        their parts, stretch, and the canvas or overlap that keeps pixels square), for the Mapping
-        pane's preview. Raises ValueError."""
+        their parts, stretch, and the canvas or overlap that keeps pixels square; for a row or
+        column of unmatched projectors, or one with footprints, mapping.plan_unmatched), for the
+        Mapping pane's preview. Raises ValueError."""
         with self.lock:
             raws = self._blend_mappings({"instances": [{"id": i.id, "module": i.manifest.id}
                                                        for i in self.graph.instances.values()]}, ids)
             try:
-                return mapping_module.blend_plan(columns, rows, self.size, self._blend_sizes(raws),
-                                                 overlap, overlap_px)
+                sizes = self._blend_sizes(raws)
+                if mapping_module.unmatched(columns, rows, sizes, footprints, overlap, overlap_px):
+                    kw = {"footprints": footprints, "overlap": overlap, "overlap_px": overlap_px, "align": align}
+                    return mapping_module.plan_unmatched(columns, rows, self.size, sizes,
+                                                         **{k: v for k, v in kw.items() if v is not None})
+                return mapping_module.blend_plan(columns, rows, self.size, sizes, overlap, overlap_px)
             except mapping_module.MappingError as err:
                 raise ValueError(str(err)) from None
 

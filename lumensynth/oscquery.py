@@ -406,7 +406,10 @@ class OscQueryServer:
         self.shape = self.owners = None     # the tree as last told (_state), and its entries' owners
         self.libs = None
         self._libs_at = None
-        self._next_tick = 0.0
+        self._next_update = 0.0             # self.now() when the next update may run
+        self._dirty = False                 # a change waits for it
+        self._ticked = None                 # self.now() at the last tick: frames are running
+        self._timer = None                  # a late update for a change between updates (on_change)
         self.server = self.thread = None
         self.port = None
         self.error = ""
@@ -441,6 +444,10 @@ class OscQueryServer:
     def close(self):
         self.stop()
         self.throttle.close()
+        with self.lock:
+            timer, self._timer = self._timer, None
+        if timer is not None:
+            timer.cancel()
         if self.on_change in self.host.listeners:
             self.host.listeners.remove(self.on_change)
 
@@ -496,12 +503,35 @@ class OscQueryServer:
     # ------------------------------------------------------------ events
     def on_change(self, fresh=False):
         """A control value (or the patch) changed: stream what changed to those LISTENing, and
-        tell every client of the paths that came, went, were renamed or changed. Never raises:
+        tell every client of the paths that came, went, were renamed or changed. At most one
+        update per throttle interval (30 a second, the stream's own cap): a change in between
+        is taken by the next, which tick() runs, or, with no frames running, a timer (#329: a
+        timeline's 500 messages a second, each rebuilding the tree, cost frames). Never raises:
         it runs inside the host's control path."""
+        with self.lock:
+            if not self.clients:
+                return
+            now = self.now()
+            if not fresh and now < self._next_update:
+                self._dirty = True
+                frames = self._ticked is not None and now - self._ticked < 0.5
+                if not frames and self._timer is None:
+                    self._timer = threading.Timer(self._next_update - now, self._late)
+                    self._timer.daemon = True
+                    self._timer.start()
+                return
+            self._next_update, self._dirty = now + self.throttle.min_interval, False
         try:
             self._update(fresh)
         except Exception:
             log.exception("OSCQuery update")
+
+    def _late(self):
+        with self.lock:
+            self._timer = None
+            dirty = self._dirty
+        if dirty:
+            self.on_change()
 
     def _update(self, fresh):
         with self.lock:
@@ -526,9 +556,9 @@ class OscQueryServer:
         """A frame ran: modulated values move, and the libraries may have changed; at most
         30 times a second, and only while a client is connected."""
         with self.lock:
-            if not self.clients or self.now() < self._next_tick:
+            self._ticked = self.now()
+            if not self.clients or self._ticked < self._next_update:
                 return
-            self._next_tick = self.now() + self.throttle.min_interval
         self.on_change()
 
     # ------------------------------------------------------------ HTTP

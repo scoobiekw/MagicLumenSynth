@@ -261,7 +261,7 @@ controller (ADR 0009).
 | 6 | ~~Timeline pane~~ deferred: Chataigne (or another show controller) drives the Transport and the patch over OSC and OSCQuery (ADR 0009) | ~~L~~ |
 | 7 | Audio output: device, Media audio, sync | M |
 | 8 | Spike: RGBA16F wires (memory and precision against the Pattern and Mixer tests) | S–M |
-| 9 | ~~Timecode chase (LTC/MTC) and following the Master clock in bars~~ deferred: Chataigne (or another show controller) drives the Transport and the patch over OSC and OSCQuery (ADR 0009). Chataigne chases and sends LTC and MTC, and joins Link | ~~S–M~~ |
+| 9 | ~~Timecode chase (LTC; MTC is out of scope) and following the Master clock in bars~~ deferred: Chataigne (or another show controller) drives the Transport and the patch over OSC and OSCQuery (ADR 0009). Chataigne chases LTC and joins Link | ~~S–M~~ |
 
 ## 7. Decisions (2026-12-10)
 
