@@ -71,6 +71,7 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            a quantized parameter still waits for its point
     /lumensynth/<instance>/<param>/glide <s>   its glide time in this patch, 0-60 s (no args: back
                                            to the module's); saved with the patch
+    /lumensynth/<instance>/glide/<param> <s>   the same, as OSCQuery lists it (oscquery.py: #331)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (no args: back
                                            to its manifest's range); its slider and /norm cover it
@@ -960,6 +961,10 @@ class Host:
         parts = [p for p in address.lower().split("/") if p]
         if len(parts) not in (3, 4, 5, 6) or parts[0] != PREFIX.strip("/"):
             return None
+        if len(parts) == 4 and parts[2] == "glide":             # OSCQuery's <instance>/glide/<param>
+            owner = self._instance(parts[1])
+            if owner is not None and owner.manifest.parameter("glide") is None:
+                parts = [parts[0], parts[1], parts[3], "glide"]
         suffix = "/".join(parts[3:])
         inner = groups_module.target(self.fields, parts[1], parts[2]) if self._instance(parts[1]) is None else None
         if inner is not None:
