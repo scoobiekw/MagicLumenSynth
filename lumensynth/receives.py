@@ -21,7 +21,10 @@ a texture shared on the GPU), and `swizzle` maps its channels to RGBA.
            (MJPG_SIZES) is read with PyAV instead, where PyAV is installed and the camera sends
            MJPG at that size (docs/camera-capture.md): a thread reads its MJPG packets, a pool of
            decoders (DECODERS) decodes them to YUV, and the newest frame is converted to RGB on
-           the GPU (YuvUpload). Otherwise, OpenCV, which says why in the status
+           the GPU (YuvUpload). Otherwise, OpenCV, which says why in the status. Its `format`
+           (FORMATS) can ask for MJPG at any size, or for uncompressed YUY2/UYVY, which a
+           camera-mapping scan wants (#344, #309: MJPG smears Gray code's finest stripes); then
+           OpenCV reads it, and the status says what the camera gave
 
 Texture In receives over the host's video system, the same as Video Out sends (sends.py): Spout
 on Windows and Syphon on macOS, chosen at run time and never stored in a patch.
@@ -148,14 +151,26 @@ class Receiver:
 class CpuReceiver(Receiver):
     """A receiver whose frames come through the CPU: `latest()` gives a new frame, an (height,
     width, channels) uint8 array top row first, or None when there is none since the last call.
-    It is uploaded into a texture kept across frames."""
+    It is uploaded into a texture kept across frames. Each of its `taps` (scanner.FrameTap: a
+    camera-mapping scan's, #342) is handed every new frame as it goes up."""
+    taps = ()
 
     def latest(self):
         raise NotImplementedError
 
+    def feed_taps(self):
+        """While its module is idle: hand its taps the new frame, if there is one (a scan reads
+        a camera that nothing shows)."""
+        image = self.latest()
+        if image is not None:
+            for tap in self.taps:
+                tap.put(image, self.swizzle)
+
     def texture(self, ctx):
         image = self.latest()
         if image is not None:
+            for tap in self.taps:
+                tap.put(image, self.swizzle)
             h, w, c = image.shape
             t = self._texture
             if t is None or t.size != (w, h) or t.components != c:
@@ -277,6 +292,13 @@ class NdiReceiver(CpuReceiver):
                 self.receiver.set_source(self.finder.get_source(found))     # the SDK reconnects by itself
                 self.source = found
 
+    def ptz_target(self):
+        """The receiver's PTZ (cyndilib's Receiver.ptz) while its source takes PTZ commands,
+        else None (NDI In's PTZ: ndi_ptz.py)."""
+        if self.source is None or not self.receiver.is_ptz_supported():
+            return None
+        return self.receiver.ptz
+
     def latest(self):
         self.poll()
         if self.source is None:
@@ -321,11 +343,20 @@ def fourcc_of(cap):
     return (int(cap.get(cv2.CAP_PROP_FOURCC)) & 0xFFFFFFFF).to_bytes(4, "little").decode("latin-1")
 
 
-def choose_format(cap, size, fps="auto", platform=None):
-    """Set `cap` to `size` (a RESOLUTIONS key) and `fps` ("auto" or a number) in a format the
-    camera sends itself.
+FORMATS = ("auto", "mjpg", "uncompressed")      # Camera In's format choice
+UNCOMPRESSED = ("UYVY", "YUY2")                 # what "uncompressed" asks for, in turn
 
-    HD sizes ask for MJPG (HD over USB 2). Otherwise, on Windows, UYVY: some cameras only send
+
+def choose_format(cap, size, fps="auto", platform=None, format="auto"):
+    """Set `cap` to `size` (a RESOLUTIONS key) and `fps` ("auto" or a number) in a format the
+    camera sends itself, as `format` (FORMATS) asks.
+
+    "uncompressed" asks for UYVY, then YUY2 (the order on Windows, below; on Linux YUY2 first,
+    V4L2's usual; on macOS nothing, as AVFoundation picks for itself), and never MJPG: 1080p uncompressed needs USB 3, and a camera may drop its frame
+    rate for it, or refuse and keep what it had (fourcc_of() says what it got). "mjpg" asks for
+    MJPG at any size, "auto" at HD sizes only.
+
+    With "auto", HD sizes ask for MJPG (HD over USB 2). Otherwise, on Windows, UYVY: some cameras only send
     that (NDI Webcam, many capture cards), and asked for the YUY2 OpenCV picks they hand every
     app a black placeholder, about once a second, for as long as it reads them. A camera without
     UYVY keeps the format it had.
@@ -339,10 +370,29 @@ def choose_format(cap, size, fps="auto", platform=None):
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTIONS[size][1])
     if fps != "auto":
         cap.set(cv2.CAP_PROP_FPS, int(fps))
-    if RESOLUTIONS[size]:
+    platform = platform or sys.platform
+    windows = platform == "win32"
+    if format == "uncompressed":
+        if platform == "darwin":
+            return                  # AVFoundation picks for itself, uncompressed as a rule
+        for fourcc in UNCOMPRESSED if windows else UNCOMPRESSED[::-1]:
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))
+            if fourcc_of(cap) == fourcc:
+                return
+        return
+    if RESOLUTIONS[size] or format == "mjpg":
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-    if (platform or sys.platform) == "win32" and fourcc_of(cap) not in ("MJPG", "UYVY"):
+    if windows and fourcc_of(cap) not in ("MJPG", "UYVY"):
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"UYVY"))
+
+
+def describe_format(fourcc, format="auto"):
+    """Camera In's `via` when OpenCV reads it: "OpenCV, <format it got>", and, where the camera
+    refused the format asked for, that it did."""
+    got = fourcc.strip("\x00 ") or "?"
+    refused = ((format == "uncompressed" and got not in UNCOMPRESSED)
+               or (format == "mjpg" and got != "MJPG"))
+    return f"OpenCV, {got}" + (f" (asked for {format}: the camera refused)" if refused else "")
 
 
 class CameraReceiver(CpuReceiver):
@@ -350,7 +400,7 @@ class CameraReceiver(CpuReceiver):
     swizzle = "BGR1"
     via = "OpenCV"
 
-    def __init__(self, name, size="auto", fps="auto", decoder="auto"):     # decoder: PyAV's only
+    def __init__(self, name, size="auto", fps="auto", decoder="auto", format="auto"):     # decoder: PyAV's only
         names = camera_names()
         found = pick(names, name, virtual_camera)
         if found is None:
@@ -360,8 +410,9 @@ class CameraReceiver(CpuReceiver):
         self.cap = cv2.VideoCapture(names.index(found), camera_api())
         if not self.cap.isOpened():
             raise RuntimeError(f"couldn't open camera {found!r} (in use by another app?)")
-        choose_format(self.cap, size, fps)
+        choose_format(self.cap, size, fps, format=format)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        self.via = describe_format(fourcc_of(self.cap), format)
         self.source = found
         self._lock, self._frame, self._running = threading.Lock(), None, True
         self._thread = threading.Thread(target=self._read, name=f"camera {found}", daemon=True)
@@ -575,8 +626,10 @@ class YuvUpload:
 
 
 def pyav_wanted(options, platform=None):
-    """Whether Camera In tries PyAV for these options: on Windows, at an HD size."""
-    return (platform or sys.platform) == "win32" and options.get("size") in MJPG_SIZES
+    """Whether Camera In tries PyAV for these options: on Windows, at an HD size, unless it asks
+    for uncompressed (OpenCV reads that)."""
+    return ((platform or sys.platform) == "win32" and options.get("size") in MJPG_SIZES
+            and options.get("format", "auto") != "uncompressed")
 
 
 DECODER_CHOICES = ("auto", "software")      # Camera In's decoder: auto is NVIDIA's where there is one
@@ -646,7 +699,7 @@ class PyavCameraReceiver(Receiver):
     the camera doesn't send MJPG at `size`; Camera In then reads it with OpenCV."""
     top_first = True
 
-    def __init__(self, name, size, fps="auto", decoder="auto", workers=DECODERS):
+    def __init__(self, name, size, fps="auto", decoder="auto", format="auto", workers=DECODERS):
         try:
             import av
         except ImportError as e:
@@ -720,7 +773,7 @@ def open_camera(name, options, platform=None):
             why = str(e) or type(e).__name__
     receiver = CameraReceiver(name, **options)
     if why:
-        receiver.via = f"OpenCV (not PyAV: {why})"
+        receiver.via = f"{receiver.via} (not PyAV: {why})"
     return receiver
 
 
@@ -836,6 +889,7 @@ class Receives:
         self.failed = {}            # key -> (time.monotonic() it failed, why): tried again later
         self.status = {}            # source module's instance id -> {system, source, receiving, size,
                                     # error, and while it receives rate, dropped, via (Receiver)}
+        self.keys = {}              # source module's instance id -> its receiver's key, as last asked
         self.last_frames = {}       # source module's instance id -> time.monotonic() of its receiver's
                                     # last new frame, or None before the first (thumbs.py waits for it)
         self._used = set()
@@ -863,6 +917,7 @@ class Receives:
     def _receiver(self, system, name, options, owner):
         key = (system, name, tuple(sorted(options.items())))
         self._used.add(key)
+        self.keys[owner] = key
         status = self.status[owner] = {"system": system, "source": None, "receiving": False,
                                        "size": None, "error": None}
         self.last_frames[owner] = None
@@ -920,10 +975,32 @@ class Receives:
             status["error"] = receiver.waiting()
         return texture
 
+    def opened(self, system, name, options=None):
+        """The receiver of `name` over `system`, once it has opened, else None."""
+        return self.receivers.get((system, name, tuple(sorted((options or {}).items()))))
+
     def top_first(self, system, name, options=None):
         """Whether the receiver's texture has the picture's top row first (see Receiver)."""
-        receiver = self.receivers.get((system, name, tuple(sorted((options or {}).items()))))
+        receiver = self.opened(system, name, options)
         return True if receiver is None else receiver.top_first
+
+    def add_tap(self, owner, tap):
+        """Hand `tap` every new frame of `owner`'s receiver (tap.put). Raises ValueError where it
+        has none open, or one whose frames don't come through the CPU (PyAV's MJPG goes up as
+        YUV: Camera In's format uncompressed reads with OpenCV)."""
+        receiver = self.receivers.get(self.keys.get(owner))
+        if receiver is None:
+            raise ValueError("its camera isn't open yet")
+        if not isinstance(receiver, CpuReceiver):
+            raise ValueError(f"its frames don't come through the CPU ({receiver.via or type(receiver).__name__}): "
+                             "set Camera In's format to uncompressed")
+        receiver.taps = (*receiver.taps, tap)
+
+    def remove_tap(self, tap):
+        """Stop handing `tap` frames, from whichever receiver had it."""
+        for receiver in list(self.receivers.values()):
+            if tap in getattr(receiver, "taps", ()):
+                receiver.taps = tuple(t for t in receiver.taps if t is not tap)
 
     def keep(self, system, name, owner, options=None):
         """Keep `owner`'s receiver open and connected without taking a frame: the module is idle,
@@ -933,7 +1010,10 @@ class Receives:
             return
         status = self.status[owner]
         try:
-            receiver.poll()
+            if getattr(receiver, "taps", ()):
+                receiver.feed_taps()            # a scan reads it: its frames go to the scan
+            else:
+                receiver.poll()
         except Exception as e:
             status["error"] = f"{SYSTEMS.get(system, system)} receive failed: {e}"
             return
@@ -966,6 +1046,7 @@ class Receives:
         self._abandoned = {k: o for k, o in self._abandoned.items() if not o.done.is_set()}
         self._used = set()
         self.status = {k: v for k, v in self.status.items() if k in owners}
+        self.keys = {k: v for k, v in self.keys.items() if k in owners}
         self.last_frames = {k: v for k, v in self.last_frames.items() if k in owners}
 
     def _close(self, key):

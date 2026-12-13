@@ -1,4 +1,5 @@
 # Running the checks locally (CLAUDE.md, README "Tests"), on top of app-windows.txt or app-macos.txt.
 pyyaml
 pytest
+pytest-xdist                # optional: python -m pytest -n 8 runs the suite in parallel
 ruff

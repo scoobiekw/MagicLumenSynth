@@ -41,7 +41,8 @@ HTTP API (JSON in and out):
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
                               (sends_over: "Spout", "Syphon" or "NDI"), for a PTZ its camera ("ptz": PtzService.report:
-                              status, error, readback, unsupported), for a source module (Texture In, NDI In, Camera In) its
+                              status, error, readback, unsupported), for an NDI In its PTZ ("ndi_ptz":
+                              NdiPtz.report: supported, unsupported, params, error), for a source module (Texture In, NDI In, Camera In) its
                               receive status ("source": Host.status's), what it receives over
                               (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
                               found ("sources", names) and the parameter that names one
@@ -100,12 +101,23 @@ HTTP API (JSON in and out):
                               every frame after it) or {"ok": false, "error"}: nothing changed.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
+  POST /api/scan              a camera-mapping scan (#342, scanner.py): {"action": "start", "mapping",
+                              "camera", "ptz"?, "surface"?, "region"?} (Host.start_scan: lights all the
+                              output, a region of it or a surface's part), {"action": "cancel"} or {"action":
+                              "status"} -> {"ok", "scan": its status or null} or {"ok": false, "error"};
+                              the calibration pane's (#343; "surface"?: its own scan, else the whole
+                              output's): {"action": "info", "mapping"} -> {"ok",
+                              "info": Host.scan_info or null}; {"action": "detect", "mapping"} ->
+                              {"ok", "quad"} (the printed corner markers); {"action": "apply",
+                              "mapping", "surface", "quad", "rows"?, "cols"?} -> {"ok", "frame"}
+  GET  /api/scan/view.png     ?mapping=<id>&surface=<id>?: its kept scan's picture, decoded parts tinted (Host.scan_view)
+  GET  /api/scan/markers.png  the printed corner markers' page (scan.marker_sheet)
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
                               {"action": "identify"}: each screen's number on it -> {"ok"};
                               {"action": "blend_plan", "ids", "columns", "rows", "overlap"? |
-                              "overlap_px"?}: what the blend helper would do -> {"ok", "plan"}
+                              "overlap_px"?, "footprints"?, "align"?}: what the blend helper would do -> {"ok", "plan"}
   POST /api/graph/tidy        {}: lay out every box of the node graph (node_graph.tidy) as one
                               live edit, one undo step ("Tidy"); {"ok", "frame", "positions"}
   POST /api/graph/copy        {"ids"}: Copy (node_graph.copy_text): {"ok", "text"}, the boxes as
@@ -197,14 +209,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image
 
 from . import bundled, groups, layout, mapping as mapping_module, menu, mesh as mesh_module, node_graph, settings, shader_sources, store
+from . import scan as scan_module
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .group_library import GroupExists, parse as parse_group
 from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
                    MEASURE_TRIGGER, SWAP_ADDRESS,
                    PARAM_ADDRESS, PICK_ADDRESS,
-                   PRESET_ADDRESS, SALVO_ADDRESS,
-                   STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
+                   PRESET_ADDRESS, PTZ_ADDRESS, SALVO_ADDRESS,
+                   STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, CANVAS_ADDRESS, MAX_CANVAS, Host, canvas_size)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
 from .matrix import MAX_CELL, MAX_SALVO_NAME
@@ -228,7 +241,7 @@ from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
 from .media_host import MediaService
 from .ptz import PtzService
-from .services import FullScreenService, SourceService
+from .services import FullScreenService, NdiService, SourceService
 from .thumbs import Thumbnails
 from .updater import Updater
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
@@ -247,18 +260,20 @@ PREVIEW_FPS = 15
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
 FULL_KEY = "full:"              # the previews' key of an Output's full preview: "full:<id>"
-CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]
-MAX_CANVAS = 8192
+CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]   # Edit > Canvas size; any
+                                # other, 1 to MAX_CANVAS a side, under Custom… (host.canvas_size)
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
     "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
     "measure_trigger": MEASURE_TRIGGER,         # + add/set/remove (Host._measure_trigger)
     "fullscreen_toggle": FULL_SCREEN_TOGGLE,                          # Ctrl+Shift+D
     "stage_white": STAGE_WHITE_ADDRESS,
+    "canvas": CANVAS_ADDRESS,                                         # <width> <height>
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "salvo_save": SALVO_ADDRESS.replace("{action}", "save"),          # a Matrix's: {instance} to fill in
     "salvo_load": SALVO_ADDRESS.replace("{action}", "load"),
+    "ptz": PTZ_ADDRESS,                                                   # a PTZ's: {instance}, {action}
     "swap": SWAP_ADDRESS,                                                   # {instance}: a Group; <name>
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # deprecated: <input> <name>
     "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
@@ -672,7 +687,7 @@ class App:
     # ------------------------------------------------------------ what the page asks
     def config(self):
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
-                "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
+                "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
@@ -799,7 +814,7 @@ class App:
             ptz = next((s for s in inst.services if isinstance(s, PtzService)), None) if inst else None
             now = host.graph.values(inst) if inst else {}
             system = (source.system or host.receives.texture_system) if source else None
-            instances.append({"id": raw["id"], "name": raw["name"], "module": m.name,
+            instances.append({"id": raw["id"], "name": raw["name"], "module": m.name, "module_id": m.id,
                               **({"about": [list(a) for a in m.about]} if m.about else {}),
                               **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
                               "error": status["errors"].get(raw["id"]),
@@ -812,6 +827,7 @@ class App:
                                   "receives_over": RECEIVE_SYSTEMS[system],
                                   "sources": host.receives.sources(system),
                                   "names_source": source.name} if source else {}),
+                              **({"ndi_ptz": source.ptz.report()} if isinstance(source, NdiService) else {}),
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": [{**parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),
@@ -994,11 +1010,9 @@ class App:
 
     def set_canvas(self, width, height):
         try:
-            w, h = int(width), int(height)
-        except (TypeError, ValueError):
-            return {"ok": False, "error": "a canvas is whole pixels"}
-        if not (1 <= w <= MAX_CANVAS and 1 <= h <= MAX_CANVAS):
-            return {"ok": False, "error": f"a canvas is 1 to {MAX_CANVAS} px a side"}
+            w, h = canvas_size(width, height)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
 
         def resize():
             patch = self.host.patch()
@@ -1014,13 +1028,15 @@ class App:
         "save" or "load" with "instance" and "name" (Host.save_mapping, load_mapping) -> {"ok",
         "name", "frame"} or {"ok": false, "error"}; "identify": each screen's number on it, for
         the projector windows (Host.identify_screens) -> {"ok"}; "blend_plan" with the blend
-        helper's "ids", "columns", "rows" and "overlap" or "overlap_px" (Host.blend_plan) ->
+        helper's "ids", "columns", "rows", "overlap" or "overlap_px", and "footprints" and "align"
+        (Host.blend_plan) ->
         {"ok", "plan"}."""
         action = body.get("action", "list")
         try:
             if action == "blend_plan":
                 return {"ok": True, "plan": host.blend_plan(body.get("ids"), body.get("columns"), body.get("rows"),
-                                                            body.get("overlap"), body.get("overlap_px"))}
+                                                            body.get("overlap"), body.get("overlap_px"),
+                                                            body.get("footprints"), body.get("align"))}
             if action == "list":
                 return {"ok": True, "names": host.mapping_names()}
             if action == "identify":
@@ -1036,6 +1052,49 @@ class App:
         except (OSError, ValueError) as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "name": name, "frame": self.frame}
+
+    @needs_host
+    def scan(self, host, body):
+        """A camera-mapping scan (POST /api/scan; see the docstring)."""
+        action = body.get("action", "status")
+        try:
+            if action == "info":
+                return {"ok": True, "info": host.scan_info(str(body.get("mapping", "")), body.get("surface") or None)}
+            if action == "detect":
+                return {"ok": True, "quad": host.detect_corners(str(body.get("mapping", "")), body.get("surface") or None)}
+            if action == "apply":
+                host.apply_scan(str(body.get("mapping", "")), str(body.get("surface", "")), body.get("quad"),
+                                body.get("rows", scan_module.MESH_SIZE), body.get("cols", scan_module.MESH_SIZE))
+                return {"ok": True, "frame": self.frame}
+            if action == "start":
+                host.start_scan(str(body.get("mapping", "")), str(body.get("camera", "")), body.get("ptz") or None,
+                                body.get("surface") or None, body.get("region"))
+            elif action == "cancel":
+                host.cancel_scan()
+            elif action != "status":
+                return {"ok": False, "error": f"not a scan action: {action!r}"}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "scan": host.scan_status()}
+
+    def scan_view_png(self, mapping, surface=None):
+        """The PNG of a Mapping's kept scan's picture (GET /api/scan/view.png), or None."""
+        host = self.host
+        if host is None:
+            return None
+        try:
+            rgb = host.scan_view(mapping, surface or None)
+        except ValueError:
+            return None
+        buf = io.BytesIO()
+        Image.fromarray(rgb, "RGB").save(buf, "PNG", compress_level=1)
+        return buf.getvalue()
+
+    def markers_png(self):
+        """The printed corner markers' page (GET /api/scan/markers.png)."""
+        buf = io.BytesIO()
+        Image.fromarray(scan_module.marker_sheet(), "L").save(buf, "PNG")
+        return buf.getvalue()
 
     # ------------------------------------------------------------ patches
     @needs_host
@@ -1385,6 +1444,15 @@ def _handler(app):
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
             if path == "/api/audio":
                 return self._json(app.audio_get(urllib.parse.parse_qs(query).get("devices", [""])[0] == "1"))
+            if path == "/api/scan/view.png":
+                q = urllib.parse.parse_qs(query)
+                found = app.scan_view_png(q.get("mapping", [""])[0], q.get("surface", [None])[0])
+                if found is None:
+                    return self._json({"error": "no scan yet"}, 404)
+                return self._send(200, found, "image/png")
+            if path == "/api/scan/markers.png":
+                return self._send(200, app.markers_png(), "image/png",
+                                  {"Content-Disposition": 'inline; filename="corner-markers.png"'})
             if path.startswith("/api/preview/") and path.endswith(".png"):
                 output = urllib.parse.parse_qs(query).get("output", [None])[0]
                 found = app.preview_png(urllib.parse.unquote(path[len("/api/preview/"):-4]), output)
@@ -1441,6 +1509,8 @@ def _handler(app):
                 return self._json(app.edit_layout(body))
             if path == "/api/mapping":
                 return self._json(app.mapping(body))
+            if path == "/api/scan":
+                return self._json(app.scan(body))
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/dmx":

@@ -1,0 +1,177 @@
+# Running a show from Chataigne
+
+MagicLumenSynth has no timeline of its own (ADR 0009). A show controller runs the show: its
+sequences and cues drive the app over OSC, and it can read the patch's parameters through
+OSCQuery. This page uses [Chataigne](https://benjamin.kuperberg.fr/chataigne/), which is free,
+open source (GPL-3.0, like MagicLumenSynth) and runs on Windows, macOS and Linux. Other OSC and
+OSCQuery controllers (ossia score, QLab, TouchDesigner) work the same way.
+
+## Start here: the example project
+
+[`MagicLumenSynth-show.noisette`](chataigne/MagicLumenSynth-show.noisette) is a 40-second show for
+the starter rig on the same computer. To try it:
+
+1. In MagicLumenSynth, open the starter rig (**File > Open patch**, *Starter rig*).
+2. Open the project in Chataigne 1.10.5 or later (**File > Open**). Its **Show** sequence plays at
+   once (Play at Load).
+
+What it does:
+
+| Time | Layer | What it sends |
+|---|---|---|
+| 0–32 s | **Crossfade** (Mapping) | the Mixer's crossfade 0 → 1 → 0, 50 times a second, to `/lumensynth/mixer/crossfade/norm/now` |
+| 0 s | **Cues** (Trigger): Start | `/lumensynth/link 1`, `/lumensynth/transport/play` |
+| 8 s | Take | `/lumensynth/routera/take`: Router A's Take, landed on the app's quantize point |
+| 16 s | Swap | `/lumensynth/group1/swap "Rings"`: Group 1's inside becomes the library Group *Rings* |
+| 24 s | Preset | `/lumensynth/pattern3/preset/recall "Default"` |
+| 36 s | End | `/lumensynth/transport/pause` |
+| 0–40 s | **Show time** (Mapping, off) | the show time to `/lumensynth/transport/locate`: see "Two computers" |
+
+Every cue also sends `/lumensynth/transport/locate <its time>` first, so the app's Transport (and
+any Media following it) agrees with the sequence at each cue. The project also has an **Ableton
+Link** module and a **Sound Card** module that the sequence chases for LTC (below).
+
+To run it again, press Stop then Play on the sequence. To get the starter rig back after the Swap,
+open it again. The project is written by `tools/chataigne_show.py`, and a test checks that every
+message it sends is one the starter rig answers. Change the tool and run it again rather than
+editing the file by hand.
+
+## What goes where
+
+| Chataigne does | MagicLumenSynth does |
+|---|---|
+| the timeline: sequences, automation curves, cues | everything that must land on a frame or a beat |
+| Go, hold, jumps, a state machine, show logic | quantize: a cue fires a Take or Trigger, and the app lands it on the beat or bar |
+| LTC: chase and send | glides, Autos (fades) and Modulators |
+| other gear (DMX, MIDI, audio playback, ...) | Media play heads: Chataigne sends play and locate, and the app runs each one frame-accurately |
+
+A message from Chataigne lands on the app's next frame. If it must land exactly on a beat, fire
+a quantized Trigger (a Router's `take`, or set `program` on a Router whose quantize is on) and let
+the app quantize it.
+
+## Ports, and where feedback goes
+
+| | Port | |
+|---|---|---|
+| OSC in (Chataigne → app) | UDP **9010** | every parameter, Trigger and verb (**Help > OSC addresses**) |
+| Feedback (app → Chataigne) | UDP **9011** | values that changed, at most 30 bundles a second |
+| OSCQuery | TCP **9012** | the parameter tree, with types, ranges and choices |
+
+**File > Settings > Ports** changes them. With Chataigne on another computer, set the OSC module's
+remote host to the app's computer.
+
+**Feedback goes to whichever computer last sent OSC.** With Chataigne and a TouchOSC tablet both
+talking to the app, feedback follows whichever spoke last. An OSCQuery module's **Listen** streams
+values back over its own WebSocket instead, so it doesn't depend on this.
+
+## Building your own
+
+### The module
+
+Add an **OSCQuery** module (**Protocol > OSCQuery** in the Modules panel's add menu) and pick
+*MagicLumenSynth on <computer>*, or set its remote host to the app's computer and its port to
+**9012**. It builds the patch's parameters as Chataigne values, with their ranges, choices as
+drop-downs and Triggers as buttons (README, "Chataigne and other OSCQuery clients"). Turn on an
+instance's **Listen** to see its values follow the app.
+
+For messages the tree doesn't list (`/now`, the Transport, `patch/load`), add a generic **OSC**
+module too (**Protocol > OSC**). Under **Output**, set the remote host (127.0.0.1 on the same
+computer) and remote port **9010**. Under **Input**, set the local port **9011** for feedback;
+**Auto Add** (on by default) lists every value the app feeds back under the module's Values. The
+example project uses this module alone.
+
+### Automation
+
+A plain address glides to each new value over the parameter's glide time, so a curve sent 50
+times a second would arrive smoothed and late. Two ways to have it land as drawn:
+
+- **With the OSCQuery module: set the parameter's glide to 0.** Each instance has a **Glide
+  times** container with every float's glide time in seconds (`/lumensynth/<instance>/glide/<param>`).
+  Set the parameter's to 0 there; it is saved with the patch, so once is enough. Then add a
+  **Mapping** layer, draw its curve, and in its Outputs set that parameter's value on the OSCQuery
+  module.
+- **With the OSC module: send to the parameter's `/now` address**, `/lumensynth/<instance>/<param>/now`,
+  or `/norm/now` for 0..1 across the parameter's range. In the Mapping layer's Outputs, add a
+  **Custom Message** with the address and one Float argument linked to the mapping's value. `/now`
+  skips the glide for that message only, so the parameter still glides when moved by hand or by
+  TouchOSC. The example project does this.
+
+Over OSC, a glide time is `/lumensynth/<instance>/<param>/glide <s>` (no argument: back to the
+module's).
+
+The app takes several hundred messages a second without losing any (tested at 500 a second from
+ten Mapping layers).
+
+### Cues
+
+Add a **Trigger** layer and a cue at each moment. In each cue's consequences, add commands on the
+OSC module, **Custom Message**, with the address and its arguments:
+
+| To | Address | Arguments |
+|---|---|---|
+| take a Router | `/lumensynth/<router>/take` | none |
+| swap a Group | `/lumensynth/<group>/swap` | the library Group's name (String) |
+| recall a Preset | `/lumensynth/<instance>/preset/recall` | the Preset's name (String) |
+| fire any Trigger | `/lumensynth/<instance>/<trigger>` | none |
+| set a value | `/lumensynth/<instance>/<param>` (or `/now`) | the value |
+| run the Transport | `/lumensynth/transport/play`, `pause`, `stop`, `locate <s>` | |
+| open a patch | `/lumensynth/patch/load` | the patch file's path (String) |
+
+With the OSCQuery module, a cue can set the same things as values instead: a Router's `take` is a
+button, and `swap` and `preset/recall` are drop-downs of the names there are.
+
+Put a `locate <cue time>` on cues as well when Media follow the Transport: it costs nothing and
+keeps the two in step (see "Two computers").
+
+### Link
+
+Add an **Ableton Link** module (**Protocol > Ableton Link**) and turn on Link in the app (send
+`/lumensynth/link 1`, as the example's first cue does). Both then share one tempo and bar
+phase with every other Link peer on the network, and the app's quantize lands cues on that bar.
+
+### LTC
+
+To follow timecode from a lighting desk or audio playback, feed LTC into Chataigne: it chases it
+and drives the app, which needs no timecode input of its own. Add a **Sound Card** module
+(**Hardware > Sound Card**), pick the input that carries LTC, and turn on its **LTC** section (the
+channel and frame rate are there). In the sequence, set **LTC Sync Module** to that module, **LTC
+Mode** to *Receive* and **LTC Sync Tolerance** to 0.05 s. The example project has this set up; only
+the input device needs choosing. (Tested on #327. MTC is out of scope.)
+
+The sequence then follows the timecode: it plays when the timecode runs, and jumps when the
+timecode jumps by more than the tolerance. Its cues fire as it passes them. A jump skips the cues
+in between, so put a `locate` on each cue, or turn on the **Show time** layer, to bring the app's
+Transport along.
+
+## On the show computer
+
+- **Start Chataigne without its window**: `Chataigne.exe "C:\Shows\MyShow.noisette" -headless`.
+  The path must be absolute and must come **before** `-headless`; after it, Chataigne doesn't load
+  the file.
+- **Or load the project when Chataigne starts**: in Chataigne's preferences, under *Startup and Update*, turn on
+  *Load specific .noisette on startup* and pick the file. It applies only when no file is given on
+  the command line and *Load last .noisette on startup* is off.
+- **Play at Load**, in the sequence's settings, starts the show as soon as the project loads.
+- Start MagicLumenSynth with the show's patch: `python -m lumensynth --patch show.json` (or the
+  app, which opens the patch it had last). `--headless` runs it without a window or page.
+
+Chataigne opens only one copy of itself. Opening a project while it runs replaces the project it
+has open.
+
+## Two computers
+
+On one computer Chataigne's sequence and the app's Transport time from the same clock, so they
+don't drift apart: 10 minutes measured no drift (#327). With Chataigne on a **second computer**, the
+two clocks differ by tens of parts per million, about 0.04–0.2 s an hour, so a long show slowly
+slides. Fixes, cheapest first:
+
+1. **A `locate` on each cue** (the example does this). Tested with a clock 500 ppm out and a
+   `locate` every 30 s: the Transport stayed within about 50 ms of the sequence.
+2. **Stream the show time**: turn on the example's **Show time** layer, a Mapping layer whose
+   curve is the sequence's own time, sent to `/lumensynth/transport/locate` 50 times a second.
+   Untested: each locate places the Transport where Chataigne was a moment ago, so a video
+   following it may show a frame twice now and then. Audio rides through it (it resyncs only past
+   80 ms).
+3. **Timecode**: Chataigne chases LTC from the show's timecode source (above) and drives
+   the app with cues. For a show locked to other gear: LTC, Tolerance 0.05, and a `locate` on
+   each cue.

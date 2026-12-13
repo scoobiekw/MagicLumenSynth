@@ -151,7 +151,7 @@ A parameter that also takes a wire, which varies it per pixel.
 _Avoid_: modulation input, CV
 
 **Glide**:
-The host smoothing a parameter's change over time.
+The host smoothing a parameter's change over time. Each float has a glide time, its module's unless the patch sets one (`/glide <s>` over OSC). A value sent to `/now` (or `/norm/now`) skips it and is there on the next frame, as a show controller's automation wants (#328).
 _Avoid_: lag, slew, smoothing
 
 **Weight**:
@@ -219,7 +219,7 @@ The show position, in seconds, that a Show and Media follow: it plays, pauses, l
 _Avoid_: playhead (the Transport's position as drawn), timecode (one way to show or follow it), master clock
 
 **Show**:
-A patch's timeline: tracks that match a Compositor's inputs, in its Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport.
+A patch's timeline: tracks that match a Compositor's inputs, in its Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport. Deferred (ADR 0009): a show controller such as Chataigne runs the show, and the patch keeps the `show` name reserved for it.
 _Avoid_: scene, sequence, project, cue list
 
 **Clip**:
@@ -289,8 +289,16 @@ A Mapping's `blend_check`: a flat white, grey or black drawn through its surface
 _Avoid_: white mode, solid edge
 
 **Blend helper**:
-The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape.
+The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape. Unmatched projectors (Mappings of different sizes) in a row or column each get a part sized by their own px, or by their picture's size on the wall when you give it (**On the wall**, in cm say), so every one keeps square pixels (#352).
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
+
+**Scan**:
+Projecting calibration patterns (white, black, Gray code and its inverses) from one Mapping and capturing them from one camera view, to find which projector pixel lights each camera pixel (#309, #341). Its result is a **Correspondence map**.
+_Avoid_: calibration (that is the whole process), capture (a single frame)
+
+**Correspondence map**:
+A **Scan**'s result: for each camera pixel, the projector column and row it saw, with a confidence mask of where that was clear. A surface's four corners dragged on the camera picture are turned into its corner pin and **Mesh warp** from it, so the surface looks flat from the camera.
+_Avoid_: lookup table, pixel map
 
 **Mask**:
 A shape on a Mapping's output, after the warp, that blacks out its inside (or, inverted, keeps only its inside), with a feather, an on/off and rounded (bezier) points (#71). Moving a surface never moves a mask. What it leaves of each pixel is the mask's own coverage, not a field's **Coverage**.

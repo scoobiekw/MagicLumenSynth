@@ -49,6 +49,8 @@
   .banner:empty { display: none; }
   #updateBanner button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
+  dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
+  dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
   #clock .big { display: flex; gap: 14px; align-items: baseline; }
@@ -81,7 +83,8 @@
      unit never pushes ~ out under the MIDI buttons; the slider gives way instead */
   .param { display: grid; grid-template-columns: 92px 1fr minmax(88px, max-content); gap: 6px; align-items: center; padding: 1px 0; }
   .param[hidden] { display: none; }        /* a row shown_by a toggle that is off */
-  .param.unsupported { opacity: 0.45; }     /* a PTZ control its camera can't do (ptz.py) */
+  .group[hidden] { display: none; }        /* NDI In's PTZ groups, for a source without PTZ (ndi_ptz.py) */
+  .param.unsupported { opacity: 0.45; }     /* a PTZ control its camera can't do (ptz.py, ndi_ptz.py) */
   .param.unsupported > .label::after { content: " · not supported"; color: var(--dim); }
   .param .label { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .param > select, .param > input { min-width: 0; max-width: 100%; }  /* a list or text box shrinks in a narrow pane too */
@@ -267,6 +270,8 @@
   #mapping .handle { fill: #0b0c0e; stroke: var(--text); stroke-width: 1.5; cursor: pointer; }
   #mapping .handle.current { stroke: var(--accent); }
   #mapping .handle.selected { fill: var(--warn); stroke: var(--warn); }
+  #mapping .camnum { text-anchor: middle; dominant-baseline: central; fill: var(--accent); font-size: 13px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+  #mapping .map-cam a { color: var(--accent); }
   #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping svg text.corner { fill: var(--accent); }
   #mapping .meshline { fill: none; stroke: #7fb4ff73; stroke-width: 1; pointer-events: none; }
@@ -996,6 +1001,61 @@ function salvoRow(inst) {
   };
   return {el, update};
 }
+// A PTZ's profile and Learn (ptz.py, ptz_learn.py), through CFG.control.ptz's addresses: a patch
+// copy that differs from settings' asks which to keep; Learn sweeps the camera to its end stops,
+// or Mark records where it was jogged to; the profile's ranges are edited here, and pan and tilt
+// can be set in degrees. What they find or change is the patch's copy until saved to settings.
+function ptzRow(inst) {
+  const el = Object.assign(document.createElement("div"), {className: "ptz"});
+  const act = (action, ...args) => send(CFG.control.ptz.replace("{instance}", inst.id).replace("{action}", action), ...args);
+  const button = (text, title, onclick) => Object.assign(document.createElement("button"), {className: "small", textContent: text, title, onclick});
+  const line = () => Object.assign(document.createElement("div"), {className: "salvos"});
+  const number = (placeholder, width = "6em") => Object.assign(document.createElement("input"), {type: "number", placeholder, style: `width:${width}`});
+  const ask = line(), askText = document.createElement("span");
+  ask.append(askText, button("Save it to settings", "Keep this patch's profile in settings, under its name", () => act("use", "patch")),
+             button("Use settings'", "Use the profile kept in settings, in this patch too", () => act("use", "settings")));
+  const learn = line(), said = Object.assign(document.createElement("span"), {className: "dim"});
+  learn.append("Learn", button("Sweep", "Drive to each end of pan, tilt and zoom, find the end stops, then go back", () => act("learn", "sweep")),
+               button("Cancel", "Stop the sweep and go back", () => act("learn", "cancel")), "Mark",
+               ...["left", "right", "down", "up", "wide", "tele"].map(m => button(m, `The camera is at its ${m} end`, () => act("mark", m))), said);
+  const deg = line(), panDeg = number("pan °"), tiltDeg = number("tilt °");
+  for (const [axis, box] of [["pan", panDeg], ["tilt", tiltDeg]])
+    box.onkeydown = e => { if (e.key === "Enter" && box.value !== "") act("degrees", axis, Number(box.value)); };
+  deg.append("Degrees", panDeg, tiltDeg);
+  const prof = document.createElement("details"), fields = {};
+  prof.append(Object.assign(document.createElement("summary"), {textContent: "Profile"}));
+  for (const [f, label] of [["pan", "pan (raw)"], ["tilt", "tilt (raw)"], ["zoom", "zoom (raw)"], ["focus", "focus (raw)"],
+                            ["pan_degrees", "pan (°)"], ["tilt_degrees", "tilt (°)"]]) {
+    const row = line(), lo = number("low"), hi = number("high");
+    const set = () => { if (lo.value !== "" && hi.value !== "") act("edit", f, Number(lo.value), Number(hi.value)); };
+    lo.onchange = hi.onchange = set;
+    row.append(label, lo, hi);
+    fields[f] = [lo, hi];
+    prof.append(row);
+  }
+  const saveRow = line(), name = Object.assign(document.createElement("input"), {type: "text", placeholder: "profile name"});
+  saveRow.append(name, button("Save to settings", "Keep this profile in settings under this name, and use it", () => act("save", ...(name.value.trim() ? [name.value.trim()] : []))));
+  prof.append(saveRow);
+  el.append(ask, learn, deg, prof);
+  const update = z => {
+    ask.hidden = !["differs", "patch only"].includes(z.profile_state);
+    askText.textContent = z.profile_state === "differs" ? `This patch's ${z.profile.name} profile differs from the one in settings.`
+                                                        : `Settings have no ${z.profile.name} profile.`;
+    ask.lastChild.hidden = z.profile_state !== "differs";
+    said.textContent = z.learn || z.note || "";
+    for (const [axis, box] of [["pan", panDeg], ["tilt", tiltDeg]]) {
+      box.disabled = !z.profile[`${axis}_degrees`];
+      if (document.activeElement !== box && z.degrees && z.degrees[axis] !== undefined) box.value = z.degrees[axis].toFixed(1);
+    }
+    for (const [f, [lo, hi]] of Object.entries(fields)) {
+      const v = z.profile[f];
+      if (document.activeElement === lo || document.activeElement === hi) continue;
+      lo.value = v ? +(+v[0]).toFixed(2) : ""; hi.value = v ? +(+v[1]).toFixed(2) : "";
+    }
+    if (document.activeElement !== name && !name.value) name.placeholder = z.profile.name;
+  };
+  return {el, update};
+}
 // A Compositor's layers (#202), top first: what is wired into each, its opacity and its mode. Drag
 // a layer by its grip, or move it with ↑ ↓, to change its place in the stack: an order edit
 // (edits.py), kept in the patch, which compiles nothing. `rows` gets each layer control's updater.
@@ -1459,6 +1519,8 @@ function buildInstances(state) {
     const grid = inst.matrix ? matrixGrid(inst) : null;
     const crosspoints = new Set(inst.matrix ? inst.matrix.outputs.map(o => o.id) : []);
     if (grid) box.append(grid.el);
+    const ptz = inst.ptz ? ptzRow(inst) : null;
+    if (ptz) box.append(ptz.el);
     const layers = inst.layers ? layersList(inst, rows) : null;
     if (layers) box.append(layers.el);
     for (const p of inst.params) {
@@ -1486,7 +1548,7 @@ function buildInstances(state) {
     }
     const measures = measuresGroup();
     box.append(measures.el);
-    updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, layers, buses, measures, title: names.firstChild};
+    updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, ptz, layers, buses, measures, title: names.firstChild};
     root.append(box);
   }
   groupUpdaters = {};
@@ -1563,10 +1625,19 @@ function groupPanel(state, g) {
     });
     if (CFG.midi_learn.types.includes(p.type)) { row.classList.add("learnable"); row.append(midiLearn(c.address)); }
     group.append(row);
-    rows[c.id] = {update, param: c.param};
+    rows[c.id] = {update, param: c.param, row};
   }
   groupUpdaters[g.id] = {rows, title: names.firstChild};
   return box;
+}
+// A Group's Control of a PTZ parameter shows as it does in its box's panel: NDI In's are hidden
+// for a source that doesn't take PTZ (ndi_ptz.py), and either kind is marked not supported where
+// the camera can't do it (ptz.py, ndi_ptz.py).
+function ptzRow(row, inst, id) {
+  const ndi = inst.ndi_ptz, ptz = inst.ptz;
+  if (ndi && ndi.params.includes(id)) row.hidden = !ndi.supported;
+  const unsupported = (ndi && ndi.unsupported) || (ptz && ptz.unsupported) || [];
+  if (ndi || ptz) row.classList.toggle("unsupported", unsupported.includes(id));
 }
 function updateGroupPanels(s) {
   for (const g of (s.graph && s.graph.groups) || []) {
@@ -1577,6 +1648,7 @@ function updateGroupPanels(s) {
       const inst = s.instances.find(i => i.id === r.param[0]);
       const p = inst && inst.params.find(q => q.id === r.param[1]);
       if (p) r.update(p);
+      if (p) ptzRow(r.row, inst, p.id);
     }
   }
 }
@@ -1657,7 +1729,11 @@ function render(s) {
         + (r && r.via ? ` · ${r.via}` : "");
       u.sends.textContent = !r ? `${inst.receives_over}: not receiving`
         : r.error ? `${inst.receives_over}: ${r.error}`
-        : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`;
+        : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`
+          + (inst.ndi_ptz && inst.ndi_ptz.supported ? " · PTZ" : "")
+          + (inst.ndi_ptz && inst.ndi_ptz.error ? ` · PTZ: ${inst.ndi_ptz.error}` : "")
+          + (inst.ndi_ptz && inst.ndi_ptz.waiting && inst.ndi_ptz.waiting.length
+             ? ` · set ${inst.ndi_ptz.waiting.join(" and ")} too: its position isn't known` : "");
       const list = document.getElementById(`sources-${inst.id}`);
       const want = JSON.stringify(inst.sources);
       if (list && list.dataset.names !== want) {
@@ -1669,6 +1745,16 @@ function render(s) {
     if (inst.ptz) {                     // a PTZ's camera (ptz.py): whether it answers, where it reads
       u.sends.textContent = inst.ptz.error || inst.ptz.status || "";
       for (const [id, row] of Object.entries(u.rowEls)) row.classList.toggle("unsupported", inst.ptz.unsupported.includes(id));
+      if (u.ptz) u.ptz.update(inst.ptz);
+    }
+    if (inst.ndi_ptz) {                 // NDI In's PTZ (ndi_ptz.py): its groups show only for a source that takes PTZ
+      const p = inst.ndi_ptz;
+      for (const id of p.params) {
+        const row = u.rowEls[id];
+        if (!row) continue;
+        row.classList.toggle("unsupported", p.unsupported.includes(id));
+        row.closest(".group").hidden = !p.supported;
+      }
     }
     if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
       u.sends.textContent = inst.media.error || inst.media.status || "";
@@ -1930,6 +2016,36 @@ const menubar = (() => {
     }
     d.showModal();
   }
+  // Edit > Canvas size > Custom… (scoobiekw/MagicLumenSynth#353): any width and height, 1 to
+  // CFG.max_canvas px a side, as a projection rig's screen needs (5184 × 1080 for three projectors).
+  // The host checks it (host.canvas_size); a size it refuses opens this again with what was typed
+  // and why. The canvas is the patch's, so it is kept with the patch as a preset size is.
+  function canvasDialog(width, height, error) {
+    const box = document.createElement("div");
+    box.className = "canvas-custom";
+    if (error) box.append(Object.assign(document.createElement("p"), {className: "bad",
+      textContent: error[0].toUpperCase() + error.slice(1) + "."}));
+    const field = (label, value) => {
+      const input = Object.assign(document.createElement("input"),
+        {type: "number", min: 1, max: CFG.max_canvas, step: 1, value: value === undefined ? "" : value, required: true});
+      const l = document.createElement("label");
+      l.append(label + " ", input, " px");
+      box.append(l);
+      return input;
+    };
+    const w = field("Width", width), h = field("Height", height);
+    box.append(Object.assign(document.createElement("p"), {className: "dim",
+      textContent: `1 to ${CFG.max_canvas} px a side: the shape of the screen it fills.`}));
+    const set = async () => {
+      const r = await api("/api/canvas", {width: w.value, height: h.value});
+      if (r && r.ok === false) canvasDialog(w.value, h.value, r.error || "the canvas can't be that size");
+    };
+    for (const input of [w, h]) input.onkeydown = e => {
+      if (e.key === "Enter") { e.preventDefault(); $("dialog").close(); set(); }
+    };
+    dialog("Canvas size", box, [["Set", set], ["Cancel", null]]);
+    w.focus(); w.select();
+  }
   // File > FFGL plugins (ffgl_sources.py): what the scan made of each plugin file, a rescan, a
   // plugin file anywhere (its path: copied into the plugins folder), and another try for one that failed or stopped
   // the host as it loaded.
@@ -2185,6 +2301,7 @@ const menubar = (() => {
     graph_redo: () => { if (window.graphRedo) window.graphRedo(); },
     midi_learn: () => showMidiLearn(!midiLearnShown()),
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
+    canvas_custom: a => canvasDialog(a.width, a.height),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
     full_preview: a => {
       if (winApi()) return winApi().full_preview(a.output, a.mode, a.screen === undefined ? null : a.screen);
@@ -2809,6 +2926,10 @@ const mappingPane = (() => {
   let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
   let checkSel;                             // the Blend check menu (#304)
   let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
+  // the Camera view (#343): the Mapping's kept camera-mapping scan, a surface's corners dragged on it
+  let camBar, camSel, ptzSel, lightSel, meshSel, scanBtn, camSays;
+  let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
+  let camQuad = null, camFor = "", camDrag = null;  // the corners on the camera picture (0..1), whose; a drag
 
   async function edit(edits) {
     const r = await api("/api/edit", {edits});
@@ -2817,7 +2938,7 @@ const mappingPane = (() => {
   }
   const surfaces = () => (local ? local.surfaces : []);
   const surface = sid => surfaces().find(x => x.id === sid);
-  const size = () => (view === "to" ? info.size : info.input_size);
+  const size = () => (view === "to" ? info.size : view === "camera" ? (scanInfo ? scanInfo.camera_size : [16, 9]) : info.input_size);
   const masks = () => (local && local.masks ? local.masks : []);
   const mask = id => masks().find(x => x.id === id);
   const pointsOf = id => {                  // a surface's points in this view, or a mask's (Output only)
@@ -2904,8 +3025,10 @@ const mappingPane = (() => {
     nameEl = el("span", {className: "name"});
     sizeEl = el("span", {className: "dim"});
     viewBtns = {to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
-                from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from"))};
-    head.append(nameEl, viewBtns.to, viewBtns.from, sizeEl,
+                from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
+                camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
+                               + "on the camera's picture and Apply: its corner pin and mesh follow the wall", () => setView("camera"))};
+    head.append(nameEl, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
                 button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
@@ -2980,9 +3103,26 @@ const mappingPane = (() => {
     blendFields = {columns: el("input", {type: "number", min: 1, max: 16, step: 1, value: 2}),
                    rows: el("input", {type: "number", min: 1, max: 16, step: 1, value: 1}),
                    ox: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"}),
-                   oy: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"})};
+                   oy: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"}),
+                   feet: el("input", {type: "text", placeholder: "e.g. 300x169, 280x175, 240x150"}),
+                   align: el("select")};
+    blendFields.align.append(...[["centre", "Middle"], ["start", "Top / left"], ["end", "Bottom / right"]]
+      .map(([v, t]) => new Option(t, v)));
     Object.values(blendFields).forEach(f => { f.oninput = askBlendPlan; });
+    blendFields.align.onchange = askBlendPlan;
+    let feetOn = false;                     // footprints on or off: the overlap's unit changes, so back to the default
+    blendFields.feet.oninput = () => {
+      const on = blendFields.feet.value.trim() !== "";
+      if (on !== feetOn) blendFields.ox.value = blendFields.oy.value = "";
+      feetOn = on;
+      askBlendPlan();
+    };
     const blendRow = el("div", {className: "row"}), overlapRow = el("div", {className: "row"}), fitRow = el("div", {className: "row"});
+    const feetRow = el("div", {className: "row"});      // unmatched projectors (#352)
+    feetRow.append(labelled("On the wall", blendFields.feet, "Optional: each checked projector's picture on the wall, "
+                            + "width x height in one unit (cm, say), in order. Then the overlap is in that unit. Without them, "
+                            + "projectors of different sizes are laid out with their px the same size on the wall"),
+                   labelled("Align", blendFields.align, "Where projectors of different heights (in a column: widths) line up"));
     blendRow.append(labelled("Across", blendFields.columns, "How many Mappings side by side"),
                     labelled("Down", blendFields.rows, "How many rows of them"));
     overlapRow.append(el("span", {className: "dim", textContent: "Overlap px",
@@ -3046,10 +3186,10 @@ const mappingPane = (() => {
     pointRow.append(labelled("X", pointFields.x, "The selected point's place across, in px of the view (output or input) from its left edge"),
                     labelled("Y", pointFields.y, "The selected point's place down, in px from the view's top edge"));
     side.append(list, listButtons, el("h3", {textContent: "Point"}), pointFields.what, pointRow, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
-                overlapRow, blendView, blendSays, fitRow,
+                overlapRow, feetRow, blendView, blendSays, fitRow,
                 el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
     body.append(stage, side);
-    box.append(head, body);
+    box.append(head, buildCamera(), body);
     box.hint = hint;
     $("parked").append(box);                // a pane: tiles places it
   }
@@ -3083,7 +3223,161 @@ const mappingPane = (() => {
   }
 
   // ---- what it shows
-  function setView(v) { if (v !== view) { view = v; sel = new Set(); drawing = null; shown = {src: null, frame: -1}; draw(); } }
+  function setView(v) {
+    if (v === view) return;
+    view = v; sel = new Set(); drawing = null; shown = {src: null, frame: -1};
+    if (v === "camera") { scanAsked = null; askScan(); }
+    draw();
+  }
+
+  // ---- the Camera view (#343)
+  function buildCamera() {
+    camBar = el("div", {className: "map-head map-cam"});
+    camSel = el("select", {title: "The Camera In that sees the projector's picture (its format set to uncompressed)"});
+    ptzSel = el("select", {title: "The PTZ module of that camera: it holds focus, exposure and white balance still while the scan runs, "
+                                    + "and puts them back after. None: hold them on the camera yourself"});
+    scanBtn = button("Scan", "Show the scan's patterns on this Mapping's output and read them through the camera "
+                     + "(a minute or so; keep the room dark and still)", () => (scanning() ? scanCancel() : scanStart()));
+    lightSel = el("select", {title: "What the scan lights: all of this Mapping's output, or only the box round the current surface's "
+                                      + "corner pin (one projector's tile of an output a splitter shares), the rest black"});
+    lightSel.append(new Option("Light: all", "all"), new Option("Light: this surface", "surface"));
+    meshSel = el("select", {title: "The mesh Apply makes: how many rows and columns of points follow the wall"});
+    meshSel.append(...[4, 8, 16, 32].map(n => new Option(`Mesh ${n} × ${n}`, n)));
+    meshSel.value = 16;
+    const markers = el("a", {href: "/api/scan/markers.png", target: "_blank", textContent: "Markers",
+                             title: "The printed corner markers: print them, stick each on its corner of the surface, scan, then Detect"});
+    camSays = el("span", {className: "dim"});
+    camBar.append(camSel, ptzSel, lightSel, scanBtn,
+                  button("Detect", "Find the printed corner markers in the scan's picture and put the corners on them", detectCorners),
+                  markers, meshSel,
+                  button("Apply", "Set the current surface's corner pin and mesh from the scan, so the picture lands inside these corners "
+                         + "on the wall (one step: Ctrl+Z undoes it)", applyScan),
+                  camSays);
+    camBar.style.display = "none";              // not hidden: .map-head's display wins over it
+    return camBar;
+  }
+  const scanning = () => !!scanRun && ["ready", "latency", "scanning", "decoding"].includes(scanRun.state);
+  function choices(select, module, none) {  // a select of this patch's instances of a module, its pick kept
+    const all = state.instances.filter(i => i.module_id === module), was = select.value;
+    const sig = JSON.stringify([none, all.map(i => [i.id, i.name])]);
+    if (select.dataset.sig !== sig) {
+      select.dataset.sig = sig;
+      select.replaceChildren(...(none ? [new Option(none, "")] : []), ...all.map(i => new Option(i.name, i.id)));
+      if ([...select.options].some(o => o.value === was)) select.value = was;
+    }
+    return all.length;
+  }
+  async function askScan() {                // the kept scan's info (the current surface's own, else the whole output's), again after a scan
+    const want = `${mid}/${current}`;
+    if (!mid || scanAsked === want) return;
+    scanAsked = want;
+    const r = await api("/api/scan", {action: "info", mapping: mid, surface: current});
+    if (want !== `${mid}/${current}`) return;
+    scanInfo = r.ok ? r.info : null;
+    if (!scanRun) { const st = await api("/api/scan", {action: "status"}); if (st.ok && st.scan) { scanRun = st.scan; if (scanning()) pollScan(); } }
+    draw();
+  }
+  async function scanStart() {
+    if (!mid) return;
+    const r = await api("/api/scan", {action: "start", mapping: mid, camera: camSel.value, ptz: ptzSel.value || null,
+                                      surface: lightSel.value === "surface" ? current : null});
+    if (!r.ok) { camSays.textContent = r.error || "The scan can't start"; return; }
+    scanRun = r.scan;
+    pollScan();
+    draw();
+  }
+  async function scanCancel() { const r = await api("/api/scan", {action: "cancel"}); if (r.ok) scanRun = r.scan; draw(); }
+  function pollScan() {
+    clearInterval(scanPoll);
+    scanPoll = setInterval(async () => {
+      let r;
+      try { r = await api("/api/scan", {action: "status"}); } catch (err) { return; }
+      scanRun = r.ok ? r.scan : null;
+      if (!scanning()) {
+        clearInterval(scanPoll); scanAsked = null; askScan();
+        camSays.textContent = !scanRun ? "" : scanRun.error ? scanRun.error : scanRun.state === "done"
+          ? `Scanned: ${Math.round((scanRun.coverage || 0) * 1000) / 10} % of the camera's picture decoded. Now mark the surface's corners` : scanRun.state;
+      }
+      if (view === "camera") draw();
+    }, 500);
+  }
+  async function detectCorners() {
+    if (!mid) return;
+    const r = await api("/api/scan", {action: "detect", mapping: mid, surface: current});
+    if (!r.ok) { camSays.textContent = r.error || "No markers found"; return; }
+    camQuad = r.quad; camSays.textContent = "Found the four markers: Apply to map the surface to them"; draw();          // the Camera view, not the Output view's overlay
+  }
+  async function applyScan() {
+    if (!mid || !current || !camQuad) return;
+    const n = Number(meshSel.value);
+    const a = await api("/api/scan", {action: "apply", mapping: mid, surface: current, quad: camQuad, rows: n, cols: n});
+    camSays.textContent = a.ok ? `Mapped ${surface(current) ? surface(current).name : "the surface"}: Ctrl+Z undoes it` : a.error || "That can't apply";
+  }
+  function drawCamera() {                   // the Camera view's bar, picture and corners
+    const cams = choices(camSel, "camera_in", null);
+    choices(ptzSel, "ptz", "PTZ: none");
+    const s = surface(current), key = `${mid}/${current}`;
+    if (key !== camFor) {                   // a new surface: its corners as last applied, else a square in the middle
+      camFor = key;
+      camQuad = s && s.camera && Array.isArray(s.camera.quad) ? s.camera.quad.map(p => p.slice())
+        : [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]];
+      if (s && s.camera && s.camera.rows && [...meshSel.options].some(o => Number(o.value) === s.camera.rows)) meshSel.value = s.camera.rows;
+    }
+    scanBtn.textContent = scanning() ? "Cancel" : "Scan";
+    scanBtn.disabled = !scanning() && !cams;
+    if (scanning()) camSays.textContent = `${scanRun.state === "latency" ? "Timing the camera" : scanRun.state === "decoding" ? "Decoding"
+      : "Scanning"} ${scanRun.mapping || ""}: ${Math.round((scanRun.progress || 0) * 100)} %`;
+    else if (!cams) camSays.textContent = "Add a Camera In that sees the projector (format: uncompressed) to scan";
+    const [w, h] = size();
+    sizeEl.textContent = scanInfo ? `Camera ${w} × ${h}, ${Math.round(scanInfo.coverage * 1000) / 10} % decoded`
+      + (scanInfo.surface ? `: ${surface(scanInfo.surface) ? surface(scanInfo.surface).name : scanInfo.surface}'s part` : "") : "No scan yet";
+    fit(w, h);
+    none.textContent = scanInfo ? "" : "No scan of this Mapping yet: pick the camera that sees it, then Scan";
+    img.hidden = !scanInfo;
+    if (scanInfo) {
+      Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
+      const src = `/api/scan/view.png?mapping=${encodeURIComponent(mid)}&surface=${encodeURIComponent(current || "")}&v=${encodeURIComponent(scanInfo.when)}`;
+      if (shown.src !== src) { shown = {src, frame: -1}; img.src = src; }
+    }
+    drawCamOverlay();
+  }
+  function drawCamOverlay() {
+    svg.replaceChildren();
+    if (!camQuad || !surface(current)) return;
+    const pts = camQuad.map(([x, y]) => [x * fw, y * fh]);
+    const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf current"});
+    poly.dataset.camquad = "1";
+    svg.append(poly);
+    pts.forEach(([x, y], i) => {
+      const c = svgEl("circle", {cx: x, cy: y, r: 7, class: "handle current" + (camDrag && camDrag.n === i + 1 ? " selected" : "")});
+      c.dataset.camcorner = i + 1;
+      const cx = pts.reduce((a, p) => a + p[0], 0) / 4, cy = pts.reduce((a, p) => a + p[1], 0) / 4;
+      const d = Math.hypot(x - cx, y - cy) || 1;   // the number outside its corner
+      const t = svgEl("text", {x: x + (x - cx) / d * 16, y: y + (y - cy) / d * 16, class: "camnum"});
+      t.textContent = i + 1;
+      svg.append(c, t);
+    });
+  }
+  function camDown(e) {
+    const t = e.target, [x, y] = at(e);
+    if (!camQuad) return;
+    if (t.dataset.camcorner) camDrag = {n: Number(t.dataset.camcorner), x0: x, y0: y, from: camQuad.map(p => p.slice())};
+    else if (t.dataset.camquad) camDrag = {n: 0, x0: x, y0: y, from: camQuad.map(p => p.slice())};
+    else return;
+    svg.setPointerCapture(e.pointerId);
+  }
+  function camMove(e) {
+    if (!camDrag) return;
+    const [x, y] = at(e), clamp = v => Math.min(Math.max(v, 0), 1);
+    let dx = x - camDrag.x0, dy = y - camDrag.y0;
+    if (!camDrag.n) {                       // the whole quad: kept on the picture
+      dx = Math.min(Math.max(dx, -Math.min(...camDrag.from.map(p => p[0]))), 1 - Math.max(...camDrag.from.map(p => p[0])));
+      dy = Math.min(Math.max(dy, -Math.min(...camDrag.from.map(p => p[1]))), 1 - Math.max(...camDrag.from.map(p => p[1])));
+    }
+    camQuad = camDrag.from.map((p, i) => (!camDrag.n || camDrag.n === i + 1 ? [clamp(p[0] + dx), clamp(p[1] + dy)] : p));
+    drawCamOverlay();
+  }
+  function camUp() { if (camDrag) { camDrag = null; drawCamOverlay(); } }
   function setMapping(id) {
     if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1};
@@ -3163,6 +3457,13 @@ const mappingPane = (() => {
     const ask = {ids, columns, rows};
     if (blendFields.ox.value !== "" || blendFields.oy.value !== "")
       ask.overlap_px = [Math.max(Number(blendFields.ox.value) || 0, 0), Math.max(Number(blendFields.oy.value) || 0, 0)];
+    const feet = blendFields.feet.value.trim();
+    if (feet) {
+      ask.footprints = feet.split(/[,;]/).map(f => f.trim()).filter(Boolean).map(f => f.split(/\s*[x×*]\s*/).map(Number));
+      if (ask.footprints.length !== ids.length || ask.footprints.some(f => f.length !== 2 || !(f[0] > 0) || !(f[1] > 0)))
+        return {why: `On the wall: give width x height for each of the ${ids.length} checked projectors, in order`};
+    }
+    if (blendFields.align.value !== "centre") ask.align = blendFields.align.value;
     return {ask};
   }
   function askBlendPlan() {                 // what the helper would do, asked of the host shortly after a change
@@ -3207,11 +3508,14 @@ const mappingPane = (() => {
     const [ox, oy] = blendPlan.overlap_px, [sx, sy] = blendPlan.overlap;
     const pct = v => `${Math.round(v * 1000) / 10} %`;
     const worst = blendPlan.parts.reduce((a, p) => Math.abs(Math.log(p.stretch)) > Math.abs(Math.log(a)) ? p.stretch : a, 1);
-    const lines = [`Overlap ${Math.round(ox)} × ${Math.round(oy)} px (${pct(sx)} × ${pct(sy)} of each projector).`];
+    const unit = blendFields.feet.value.trim() ? "" : " px";
+    const lines = [blendPlan.unmatched
+      ? `Overlap ${Math.round(ox)} × ${Math.round(oy)}${unit} on the wall, each projector's part sized by its own ${unit ? "px" : "size"}.`
+      : `Overlap ${Math.round(ox)} × ${Math.round(oy)} px (${pct(sx)} × ${pct(sy)} of each projector).`];
     if (Math.abs(worst - 1) < 0.005) lines.push("The picture keeps its shape.");
     else {
       lines.push(`On the wall the picture shows ${Math.round(100 / worst)} % as wide as it is: ${worst < 1 ? "stretched wide" : "squeezed narrow"}. `
-                 + (blendPlan.overlap_fit ? `Fit overlap: ${blendPlan.overlap_fit[0]} × ${blendPlan.overlap_fit[1]} px. ` : "")
+                 + (blendPlan.overlap_fit ? `Fit overlap: ${blendPlan.overlap_fit[0]} × ${blendPlan.overlap_fit[1]}${unit}. ` : "")
                  + (blendPlan.canvas_fit ? `Fit canvas: ${blendPlan.canvas_fit[0]} × ${blendPlan.canvas_fit[1]}.` : ""));
       blendSays.classList.add("warn");
     }
@@ -3266,6 +3570,17 @@ const mappingPane = (() => {
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
     keyBtns.on.classList.toggle("on", keyOn);
     keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
+    camBar.style.display = view === "camera" ? "" : "none";
+    if (view === "camera") {
+      askScan();
+      drawList(); drawFields(); drawPoint(); drawMaskList(); drawMaskFields();
+      box.hint.textContent = "Camera mapping: pick the Camera In that sees the projector (format: uncompressed) and its PTZ, then Scan. "
+        + "Light: this surface scans only the box round its corner pin (one projector of several sharing an output). "
+        + "Drag the four numbered corners onto the current surface's corners on the wall (1 top-left, then clockwise), "
+        + "or stick the printed Markers on them and Detect. Apply sets its corner pin and mesh; Ctrl+Z undoes it.";
+      drawCamera();
+      return;
+    }
     keyBtns.reset.hidden ||= !keyOn;
     const check = param("blend_check");
     if (check && document.activeElement !== checkSel) checkSel.value = check.value;
@@ -3647,6 +3962,7 @@ const mappingPane = (() => {
     if (e.button !== 0 || !mid) return;
     e.preventDefault();
     stage.focus();
+    if (view === "camera") { camDown(e); return; }
     const [x, y] = at(e), t = e.target;
     if (drawing) {                          // drawing a mask: a click adds a point, the first closes it
       const first = drawing.points[0];
@@ -3697,6 +4013,7 @@ const mappingPane = (() => {
     draw();
   }
   function onMove(e) {
+    if (view === "camera") { camMove(e); return; }
     if (drawing) { drawing.hover = at(e); drawOverlay(); return; }
     if (!drag) return;
     [drag.x, drag.y] = at(e);
@@ -3768,6 +4085,7 @@ const mappingPane = (() => {
     return points.map(([n, x, y]) => (n === best.n ? [n, best.tx, best.ty] : [n, x + best.dx, y + best.dy]));
   }
   function onUp() {
+    if (view === "camera") { camUp(); return; }
     if (!drag) return;
     drag = null;
     if (gesture && !inflight && !pending) endGesture();     // else the last send ends it
@@ -3817,6 +4135,13 @@ const mappingPane = (() => {
   function onKey(e) {
     const k = e.key, ctrl = e.ctrlKey || e.metaKey, n = CFG.mapping.nudge;
     if (!mid) return;
+    if (view === "camera") {                // the Camera view: only undo and redo
+      if (ctrl && (k.toLowerCase() === "z" || k.toLowerCase() === "y")) {
+        edit([{op: k.toLowerCase() === "y" || e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
+        e.preventDefault();
+      }
+      return;
+    }
     if (drawing) {                          // drawing a mask
       if (k === "Enter") finishDrawing();
       else if (k === "Escape") { drawing = null; draw(); }

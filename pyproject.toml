@@ -3,6 +3,9 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--tb=short"
+# CI runs the suite in parallel (pytest-xdist, -m "not timing"), then the timing tests on their own,
+# since a test that measures speed, or waits on the clock, fails when other tests load the machine beside it.
+markers = ["timing: measures speed, or waits on wall-clock time; CI runs these alone, after the parallel pass"]
 
 [tool.ruff]
 line-length = 120
@@ -24,6 +27,7 @@ ignore = [
 # still starts when they're missing (Spout/Syphon/NDI/cameras, pywebview, USB MIDI).
 "lumensynth/sends.py" = ["PLC0415"]
 "lumensynth/receives.py" = ["PLC0415"]   # SpoutGL, syphon-python, cyndilib, OpenCV are optional
+"lumensynth/scan.py" = ["PLC0415"]       # OpenCV, imported when a scan needs it (the host runs without it)
 "lumensynth/screens.py" = ["PLC0415"]    # GLFW, SpoutGL and moderngl, on the Full Screen windows' thread only
 "lumensynth/projectors.py" = ["PLC0415"]   # GLFW, only once the app enables projector windows
 "tools/list_displays.py" = ["PLC0415"]   # GLFW, only when it lists the displays (its tests give it lists)

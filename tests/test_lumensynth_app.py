@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.request
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -26,7 +27,7 @@ MMS_ROOT = os.path.join(ROOT, "vendor", "MagicMoireStudio")    # the submodule (
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import app as lumen_app, bundled, feedback, live, node_graph, osc, rig, settings, thumbs, window  # noqa: E402
+from lumensynth import app as lumen_app, bundled, feedback, live, node_graph, osc, rig, scan, scanner, settings, thumbs, window  # noqa: E402
 from lumensynth.osc import build_message, parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
 
@@ -310,7 +311,8 @@ def test_a_controller_sets_the_frame_rate_and_is_sent_what_it_runs_at(app):
         assert app.json("/api/settings")["frame_rate"]["rate"] == 50
         assert not app.control("/lumensynth/frame_rate", "48")["ok"]
         deadline, got = time.monotonic() + 10, {}
-        while " / 50 fps" not in got.get("/lumensynth/fps", [""])[0] and time.monotonic() < deadline:
+        while (("/lumensynth/frame_rate" not in got or " / 50 fps" not in got.get("/lumensynth/fps", [""])[0])
+               and time.monotonic() < deadline):      # the two can come in separate packets (#379)
             controller.sendto(build_message("/lumensynth/sync"), ("127.0.0.1", app.osc_port))
             try:
                 for addr, args in parse_packet(listener.recvfrom(65536)[0]):
@@ -640,8 +642,11 @@ def test_stage_white_is_set_from_the_page(app):
 
 # --- The clock panel
 
+@pytest.mark.timing
 def test_the_clock_shows_its_leader_bpm_and_beat_and_tap_sets_the_tempo(app):
     needs_real_time(app)
+    # the priority this checks, set here: in CI's timing pass the test that sets it doesn't run first
+    assert app.control(app.json("/api/config")["control"]["clock_priority"], "pulse", "resolume")["ok"]
     first = app.json("/api/state")["clock"]
     time.sleep(0.3)
     clock = app.json("/api/state")["clock"]
@@ -746,6 +751,35 @@ def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
     assert Image.open(io.BytesIO(body)).size == (180, 135)          # thumbnails fit 240 x 135
     assert app.json("/api/state")["canvas"] == [1280, 960]
     assert app.post("/api/canvas", {"width": 0, "height": 480})["ok"] is False
+
+
+@pytest.mark.parametrize("width, height", [(0, 480), (640, 0), (lumen_app.MAX_CANVAS + 1, 480),
+                                           (640.5, 480), ("wide", 480), (None, 480), (True, 480)])
+def test_a_canvas_that_isnt_one_is_refused_and_says_why(app, width, height):
+    before = app.json("/api/state")["canvas"]
+    done = app.post("/api/canvas", {"width": width, "height": height})
+    assert done["ok"] is False and "canvas" in done["error"]
+    assert app.json("/api/state")["canvas"] == before
+
+
+def test_a_custom_canvas_is_typed_in_and_listed_while_it_runs(app):
+    # scoobiekw/MagicLumenSynth#353: Edit > Canvas size > Custom... takes any size up to the most
+    needs_real_time(app)
+    config = app.json("/api/config")
+    assert config["max_canvas"] == lumen_app.MAX_CANVAS
+    assert config["control"]["canvas"] == "/lumensynth/canvas"
+    try:
+        done = app.post("/api/canvas", {"width": "1000", "height": "300"})     # as the dialog's fields give them
+        assert done["ok"], done
+        assert app.json("/api/state")["canvas"] == [1000, 300]
+        edit = next(m["items"] for m in app.json("/api/menu?window=main")["menus"] if m["label"] == "Edit")
+        sizes = next(i for i in edit if i.get("label") == "Canvas size")["items"]
+        assert next(i for i in sizes if i.get("checked"))["label"] == "1000 × 300"
+        assert sizes[-1]["action"] == "canvas_custom" and sizes[-1]["args"] == {"width": 1000, "height": 300}
+        page, _ = app.get("/")
+        assert b"canvas_custom:" in page                # the page carries the action out
+    finally:
+        app.post("/api/canvas", {"width": 1920, "height": 1080})
 
 
 # --- Live edits (#66)
@@ -1220,7 +1254,9 @@ def test_the_page_takes_its_menu_bar_from_the_host(app):
     assert [o["label"] for o in full["items"] if "items" in o] == ["Video Out"]       # the rig's one Output
     edit = next(m["items"] for m in bar["menus"] if m["label"] == "Edit")
     sizes = next(i for i in edit if i.get("label") == "Canvas size")["items"]
-    assert [i["args"] for i in sizes] == [{"width": w, "height": h} for w, h in lumen_app.CANVAS_SIZES]
+    presets = [i["args"] for i in sizes if i.get("action") == "canvas"][:len(lumen_app.CANVAS_SIZES)]
+    assert presets == [{"width": w, "height": h} for w, h in lumen_app.CANVAS_SIZES]
+    assert sizes[-1]["label"] == "Custom…"
     assert [m["label"] for m in app.json("/api/menu?window=window2")["menus"]] == ["View", "Window"]
     config = app.json("/api/config")
     assert config["version"] and config["settings_folder"]                          # for Help > About
@@ -1332,6 +1368,35 @@ def test_the_page_sees_a_mappings_surfaces_edits_them_and_keeps_mapping_files(tm
     finally:
         a.close()
     assert (tmp_path / "mappings" / "Venue.lsmap").exists()
+
+
+def test_the_calibration_pane_shows_a_kept_scan_and_applies_it(tmp_path):
+    # the Camera view (#343): a scan kept for Mapping "Left" (here a camera that sees the output
+    # pixel for pixel), its info and picture, the printed markers, and Apply over HTTP
+    needs_gl()
+    xs, ys = np.meshgrid(np.arange(64), np.arange(48))
+    corr = scan.Correspondence(np.dstack([xs, ys]).astype(np.int32), np.ones((48, 64), bool),
+                               np.ones((48, 64), np.float32), (64, 48))
+    white = np.full((48, 64), 0.5, np.float32)
+    scanner.save(scanner.path_for(str(tmp_path), "Left"), scanner.Result(corr, white, white * 0, 0.1, 0.2, 0))
+    patch = tmp_path / "mapped.json"
+    patch.write_text(json.dumps(MAPPING_PATCH), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        info = a.post("/api/scan", {"action": "info", "mapping": "map1"})["info"]
+        assert info["camera_size"] == [64, 48] and info["coverage"] == 1
+        png, headers = a.get("/api/scan/view.png?mapping=map1")
+        assert headers["Content-Type"] == "image/png" and Image.open(io.BytesIO(png)).size == (64, 48)
+        assert Image.open(io.BytesIO(a.get("/api/scan/markers.png")[0])).mode == "L"
+        assert "marker" in a.post("/api/scan", {"action": "detect", "mapping": "map1"})["error"]
+        quad = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]
+        assert a.post("/api/scan", {"action": "apply", "mapping": "map1", "surface": "surface1", "quad": quad,
+                                    "rows": 4, "cols": 4})["ok"]
+        s = instance(a.json("/api/state"), "map1")["mapping"]["mapping"]["surfaces"][0]
+        assert np.allclose(s["to"], quad, atol=0.01) and s["mesh"]["rows"] == 4 and s["camera"]["quad"] == quad
+        assert not a.post("/api/scan", {"action": "apply", "mapping": "map1", "surface": "nope", "quad": quad})["ok"]
+    finally:
+        a.close()
 
 
 def test_the_page_sees_and_drags_a_mappings_keystone(tmp_path):

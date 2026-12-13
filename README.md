@@ -172,6 +172,9 @@ answers and follows its feedback.
 
 ## Chataigne and other OSCQuery clients
 
+To run a show from Chataigne (sequences, cues, Link, timecode), see
+[docs/chataigne.md](docs/chataigne.md), which has an example project.
+
 MagicLumenSynth serves its parameter tree over **OSCQuery** on TCP **9012**, on every network (the
 page itself stays on 127.0.0.1), and lists it on the network as `_oscjson._tcp` beside `_osc._udp`.
 In Chataigne, add the generic **OSCQuery** module and pick **MagicLumenSynth on <computer>**, or
@@ -186,6 +189,15 @@ Instances show as their name and id, "Router A (routera)": Chataigne finds a con
 label, so a renamed instance gets a new one at its new address. ossia score and other OSCQuery clients read the same tree.
 TouchOSC doesn't read OSCQuery; it keeps using OSC feedback on 9011. `lumensynth/oscquery.py` has
 the details.
+
+**A timeline's automation** (a Chataigne Mapping layer, about 50 values a second) should go to a
+parameter's `/now` address, `/lumensynth/<instance>/<param>/now` (or `/norm/now` for 0..1): the
+value lands on the next frame without its glide, so the curve arrives as drawn rather than smoothed
+and late. Or set a parameter's glide time for the patch to 0 once and send to its plain address:
+the OSCQuery tree lists every float's glide time under its instance's **glide** container
+(`/lumensynth/<instance>/glide/<param>`, seconds), and over OSC it is also
+`/lumensynth/<instance>/<param>/glide <s>`. `/now` isn't in the tree: send it as an OSC Custom
+Message (Chataigne's generic OSC module).
 
 ---
 
