@@ -187,6 +187,15 @@ label, so a renamed instance gets a new one at its new address. ossia score and 
 TouchOSC doesn't read OSCQuery; it keeps using OSC feedback on 9011. `lumensynth/oscquery.py` has
 the details.
 
+**A timeline's automation** (a Chataigne Mapping layer, about 50 values a second) should go to a
+parameter's `/now` address, `/lumensynth/<instance>/<param>/now` (or `/norm/now` for 0..1): the
+value lands on the next frame without its glide, so the curve arrives as drawn rather than smoothed
+and late. Or set a parameter's glide time for the patch to 0 once and send to its plain address:
+the OSCQuery tree lists every float's glide time under its instance's **glide** container
+(`/lumensynth/<instance>/glide/<param>`, seconds), and over OSC it is also
+`/lumensynth/<instance>/<param>/glide <s>`. `/now` isn't in the tree: send it as an OSC Custom
+Message (Chataigne's generic OSC module).
+
 ---
 
 ## Building and releasing
