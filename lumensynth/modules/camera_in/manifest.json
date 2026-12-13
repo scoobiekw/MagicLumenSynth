@@ -11,6 +11,7 @@
     {"id": "size", "type": "choice", "choices": ["auto", "720p", "1080p", "2160p"], "default": "auto", "group": "Source"},
     {"id": "fps", "type": "choice", "choices": ["auto", "30", "60", "25", "50"], "default": "auto", "group": "Source"},
     {"id": "decoder", "type": "choice", "choices": ["auto", "software"], "default": "auto", "group": "Source"},
+    {"id": "format", "type": "choice", "choices": ["auto", "mjpg", "uncompressed"], "default": "auto", "group": "Source"},
     {"id": "fit", "type": "choice", "choices": ["fit", "fill", "stretch", "native"], "default": "fit", "group": "Source"}
   ],
   "passes": [
