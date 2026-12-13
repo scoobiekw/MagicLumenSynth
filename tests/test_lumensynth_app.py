@@ -640,6 +640,7 @@ def test_stage_white_is_set_from_the_page(app):
 
 # --- The clock panel
 
+@pytest.mark.timing
 def test_the_clock_shows_its_leader_bpm_and_beat_and_tap_sets_the_tempo(app):
     needs_real_time(app)
     first = app.json("/api/state")["clock"]
