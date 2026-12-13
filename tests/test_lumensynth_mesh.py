@@ -15,6 +15,7 @@ from gl_context import standalone_context
 from test_lumensynth_mapping import extent, make_host, mapped, surfaces, where
 
 from lumensynth import mapping, mesh
+from lumensynth.window import SOFTWARE_RENDERER
 
 S = 256                                     # these tests' output, px: a pixel is 1/256
 PX = 1 / S
@@ -305,7 +306,12 @@ def test_an_8x8_smooth_mesh_dragged_every_frame_fits_the_frame_budget(ctx):
     with the least load on it. A busy CPU still runs all of it slower (with other suites running,
     about 1.5 times: the mesh's 2.9 ms grows to 4.3), so the 4 ms allowance grows by how much slower
     the bare edit, plain Python on this thread, runs here and now than BARE_EDIT_S, up to
-    SLOWER_AT_MOST times."""
+    SLOWER_AT_MOST times.
+
+    Skipped on software GL (Linux CI's llvmpipe): there the CPU rasterizes the mesh's triangles
+    too, so it costs about a third more frame whatever the load, and the budget is about a GPU."""
+    if SOFTWARE_RENDERER.search(ctx.info.get("GL_RENDERER", "")):
+        pytest.skip("the frame budget is for a GPU; software GL rasterizes the mesh on the CPU")
     with make_host(ctx, size=(1920, 1080)) as bare, make_host(ctx, size=(1920, 1080)) as meshed:
         hosts = [bare, meshed]
         for host in hosts:
