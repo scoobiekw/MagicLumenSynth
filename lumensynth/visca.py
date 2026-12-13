@@ -98,6 +98,71 @@ def zoom_absolute(z):
     return bytes([0x81, 0x01, 0x04, 0x47]) + nibbles(z) + b"\xFF"
 
 
+def focus_mode(mode):
+    """"auto" or "manual"."""
+    return bytes([0x81, 0x01, 0x04, 0x38, FOCUS_MODES[mode], 0xFF])
+
+
+def focus_one_push():
+    return bytes([0x81, 0x01, 0x04, 0x18, 0x01, 0xFF])
+
+
+def focus_drive(direction, speed=0):
+    """Focus far (+1), near (-1) at speed 0..7, or stop (0)."""
+    if direction == 0:
+        return bytes([0x81, 0x01, 0x04, 0x08, 0x00, 0xFF])
+    return bytes([0x81, 0x01, 0x04, 0x08, (0x20 if direction > 0 else 0x30) | _clamp(speed, 0, 7), 0xFF])
+
+
+def focus_absolute(f):
+    return bytes([0x81, 0x01, 0x04, 0x48]) + nibbles(f) + b"\xFF"
+
+
+def exposure_mode(mode):
+    """One of EXPOSURE_MODES' names (AE mode)."""
+    return bytes([0x81, 0x01, 0x04, 0x39, EXPOSURE_MODES[mode], 0xFF])
+
+
+def _direct(code, v):
+    """A setting's direct command, `81 01 04 cc 00 00 0p 0q FF` (gain, shutter, iris, R/B gain)."""
+    return bytes([0x81, 0x01, 0x04, code, 0x00, 0x00]) + nibbles(v, 2) + b"\xFF"
+
+
+SETTING_CODES = {"gain": 0x4C, "shutter": 0x4A, "iris": 0x4B, "red_gain": 0x43, "blue_gain": 0x44}
+
+
+def setting(name, v):
+    """gain, shutter, iris, red_gain or blue_gain to raw position v."""
+    return _direct(SETTING_CODES[name], v)
+
+
+def white_balance_mode(mode):
+    """One of WHITE_BALANCE_MODES' names."""
+    return bytes([0x81, 0x01, 0x04, 0x35, WHITE_BALANCE_MODES[mode], 0xFF])
+
+
+def white_balance_one_push():
+    """One-push white balance's trigger (in its one_push mode)."""
+    return bytes([0x81, 0x01, 0x04, 0x10, 0x05, 0xFF])
+
+
+def home():
+    return bytes([0x81, 0x01, 0x06, 0x04, 0xFF])
+
+
+def preset_recall(n):
+    return bytes([0x81, 0x01, 0x04, 0x3F, 0x02, _clamp(n, 0, 0xFF), 0xFF])
+
+
+def preset_store(n):
+    return bytes([0x81, 0x01, 0x04, 0x3F, 0x01, _clamp(n, 0, 0xFF), 0xFF])
+
+
+FOCUS_MODES = {"auto": 0x02, "manual": 0x03}
+EXPOSURE_MODES = {"auto": 0x00, "manual": 0x03, "shutter_priority": 0x0A, "iris_priority": 0x0B}
+WHITE_BALANCE_MODES = {"auto": 0x00, "indoor": 0x01, "outdoor": 0x02, "one_push": 0x03, "manual": 0x05}
+
+
 # ---------------------------------------------------------------- inquiries
 PAN_TILT_INQUIRY = bytes([0x81, 0x09, 0x06, 0x12, 0xFF])
 ZOOM_INQUIRY = bytes([0x81, 0x09, 0x04, 0x47, 0xFF])
@@ -120,9 +185,28 @@ def read_four(name):
     return read
 
 
-# name -> (inquiry, its reader, its reply's length)
+def read_one(name):
+    """A reader of `90 50 pp FF` (a mode) -> {name: pp}."""
+    def read(reply):
+        if len(reply) < 4 or reply[1] != 0x50:
+            return None
+        return {name: reply[2]}
+    return read
+
+
+def _inquiry(code):
+    return bytes([0x81, 0x09, 0x04, code, 0xFF])
+
+
+# name -> (inquiry, its reader, its reply's length). Settings come back as raw values: a mode's
+# byte (FOCUS_MODES, ...; a camera may answer one outside them, as the Tongveo's white balance
+# does, EE) or a position.
 READBACK = {"pan_tilt": (PAN_TILT_INQUIRY, read_pan_tilt, 11), "zoom": (ZOOM_INQUIRY, read_four("zoom"), 7),
-            "focus": (FOCUS_INQUIRY, read_four("focus"), 7)}
+            "focus": (FOCUS_INQUIRY, read_four("focus"), 7),
+            "focus_mode": (_inquiry(0x38), read_one("focus_mode"), 4),
+            "exposure": (_inquiry(0x39), read_one("exposure"), 4),
+            "white_balance": (_inquiry(0x35), read_one("white_balance"), 4),
+            **{name: (_inquiry(code), read_four(name), 7) for name, code in SETTING_CODES.items()}}
 
 
 def _clamp(v, lo, hi):
@@ -161,7 +245,8 @@ class Client:
         self.slots = {}                 # kind -> payload waiting, in the order first set
         self.readback = {}              # name -> raw value, as last read
         self.read_at = None             # clock() when readback last changed or was confirmed
-        self.unsupported = set()        # command kinds and readback names the camera refused
+        self.unsupported = set()        # command kinds the camera refused (a syntax error)
+        self.unread = set()             # readback names it refused: not asked for again
         self.error = None
         self.sent = []                  # (clock(), kind) of the commands sent, the last SENT_KEPT
         self.replied = None             # clock() of the last reply
@@ -172,6 +257,7 @@ class Client:
         self._last_send = -1e9
         self._next_poll = 0.0
         self._urgent = []               # commands to send now, ahead of everything (Stop)
+        self._once = []                 # readbacks to ask for once (ask)
         self._closed = False
         self._sock = None
         self._thread = threading.Thread(target=self._run, name=f"visca {address[0]}:{address[1]}", daemon=True)
@@ -193,12 +279,18 @@ class Client:
                 self.slots.pop(kind, None)
             self._urgent += [bytes(p) for p in payloads]
 
+    def ask(self, names):
+        """Ask for these readbacks once (the settings, read when the camera is found)."""
+        with self.lock:
+            self._once += [n for n in names if n in READBACK]
+
     def status(self):
-        """{"answering", "error", "unsupported", "readback", "read_at"} for the module."""
+        """{"answering", "error", "unsupported", "unread", "readback", "read_at"} for the module."""
         with self.lock:
             now = self.clock()
             return {"answering": self.replied is not None and now - self.replied < ANSWERING,
                     "error": self.error, "unsupported": sorted(self.unsupported),
+                    "unread": sorted(self.unread),
                     "readback": dict(self.readback), "read_at": self.read_at}
 
     def close(self, last=()):
@@ -284,8 +376,10 @@ class Client:
                 self._note_sent(now, kind)
         if now >= self._next_poll:
             self._next_poll = now + POLL
-            for name in self.inquiries:
-                if name not in self.unsupported:
+            with self.lock:
+                once, self._once = self._once, []
+            for name in (*self.inquiries, *once):
+                if name not in self.unread:
                     self._send(INQUIRY, READBACK[name][0])
                     self._pending.append((INQUIRY, name, now))
 
@@ -341,7 +435,7 @@ class Client:
             e = self._answered(self._pending[0] if self._pending else None)
             if e is not None and msg[2] == SYNTAX_ERROR:
                 with self.lock:
-                    self.unsupported.add(e[1])
+                    (self.unread if e[0] == INQUIRY else self.unsupported).add(e[1])
         # a completion (90 5y FF) is ignored: it may come before the move is done, or long after
 
     def _answered(self, entry):
