@@ -74,6 +74,9 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
   at the ends. The Wall stays even (the two still add up), but on real projectors that don't
   line up perfectly, a steeper curve hides the misalignment differently. On one Mapping alone
   the two fades no longer match, and the Wall shows a band.
+- Set **Blend check** to white on both Mappings (Check in the Mapping pane head): each shows
+  flat white through its soft edges, and the Wall shows one even field. Now turn Blend luminance
+  up again: the band shows plainly, with nothing else in the way.
 - Turn on **Test card** on both Mappings (T in the Mapping pane): each projector shows a grid,
   circles and its name and size, for lining the two up on a wall.
 - Turn on **Edit** (E): each surface's outline and corner handles are drawn into its output.

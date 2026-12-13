@@ -35,6 +35,8 @@
      "tip": "The blend gamma for blue, times the blend gamma"},
     {"id": "black_level", "type": "float", "range": [0, 0.25], "default": 0, "group": "Blend",
      "tip": "Lifts the black outside the soft edges, linear light, so the overlap's double black doesn't show as a grey band; 0 is off"},
+    {"id": "blend_check", "type": "choice", "choices": ["off", "white", "grey", "black"], "default": "off", "group": "Blend",
+     "tip": "Show a flat colour through the soft edges in place of the picture, to see the overlap on the wall: white or grey should look even across it, black shows only Black level"},
     {"id": "opacity", "type": "float", "range": [0, 1], "default": 1, "group": "Surfaces", "per_item": "surfaces",
      "tip": "How much of the surface shows over what is beneath it"},
     {"id": "visible", "type": "toggle", "default": true, "group": "Surfaces", "per_item": "surfaces",
