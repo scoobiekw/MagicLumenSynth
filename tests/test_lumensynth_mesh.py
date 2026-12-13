@@ -291,6 +291,7 @@ def test_a_weld_goes_with_its_surface_and_refuses_one_surface_alone(ctx):
 # --- Within the frame budget
 
 BARE_EDIT_S = 0.0006     # a bare corner pin's fastest edit on the maintainer's PC, idle
+SLOWER_AT_MOST = 3       # the allowance grows no further, so a slower edit can't hide a slower mesh
 
 
 def test_an_8x8_smooth_mesh_dragged_every_frame_fits_the_frame_budget(ctx):
@@ -301,10 +302,11 @@ def test_an_8x8_smooth_mesh_dragged_every_frame_fits_the_frame_budget(ctx):
     take turns frame by frame, so a burst of load from another process lands on both sides alike
     rather than on one side's whole run, and the fastest frame of each side is compared, the one
     with the least load on it. A busy CPU still runs all of it slower (with other suites running,
-    about 1.5 times: the mesh's 3 ms grows to 4.5), so the 4 ms allowance grows by how much slower
-    the bare edit, plain Python on this thread, runs here and now than BARE_EDIT_S."""
-    hosts = [make_host(ctx, size=(1920, 1080)) for _ in range(2)]
-    with hosts[0] as bare, hosts[1] as meshed:
+    about 1.5 times: the mesh's 2.9 ms grows to 4.3), so the 4 ms allowance grows by how much slower
+    the bare edit, plain Python on this thread, runs here and now than BARE_EDIT_S, up to
+    SLOWER_AT_MOST times."""
+    with make_host(ctx, size=(1920, 1080)) as bare, make_host(ctx, size=(1920, 1080)) as meshed:
+        hosts = [bare, meshed]
         for host in hosts:
             host.load_patch(mapped(surfaces({"to": TRAPEZOID})))
         meshed.apply_edits([mesh_edit(rows=8, cols=8, smooth=True)])
@@ -326,7 +328,7 @@ def test_an_8x8_smooth_mesh_dragged_every_frame_fits_the_frame_budget(ctx):
                     frames[host].append(time.perf_counter() - start)
                     edits[host].append(edited - start)
     bare_s, meshed_s = min(frames[bare]), min(frames[meshed])
-    slower = max(1.0, min(edits[bare]) / BARE_EDIT_S)
+    slower = min(max(1.0, min(edits[bare]) / BARE_EDIT_S), SLOWER_AT_MOST)
     # 4 ms (times how much slower the CPU is), or a quarter more where frames are slow anyway
     # (software GL, where the frame grows with the load by itself)
     assert meshed_s - bare_s < max(0.004 * slower, 0.25 * bare_s), (
