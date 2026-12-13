@@ -379,6 +379,46 @@ def test_a_usb_webcam_keeps_mjpg_for_hd_and_its_own_format_otherwise():
     assert mac.fourcc == "YUY2"
 
 
+@pytest.mark.parametrize("size", ["auto", "1080p", "2160p"])
+def test_uncompressed_asks_for_uyvy_then_yuy2_and_never_mjpg(size):
+    pytest.importorskip("cv2")
+    converter = FakeCamera(sends={"YUY2", "UYVY", "MJPG"}, starts="MJPG")
+    receives.choose_format(converter, size, "auto", platform="win32", format="uncompressed")
+    assert converter.fourcc == "UYVY"
+    yuy2_only = FakeCamera(sends={"YUY2", "MJPG"}, starts="MJPG")
+    receives.choose_format(yuy2_only, size, "auto", platform="win32", format="uncompressed")
+    assert yuy2_only.fourcc == "YUY2"
+    linux = FakeCamera(sends={"YUY2", "UYVY", "MJPG"}, starts="MJPG")
+    receives.choose_format(linux, size, "auto", platform="linux", format="uncompressed")
+    assert linux.fourcc == "YUY2"
+
+
+def test_uncompressed_refused_keeps_what_the_camera_had_and_says_so():
+    pytest.importorskip("cv2")
+    mjpg_only = FakeCamera(sends={"MJPG"}, starts="MJPG")
+    receives.choose_format(mjpg_only, "1080p", "auto", platform="win32", format="uncompressed")
+    assert mjpg_only.fourcc == "MJPG"
+    assert receives.describe_format("MJPG", "uncompressed") == "OpenCV, MJPG (asked for uncompressed: the camera refused)"
+    assert receives.describe_format("UYVY", "uncompressed") == "OpenCV, UYVY"
+    assert receives.describe_format("YUY2", "auto") == "OpenCV, YUY2"
+    assert receives.describe_format("YUY2", "mjpg") == "OpenCV, YUY2 (asked for mjpg: the camera refused)"
+
+
+def test_mjpg_asks_for_it_at_any_size():
+    pytest.importorskip("cv2")
+    webcam = FakeCamera(sends={"YUY2", "MJPG"})
+    receives.choose_format(webcam, "auto", platform="win32", format="mjpg")
+    assert webcam.fourcc == "MJPG"
+    webcam = FakeCamera(sends={"YUY2", "MJPG"})
+    receives.choose_format(webcam, "auto", platform="win32")               # auto, as before
+    assert webcam.fourcc == "YUY2"
+
+
+def test_camera_in_passes_its_format_to_the_receiver():
+    from lumensynth.services import CameraService
+    assert "format" in CameraService.options
+
+
 # ---- opening off the frame thread (MagicLumenSynth#168)
 
 class Blocked:

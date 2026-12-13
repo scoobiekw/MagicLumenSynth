@@ -152,6 +152,8 @@ def test_pyav_is_tried_on_windows_at_hd_sizes_only():
     assert receives.pyav_wanted({"size": "720p", "fps": "auto"}, platform="win32")
     assert not receives.pyav_wanted({"size": "auto", "fps": "auto"}, platform="win32")
     assert not receives.pyav_wanted({"size": "1080p", "fps": "auto"}, platform="darwin")
+    assert not receives.pyav_wanted({"size": "1080p", "fps": "auto", "format": "uncompressed"}, platform="win32")
+    assert receives.pyav_wanted({"size": "1080p", "fps": "auto", "format": "mjpg"}, platform="win32")
 
 
 class Opened:

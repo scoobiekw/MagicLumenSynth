@@ -3,6 +3,7 @@
     "size": ["auto", "720p", "1080p", "2160p"],
     "fps": ["auto", "30", "60", "25", "50"],
     "decoder": ["auto", "software"],
+    "format": ["auto", "mjpg", "uncompressed"],
     "fit": ["fit", "fill", "stretch", "native"]
   },
   "color": {

@@ -21,7 +21,10 @@ a texture shared on the GPU), and `swizzle` maps its channels to RGBA.
            (MJPG_SIZES) is read with PyAV instead, where PyAV is installed and the camera sends
            MJPG at that size (docs/camera-capture.md): a thread reads its MJPG packets, a pool of
            decoders (DECODERS) decodes them to YUV, and the newest frame is converted to RGB on
-           the GPU (YuvUpload). Otherwise, OpenCV, which says why in the status
+           the GPU (YuvUpload). Otherwise, OpenCV, which says why in the status. Its `format`
+           (FORMATS) can ask for MJPG at any size, or for uncompressed YUY2/UYVY, which a
+           camera-mapping scan wants (#344, #309: MJPG smears Gray code's finest stripes); then
+           OpenCV reads it, and the status says what the camera gave
 
 Texture In receives over the host's video system, the same as Video Out sends (sends.py): Spout
 on Windows and Syphon on macOS, chosen at run time and never stored in a patch.
@@ -321,11 +324,20 @@ def fourcc_of(cap):
     return (int(cap.get(cv2.CAP_PROP_FOURCC)) & 0xFFFFFFFF).to_bytes(4, "little").decode("latin-1")
 
 
-def choose_format(cap, size, fps="auto", platform=None):
-    """Set `cap` to `size` (a RESOLUTIONS key) and `fps` ("auto" or a number) in a format the
-    camera sends itself.
+FORMATS = ("auto", "mjpg", "uncompressed")      # Camera In's format choice
+UNCOMPRESSED = ("UYVY", "YUY2")                 # what "uncompressed" asks for, in turn
 
-    HD sizes ask for MJPG (HD over USB 2). Otherwise, on Windows, UYVY: some cameras only send
+
+def choose_format(cap, size, fps="auto", platform=None, format="auto"):
+    """Set `cap` to `size` (a RESOLUTIONS key) and `fps` ("auto" or a number) in a format the
+    camera sends itself, as `format` (FORMATS) asks.
+
+    "uncompressed" asks for UYVY, then YUY2 (the order on Windows, below; elsewhere YUY2 first,
+    V4L2's usual), and never MJPG: 1080p uncompressed needs USB 3, and a camera may drop its frame
+    rate for it, or refuse and keep what it had (fourcc_of() says what it got). "mjpg" asks for
+    MJPG at any size, "auto" at HD sizes only.
+
+    With "auto", HD sizes ask for MJPG (HD over USB 2). Otherwise, on Windows, UYVY: some cameras only send
     that (NDI Webcam, many capture cards), and asked for the YUY2 OpenCV picks they hand every
     app a black placeholder, about once a second, for as long as it reads them. A camera without
     UYVY keeps the format it had.
@@ -339,10 +351,26 @@ def choose_format(cap, size, fps="auto", platform=None):
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, RESOLUTIONS[size][1])
     if fps != "auto":
         cap.set(cv2.CAP_PROP_FPS, int(fps))
-    if RESOLUTIONS[size]:
+    windows = (platform or sys.platform) == "win32"
+    if format == "uncompressed":
+        for fourcc in UNCOMPRESSED if windows else UNCOMPRESSED[::-1]:
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))
+            if fourcc_of(cap) == fourcc:
+                return
+        return
+    if RESOLUTIONS[size] or format == "mjpg":
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-    if (platform or sys.platform) == "win32" and fourcc_of(cap) not in ("MJPG", "UYVY"):
+    if windows and fourcc_of(cap) not in ("MJPG", "UYVY"):
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"UYVY"))
+
+
+def describe_format(fourcc, format="auto"):
+    """Camera In's `via` when OpenCV reads it: "OpenCV, <format it got>", and, where the camera
+    refused the format asked for, that it did."""
+    got = fourcc.strip("\x00 ") or "?"
+    refused = ((format == "uncompressed" and got not in UNCOMPRESSED)
+               or (format == "mjpg" and got != "MJPG"))
+    return f"OpenCV, {got}" + (f" (asked for {format}: the camera refused)" if refused else "")
 
 
 class CameraReceiver(CpuReceiver):
@@ -350,7 +378,7 @@ class CameraReceiver(CpuReceiver):
     swizzle = "BGR1"
     via = "OpenCV"
 
-    def __init__(self, name, size="auto", fps="auto", decoder="auto"):     # decoder: PyAV's only
+    def __init__(self, name, size="auto", fps="auto", decoder="auto", format="auto"):     # decoder: PyAV's only
         names = camera_names()
         found = pick(names, name, virtual_camera)
         if found is None:
@@ -360,8 +388,9 @@ class CameraReceiver(CpuReceiver):
         self.cap = cv2.VideoCapture(names.index(found), camera_api())
         if not self.cap.isOpened():
             raise RuntimeError(f"couldn't open camera {found!r} (in use by another app?)")
-        choose_format(self.cap, size, fps)
+        choose_format(self.cap, size, fps, format=format)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        self.via = describe_format(fourcc_of(self.cap), format)
         self.source = found
         self._lock, self._frame, self._running = threading.Lock(), None, True
         self._thread = threading.Thread(target=self._read, name=f"camera {found}", daemon=True)
@@ -575,8 +604,10 @@ class YuvUpload:
 
 
 def pyav_wanted(options, platform=None):
-    """Whether Camera In tries PyAV for these options: on Windows, at an HD size."""
-    return (platform or sys.platform) == "win32" and options.get("size") in MJPG_SIZES
+    """Whether Camera In tries PyAV for these options: on Windows, at an HD size, unless it asks
+    for uncompressed (OpenCV reads that)."""
+    return ((platform or sys.platform) == "win32" and options.get("size") in MJPG_SIZES
+            and options.get("format", "auto") != "uncompressed")
 
 
 DECODER_CHOICES = ("auto", "software")      # Camera In's decoder: auto is NVIDIA's where there is one
@@ -646,7 +677,7 @@ class PyavCameraReceiver(Receiver):
     the camera doesn't send MJPG at `size`; Camera In then reads it with OpenCV."""
     top_first = True
 
-    def __init__(self, name, size, fps="auto", decoder="auto", workers=DECODERS):
+    def __init__(self, name, size, fps="auto", decoder="auto", format="auto", workers=DECODERS):
         try:
             import av
         except ImportError as e:
@@ -720,7 +751,7 @@ def open_camera(name, options, platform=None):
             why = str(e) or type(e).__name__
     receiver = CameraReceiver(name, **options)
     if why:
-        receiver.via = f"OpenCV (not PyAV: {why})"
+        receiver.via = f"{receiver.via} (not PyAV: {why})"
     return receiver
 
 
