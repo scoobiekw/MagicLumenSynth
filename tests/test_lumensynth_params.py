@@ -336,3 +336,64 @@ def test_a_weight_weighs_floats_that_arent_rates_or_whole(tmp_path, weighs, why)
         ' "passes": [{"fragment": "x.frag"}]}')
     with pytest.raises(ManifestError, match="weighs"):
         load_manifest(folder)
+
+
+# /now and /glide (scoobiekw/MagicLumenSynth#328): a timeline's automation draws its own curve,
+# about 50 values a second; each starting a new glide would arrive smoothed and late.
+
+def test_a_value_sent_to_now_is_there_on_the_next_frame_without_its_glide(host):
+    seen(host, 1.0)
+    assert host.apply_control_message("/lumensynth/dial1/level/now", [6.0])
+    assert seen(host, 1.0 + 1 / 60)["level"] == pytest.approx(6.0)       # no 0.5 s glide
+    assert host.apply_control_message("/lumensynth/dial1/level/norm/now", [0.25])
+    assert seen(host, 1.0 + 2 / 60)["level"] == pytest.approx(2.5)
+    assert host.apply_control_message("/lumensynth/dial1/level", [8.0])  # the plain address still glides
+    assert seen(host, 1.0 + 2 / 60 + 0.25)["level"] == pytest.approx(5.25)
+
+
+def test_now_on_a_choice_or_toggle_sets_it_as_usual_and_a_trigger_has_none(host):
+    assert host.apply_control_message("/lumensynth/dial1/mode/now", ["hard"])
+    assert host.apply_control_message("/lumensynth/dial1/on/now", [1])
+    now = seen(host, 1.0)
+    assert (now["mode"], now["on"]) == (1, 1)
+    assert not host.apply_control_message("/lumensynth/dial1/fire/now", [])
+
+
+def test_a_stream_to_now_follows_the_drawn_curve_frame_by_frame(host):
+    """A Chataigne Mapping layer at 50 Hz: each frame shows the last value sent before it."""
+    seen(host, 1.0)
+    for i in range(1, 20):
+        drawn = 10 * i / 20
+        host.apply_control_message("/lumensynth/dial1/level/now", [drawn])
+        assert seen(host, 1.0 + i / 50)["level"] == pytest.approx(drawn)
+
+
+def test_now_skips_a_weighed_floats_ease_and_stops_it(weighty):
+    weighty.apply_control_message("/lumensynth/w1/x", [1.0])
+    weighed(weighty, 1.25)                                       # on its way, moving
+    weighty.apply_control_message("/lumensynth/w1/x/now", [-1.0])
+    assert weighed(weighty)["x"] == pytest.approx(-1.0)
+    assert weighed(weighty, 1.5)["x"] == pytest.approx(-1.0)    # no momentum carried past it
+
+
+def test_glide_sets_a_floats_glide_time_in_the_patch_and_saves_it(host):
+    seen(host, 1.0)
+    assert host.apply_control_message("/lumensynth/dial1/level/glide", [0])
+    host.apply_control_message("/lumensynth/dial1/level", [6.0])
+    assert seen(host, 1.0 + 1 / 60)["level"] == pytest.approx(6.0)        # glide 0: there at once
+    assert host.patch()["instances"][0]["glide"] == {"level": 0.0}
+    assert host.apply_control_message("/lumensynth/dial1/level/glide", ["2"])     # as text, as from a text field
+    host.apply_control_message("/lumensynth/dial1/level", [10.0])
+    assert seen(host, 1.0 + 1 / 60 + 0.5)["level"] == pytest.approx(7.0)  # 6 -> 10 over 2 s: a quarter
+    assert host.apply_control_message("/lumensynth/dial1/level/glide", [])      # back to the module's 0.5 s
+    assert "level" not in host.patch()["instances"][0]["glide"]
+    assert host.apply_control_message("/lumensynth/dial1/level/glide", [1000])
+    assert host.patch()["instances"][0]["glide"] == {"level": 60.0}             # clamped
+
+
+def test_glide_takes_seconds_on_floats_only(host):
+    assert not host.apply_control_message("/lumensynth/dial1/level/glide", [-1])
+    assert not host.apply_control_message("/lumensynth/dial1/level/glide", ["soon"])
+    assert not host.apply_control_message("/lumensynth/dial1/mode/glide", [0])
+    assert not host.apply_control_message("/lumensynth/dial1/fire/glide", [0])
+    assert "glide" not in host.patch()["instances"][0] or host.patch()["instances"][0]["glide"] == {}

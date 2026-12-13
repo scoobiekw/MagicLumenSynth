@@ -115,6 +115,7 @@ class Glide:
 
 
 WEIGHT_RATE = 4.0     # the mass's natural frequency is this over the weight: 1 - 5/e^4, 90% there
+GLIDE_MAX = 60.0      # seconds: the longest glide time a control message sets (set_glide)
 
 
 def _numeric(text):
@@ -328,8 +329,10 @@ class Values:
             return None
         return None
 
-    def set(self, pid, args, norm=False):
-        """Apply a control value; True if it was one. Triggers fire on any message."""
+    def set(self, pid, args, norm=False, now=False):
+        """Apply a control value; True if it was one. Triggers fire on any message. `now`: a float
+        is there at once, with no glide, and a weighed float without its mass's ease (/now, for a
+        timeline's automation, which sends its own curve: #328)."""
         p = self.manifest.parameter(pid)
         if p is None:
             return False
@@ -347,7 +350,24 @@ class Values:
         if p.absorbs:
             self._absorb(pid, *p.absorbs)
         if pid in self.glides:
-            self.glides[pid].set(v, self.glide_time(p))
+            self.glides[pid].set(v, 0.0 if now else self.glide_time(p))
+        if now and pid in self.masses:
+            self.masses[pid].position, self.masses[pid].velocity = _motion(p, self.glides[pid].value), 0.0
+        return True
+
+    def set_glide(self, pid, args):
+        """Set float pid's glide time in this patch to args[0] seconds (0 .. GLIDE_MAX, clamped),
+        or back to its manifest's with no args (/glide: #328). True if it was one."""
+        p = self.manifest.parameter(pid)
+        if p is None or p.type != "float":
+            return False
+        if not args:
+            self.glide_override.pop(p.id, None)
+            return True
+        v = number(args[0]) if not isinstance(args[0], str) else _numeric(args[0])
+        if v is None or v < 0:
+            return False
+        self.glide_override[p.id] = min(v, GLIDE_MAX)
         return True
 
     def scale(self, pid, factor):

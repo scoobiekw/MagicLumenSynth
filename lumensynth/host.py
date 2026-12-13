@@ -66,6 +66,11 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none; see fire); one that
                                            "takes" a float (manifest.py) sets it to its argument first
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
+    /lumensynth/<instance>/<param>/now     the value with no glide (and no weight's ease): there on
+    /lumensynth/<instance>/<param>/norm/now   the next frame, for a timeline's automation (#328);
+                                           a quantized parameter still waits for its point
+    /lumensynth/<instance>/<param>/glide <s>   its glide time in this patch, 0-60 s (no args: back
+                                           to the module's); saved with the patch
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (no args: back
                                            to its manifest's range); its slider and /norm cover it
@@ -261,6 +266,8 @@ INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses a
 HOST_IDS = ("transport",)       # ids whose addresses the host takes first (/lumensynth/transport/...)
 log = logging.getLogger("lumensynth.control")
 NOT_A_VALUE = "not a value it takes"
+NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
+NORM_SUFFIXES = ("norm", "norm/now")            # a value as 0..1 through its curve
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
@@ -947,8 +954,8 @@ class Host:
 
     def resolve(self, address):
         """(instance, parameter, suffix) for a control address, or None if the host has no such
-        parameter. suffix is "", "norm", "depth", "range", a rate's "halve" or "double", or a
-        modulator's "mod/<setting>[/norm]". A
+        parameter. suffix is "", "norm", "depth", "range", a rate's "halve" or "double", a
+        modulator's "mod/<setting>[/norm]", "now", "norm/now" or "glide". A
         Group's Control's address (/lumensynth/<group>/<control>...) gives its inner parameter's."""
         parts = [p for p in address.lower().split("/") if p]
         if len(parts) not in (3, 4, 5, 6) or parts[0] != PREFIX.strip("/"):
@@ -961,8 +968,8 @@ class Host:
         p = inst.manifest.parameter(parts[2]) if inst else None
         mod = len(parts) >= 5 and parts[3] == "mod" and parts[4] in MOD_SETTINGS and (
             len(parts) == 5 or (parts[5] == "norm" and parts[4] in NORM_SETTINGS))
-        if p is None or not (suffix in ("", "norm", "depth") or mod or (suffix == "range" and p.type == "float")
-                             or (suffix in SCALES and p.rate)):
+        if p is None or not (suffix in ("", "norm", "depth") or mod or (suffix in ("range", "glide") and p.type == "float")
+                             or (suffix in SCALES and p.rate) or (suffix in NOW_SUFFIXES and p.type != "trigger")):
             return None
         return inst, p, suffix
 
@@ -982,6 +989,8 @@ class Host:
                     if suffix == "" and p.takes and args:       # its argument sets that float first
                         inst.values.set(p.takes, args[:1])
                     ok = suffix == "" and self._fire(inst, p)
+                elif suffix == "glide":
+                    ok = inst.values.set_glide(p.id, args)
                 elif suffix == "range":
                     ok = inst.values.set_range(p.id, args)
                     if ok:
@@ -994,13 +1003,13 @@ class Host:
                     setting = suffix.split("/")[1]
                     ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
                 elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
-                    ok = self._hold_value(inst, p, args, norm=suffix == "norm")     # waits for Take
+                    ok = self._hold_value(inst, p, args, norm=suffix in NORM_SUFFIXES)     # waits for Take
                 elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
-                    ok = self._queue_value(inst, p, args, norm=suffix == "norm")
+                    ok = self._queue_value(inst, p, args, norm=suffix in NORM_SUFFIXES)
                 elif suffix == "depth":
                     ok = inst.values.set_depth(p.id, args)
                 else:
-                    ok = inst.values.set(p.id, args, norm=suffix == "norm")
+                    ok = inst.values.set(p.id, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
                     if ok:
                         self.fades.stop(inst, p.id)         # a hand on it stops an Auto
                     if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now

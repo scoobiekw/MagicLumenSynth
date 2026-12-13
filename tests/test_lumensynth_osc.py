@@ -221,3 +221,16 @@ def test_unknown_addresses_are_logged_and_send_nothing(rig, host, ctl, caplog):
     assert not server.handle("/lumensynth/nobody/spacing", [0.1])
     assert "/lumensynth/nobody/spacing" in caplog.text
     assert ctl.received() == []
+
+
+def test_a_value_sent_to_now_lands_unglided_and_isnt_echoed_to_its_sender(rig, host, ctl):
+    """#328: a timeline's automation goes to /now (and /norm/now); feedback treats it as the
+    value's own address."""
+    server, _ = rig
+    server.handle("/lumensynth/pattern1/opacity", [0.5], sender="127.0.0.1")     # first contact: a full sync
+    ctl.received()
+    assert server.handle("/lumensynth/pattern1/opacity/norm/now", [0.25], sender="127.0.0.1")
+    assert ctl.received() == []
+    host.run_frame()
+    inst = host.graph.instances["pattern1"]
+    assert inst.values.current(inst.manifest.parameter("opacity")) == pytest.approx(0.25)    # no glide
