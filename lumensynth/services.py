@@ -773,9 +773,9 @@ class MappingService(SendService):
         if key != self._pattern_key:
             if self.pattern is not None:
                 self.pattern.release()
-            grey = scan_module.draw(pattern, size)[::-1].astype(np.float16) / 255     # GL: bottom row first
-            rgba = np.dstack([grey, grey, grey, np.ones_like(grey)])
-            self.pattern = self.graph.ctx.texture(size, 4, np.ascontiguousarray(rgba).tobytes(), dtype="f2")
+            grey = np.ascontiguousarray(scan_module.draw(pattern, size)[::-1])    # GL: bottom row first
+            self.pattern = self.graph.ctx.texture(size, 1, grey.tobytes(), dtype="f1")     # 0 or 1, one byte a pixel
+            self.pattern.swizzle = "RRR1"
             self.pattern.filter = (moderngl.NEAREST, moderngl.NEAREST)
             self._pattern_key = key
         self.pattern.use(0)

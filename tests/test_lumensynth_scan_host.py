@@ -22,7 +22,7 @@ from lumensynth.receives import CpuReceiver  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_mapping_blend import TEST_MODULES  # noqa: E402
 
-SIZE = (128, 8)
+SIZE = (125, 9)                  # widths not a multiple of 4: rows packed tight
 
 
 @pytest.fixture(scope="module")

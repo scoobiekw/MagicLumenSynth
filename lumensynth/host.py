@@ -1645,7 +1645,8 @@ class Host:
                     patterns[mid] = pattern
 
             def done(s):
-                self.receives.remove_tap(tap)
+                with self.lock:                 # the frame thread reads the receivers
+                    self.receives.remove_tap(tap)
                 if s.result is not None and folder is not None:
                     try:
                         scanner_module.save(scanner_module.path_for(folder, info["mapping"]), s.result, info)
