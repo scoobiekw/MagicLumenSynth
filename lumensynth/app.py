@@ -105,7 +105,7 @@ HTTP API (JSON in and out):
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
                               {"action": "identify"}: each screen's number on it -> {"ok"};
                               {"action": "blend_plan", "ids", "columns", "rows", "overlap"? |
-                              "overlap_px"?}: what the blend helper would do -> {"ok", "plan"}
+                              "overlap_px"?, "footprints"?, "align"?}: what the blend helper would do -> {"ok", "plan"}
   POST /api/graph/tidy        {}: lay out every box of the node graph (node_graph.tidy) as one
                               live edit, one undo step ("Tidy"); {"ok", "frame", "positions"}
   POST /api/graph/copy        {"ids"}: Copy (node_graph.copy_text): {"ok", "text"}, the boxes as
@@ -203,7 +203,7 @@ from .clock import MAX_BEATS_PER_BAR
 from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
                    MEASURE_TRIGGER, SWAP_ADDRESS,
                    PARAM_ADDRESS, PICK_ADDRESS,
-                   PRESET_ADDRESS, SALVO_ADDRESS,
+                   PRESET_ADDRESS, PTZ_ADDRESS, SALVO_ADDRESS,
                    STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
@@ -259,6 +259,7 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "salvo_save": SALVO_ADDRESS.replace("{action}", "save"),          # a Matrix's: {instance} to fill in
     "salvo_load": SALVO_ADDRESS.replace("{action}", "load"),
+    "ptz": PTZ_ADDRESS,                                                   # a PTZ's: {instance}, {action}
     "swap": SWAP_ADDRESS,                                                   # {instance}: a Group; <name>
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # deprecated: <input> <name>
     "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
@@ -1014,13 +1015,15 @@ class App:
         "save" or "load" with "instance" and "name" (Host.save_mapping, load_mapping) -> {"ok",
         "name", "frame"} or {"ok": false, "error"}; "identify": each screen's number on it, for
         the projector windows (Host.identify_screens) -> {"ok"}; "blend_plan" with the blend
-        helper's "ids", "columns", "rows" and "overlap" or "overlap_px" (Host.blend_plan) ->
+        helper's "ids", "columns", "rows", "overlap" or "overlap_px", and "footprints" and "align"
+        (Host.blend_plan) ->
         {"ok", "plan"}."""
         action = body.get("action", "list")
         try:
             if action == "blend_plan":
                 return {"ok": True, "plan": host.blend_plan(body.get("ids"), body.get("columns"), body.get("rows"),
-                                                            body.get("overlap"), body.get("overlap_px"))}
+                                                            body.get("overlap"), body.get("overlap_px"),
+                                                            body.get("footprints"), body.get("align"))}
             if action == "list":
                 return {"ok": True, "names": host.mapping_names()}
             if action == "identify":
