@@ -1118,7 +1118,9 @@ ALIGNS = ("start", "centre", "end")     # an unmatched row's parts, down (a colu
 def unmatched(columns, rows, sizes, footprints=None, overlap=None, overlap_px=None):
     """Whether the blend helper lays these Mappings out by their own sizes (unmatched(), #352):
     a row or a column of Mappings of different sizes, or any row or column given `footprints`.
-    A grid of different sizes keeps the share layout (blend()), with an overlap as a share."""
+    A grid of different sizes keeps the share layout (blend()), with an overlap as a share.
+    Raises MappingError, for a bad grid too."""
+    _grid(columns, rows)
     if columns > 1 and rows > 1:
         if footprints is not None or (overlap_px is not None and len({tuple(s) for s in sizes}) > 1):
             raise MappingError("Mappings of different sizes, or with footprints, are blended a row or a "

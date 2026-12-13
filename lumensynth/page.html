@@ -2987,8 +2987,11 @@ const mappingPane = (() => {
       .map(([v, t]) => new Option(t, v)));
     Object.values(blendFields).forEach(f => { f.oninput = askBlendPlan; });
     blendFields.align.onchange = askBlendPlan;
-    blendFields.feet.onchange = () => {     // footprints on or off: the overlap's unit changes, so back to the default
-      blendFields.ox.value = blendFields.oy.value = "";
+    let feetOn = false;                     // footprints on or off: the overlap's unit changes, so back to the default
+    blendFields.feet.oninput = () => {
+      const on = blendFields.feet.value.trim() !== "";
+      if (on !== feetOn) blendFields.ox.value = blendFields.oy.value = "";
+      feetOn = on;
       askBlendPlan();
     };
     const blendRow = el("div", {className: "row"}), overlapRow = el("div", {className: "row"}), fitRow = el("div", {className: "row"});

@@ -1978,7 +1978,6 @@ class Host:
         raws = self._blend_mappings(before, e.get("ids"))
         try:
             sizes = self._blend_sizes(raws)
-            mapping_module._grid(e.get("columns"), e.get("rows"))
             if mapping_module.unmatched(e["columns"], e["rows"], sizes, e.get("footprints"), e.get("overlap"),
                                         e.get("overlap_px")):     # unmatched projectors (#352)
                 blended = mapping_module.blend_unmatched(
@@ -2021,7 +2020,6 @@ class Host:
                                                        for i in self.graph.instances.values()]}, ids)
             try:
                 sizes = self._blend_sizes(raws)
-                mapping_module._grid(columns, rows)
                 if mapping_module.unmatched(columns, rows, sizes, footprints, overlap, overlap_px):
                     kw = {"footprints": footprints, "overlap": overlap, "overlap_px": overlap_px, "align": align}
                     return mapping_module.plan_unmatched(columns, rows, self.size, sizes,
