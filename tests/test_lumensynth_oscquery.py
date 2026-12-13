@@ -325,7 +325,7 @@ def test_path_events_name_the_topmost_node_added_or_removed():
 
 
 def test_each_float_has_a_glide_time_node_that_sets_its_glide(server, host):
-    """#331: Chataigne's OSCQuery module can turn a parameter's glide off, so automation sent to
+    """#328: Chataigne's OSCQuery module can turn a parameter's glide off, so automation sent to
     its plain address lands as drawn. The node is beside the parameter, not under it: Chataigne
     makes a node with CONTENTS a container and drops its value."""
     tree = server.tree()[0]

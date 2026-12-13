@@ -71,7 +71,7 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            a quantized parameter still waits for its point
     /lumensynth/<instance>/<param>/glide <s>   its glide time in this patch, 0-60 s (no args: back
                                            to the module's); saved with the patch
-    /lumensynth/<instance>/glide/<param> <s>   the same, as OSCQuery lists it (oscquery.py: #331)
+    /lumensynth/<instance>/glide/<param> <s>   the same, as OSCQuery lists it (oscquery.py: #328)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (no args: back
                                            to its manifest's range); its slider and /norm cover it

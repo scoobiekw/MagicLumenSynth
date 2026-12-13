@@ -20,7 +20,7 @@ names). A Router's outputs (a Bus router's program and preview) are choices of i
 "1" up to the highest wired one. A Group's Controls are nodes at the Group's address, as their
 inner parameters. The host's tap, link, beats_per_bar and stage_white are nodes too.
 An instance's floats' glide times are nodes under <instance>/glide/<param> (seconds, 0 to
-params.GLIDE_MAX; #331): an OSCQuery client can set them, as /lumensynth/<instance>/<param>/glide,
+params.GLIDE_MAX; #328): an OSCQuery client can set them, as /lumensynth/<instance>/<param>/glide,
 but not nest them under the parameter, since Chataigne makes a node with CONTENTS a container and
 drops its value. Glide 0 lets a timeline's automation, sent to the plain address, land as drawn.
 
@@ -102,7 +102,7 @@ def _leaf(path, p, values, description=None):
 
 
 def _glide(path, p, values):
-    """A float's glide-time node (<instance>/glide/<param>: #331)."""
+    """A float's glide-time node (<instance>/glide/<param>: #328)."""
     return {"FULL_PATH": path, "TYPE": "f", "ACCESS": READ_WRITE, "VALUE": [float(values.glide_time(p))],
             "RANGE": [{"MIN": 0.0, "MAX": GLIDE_MAX}], "UNIT": ["s"], "CLIPMODE": ["both"],
             "DESCRIPTION": f"{p.name or p.id}: glide time"}
