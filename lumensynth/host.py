@@ -2102,6 +2102,7 @@ class Host:
                 raise ValueError(f"{inst.name!r} has no surface {surface_id!r}")
             s["to"], s["mesh"] = solved["to"], solved["mesh"]
             s["camera"] = {"quad": q, "rows": rows, "cols": cols, "light": self._light(scan_info, result)}
+            mapping.pop(mapping_module.BLEND_MAP, None)     # made for the surfaces as they were (#365)
             iid = inst.id
         self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": mapping}], label="Camera map")
 
