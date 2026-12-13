@@ -66,6 +66,12 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none; see fire); one that
                                            "takes" a float (manifest.py) sets it to its argument first
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (floats, choices)
+    /lumensynth/<instance>/<param>/now     the value with no glide (and no weight's ease): there on
+    /lumensynth/<instance>/<param>/norm/now   the next frame, for a timeline's automation (#328);
+                                           a quantized parameter still waits for its point
+    /lumensynth/<instance>/<param>/glide <s>   its glide time in this patch, 0-60 s (no args: back
+                                           to the module's); saved with the patch
+    /lumensynth/<instance>/glide/<param> <s>   the same, as OSCQuery lists it (oscquery.py: #328)
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (no args: back
                                            to its manifest's range); its slider and /norm cover it
@@ -213,6 +219,7 @@ import os
 import re
 import secrets
 import threading
+import time
 import zlib
 
 import moderngl
@@ -228,7 +235,7 @@ from . import ffgl, ffgl_host, ffgl_sources, shader_import, shader_sources
 from .measurements import Measurements
 from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
-from .messages import PREFIX, address_key, first_number, whole
+from .messages import PREFIX, IgnoredLog, address_key, first_number, whole
 from . import compositor as compositor_module
 from . import edits as edits_module
 from . import graph_history
@@ -269,8 +276,28 @@ BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this c
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 HOST_IDS = ("transport",)       # ids whose addresses the host takes first (/lumensynth/transport/...)
+FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
+
+
+class _Job:
+    """Work another thread hands the next frame (Host.at_next_frame)."""
+
+    def __init__(self, fn):
+        self.fn, self.done, self.taken = fn, threading.Event(), False
+        self.result = self.error = None
+
+    def run(self):
+        try:
+            self.result = self.fn()
+        except Exception as e:      # handed back to the thread that asked
+            self.error = e
+        self.done.set()
+
+
 log = logging.getLogger("lumensynth.control")
 NOT_A_VALUE = "not a value it takes"
+NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
+NORM_SUFFIXES = ("norm", "norm/now")            # a value as 0..1 through its curve
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
@@ -480,6 +507,10 @@ class Host:
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
+        self._ignored = IgnoredLog(log)     # "ignored control message", a stream's summarised
+        self._jobs = []                     # [_Job] for the next frame to run first (at_next_frame)
+        self._jobs_lock = threading.Lock()
+        self._frame_at = None               # (time.monotonic(), thread id) of the last frame's start
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
                                             # on the frame thread before the frame runs
         self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
@@ -927,9 +958,16 @@ class Host:
             self.apply_control_message(target, args)        # its Trigger (measure_triggers.py)
 
     def run_frame(self):
-        """Run a frame at the clock's time; a patch a control message loaded from another thread
-        loads first."""
+        """Run a frame at the clock's time; work handed to it (at_next_frame), then a patch a control
+        message loaded from another thread, come first."""
         with self.lock:
+            self._frame_at = (time.monotonic(), threading.get_ident())
+            with self._jobs_lock:
+                jobs, self._jobs = self._jobs, []
+                for job in jobs:
+                    job.taken = True
+            for job in jobs:              # OSC's batches (at_next_frame): before a patch they load
+                job.run()
             pending, self._pending_patch = self._pending_patch, None
             if pending is not None:
                 try:
@@ -950,6 +988,32 @@ class Host:
         if faded:
             self._changed()                 # where an Auto ended is kept
 
+    def at_next_frame(self, fn, wait=FRAMES_STALE):
+        """fn()'s result, run on the frame thread at the start of the next frame (under the lock,
+        so what it changes lands in that frame), or on this thread if frames aren't running
+        (none started in the last FRAMES_STALE s, or none takes it within `wait` s). The OSC
+        server's batches come this way (#329): applied between frames from another thread, a
+        stream of 500 messages a second fought the frame for the lock and made frames late.
+        Raises what fn raises."""
+        at = self._frame_at
+        if at is None or at[1] == threading.get_ident() or time.monotonic() - at[0] > FRAMES_STALE:
+            return fn()
+        job = _Job(fn)
+        with self._jobs_lock:
+            self._jobs.append(job)
+        if not job.done.wait(wait):
+            with self._jobs_lock:
+                mine = not job.taken
+                if mine:
+                    job.taken = True
+                    self._jobs.remove(job)
+            if mine:                        # the frames stopped: run it here
+                return fn()
+            job.done.wait()
+        if job.error is not None:
+            raise job.error
+        return job.result
+
     # ------------------------------------------------------------ control path
     def _instance(self, name):
         if self.graph is None:
@@ -965,12 +1029,16 @@ class Host:
 
     def resolve(self, address):
         """(instance, parameter, suffix) for a control address, or None if the host has no such
-        parameter. suffix is "", "norm", "depth", "range", a rate's "halve" or "double", or a
-        modulator's "mod/<setting>[/norm]". A
+        parameter. suffix is "", "norm", "depth", "range", a rate's "halve" or "double", a
+        modulator's "mod/<setting>[/norm]", "now", "norm/now" or "glide". A
         Group's Control's address (/lumensynth/<group>/<control>...) gives its inner parameter's."""
         parts = [p for p in address.lower().split("/") if p]
         if len(parts) not in (3, 4, 5, 6) or parts[0] != PREFIX.strip("/"):
             return None
+        if len(parts) == 4 and parts[2] == "glide":             # OSCQuery's <instance>/glide/<param>
+            owner = self._instance(parts[1])
+            if owner is not None and owner.manifest.parameter("glide") is None:
+                parts = [parts[0], parts[1], parts[3], "glide"]
         suffix = "/".join(parts[3:])
         inner = groups_module.target(self.fields, parts[1], parts[2]) if self._instance(parts[1]) is None else None
         if inner is not None:
@@ -979,56 +1047,74 @@ class Host:
         p = inst.manifest.parameter(parts[2]) if inst else None
         mod = len(parts) >= 5 and parts[3] == "mod" and parts[4] in MOD_SETTINGS and (
             len(parts) == 5 or (parts[5] == "norm" and parts[4] in NORM_SETTINGS))
-        if p is None or not (suffix in ("", "norm", "depth") or mod or (suffix == "range" and p.type == "float")
-                             or (suffix in SCALES and p.rate)):
+        if p is None or not (suffix in ("", "norm", "depth") or mod or (suffix in ("range", "glide") and p.type == "float")
+                             or (suffix in SCALES and p.rate) or (suffix in NOW_SUFFIXES and p.type != "trigger")):
             return None
         return inst, p, suffix
 
     def apply_control_message(self, address, args):
         """Apply one control message (see the module docstring); True if it changed something
-        the host knows. This is the path the OSC server uses."""
+        the host knows. This is the path the page and MIDI use (OSC: apply_control_messages)."""
         with self.lock:
-            done = self._host_message(address, args)
-            found = self.resolve(address) if done is None else None
-            if done is not None:
-                ok, why = done
-            elif found is None:
-                ok, why = False, "unknown address"
+            ok = self._control_message(address, args)
+        if ok:
+            self._changed()
+        return ok
+
+    def apply_control_messages(self, messages):
+        """Apply [(address, args)] in order, under one hold of the lock, and tell the listeners
+        (feedback, OSCQuery, MIDI feedback, the session) once at the end: the OSC server's path,
+        so a timeline's stream of hundreds a second costs one diff per batch, not one per
+        message (#329). A list of whether each changed something."""
+        with self.lock:
+            oks = [self._control_message(address, args) for address, args in messages]
+        if any(oks):
+            self._changed()
+        return oks
+
+    def _control_message(self, address, args):
+        """apply_control_message's work, under the lock, without telling the listeners."""
+        done = self._host_message(address, args)
+        found = self.resolve(address) if done is None else None
+        if done is not None:
+            ok, why = done
+        elif found is None:
+            ok, why = False, "unknown address"
+        else:
+            inst, p, suffix = found
+            if p.type == "trigger":
+                if suffix == "" and p.takes and args:       # its argument sets that float first
+                    inst.values.set(p.takes, args[:1])
+                ok = suffix == "" and self._fire(inst, p)
+            elif suffix == "glide":
+                ok = inst.values.set_glide(p.id, args)
+            elif suffix == "range":
+                ok = inst.values.set_range(p.id, args)
+                if ok:
+                    self.fades.stop(inst, p.id)         # an Auto running stops inside the new Range
+            elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
+                ok = inst.values.scale(p.id, SCALES[suffix])
+                if ok:
+                    self.fades.stop(inst, p.id)
+            elif suffix.startswith("mod/"):
+                setting = suffix.split("/")[1]
+                ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
+            elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
+                ok = self._hold_value(inst, p, args, norm=suffix in NORM_SUFFIXES)     # waits for Take
+            elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
+                ok = self._queue_value(inst, p, args, norm=suffix in NORM_SUFFIXES)
+            elif suffix == "depth":
+                ok = inst.values.set_depth(p.id, args)
             else:
-                inst, p, suffix = found
-                if p.type == "trigger":
-                    if suffix == "" and p.takes and args:       # its argument sets that float first
-                        inst.values.set(p.takes, args[:1])
-                    ok = suffix == "" and self._fire(inst, p)
-                elif suffix == "range":
-                    ok = inst.values.set_range(p.id, args)
-                    if ok:
-                        self.fades.stop(inst, p.id)         # an Auto running stops inside the new Range
-                elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
-                    ok = inst.values.scale(p.id, SCALES[suffix])
-                    if ok:
-                        self.fades.stop(inst, p.id)
-                elif suffix.startswith("mod/"):
-                    setting = suffix.split("/")[1]
-                    ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
-                elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
-                    ok = self._hold_value(inst, p, args, norm=suffix == "norm")     # waits for Take
-                elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
-                    ok = self._queue_value(inst, p, args, norm=suffix == "norm")
-                elif suffix == "depth":
-                    ok = inst.values.set_depth(p.id, args)
-                else:
-                    ok = inst.values.set(p.id, args, norm=suffix == "norm")
-                    if ok:
-                        self.fades.stop(inst, p.id)         # a hand on it stops an Auto
-                    if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
-                        self._release_held(set(map(id, self.graph.instances.values())))
-                why = NOT_A_VALUE
+                ok = inst.values.set(p.id, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
+                if ok:
+                    self.fades.stop(inst, p.id)         # a hand on it stops an Auto
+                if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
+                    self._release_held(set(map(id, self.graph.instances.values())))
+            why = NOT_A_VALUE
         if not ok:
-            log.warning("ignored control message %s %s: %s", address, list(args), why)
-            return False
-        self._changed()
-        return True
+            self._ignored.warn(address, args, why)
+        return bool(ok)
 
     def _host_message(self, address, args):
         """The host-level messages (patch load, the Stage white, the master clock's and the
@@ -2452,6 +2538,13 @@ class Host:
         (host locked): each is its own Mapping's undo step. Raises ManifestError."""
         raws = self._blend_mappings(before, e.get("ids"))
         try:
+            sizes = self._blend_sizes(raws)
+            if mapping_module.unmatched(e["columns"], e["rows"], sizes, e.get("footprints"), e.get("overlap"),
+                                        e.get("overlap_px")):     # unmatched projectors (#352)
+                blended = mapping_module.blend_unmatched(
+                    [mapping_module.of(raw) for raw in raws], e["columns"], e["rows"], sizes,
+                    **{k: e[k] for k in ("footprints", "overlap", "overlap_px", "align") if e.get(k) is not None})
+                return [{"op": mapping_module.MAP, "id": raw["id"], "mapping": m} for raw, m in zip(raws, blended)]
             shares = mapping_module.blend_shares(self._blend_sizes(raws), e.get("overlap"), e.get("overlap_px"),
                                                  e.get("columns"), e.get("rows"))
             blended = mapping_module.blend([mapping_module.of(raw) for raw in raws], e.get("columns"),
@@ -2478,16 +2571,21 @@ class Host:
             raise ManifestError("the blend helper names each Mapping once")
         return raws
 
-    def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None):
+    def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None, footprints=None, align=None):
         """What the blend helper would do with these Mappings on this canvas (mapping.blend_plan:
-        their parts, stretch, and the canvas or overlap that keeps pixels square), for the Mapping
-        pane's preview. Raises ValueError."""
+        their parts, stretch, and the canvas or overlap that keeps pixels square; for a row or
+        column of unmatched projectors, or one with footprints, mapping.plan_unmatched), for the
+        Mapping pane's preview. Raises ValueError."""
         with self.lock:
             raws = self._blend_mappings({"instances": [{"id": i.id, "module": i.manifest.id}
                                                        for i in self.graph.instances.values()]}, ids)
             try:
-                return mapping_module.blend_plan(columns, rows, self.size, self._blend_sizes(raws),
-                                                 overlap, overlap_px)
+                sizes = self._blend_sizes(raws)
+                if mapping_module.unmatched(columns, rows, sizes, footprints, overlap, overlap_px):
+                    kw = {"footprints": footprints, "overlap": overlap, "overlap_px": overlap_px, "align": align}
+                    return mapping_module.plan_unmatched(columns, rows, self.size, sizes,
+                                                         **{k: v for k, v in kw.items() if v is not None})
+                return mapping_module.blend_plan(columns, rows, self.size, sizes, overlap, overlap_px)
             except mapping_module.MappingError as err:
                 raise ValueError(str(err)) from None
 

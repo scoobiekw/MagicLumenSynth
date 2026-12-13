@@ -152,11 +152,13 @@ def test_pyav_is_tried_on_windows_at_hd_sizes_only():
     assert receives.pyav_wanted({"size": "720p", "fps": "auto"}, platform="win32")
     assert not receives.pyav_wanted({"size": "auto", "fps": "auto"}, platform="win32")
     assert not receives.pyav_wanted({"size": "1080p", "fps": "auto"}, platform="darwin")
+    assert not receives.pyav_wanted({"size": "1080p", "fps": "auto", "format": "uncompressed"}, platform="win32")
+    assert receives.pyav_wanted({"size": "1080p", "fps": "auto", "format": "mjpg"}, platform="win32")
 
 
 class Opened:
-    def __init__(self, name, size="auto", fps="auto"):
-        self.name, self.size, self.fps, self.via = name, size, fps, "OpenCV"
+    def __init__(self, name, size="auto", fps="auto", format="auto"):
+        self.name, self.size, self.fps, self.format, self.via = name, size, fps, format, "OpenCV"
 
 
 def test_a_camera_pyav_cant_read_falls_back_to_opencv_and_says_why(monkeypatch):
@@ -176,6 +178,13 @@ def test_a_camera_that_isnt_there_isnt_looked_for_again_with_opencv(monkeypatch)
     monkeypatch.setattr(receives, "CameraReceiver", Opened)
     with pytest.raises(LookupError):
         receives.open_camera("HDMI", {"size": "1080p", "fps": "auto"}, platform="win32")
+
+
+def test_uncompressed_reads_with_opencv_and_gets_its_format(monkeypatch):
+    monkeypatch.setattr(receives, "PyavCameraReceiver", lambda *a, **k: pytest.fail("PyAV tried"))
+    monkeypatch.setattr(receives, "CameraReceiver", Opened)
+    r = receives.open_camera("HDMI", {"size": "1080p", "fps": "auto", "format": "uncompressed"}, platform="win32")
+    assert isinstance(r, Opened) and r.format == "uncompressed"
 
 
 def test_auto_size_reads_with_opencv_as_before(monkeypatch):

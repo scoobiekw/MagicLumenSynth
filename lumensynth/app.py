@@ -41,7 +41,8 @@ HTTP API (JSON in and out):
                               error), whether it is idle (on_air.py: it didn't run on the last
                               frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
                               (sends_over: "Spout", "Syphon" or "NDI"), for a PTZ its camera ("ptz": PtzService.report:
-                              status, error, readback, unsupported), for a source module (Texture In, NDI In, Camera In) its
+                              status, error, readback, unsupported), for an NDI In its PTZ ("ndi_ptz":
+                              NdiPtz.report: supported, unsupported, params, error), for a source module (Texture In, NDI In, Camera In) its
                               receive status ("source": Host.status's), what it receives over
                               (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
                               found ("sources", names) and the parameter that names one
@@ -123,7 +124,7 @@ HTTP API (JSON in and out):
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
                               {"action": "identify"}: each screen's number on it -> {"ok"};
                               {"action": "blend_plan", "ids", "columns", "rows", "overlap"? |
-                              "overlap_px"?}: what the blend helper would do -> {"ok", "plan"}
+                              "overlap_px"?, "footprints"?, "align"?}: what the blend helper would do -> {"ok", "plan"}
   POST /api/graph/tidy        {}: lay out every box of the node graph (node_graph.tidy) as one
                               live edit, one undo step ("Tidy"); {"ok", "frame", "positions"}
   POST /api/graph/copy        {"ids"}: Copy (node_graph.copy_text): {"ok", "text"}, the boxes as
@@ -247,7 +248,7 @@ from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
 from .media_host import MediaService
 from .ptz import PtzService
-from .services import FullScreenService, SourceService
+from .services import FullScreenService, NdiService, SourceService
 from .thumbs import Thumbnails
 from .updater import Updater
 from .viewer_feed import GpuReadback, ViewerFeed, accept_key
@@ -839,6 +840,7 @@ class App:
                                   "receives_over": RECEIVE_SYSTEMS[system],
                                   "sources": host.receives.sources(system),
                                   "names_source": source.name} if source else {}),
+                              **({"ndi_ptz": source.ptz.report()} if isinstance(source, NdiService) else {}),
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": [{**parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),
@@ -1041,13 +1043,15 @@ class App:
         "save" or "load" with "instance" and "name" (Host.save_mapping, load_mapping) -> {"ok",
         "name", "frame"} or {"ok": false, "error"}; "identify": each screen's number on it, for
         the projector windows (Host.identify_screens) -> {"ok"}; "blend_plan" with the blend
-        helper's "ids", "columns", "rows" and "overlap" or "overlap_px" (Host.blend_plan) ->
+        helper's "ids", "columns", "rows", "overlap" or "overlap_px", and "footprints" and "align"
+        (Host.blend_plan) ->
         {"ok", "plan"}."""
         action = body.get("action", "list")
         try:
             if action == "blend_plan":
                 return {"ok": True, "plan": host.blend_plan(body.get("ids"), body.get("columns"), body.get("rows"),
-                                                            body.get("overlap"), body.get("overlap_px"))}
+                                                            body.get("overlap"), body.get("overlap_px"),
+                                                            body.get("footprints"), body.get("align"))}
             if action == "list":
                 return {"ok": True, "names": host.mapping_names()}
             if action == "identify":
