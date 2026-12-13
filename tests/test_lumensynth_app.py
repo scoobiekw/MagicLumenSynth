@@ -1331,6 +1331,32 @@ def test_the_page_sees_a_mappings_surfaces_edits_them_and_keeps_mapping_files(tm
     assert (tmp_path / "mappings" / "Venue.lsmap").exists()
 
 
+def test_the_blend_helper_plans_over_http_and_fit_canvas_keeps_the_picture_square(tmp_path):
+    # the blend helper's preview (#303): two 32 x 48 projectors on a 64 x 48 canvas overlap by
+    # nothing to stay square; at an 8 px overlap the square canvas is 56 x 48, which the page sets
+    needs_gl()
+    doc = json.loads(json.dumps(MAPPING_PATCH))
+    doc["instances"] = [doc["instances"][0]] + [
+        {"id": f"map{n}", "module": "mapping", "params": {"sender": f"M{n}", "width": 32, "height": 48}} for n in (1, 2)]
+    doc["wires"] = [{"from": ["pattern1", "picture"], "to": [f"map{n}", "picture1"]} for n in (1, 2)]
+    patch = tmp_path / "blend.json"
+    patch.write_text(json.dumps(doc), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        ask = {"action": "blend_plan", "ids": ["map1", "map2"], "columns": 2, "rows": 1}
+        plan = a.post("/api/mapping", {**ask, "overlap_px": [8, 0]})["plan"]
+        assert plan["overlap_fit"] == [0, 0] and plan["canvas_fit"] == [56, 48]
+        assert not a.post("/api/mapping", {**ask, "columns": 3})["ok"]
+        assert a.post("/api/canvas", {"width": 56, "height": 48})["ok"]
+        plan = a.post("/api/mapping", {**ask, "overlap_px": [8, 0]})["plan"]
+        assert [p["stretch"] for p in plan["parts"]] == pytest.approx([1, 1])
+        assert a.post("/api/edit", {"edits": [{"op": "map_blend", **{k: v for k, v in ask.items() if k != "action"},
+                                               "overlap_px": [8, 0]}]})["ok"]
+        assert instance(a.json("/api/state"), "map2")["mapping"]["mapping"]["surfaces"][0]["soft"] == [0.25, 0, 0, 0]
+    finally:
+        a.close()
+
+
 def test_the_mapping_pane_follows_the_selected_mapping_and_its_drags_undo_in_one_step(tmp_path):
     # the editor pane (#66): its pane and nudge steps come from the host, a selected Mapping's tab
     # shows, a drag (a gesture around throttled point moves) undoes in one step, a nudge moves by

@@ -281,7 +281,7 @@ A Mapping's `blend_check`: a flat white, grey or black drawn through its surface
 _Avoid_: white mode, solid edge
 
 **Blend helper**:
-The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap (default 15 %).
+The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape.
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
 
 **Mask**:

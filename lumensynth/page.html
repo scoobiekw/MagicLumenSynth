@@ -273,6 +273,11 @@
   #mapping .weld { fill: none; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 2 2; pointer-events: none; }
   #mapping .soft { fill: #ffb44a2e; stroke: #ffb44a; stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
   #mapping .blend-list { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+  #mapping .blend-preview { flex: none; width: 100%; height: auto; max-height: 110px; background: #0b0c0e; border: 1px solid var(--line); border-radius: 3px; }
+  #mapping .blend-preview .part { stroke-width: 1.5; fill-opacity: .18; }
+  #mapping .blend-preview text { font-size: 10px; }
+  #mapping .blend-says { font-size: 11px; color: var(--dim); }
+  #mapping .blend-says.warn { color: var(--warn); }
   #mapping .boxsel { fill: #7fb4ff22; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
   /* masks (#71): output space only */
   #mapping .maskshape { fill: #ff6a6a14; stroke: #ff8a7a; stroke-width: 1.5; stroke-dasharray: 6 3; cursor: move; }
@@ -2769,6 +2774,7 @@ const mappingPane = (() => {
   const MESH_HANDLES_MOST = 33 * 33;        // a denser mesh shows its lines, without handles
   let box = null, nameEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
   let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
+  let blendPlan = null, blendAsked = "", blendTimer = 0, blendView, blendSays;  // its plan (#303), preview
   let mid = null, seen = null, view = "to", local = null, info = null, current = null, state = null;
   let sel = new Set();                      // the selected points ("surface id/n") of this view
   let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept}
@@ -2950,13 +2956,21 @@ const mappingPane = (() => {
     blendBox = el("div", {className: "blend-list"});
     blendFields = {columns: el("input", {type: "number", min: 1, max: 16, step: 1, value: 2}),
                    rows: el("input", {type: "number", min: 1, max: 16, step: 1, value: 1}),
-                   overlap: el("input", {type: "number", min: 0, max: 50, step: 1, value: 15})};
-    const blendRow = el("div", {className: "row"});
+                   ox: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"}),
+                   oy: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"})};
+    Object.values(blendFields).forEach(f => { f.oninput = askBlendPlan; });
+    const blendRow = el("div", {className: "row"}), overlapRow = el("div", {className: "row"}), fitRow = el("div", {className: "row"});
     blendRow.append(labelled("Across", blendFields.columns, "How many Mappings side by side"),
-                    labelled("Down", blendFields.rows, "How many rows of them"),
-                    labelled("Overlap %", blendFields.overlap, "How much of each Mapping's part of the picture it shares with its neighbours: 10-20 % suits most projectors"),
-                    button("Blend", "Set the checked Mappings' input regions and soft edges, in reading order: across, then down. "
-                           + "Every surface of each takes its part (Ctrl+Z on a Mapping brings its own back)", blendSet));
+                    labelled("Down", blendFields.rows, "How many rows of them"));
+    overlapRow.append(el("span", {className: "dim", textContent: "Overlap px",
+                                  title: "How far neighbouring projectors overlap, in projector px: across (side by side) and down (rows). 10-20 % of a projector suits most rigs"}),
+                      labelled("↔", blendFields.ox, "Overlap across, projector px"), labelled("↕", blendFields.oy, "Overlap down, projector px"));
+    fitRow.append(button("Fit overlap", "Set the overlap so the picture keeps its shape on this canvas (square pixels)", () => blendFit("overlap")),
+                  button("Fit canvas", "Set the canvas size so the picture keeps its shape at this overlap: one canvas px per projector px", () => blendFit("canvas")),
+                  button("Blend", "Set the checked Mappings' input regions and soft edges, in reading order: across, then down. "
+                         + "Every surface of each takes its part (Ctrl+Z on a Mapping brings its own back)", blendSet));
+    blendView = svgEl("svg", {class: "blend-preview", viewBox: "0 0 160 60"});
+    blendSays = el("div", {className: "blend-says"});
     const extras = el("div", {className: "map-extras"});
     fields.mesh = el("input", {type: "checkbox"});
     fields.rows = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
@@ -2987,6 +3001,7 @@ const mappingPane = (() => {
     msg = el("div", {className: "bad"});
     const hint = el("div", {className: "hint"});                          // its steps: from CFG, in update
     side.append(list, listButtons, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
+                overlapRow, blendView, blendSays, fitRow,
                 el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
     body.append(stage, side);
     box.append(head, body);
@@ -3077,27 +3092,101 @@ const mappingPane = (() => {
     draw();
   }
   function drawBlend(all) {                 // the blend helper's Mappings, every one checked at first
-    const sig = JSON.stringify(all.map(i => [i.id, i.name]));
+    const sig = JSON.stringify(all.map(i => [i.id, i.name, i.mapping.size, i.mapping.input_size]));
     if (sig === blendSig) return;
     blendSig = sig;
+    askBlendPlan();
     const was = blendIds;
     blendIds = new Set(all.map(i => i.id).filter(id => !was || was.has(id) || !blendBox.dataset.known?.split(" ").includes(id)));
     blendBox.dataset.known = all.map(i => i.id).join(" ");
     blendBox.replaceChildren(...all.map(i => {
       const c = el("input", {type: "checkbox", checked: blendIds.has(i.id)});
-      c.onchange = () => { if (c.checked) blendIds.add(i.id); else blendIds.delete(i.id); };
+      c.onchange = () => { if (c.checked) blendIds.add(i.id); else blendIds.delete(i.id); askBlendPlan(); };
       return labelled(i.name, c, `Blend ${i.name} with the others checked`);
     }));
   }
-  function blendSet() {
-    const order = state.instances.filter(i => i.mapping && blendIds.has(i.id)).map(i => i.id);
-    if (!order.length) return;
-    let columns = Math.round(Number(blendFields.columns.value)) || 1, rows = Math.round(Number(blendFields.rows.value)) || 1;
-    if (columns * rows !== order.length) {
-      msg.textContent = `${columns} across × ${rows} down is ${columns * rows} Mappings, but ${order.length} are checked`;
-      return;
+  // The blend helper's request: the checked Mappings in order, across and down, and the overlap
+  // in projector px (empty fields: the host's default share), or a reason it can't be asked.
+  function blendAsk() {
+    const ids = state.instances.filter(i => i.mapping && blendIds && blendIds.has(i.id)).map(i => i.id);
+    const columns = Math.round(Number(blendFields.columns.value)) || 1, rows = Math.round(Number(blendFields.rows.value)) || 1;
+    if (!ids.length) return {why: "Check the Mappings to blend"};
+    if (columns * rows !== ids.length)
+      return {why: `${columns} across × ${rows} down is ${columns * rows} Mappings, but ${ids.length} are checked`};
+    const ask = {ids, columns, rows};
+    if (blendFields.ox.value !== "" || blendFields.oy.value !== "")
+      ask.overlap_px = [Math.max(Number(blendFields.ox.value) || 0, 0), Math.max(Number(blendFields.oy.value) || 0, 0)];
+    return {ask};
+  }
+  function askBlendPlan() {                 // what the helper would do, asked of the host shortly after a change
+    clearTimeout(blendTimer);
+    blendTimer = setTimeout(async () => {
+      const {ask, why} = blendAsk();
+      const key = JSON.stringify([ask, state.canvas]);
+      blendAsked = key;
+      if (!ask) { blendPlan = null; drawBlendPlan(why); return; }
+      const r = await api("/api/mapping", {action: "blend_plan", ...ask});
+      if (blendAsked !== key) return;       // a newer request is on its way
+      blendPlan = r.ok ? {...r.plan, ids: ask.ids} : null;
+      if (r.ok && blendFields.ox.value === "" && blendFields.oy.value === "") {    // show the default as px
+        blendFields.ox.value = Math.round(r.plan.overlap_px[0]);
+        blendFields.oy.value = Math.round(r.plan.overlap_px[1]);
+      }
+      drawBlendPlan(r.ok ? null : r.error);
+    }, 120);
+  }
+  const BLEND_HUES = ["#7fb4ff", "#ffb44a", "#8ee08e", "#ff8a7a", "#c99bff", "#5fd6d6", "#e6d36a", "#ff9bd2"];
+  // The preview: the canvas, each checked Mapping's part on it (overlaps show darker where the
+  // parts' fills add), and what the plan says of the picture's shape.
+  function drawBlendPlan(why) {
+    const [cw, ch] = state.canvas || [16, 9];
+    const vw = 160, vh = Math.max(12, Math.min(90, vw * ch / cw));
+    blendView.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+    blendView.style.aspectRatio = `${vw} / ${vh}`;
+    blendView.replaceChildren(svgEl("rect", {x: 0, y: 0, width: vw, height: vh, fill: "none", stroke: "#555"}));
+    blendSays.classList.remove("warn");
+    if (!blendPlan) { blendSays.textContent = why || ""; return; }
+    blendPlan.parts.forEach((p, i) => {
+      const [x0, y0, x1, y1] = p.region, hue = BLEND_HUES[i % BLEND_HUES.length];
+      const inst = state.instances.find(q => q.id === blendPlan.ids[i]);
+      blendView.append(svgEl("rect", {class: "part", x: x0 * vw, y: y0 * vh, width: (x1 - x0) * vw, height: (y1 - y0) * vh,
+                                      fill: hue, stroke: hue}));
+      const t = svgEl("text", {x: x0 * vw + 3, y: y0 * vh + 11});
+      t.textContent = inst ? inst.name : blendPlan.ids[i];
+      blendView.append(t);
+    });
+    blendFields.ox.disabled = blendPlan.parts.length > 0 && Number(blendFields.columns.value) <= 1;
+    blendFields.oy.disabled = Number(blendFields.rows.value) <= 1;      // one row: nothing overlaps down
+    const [ox, oy] = blendPlan.overlap_px, [sx, sy] = blendPlan.overlap;
+    const pct = v => `${Math.round(v * 1000) / 10} %`;
+    const worst = blendPlan.parts.reduce((a, p) => Math.abs(Math.log(p.stretch)) > Math.abs(Math.log(a)) ? p.stretch : a, 1);
+    const lines = [`Overlap ${Math.round(ox)} × ${Math.round(oy)} px (${pct(sx)} × ${pct(sy)} of each projector).`];
+    if (Math.abs(worst - 1) < 0.005) lines.push("The picture keeps its shape.");
+    else {
+      lines.push(`On the wall the picture shows ${Math.round(100 / worst)} % as wide as it is: ${worst < 1 ? "stretched wide" : "squeezed narrow"}. `
+                 + (blendPlan.overlap_fit ? `Fit overlap: ${blendPlan.overlap_fit[0]} × ${blendPlan.overlap_fit[1]} px. ` : "")
+                 + (blendPlan.canvas_fit ? `Fit canvas: ${blendPlan.canvas_fit[0]} × ${blendPlan.canvas_fit[1]}.` : ""));
+      blendSays.classList.add("warn");
     }
-    edit([{op: "map_blend", ids: order, columns, rows, overlap: Math.min(Math.max(Number(blendFields.overlap.value) || 0, 0), 50) / 100}]);
+    if (blendPlan.why) lines.push(blendPlan.why[0].toUpperCase() + blendPlan.why.slice(1) + ".");
+    blendSays.textContent = lines.join(" ");
+  }
+  async function blendFit(what) {
+    if (!blendPlan) return;
+    if (what === "overlap") {
+      if (!blendPlan.overlap_fit) { msg.textContent = blendPlan.why || "No overlap keeps the picture's shape here"; return; }
+      [blendFields.ox.value, blendFields.oy.value] = blendPlan.overlap_fit;
+      askBlendPlan();
+    } else if (blendPlan.canvas_fit) {
+      const [width, height] = blendPlan.canvas_fit;
+      const r = await api("/api/canvas", {width, height});
+      msg.textContent = r.ok ? "" : r.error || "The canvas can't be that size";
+    } else msg.textContent = blendPlan.why || "No canvas keeps the picture's shape here";
+  }
+  function blendSet() {
+    const {ask, why} = blendAsk();
+    if (!ask) { msg.textContent = why; return; }
+    edit([{op: "map_blend", ...ask}]);
   }
   function param(pid) {                     // a parameter of the Mapping shown, as the host state has it
     const inst = state && state.instances.find(i => i.id === mid);
@@ -3632,6 +3721,7 @@ const mappingPane = (() => {
                                  welds: svg ? svg.querySelectorAll("circle.weld").length : 0,
                                  soft_zones: svg ? svg.querySelectorAll("polygon.soft").length : 0,
                                  mask: curMask, masks: svg ? svg.querySelectorAll("path.maskshape").length : 0,
+                                 blend: blendPlan, blend_parts: blendView ? blendView.querySelectorAll("rect.part").length : 0,
                                  drawing: drawing ? drawing.points.length : null});
   return {update};
 })();
