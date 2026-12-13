@@ -41,15 +41,31 @@ or lost) it stops. A camera that refuses an inquiry (visca.Client.unread) has th
 driven blind: it starts at the parameter's value, without moving, and a drive's position is
 reckoned from its speed.
 
+Profiles (ProfileStore): built in (PROFILES), or kept in settings by name (ptz_profiles/<name>.json),
+a saved one over a built-in one of its name. The patch keeps a copy of the profile its module uses
+(PROFILE_FIELD), so it opens on a machine without it; a copy that differs from settings' is used
+(the patch runs as saved) and the module asks which to keep (profile_state "differs"). Edits and
+Learn (ptz_learn.py: the sweep, or jog and mark) change the patch's copy until it is saved to
+settings. A profile's angles (pan_degrees, tilt_degrees) show readback in degrees and let pan and
+tilt be set in them; its focal-length table shows the zoom's focal length and field of view. The
+actions are OSC: /lumensynth/<ptz>/ptz/<action> (host.py), so a controller can Learn and Mark.
+
 All camera I/O is on the client's thread (visca.Client); a frame only hands it the newest
 commands. The service runs on every frame, on air or not (a module with no outputs: graph.py),
 but not in a warm-up (graph.on_air False), so a live edit's off-air copy never opens a camera:
 the running one is handed over (take_over).
 """
+import dataclasses
+import json
+import logging
 import math
-from dataclasses import dataclass, field
+import os
+from dataclasses import dataclass, field, fields
 
-from . import visca
+from . import ptz_learn, visca
+from .store import Library
+
+log = logging.getLogger(__name__)
 
 AXES = ("pan", "tilt", "zoom")
 # What a camera can do, and the parameters each feature has: a profile's `supports` lists them,
@@ -92,7 +108,45 @@ class Profile:
     zoom_rate: float = 6500.0   # raw units/s at the top zoom speed
     step: int = 1               # the head's smallest step, in counts
     supports: frozenset = frozenset(FEATURES)       # what the camera can do (FEATURES' keys)
+    pan_degrees: tuple = None   # the angles at pan's raw ends (left, right), from the spec sheet
+    tilt_degrees: tuple = None  # (down, up); None: not known, so no degrees
+    focal: tuple = ()           # ((raw zoom, focal length in px at 1920 wide), ...) as measured
     notes: str = ""
+
+    def degrees(self, axis, v):
+        """Module units (-1..1) -> degrees, or None without the angles."""
+        ends = getattr(self, f"{axis}_degrees")
+        return None if ends is None else ends[0] + (v + 1.0) / 2.0 * (ends[1] - ends[0])
+
+    def from_degrees(self, axis, deg):
+        """Degrees -> module units (not clamped), or None without the angles."""
+        ends = getattr(self, f"{axis}_degrees")
+        return None if ends is None else (deg - ends[0]) / (ends[1] - ends[0]) * 2.0 - 1.0
+
+    def focal_length(self, raw_zoom):
+        """The focal length in px (1920 wide) at a raw zoom, interpolated in ln f between the
+        measured points (f grows faster towards tele); None without them."""
+        pts = sorted(self.focal)
+        if not pts:
+            return None
+        if raw_zoom <= pts[0][0] or len(pts) == 1:
+            return pts[0][1]
+        for (z0, f0), (z1, f1) in zip(pts, pts[1:]):
+            if raw_zoom <= z1:
+                return math.exp(math.log(f0) + (math.log(f1) - math.log(f0)) * (raw_zoom - z0) / (z1 - z0))
+        return pts[-1][1]
+
+    def to_dict(self):
+        """As JSON keeps it (settings, the patch's copy)."""
+        d = {}
+        for f in fields(self):
+            v = getattr(self, f.name)
+            if isinstance(v, frozenset):
+                v = sorted(v)
+            elif isinstance(v, tuple):
+                v = [list(x) if isinstance(x, tuple) else x for x in v]
+            d[f.name] = v
+        return d
 
     def span(self, axis):
         lo, hi = getattr(self, axis)
@@ -142,6 +196,7 @@ class Profile:
 
 
 SONY = Profile("Sony", pan=(-2267, 2267), tilt=(-400, 1200), zoom=(0, 0x4000),
+               pan_degrees=(-170.0, 170.0), tilt_degrees=(-20.0, 90.0),
                notes="Sony BRC/SRG: pan +-170 deg, tilt -20..+90 deg, zoom 0..0x4000")
 TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), focus=(-1973, -3178),
                   signed=frozenset({"focus"}),
@@ -149,15 +204,70 @@ TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), fo
                   tilt_drive=((1, 110.0), (8, 1550.0), (23, 2750.0)),
                   zoom_rate=350.0, step=2, gain=(0, 99), shutter=(7, 22),
                   supports=frozenset(FEATURES) - {"focus_position"},
+                  pan_degrees=(-25100 / 96.5 / 2, 25100 / 96.5 / 2),
+                  tilt_degrees=(-12480 / 90.9 / 2, 12480 / 90.9 / 2),
+                  focal=((0, 3700.0), (1198, 26600.0), (1437, 56500.0)),
                   notes="Measured on #274 (2026-12-12): pan 96.5 counts/deg, tilt 90.9; "
                         "absolute moves ignore their speed and clamp at the end stops; gain takes 0..99, "
                         "shutter 7..22; focus only drives (a direct position is ignored), ~50 units/s "
-                        "at speed 7, and its white balance mode reads EE")
+                        "at speed 7, and its white balance mode reads EE. Presets: a Sony-style preset reset "
+                        "(81 01 04 3F 00 pp) lost a different preset on it (#274): don't send one; the "
+                        "module never does")
 PROFILES = {p.name.lower(): p for p in (SONY, TONGVEO)}
 
 
+def profile_from_dict(d):
+    """A Profile from JSON (to_dict's). Raises ValueError for one that isn't."""
+    if not isinstance(d, dict):
+        raise ValueError("a profile is a JSON object")
+    known = {f.name for f in fields(Profile)}
+    if set(d) - known:
+        raise ValueError(f"a profile has no {', '.join(sorted(set(d) - known))}")
+    name = d.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("a profile needs a name")
+    kw = {"name": name.strip()}
+
+    def number(x):
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
+            raise ValueError(f"profile {name}: {x!r} isn't a number")
+        return x
+
+    for k in ("pan", "tilt", "zoom", "focus", "gain", "shutter", "iris", "red_gain", "blue_gain",
+              "pan_degrees", "tilt_degrees"):
+        if k not in d or (d[k] is None and k.endswith("_degrees")):
+            continue
+        v = d[k]
+        if not isinstance(v, list) or len(v) != 2 or number(v[0]) == number(v[1]):
+            raise ValueError(f"profile {name}: {k} is two different numbers")
+        kw[k] = tuple(float(x) for x in v) if k.endswith("_degrees") else tuple(int(round(x)) for x in v)
+    for k in ("pan_drive", "tilt_drive", "focal"):
+        if k in d:
+            v = d[k]
+            if not isinstance(v, list) or not all(isinstance(p, list) and len(p) == 2 for p in v) \
+                    or (k != "focal" and not v) or any(number(p[1]) <= 0 for p in v):
+                raise ValueError(f"profile {name}: {k} is a list of [speed or zoom, value above 0]")
+            kw[k] = tuple((int(round(number(p[0]))), float(p[1])) for p in v)
+    for k, allowed in (("signed", ("pan", "tilt", "zoom", "focus")), ("supports", tuple(FEATURES))):
+        if k in d:
+            if not isinstance(d[k], list) or not set(d[k]) <= set(allowed):
+                raise ValueError(f"profile {name}: {k} lists some of {', '.join(allowed)}")
+            kw[k] = frozenset(d[k])
+    if "zoom_rate" in d:
+        kw["zoom_rate"] = float(number(d["zoom_rate"]))
+        if kw["zoom_rate"] <= 0:
+            raise ValueError(f"profile {name}: zoom_rate is above 0")
+    if "step" in d:
+        kw["step"] = max(int(round(number(d["step"]))), 1)
+    if "notes" in d:
+        kw["notes"] = str(d["notes"])
+    if "pan" not in kw or "tilt" not in kw or "zoom" not in kw:
+        raise ValueError(f"profile {name}: pan, tilt and zoom are needed")
+    return Profile(**kw)
+
+
 def profile_named(name):
-    """The profile called `name` (any case), or None."""
+    """The built-in profile called `name` (any case), or None."""
     return PROFILES.get(str(name or "").strip().lower())
 
 
@@ -171,6 +281,52 @@ def glide(at, want, lo, hi, reach):
 def ranges(inst, ids=AXES):
     """The Range (Min..Max, #284) of each of `inst`'s parameters `ids`: their limits."""
     return {a: inst.values.range(inst.manifest.parameter(a)) for a in ids}
+
+
+PROFILE_FIELD = "ptz_profile"   # an instance's copy of its profile, in the patch (Instance.extra)
+PROFILE_FOLDER = "ptz_profiles"  # the settings folder's profiles, one <name>.json each
+
+
+class ProfileStore:
+    """The profiles kept in settings by name (PROFILE_FOLDER), over the built-in ones (PROFILES):
+    a saved profile of a built-in's name is used instead of it. Without a settings folder (None)
+    only the built-in ones. Read once, then kept (save() updates them)."""
+
+    def __init__(self, folder):
+        self.library = Library(os.path.join(folder, PROFILE_FOLDER)) if folder else None
+        self._read = {}             # name (lower case) -> Profile, or None: not saved (or unreadable)
+        self.generation = 0         # counts saves
+
+    def saved(self, name):
+        key = str(name or "").strip().lower()
+        if key not in self._read:
+            self._read[key] = None
+            if self.library is not None and self.library.find(key) is not None:
+                try:
+                    self._read[key] = profile_from_dict(self.library.read(key))
+                except (ValueError, OSError, KeyError) as e:
+                    log.warning("PTZ profile %r in settings can't be read: %s", name, e)
+        return self._read[key]
+
+    def get(self, name):
+        """The profile called `name` in settings, else built in, else None."""
+        return self.saved(name) or profile_named(name)
+
+    def names(self):
+        if getattr(self, "_names", None) is None or self._names[0] != self.generation:
+            saved = self.library.names() if self.library is not None else []
+            self._names = (self.generation, sorted({p.name for p in PROFILES.values()} | set(saved), key=str.lower))
+        return self._names[1]
+
+    def save(self, profile):
+        """Keep `profile` in settings under its name. Raises ValueError (no settings folder, or a
+        name that can't be a file name), OSError."""
+        if self.library is None:
+            raise ValueError("there is no settings folder to keep profiles in")
+        name = self.library.write(profile.name, profile.to_dict())
+        self._read[name.lower()] = dataclasses.replace(profile, name=name)
+        self.generation += 1
+        return name
 
 
 @dataclass
@@ -495,6 +651,11 @@ class PtzService:
         self.settings = None
         self.profile = SONY
         self.profile_known = True
+        self.profile_state = "built-in"     # where the profile came from (report's "profile_state")
+        self._resolved = None               # what the profile was resolved from, so it's done once
+        self.learn = None                   # the running (or last) Learn sweep (ptz_learn.Sweep)
+        self.marks = {}                     # jog and mark: (axis, end) -> raw reading, as read
+        self.note = ""                      # what the last action said
         self._stops = None                  # the stop Trigger's count as last seen
         self._time = None
         self._handed = False
@@ -523,9 +684,7 @@ class PtzService:
         g = self.graph
         dt = 0.0 if self._time is None else max(g.frame_time - self._time, 0.0)
         self._time = g.frame_time
-        found = profile_named(params["profile"])
-        self.profile_known = found is not None
-        profile = found or SONY
+        profile = self._resolve(inst, params["profile"])
         address = visca.parse_address(params["address"])
         if address != self.opened or profile != self.profile:
             self._open(address, profile)
@@ -543,7 +702,16 @@ class PtzService:
             adopt = {**move.adopt, **adopt}
             self._adopt(inst, adopt)
             params = {**params, **adopt}        # this frame goes on as stopped
+            if self.learn is not None:
+                self.client.urgent(self.learn.cancel("stopped"))
         self._stops = stops
+        if self.learn is not None and not self.learn.done:
+            adopt, moved = self.settings.step(params, status, now, self.client)
+            self._adopt(inst, adopt)
+            if moved:                           # Home or a preset: the camera goes there, not back
+                self.client.urgent(self.learn.abandon("the camera was sent elsewhere"))
+            self._learning(inst, status, now)
+            return
         blind = {a for a, inquiry in (("pan", "pan_tilt"), ("tilt", "pan_tilt"), ("zoom", "zoom"))
                  if inquiry in status["unread"]}
         adopt, moved = self.settings.step(params, status, now, self.client)
@@ -554,6 +722,150 @@ class PtzService:
         for kind, payload in move.commands.items():
             self.client.send(kind, payload)
         self._adopt(inst, move.adopt)
+
+    # ---------------------------------------------------------------- profiles
+    def _store(self):
+        store = getattr(self.graph, "ptz_profiles", None)
+        if store is None:
+            store = self.graph.ptz_profiles = ProfileStore(None)
+        return store
+
+    def _resolve(self, inst, name):
+        """The profile to use: the patch's copy if it is of this name (so the patch runs as it
+        was saved), else the one in settings or built in, which becomes the patch's copy; else
+        Sony's, and the module says the name wasn't found."""
+        store = self._store()
+        raw = inst.extra.get(PROFILE_FIELD)
+        key = (str(name).strip().lower(), json.dumps(raw, sort_keys=True), store.generation)
+        if key == self._resolved:
+            return self.profile
+        self._resolved = key
+        copy = None
+        if raw is not None:
+            try:
+                copy = profile_from_dict(raw)
+            except ValueError as e:
+                log.warning("%s: the patch's PTZ profile can't be read: %s", inst.id, e)
+        kept = store.get(name)
+        if copy is not None and copy.name.lower() == key[0]:
+            self.profile_known = True
+            self.profile_state = ("same" if kept == copy else "patch only" if kept is None else "differs")
+            return copy
+        if kept is not None:
+            inst.extra[PROFILE_FIELD] = kept.to_dict()
+            self._resolved = (key[0], json.dumps(inst.extra[PROFILE_FIELD], sort_keys=True), store.generation)
+            self.profile_known, self.profile_state = True, "same"
+            return kept
+        self.profile_known, self.profile_state = False, "not found"
+        return SONY
+
+    def _edited(self, inst, profile, note):
+        """Make `profile` the patch's copy (an edit, or what Learn found)."""
+        profile_from_dict(profile.to_dict())          # still a profile (raises ValueError)
+        inst.extra[PROFILE_FIELD] = profile.to_dict()
+        self.note = note
+
+    def action(self, inst, action, args):
+        """A profile or Learn action (Host's /lumensynth/<ptz>/ptz/<action>): returns what it did;
+        raises ValueError for one it can't do."""
+        params = self.graph.values(inst)
+        p, store = self.profile, self._store()
+        status = self.client.status() if self.client is not None else {"readback": {}, "read_at": None}
+        if action == "learn":
+            what = args[0] if args else "sweep"
+            if what == "cancel":
+                if self.learn is None or self.learn.done:
+                    raise ValueError("Learn isn't running")
+                self.client.urgent(self.learn.cancel())
+                return "cancelled"
+            if what != "sweep":
+                raise ValueError("learn sweep or learn cancel")
+            if self.client is None or not status.get("answering"):
+                raise ValueError("Learn needs a camera that answers")
+            narrowed = [a for a in AXES if tuple(map(float, inst.values.range(inst.manifest.parameter(a))))
+                        != tuple(map(float, inst.manifest.parameter(a).range))]
+            if narrowed:
+                raise ValueError(f"{' and '.join(narrowed)}'s Range is narrowed: widen it to sweep, or jog and mark")
+            rb = status["readback"]
+            if any(a not in rb for a in AXES):
+                raise ValueError("Learn needs pan, tilt and zoom read back")
+            share = float(params["max_speed"])         # a limit: the sweep goes no faster
+            speeds = {a: min(ptz_learn.PAN_TILT_SPEED, p.drive_byte(a, share * p.drive_table(a)[-1][1]))
+                      for a in ("pan", "tilt")}
+            speeds["zoom"] = min(ptz_learn.ZOOM_SPEED, max(int(math.ceil(share * 8)) - 1, 0))
+            self.learn = ptz_learn.Sweep({a: rb[a] for a in AXES}, self.client.clock(), speeds)
+            return self.learn.status()
+        if action == "mark":
+            if not args or args[0] not in ptz_learn.MARKS:
+                raise ValueError(f"mark {' | '.join(ptz_learn.MARKS)}")
+            axis, end = ptz_learn.MARKS[args[0]]
+            read_at = status.get("read_at")
+            if self.client is None or read_at is None or self.client.clock() - read_at > FRESH \
+                    or axis not in status["readback"]:
+                raise ValueError(f"marking needs {axis} read back from the camera")
+            self.marks[(axis, end)] = status["readback"][axis]
+            ends = [self.marks.get((axis, e), getattr(p, axis)[e] & 0xFFFF) for e in (0, 1)]
+            ranges, signed = ptz_learn.learned({axis: ends}, p.signed)
+            if ranges[axis][0] == ranges[axis][1]:
+                raise ValueError(f"{args[0]} is where {axis}'s other end is: move it first")
+            self._edited(inst, dataclasses.replace(p, **{axis: ranges[axis]}, signed=signed),
+                         f"marked {args[0]}: {axis} {ranges[axis][0]}..{ranges[axis][1]}")
+            return self.note
+        if action == "edit":
+            fields_ = ("pan", "tilt", "zoom", "focus", "pan_degrees", "tilt_degrees")
+            if len(args) != 3 or args[0] not in fields_:
+                raise ValueError(f"edit {' | '.join(fields_)} <low> <high>")
+            d = p.to_dict()
+            d[args[0]] = [args[1], args[2]]
+            self._edited(inst, profile_from_dict(d), f"{args[0]} {args[1]}..{args[2]}")
+            return self.note
+        if action == "save":
+            name = args[0] if args else p.name
+            if not isinstance(name, str):
+                raise ValueError("save <name>")
+            kept = store.save(dataclasses.replace(p, name=name.strip()))
+            inst.extra[PROFILE_FIELD] = store.get(kept).to_dict()
+            if kept != params["profile"]:
+                inst.values.set("profile", [kept])
+            self.note = f"saved {kept} to settings"
+            return self.note
+        if action == "use":
+            if args[:1] == ["patch"]:
+                return self.action(inst, "save", [])
+            if args[:1] == ["settings"]:
+                kept = store.get(params["profile"])
+                if kept is None:
+                    raise ValueError(f"settings have no profile {params['profile']}")
+                inst.extra[PROFILE_FIELD] = kept.to_dict()
+                self.note = f"using settings' {kept.name}"
+                return self.note
+            raise ValueError("use patch or use settings")
+        if action == "degrees":
+            if len(args) != 2 or args[0] not in ("pan", "tilt") or isinstance(args[1], str):
+                raise ValueError("degrees pan|tilt <degrees>")
+            v = p.from_degrees(args[0], float(args[1]))
+            if v is None:
+                raise ValueError(f"the {p.name} profile has no angles for {args[0]}")
+            lo, hi = inst.values.range(inst.manifest.parameter(args[0]))
+            inst.values.set(args[0], [min(max(v, lo), hi)])
+            return f"{args[0]} {args[1]} deg"
+        raise ValueError(f"no PTZ action {action!r}")
+
+    def _learning(self, inst, status, now):
+        """A frame of the sweep; once it is done, what it found becomes the patch's copy."""
+        for payload in self.learn.step(status["readback"], status["read_at"], now):
+            self.client.urgent([payload])
+        if not self.learn.done:
+            return
+        self.drive = Drive(self.profile)        # the camera moved: take its position afresh
+        if self.learn.error is None:
+            ranges, signed = ptz_learn.learned(self.learn.ends, self.profile.signed)
+            flat = [a for a, (lo, hi) in ranges.items() if lo == hi]
+            if flat:
+                self.learn.error = f"{' and '.join(flat)} didn't move"
+            else:
+                self._edited(inst, dataclasses.replace(self.profile, **ranges, signed=signed),
+                             "learned: " + ", ".join(f"{a} {lo}..{hi}" for a, (lo, hi) in ranges.items()))
 
     @staticmethod
     def _ranges(inst):
@@ -573,8 +885,9 @@ class PtzService:
 
     def _open(self, address, profile):
         if address != self.opened:
-            self._close()
+            self._close()                   # its stops end a sweep too: it is given up
             self.opened = address
+            self.learn, self.marks = None, {}
             if address is not None:
                 polled = ("pan_tilt", "zoom", *(("focus",) if "focus_position" in profile.supports else ()))
                 self.client = self.client_factory(address, inquiries=polled)
@@ -584,7 +897,8 @@ class PtzService:
 
     def take_over(self, old):
         """Carry on with the old service's camera (a live edit)."""
-        for k in ("client", "opened", "drive", "settings", "profile", "profile_known", "_stops", "_time"):
+        for k in ("client", "opened", "drive", "settings", "profile", "profile_known", "profile_state",
+                  "learn", "marks", "note", "_stops", "_time"):
             setattr(self, k, getattr(old, k))
         old._handed = True
 
@@ -593,16 +907,22 @@ class PtzService:
         parameters of what the profile says the camera can't do, or a command it refused."""
         params = {q for ps in FEATURES.values() for q in ps}
         lacking = {q for f, ps in FEATURES.items() if f not in self.profile.supports for q in ps}
+        about = self._about()
         if self.opened is None:
             return {"status": "No camera: set its address (host or host:port)", "error": None,
-                    "readback": {}, "unsupported": sorted(lacking)}
+                    "readback": {}, "unsupported": sorted(lacking), **about}
         host, port = self.opened
         s = self.client.status() if self.client else {"answering": False, "error": None, "readback": {},
                                                        "unsupported": [], "unread": [], "read_at": None}
         refused = {q for k in s["unsupported"] for q in (FEATURES[k] if k in FEATURES else (k,) if k in params else ())}
         rb = {axis: round(self.profile.from_raw(axis, s["readback"][axis]), 3)
               for axis in AXES if axis in s["readback"]}
-        where = "  ".join(f"{a} {v:+.3f}" if a != "zoom" else f"{a} {v:.3f}" for a, v in rb.items())
+        deg = {a: self.profile.degrees(a, rb[a]) for a in ("pan", "tilt") if a in rb}
+        where = "  ".join(f"{a} {v:+.3f}" + (f" ({deg[a]:+.1f} deg)" if deg.get(a) is not None else "")
+                          if a != "zoom" else f"{a} {v:.3f}" for a, v in rb.items())
+        f = self.profile.focal_length(s["readback"]["zoom"]) if "zoom" in s["readback"] else None
+        if f is not None:
+            where += f"  f {f:.0f} px, {math.degrees(2 * math.atan(960 / f)):.1f} deg wide"
         if "focus" in s["readback"] and "focus_position" in self.profile.supports:
             where += f"  focus {self.profile.from_raw('focus', s['readback']['focus']):.3f}"
         state = "answering" if s["answering"] else "not answering"
@@ -612,7 +932,17 @@ class PtzService:
         profile = self.profile.name if self.profile_known else f"{self.profile.name} (profile not found)"
         return {"status": f"VISCA {host}:{port}, {profile}: {state}" + (f"  ·  {where}" if where else ""),
                 "error": s["error"], "readback": rb, "answering": s["answering"],
-                "unsupported": sorted(lacking | refused)}
+                "unsupported": sorted(lacking | refused), "degrees": {a: v for a, v in deg.items() if v is not None},
+                "focal": f, **about}
+
+    def _about(self):
+        """The profile and Learn, for the page: the profile as used, where it came from
+        (profile_state: "same" as settings', "differs" from settings', "patch only", "not found",
+        "built-in"), the profiles in settings, Learn's state, the last action's note."""
+        learning = self.learn is not None and not self.learn.done
+        return {"profile": self.profile.to_dict(), "profile_state": self.profile_state,
+                "profiles": self._store().names(), "learning": learning,
+                "learn": self.learn.status() if self.learn is not None else "", "note": self.note}
 
     def _close(self):
         if self.client is not None:         # stop whatever it was doing: a drive would run on
