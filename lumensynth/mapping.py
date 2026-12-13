@@ -46,9 +46,11 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         corner, within the radii, lands on it, and the edit's other corners move as far with it
     {"op": "map_points", "id", "surface", "which": "mesh", "points": [[row, col, x, y], ...]}
         move points of its mesh to (x, y) on the output (a corner of the mesh is the pin's own)
-    {"op": "map_mesh", "id", "surface", "rows"?, "cols"?, "smooth"?, "reset"?, "remove"?}
+    {"op": "map_mesh", "id", "surface", "rows"?, "cols"?, "smooth"?, "reset"?, "remove"?, "bend"?}
         give it a mesh (rows x cols, the regular grid: 2 x 2 unless given), or resize its mesh
-        keeping its shape, set smooth, flatten it back to the regular grid (reset), or remove it
+        keeping its shape, set smooth, flatten it back to the regular grid (reset), or remove it.
+        "bend": [left, right, top, bottom] sets its points for a curved screen (mesh.bent(), #307):
+        a surface without a mesh gets a smooth BEND_GRID x BEND_GRID one
     {"op": "map_weld", "id", "points": [[surface id, n], ...]}
         weld corners of different surfaces (one each): they move onto the first named, and from
         then on together; welding a corner already welded joins the two welds
@@ -122,6 +124,7 @@ HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEN
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 MESH = "mesh"                   # map_points' third kind of point: its mesh's, on the output
+BEND_GRID = 8                   # rows and columns a bend gives a surface without a mesh (#307)
 MESH_FEEDBACK_MOST = 17 * 17    # OSC feedback reports the points of meshes up to this many
 UNDO_DEPTH = 200                # undo steps kept per Mapping
 GESTURE_IDLE = 5.0              # s: a gesture with no edit for this long has ended (its end was lost)
@@ -614,13 +617,20 @@ def _set_mesh(s, edit):
     if edit.get("remove"):
         s.pop("mesh", None)
         return
-    old = s.get("mesh")
-    rows = _whole(edit.get("rows", old["rows"] if old else 2), "a mesh's rows", 1, meshes.MOST)
-    cols = _whole(edit.get("cols", old["cols"] if old else 2), "a mesh's columns", 1, meshes.MOST)
-    smooth = edit.get("smooth", old["smooth"] if old else False)
+    old, bend = s.get("mesh"), edit.get("bend")
+    fresh = BEND_GRID if bend is not None else 2                # a new mesh's rows and columns
+    rows = _whole(edit.get("rows", old["rows"] if old else fresh), "a mesh's rows", 1, meshes.MOST)
+    cols = _whole(edit.get("cols", old["cols"] if old else fresh), "a mesh's columns", 1, meshes.MOST)
+    smooth = edit.get("smooth", old["smooth"] if old else bend is not None)
     if not isinstance(smooth, bool):
         raise MappingError(f"a mesh's smooth is true or false, not {smooth!r}")
-    if old is None or edit.get("reset"):
+    if bend is not None:                                        # a curved screen's shape (#307)
+        if not (isinstance(bend, (list, tuple)) and len(bend) == 4 and all(
+                not isinstance(b, bool) and isinstance(b, (int, float)) and abs(b) <= meshes.BEND_MOST for b in bend)):
+            raise MappingError(f"a bend is [left, right, top, bottom], each -{meshes.BEND_MOST} to "
+                               f"{meshes.BEND_MOST}, not {bend!r}")
+        points = meshes.bent(rows, cols, bend)
+    elif old is None or edit.get("reset"):
         points = meshes.regular_list(rows, cols)
     elif (rows, cols) != (old["rows"], old["cols"]):
         points = meshes.resample(old, rows, cols)       # its shape, as it is drawn now

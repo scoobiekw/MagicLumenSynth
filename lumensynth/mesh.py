@@ -42,6 +42,25 @@ def regular(rows, cols):
     return np.stack(np.meshgrid(us, vs), axis=-1)
 
 
+BEND_MOST = 0.5     # an edge's bow, either way, as a share of the pin (bent())
+
+
+def bent(rows, cols, bows):
+    """A mesh's points (as a mesh keeps them) for a curved screen (#307): each edge of the pin's
+    unit square bowed into a parabola by its bow (left, right, top, bottom; positive outward, a
+    share of the pin), and the middle a Coons patch through the four edges. The top edge, say,
+    is (u, −top·4u(1 − u)): its middle `top` above the corners, which stay put. All bows 0: the
+    regular grid."""
+    left, right, top, bottom = (float(b) for b in bows)
+    us, vs = np.meshgrid(np.linspace(0.0, 1.0, cols + 1), np.linspace(0.0, 1.0, rows + 1))
+    hump = lambda t: 4.0 * t * (1.0 - t)                                    # noqa: E731
+    # each edge's bulge, outward from the square; the Coons patch adds the two pairs' blends
+    # and takes off the corners' bilinear blend, which, with the corners fixed, is the plain grid
+    x = us - (1 - us) * left * hump(vs) + us * right * hump(vs)
+    y = vs - (1 - vs) * top * hump(us) + vs * bottom * hump(us)
+    return [[float(px), float(py)] for px, py in zip(x.ravel(), y.ravel())]
+
+
 def regular_list(rows, cols):
     """The unwarped mesh's points as a mesh keeps them: [[x, y], ...], row-major."""
     return [[c / cols, r / rows] for r in range(rows + 1) for c in range(cols + 1)]

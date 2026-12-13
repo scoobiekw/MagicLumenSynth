@@ -2967,13 +2967,28 @@ const mappingPane = (() => {
     meshRow.append(labelled("Mesh", fields.mesh, "Warp the surface with a grid of points inside its corners"),
                    labelled("Smooth", fields.smooth, "Curve the picture through the points instead of folding at them"), fields.flatten);
     meshSize.append(labelled("Rows", fields.rows, "Resizing keeps the mesh's shape"), labelled("Cols", fields.cols, "Resizing keeps the mesh's shape"));
+    // Bend (#307): each edge's bow, % of the pin, outward positive; sets the mesh's points (8 x 8 smooth if none)
+    fields.bend = ["Left", "Right", "Top", "Bottom"].map(side => el("input", {type: "number", className: "soft-in", min: -50, max: 50, step: 1, value: 0,
+                                                                               title: `How far the ${side.toLowerCase()} edge bows out, % of the surface (negative: in)`}));
+    const bendNow = bows => {
+      bows.forEach((b, i) => { fields.bend[i].value = b; });
+      meshEdit({bend: fields.bend.map(f => Math.min(Math.max(Number(f.value) || 0, -50), 50) / 100)});
+    };
+    fields.bend.forEach(f => { f.onchange = () => bendNow(fields.bend.map(g => g.value)); });
+    const bendRow = el("div", {className: "row"}), bendPresets = el("div", {className: "row"});
+    bendRow.append(el("span", {className: "dim", textContent: "Bend % L R T B",
+                               title: "Bend the surface for a curved screen: each edge bows into an arc, and the mesh follows smoothly. "
+                                      + "It sets the mesh's points (fine-tune them by hand after; Bend again replaces them)"}), ...fields.bend);
+    bendPresets.append(button("Cylinder", "Bow the top and bottom out alike: a screen curved left to right", () => bendNow([0, 0, 10, 10])),
+                       button("Barrel", "Bow every edge out", () => bendNow([10, 10, 10, 10])),
+                       button("Straight", "Every edge straight: the regular grid", () => bendNow([0, 0, 0, 0])));
     const snap = el("input", {type: "checkbox", checked: snapOn});
     snap.onchange = () => { snapOn = snap.checked; localStorage.setItem("lumensynth.mapping.snap", snapOn ? "on" : "off"); };
     const weldRow = el("div", {className: "row"});
     weldRow.append(labelled("Snap", snap, "A dragged corner lands on another surface's corner nearby"),
                    button("Weld", "Join the selected corners of different surfaces: they move onto the first and then together", () => weld(true)),
                    button("Unweld", "Let the selected corners move alone", () => weld(false)));
-    extras.append(el("h3", {textContent: "Mesh"}), meshRow, meshSize, el("h3", {textContent: "Corners"}), weldRow, buildMasks());
+    extras.append(el("h3", {textContent: "Mesh"}), meshRow, meshSize, bendRow, bendPresets, el("h3", {textContent: "Corners"}), weldRow, buildMasks());
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
     const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
