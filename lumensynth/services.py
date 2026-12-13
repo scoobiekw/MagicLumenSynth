@@ -34,7 +34,10 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         pass, that texture is encoded as Video Out's frames are (with `highlights`) at its own
         size and sent under `sender` (empty: nothing), and shown in its projector window when
         its mapping's `screen` asks for one (projectors.py). With `test_card` on, the test card
-        (testcard.py) is drawn in place of the surfaces, under the masks (#71); with `edit` on, every surface's outline
+        (testcard.py) is drawn in place of the surfaces, under the masks (#71). While a
+        camera-mapping scan runs on it (Graph.scan_patterns, the Host's start_scan, #342), its
+        pattern (scan.py) is drawn instead of everything, masks, black level and edit overlay
+        included, so the projector shows exactly the pattern. With `edit` on, every surface's outline
         and corner handles are drawn over the top (blackout or not), the one the editor pane has
         selected (Graph.map_selected, the Host's map_select) in another colour, last (#68), and
         a crosshair on each point it has selected (Graph.map_marks), or its keystone corner. Sets:
@@ -191,6 +194,7 @@ import moderngl
 import numpy as np
 
 from . import compositor, mapping as mapping_module, mesh as meshes, ndi_ptz, regions, routers, screens, spectral, testcard, tracking
+from . import scan as scan_module
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .readback import VERTEX, Readback
@@ -596,6 +600,7 @@ class MappingService(SendService):
         self.cross_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CROSSHAIR)
         self.cross_vao = ctx.vertex_array(self.cross_program, [])
         self.card = self._card_key = None       # the test card, as last drawn
+        self.pattern = self._pattern_key = None     # a scan's pattern, as last drawn (#342)
         self.card_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CARD)
         self.card_vao = ctx.vertex_array(self.card_program, [])
 
@@ -763,6 +768,22 @@ class MappingService(SendService):
         self.card_program["out_size"].value = (float(size[0]), float(size[1]))
         self.card_vao.render(moderngl.TRIANGLES, vertices=3)
 
+    def _scan_pattern(self, pattern, size):
+        """Draw a camera-mapping scan's pattern into the output, pixel for pixel."""
+        key = (pattern, size)
+        if key != self._pattern_key:
+            if self.pattern is not None:
+                self.pattern.release()
+            grey = np.ascontiguousarray(scan_module.draw(pattern, size)[::-1])    # GL: bottom row first
+            self.pattern = self.graph.ctx.texture(size, 1, grey.tobytes(), dtype="f1")     # 0 or 1, one byte a pixel
+            self.pattern.swizzle = "RRR1"
+            self.pattern.filter = (moderngl.NEAREST, moderngl.NEAREST)
+            self._pattern_key = key
+        self.pattern.use(0)
+        self.card_program["card"].value = 0
+        self.card_program["out_size"].value = (float(size[0]), float(size[1]))
+        self.card_vao.render(moderngl.TRIANGLES, vertices=3)
+
     def _edit_overlay(self, inst, size):
         """Every surface's outline and handles at its corner pin, the selected one last, then a
         crosshair on each point the editor has selected (Graph.map_marks)."""
@@ -821,7 +842,11 @@ class MappingService(SendService):
         self.output_fbo.use()
         self.output_fbo.clear()
         inst = self._owner()
-        if not params["blackout"]:              # else black, under the edit overlay
+        pattern = self.graph.scan_patterns.get(inst.id)
+        if pattern is not None:                 # a scan: its pattern and nothing else
+            self.picture_fbo.use()
+            self._scan_pattern(pattern, size)
+        elif not params["blackout"]:            # else black, under the edit overlay
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
             if params["test_card"]:
                 self.picture_fbo.use()
@@ -832,7 +857,7 @@ class MappingService(SendService):
                 self._black_level(params["black_level"])    # before the masks: they stay black
             self.picture_fbo.use()              # the output alone: self.zone stays as drawn
             self._masks(mapping["masks"], size)     # over either: the card shows what the masks leave
-        if params["edit"]:
+        if params["edit"] and pattern is None:
             self.picture_fbo.use()
             self._edit_overlay(inst, size)
         self.output.use(unit)
@@ -859,7 +884,7 @@ class MappingService(SendService):
 
     def release(self):
         for obj in (*self._meshes, self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler, self.blank,
-                    self.overlay_vao, self.overlay_program, self.cross_vao, self.cross_program, self.card_vao, self.card_program, self.card,
+                    self.overlay_vao, self.overlay_program, self.cross_vao, self.cross_program, self.card_vao, self.card_program, self.card, self.pattern,
                     self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao, self.mask_program,
                     self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
             if obj is not None:

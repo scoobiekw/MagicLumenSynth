@@ -101,6 +101,9 @@ HTTP API (JSON in and out):
                               every frame after it) or {"ok": false, "error"}: nothing changed.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
+  POST /api/scan              a camera-mapping scan (#342, scanner.py): {"action": "start", "mapping",
+                              "camera", "ptz"?} (Host.start_scan), {"action": "cancel"} or {"action":
+                              "status"} -> {"ok", "scan": its status or null} or {"ok": false, "error"}
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
@@ -1041,6 +1044,21 @@ class App:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "name": name, "frame": self.frame}
 
+    @needs_host
+    def scan(self, host, body):
+        """A camera-mapping scan (POST /api/scan; see the docstring)."""
+        action = body.get("action", "status")
+        try:
+            if action == "start":
+                host.start_scan(str(body.get("mapping", "")), str(body.get("camera", "")), body.get("ptz") or None)
+            elif action == "cancel":
+                host.cancel_scan()
+            elif action != "status":
+                return {"ok": False, "error": f"not a scan action: {action!r}"}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "scan": host.scan_status()}
+
     # ------------------------------------------------------------ patches
     @needs_host
     def save_patch(self, host, name, overwrite=False):
@@ -1445,6 +1463,8 @@ def _handler(app):
                 return self._json(app.edit_layout(body))
             if path == "/api/mapping":
                 return self._json(app.mapping(body))
+            if path == "/api/scan":
+                return self._json(app.scan(body))
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/dmx":
