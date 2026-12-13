@@ -151,7 +151,7 @@ A parameter that also takes a wire, which varies it per pixel.
 _Avoid_: modulation input, CV
 
 **Glide**:
-The host smoothing a parameter's change over time.
+The host smoothing a parameter's change over time. Each float has a glide time, its module's unless the patch sets one (`/glide <s>` over OSC). A value sent to `/now` (or `/norm/now`) skips it and is there on the next frame, as a show controller's automation wants (#328).
 _Avoid_: lag, slew, smoothing
 
 **Weight**:

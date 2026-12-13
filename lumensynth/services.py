@@ -95,7 +95,8 @@ texture_in, ndi, camera
         source its `source` (Camera In: `device`) parameter names, over the host's video system
         (Texture In: Spout on Windows, Syphon on macOS), NDI or a camera, with NDI In's
         `bandwidth` and Camera In's `size` and `fps`. Idle, it keeps its receiver open, so
-        cutting to it is instant. Sets (shaders/LumenSource.glsl reads them):
+        cutting to it is instant. NDI In also moves a source that takes PTZ (ndi_ptz.py; #338),
+        running or idle. Sets (shaders/LumenSource.glsl reads them):
           sampler2D source_frame   the frame: sRGB 8-bit, straight alpha (1x1 black before one)
           vec2 source_size         its width, height in px
           int source_live          1 once a frame has come
@@ -199,7 +200,7 @@ import math
 import moderngl
 import numpy as np
 
-from . import combine as combine_module, compositor, mapping as mapping_module, mesh as meshes, regions, routers, screens, spectral, testcard, tracking
+from . import combine as combine_module, compositor, mapping as mapping_module, mesh as meshes, ndi_ptz, regions, routers, screens, spectral, testcard, tracking
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .readback import VERTEX, Readback
@@ -1214,8 +1215,34 @@ class TextureInService(SourceService):
 
 
 class NdiService(SourceService):
+    """NDI In: receives its source, and moves it where the source takes PTZ (ndi_ptz.py), each
+    frame on air, running or idle (never in a warm-up: that copy is thrown away)."""
     system = "ndi"
     options = ("bandwidth",)
+
+    def __init__(self, graph):
+        super().__init__(graph)
+        self.ptz = ndi_ptz.NdiPtz()
+        self._handed = False
+
+    def _ptz(self, inst, params):
+        if self.graph.on_air:
+            system, name, options = self._receive(params)
+            self.ptz.tick(inst, params, self.graph.receives.opened(system, name, options), self.graph.frame_time)
+
+    def after(self, inst, params, on_air):
+        self._ptz(inst, params)
+
+    def idle(self, inst):
+        super().idle(inst)
+        self._ptz(inst, self.graph.values(inst))
+
+    def take_over(self, old):
+        self.ptz, old._handed = old.ptz, True
+
+    def release(self):
+        if not self._handed:
+            self.ptz.close()
 
 
 class CameraService(SourceService):
