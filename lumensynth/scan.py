@@ -1,7 +1,7 @@
 """Camera-assisted mapping's maths (#341, stage 1 of #309): the calibration patterns a Mapping
 shows, the decode of what a camera saw of them, and the solve that turns a surface's four corners
-on the camera picture into its corner pin and mesh. Pure numpy (and cv2 for the ArUco grid and
-the local homographies): the capture loop (#342) shows the patterns and collects the frames, the
+on the camera picture into its corner pin and mesh. Numpy, and OpenCV (in every build, for Camera In) for the ArUco
+grid and the local homographies: the capture loop (#342) shows the patterns and collects the frames, the
 calibration pane (#343) asks for the solve.
 
 A **Scan** projects the patterns from one Mapping and captures them from one camera view; its
@@ -43,7 +43,10 @@ RADIUS = 6                      # lookup(): camera pixels around a point its hom
 MIN_PIXELS = 24                 # ... decoded pixels it needs there
 OUTLIER = 2.0                   # ... projector px: a decoded pixel this far off the first fit is dropped
 MESH_SIZE = 16                  # solve()'s mesh, rows and columns, unless asked otherwise
-ARUCO_DICTIONARY = "DICT_4X4_50"
+MESH_MOST = 64                  # ... and its most: lookup() fits one homography per mesh point
+SPREAD = 1.5                    # lookup(): camera px the decoded pixels must spread across, each way
+ARUCO_DICTIONARY = "DICT_4X4_250"
+ARUCO_MARKERS = 250             # ... its markers (ids 0..249)
 ARUCO_ACROSS = 6                # aruco_grid()'s markers across (and as many down as fit)
 
 
@@ -115,8 +118,8 @@ def aruco_grid(size, across=ARUCO_ACROSS):
     w, h = size
     dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, ARUCO_DICTIONARY))
     side = int(w // (2 * across + 1))
-    down = max(1, int((h - side) // (2 * side)))
-    if side < 12:
+    down = min(int((h - side) // (2 * side)), ARUCO_MARKERS // across)
+    if side < 12 or down < 1:
         raise ScanError(f"{w} x {h} is too small for an ArUco grid {across} across")
     img = np.full((h, w), 255, np.uint8)
     x0 = (w - (2 * across - 1) * side) // 2
@@ -152,7 +155,8 @@ class Correspondence:
 
 
 def _luma(frame):
-    """A captured frame as float32 luma, 0..1: from uint8 or float, grey or RGB(A)."""
+    """A captured frame as float32 luma, 0..1: from uint8 or float, grey or RGB(A) (not BGR:
+    convert OpenCV's frames first; the bits read the same either way, only the contrast moves)."""
     a = np.asarray(frame)
     scale = 255.0 if a.dtype == np.uint8 else (65535.0 if a.dtype == np.uint16 else 1.0)
     a = a.astype(np.float32) / scale
@@ -163,7 +167,7 @@ def _luma(frame):
 
 def decode(frames, size, min_range=MIN_RANGE, clear=CLEAR):
     """The correspondence map from a scan's captured frames: `frames` maps each Pattern of
-    sequence(size) to what the camera saw of it (luma or RGB, uint8 or 0..1 floats). A pixel is
+    sequence(size) to what the camera saw of it (luma or RGB, not BGR; uint8 or 0..1 floats). A pixel is
     valid where white − black is at least `min_range`, each axis's COARSE_BITS most significant
     bits read clearly (|pattern − inverse| at least `clear` of white − black: a shadow, a
     reflection or a pixel off the projector reads none clearly), and the code is inside the
@@ -209,7 +213,9 @@ def lookup(corr, points, radius=RADIUS):
     """The projector coordinates (n, 2), sub-pixel, at camera points (n, 2) (camera px): for
     each, a homography fitted from the camera pixels within `radius` to the projector pixels
     they decoded, refitted without any more than OUTLIER px off, and evaluated at the point.
-    NaN where fewer than MIN_PIXELS decoded pixels are near it (off the projector, or a hole)."""
+    NaN where fewer than MIN_PIXELS decoded pixels are near it (off the projector, or a hole),
+    or they lie nearly on a line (less than SPREAD px across one way). One fit per point, so it
+    suits hundreds of points, not a whole picture."""
     pts = np.asarray(points, dtype=float).reshape(-1, 2)
     out = np.full(pts.shape, np.nan)
     width, height = corr.camera_size
@@ -226,6 +232,8 @@ def lookup(corr, points, radius=RADIUS):
             continue
         ys, xs = np.nonzero(ok)
         src = np.stack([xs + x0, ys + y0], axis=-1).astype(float)
+        if np.linalg.eigvalsh(np.cov(src.T))[0] < SPREAD ** 2:
+            continue                                # a sliver, nearly a line: no homography from it
         dst = corr.xy[y0:y1, x0:x1][ok].astype(float)
         h = _fit(src, dst)
         if h is None:
@@ -257,6 +265,8 @@ def solve(corr, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True):
 
     Returns {"to": the corner pin, frame-relative; "mesh": {"rows", "cols", "smooth", "points"}
     as mapping.py keeps it}. Raises ScanError where part of the quad wasn't decoded."""
+    if not (1 <= rows <= MESH_MOST and 1 <= cols <= MESH_MOST):
+        raise ScanError(f"a camera-mapped mesh has 1-{MESH_MOST} rows and columns, not {rows} x {cols}")
     corners = np.asarray(quad, dtype=float).reshape(4, 2)
     if not _convex(corners):
         raise ScanError("the surface's corners on the camera picture are degenerate: they must make a "

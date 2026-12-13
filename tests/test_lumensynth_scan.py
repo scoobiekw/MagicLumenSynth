@@ -219,3 +219,26 @@ def test_aruco_grid_is_found_where_it_says():
     for quad, mid in zip(found, ids.ravel()):
         assert np.abs(quad.reshape(4, 2) - corners[int(mid)]).max() < 1.0
     assert (scan.draw(scan.Pattern(scan.ARUCO), size) == img).all()
+
+
+def test_aruco_grid_fits_tall_and_short_outputs():
+    img, corners = scan.aruco_grid((1080, 1920))                # a portrait projector
+    assert img.shape == (1920, 1080) and max(corners) < scan.ARUCO_MARKERS
+    with pytest.raises(scan.ScanError, match="too small"):
+        scan.aruco_grid((3840, 60))
+
+
+def test_lookup_skips_a_sliver_of_coverage():
+    size = (64, 64)
+    xy = np.full((40, 40, 2), -1, np.int32)
+    valid = np.zeros((40, 40), bool)
+    valid[20, :] = True                                         # one row of camera pixels decoded
+    xy[20, :, 0], xy[20, :, 1] = np.arange(40), 20
+    corr = scan.Correspondence(xy, valid, valid.astype(np.float32), size)
+    assert np.isnan(scan.lookup(corr, [[20.0, 20.0]])).all()
+
+
+def test_solve_caps_the_mesh(curved):
+    world, corr = curved
+    with pytest.raises(scan.ScanError, match="rows and columns"):
+        scan.solve(corr, _target(world), rows=scan.MESH_MOST + 1)
