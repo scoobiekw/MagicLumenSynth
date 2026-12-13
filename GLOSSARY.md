@@ -331,7 +331,7 @@ An Edges' anti-shimmer: each edge's strength eases in and out over time, the sam
 _Avoid_: denoise, temporal filter, smoothing (Edges' blur before it finds edges)
 
 **Delay**:
-An Effect that shows its picture from some time ago: one delay (**All**) or a delay each for red, green and blue (**RGB**), in beats of the master clock (the default: a change of tempo changes the time), seconds or frames. A change of delay **sweeps**, blending between frames, never cutting to black; a wire plugged into a delay gives each pixel its own (**Time displacement**). It keeps its **Record** (its `record` output, a History of up to Max length frames) and reads it back by the delay.
+An Effect that shows its picture from some time ago: one delay (**All**), a delay each for red, green and blue (**RGB**), or **Spectrum**: Taps copies from now back to the delay, each tinted its own hue round OKLCH so that together they are white (a still picture is unchanged, a moving one leaves a rainbow trail), in beats of the master clock (the default: a change of tempo changes the time), seconds or frames. A change of delay **sweeps**, blending between frames, never cutting to black; a wire plugged into a delay gives each pixel its own (**Time displacement**). It keeps its **Record** (its `record` output, a History of up to Max length frames) and reads it back by the delay.
 _Avoid_: delay line, echo (Regeneration's repeats), buffer, time machine
 
 **Freeze** (Delay):
