@@ -2783,6 +2783,7 @@ const mappingPane = (() => {
   let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
   let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
   let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent ("mid/sid")
+  let checkSel;                             // the Blend check menu (#304)
   let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
 
   async function edit(edits) {
@@ -2885,7 +2886,11 @@ const mappingPane = (() => {
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
                test_card: button("Test card", "Show the test card on the output in place of the picture (T)", () => flip("test_card"))};
-    head.append(toggles.edit, toggles.test_card);
+    checkSel = el("select", {title: "Blend check: a flat colour through the soft edges in place of the picture, to see the overlap on the wall. "
+                                     + "White or grey should look even across the overlap; black shows only Black level"});
+    checkSel.append(...["off", "white", "grey", "black"].map(c => new Option(c === "off" ? "Check: off" : `Check: ${c}`, c)));
+    checkSel.onchange = () => mid && send(CFG.control.param.replace("{instance}", mid).replace("{param}", "blend_check"), checkSel.value);
+    head.append(toggles.edit, toggles.test_card, checkSel);
     const body = el("div", {className: "map-body"});
     stage = el("div", {className: "map-stage", tabIndex: 0});
     frame = el("div", {className: "map-frame"});
@@ -3058,7 +3063,8 @@ const mappingPane = (() => {
     box.hint.textContent = `Drag corners or a surface; Shift-click adds; drag the background to select. `
       + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, `
       + `Ctrl+Z / Ctrl+Y, E edit on the output, T test card. `
-      + `Draw mask: click points, Enter or the first point closes, Esc cancels.`;
+      + `Draw mask: click points, Enter or the first point closes, Esc cancels. `
+      + `To tune a blend: Check: white on every projector, then the Blend parameters until the overlap disappears.`;
     const names = JSON.stringify(s.mappings || []);
     if (files.dataset.names !== names) {
       files.dataset.names = names;
@@ -3116,6 +3122,9 @@ const mappingPane = (() => {
     tell();
     for (const v in viewBtns) viewBtns[v].classList.toggle("on", v === view);
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
+    const check = param("blend_check");
+    if (check && document.activeElement !== checkSel) checkSel.value = check.value;
+    checkSel.classList.toggle("on", !!check && check.value !== "off");
     const [w, h] = size();
     sizeEl.textContent = `${view === "to" ? "Output" : "Input"} ${w} × ${h}`;
     drawList();

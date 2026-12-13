@@ -386,6 +386,7 @@ uniform mat3 to_input;      // the unit square -> the input region (frame-relati
 uniform ivec2 flip;
 uniform int turn;           // quarter turns clockwise
 uniform float opacity;      // the surface's (premultiplied: it scales all four)
+uniform float check;        // the blend check's flat colour, linear light; < 0: the picture (#304)
 uniform int meshed;         // 1: drawn as its mesh, which gives the picture's position
 in vec2 mesh_grid;
 uniform vec4 soft;          // its soft edges, left, right, top, bottom: shares of the input region
@@ -417,7 +418,8 @@ void main() {
     for (int i = 0; i < turn; i++) uv = vec2(uv.y, 1.0 - uv.x);     // what the turned picture shows here
     vec3 r = to_input * vec3(uv, 1.0);
     vec2 at = r.xy / r.z;
-    picture = lumen_picture(texture(source, vec2(at.x, 1.0 - at.y)), source_kind) * opacity;
+    picture = (check < 0.0 ? lumen_picture(texture(source, vec2(at.x, 1.0 - at.y)), source_kind)
+                           : vec4(vec3(check), 1.0)) * opacity;
     // soft edges, in the input region's own 0..1 space (uv): they follow the content through
     // the pin. They dim the light, not the coverage: alpha stays, so the edge goes dark, as a
     // projector's must, rather than showing what is beneath. A per-pixel blend weight (a camera
@@ -525,6 +527,11 @@ def _gl_matrix(h):
     return tuple(float(v) for v in h.T.flatten())
 
 
+# The blend check's flat colours (#304), linear light: white, mid grey (18 %), black; off: < 0,
+# the picture
+BLEND_CHECK = {"off": -1.0, "white": 1.0, "grey": 0.18, "black": 0.0}
+
+
 class MappingService(SendService):
     """A Mapping's output (mapping.py): before its pass, draws its surfaces at its own size into
     a linear, premultiplied texture, lifted by its black level outside the soft edges, then
@@ -541,6 +548,7 @@ class MappingService(SendService):
         self.black_vao = ctx.vertex_array(self.black_program, [])
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
+        self.blank = ctx.texture((1, 1), 4)     # bound for a blend check on a surface with no wire
         self._raw, self._surfaces = None, None  # the mapping as last drawn, and its surfaces' geometry
         self._meshes = []                       # the mesh vertex buffers and arrays it made
         self.mask_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + MASK)
@@ -597,7 +605,9 @@ class MappingService(SendService):
     def _draw(self, inst, mapping, size, params):
         """Each visible surface in order, times its soft edges through the blend curve (the
         blend_* parameters) and its opacity (its per-surface parameters, <surface id>_visible
-        and _opacity), premultiplied over those beneath; each marks its soft edges in self.zone."""
+        and _opacity), premultiplied over those beneath; each marks its soft edges in self.zone.
+        With a blend check (#304), each draws its flat colour (BLEND_CHECK) in place of its
+        picture, wired or not."""
         ctx, prog = self.graph.ctx, self.surface_program
         surfaces = self._geometry(inst.extra.get(mapping_module.FIELD))
         prog["out_size"].value = (float(size[0]), float(size[1]))
@@ -606,18 +616,19 @@ class MappingService(SendService):
                             ("blend_gamma", tuple(g * float(params[f"blend_gamma_{c}"]) for c in "rgb"))):
             if name in prog:
                 prog[name].value = value
+        check = BLEND_CHECK[params.get("blend_check", "off")]
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
         try:
             for s, box, to_unit, to_input, mesh_vao in surfaces:
                 opacity = params.get(f"{s['id']}_opacity", 1.0) if params.get(f"{s['id']}_visible", True) else 0.0
                 wire = self.graph.wire_texture(inst, f"picture{s['input']}")
-                if wire is None or opacity <= 0.0:
+                if (wire is None and check < 0) or opacity <= 0.0:
                     continue
-                texture, kind = wire
+                texture, kind = wire if wire is not None else (self.blank, 0)     # a check samples nothing
                 texture.use(0)
                 self.sampler.use(0)
-                for name, value in (("source", 0), ("source_kind", kind), ("box", box), ("to_unit", to_unit),
+                for name, value in (("source", 0), ("source_kind", kind), ("check", check), ("box", box), ("to_unit", to_unit),
                                     ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
                                     ("opacity", float(min(opacity, 1.0))), ("meshed", int(mesh_vao is not None)),
                                     ("soft", tuple(float(v) for v in s["soft"]))):
@@ -791,7 +802,7 @@ class MappingService(SendService):
         return (inst.extra.get(mapping_module.FIELD) or {}).get("screen")
 
     def release(self):
-        for obj in (*self._meshes, self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler,
+        for obj in (*self._meshes, self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler, self.blank,
                     self.overlay_vao, self.overlay_program, self.card_vao, self.card_program, self.card,
                     self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao, self.mask_program,
                     self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
