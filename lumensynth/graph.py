@@ -319,6 +319,7 @@ class Graph:
         self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
         self.map_selected = {}  # Mapping id -> the surface its editor has selected (the Host's)
         self.map_marks = {}     # Mapping id -> its editor's selected points, {"points", "keystone"} (the Host's)
+        self.scan_patterns = {}     # Mapping id -> the scan.Pattern a camera-mapping scan shows on it (the Host's)
         self.history_budget = history.DEFAULT_BUDGET     # bytes the histories may take (the Host's)
         self.frame = 0          # frames run (history.Ring.begin tells one from the next)
         self._warming = False   # in the warm-up: modules read no history (none is made yet)

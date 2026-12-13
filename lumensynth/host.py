@@ -229,6 +229,7 @@ from .history import GB
 from . import groups as groups_module
 from . import layout as layout_module
 from . import mapping as mapping_module
+from . import scanner as scanner_module
 from . import looks as looks_module
 from . import swap as swap_module
 from . import node_graph
@@ -497,6 +498,8 @@ class Host:
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
         self._map_marks = {}                # Mapping id -> {"points", "keystone"}: its editor's selected points
+        self._scan_patterns = {}            # Mapping id -> the pattern a camera-mapping scan shows on it (#342)
+        self._scan = None                   # the last camera-mapping scan (scanner.Scan), running or done
         self._graph_history = graph_history.History()   # the node graph's Undo and Redo (#247)
         if self._link_saved():
             self.link.set_enabled(True)
@@ -676,6 +679,7 @@ class Host:
         graph.ffgl = self.ffgl
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
         graph.map_marks = self._map_marks           # and marks these with crosshairs
+        graph.scan_patterns = self._scan_patterns   # a scan's pattern, in place of the picture
         return graph
 
     def load_patch(self, patch):
@@ -1600,6 +1604,74 @@ class Host:
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
+    def start_scan(self, mapping_id, camera_id, ptz_id=None):
+        """Start a camera-mapping scan (scanner.py, #342) of Mapping `mapping_id` seen by Camera
+        In `camera_id`, with PTZ `ptz_id`'s focus, exposure and white balance held for it (none:
+        the camera is left as it is). It runs on a thread of its own; scan_status() watches it.
+        When it is done, its result is kept in the settings folder (scanner.path_for, by the
+        Mapping's name). The Camera In must be receiving (on air or previewed), through the CPU
+        (Receives.add_tap). Raises ValueError where it can't start."""
+        with self.lock:
+            if self._scan is not None and self._scan.state in scanner_module.RUNNING:
+                raise ValueError("a scan is already running")
+            inst = self._mapping(mapping_id)
+            camera = self._known_instance(camera_id)
+            if camera.manifest.id != "camera_in":
+                raise ValueError(f"{camera.name!r} isn't a Camera In")
+            ptz = None
+            if ptz_id:
+                ptz = self._known_instance(ptz_id)
+                if ptz.manifest.id != "ptz":
+                    raise ValueError(f"{ptz.name!r} isn't a PTZ")
+            size = MappingService.output_size(self.graph.values(inst))
+            tap = scanner_module.FrameTap()
+            try:
+                self.receives.add_tap(camera.id, tap)
+            except ValueError as e:
+                raise ValueError(f"can't scan through {camera.name!r}: {e}") from None
+            lock = None
+            if ptz is not None:
+                lock = scanner_module.PtzLock(lambda k: self._parameter(ptz.id, k),
+                                              lambda k, v: self.apply_control_message(f"{PREFIX}/{ptz.id}/{k}", [v]))
+            mid, patterns = inst.id, self._scan_patterns
+            info = {"mapping": inst.name, "camera": camera.name, "ptz": ptz.name if ptz else None,
+                    "size": list(size)}
+            folder = self.folder
+
+            def show(pattern):
+                if pattern is None:
+                    patterns.pop(mid, None)
+                else:
+                    patterns[mid] = pattern
+
+            def done(s):
+                self.receives.remove_tap(tap)
+                if s.result is not None and folder is not None:
+                    try:
+                        scanner_module.save(scanner_module.path_for(folder, info["mapping"]), s.result, info)
+                    except OSError as e:
+                        log.warning("couldn't keep the scan of %s: %s", info["mapping"], e)
+
+            scan = scanner_module.Scan(show, tap, size, lock)
+            scan.on_done = done
+            scan.info = info
+            self._scan = scan.start()
+            return self.scan_status()
+
+    def _parameter(self, instance_id, k):
+        with self.lock:
+            return self.graph.values(self.graph.instances[instance_id])[k]
+
+    def scan_status(self):
+        """The last scan's status (scanner.Scan.status, with what it scans), or None."""
+        s = self._scan
+        return None if s is None else {**s.status(), **s.info}
+
+    def cancel_scan(self):
+        """Cancel the running scan, if there is one: the Mapping and camera are put back."""
+        if self._scan is not None:
+            self._scan.cancel()
+
     def _projector_closed(self, instance_id):
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
         next frame, as the View menu's Close does."""
@@ -2445,6 +2517,9 @@ class Host:
         return np.frombuffer(send.texture.read(), np.uint8).reshape(h, w, 4)[::-1].copy()
 
     def release(self):
+        if self._scan is not None:
+            self._scan.cancel()
+            self._scan.join(5)
         self.resolume_poll.stop()
         self.link.release()
         self.midi_map.close()
