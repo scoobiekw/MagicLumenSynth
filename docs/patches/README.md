@@ -1,6 +1,6 @@
 # Guides to the bundled patches
 
-MagicLumenSynth ships 19 example patches (**File > Open patch**, under "Bundled with
+MagicLumenSynth ships 20 example patches (**File > Open patch**, under "Bundled with
 MagicLumenSynth"). Each one demonstrates an idea: a light effect, a way of wiring modules, or a
 way to perform. These guides say, for each patch:
 
@@ -41,8 +41,9 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 15 | [Bus Router: Program, Preview and Take](bus_router.md) | Program, Preview, Take, and a Router as an effect switch | |
 | 16 | [Mapping: two projectors, edge-blended](mapping_two_projector_blend.md) | one canvas across two projectors: Mappings, soft edges, the blend helper and Blend check, then Keystone and Bend | |
 | 17 | [Mapping: three projectors, edge-blended](mapping_three_projector_blend.md) | three projectors in a row, the middle one soft on both sides; a ramp, a grid and circles to judge a blend on; the starting point of [the projector run sheet](../projector-test-plan.md) | |
-| 18 | [Video effects rack: another app's picture](video_rack.md) | Live inputs from other apps, through Effects | another app sending Spout, Syphon or NDI |
-| 19 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
+| 18 | [Mapping: three projectors through one splitter](mapping_splitter_three_projectors.md) | the same blend through a Datapath FX4 or TripleHead: one Mapping, a surface per projector's tile | |
+| 19 | [Video effects rack: another app's picture](video_rack.md) | Live inputs from other apps, through Effects | another app sending Spout, Syphon or NDI |
+| 20 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
 
 The camera patches open without a camera too: Camera In then shows nothing and the patch waits
 at rest, ready for one.

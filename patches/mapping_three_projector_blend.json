@@ -1,7 +1,7 @@
 {
   "format": 5,
   "name": "Mapping: three projectors, edge-blended",
-  "description": "A 5184 x 1080 canvas across three 1920 x 1080 projectors in a row, overlapping by 288 px (15 %). A grey ramp, a grid and circles show a blend's bands, seams and stretch. The Wall Viewer adds the three as the wall would. A starting point for a projector test.",
+  "description": "A 5184 x 1080 canvas across three 1920 x 1080 projectors in a row, overlapping by 288 px (15 %). A grey ramp, a grid and circles show a blend's bands, seams and stretch; a Color per projector matches them. The Wall adds the three. A starting point for a projector test.",
   "canvas": [
     5184,
     1080
@@ -185,6 +185,39 @@
       ]
     },
     {
+      "id": "match_left",
+      "name": "Left match",
+      "module": "color",
+      "seed": 20,
+      "params": {},
+      "position": [
+        1000,
+        40
+      ]
+    },
+    {
+      "id": "match_middle",
+      "name": "Middle match",
+      "module": "color",
+      "seed": 21,
+      "params": {},
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "id": "match_right",
+      "name": "Right match",
+      "module": "color",
+      "seed": 22,
+      "params": {},
+      "position": [
+        1000,
+        560
+      ]
+    },
+    {
       "id": "left",
       "name": "Left projector",
       "module": "mapping",
@@ -252,7 +285,7 @@
         ]
       },
       "position": [
-        1000,
+        1320,
         40
       ]
     },
@@ -324,7 +357,7 @@
         ]
       },
       "position": [
-        1000,
+        1320,
         300
       ]
     },
@@ -396,7 +429,7 @@
         ]
       },
       "position": [
-        1000,
+        1320,
         560
       ]
     },
@@ -409,7 +442,7 @@
         "position_x": -0.314815
       },
       "position": [
-        1320,
+        1640,
         40
       ]
     },
@@ -422,7 +455,7 @@
         "position_x": 0.0
       },
       "position": [
-        1320,
+        1640,
         300
       ]
     },
@@ -435,7 +468,7 @@
         "position_x": 0.314815
       },
       "position": [
-        1320,
+        1640,
         560
       ]
     },
@@ -449,7 +482,7 @@
         "crossfade": 0.5
       },
       "position": [
-        1640,
+        1960,
         170
       ]
     },
@@ -463,7 +496,7 @@
         "crossfade": 0.5
       },
       "position": [
-        1960,
+        2280,
         300
       ]
     },
@@ -487,7 +520,7 @@
         "follows": "its_wire"
       },
       "position": [
-        1960,
+        2280,
         600
       ]
     },
@@ -499,7 +532,7 @@
         "follows": "its_wire"
       },
       "position": [
-        1320,
+        1640,
         820
       ]
     },
@@ -511,7 +544,7 @@
         "follows": "its_wire"
       },
       "position": [
-        1320,
+        1640,
         980
       ]
     },
@@ -523,7 +556,7 @@
         "follows": "its_wire"
       },
       "position": [
-        1320,
+        1640,
         1140
       ]
     }
@@ -575,6 +608,16 @@
         "picture"
       ],
       "to": [
+        "match_left",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "match_left",
+        "picture"
+      ],
+      "to": [
         "left",
         "picture1"
       ]
@@ -605,6 +648,16 @@
         "picture"
       ],
       "to": [
+        "match_middle",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "match_middle",
+        "picture"
+      ],
+      "to": [
         "middle",
         "picture1"
       ]
@@ -632,6 +685,16 @@
     {
       "from": [
         "picture",
+        "picture"
+      ],
+      "to": [
+        "match_right",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "match_right",
         "picture"
       ],
       "to": [

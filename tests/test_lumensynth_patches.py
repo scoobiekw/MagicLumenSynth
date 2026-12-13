@@ -434,7 +434,8 @@ def test_the_bundled_patches_are_the_rig_then_the_named_files():
                               "Fields: wires into parameters", "Geometry: mirrors, tiles and edges",
                               "Interference and polarization", "Kaleidoscope",
                               "Light: thin film, beats and stacked retarders", "Magic Moire Studio",
-                              "Mapping: three projectors, edge-blended", "Mapping: two projectors, edge-blended",
+                              "Mapping: three projectors through one splitter", "Mapping: three projectors, edge-blended",
+                              "Mapping: two projectors, edge-blended",
                               "Matrix router: sources to screens", "Modulation: LFOs and a Tracker",
                               "Video effects rack: another app's picture"]
     with pytest.raises(KeyError):
@@ -664,6 +665,26 @@ def test_three_projectors_blend_across_both_overlaps_into_the_whole_canvas(ctx):
             assert np.median(half[lit] / canvas[:, x][lit]) == pytest.approx(0.5, abs=0.03)
     grey = canvas[:, 2646, 0]                            # between the grid's lines: the ramp, white at the top to black at the bottom
     assert np.median(grey[:40]) > 0.8 and np.median(grey[-40:]) < 0.05
+
+
+def test_the_splitter_patch_sends_the_three_projectors_side_by_side_in_one_output(ctx):
+    """Mapping, three projectors through one splitter: one 5760 x 1080 Mapping whose three
+    surfaces, each pinned to its third, are pixel for pixel what the three-projector patch's
+    three Mappings send: the splitter cuts it into the same three pictures."""
+    with Host((96, 54), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(bundled.read("Mapping: three projectors, edge-blended"))
+        frames(host, "picture", t=0.5)
+        three = [host.sent_frame(k).astype(int) for k in ("left", "middle", "right")]
+        host.load_patch(bundled.read("Mapping: three projectors through one splitter"))
+        frames(host, "picture", t=0.5)
+        one = host.sent_frame("splitter").astype(int)
+        assert host.status()["errors"] == {}
+    assert one.shape[:2] == (1080, 5760)
+    for i, tile in enumerate(three):
+        diff = np.abs(one[:, 1920 * i:1920 * (i + 1)] - tile).max(axis=2)
+        # the same picture: a few antialiased line edges differ (the pins are 6-decimal shares of
+        # the output, a fraction of a px apart), never a band or a shift
+        assert np.percentile(diff, 99.5) <= 2 and diff.max() <= 16 and diff.mean() < 0.1, f"tile {i + 1}"
 
 
 

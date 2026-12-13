@@ -199,11 +199,21 @@ projector**, as the blend helper sets them (`mapping.blend`, 3 across, overlap 2
 input regions 0-0.37037, 0.314815-0.685185 and 0.62963-1, one to one, soft 15 % across each
 288 px overlap (the middle soft on both sides). The canvas is a test picture for judging blends
 (**Test picture**, a Compositor): a grey ramp (a Pattern's Phase through Color, Saturation 0),
-a 108 px cyan grid and magenta circles. **… on the wall** (Geometry, Position X ∓0.314815 and
+a 108 px cyan grid and magenta circles, into each Mapping through a neutral **match** Color of
+its own (for matching projectors' brightness and colour). **… on the wall** (Geometry, Position X ∓0.314815 and
 0) and two add Mixers sum the three, as the wall does. `tests/test_lumensynth_patches.py` checks
 the blend plan is square at 288 px, the Wall is the canvas, each neighbour sends half the light
 in each overlap's middle, and the ramp runs white to black. `docs/projector-test-plan.md` starts
 from it.
+
+## `mapping_splitter_three_projectors.json`: Mapping: three projectors through one splitter
+
+The three-projector patch's canvas and test picture, for a splitter (Datapath FX4, Matrox
+TripleHead2Go): one **Mapping**, **Splitter**, at 5760 × 1080, with three surfaces, each pinned
+to its third (0-⅓, ⅓-⅔, ⅔-1 of the output) and showing its own input (picture1-3, each from a
+neutral per-projector **match** Color), with the three-projector patch's input regions and soft
+edges. `tests/test_lumensynth_patches.py` checks each third is what that patch's Mapping sends.
+Until Combine output (#197) lands, this is how a splitter is driven.
 
 ## `video_rack.json`: Video effects rack: another app's picture
 

@@ -28,9 +28,9 @@ and adds them, as the wall does: it is the **Canvas** again, with no band at eit
 ## How it's built
 
 ```
-Ramp (Pattern) ─► Grey ramp (Color) ┐                     ┌► Left projector   ─► Left on the wall   ┐
-Grid (Pattern) ─────────────────────┼► Test picture ──────┼► Middle projector ─► Middle on the wall ├► Left + middle, Wall (Mixers, add)
-Circles (Pattern) ──────────────────┘   (Compositor)      └► Right projector  ─► Right on the wall  ┘
+Ramp (Pattern) ─► Grey ramp (Color) ┐                ┌► Left match   ─► Left projector   ─► Left on the wall   ┐
+Grid (Pattern) ─────────────────────┼► Test picture ─┼► Middle match ─► Middle projector ─► Middle on the wall ├► Left + middle, Wall (Mixers, add)
+Circles (Pattern) ──────────────────┘  (Compositor)  └► Right match  ─► Right projector  ─► Right on the wall  ┘
 ```
 
 | Module | Settings that matter |
@@ -40,6 +40,7 @@ Circles (Pattern) ──────────────────┘   (C
 | **Grid** (Pattern) | square grid, Spacing 0.020833 (108 px), Weight 0.06, colour #00c8ff |
 | **Circles** (Pattern) | circles, Spacing 0.104167 (540 px), Weight 0.04, colour #ff40c0 |
 | **Test picture** (Compositor) | the three in alpha, the ramp at the bottom |
+| **Left / Middle / Right match** (Color) | neutral: one per projector, to match its brightness (Value) and colour (Gain R G B, Gamma) to the others |
 | **Left / Middle / Right projector** (Mapping) | Width 1920, Height 1080, sender its name; one surface: Input region 0–0.37037, 0.314815–0.685185 and 0.62963–1 of the canvas across, the whole output; Soft right 15 % (left), Soft left and right 15 % (middle), Soft left 15 % (right) |
 | **… on the wall** (Geometry) | Position X -0.314815, 0 and +0.314815: each Mapping's 1920 px picture, centred on the canvas, moved 1632 px to its side |
 | **Left + middle**, **Wall** (Mixer) | Mode add, Crossfade 0.5 (both at full) |
@@ -63,6 +64,11 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
   case Blend check's one grey can miss: **Blend gamma** set for white but wrong for the greys.
 - **Colour lines.** Cyan and magenta lines in an overlap come from two projectors at once. If
   they line up but show colour fringes, one projector's convergence is off, not the pin.
+- **A match Color per projector.** Real projectors differ in brightness and colour, unmatched
+  ones most of all. Match them in each projector's own menu first (picture mode, colour
+  temperature, brightness), then fine-tune here: lower the brighter projectors' **Value** to
+  the dimmest one's, and trim **Gain R G B** for a colour cast. A Color before the Mapping
+  changes only that projector's picture, so the soft edges still add up.
 - **Nothing passes white.** Each layer is drawn over the last (alpha), so no pixel is brighter
   than white, and each projector's half of the overlap adds back to the canvas exactly.
 - **A Wall you can see without projectors**, as in the two-projector patch: three Geometries and
@@ -71,6 +77,22 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
 - **Flat, and no keystone.** The projectors are imaginary, so each surface fills its output. On
   real projectors: corner pins first, then **Keystone** for a projector that sits off-axis or
   gets knocked, then **Bend** for a curved screen (the two-projector guide says how each works).
+
+## Changing it for your projectors
+
+- **Two projectors**: delete **Right projector**, **Right match**, **Right on the wall** and
+  **Right projector (1920 x 1080)** (the Viewer). In the blend helper, check Left and Middle,
+  set Across 2, and type your overlap. Press **Fit canvas**, then **Blend**. The Wall no
+  longer lines up (ignore it, or delete it).
+- **Another resolution, all three the same**: set every Mapping's **Width** and **Height** to
+  the projectors' native size, then redo the blend helper with your overlap: **Fit canvas**,
+  then **Blend**.
+- **Unmatched projectors** (different resolutions): set each Mapping's Width and Height to its
+  own projector's. The blend helper then refuses an overlap in px and can't keep every one
+  square (#352). Set each surface's input region and soft edges by hand instead: [the run
+  sheet](../projector-test-plan.md#unmatched-projectors) has the recipe.
+- **A splitter** (Datapath FX4, Matrox TripleHead2Go): use [Mapping: three projectors through
+  one splitter](mapping_splitter_three_projectors.md).
 
 ## Try this
 
