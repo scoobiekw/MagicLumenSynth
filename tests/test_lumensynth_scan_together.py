@@ -1,11 +1,10 @@
 """Projectors the camera sees apart scanned at once (#366, stage 2 of #309): passes() groups them
 (a row in two passes, odd then even), and each projector's result from a pass is the one a scan of
-it alone gives, no camera pixel given to the wrong projector. First on a rendered row of four
-projectors (each warped, with a little blur so light spills past its edge), then through the
-headless Host."""
+it alone gives, no camera pixel given to the wrong projector: on a rendered row of projectors
+(each warped, with a little blur so light spills past its edge). The Host's is
+test_lumensynth_scan_together_host.py."""
 import os
 import sys
-import time
 
 import numpy as np
 import pytest
@@ -127,70 +126,29 @@ def test_passes_colour_a_row_in_two_whatever_its_order_and_keep_clashes_apart():
         scanner.PassScan(lambda p: None, Row([0]), {"a": ((80, 12), strip(0, 1)), "b": ((200, 12), strip(2, 3))})
 
 
-# Through the Host: three Mappings side by side, the first and third far enough apart to share a pass.
+class StaleFlash(Row):
+    """A Row whose camera, during the first pass, sees only the right half of `half`'s light (a
+    stale frame); the scans after it (each starts with black) see it all."""
 
-pytest.importorskip("moderngl")
-from lumensynth import Host  # noqa: E402
-from lumensynth.manifest import MODULES_DIR  # noqa: E402
-from lumensynth.receives import CpuReceiver  # noqa: E402
-from test_lumensynth_mapping import Senders  # noqa: E402
-from test_lumensynth_mapping_blend import TEST_MODULES  # noqa: E402
-from test_lumensynth_scan_set import SIZE as MAP_SIZE  # noqa: E402
-from test_lumensynth_scan_set import ctx, lit, mapping, patch  # noqa: E402, F401
+    def __init__(self, starts, half):
+        super().__init__(starts)
+        self.half, self.whole = half, self.feet[half]
+        self.feet[half] = self.whole & (np.arange(CAMERA[0]) >= starts[int(half[1])] + SPAN // 2)
 
-STEP = 100
-WIDE = (2 * STEP + MAP_SIZE[0], MAP_SIZE[1])
-
-
-class Wall3(CpuReceiver):
-    def __init__(self, host):
-        super().__init__()
-        self.host, self.source = host, "wall"
-
-    def latest(self):
-        out = np.zeros((WIDE[1], WIDE[0], 4), np.uint16)
-        for n, iid in enumerate(("map1", "map2", "map3")):
-            try:
-                frame = self.host.sent_frame(iid)
-            except (KeyError, RuntimeError):
-                continue
-            out[:, n * STEP:n * STEP + MAP_SIZE[0]] += frame
-        return np.clip(out, 0, 255).astype(np.uint8)
-
-    def close(self):
-        self.release()
+    def show(self, key, pattern):
+        if pattern is not None and pattern.kind == scan.BLACK:
+            self.feet[self.half] = self.whole
+        super().show(key, pattern)
 
 
-def test_the_host_scans_projectors_apart_together(ctx, tmp_path, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(scanner, "SETTLE", 0.1)
-    monkeypatch.setattr(scanner, "LATENCY_MOST", 0.3)
-    monkeypatch.setattr(scanner, "FLASH", 0.2)
-    holder = {}
-    host = holder["host"] = Host((64, 64), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=Senders(),
-                                 receivers=lambda *a: Wall3(holder["host"]), folder=str(tmp_path))
-    try:
-        host.load_patch(patch(mapping("map1"), mapping("map2"), mapping("map3")))
-        host.watch(["cam1"])
-        host.run_frame()
-        host.start_scan_set(["map1", "map2", "map3"], "cam1", "ptz1", together=True)
-        s, deadline, groups = host._scan, time.monotonic() + 120, set()
-        while s.state in scanner.RUNNING and time.monotonic() < deadline:
-            on = frozenset(k for k, p in list(host._scan_patterns.items()) if lit(p))
-            if on:
-                groups.add(on)
-            host.run_frame()
-            time.sleep(0.002)
-        s.join(5)
-        status = host.scan_status()
-        assert status["state"] == "done", status
-        assert status["passes"] == [["map1", "map3"], ["map2"]] and status["together"] is True
-        assert frozenset({"map1", "map3"}) in groups and all(g <= {"map1", "map3"} or g == {"map2"} for g in groups)
-        xs = np.arange(MAP_SIZE[0])
-        for n, iid in enumerate(("map1", "map2", "map3")):
-            back, info = scanner.load(scanner.path_for(str(tmp_path), iid))
-            c, x0 = back.corr, n * STEP
-            assert info["together"] is True
-            assert c.valid[:, x0:x0 + MAP_SIZE[0]].all() and c.valid.sum() == MAP_SIZE[0] * MAP_SIZE[1], iid
-            assert (c.xy[:, x0:x0 + MAP_SIZE[0], 0] == xs[None]).all()
-    finally:
-        host.release()
+def test_a_pass_whose_light_its_flashes_missed_falls_back_to_one_at_a_time():
+    starts = [15, 100]                          # overlapping, but p1's flash frame shows only its right half
+    _, one, row = scan_row(starts, False)
+    stale = StaleFlash(starts, "p1")
+    saved = {}
+    both = scanner.ScanSet(stale.targets(saved), stale, together=True)
+    both.run()
+    assert both.passes == [["p0", "p1"]]                # its flash put it apart from p0
+    assert both.done == ["p0", "p1"] and not both.failed
+    for k in row.keys:
+        assert (one[k].corr.valid == saved[k].corr.valid).all() and (one[k].corr.xy == saved[k].corr.xy).all()

@@ -34,6 +34,7 @@ A scan's result is kept in the settings folder's `scans` folder, one file per Ma
 (save()/load()), so a solve can be redone without scanning again.
 """
 import json
+import logging
 import os
 import threading
 import time
@@ -43,6 +44,8 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import scan
+
+log = logging.getLogger(__name__)
 
 SETTLE = 0.5            # s: black is shown this long before the latency's white
 LATENCY_TRIES = 3
@@ -282,6 +285,7 @@ class Scan:
         lit = contrast >= scan.MIN_RANGE
         if lit.mean() < MIN_LIT:
             raise scan.ScanError("the camera doesn't see the projector: nothing gets brighter under white")
+        self._check(lit)
         self.progress = 2 / len(patterns)
         for i in range(2, len(patterns), 2):
             plain, inverse = patterns[i], patterns[i + 1]
@@ -304,6 +308,9 @@ class Scan:
             self.progress = (i + 2) / len(patterns)
         self.state = "decoding"
         return self._decode(frames, white, black)
+
+    def _check(self, lit):
+        """Raises scan.ScanError if what the white lit (camera px) can't be scanned so."""
 
     def _decode(self, frames, white, black):
         corr = scan.decode(frames, self.size)
@@ -333,6 +340,14 @@ class PassScan(Scan):
         super().__init__(show, tap, next(iter(parts.values()))[0], lock)
         self.parts = parts
         self.results = {}
+
+    def _check(self, lit):
+        mine = np.zeros_like(lit)
+        for _, region in self.parts.values():
+            mine |= region
+        stray = int((lit & ~mine).sum())
+        if stray > max(16, 0.002 * lit.sum()):          # a flash frame missed some of a projector's light
+            raise scan.ScanError(f"{stray} camera px lit by none of the projectors' flashes")
 
     def _decode(self, frames, white, black):
         for key, (size, region) in self.parts.items():
@@ -507,27 +522,25 @@ class ScanSet:
                 raise Cancelled()
             group = [by[k] for k in keys]
             if len(group) == 1:
-                s = Scan(group[0].show, self.tap, group[0].size)
+                self._alone(group[0])
             else:
                 s = PassScan(lambda p, group=group: [t.show(p) for t in group], self.tap,
                              {t.key: (t.size, scan.near(self.lit[t.key], MARGIN // 2)) for t in group})
-            s.cancel_event = self.cancel_event          # a cancel between projectors reaches the next one
-            self.target, self.group, self.current = group[0], keys, s
-            try:
-                result = self.current.run()
-            except scan.ScanError as e:
-                for t in group:
-                    self.failed[t.key] = str(e)
-            else:
-                results = {group[0].key: result} if len(group) == 1 else s.results
-                for t in group:
-                    r = results[t.key]
-                    if len(group) > 1 and ((r.white - r.black) >= scan.MIN_RANGE).mean() < MIN_LIT:
-                        self.failed[t.key] = "the camera doesn't see the projector: nothing gets brighter under white"
-                        continue
-                    self.results[t.key] = r
-                    t.save(r)
-                    self.done.append(t.key)
+                s.cancel_event = self.cancel_event
+                self.target, self.group, self.current = group[0], keys, s
+                try:
+                    s.run()
+                except scan.ScanError as e:             # light where the flashes showed none, or a stale pair:
+                    log.info("scanning %s together failed (%s): one at a time", keys, e)
+                    for t in group:                     # ... each one alone, as without `together`
+                        self._alone(t)
+                else:
+                    for t in group:
+                        r = s.results[t.key]
+                        if ((r.white - r.black) >= scan.MIN_RANGE).mean() < MIN_LIT:
+                            self.failed[t.key] = "the camera doesn't see the projector: nothing gets brighter under white"
+                        else:
+                            self._keep(t, r)
             self.progress = 0.1 + 0.9 * (i + 1) / len(self.passes)
         self.target = self.current = None
         self.group = []
@@ -535,6 +548,24 @@ class ScanSet:
             raise scan.ScanError("no projector scanned: " + "; ".join(
                 [f"the camera doesn't see {t.name}" for t in self.unseen]
                 + [f"{next(t.name for t in self.targets if t.key == k)}: {e}" for k, e in self.failed.items()]))
+
+    def _alone(self, t):
+        if self.cancel_event.is_set():
+            raise Cancelled()
+        s = Scan(t.show, self.tap, t.size)
+        s.cancel_event = self.cancel_event          # a cancel between projectors reaches the next one
+        self.target, self.group, self.current = t, [t.key], s
+        try:
+            result = s.run()
+        except scan.ScanError as e:
+            self.failed[t.key] = str(e)
+        else:
+            self._keep(t, result)
+
+    def _keep(self, t, result):
+        self.results[t.key] = result
+        t.save(result)
+        self.done.append(t.key)
 
     def status(self):
         now = self.current

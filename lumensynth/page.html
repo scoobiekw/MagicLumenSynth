@@ -3256,6 +3256,7 @@ const mappingPane = (() => {
       }));
     }
     setBtn.disabled = resumeBtn.disabled = scanning() || !projOn.size || !camSel.value;
+    togetherBox.disabled = scanning();
     allBtn.disabled = !covOn || !covInfo || !covInfo.camera_size || scanning();
     blendBtn.disabled = projOn.size < 2 || scanning();
     clearBlendBtn.disabled = !blendOwners().some(id => {
