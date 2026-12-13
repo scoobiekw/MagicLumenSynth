@@ -69,8 +69,14 @@ vec4 safe(vec4 v)
 
 // -- reading: the input and the loop at a point (px, as gl_FragCoord), the edge mode applied --
 
+int edging()                        // the edge mode: Log-polar hides it, and clamps (its fold mostly keeps reads in)
+{
+    return space == 1 ? 0 : edge;
+}
+
 vec2 edged(vec2 q)
 {
+    int edge = edging();
     if (edge == 1) return mod(q, resolution);
     if (edge == 2) {
         vec2 m = mod(q, 2.0 * resolution);
@@ -82,6 +88,7 @@ vec2 edged(vec2 q)
 vec4 input_texel(ivec2 i)            // the edge mode on texels too, so a wrap or mirror has no seam
 {
     ivec2 n = ivec2(resolution);
+    int edge = edging();
     if (edge == 1) i = (i % n + n) % n;
     else if (edge == 2) {
         for (int k = 0; k < 2; k++) {

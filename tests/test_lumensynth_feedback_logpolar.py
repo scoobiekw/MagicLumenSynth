@@ -100,6 +100,16 @@ def test_zoom_and_rotate_slide_round_the_rings_with_nothing_from_the_edges(ctx):
         assert at(log.loop(), 30) < 0.05                                # Log-polar doesn't
 
 
+@pytest.mark.parametrize("edge", ["wrap", "mirror"])
+def test_the_hidden_edge_mode_changes_nothing_in_log_polar(ctx, edge):
+    with Rig(ctx, **LOG, spiral=1, pivot_x=0.4, edge="clamp") as clamp, \
+            Rig(ctx, **LOG, spiral=1, pivot_x=0.4, edge=edge) as hidden:
+        for _ in range(2):
+            clamp.frame(ring(16, 24))
+            hidden.frame(ring(16, 24))
+        assert np.array_equal(clamp.picture(), hidden.picture())
+
+
 def test_a_field_into_zoom_still_bends_it_per_pixel(ctx):
     # the swatch is white in the canvas's left half (luminance 1) and transparent in its right (0)
     swatch = {"id": "field1", "module": "swatch", "params": {"r": 1, "g": 1, "b": 1, "split": True}}
