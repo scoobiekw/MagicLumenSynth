@@ -32,6 +32,9 @@ Every message goes to Host.apply_control_message, the same path the rest of the 
     /lumensynth/tap                        a tap on tap tempo (the master clock; a Trigger)
     /lumensynth/beats_per_bar <n>          the master clock's bar, 1-16 beats
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
+    /lumensynth/transport/play, /pause, /stop   the show position (transport.py; Triggers)
+    /lumensynth/transport/locate <s>       jump the show position there (playing <1|0>, rate <x>,
+                                           loop <1|0>, length <s> too; feedback sends position)
     /lumensynth/link <1|0>                 Ableton Link on or off (shares tempo and bars)
     /lumensynth/resolume_address <host>    Resolume's OSC input (127.0.0.1), asked for its tempo
     /lumensynth/resolume_port <n>          ... and its port (7000)

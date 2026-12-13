@@ -86,6 +86,7 @@ import moderngl
 import numpy as np
 
 from .clock import ClockReading
+from .transport import ShowReading
 from . import history, on_air
 from .manifest import HISTORY_PRECISION, KINDS, MIX
 from .measurements import Measurements
@@ -308,6 +309,7 @@ class Graph:
         self.frame_time = 0.0   # the time of the frame running now (services read it)
         self.ffgl = None        # the host's running FFGL plugin instances (ffgl_host.Pool)
         self.clock = ClockReading()     # and the master clock's then
+        self.show = ShowReading()       # and the Transport's (the show position: transport.py)
         self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
         self.runs = {}          # instance id -> passes run, warm-up included
         self.pre_runs = {}      # instance id -> runs of the passes before its own (manifest "passes")

@@ -43,6 +43,8 @@ or a Follower of a Measurement, {"source": "Tracker 1/x", "gain": 1, "attack": 0
 may end at a field-driven parameter instead of an input port.
 `clock` is the master clock's priority order (source ids; sources it doesn't list follow,
 network before local, and tap tempo is always last) and beats per bar (1-16, default 4).
+`transport` is the show position's rate, loop and length (transport.py: {"rate": 1, "loop": false,
+"length": 0}; absent, those defaults, and nothing is written while they hold).
 `seed` (0 .. 2^31 - 1) is what the instance's shader sees as `seed`; absent, it is made from the
 id. `measures_out` lists the Measurements sent out over OSC (by name; absent: none).
 `measure_triggers` lists Triggers fired by a Measurement crossing a level (measure_triggers.py):
@@ -124,6 +126,13 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/transport/play, /pause, /stop   the show position (transport.py): play, pause, or
+                                           pause at 0 s (Triggers); a Media with follow on plays
+                                           where it says
+    /lumensynth/transport/playing <1|0>    play or pause
+    /lumensynth/transport/locate <s>       jump there (also .../position <s>, as feedback sends it)
+    /lumensynth/transport/rate <x>         show seconds a second, -4..4
+    /lumensynth/transport/loop <1|0>, /length <s>   at its length (0: open-ended) go back to 0 s
     /lumensynth/fullscreen/toggle          every Full Screen that's on, off; with none on, the
                                            ones it switched off back on (Ctrl+Shift+D, as
                                            Resolume's "disable outputs")
@@ -237,16 +246,18 @@ from .receives import Receives, list_sources, open_receiver
 from .sends import Sends, open_sender
 from .services import MappingService
 from .store import read_json, write_json
+from . import transport as transport_module
 from .viewers import LastPreview, is_viewer, shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
-PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "instances", "wires", "measures_out",
+PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "transport", "instances", "wires", "measures_out",
                 "measure_triggers", "shaders", "ffgl")    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "range", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
+HOST_IDS = ("transport",)       # ids whose addresses the host takes first (/lumensynth/transport/...)
 log = logging.getLogger("lumensynth.control")
 NOT_A_VALUE = "not a value it takes"
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
@@ -440,6 +451,7 @@ class Host:
         self.link = LinkSource(link_session)                 # Ableton Link (link_clock.py), off until switched on
         self.clock.add_source(self.link)
         self.clock.update(self.time)
+        self.transport = transport_module.Transport()   # the show position (transport.py, ADR 0002)
         self.measurements = Measurements()  # what inputs measure (measurements.py), any thread
         self.dmx = None                     # DMX in (dmx.DmxIn, the app's; tests give fakes) for DMX In
         self.measured = self.measurements.take()    # as of the last set_time
@@ -551,6 +563,8 @@ class Host:
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
         link         Ableton Link: {"enabled", "peers", and "error" if it couldn't be switched on}
+        transport    the show position (transport.py): {"position" (s), "playing", "rate", "loop",
+                     "length" (s; 0: open-ended)}
         sources      {instance id: {system, source, receiving, size, error}} for the source
                      modules (Texture In, NDI In, Camera In), as of the last frame: the system
                      ("spout", "syphon", "ndi", "camera"), the source found (None before one
@@ -578,6 +592,7 @@ class Host:
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
                     "clock": self.clock.status(self.time),
                     "link": self.link.status(),
+                    "transport": self.transport.status(),
                     "outputs": outputs,
                     "sources": {k: dict(v) for k, v in self.receives.status.items()},
                     "resolume": self.resolume_poll.status(),
@@ -700,6 +715,7 @@ class Host:
             priority, beats = settings["clock"]
             self.clock.set_priority(priority)
             self.clock.set_beats_per_bar(beats)
+            self.transport.load(settings["transport"])
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
             self.measure_triggers = settings["measure_triggers"]
@@ -718,6 +734,7 @@ class Host:
                 fields[groups_module.FIELD] = kept[groups_module.FIELD]
         return {"stage_white": float(patch.get("stage_white", self.stage_white)),
                 "clock": self.clock.read(patch.get("clock")),
+                "transport": transport_module.Transport.read(patch.get("transport")),
                 "fields": fields,
                 "measures_out": list(dict.fromkeys(str(n) for n in patch.get("measures_out", []))),
                 "measure_triggers": [(m, measure_triggers_module.Crossing(m["level"], m["gap"], "falls" in m))
@@ -759,6 +776,7 @@ class Host:
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
                     "stage_white": self.stage_white,
                     "clock": {"priority": list(self.clock.priority), "beats_per_bar": self.clock.beats_per_bar},
+                    **({"transport": show} if (show := self.transport.settings()) else {}),
                     "instances": instances, "wires": wires,
                     **({"measures_out": list(self.measures_out)} if self.measures_out else {}),
                     **({"measure_triggers": [copy.deepcopy(m) for m, _ in self.measure_triggers]}
@@ -882,6 +900,7 @@ class Host:
                        if snap.measured(m["measure"])
                        and crossing.step(snap.value(m["measure"]), seconds, snap.restarts(m["measure"]),
                                          snap.clocked(m["measure"]))]
+            self.transport.step(seconds - self.time)
             if self.graph is not None:
                 self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading(), self.measured)
             self.time = seconds
@@ -907,6 +926,7 @@ class Host:
             self.graph.watching = self.watching
             self.last_preview.step(self.graph)
             self.graph.chosen = self.last_preview.source(self.graph)
+            self.graph.show = self.transport.reading()
             self.graph.run(self.time, self.clock.reading())
         if faded:
             self._changed()                 # where an Auto ended is kept
@@ -1043,6 +1063,10 @@ class Host:
             except ValueError as e:                         # nothing to undo, or it no longer applies
                 return False, str(e)
             return True, ""
+        if name.startswith(transport_module.ADDRESS):
+            done = self.transport.handle(name[len(transport_module.ADDRESS):], args)
+            if done is not None:
+                return done
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -1696,6 +1720,8 @@ class Host:
                 raise ValueError(f"no instance {old!r} in the patch")
             if not INSTANCE_ID.match(new):
                 raise ValueError(f"an instance id is lowercase letters, digits and _, not {new!r}")
+            if new in HOST_IDS:
+                raise ValueError(f"{new!r} is the host's own (its addresses), not an instance id")
             if new != inst.id and self._instance(new) is not None:
                 raise ValueError(f"there is already an instance {new!r}")
             if groups_module.find(self.fields, new) is not None:
@@ -2085,6 +2111,8 @@ class Host:
         for raw in edited["instances"]:
             if raw["id"] not in had and not INSTANCE_ID.match(str(raw["id"])):
                 raise ManifestError(f"an instance id is lowercase letters, digits and _, not {raw['id']!r}")
+            if raw["id"] not in had and raw["id"] in HOST_IDS:
+                raise ManifestError(f"{raw['id']!r} is the host's own (its addresses), not an instance id")
         instances = self._instances(edited)
         if threading.get_ident() != self._gl_thread:
             self._pending_edits.append((list(edits), label))
@@ -2241,6 +2269,7 @@ class Host:
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
+            out += self.transport.controls()
             out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout])]
             out += [(measure_address(n), [float(self.measured.value(n))])
                     for n in self.measures_out if n in self.measured]

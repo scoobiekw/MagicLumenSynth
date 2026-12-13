@@ -530,3 +530,51 @@ def test_switching_from_audio_to_a_still_withdraws_the_level(host, tmp_path):
     measures(host)
     assert "Media 1/level" not in host.measured and "Media 1/total" in host.measured
     assert not any(o.name.startswith("None/") for o in host.measured.offers())
+
+
+def test_following_the_show_it_plays_where_the_transport_says(host, tmp_path):
+    """scoobiekw/MagicLumenSynth#327: with follow on, the play head is placed from the show's
+    position each frame (from start_at), plays only while the show plays, and a locate lands
+    exactly; its own play controls wait meanwhile."""
+    load(host, file=make_clip(str(tmp_path / "clip.avi")), follow=True, start_at=10.0)
+    run(host, 0.0)
+    opened(host)
+    run(host, 0.0)
+    assert measures(host)["position"] == 0.0 and not service(host).transport.playing   # the show is paused
+    run(host, 1.0)
+    assert measures(host)["position"] == 0.0                     # host time moved; the show didn't
+    host.apply_control_message("/lumensynth/transport/locate", [10.5])
+    run(host, 1.1)
+    assert measures(host)["position"] == pytest.approx(0.5)      # 0.5 s past start_at
+    host.apply_control_message("/lumensynth/transport/play", [])
+    run(host, 1.2)
+    run(host, 1.5)                                               # the show: 10.5 + 0.4 s
+    assert measures(host)["position"] == pytest.approx(0.9, abs=1e-3) and service(host).transport.playing
+    assert until_shown(host, 1.5, 9)
+    host.apply_control_message("/lumensynth/transport/locate", [13.25])   # 3.25 s into a 2 s loop
+    run(host, 1.5)
+    assert measures(host)["position"] == pytest.approx(1.25, abs=1e-3)
+    host.apply_control_message("/lumensynth/m1/pause", [])       # its own controls wait
+    run(host, 1.75)
+    assert measures(host)["position"] == pytest.approx(1.5, abs=1e-3)
+    host.apply_control_message("/lumensynth/transport/locate", [5.0])     # before start_at: at its start
+    run(host, 1.75)
+    assert measures(host)["position"] == 0.0
+
+
+def test_following_with_once_it_holds_at_its_end(host, tmp_path):
+    load(host, file=make_clip(str(tmp_path / "clip.avi")), follow=True, loop="once")
+    run(host, 0.0)
+    opened(host)
+    host.apply_control_message("/lumensynth/transport/locate", [30.0])
+    run(host, 0.0)
+    assert measures(host)["remaining"] == 0 and measures(host)["position"] == pytest.approx(2.0)
+
+
+def test_transport_place_is_where_playing_from_the_start_would_be():
+    t = Transport(2.0)
+    t.loop = "ping_pong"
+    t.place(3.5)                    # out to 2.0, back 1.5: at 0.5, heading back
+    assert t.position == pytest.approx(0.5) and t.heading() == -1 and not t.playing
+    t.place(-1.0)                   # before its start: at it
+    assert t.position == 0.0

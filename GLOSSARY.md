@@ -215,7 +215,7 @@ Ableton Link: a network clock source that shares tempo and bars with other Link 
 _Avoid_: Ableton sync, network clock (Pulse, Resolume and rtpMIDI are network sources too)
 
 **Transport**:
-The show position, in seconds, that a Show and Media follow: it plays, pauses, locates, loops and runs at a rate. It is separate from the host's own time, which never jumps, and from the Master clock.
+The show position, in seconds, that a Show and Media follow: it plays, pauses, locates, loops and runs at a rate. It is separate from the host's own time, which never jumps, and from the Master clock. A show controller such as Chataigne drives it over OSC (`/lumensynth/transport/...`); a Media with **follow** on plays where it says (#327).
 _Avoid_: playhead (the Transport's position as drawn), timecode (one way to show or follow it), master clock
 
 **Show**:
