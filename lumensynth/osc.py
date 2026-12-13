@@ -74,6 +74,7 @@ text ("2"), as an OSCQuery choice of a Router's input does.
 Adapted from Magic Moire Studio's osc_control.py (copied, not imported: the host never imports
 the app's Python).
 """
+import logging
 import socket
 import struct
 import threading
@@ -85,6 +86,7 @@ from .messages import address_key
 OSC_PORT = 9010
 ADDRESS_HELP = [line.strip() for line in __doc__.splitlines() if line.strip().startswith("/lumensynth")]
 SYNC = "/lumensynth/sync"
+log = logging.getLogger("lumensynth.osc")
 
 
 # ------------------------------------------------------------------- encoding ---
@@ -189,7 +191,7 @@ class OscServer:
         self.feedback = feedback
         self.now = now
         self.log = deque(maxlen=12)
-        self.received = 0           # messages taken, ever
+        self.received = 0           # messages taken (parsed), ever
         self.sock = None
         self.thread = None
         self.port = None
@@ -250,10 +252,10 @@ class OscServer:
                 packets = [s.recvfrom(65536)]
             except socket.timeout:
                 continue
-            except OSError:
-                if self.sock is not s:
-                    break
+            except ConnectionResetError:
                 continue            # Windows: an ICMP "port unreachable" for an earlier send
+            except OSError:
+                break               # closed under us
             try:
                 packets += self._waiting(s)
             except OSError:
@@ -264,10 +266,17 @@ class OscServer:
                     messages += [(addr, args, sender[0]) for addr, args in parse_packet(data)]
                 except Exception as e:  # malformed packet
                     self._note(f"bad packet: {e}", sender[0], False)
-            if messages:
+            if not messages:
+                continue
+            self.received += len(messages)
+            try:
                 oks = self.host.at_next_frame(lambda: self.handle_many(messages))
-                for (addr, args, ip), ok in zip(messages, oks):
-                    self._note(addr, ip, ok, args)
+            except Exception as e:  # a bug in the host's control path mustn't stop OSC
+                log.exception("OSC batch")
+                self._note(f"error: {e}", messages[0][2], False)
+                continue
+            for (addr, args, ip), ok in zip(messages, oks):
+                self._note(addr, ip, ok, args)
 
     def _note(self, addr, sender, ok, args=None):
         """Log a message, folding it into the line for its address if one is there (see the
@@ -286,7 +295,6 @@ class OscServer:
                                 rate=round((count - 1) / span, 1) if span >= 0.5 else old["rate"])
                 break
         self.log.appendleft(line)
-        self.received += 1
 
     def handle(self, addr, args, sender=None):
         """Apply one message. `sender` is the controller's IP, so feedback isn't echoed to it."""

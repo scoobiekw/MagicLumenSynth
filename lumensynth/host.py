@@ -932,10 +932,16 @@ class Host:
             self.apply_control_message(target, args)        # its Trigger (measure_triggers.py)
 
     def run_frame(self):
-        """Run a frame at the clock's time; a patch a control message loaded from another thread
-        loads first."""
+        """Run a frame at the clock's time; work handed to it (at_next_frame), then a patch a control
+        message loaded from another thread, come first."""
         with self.lock:
             self._frame_at = (time.monotonic(), threading.get_ident())
+            with self._jobs_lock:
+                jobs, self._jobs = self._jobs, []
+                for job in jobs:
+                    job.taken = True
+            for job in jobs:              # OSC's batches (at_next_frame): before a patch they load
+                job.run()
             pending, self._pending_patch = self._pending_patch, None
             if pending is not None:
                 try:
@@ -943,12 +949,6 @@ class Host:
                 except ValueError as e:                     # ManifestError is a ValueError
                     log.warning("ignored control message %s [%r]: can't load the patch: %s",
                                 PATCH_LOAD, pending[0], e)
-            with self._jobs_lock:
-                jobs, self._jobs = self._jobs, []
-                for job in jobs:
-                    job.taken = True
-            for job in jobs:
-                job.run()
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             self._land_triggers()

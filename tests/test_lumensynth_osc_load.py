@@ -221,3 +221,33 @@ def test_a_udp_burst_bigger_than_a_frame_is_taken_whole(host):
         server.stop()
     assert server.received == 2000
     assert dict(host.controls())["/lumensynth/pattern1/opacity"] == [pytest.approx(0.5 + 1999e-4)]
+
+
+def test_a_batch_that_raises_is_logged_and_osc_carries_on(host, monkeypatch):
+    server = OscServer(host)
+    port = free_port()
+    real, calls = host.apply_control_messages, []
+
+    def flaky(messages):
+        calls.append(messages)
+        if len(calls) == 1:
+            raise RuntimeError("a bug")
+        return real(messages)
+
+    monkeypatch.setattr(host, "apply_control_messages", flaky)
+    assert server.start(port), server.error
+    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        tx.sendto(build_message("/lumensynth/pattern1/opacity", 0.25), ("127.0.0.1", port))
+        deadline = time.monotonic() + 5
+        while not calls and time.monotonic() < deadline:
+            time.sleep(0.02)
+        tx.sendto(build_message("/lumensynth/pattern1/opacity", 0.75), ("127.0.0.1", port))
+        while len(calls) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.1)
+    finally:
+        tx.close()
+        server.stop()
+    assert dict(host.controls())["/lumensynth/pattern1/opacity"] == [0.75]
+    assert any(e["msg"] == "error: a bug" and not e["ok"] for e in server.status()["log"])
