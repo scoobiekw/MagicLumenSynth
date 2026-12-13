@@ -456,9 +456,9 @@ projector a frame behind; through a splitter the projectors should never be a fr
 
 ## 6. The camera scan (priority)
 
-Camera-assisted mapping stage 1 is being built now: #341 (patterns and decode), #342 (patterns
-on the Mapping, capture loop, camera lock), #343 (the calibration pane: corners on the camera
-view, Apply), #344 (uncompressed Camera In). Plan **about 1½ hours** for this step whatever has
+Camera-assisted mapping stage 1: #341 (patterns and decode), #342 (patterns on the Mapping,
+capture loop, camera lock), #343 (the Camera view in the Mapping pane: corners on the camera
+picture, Apply), #344 (uncompressed Camera In), in PRs #349, #355, #358 and #362. Plan **about 1½ hours** for this step whatever has
 landed: the hardware checks (6.1–6.3) are needed for every later stage.
 
 **The rig**: the Tongveo PTZ, VISCA over IP at **172.16.104.69** (port 52381); its HDMI or SDI
@@ -468,8 +468,8 @@ out → the UVC converter → **USB 3** on the show PC → **Camera In**.
 
 - [ ] Add a **PTZ** module, **Address** `172.16.104.69`. **Good**: it says the camera answers,
   and pan, tilt and zoom read back as you move it.
-- [ ] Add a **Camera In**, **Device** the converter, and a Viewer on it. If #344 has landed, ask
-  for **uncompressed** (YUY2/UYVY) rather than MJPG, since MJPG smears the finest Gray code
+- [ ] Add a **Camera In**, **Device** the converter, and a Viewer on it. Set **format** to
+  **uncompressed** (#344) rather than MJPG, since MJPG smears the finest Gray code
   stripes. **Write down** the size, fps and format it got, and the converter's make and model.
 - [ ] Aim the camera so it sees **all the projectors' pictures** with a little margin, on the
   screen itself (not the audience area or a reflective surface). Note the PTZ's pan, tilt and
@@ -483,7 +483,7 @@ On the PTZ module, so the scan sees a steady picture:
   clipped in Camera In's Viewer, and its black isn't crushed.
 - [ ] **White balance** one push, on a white Blend check, then leave it.
 
-#342's scan locks and restores these itself once it has landed. **Write down** the values.
+A scan (6.4) holds these in manual itself and restores them afterwards. **Write down** the values.
 
 ### 6.3 Latency and stripes
 
@@ -495,24 +495,45 @@ On the PTZ module, so the scan sees a steady picture:
   the card's lines are still separate in Camera In's Viewer. **Write down** the finest that
   survives, at the zoom the whole screen needs and at full zoom.
 
-### 6.4 Scan and Apply (if #342 and #343 have landed)
+### 6.4 Scan and Apply (needs PRs #349, #355, #358 and #362 merged)
 
-- [ ] Route B (a Mapping per projector): run the **Scan** for one Mapping, drag that surface's
-  four corners on the camera view (or **Detect markers**), and **Apply**. **Good**: its pin and
-  mesh land the grid on the target within a few px; one Ctrl+Z puts the surface back.
-- [ ] Then the others, one at a time, and check the overlaps line up (Check: white, Edit).
-- [ ] Route C (Combine): a scan's patterns are drawn into one Mapping's output, so they show
-  only in its tile, on its projector. Scan each Mapping as in route B.
-- [ ] Route A (a splitter, no Combine): a scan draws its patterns across the whole Mapping's output, so
-  all three projectors show them at once, and in the overlaps two projectors' stripes land on
-  top of each other. Unless the scan can limit its patterns to one surface's tile, scan one
-  projector at a time: **AV mute** (or close the lens shutter of) the others, so only one
-  projector lights the screen. The patterns bypass the surfaces, so hiding a surface doesn't
-  help. Or scan with route B (separate outputs). Note how it went.
+These are the camera mapping session's hand-test steps (#341–#344). Check those four PRs are in
+the build you run; without them, stop after 6.3.
 
-**Write down**: what landed, the scan's time, the pin and mesh error you see on the wall, and
-anything the scan or pane got wrong. Keep the scan's saved result (#342 keeps it in the
-settings folder) in `logs\`.
+**Setup**
+- [ ] The camera on a **tripod**, and **not moved** between a scan and its Apply. It sees all of
+  the area it maps. The room as dark as the show.
+- [ ] Route A (the splitter, no Combine): the quad patch's one 3840 × 2160 Mapping, a surface per
+  1080p tile. Set each surface's corner pin **roughly** on its own tile first: **Light: this
+  surface** lights the box round that pin and keeps the rest black, so only that projector
+  shows the patterns. Routes B and C: one Mapping per projector, and a scan lights only it.
+- [ ] **Camera In**: Device the converter, **format uncompressed**, size 1920 × 1080, and
+  receiving (put it in the preview, or on air once).
+- [ ] The **PTZ** module (6.1) holds focus, exposure and white balance in manual during a scan
+  and restores them after. Without one, set them manual on the camera.
+
+**For each projector (surface)**
+1. [ ] Mapping pane, **Camera** view. Pick the surface in the list, then the Camera In, the PTZ
+   (or none), and **Light: this surface** (**Light: all** with one projector).
+2. [ ] **Scan**: about 48 patterns, 20–60 s. The bar shows Timing, Scanning and Decoding. Keep
+   people out of the beam.
+3. [ ] Check **Scanned: N % decoded**, and that the green tint covers what that projector lights
+   in the camera picture. Note N, and any error ("doesn't see the projector", "kept coming
+   stale").
+4. [ ] Drag corners 1–4 (1 top-left, then clockwise) onto the surface's real corners in the
+   picture. Or print **Markers**, stick one on each corner, scan again, and press **Detect**.
+5. [ ] **Mesh** 16 × 16, **Apply**. **Good**: the picture lands inside those corners, following
+   any curve. Ctrl+Z (or **Undo**) gives the old pin back; flip, turn, soft edges and the
+   keystone frame are kept.
+6. [ ] The next surface: repeat 1–5. Each keeps its own scan in the settings folder's
+   `scans\<Mapping>.<surface>.npz`.
+
+**Targets**: a flat rectangular board (or a marked area of the wall) first, then a curved one if
+there is one. Then all the projectors, and check the overlaps line up (**Check: white**, Edit).
+
+**Write down**, for each surface: the coverage %, the scan's time, any error, a window shot of
+the Camera view, how far off the result lands on the wall (px or cm), and whether the PTZ's
+settings came back afterwards. Copy the `scans\` folder into `logs\`.
 
 ## 7. Corner pins, Keystone and Bend
 
@@ -672,7 +693,7 @@ step.
 | A splitter: one Mapping, a surface per tile | (this patch) | 2.1, 5, 7 | |
 | Combine output: a Mapping per tile, Identify, Fit Mappings (#197) | if landed | 3.1 | |
 | Camera: PTZ over VISCA, Camera In through the converter, the lock, latency | 0.2.x, #274 | 6.1–6.3 | |
-| Camera scan and Apply (#341–#344) | not yet | 6.4 | |
+| Camera scan and Apply: Light this surface, Markers, Mesh 16 × 16 (#341–#344) | PRs #349, #355, #358, #362 | 6.4 | |
 | **Keystone**: drag, nudge, Ctrl+Z, Reset frame, OSC (#305) | 0.2.17 | 7.2 (route B) | |
 | **Keystone saved in the patch** and mapping files (#314) | 0.2.18 | 8 | |
 | **Bend**: L R T B, Cylinder, Barrel, Straight, OSC (#307) | 0.2.17 | 7.3 | |
