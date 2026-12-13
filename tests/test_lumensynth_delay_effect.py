@@ -142,7 +142,7 @@ def test_it_is_an_effect_under_process_keeping_a_history_of_what_it_records(ctx)
     assert [o.id for o in m.outputs] == ["picture", "record"]
     assert [(h.of, h.port, h.frames) for h in m.history] == [("output", "record", "max_length")]
     assert m.history[0].max_frames == 2047
-    assert m.parameter("mode").choices == ("all", "rgb") and m.parameter("mode").default == "all"
+    assert m.parameter("mode").choices == ("all", "rgb", "spectrum") and m.parameter("mode").default == "all"
     assert m.parameter("unit").choices == ("beats", "seconds", "frames") and m.parameter("unit").default == "beats"
     assert {p.id for p in m.parameters if p.field} == {"delay", "delay_red", "delay_green", "delay_blue"}
     assert m.parameter("freeze").type == "trigger"
