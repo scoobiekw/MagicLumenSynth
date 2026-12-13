@@ -151,14 +151,26 @@ class Receiver:
 class CpuReceiver(Receiver):
     """A receiver whose frames come through the CPU: `latest()` gives a new frame, an (height,
     width, channels) uint8 array top row first, or None when there is none since the last call.
-    It is uploaded into a texture kept across frames."""
+    It is uploaded into a texture kept across frames. Each of its `taps` (scanner.FrameTap: a
+    camera-mapping scan's, #342) is handed every new frame as it goes up."""
+    taps = ()
 
     def latest(self):
         raise NotImplementedError
 
+    def feed_taps(self):
+        """While its module is idle: hand its taps the new frame, if there is one (a scan reads
+        a camera that nothing shows)."""
+        image = self.latest()
+        if image is not None:
+            for tap in self.taps:
+                tap.put(image, self.swizzle)
+
     def texture(self, ctx):
         image = self.latest()
         if image is not None:
+            for tap in self.taps:
+                tap.put(image, self.swizzle)
             h, w, c = image.shape
             t = self._texture
             if t is None or t.size != (w, h) or t.components != c:
@@ -877,6 +889,7 @@ class Receives:
         self.failed = {}            # key -> (time.monotonic() it failed, why): tried again later
         self.status = {}            # source module's instance id -> {system, source, receiving, size,
                                     # error, and while it receives rate, dropped, via (Receiver)}
+        self.keys = {}              # source module's instance id -> its receiver's key, as last asked
         self.last_frames = {}       # source module's instance id -> time.monotonic() of its receiver's
                                     # last new frame, or None before the first (thumbs.py waits for it)
         self._used = set()
@@ -904,6 +917,7 @@ class Receives:
     def _receiver(self, system, name, options, owner):
         key = (system, name, tuple(sorted(options.items())))
         self._used.add(key)
+        self.keys[owner] = key
         status = self.status[owner] = {"system": system, "source": None, "receiving": False,
                                        "size": None, "error": None}
         self.last_frames[owner] = None
@@ -970,6 +984,24 @@ class Receives:
         receiver = self.opened(system, name, options)
         return True if receiver is None else receiver.top_first
 
+    def add_tap(self, owner, tap):
+        """Hand `tap` every new frame of `owner`'s receiver (tap.put). Raises ValueError where it
+        has none open, or one whose frames don't come through the CPU (PyAV's MJPG goes up as
+        YUV: Camera In's format uncompressed reads with OpenCV)."""
+        receiver = self.receivers.get(self.keys.get(owner))
+        if receiver is None:
+            raise ValueError("its camera isn't open yet")
+        if not isinstance(receiver, CpuReceiver):
+            raise ValueError(f"its frames don't come through the CPU ({receiver.via or type(receiver).__name__}): "
+                             "set Camera In's format to uncompressed")
+        receiver.taps = (*receiver.taps, tap)
+
+    def remove_tap(self, tap):
+        """Stop handing `tap` frames, from whichever receiver had it."""
+        for receiver in list(self.receivers.values()):
+            if tap in getattr(receiver, "taps", ()):
+                receiver.taps = tuple(t for t in receiver.taps if t is not tap)
+
     def keep(self, system, name, owner, options=None):
         """Keep `owner`'s receiver open and connected without taking a frame: the module is idle,
         and cutting to it is instant."""
@@ -978,7 +1010,10 @@ class Receives:
             return
         status = self.status[owner]
         try:
-            receiver.poll()
+            if getattr(receiver, "taps", ()):
+                receiver.feed_taps()            # a scan reads it: its frames go to the scan
+            else:
+                receiver.poll()
         except Exception as e:
             status["error"] = f"{SYSTEMS.get(system, system)} receive failed: {e}"
             return
@@ -1011,6 +1046,7 @@ class Receives:
         self._abandoned = {k: o for k, o in self._abandoned.items() if not o.done.is_set()}
         self._used = set()
         self.status = {k: v for k, v in self.status.items() if k in owners}
+        self.keys = {k: v for k, v in self.keys.items() if k in owners}
         self.last_frames = {k: v for k, v in self.last_frames.items() if k in owners}
 
     def _close(self, key):

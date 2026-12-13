@@ -101,6 +101,9 @@ HTTP API (JSON in and out):
                               every frame after it) or {"ok": false, "error"}: nothing changed.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
+  POST /api/scan              a camera-mapping scan (#342, scanner.py): {"action": "start", "mapping",
+                              "camera", "ptz"?} (Host.start_scan), {"action": "cancel"} or {"action":
+                              "status"} -> {"ok", "scan": its status or null} or {"ok": false, "error"}
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
@@ -205,7 +208,7 @@ from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRE
                    MEASURE_TRIGGER, SWAP_ADDRESS,
                    PARAM_ADDRESS, PICK_ADDRESS,
                    PRESET_ADDRESS, PTZ_ADDRESS, SALVO_ADDRESS,
-                   STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, Host)
+                   STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, CANVAS_ADDRESS, MAX_CANVAS, Host, canvas_size)
 from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
 from .matrix import MAX_CELL, MAX_SALVO_NAME
@@ -248,14 +251,15 @@ PREVIEW_FPS = 15
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
 FULL_KEY = "full:"              # the previews' key of an Output's full preview: "full:<id>"
-CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]
-MAX_CANVAS = 8192
+CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]   # Edit > Canvas size; any
+                                # other, 1 to MAX_CANVAS a side, under Custom… (host.canvas_size)
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
     "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
     "measure_trigger": MEASURE_TRIGGER,         # + add/set/remove (Host._measure_trigger)
     "fullscreen_toggle": FULL_SCREEN_TOGGLE,                          # Ctrl+Shift+D
     "stage_white": STAGE_WHITE_ADDRESS,
+    "canvas": CANVAS_ADDRESS,                                         # <width> <height>
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "salvo_save": SALVO_ADDRESS.replace("{action}", "save"),          # a Matrix's: {instance} to fill in
@@ -674,7 +678,7 @@ class App:
     # ------------------------------------------------------------ what the page asks
     def config(self):
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
-                "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
+                "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
@@ -998,11 +1002,9 @@ class App:
 
     def set_canvas(self, width, height):
         try:
-            w, h = int(width), int(height)
-        except (TypeError, ValueError):
-            return {"ok": False, "error": "a canvas is whole pixels"}
-        if not (1 <= w <= MAX_CANVAS and 1 <= h <= MAX_CANVAS):
-            return {"ok": False, "error": f"a canvas is 1 to {MAX_CANVAS} px a side"}
+            w, h = canvas_size(width, height)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
 
         def resize():
             patch = self.host.patch()
@@ -1042,6 +1044,21 @@ class App:
         except (OSError, ValueError) as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "name": name, "frame": self.frame}
+
+    @needs_host
+    def scan(self, host, body):
+        """A camera-mapping scan (POST /api/scan; see the docstring)."""
+        action = body.get("action", "status")
+        try:
+            if action == "start":
+                host.start_scan(str(body.get("mapping", "")), str(body.get("camera", "")), body.get("ptz") or None)
+            elif action == "cancel":
+                host.cancel_scan()
+            elif action != "status":
+                return {"ok": False, "error": f"not a scan action: {action!r}"}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "scan": host.scan_status()}
 
     # ------------------------------------------------------------ patches
     @needs_host
@@ -1447,6 +1464,8 @@ def _handler(app):
                 return self._json(app.edit_layout(body))
             if path == "/api/mapping":
                 return self._json(app.mapping(body))
+            if path == "/api/scan":
+                return self._json(app.scan(body))
             if path == "/api/midi":
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/dmx":

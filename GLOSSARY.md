@@ -219,7 +219,7 @@ The show position, in seconds, that a Show and Media follow: it plays, pauses, l
 _Avoid_: playhead (the Transport's position as drawn), timecode (one way to show or follow it), master clock
 
 **Show**:
-A patch's timeline: tracks that match a Compositor's inputs, in its Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport.
+A patch's timeline: tracks that match a Compositor's inputs, in its Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport. Deferred (ADR 0009): a show controller such as Chataigne runs the show, and the patch keeps the `show` name reserved for it.
 _Avoid_: scene, sequence, project, cue list
 
 **Clip**:

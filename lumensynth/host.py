@@ -133,6 +133,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to MAX_CANVAS px a side
+                                           (canvas_size): kept in the patch
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py): play, pause, or
                                            pause at 0 s (Triggers); a Media with follow on plays
                                            where it says
@@ -244,6 +246,7 @@ from .history import GB
 from . import groups as groups_module
 from . import layout as layout_module
 from . import mapping as mapping_module
+from . import scanner as scanner_module
 from . import looks as looks_module
 from . import swap as swap_module
 from . import node_graph
@@ -311,6 +314,8 @@ RESOLUME_ADDRESS = PREFIX + "/resolume_address"
 RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
+CANVAS_ADDRESS = PREFIX + "/canvas"             # <width> <height>: the patch runs at that canvas
+MAX_CANVAS = 8192                               # px a side (canvas_size)
 FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every Full Screen off; again: back on (Ctrl+Shift+D)
 UNDO_ADDRESS = PREFIX + "/undo"                 # the node graph's Undo and Redo (graph_history.py):
 REDO_ADDRESS = PREFIX + "/redo"                 # Triggers, so MIDI learn takes them
@@ -381,6 +386,27 @@ def _canvas(size):
         raise ManifestError(f"a patch's canvas is [width, height] in px, not {size!r}") from None
     if w < 1 or h < 1:
         raise ManifestError(f"a patch's canvas is [width, height] in px, not {size!r}")
+    return w, h
+
+
+def canvas_size(width, height):
+    """A canvas the page, OSC or the HTTP API asked for, as (width, height): whole pixels, 1 to
+    MAX_CANVAS a side, each an int, a whole float or its text ("5000", as a form or an OSCQuery
+    client sends it). ValueError says why one isn't."""
+    def side(arg):
+        v = arg
+        if isinstance(v, str):
+            try:
+                v = float(v.strip())
+            except ValueError:
+                v = None
+        n = whole(v)
+        if n is None:
+            raise ValueError(f"a canvas is whole pixels, not {arg!r}")
+        return n
+    w, h = side(width), side(height)
+    if not (1 <= w <= MAX_CANVAS and 1 <= h <= MAX_CANVAS):
+        raise ValueError(f"a canvas is 1 to {MAX_CANVAS} px a side, not {w} × {h}")
     return w, h
 
 
@@ -499,6 +525,7 @@ class Host:
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
+        self._pending_canvas = None         # (w, h) a canvas message from another thread asked for
         self._queued = []                   # waiting to land, as fired: [(beat, instance, trigger or
                                             # quantized parameter, its new value or None)]
         self._held = {}                     # a Matrix's changes held for Take (matrix.py):
@@ -540,6 +567,8 @@ class Host:
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
         self._map_marks = {}                # Mapping id -> {"points", "keystone"}: its editor's selected points
+        self._scan_patterns = {}            # Mapping id -> the pattern a camera-mapping scan shows on it (#342)
+        self._scan = None                   # the last camera-mapping scan (scanner.Scan), running or done
         self._graph_history = graph_history.History()   # the node graph's Undo and Redo (#247)
         if self._link_saved():
             self.link.set_enabled(True)
@@ -719,6 +748,7 @@ class Host:
         graph.ffgl = self.ffgl
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
         graph.map_marks = self._map_marks           # and marks these with crosshairs
+        graph.scan_patterns = self._scan_patterns   # a scan's pattern, in place of the picture
         graph.ptz_profiles = self.ptz_profiles      # the PTZ modules' profiles (ptz.ProfileStore)
         return graph
 
@@ -970,6 +1000,11 @@ class Host:
                 except ValueError as e:                     # ManifestError is a ValueError
                     log.warning("ignored control message %s [%r]: can't load the patch: %s",
                                 PATCH_LOAD, pending[0], e)
+            size, self._pending_canvas = self._pending_canvas, None
+            if size is not None:
+                ok, why = self._resize(size)
+                if not ok:
+                    log.warning("ignored control message %s %r: %s", CANVAS_ADDRESS, list(size), why)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             self._land_triggers()
@@ -1118,6 +1153,8 @@ class Host:
         name = address_key(address)
         if name == PATCH_LOAD:
             return self._load_message(args)
+        if name == CANVAS_ADDRESS:
+            return self._canvas_message(args)
         preset = self._preset_message(name, args)
         if preset is not None:
             return preset
@@ -1239,11 +1276,36 @@ class Host:
             return False, f"can't read the patch: {e}"
         if threading.get_ident() != self._gl_thread:
             self._pending_patch = (args[0], patch)
+            self._pending_canvas = None                     # a canvas asked for before it: the file's wins
             return True, ""
         try:
             self.load_patch(patch)
         except ValueError as e:                             # ManifestError is a ValueError
             return False, f"can't load the patch: {e}"
+        return True, ""
+
+    def _canvas_message(self, args):
+        """/lumensynth/canvas <width> <height>: run the patch at that canvas (canvas_size), now on
+        the thread that made the host, else at the next frame (run_frame), as a patch load is."""
+        if len(args) != 2:
+            return False, "not a canvas: <width> <height>"
+        try:
+            size = canvas_size(*args)
+        except ValueError as e:
+            return False, str(e)
+        if threading.get_ident() != self._gl_thread:
+            self._pending_canvas = size
+            return True, ""
+        return self._resize(size)
+
+    def _resize(self, size):
+        """The running patch, as it is now, loaded again at canvas `size` (GL thread, locked)."""
+        patch = self.patch()
+        patch["canvas"] = list(size)
+        try:
+            self.load_patch(patch)
+        except ValueError as e:                             # ManifestError is a ValueError
+            return False, f"can't run the patch at {size[0]} × {size[1]}: {e}"
         return True, ""
 
     # ------------------------------------------------------------ Triggers
@@ -1749,6 +1811,75 @@ class Host:
                          "placed": list(t["placed"]) if t["placed"] else None}
                         for t in service.status["tiles"] if t["from"] == instance_id]
             return out
+
+    def start_scan(self, mapping_id, camera_id, ptz_id=None):
+        """Start a camera-mapping scan (scanner.py, #342) of Mapping `mapping_id` seen by Camera
+        In `camera_id`, with PTZ `ptz_id`'s focus, exposure and white balance held for it (none:
+        the camera is left as it is). It runs on a thread of its own; scan_status() watches it.
+        When it is done, its result is kept in the settings folder (scanner.path_for, by the
+        Mapping's name). The Camera In must be receiving (on air or previewed), through the CPU
+        (Receives.add_tap). Raises ValueError where it can't start."""
+        with self.lock:
+            if self._scan is not None and self._scan.state in scanner_module.RUNNING:
+                raise ValueError("a scan is already running")
+            inst = self._mapping(mapping_id)
+            camera = self._known_instance(camera_id)
+            if camera.manifest.id != "camera_in":
+                raise ValueError(f"{camera.name!r} isn't a Camera In")
+            ptz = None
+            if ptz_id:
+                ptz = self._known_instance(ptz_id)
+                if ptz.manifest.id != "ptz":
+                    raise ValueError(f"{ptz.name!r} isn't a PTZ")
+            size = MappingService.output_size(self.graph.values(inst))
+            tap = scanner_module.FrameTap()
+            try:
+                self.receives.add_tap(camera.id, tap)
+            except ValueError as e:
+                raise ValueError(f"can't scan through {camera.name!r}: {e}") from None
+            lock = None
+            if ptz is not None:
+                lock = scanner_module.PtzLock(lambda k: self._parameter(ptz.id, k),
+                                              lambda k, v: self.apply_control_message(f"{PREFIX}/{ptz.id}/{k}", [v]))
+            mid, patterns = inst.id, self._scan_patterns
+            info = {"mapping": inst.name, "camera": camera.name, "ptz": ptz.name if ptz else None,
+                    "size": list(size)}
+            folder = self.folder
+
+            def show(pattern):
+                if pattern is None:
+                    patterns.pop(mid, None)
+                else:
+                    patterns[mid] = pattern
+
+            def done(s):
+                with self.lock:                 # the frame thread reads the receivers
+                    self.receives.remove_tap(tap)
+                if s.result is not None and folder is not None:
+                    try:
+                        scanner_module.save(scanner_module.path_for(folder, info["mapping"]), s.result, info)
+                    except OSError as e:
+                        log.warning("couldn't keep the scan of %s: %s", info["mapping"], e)
+
+            scan = scanner_module.Scan(show, tap, size, lock)
+            scan.on_done = done
+            scan.info = info
+            self._scan = scan.start()
+            return self.scan_status()
+
+    def _parameter(self, instance_id, k):
+        with self.lock:
+            return self.graph.values(self.graph.instances[instance_id])[k]
+
+    def scan_status(self):
+        """The last scan's status (scanner.Scan.status, with what it scans), or None."""
+        s = self._scan
+        return None if s is None else {**s.status(), **s.info}
+
+    def cancel_scan(self):
+        """Cancel the running scan, if there is one: the Mapping and camera are put back."""
+        if self._scan is not None:
+            self._scan.cancel()
 
     def _projector_closed(self, instance_id):
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
@@ -2609,6 +2740,9 @@ class Host:
         return np.frombuffer(send.texture.read(), np.uint8).reshape(h, w, 4)[::-1].copy()
 
     def release(self):
+        if self._scan is not None:
+            self._scan.cancel()
+            self._scan.join(5)
         self.resolume_poll.stop()
         self.link.release()
         self.midi_map.close()

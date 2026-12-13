@@ -32,7 +32,7 @@ from .projectors import Monitor, match, wanted
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "quit",
-           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
+           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
@@ -159,8 +159,13 @@ def _file(ctx):
 
 def _edit(ctx):
     canvas = list(ctx.get("canvas") or [])
+    presets = [list(s) for s in ctx.get("canvas_sizes") or []]
+    current = [canvas] if canvas and canvas not in presets else []      # a custom size, while it runs
     sizes = [_item(f"{w} × {h}", "canvas", {"width": w, "height": h}, checked=[w, h] == canvas)
-             for w, h in ctx.get("canvas_sizes") or []]
+             for w, h in presets + current]
+    sizes.append(SEPARATOR)
+    sizes.append(_item("Custom…", "canvas_custom", dict(zip(("width", "height"), canvas)),
+                       title="Type a width and height: a projection rig's canvas, the shape of its screen"))
     history = ctx.get("history") or {}
     undo, redo = history.get("undo"), history.get("redo")
     return [_item(f"Undo {undo}" if undo else "Undo", "graph_undo", enabled=bool(undo),

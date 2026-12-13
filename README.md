@@ -172,6 +172,9 @@ answers and follows its feedback.
 
 ## Chataigne and other OSCQuery clients
 
+To run a show from Chataigne (sequences, cues, Link, timecode), see
+[docs/chataigne.md](docs/chataigne.md), which has an example project.
+
 MagicLumenSynth serves its parameter tree over **OSCQuery** on TCP **9012**, on every network (the
 page itself stays on 127.0.0.1), and lists it on the network as `_oscjson._tcp` beside `_osc._udp`.
 In Chataigne, add the generic **OSCQuery** module and pick **MagicLumenSynth on <computer>**, or
