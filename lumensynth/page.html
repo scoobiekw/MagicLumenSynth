@@ -2745,8 +2745,9 @@ const viewerPanes = (() => {
 // through the corners, Ctrl+Z / Ctrl+Y undo and redo (the host keeps each Mapping's undo),
 // Delete removes the current surface. E and T (or the Edit and Test card buttons) flip the
 // Mapping's edit and test_card parameters, which draw the outlines and the test card into its
-// output (#68); the pane tells the host its current surface (map_select), which edit mode
-// highlights. A drag is one gesture (map_gesture start ... end) around
+// output (#68); the pane tells the host its current surface and the points selected on the
+// Output view, or the keystone corner picked (map_select), which edit mode highlights, with a
+// crosshair on each point so the wall shows which point a nudge moves. A drag is one gesture (map_gesture start ... end) around
 // map_points edits sent one at a time, each the latest position (so no faster than the host takes
 // them): one undo step. Nudge, rotate and scale are map_transform edits: the host does the maths,
 // a positive angle turning clockwise. Between drags the pane follows the host's state, so changes
@@ -2791,7 +2792,7 @@ const mappingPane = (() => {
   let curMask = null, focus = "surface";    // the current mask; which the side panel and Delete act on
   let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
   let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
-  let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent ("mid/sid")
+  let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent
   let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
   let checkSel;                             // the Blend check menu (#304)
   let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
@@ -3225,11 +3226,17 @@ const mappingPane = (() => {
     flipped[pid] = {value: !was, at: Date.now()};       // a second press before the state comes flips it back
     send(CFG.control.param.replace("{instance}", mid).replace("{param}", pid), was ? 0 : 1);
   }
-  async function tell() {                   // the host highlights the current surface in edit mode
-    const now = mid ? `${mid}/${current}` : null;
-    if (!mid || now === told) return;
+  async function tell() {                   // the host highlights the current surface in edit mode,
+    if (!mid) return;                       // with a crosshair on each point selected on the output
+    const points = view !== "to" || (keyOn && kSel) ? [] : [...sel].map(k => {
+      const [sid, n] = parse(k);
+      return Array.isArray(n) ? [sid, ...n] : [sid, n];
+    });
+    const keystone = keyOn && kSel ? kSel : null;
+    const now = JSON.stringify([mid, current, points, keystone]);
+    if (now === told) return;
     told = now; telling = true;
-    try { await api("/api/edit", {edits: [{op: "map_select", id: mid, surface: current}]}); } catch (err) { /* stopping */ }
+    try { await api("/api/edit", {edits: [{op: "map_select", id: mid, surface: current, points, keystone}]}); } catch (err) { /* stopping */ }
     telling = false;
   }
   function draw() {

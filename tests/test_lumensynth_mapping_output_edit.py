@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, services  # noqa: E402
+from lumensynth import Host, mapping, services  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from test_lumensynth_mapping import Senders, mapped, surfaces, where  # noqa: E402
 
@@ -218,3 +218,72 @@ def test_a_test_card_past_its_drawing_size_still_fills_the_output(host, monkeypa
     assert (f[..., 3] == 255).all()
     for colour in ("red", "blue"):
         assert where(f, colour) is not None, colour
+
+
+# --- The crosshair on the selected points (#64 phase 2): the pane's map_select names the points
+# selected on its Output view (or the keystone corner picked), and edit mode marks each with a
+# crosshair. On the 120 px output a handle is 10 px, so the gap is 16 px, the ring's radius
+# 22 px, and several points' arms reach 50 px; one point's arms cross the whole output.
+
+def mark(host, points=None, keystone=None, surface="surface1"):
+    host.apply_edits([{"op": "map_select", "id": "map1", "surface": surface, "points": points or [],
+                       "keystone": keystone}])
+
+
+def test_one_selected_corner_gets_a_crosshair_across_the_output(host):
+    middle(host, edit=True)
+    plain = frame(host)
+    across, down, ring = (30, 110), (110, 30), (45, 45)     # its arms' far ends, and its ring at 45°
+    assert not any(lit(plain, r, c) for r, c in (across, down, ring))
+    mark(host, [["surface1", 1]])
+    f = frame(host)
+    assert all(lit(f, r, c) for r, c in (across, down, ring, (30, 5), (5, 30)))
+    assert not lit(f, 60, 60) and not lit(f, 30 + 12, 30 + 3)      # off the arms; the gap at the point
+    mark(host, [["surface1", 1]], surface=None)                     # the surface needn't be selected
+    assert lit(frame(host), *across)
+    mark(host, [], surface=None)
+    assert np.array_equal(frame(host), plain)
+
+
+def test_several_points_get_short_crosshairs_and_follow_their_corners(host):
+    middle(host, edit=True)
+    mark(host, [["surface1", 1], ["surface1", 3]])
+    f = frame(host)
+    assert lit(f, 30, 5) and not lit(f, 30, 110)        # reach 50 px: not across the output
+    assert lit(f, 90, 115) and not lit(f, 90, 5)
+    host.apply_control_message("/lumensynth/map1/surface/surface1/corner/1", [0.1, 0.1])
+    f = frame(host)
+    assert lit(f, 12, 50) and not lit(f, 30, 5)         # it follows the corner, moved over OSC
+
+
+def test_the_keystone_corner_picked_gets_the_crosshair_alone(host):
+    middle(host, edit=True)
+    mark(host, [["surface1", 3]], keystone=1)
+    f = frame(host)
+    assert lit(f, 0, 60) and lit(f, 60, 0)              # the frame's top-left, the output's corner
+    assert not lit(f, 90, 5)                            # not the selected corner's
+
+
+def test_marks_change_nothing_else_and_a_bad_one_is_refused(host):
+    host.load_patch(mapped(surfaces({"to": LEFT}, {"to": RIGHT}), inputs=(BLACK,)))
+    before, plain = host.patch(), frame(host)
+    mark(host, [["surface2", 2], ["surface1", 1, 1]])
+    assert np.array_equal(frame(host), plain) and host.patch() == before   # edit mode only, not in the patch
+    host.apply_edits([{"op": "map_remove", "id": "map1", "surface": "surface2"}])
+    host.apply_control_message("/lumensynth/map1/edit", [1])
+    frame(host)                                         # a point no longer there is skipped
+    for bad in ([["surface1"]], [[1, 2]], "surface1", [["surface1", True]]):
+        with pytest.raises(ValueError):
+            mark(host, bad)
+    with pytest.raises(ValueError):
+        mark(host, [], keystone=5)
+
+
+def test_marked_places():
+    m = mapping.normalize({"surfaces": [{"id": "surface1", "to": MIDDLE, "mesh": {"rows": 1, "cols": 2, "smooth": False,
+                                         "points": [[0, 0], [0.5, 0], [1, 0], [0, 1], [0.5, 1], [1, 1]]}}],
+                           "masks": [{"id": "mask1", "points": [[0.1, 0.2], [0.3, 0.2], [0.2, 0.4]]}]})
+    assert mapping.marked(m, [["surface1", 2], ["surface1", 0, 1], ["mask1", 3], ["gone", 1], ["mask1", 9]]) == [
+        [0.75, 0.25], [0.5, 0.25], [0.2, 0.4]]
+    assert mapping.marked(m, [["surface1", 1]], keystone_corner=3) == [[1, 1]]
+    assert mapping.marked(m, [["surface1", 1]] * (mapping.MARK_MOST + 1)) == []

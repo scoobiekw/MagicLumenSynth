@@ -483,6 +483,7 @@ class Host:
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
+        self._map_marks = {}                # Mapping id -> {"points", "keystone"}: its editor's selected points
         self._graph_history = graph_history.History()   # the node graph's Undo and Redo (#247)
         if self._link_saved():
             self.link.set_enabled(True)
@@ -658,6 +659,7 @@ class Host:
         graph.history_budget = self._history_budget
         graph.ffgl = self.ffgl
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
+        graph.map_marks = self._map_marks           # and marks these with crosshairs
         return graph
 
     def load_patch(self, patch):
@@ -692,6 +694,7 @@ class Host:
             self.graph, self.size = graph, size
             self._map_history = {}
             self._map_selected.clear()
+            self._map_marks.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
             priority, beats = settings["clock"]
@@ -1748,7 +1751,7 @@ class Host:
         """apply_edits for a batch other than undo or redo (host locked): whether it applied now
         (False: nothing to apply, or it waits for the next frame)."""
         saved = {iid: h.saved() for iid, h in self._map_history.items()}
-        selected = dict(self._map_selected)
+        selected, marks = dict(self._map_selected), dict(self._map_marks)
         try:
             edits, undoing = self._map_history_edits(before, edits)
             if edits is None:               # only a gesture's start or end: nothing to apply
@@ -1763,6 +1766,8 @@ class Host:
                 del self._map_history[iid]
             self._map_selected.clear()
             self._map_selected.update(selected)
+            self._map_marks.clear()
+            self._map_marks.update(marks)
             raise
         in_place = bool(edits) and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits)
         if not self._apply_edited(before, edited, edits, label, in_place):
@@ -1898,6 +1903,12 @@ class Host:
                 try:
                     self._map_selected[raw["id"]] = None if sid is None else mapping_module.find(
                         mapping_module.of(raw), sid)["id"]
+                    if "points" in e or "keystone" in e:
+                        corner = e.get("keystone")
+                        if corner is not None and (isinstance(corner, bool) or corner not in (1, 2, 3, 4)):
+                            raise mapping_module.MappingError(f"a keystone corner is 1-4, not {corner!r}")
+                        self._map_marks[raw["id"]] = {"points": mapping_module.marks(e.get("points") or []),
+                                                      "keystone": corner}
                 except mapping_module.MappingError as err:
                     raise ManifestError(f"{raw['id']}: {err}") from None
                 continue

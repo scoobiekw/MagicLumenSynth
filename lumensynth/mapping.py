@@ -91,9 +91,12 @@ The Host also takes, for its undo (Host.apply_edits, History):
         the input picture ("from"): transform() makes it map_points edits (the editor pane's
         nudge, rotate and scale, and OSC's nudge). On the output, a point may also be a mesh
         point, [surface id, row, col]
-    {"op": "map_select", "id", "surface": "<surface id>" | null}
-        the surface the editor pane has selected, which edit mode highlights on the output (#68):
-        the Host's, for the running patch only (not in the patch, not an undo step)
+    {"op": "map_select", "id", "surface": "<surface id>" | null, "points"?: [point, ...], "keystone"?: n | null}
+        the surface the editor pane has selected, which edit mode highlights on the output (#68),
+        and the points it has selected on the output (as map_transform names them; a mask point
+        is [mask id, n]) or the keystone corner it has picked, which edit mode marks with a
+        crosshair (marked()): the Host's, for the running patch only (not in the patch, not an
+        undo step). Without "points" the marked points stay as they were
     {"op": "map_keystone", "id", "points": [[n 1-4, x, y], ...]} | {"op": "map_keystone", "id", "reset": true}
         the keystone (#305): move corners of the Mapping's keystone frame (its `keystone`: at
         first the output's corners) and every surface's corner pin and every mask point moves with
@@ -144,6 +147,7 @@ NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, 
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 MESH = "mesh"                   # map_points' third kind of point: its mesh's, on the output
 BEND_GRID = 8                   # rows and columns a bend gives a surface without a mesh (#307)
+MARK_MOST = 64                  # selected points edit mode marks on the output (more: none)
 MESH_FEEDBACK_MOST = 17 * 17    # OSC feedback reports the points of meshes up to this many
 UNDO_DEPTH = 200                # undo steps kept per Mapping
 GESTURE_IDLE = 5.0              # s: a gesture with no edit for this long has ended (its end was lost)
@@ -316,6 +320,45 @@ def _xy(raw, what):
             not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v) for v in raw)):
         raise MappingError(f"{what} is [x, y], not {raw!r}")
     return [raw[0], raw[1]]
+
+
+def marks(raw):
+    """A map_select edit's "points", checked (the shapes only: a point no longer in the mapping
+    just isn't drawn): [[id, n] | [surface id, row, col], ...]. Raises MappingError."""
+    if not isinstance(raw, list):
+        raise MappingError(f"a selection's points are a list, not {raw!r}")
+    out = []
+    for p in raw:
+        ok = isinstance(p, (list, tuple)) and len(p) in (2, 3) and isinstance(p[0], str) and all(
+            not isinstance(v, bool) and isinstance(v, int) and v >= 0 for v in p[1:])
+        if not ok:
+            raise MappingError(f"a selected point is [id, n] or [surface id, row, col], not {p!r}")
+        out.append([p[0], *p[1:]])
+    return out
+
+
+def marked(mapping, points, keystone_corner=None, frame=None):
+    """Where edit mode's crosshairs go (#64 phase 2): the output places, frame-relative, of
+    `points` (marks()) in a normalized mapping, skipping any it no longer has; or, with
+    `keystone_corner` (1-4), that corner of `frame` (the keystone frame) alone. None of them past
+    MARK_MOST points."""
+    if keystone_corner:
+        return [list((frame or regions.as_list(regions.FULL))[keystone_corner - 1])]
+    if len(points) > MARK_MOST:
+        return []
+    surfaces = {s["id"]: s for s in mapping["surfaces"]}
+    masks = {m["id"]: m for m in mapping["masks"]}
+    out = []
+    for p in points:
+        if len(p) == 3:
+            grid = mesh_output(surfaces[p[0]]) if p[0] in surfaces else None
+            if grid and p[1] < len(grid) and p[2] < len(grid[p[1]]):
+                out.append(list(grid[p[1]][p[2]]))
+        elif p[0] in surfaces and 1 <= p[1] <= 4:
+            out.append(list(surfaces[p[0]]["to"][p[1] - 1]))
+        elif p[0] in masks and 1 <= p[1] <= len(masks[p[0]]["points"]):
+            out.append(list(masks[p[0]]["points"][p[1] - 1]))
+    return out
 
 
 def _mask(raw):
