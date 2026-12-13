@@ -42,4 +42,8 @@ def test_choice_lists_only_grow_at_their_end():
             elif len(choices) > len(before):
                 problems.append(f"{where} has new choices {choices[len(before):]} at its end: "
                                 "add them to tests/choice_order.json")
+    for module, params in known.items():
+        for param in params:
+            if param not in now.get(module, {}):
+                problems.append(f"{module}.{param} has no choice parameter any more: remove it from tests/choice_order.json")
     assert not problems, "\n".join(problems)
