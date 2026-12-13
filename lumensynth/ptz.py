@@ -866,8 +866,9 @@ class PtzService:
 
     def _open(self, address, profile):
         if address != self.opened:
-            self._close()
+            self._close()                   # its stops end a sweep too: it is given up
             self.opened = address
+            self.learn, self.marks = None, {}
             if address is not None:
                 polled = ("pan_tilt", "zoom", *(("focus",) if "focus_position" in profile.supports else ()))
                 self.client = self.client_factory(address, inquiries=polled)

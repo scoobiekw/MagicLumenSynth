@@ -780,6 +780,11 @@ def test_the_sweep_keeps_to_a_narrowed_range_by_not_starting_and_stop_cancels_it
     assert "stopped" in r.report()["learn"]
     assert r.cam.position() == (1000, 500, 100)
     assert r.copy()["pan"] == [0, 25100]                                   # nothing learned
+    assert r.ptz("learn", "sweep")[0]
+    assert r.run(2.0, until=r.cam.moving)
+    r.send("address", "none")                                              # leaving the camera ends it
+    r.run(0.3)
+    assert not r.cam.moving() and not r.report()["learning"]
 
 
 def test_jog_and_mark_records_each_end(running):
