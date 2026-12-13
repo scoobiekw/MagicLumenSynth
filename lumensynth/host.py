@@ -1903,7 +1903,8 @@ class Host:
         (host locked): each is its own Mapping's undo step. Raises ManifestError."""
         raws = self._blend_mappings(before, e.get("ids"))
         try:
-            shares = mapping_module.blend_shares(self._blend_sizes(raws), e.get("overlap"), e.get("overlap_px"))
+            shares = mapping_module.blend_shares(self._blend_sizes(raws), e.get("overlap"), e.get("overlap_px"),
+                                                 e.get("columns"), e.get("rows"))
             blended = mapping_module.blend([mapping_module.of(raw) for raw in raws], e.get("columns"),
                                            e.get("rows"), shares)
         except mapping_module.MappingError as err:
@@ -1911,7 +1912,8 @@ class Host:
         return [{"op": mapping_module.MAP, "id": raw["id"], "mapping": m} for raw, m in zip(raws, blended)]
 
     def _blend_sizes(self, raws):
-        """The output sizes (px) of the Mappings whose patch entries are `raws` (host locked)."""
+        """The output sizes (px) of the Mappings whose patch entries are `raws` (host locked; the
+        batch's own patch is the running one, so they are all in the graph)."""
         return [MappingService.output_size(self.graph.values(self.graph.instances[raw["id"]])) for raw in raws]
 
     @staticmethod
@@ -1932,7 +1934,8 @@ class Host:
         their parts, stretch, and the canvas or overlap that keeps pixels square), for the Mapping
         pane's preview. Raises ValueError."""
         with self.lock:
-            raws = self._blend_mappings(self.patch(), ids)
+            raws = self._blend_mappings({"instances": [{"id": i.id, "module": i.manifest.id}
+                                                       for i in self.graph.instances.values()]}, ids)
             try:
                 return mapping_module.blend_plan(columns, rows, self.size, self._blend_sizes(raws),
                                                  overlap, overlap_px)

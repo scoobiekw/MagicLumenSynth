@@ -357,3 +357,12 @@ def test_a_single_row_or_column_plans_no_overlap_along_it(host):
     plan = host.blend_plan(["map1", "map2"], 2, 1)              # the default share, across only
     assert plan["overlap_px"] == pytest.approx([0.15 * 1920, 0])
     assert plan["overlap_fit"] == [840, 0]
+
+
+def test_the_helper_refuses_a_mapping_new_in_the_same_edit_and_ignores_the_unused_side(host):
+    host.load_patch(rig(2, (3000, 1080)))
+    with pytest.raises(ManifestError, match="no instance"):
+        host.apply_edits([{"op": "add", "id": "map9", "module": "mapping"},
+                          {"op": "map_blend", "ids": ["map1", "map9"], "columns": 2, "rows": 1}])
+    host.apply_edits([{"op": "map_blend", "ids": ["map1", "map2"], "columns": 2, "rows": 1, "overlap_px": [840, 5000]}])
+    assert regions(host, ["map1"])["map1"][1] == pytest.approx([0, 0.4375, 0, 0])

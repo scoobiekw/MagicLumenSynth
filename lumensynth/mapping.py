@@ -837,10 +837,11 @@ def _spans(n, share):
              share if i > 0 else 0, share if i < n - 1 else 0) for i in range(n)]
 
 
-def blend_shares(sizes, overlap=None, overlap_px=None):
+def blend_shares(sizes, overlap=None, overlap_px=None, columns=2, rows=2):
     """The blend helper's overlap as shares (across, down) of each part: `overlap` (a share, or
     [across, down]), or `overlap_px` ([across, down] in the Mappings' own output px, over their
-    width and height, so they must all be one size). Raises MappingError."""
+    width and height, so they must all be one size). A side with one part (`columns` or `rows`
+    1) has no overlap. Raises MappingError."""
     if overlap_px is None:
         return _shares(OVERLAP if overlap is None else overlap)
     if len({tuple(s) for s in sizes}) > 1:
@@ -850,7 +851,7 @@ def blend_shares(sizes, overlap=None, overlap_px=None):
             or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for v in overlap_px)):
         raise MappingError(f"the blend helper's overlap_px is [across, down] in px, not {overlap_px!r}")
     w, h = sizes[0]
-    shares = overlap_px[0] / w, overlap_px[1] / h
+    shares = (overlap_px[0] / w if columns != 1 else 0.0), (overlap_px[1] / h if rows != 1 else 0.0)
     if max(shares) > SOFT_MOST:
         raise MappingError(f"an overlap of {overlap_px[0]:g} x {overlap_px[1]:g} px is more than half of a "
                            f"{w} x {h} Mapping")
@@ -894,7 +895,7 @@ def blend_plan(columns, rows, canvas, sizes, overlap=None, overlap_px=None):
     _grid(columns, rows)
     if len(sizes) != columns * rows:
         raise MappingError(f"{columns} × {rows} is {columns * rows} Mappings, not {len(sizes)}")
-    across, down = blend_shares(sizes, overlap, overlap_px)
+    across, down = blend_shares(sizes, overlap, overlap_px, columns, rows)
     across, down = across if columns > 1 else 0.0, down if rows > 1 else 0.0     # one part: no overlap
     cw, ch = canvas
     xs, ys = _spans(columns, across), _spans(rows, down)
