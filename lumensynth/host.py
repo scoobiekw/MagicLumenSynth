@@ -1421,7 +1421,7 @@ class Host:
         g = self.graph
         if g is None:
             return TALLY[2]
-        return TALLY[0] if iid in g.aired else TALLY[1] if iid in g.shown else TALLY[2]
+        return TALLY[0] if iid in g.aired else TALLY[1] if iid in g.lit else TALLY[2]
 
     def tally(self, instance_id):
         """On air, previewed or idle (TALLY): what the page's and a controller's tally show."""

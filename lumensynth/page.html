@@ -84,6 +84,11 @@
   .instance .bypass-toggle.on { background: var(--warn); border-color: var(--warn); color: #1f1300; }
   .box.instance.bypassed { outline: 2px solid var(--warn); outline-offset: -2px; }
   .box.instance.bypassed .group:not(.group-bypass):not(.buses) .param { opacity: .5; }
+  .osc-help { max-width: min(900px, 90vw); }
+  .osc-help input[type=search] { width: 100%; margin-bottom: 6px; }
+  .osc-help table { border-collapse: collapse; width: 100%; }
+  .osc-help td { padding: 2px 6px; vertical-align: top; overflow-wrap: anywhere; }
+  .osc-help td:first-child { white-space: nowrap; }
   /* The Perform view (#403): the picked parameters, large, for the show */
   #perform { font-size: 16px; }
   #perform .perform-row { padding: 6px 4px 8px 10px; border-bottom: 1px solid #333; }
@@ -1651,6 +1656,47 @@ async function copyText(text) {
   return ok;
 }
 
+// Help > OSC addresses (#398): this patch's own addresses, one row each with what it sets and a
+// Copy button, then the host's general ones; the search keeps the rows whose text has every word.
+function oscHelp() {
+  const rows = [];
+  for (const inst of (STATE && STATE.instances) || []) {
+    for (const p of inst.params || []) {
+      const what = `${inst.name} · ${p.name || p.id.replace(/_/g, " ")}`;
+      const kind = p.type === "trigger" ? "trigger: any message" : p.type === "choice" ? (p.choices || []).join(" | ")
+        : p.type === "float" && p.range ? `${p.range[0]}..${p.range[1]} (or /norm 0..1)` : p.type;
+      rows.push([paramAddress(inst.id, p.id), `${what}: ${kind}`]);
+      if (p.type === "trigger" && inst.pending)       // a Take: armed while it waits (#395)
+        rows.push([paramAddress(inst.id, p.id) + "/pending", `${what}: 1 while it waits, 0 once it lands (feedback only)`]);
+    }
+    if (inst.tally) rows.push([paramAddress(inst.id, "tally"), `${inst.name}: on_air | previewed | idle (feedback only)`]);
+  }
+  for (const line of CFG.addresses || []) {
+    const [address, ...rest] = line.split(/\s{2,}/);
+    rows.push([address, rest.join(" ")]);
+  }
+  const box = Object.assign(document.createElement("div"), {className: "osc-help"});
+  const search = Object.assign(document.createElement("input"), {type: "search", placeholder: "Search: an instance, a parameter, an address",
+    id: "oscSearch"});
+  const table = document.createElement("table");
+  for (const [address, what] of rows) {
+    const tr = table.insertRow();
+    tr.dataset.text = `${address} ${what}`.toLowerCase();
+    tr.insertCell().append(Object.assign(document.createElement("code"), {textContent: address}));
+    tr.insertCell().textContent = what;
+    const copy = Object.assign(document.createElement("button"), {className: "small", textContent: "Copy", type: "button"});
+    copy.onclick = async () => { copy.textContent = (await copyText(address)) ? "Copied" : "Can't copy"; };
+    tr.insertCell().append(copy);
+  }
+  search.oninput = () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    for (const tr of table.rows) tr.hidden = !words.every(w => tr.dataset.text.includes(w));
+  };
+  box.append(search, table);
+  setTimeout(() => search.focus());
+  return box;
+}
+
 // The Perform view (#403, perform.py): the parameters picked for the show (right-click one >
 // Show in Perform view), from any box, set large in the order they were picked. Each row is the
 // parameter itself (its address, MIDI map and tally are its box's); right-click a row to move it
@@ -2571,8 +2617,7 @@ const menubar = (() => {
     layout_reset: () => api("/api/layout", {op: "reset"}).then(done),
     focus_window: a => winApi() && winApi().focus_window(a.window),
     close_window: a => api("/api/layout", {op: "close_window", window: a.window}).then(r => { if (r.ok && !inApp()) window.close(); }),
-    osc_help: () => dialog("OSC addresses", (CFG.addresses || []).concat(["", "<instance> is the id (the name is only shown):"],
-      ((STATE && STATE.instances) || []).map(i => `  ${i.id.padEnd(16)} ${i.name}`)).join("\n")),
+    osc_help: () => dialog("OSC addresses", oscHelp()),
     shortcuts: () => {
       const t = document.createElement("table");
       for (const [k, what] of model.shortcuts) {

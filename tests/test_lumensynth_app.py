@@ -1631,7 +1631,8 @@ def test_the_perform_view_is_in_the_state_gets_its_pane_and_the_page_builds_it(a
     state = app.json("/api/state")
     assert state["perform"] == [] and '"perform"' not in json.dumps(state["layout"])
     page = app.get("/")[0].decode()
-    for hook in ("performPane.update(s)", "Show in Perform view", "Copy OSC address", '"move_in_perform"'):
+    for hook in ("performPane.update(s)", "Show in Perform view", "Copy OSC address", '"move_in_perform"',
+                 "osc_help: () => dialog(\"OSC addresses\", oscHelp())", "oscSearch"):
         assert hook in page, hook
 
 
