@@ -172,7 +172,8 @@ HTTP API (JSON in and out):
   POST /api/midi/learn        {"address", "args"?, "value"?}: MIDI learn (midimap.py) for that parameter
                               or Trigger (args: what a Trigger such as a Router's look is fired
                               with), or with "value" for a button setting that value (a Router's
-                              input buttons); {"address": null} stops learning; {"ok"} or
+                              input buttons); {"address": null} stops learning, as do Esc on the
+                              page and midimap.LEARN_TIMEOUT seconds unbound; {"ok"} or
                               {"ok": false, "error"}
   POST /api/midi/clear        {"address", "args"?, "value"?}: remove the mapping to it; {"ok"}
   POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
@@ -379,11 +380,15 @@ def needs_host(method):
     return call
 
 
-def learning_state(learning):
-    """What MIDI learn is waiting to bind (midimap.Learning or None), as the page reads it."""
+def learning_state(midi_map):
+    """What MIDI learn is waiting to bind, as the page reads it: the target, its args or value,
+    and the seconds left before it gives up (midimap.LEARN_TIMEOUT)."""
+    learning = midi_map.learning
+    left = max(0.0, learning.until - midi_map.clock()) if learning else None
     return {"learning": learning.target if learning else None,
             "learning_args": learning.args if learning else [],
-            "learning_value": learning.value if learning else None}
+            "learning_value": learning.value if learning else None,
+            "learning_left": None if left is None else round(left, 1)}
 
 
 def parameter(p, value, values=None):
@@ -989,7 +994,7 @@ class App:
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None,
-                         "mappings": host.midi_map.mappings(), **learning_state(host.midi_map.learning),
+                         "mappings": host.midi_map.mappings(), **learning_state(host.midi_map),
                          "error": host.midi_map.error}}
 
     def viewer_state(self, host):

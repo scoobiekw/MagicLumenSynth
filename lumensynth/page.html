@@ -125,7 +125,10 @@
   select.pick { width: 1.9em; padding: 2px 0; }      /* every source or display found, beside its text field */
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
   .param.learnable { grid-template-columns: 92px 1fr minmax(88px, max-content) auto; }
-  .midi { display: inline-flex; gap: 2px; } .midi .learning { color: var(--accent); }
+  .midi { display: inline-flex; gap: 2px; }
+  /* armed MIDI learn (#408): filled amber, and the status line names what it waits for */
+  button.learning { background: var(--warn); border-color: var(--warn); color: #1f1300; font-weight: 600; }
+  #learning { color: var(--warn); font-weight: 600; } #learning:not(:empty)::after { content: "  ·  "; color: var(--dim); font-weight: normal; }
   body.no-midi-learn .midi, body.no-midi-learn .midi-buttons { display: none !important; }
   /* a Matrix router's grid (#87): inputs down the side, outputs across the top */
   .matrix { overflow: auto; max-height: 360px; margin: 4px 0; }
@@ -397,7 +400,7 @@
 <div class="banner warn" id="sessionError"></div>
 <div class="banner" id="updateBanner"></div>
 <div id="tiles"></div>
-<footer><span id="status"></span><span id="fps"></span></footer>
+<footer><span id="learning"></span><span id="status"></span><span id="fps"></span></footer>
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
     <div class="box" id="clock">
       <h2>Master clock</h2>
@@ -923,7 +926,7 @@ function midiLearn(addr, value = null, label = "MIDI") {
     learning = midi.learning === key && (midi.learning_value ?? null) == value;
     learn.classList.toggle("learning", learning);
     learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
-    learn.title = learning ? "Move a control on your MIDI controller (click to stop)"
+    learn.title = learning ? "Move a control on your MIDI controller (click or Esc to stop)"
       : (m ? `${m.message === "cc" ? "CC" : "Note"} ${m.number}, channel ${m.channel}, ${m.port}: click to learn another`
            : "MIDI learn: click, then move a control");
     clear.hidden = !m;
@@ -1014,10 +1017,32 @@ function routerSources(inst, state) {
     return w ? named[w.from[0]] || w.from[0] : "";
   });
 }
-function updateMidiLearn(midi) {
+// An armed learn (#408) says in the status line what it waits for, "Learning: Mixer · crossfade
+// (Esc cancels)"; Esc cancels it, and the host gives up by itself after midimap.LEARN_TIMEOUT
+// (learning_left counts down), so a learn left armed can't take a control touched mid-show.
+let midiLearning = null;
+function learningWhat(midi, instances) {
+  const [, id = "", ...rest] = midi.learning.split("/").filter(Boolean);
+  const inst = instances.find(i => i.id.toLowerCase() === id);
+  if (!inst || !rest.length) return [id, ...rest].join(" ").replace(/_/g, " ");
+  const p = (inst.params || []).find(q => q.id.toLowerCase() === rest[0]);
+  const what = [p ? p.name || p.id.replace(/_/g, " ") : rest[0].replace(/_/g, " "), ...rest.slice(1)];
+  if (midi.learning_value != null) what.push(String(midi.learning_value));
+  return `${inst.name} · ${[...what, ...(midi.learning_args || [])].join(" ")}`;
+}
+function updateMidiLearn(midi, instances = []) {
   midiButtons = midiButtons.filter(b => b.wrap.isConnected);
   for (const b of midiButtons) b.update(midi);
+  midiLearning = midi.learning || null;
+  const left = midi.learning_left == null ? "" : `, ${Math.ceil(midi.learning_left)} s left`;
+  $("learning").textContent = midiLearning ? `Learning: ${learningWhat(midi, instances)} (Esc cancels${left})` : "";
 }
+addEventListener("keydown", e => {        // Esc cancels an armed learn, and still does what else it does there
+  if (e.key !== "Escape" || !midiLearning) return;
+  midiLearning = null;
+  $("learning").textContent = "";
+  api("/api/midi/learn", {address: null});            // the host's learn, which is the one that binds
+}, true);
 
 // ---------------------------------------------------------------- Matrix router grid (#87)
 // Inputs down the side and outputs across the top, labelled with the names of the instances
@@ -2107,7 +2132,7 @@ function render(s) {
                               : "USB MIDI needs python-rtmidi";
   $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, s.history_memory && s.history_memory.text,
                               `frame ${s.frame}`].filter(Boolean).join("  ·  ");
-  updateMidiLearn(s.midi);
+  updateMidiLearn(s.midi, s.instances);
   groupLibraryPanel.update(s);
   dmxPanel.update(s);
   audioPanel.update();
@@ -3091,7 +3116,7 @@ const groupLibraryPanel = (() => {
     learn.disabled = swap.disabled && !learning;
     learn.classList.toggle("learning", learning);
     learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
-    learn.title = learning ? "Press a note or button on your MIDI controller (click to stop)"
+    learn.title = learning ? "Press a note or button on your MIDI controller (click or Esc to stop)"
                            : "MIDI learn: a note or button that swaps this library Group onto this Group";
   }
   function update(s) {

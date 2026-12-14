@@ -715,7 +715,9 @@ def test_the_page_learns_a_midi_cc_for_a_parameter_shows_the_mapping_and_clears_
 
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/nothing"})["ok"] is False
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl"})["ok"]
-    assert app.json("/api/state")["midi"]["learning"] == "/lumensynth/pattern1/curl"
+    learning = app.json("/api/state")["midi"]
+    assert learning["learning"] == "/lumensynth/pattern1/curl"
+    assert 0 < learning["learning_left"] <= 10                     # the page counts down to the host giving up
     cc(74, 64)
     assert until(lambda: app.json("/api/state")["midi"]["mappings"])
     state = app.json("/api/state")["midi"]
@@ -729,6 +731,7 @@ def test_the_page_learns_a_midi_cc_for_a_parameter_shows_the_mapping_and_clears_
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl"})["ok"]
     assert app.post("/api/midi/learn", {"address": None})["ok"]     # cancels
     assert app.json("/api/state")["midi"]["learning"] is None
+    assert app.json("/api/state")["midi"]["learning_left"] is None
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl", "value": 0.5})["ok"]
     assert app.json("/api/state")["midi"]["learning_value"] == 0.5  # a button that sets curl to 0.5
 
@@ -1302,6 +1305,21 @@ def test_the_page_opens_its_dialogs_through_the_menu_bar_outside_it():
     outside = page[:start] + page[end:]
     assert not re.findall(r"(?<![.\w])dialog\(", outside)
     assert "menubar.dialog(\"Reload\"" in outside
+
+
+def test_an_armed_midi_learn_is_amber_says_what_it_waits_for_and_esc_cancels_it_on_the_host():
+    # #408: an armed learn showed only "…" and stayed armed until a control came
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert re.search(r"button\.learning \{[^}]*background: var\(--warn\)", page)       # filled amber
+    assert '<footer><span id="learning"></span>' in page                          # the status line's start
+    assert "`Learning: ${learningWhat(midi, instances)} (Esc cancels${left})`" in page
+    assert "updateMidiLearn(s.midi, s.instances)" in page
+    start = page.index('addEventListener("keydown", e => {        // Esc cancels an armed learn')
+    esc = page[start:page.index("}, true);", start)]
+    assert 'e.key !== "Escape" || !midiLearning' in esc                    # only while learning
+    assert "stopPropagation" not in esc and "preventDefault" not in esc    # a menu or dialog's Esc still works
+    assert 'api("/api/midi/learn", {address: null})' in esc                # disarms the host's learn
 
 
 def test_nothing_in_a_parameter_row_covers_its_modulator_or_midi_buttons():
