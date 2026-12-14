@@ -25,6 +25,15 @@ Four light effects from the Interference and Polarizer modules, each on a Viewer
 The Mixer differences Newton's rings with the disc, crossfading on an 8-bar LFO, into **Video Out**.
 `tests/test_lumensynth_patches.py` checks the cross and the wedge's black.
 
+## `audio_in.json`: Audio In: sound into light
+
+An **Audio In** (scoobiekw/MagicLumenSynth#384) on the Audio settings' device (`settings`):
+Followers of `Audio In/low`, `high` and `level` move a polar-grid Pattern's zoom, angle and
+weight, and one of `mid` turns a Color's hue; its Spectrum and Wave feed **Audio rings**, an ISF
+shader the patch carries (`shaders`), through its `audioFFT` and `audio` inputs. With no device
+(CI) it draws at rest. `tests/test_lumensynth_audio_in_module.py` checks the shader hears a tone
+through the patch.
+
 ## `kaleidoscope.json`: Kaleidoscope
 
 An effect chain, with an LFO on each stage. Two Patterns' phases make white-light fringes (**Fringes**),

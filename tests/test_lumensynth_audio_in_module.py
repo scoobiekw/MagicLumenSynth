@@ -328,3 +328,20 @@ def test_a_milkdrop_preset_follows_its_chosen_audio_in_else_the_first_else_the_s
             host.read_output("md2")
         assert host.service("md", "milkdrop").frame_vars["bass"] > 2.0
         assert host.service("md2", "milkdrop").frame_vars["bass"] == pytest.approx(1.0, abs=0.2)
+
+
+def test_the_bundled_audio_in_patch_hears_a_tone_in_its_audio_rings_and_moves_its_grid(ctx, streams):
+    from lumensynth import bundled
+    with Host((W * 2, H * 8), ctx=ctx) as host:
+        host.audio_settings = lambda: {"device": "Mic", "api": "", "kind": "input"}
+        host.load_patch(bundled.read("Audio In: sound into light"))
+        host.run_frame()
+        quiet = host.read_output("rings").copy()
+        for start in range(8):
+            streams["Mic"].feed(sine(110, WINDOW, 0.7, start * WINDOW))
+            settle(host, "audio")
+            host.set_time(0.5 + start / 30)
+            host.run_frame()
+        assert host.measured.value("Audio In/low") > 0.8
+        assert not np.allclose(host.read_output("rings"), quiet, atol=0.02)
+        assert host.graph.instances["grid"].values.now()["zoom"] != 1.0     # its Follower moved it
