@@ -424,13 +424,19 @@ LOOK_UP = 4                         # folders above a preset that linked looks i
 def linked(path):
     """The images a preset file's shaders read, found as MilkDrop finds them: beside it, in the
     folders above it (presets/<pack>/x.milk with Milkdrop2/textures), or in a textures folder of
-    one of those: {file name: bytes}. Raises OSError if the preset can't be read."""
+    one of those: {file name: bytes}. A random one (rand<NN>) is looked for only in those
+    textures folders, so a preset in Downloads doesn't bring every image there. Raises OSError
+    if the preset can't be read."""
     path = Path(path)
     text = path.read_text(encoding="utf-8", errors="replace")
     dirs = [path.parent, *list(path.parent.parents)[:LOOK_UP]]
+    textures = [t for d in dirs if (t := _subfolder(d, TEXTURES)) is not None]
     files = {}
     for name in images(text):
-        for f in candidates(name, dirs)[0]:
+        found, rand = candidates(name, dirs)
+        if rand:
+            found, _ = candidates(name, textures)
+        for f in found:
             files.setdefault(f.name, f.read_bytes())
     return files
 

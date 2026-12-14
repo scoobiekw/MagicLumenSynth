@@ -464,6 +464,7 @@ def test_add_shader_from_a_path_brings_the_images_its_shaders_read(ctx, tmp_path
     for name, colour in (("clouds.png", (255, 0, 0)), ("tiled_a.jpg", (0, 255, 0)), ("Tiled_B.png", (0, 0, 255)),
                          ("other.png", (9, 9, 9))):
         Image.new("RGB", (4, 4), colour).save(md2 / "textures" / name)
+    Image.new("RGB", (4, 4), (9, 9, 9)).save(md2 / "presets" / "tiled_photo.png")   # beside it, not a texture
     filename, text, extra = shader_sources.from_path(f'"{md2 / "presets" / "Pack" / "A - Clouds.milk"}"')
     assert (filename, text) == ("A - Clouds.milk", CLOUDS)
     assert sorted(extra) == ["Tiled_B.png", "clouds.png", "tiled_a.jpg"]        # rand00_tiled: every tiled*
