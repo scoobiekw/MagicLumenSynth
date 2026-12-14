@@ -33,6 +33,7 @@ TOUCHOSC_FILE_TYPES = ("TouchOSC layouts (*.tosc)", "All files (*.*)")
 MEDIA_FILE_TYPES = ("Media (*.mov;*.avi;*.mp4;*.mkv;*.webm;*.mxf;*.m4v;*.wav;*.flac;*.mp3;*.aac;*.m4a;*.ogg;"
                     "*.opus;*.aif;*.aiff;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.qoi;*.tga;*.gif;*.exr)",
                     "All files (*.*)")
+SHADER_FILE_TYPES = ("Shaders (*.fs;*.json;*.milk;*.milk2)", "All files (*.*)")
 NO_WINDOW_ENV = "LUMENSYNTH_NO_WINDOW"
 
 
@@ -172,6 +173,15 @@ class WindowApi:
             chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
         else:
             chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=MEDIA_FILE_TYPES)
+        if not chosen:
+            return None
+        return chosen if isinstance(chosen, str) else chosen[0]
+
+    def pick_shader(self):
+        """Choose a shader file (ISF, Shadertoy, MilkDrop) in the system's dialog for File > Add
+        shader: its path, or None (cancelled). The host brings the files it links to with it."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=SHADER_FILE_TYPES)
         if not chosen:
             return None
         return chosen if isinstance(chosen, str) else chosen[0]

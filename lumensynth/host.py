@@ -969,14 +969,18 @@ class Host:
         self.rescan_plugins()
         return {"copied": copied}
 
-    def add_shader(self, filename, text, extra=None):
-        """Keep a shader (an ISF `.fs`, or a Shadertoy `.json`: its export, or shader_sources.pasted
-        tabs) in the settings folder's Shaders/ISF or Shaders/Shadertoy and offer it as a module; returns its module id.
-        extra: {file name: bytes}, an ISF shader's .vs and IMPORTED images (shader_sources.add).
+    def add_shader(self, filename, text, extra=None, missing=None):
+        """Keep a shader (an ISF `.fs`, a Shadertoy `.json`: its export, or shader_sources.pasted
+        tabs, or a MilkDrop `.milk` / `.milk2` preset) in the settings folder's Shaders/<kind> and offer it as a module; returns its module id.
+        extra: {file name: bytes}, an ISF shader's .vs and IMPORTED images, or the images a preset's
+        shaders read (shader_sources.add). The names of images a preset reads that couldn't be kept
+        are added to the list `missing`, if given.
         Raises ManifestError (a ValueError) for one that can't be read, OSError if it can't be kept."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep shaders in")
-        m = shader_sources.add(self.folder, filename, text, extra)
+        m, lost = shader_sources.add(self.folder, filename, text, extra)
+        if missing is not None:
+            missing.extend(lost)
         with self.lock:
             self.registry.rescan()
         self._changed()

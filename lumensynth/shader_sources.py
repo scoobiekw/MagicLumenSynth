@@ -503,15 +503,19 @@ def from_embedded(raw, dirs=()):
 
 
 def add(folder, filename, text, extra=None):
-    """Keep a shader in the settings folder's Shaders/ISF or Shaders/Shadertoy (`filename`:
-    <name>.fs or <name>.json), after checking it loads; returns its module. `extra` ({file name: bytes}): an ISF shader's vertex
+    """Keep a shader in the settings folder's Shaders/ISF, Shaders/Shadertoy or Shaders/MilkDrop
+    (`filename`: <name>.fs, <name>.json, or a preset's <name>.milk or .milk2:
+    milkdrop_sources.keep), after checking it loads; returns (its module, [names of images it
+    reads that it couldn't keep]: a preset's, which then read black). `extra` ({file name: bytes}): an ISF shader's vertex
     shader (.vs) and IMPORTED images, picked with it; such a shader is kept in a folder of its own,
     so its images sit beside it. A different shader already kept under its name isn't replaced.
     Raises ManifestError or OSError."""
     extra = extra or {}
     stem, suffix = Path(filename).stem, Path(filename).suffix.lower()
+    if suffix in milkdrop_sources.EXTENSIONS:
+        return milkdrop_sources.keep(folder, filename, text, extra)
     if suffix not in (".fs", ".json"):
-        raise ManifestError("a shader is an ISF .fs file or a Shadertoy .json")
+        raise ManifestError("a shader is an ISF .fs file, a Shadertoy .json or a MilkDrop .milk preset")
     safe = re.sub(r'[<>:"/\\|?*]+', "_", stem).strip(" .") or "shader"
     target = shader_folders.folders(folder)["ISF" if suffix == ".fs" else "Shadertoy"]
     files = {}                                  # path under target -> bytes
@@ -542,4 +546,32 @@ def add(folder, filename, text, extra=None):
         (target / rel).parent.mkdir(parents=True, exist_ok=True)
         (target / rel).write_bytes(data)
     path.write_text(text, encoding="utf-8")
-    return m
+    return m, []
+
+
+def from_path(path):
+    """A shader file anywhere, with the files it links to beside it, for add: (file name, text,
+    {file name: bytes}). An ISF .fs brings its .vs (same name) and IMPORTED
+    images, a MilkDrop preset the images its shaders read (milkdrop_sources.linked), a Shadertoy
+    .json nothing. Raises ManifestError (not a shader file, or an ISF image isn't there) or OSError."""
+    path = Path(str(path).strip().strip('"'))
+    suffix = path.suffix.lower()
+    if suffix not in (".fs", ".json", *milkdrop_sources.EXTENSIONS):
+        raise ManifestError("a shader is an ISF .fs file, a Shadertoy .json or a MilkDrop .milk preset")
+    if not path.is_file():
+        raise ManifestError(f"there is no file {path}")
+    if suffix in milkdrop_sources.EXTENSIONS:
+        return path.name, path.read_text(encoding="utf-8", errors="replace"), milkdrop_sources.linked(path)
+    text = path.read_text(encoding="utf-8")
+    extra = {}
+    if suffix == ".fs":
+        vs = next((p for p in path.parent.iterdir() if p.is_file() and p.suffix.lower() == ".vs"
+                   and p.stem.lower() == path.stem.lower()), None)
+        if vs is not None:
+            extra[vs.name] = vs.read_bytes()
+        for p in imported_paths(text):
+            image = path.parent / p
+            if not image.is_file():
+                raise ManifestError(f"{path.stem}: its IMPORTED image {p} isn't beside it")
+            extra[image.name] = image.read_bytes()
+    return path.name, text, extra

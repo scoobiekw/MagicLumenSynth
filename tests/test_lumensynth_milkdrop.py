@@ -6,6 +6,7 @@ where things land) and against reference frames.
 The presets in tests/shaders/milkdrop were written for these tests (tests/shaders/README.md).
 The reference frames in tests/shaders/reference were rendered by this host and checked by eye;
 LUMENSYNTH_UPDATE_REFERENCES=1 writes them again."""
+import io
 import json
 import math
 import os
@@ -30,6 +31,7 @@ from lumensynth import milkdrop_sources
 from lumensynth import node_graph
 from lumensynth import shader_folders
 from lumensynth import shader_import  # noqa: E402
+from lumensynth import shader_sources  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from test_lumensynth_shaders import compare  # noqa: E402
 from test_lumensynth_shaders import shader_value  # noqa: E402
@@ -440,3 +442,64 @@ def test_import_finds_nestdrop_winamp_and_presets_in_downloads(ctx, tmp_path, mo
         run(host, 1)
         assert host.service("md", "milkdrop").fallbacks == []
         assert shader_value(host.read_output("md")[10, 10, :3]) == pytest.approx([1, 0, 0], abs=0.01)  # its texture
+
+
+# ------------------------------------------------------------------------ File > Add shader
+CLOUDS = ("[preset00]\nPSVERSION=2\nwarp_1=`shader_body { ret = tex2D(sampler_fw_clouds, uv).xyz; }\n"
+          "comp_1=`shader_body { ret = tex2D(sampler_main, uv).xyz + 0.0 * tex2D(sampler_rand00_tiled, uv).xyz"
+          " + 0.0 * tex2D(sampler_nowhere, uv).xyz * texsize_nowhere.x; }\n")
+
+
+def png(colour):
+    out = io.BytesIO()
+    Image.new("RGB", (4, 4), colour).save(out, "PNG")
+    return out.getvalue()
+
+
+def test_add_shader_from_a_path_brings_the_images_its_shaders_read(ctx, tmp_path):
+    # MilkDrop's layout: Milkdrop2/presets/<pack>/x.milk, with the images in Milkdrop2/textures
+    md2 = tmp_path / "Plugins" / "Milkdrop2"
+    write(md2 / "presets" / "Pack" / "A - Clouds.milk", CLOUDS)
+    (md2 / "textures").mkdir()
+    for name, colour in (("clouds.png", (255, 0, 0)), ("tiled_a.jpg", (0, 255, 0)), ("Tiled_B.png", (0, 0, 255)),
+                         ("other.png", (9, 9, 9))):
+        Image.new("RGB", (4, 4), colour).save(md2 / "textures" / name)
+    filename, text, extra = shader_sources.from_path(f'"{md2 / "presets" / "Pack" / "A - Clouds.milk"}"')
+    assert (filename, text) == ("A - Clouds.milk", CLOUDS)
+    assert sorted(extra) == ["Tiled_B.png", "clouds.png", "tiled_a.jpg"]        # rand00_tiled: every tiled*
+    settings = tmp_path / "settings"
+    with make_host(ctx, None, folder=str(settings)) as host:
+        missing = []
+        assert host.add_shader(filename, text, extra, missing) == "milkdrop_a_clouds"
+        assert missing == ["nowhere"]
+        milk = shader_folders.folders(settings)["MilkDrop"]
+        assert (milk / "A - Clouds.milk").read_text(encoding="utf-8") == CLOUDS
+        assert sorted(p.name for p in (milk / "textures").iterdir()) == ["Tiled_B.png", "clouds.png", "tiled_a.jpg"]
+        host.load_patch(one("milkdrop_a_clouds", params={"source_mix": 0.0}))
+        run(host, 1)
+        assert shader_value(host.read_output("md")[10, 10, :3]) == pytest.approx([1, 0, 0], abs=0.01)
+        patch = json.loads(json.dumps(host.patch()))
+    with make_host(ctx, None, folder=str(settings)) as other:              # a patch carrying it finds them too
+        other.load_patch(patch)
+        run(other, 1)
+        assert shader_value(other.read_output("md")[10, 10, :3]) == pytest.approx([1, 0, 0], abs=0.01)
+
+
+def test_add_shader_keeps_a_picked_presets_images_and_leaves_kept_ones(ctx, tmp_path):
+    settings = tmp_path / "settings"
+    textures = shader_folders.folders(settings)["MilkDrop"] / "textures"
+    textures.mkdir(parents=True)
+    (textures / "clouds.png").write_bytes(png((0, 0, 255)))                  # kept before: stays as it is
+    with make_host(ctx, None, folder=str(settings)) as host:
+        missing = []
+        host.add_shader("B.milk", CLOUDS, {"clouds.png": png((255, 0, 0)), "tiled_x.png": png((0, 255, 0)),
+                                           "junk.png": png((1, 1, 1)), "notes.txt": b"no"}, missing)
+        assert missing == ["nowhere"]
+        assert sorted(p.name for p in textures.iterdir()) == ["clouds.png", "tiled_x.png"]
+        assert (textures / "clouds.png").read_bytes() == png((0, 0, 255))
+        host.add_shader("B.milk", CLOUDS)                                      # the same again: fine
+        with pytest.raises(ManifestError, match="different preset called B"):
+            host.add_shader("B.milk", CLOUDS.replace("PSVERSION=2", "PSVERSION=2\nzoom=0.9"))
+        with pytest.raises(ManifestError, match="not a MilkDrop preset"):
+            host.add_shader("C.milk", "not one")
+        assert not (textures.parent / "C.milk").exists()
