@@ -47,7 +47,7 @@
   .banner { padding: 6px 14px; border-bottom: 1px solid var(--line); }
   .banner.warn { color: var(--warn); } .banner.bad { color: var(--bad); }
   .banner:empty { display: none; }
-  #updateBanner button { margin-left: 8px; }
+  #updateBanner button, #firstRun button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
   dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
   dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
@@ -399,6 +399,7 @@
 <div class="banner warn" id="gpuWarning"></div>
 <div class="banner warn" id="sessionError"></div>
 <div class="banner" id="updateBanner"></div>
+<div class="banner" id="firstRun"></div>
 <div id="tiles"></div>
 <footer><span id="learning"></span><span id="status"></span><span id="fps"></span></footer>
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
@@ -2172,6 +2173,20 @@ async function poll() {
 }
 setInterval(() => previewers.forEach(f => f()), 1000 / 30);
 
+// The first-run note (first_run.py, scoobiekw/MagicLumenSynth#410): where the picture goes and
+// where the TouchOSC layout is, in the main window until dismissed, which the host keeps.
+function firstRunNote(note) {
+  const b = $("firstRun");
+  b.textContent = "";
+  if (!note || WINDOW !== "main") return;
+  const ok = Object.assign(document.createElement("button"), {textContent: "Got it", title: "Don't show this again"});
+  ok.onclick = async () => {
+    const r = await api("/api/first_run/dismiss", {}).catch(e => ({ok: false, error: String(e)}));
+    if (r.ok) b.textContent = ""; else alert(r.error);
+  };
+  b.append(note.text, ok);
+}
+
 async function boot() {
   CFG = await api("/api/config");
   document.title = WINDOW === "main" ? CFG.title : `${CFG.title} - ${WINDOW.replace("window", "window ")}`;
@@ -2194,6 +2209,7 @@ async function boot() {
   showMidiLearn();
   menubar.start();
   updates.start();
+  firstRunNote(CFG.first_run);
   $("hostError").textContent = CFG.host_error || "";
   poll();
 }

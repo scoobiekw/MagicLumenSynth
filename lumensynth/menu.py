@@ -67,6 +67,7 @@ OPEN_PATCH_CONFIRM = "The patch running now has changes that aren't saved. Open 
 SEPARATOR = {"separator": True}
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"
 TOUCHOSC_PATCH_URL = "/touchosc/patch.tosc"
+TOUCHOSC_STARTER_LABEL = "Download TouchOSC layout (starter rig)"     # File's; the first-run note names it
 
 
 def _item(label, action=None, args=None, **more):
@@ -152,7 +153,7 @@ def _file(ctx):
             SEPARATOR,
             _item("Export TouchOSC layout for this patch", "touchosc_patch", {"url": TOUCHOSC_PATCH_URL},
                   title="Its Routers' and Matrices' basics, its Perform view and its Groups' Controls, one row each"),
-            _item("Download TouchOSC layout (starter rig)", "download", {"url": TOUCHOSC_URL}),
+            _item(TOUCHOSC_STARTER_LABEL, "download", {"url": TOUCHOSC_URL}),
             SEPARATOR,
             _item("Import Group…", "group_import", title="A Group file (Export Group's) into the Group library"),
             _item("Export Group", items=[_item(n, "group_export", {"name": n}) for n in ctx.get("group_library") or []]

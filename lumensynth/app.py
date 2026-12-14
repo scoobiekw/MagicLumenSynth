@@ -32,7 +32,8 @@ HTTP API (JSON in and out):
                               prefix and the default layout: layout.py), the Router's buses
                               ("router"), the Mapping pane's nudge steps ("mapping") and
                               labels for choices such as quantize and follows ("choice_labels"),
-                              the app's version and settings folder (Help > About)
+                              the app's version and settings folder (Help > About),
+                              and the first-run note ("first_run": first_run.note, None once dismissed)
   GET  /api/menu?window=<id>  the menu bar of the page showing that window (menu.py): File, Edit,
                               View, Window, Help (a pane window: View and Window), built from the
                               patch's Outputs, the screens (App.screens), canvas sizes, the
@@ -202,6 +203,8 @@ HTTP API (JSON in and out):
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS)}
+  POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
+                              or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom"}, "history": {"budget_gb"}, "quality": {"level"}} (any of them):
                               keep the ports for
@@ -234,6 +237,7 @@ from PIL import Image
 from . import audio_host
 from . import bundled
 from . import combine as combine_module
+from . import first_run
 from . import groups
 from . import history as history_module
 from . import layout
@@ -518,6 +522,7 @@ class App:
         projector_windows: the Mappings may open projector windows (projectors.py): the app has
         screens (its window, or the page in a browser), not --no-window's tests and dev."""
         self.folder, self.size, self.patch_path = folder, size, patch
+        first_run.settle(folder)                # before the last patch is kept: a folder from before the note
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
@@ -811,7 +816,8 @@ class App:
                 "clock_names": dict(CLOCK_NAMES),
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
-                "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
+                "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
+                "first_run": first_run.note(self.folder)}     # the first-run note, None once dismissed
 
     @property
     def frame_rate(self):
@@ -1736,6 +1742,12 @@ def _handler(app):
                 return self._json({"ok": True})
             if path == "/api/settings":
                 return self._json(app.save_settings(body))
+            if path == "/api/first_run/dismiss":
+                try:
+                    first_run.dismiss(app.folder)
+                except OSError as e:
+                    return self._json({"ok": False, "error": f"Couldn't keep that: {e}"})
+                return self._json({"ok": True})
             if path == "/api/update/install":
                 try:
                     app.updater.install_async(app.stop)     # stops once the new exe is in place
