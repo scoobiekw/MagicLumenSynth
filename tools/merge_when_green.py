@@ -86,7 +86,8 @@ def latest_checks(rollup):
         runs.setdefault(key, []).append(check)
     chosen = []
     for checks in runs.values():
-        ordered = sorted(checks, key=lambda c: c.get("startedAt") or "")   # stable: ties keep order
+        # A queued job has no startedAt yet: it is the newest. sorted() is stable: ties keep order.
+        ordered = sorted(checks, key=lambda c: c.get("startedAt") or "~")
         latest = ordered[-1]
         if _cancelled(latest):
             latest = next((c for c in reversed(ordered) if _passed(c)), latest)

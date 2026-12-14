@@ -82,6 +82,13 @@ def test_a_cancelled_duplicate_run_does_not_hide_one_that_passed():
     assert decide(pr(GREEN + [passed, dict(cancelled, status="IN_PROGRESS")])).action == "wait"
 
 
+def test_a_queued_rerun_without_a_start_time_replaces_the_failure():
+    failed = dict(run("Lint", conclusion="FAILURE"), startedAt="2026-12-11T10:00:00Z")
+    queued = dict(run("Lint", status="QUEUED"), startedAt=None)
+    assert decide(pr([failed, queued])).action == "wait"
+    assert decide(pr([queued, failed])).action == "wait"
+
+
 def test_status_contexts_count_as_checks():
     ctx = {"__typename": "StatusContext", "context": "ci/legacy", "state": "PENDING"}
     assert decide(pr(GREEN + [ctx])).action == "wait"

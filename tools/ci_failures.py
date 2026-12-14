@@ -23,9 +23,10 @@ E_LINES_PER_TEST = 12
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]")
 STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?")
 SECTION = re.compile(r"^=+ (.+?) =+$")
-TEST_HEADER = re.compile(r"^_+ (.+?) _+$")
+TEST_HEADER = re.compile(r"^_+ ([^_ ].*?) _+$")     # not the `_ _ _ _` between traceback frames
 LOCATION = re.compile(r"^(\S+\.py):(\d+): ")
 SUMMARY = re.compile(r"\b(passed|failed|errors?|skipped|deselected|xfailed|xpassed)\b.* in [\d.]+s\b")
+BARE_SUMMARY = re.compile(r"^\d+ (passed|failed|errors?|skipped|deselected)\b.* in [\d.]+s\b")   # pytest -q
 
 
 def clean(text):
@@ -51,6 +52,10 @@ def parse_log(text):
             current = None
             if SUMMARY.search(title):
                 summaries.append(title)
+            continue
+        if BARE_SUMMARY.match(line):
+            summaries.append(line.strip())
+            in_failures = False
             continue
         if not in_failures:
             continue

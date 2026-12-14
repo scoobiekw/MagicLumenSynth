@@ -102,6 +102,21 @@ def test_each_pytest_session_adds_its_summary_and_errors_count_as_failures():
                                 ["E   OSError: [WinError 10048] address in use"])]
 
 
+def test_traceback_frame_separators_are_not_tests_and_a_bare_q_summary_counts():
+    log = """=== FAILURES ===
+___ test_deep ___
+tests/test_a.py:10: in test_deep
+    helper()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests/helpers.py:3: in helper
+E   ValueError: no
+1 failed, 9 passed in 3.10s
+"""
+    report = cf.parse_log(log)
+    assert report["tests"] == [("test_deep", "tests/helpers.py:3", ["E   ValueError: no"])]
+    assert report["summaries"] == ["1 failed, 9 passed in 3.10s"]
+
+
 def test_a_job_that_failed_outside_pytest_shows_its_error_lines():
     lines = cf.format_job("Lint and tests", "failure", cf.parse_log(LINT_LOG))
     assert lines == ["  Lint and tests: failure", "    ##[error] Process completed with exit code 1."]

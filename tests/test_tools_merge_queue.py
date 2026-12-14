@@ -23,9 +23,9 @@ def pr(n=7, state="OPEN", base="main", mergeable="MERGEABLE", head=HEAD, comment
             "mergeCommit": {"oid": merge_commit} if merge_commit else None}
 
 
-def run(id=100, status="completed", conclusion="success", head=HEAD, created="2026-12-13T10:00:00Z"):
+def run(id=100, status="completed", conclusion="success", head=HEAD, created="2026-12-13T10:00:00Z", attempt=1):
     return {"databaseId": id, "status": status, "conclusion": conclusion if status == "completed" else "",
-            "headSha": head, "createdAt": created, "attempt": 1}
+            "headSha": head, "createdAt": created, "attempt": attempt}
 
 
 PASSED = [run()]
@@ -82,6 +82,20 @@ def test_waits_for_a_run_on_the_head_and_for_runs_in_progress():
 def test_a_cancelled_duplicate_beside_a_passing_run_counts_as_passed():
     runs = [run(100), run(101, conclusion="cancelled", created="2026-12-13T10:01:00Z")]
     assert decide(pr(), runs=runs).action == "merge"
+
+
+def test_a_newer_failed_run_beats_an_older_pass_as_in_merge_when_green():
+    runs = [run(100), run(101, conclusion="failure", created="2026-12-13T10:01:00Z")]
+    step = decide(pr(), runs=runs)
+    assert (step.action, step.run) == ("rerun", 101)
+
+
+def test_waits_for_github_to_act_on_a_rerun_or_a_merge_of_main():
+    assert decide(pr(), runs=FAILED, reruns=1, rerun_of=(100, 1)).action == "wait"
+    assert decide(pr(), runs=[run(conclusion="failure", attempt=2)], reruns=1, rerun_of=(100, 1)).action == "rerun"
+    step = decide(pr(), runs=FAILED, updated=True, update_branch=True, updated_from=HEAD)
+    assert step.action == "wait" and "merge of main" in step.line
+    assert decide(pr(head=NEW), runs=[run(head=NEW)], updated=True, updated_from=HEAD).action == "merge"
 
 
 def test_failed_runs_are_rerun_at_most_max_reruns_times_then_stop():
@@ -186,7 +200,8 @@ def test_failed_runs_are_rerun_then_merged():
 
 
 def test_a_pr_that_keeps_failing_stops_the_queue_saying_why():
-    fake = FakeGh({7: [pr()], 8: [pr(8)]}, [FAILED])
+    fake = FakeGh({7: [pr()], 8: [pr(8)]}, [FAILED, FAILED, [run(conclusion="failure", attempt=2)],
+                                            [run(conclusion="failure", attempt=3)]])
     status, out, merged, _ = queue(fake, "7", "8")
     assert status == 1 and merged == [] and len(fake.made("run", "rerun")) == 2
     assert out == ["queue stopped at #7: #7: run 100 failure after 2 reruns"]
@@ -199,6 +214,13 @@ def test_update_branch_merges_main_in_then_reruns_if_still_failing():
     assert status == 0 and merged == [7]
     assert fake.made("pr", "update-branch") == [["pr", "update-branch", "7"]]
     assert fake.made("run", "rerun") == [["run", "rerun", "101", "--failed"]]
+
+
+def test_update_branch_on_a_branch_already_up_to_date_falls_back_to_a_rerun():
+    fake = FakeGh({7: [pr()]}, [FAILED])
+    status, out, _, _ = queue(fake, "--update-branch", "--reruns", "1", "7")
+    assert fake.made("pr", "update-branch") and fake.made("run", "rerun") == [["run", "rerun", "100", "--failed"]]
+    assert status == 3     # attempt 1 never starts again in this fake: it times out waiting
 
 
 def test_a_merge_when_green_failure_goes_back_to_the_queue_then_stops_on_anything_else():

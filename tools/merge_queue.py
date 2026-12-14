@@ -38,35 +38,43 @@ QUEUE_FIELDS = "number,state,baseRefName,headRefName,headRefOid,mergeable,commen
 RUN_FIELDS = "databaseId,status,conclusion,headSha,createdAt,attempt"
 WORKFLOW = "Tests"
 MAIN = "main"
+UPDATE_POLLS = 4     # polls to wait for `gh pr update-branch` to move the head before giving up on it
 
 
 @dataclass
 class Step:
     action: str     # "skip", "stop", "wait", "retarget", "rerun", "update-branch" or "merge"
     line: str       # what it waits for or does, or the result line
-    run: int = 0    # for "rerun": the run's id
+    run: int = 0    # for "rerun": the run's id...
+    attempt: int = None  # ...and the attempt that failed
 
 
 def runs_verdict(runs, head):
-    """("passed" | "pending" | "failed" | "none", the run to rerun) for the Tests runs on `head`.
-    Any passing run wins, so a cancelled duplicate of a passing run doesn't count; the run to rerun
-    is the newest one that failed (or was cancelled)."""
-    mine = [r for r in runs or [] if r.get("headSha") == head]
+    """("passed" | "pending" | "failed" | "none", the run to rerun) for the Tests runs on `head`,
+    by merge_when_green's rule: the newest run decides, except that a cancelled one gives way to a
+    run that passed (a push can start two runs for one commit and cancel one)."""
+    mine = sorted((r for r in runs or [] if r.get("headSha") == head), key=lambda r: r.get("createdAt") or "")
     if not mine:
         return "none", None
-    if any((r.get("conclusion") or "").lower() == "success" for r in mine):
-        return "passed", None
     if any((r.get("status") or "").lower() != "completed" for r in mine):
         return "pending", None
-    return "failed", max(mine, key=lambda r: r.get("createdAt") or "")
+    latest = mine[-1]
+    conclusion = (latest.get("conclusion") or "").lower()
+    if conclusion == "success" or (conclusion == "cancelled" and
+                                   any((r.get("conclusion") or "").lower() == "success" for r in mine)):
+        return "passed", None
+    return "failed", latest
 
 
 def decide(pr, *, runs=(), base_prs=(), claim=None, reruns=0, max_reruns=2, update_branch=False,
-           updated=False):
+           updated=False, updated_from=None, rerun_of=None):
     """The next step for one PR in the queue, from `gh pr view --json QUEUE_FIELDS`, the Tests runs
     on its head (`gh run list --json RUN_FIELDS`), and, when it isn't based on main, the PRs whose
     head is its base branch. `reruns` is how many reruns the queue made for it, `updated` whether it
-    already merged main in. Pure: everything it needs is in its arguments."""
+    already merged main in; `updated_from` is the head that merge of main should replace (None once
+    the queue stopped waiting for it), `rerun_of` the (run, attempt) it last reran. GitHub takes a
+    while to act on both, so until it has, the queue waits rather than act on the old state again.
+    Pure: everything it needs is in its arguments."""
     n = pr.get("number", "?")
     state = (pr.get("state") or "").upper()
     if state == "MERGED":
@@ -93,6 +101,8 @@ def decide(pr, *, runs=(), base_prs=(), claim=None, reruns=0, max_reruns=2, upda
     if mergeable != "MERGEABLE":
         return Step("wait", "GitHub to work out whether it merges cleanly")
     head = pr.get("headRefOid") or ""
+    if updated_from and head == updated_from:
+        return Step("wait", f"the merge of {MAIN} to reach #{n}'s branch")
     verdict, failed = runs_verdict(runs, head)
     if verdict == "none":
         return Step("wait", f"a {WORKFLOW} run on {head[:7]}")
@@ -102,10 +112,13 @@ def decide(pr, *, runs=(), base_prs=(), claim=None, reruns=0, max_reruns=2, upda
         return Step("merge", f"hand #{n} to merge_when_green")
     run_id = failed.get("databaseId", 0)
     what = (failed.get("conclusion") or "?").lower()
+    if rerun_of == (run_id, failed.get("attempt")):
+        return Step("wait", f"run {run_id} to start again")
     if update_branch and not updated:
         return Step("update-branch", f"merge {MAIN} into #{n}'s branch (run {run_id}: {what})")
     if reruns < max_reruns:
-        return Step("rerun", f"rerun the failed jobs of run {run_id} ({what}, try {reruns + 1})", run=run_id)
+        return Step("rerun", f"rerun the failed jobs of run {run_id} ({what}, try {reruns + 1})", run=run_id,
+                    attempt=failed.get("attempt"))
     return Step("stop", f"#{n}: run {run_id} {what} after {reruns} rerun{'s' * (reruns != 1)}")
 
 
@@ -114,6 +127,7 @@ def handle(opts, n, *, gh, sleep, clock, log, merge):
     repo = ["--repo", opts.repo] if opts.repo else []
     deadline = clock() + opts.timeout * 60
     reruns, updated, errors, handoffs = 0, False, 0, 0
+    updated_from, polls_since_update, rerun_of = None, 0, None
     waiting = None
     while True:
         try:
@@ -128,8 +142,13 @@ def handle(opts, n, *, gh, sleep, clock, log, merge):
                 elif (pr.get("mergeable") or "").upper() == "MERGEABLE":
                     runs = json.loads(gh(["run", "list", "--commit", pr.get("headRefOid") or "",
                                           "--workflow", WORKFLOW, "--json", RUN_FIELDS, *repo]))
+            if updated_from:
+                polls_since_update += 1
+                if polls_since_update > UPDATE_POLLS:   # already up to date: no new head is coming
+                    updated_from = None
             step = decide(pr, runs=runs, base_prs=base_prs, claim=opts.session, reruns=reruns,
-                          max_reruns=opts.reruns, update_branch=opts.update_branch, updated=updated)
+                          max_reruns=opts.reruns, update_branch=opts.update_branch, updated=updated,
+                          updated_from=updated_from, rerun_of=rerun_of)
             errors = 0
         except mwg.GhError as e:
             errors += 1
@@ -153,13 +172,17 @@ def handle(opts, n, *, gh, sleep, clock, log, merge):
                 log(step.line)
                 updated = True
                 gh(["pr", "update-branch", str(n), *repo])
+                updated_from, polls_since_update = pr.get("headRefOid"), 0
+                waiting = None
+                sleep(opts.interval)
                 continue
             if step.action == "rerun":
                 log(step.line)
                 reruns += 1
                 gh(["run", "rerun", str(step.run), "--failed", *repo])
+                rerun_of = (step.run, step.attempt)
                 waiting = None
-                sleep(opts.interval)     # give GitHub a moment to mark the run as queued again
+                sleep(opts.interval)
                 continue
         except mwg.GhError as e:
             errors += 1
