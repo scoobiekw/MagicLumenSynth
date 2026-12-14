@@ -176,7 +176,7 @@ def declared(info):
       FFT buffer          an audio input port (Send kind "fft"; ffgl_host.py fills it)
     A colour component with no neighbours to group with is a plain float."""
     params, taken = info.params, ({MIX.id} if info.type == "effect" else set())
-    out, sends, notes = [], [], []
+    out, sends, notes, audio = [], [], [], []
     i = 0
     while i < len(params):
         p = params[i]
@@ -205,9 +205,7 @@ def declared(info):
             continue
         if p.type == ffgl.FF_TYPE_BUFFER:
             if p.usage == ffgl.FF_USAGE_FFT:
-                pid = _ident(p.name, taken)
-                taken.add(pid.lower())
-                sends.append(Send("fft", (pid,), (p.index,)))
+                audio.append(p)
             else:
                 notes.append(f"its buffer parameter {p.name}: not supported yet")
             continue
@@ -241,6 +239,12 @@ def declared(info):
             sends.append(Send("text", (pid,), (p.index,)))
         else:
             notes.append(f"its parameter {p.name} is of a type the host doesn't know ({p.type})")
+    # an FFT buffer's port: its id after every parameter's, so theirs are as they were before it was one
+    taken |= {p.id for p in input_ports(info.type, info.max_inputs)}
+    for p in audio:
+        pid = _ident(p.name, taken)
+        taken.add(pid.lower())
+        sends.append(Send("fft", (pid,), (p.index,)))
     return out, sends, notes
 
 

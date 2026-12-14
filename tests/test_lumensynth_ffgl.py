@@ -115,6 +115,19 @@ def test_ffgl_kinds_map_through_the_declared_inputs_layer():
     assert by["Caption"].type == "text" and by["Caption"].default == ""
 
 
+def test_an_fft_buffers_port_leaves_the_parameters_ids_as_they_were():
+    """A buffer named as a parameter after it, or as the main input: the parameter keeps its id
+    (saved patches keep their values), the port takes another."""
+    info = ffgl.PluginInfo("x.dll", "ABCD", "Thing", "effect", (2, 2), (1, 0), params=(
+        ffgl.ParamInfo(0, "Level", ffgl.FF_TYPE_BUFFER, 0.0, usage=ffgl.FF_USAGE_FFT),
+        ffgl.ParamInfo(1, "input", ffgl.FF_TYPE_BUFFER, 0.0, usage=ffgl.FF_USAGE_FFT),
+        ffgl.ParamInfo(2, "Level", ffgl.FF_TYPE_STANDARD, 0.5)))
+    m = ffgl_sources.manifest(info)
+    assert [p.id for p in m.parameters if p.id != "mix"] == ["Level"]
+    assert [(p.id, p.name) for p in m.inputs] == [("input", "Input"), ("Level_2", "Level (Spectrum)"),
+                                                  ("input_2", "input (Spectrum)")]
+
+
 # ------------------------------------------------------------------------------- the scan
 def test_a_plugin_reports_what_it_is(plugins):
     info = ffgl.read_info(str(plugins / "LumenTest.dll"))
