@@ -33,7 +33,7 @@ from .projectors import wanted
 
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
-ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "quit",
+ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
            "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset",
@@ -63,6 +63,7 @@ OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node gra
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
 SEPARATOR = {"separator": True}
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"
+TOUCHOSC_PATCH_URL = "/touchosc/patch.tosc"
 
 
 def _item(label, action=None, args=None, **more):
@@ -143,7 +144,9 @@ def _file(ctx):
             _item("Save as…", "save_as"),
             _item("Save as file…", "save_file", app_window=True),
             SEPARATOR,
-            _item("Download TouchOSC layout", "download", {"url": TOUCHOSC_URL}),
+            _item("Export TouchOSC layout for this patch", "touchosc_patch", {"url": TOUCHOSC_PATCH_URL},
+                  title="Its Perform view, or its Routers, Mixers and Group Controls, one row each"),
+            _item("Download TouchOSC layout (starter rig)", "download", {"url": TOUCHOSC_URL}),
             SEPARATOR,
             _item("Import Group…", "group_import", title="A Group file (Export Group's) into the Group library"),
             _item("Export Group", items=[_item(n, "group_export", {"name": n}) for n in ctx.get("group_library") or []]

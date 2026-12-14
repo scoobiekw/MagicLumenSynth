@@ -75,6 +75,7 @@ HTTP API (JSON in and out):
                               its module's histories hold or need)
                               and each instance's "thumb_frame" (the frame its thumbnail is from)
   GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
+  GET  /touchosc/patch.tosc     a TouchOSC layout of the running patch (touchosc_export.py)
                               (touchosc/; README's "TouchOSC layout")
   GET  /api/preview/<k>.png   an instance's thumbnail, or "full" (?output=<id>, none given: the
                               first Output): that Output at full resolution, read back for
@@ -242,6 +243,7 @@ from . import scan as scan_module
 from . import settings
 from . import shader_sources
 from . import store
+from . import touchosc_export
 from .advertise import Advertiser
 from .advertise import service_name
 from .audio import AudioIn
@@ -333,6 +335,7 @@ from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"                  # the TouchOSC layout (#79)
+TOUCHOSC_PATCH_URL = "/touchosc/patch.tosc"                       # one for the running patch (#398)
 TOUCHOSC_LAYOUT = os.path.join(HERE, "touchosc", "MagicLumenSynth.tosc")
 PATCHES = "patches"             # the Patches library, in the settings folder
 HTTP_PORT = 8775
@@ -1305,6 +1308,33 @@ class App:
             return {"ok": False, "error": f"can't save the patch: {e}"}
         return {"ok": True}
 
+    def touchosc_layout(self):
+        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view, else
+        its Routers, Mixers and Group Controls): (bytes, {"laid_out", "left_out"}, file name),
+        or None without a Host."""
+        host = self.host
+        if host is None:
+            return None
+        with host.lock:
+            patch, instances = host.patch(), dict(host.graph.instances)
+            title = self.patch_name or "MagicLumenSynth"
+            data, info = touchosc_export.for_patch(patch, instances, title)
+        return data, info, f"{title}.tosc"
+
+    def save_touchosc_file(self, path):
+        """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
+        {"ok", "path", "laid_out", "left_out"} or {"ok": False, "error"}."""
+        made = self.touchosc_layout()
+        if made is None:
+            return {"ok": False, "error": self.host_error}
+        data, info, _ = made
+        try:
+            with open(path, "wb") as f:
+                f.write(data)
+        except OSError as e:
+            return {"ok": False, "error": f"can't save the layout: {e}"}
+        return {"ok": True, "path": path, **info}
+
     def _load(self, load, name):
         def run():
             load()
@@ -1572,6 +1602,15 @@ def _handler(app):
             if path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "page.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
+            if path == TOUCHOSC_PATCH_URL:        # the running patch's layout (#398)
+                made = app.touchosc_layout()
+                if made is None:
+                    return self._send(503, b"no host", "text/plain")
+                data, info, name = made
+                safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in name)
+                return self._send(200, data, "application/octet-stream",
+                                  {"Content-Disposition": f'attachment; filename="{safe}"',
+                                   "X-Left-Out": str(len(info["left_out"]))})
             if path == TOUCHOSC_URL:
                 with open(TOUCHOSC_LAYOUT, "rb") as f:
                     return self._send(200, f.read(), "application/octet-stream",

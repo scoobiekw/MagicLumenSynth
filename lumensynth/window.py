@@ -225,6 +225,17 @@ class WindowApi:
             return {"ok": False, "error": f"can't save the Group: {e}"}
         return {"ok": True, "path": path}
 
+    def save_touchosc_patch_layout(self, name=None):
+        """Choose where to save a TouchOSC layout of the running patch (App.save_touchosc_file):
+        {"ok", "path", "laid_out", "left_out"} (None: cancelled)."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.SAVE,
+                                                 save_filename=f"{name or 'MagicLumenSynth'}.tosc",
+                                                 file_types=TOUCHOSC_FILE_TYPES)
+        if not chosen:
+            return None
+        return self._patches.save_touchosc_file(chosen if isinstance(chosen, str) else chosen[0])
+
     def save_touchosc_layout(self):
         """Choose where to save the TouchOSC layout in the system's dialog and copy it there:
         {"ok", "path"} (None: cancelled). The window has no downloads folder to send it to."""
