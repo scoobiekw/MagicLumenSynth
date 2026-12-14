@@ -2,7 +2,8 @@
 // service (services.py) draws the surfaces at the Mapping's own size (width x height, the
 // projector's) into mapping_output; this pass fits that into the canvas (the whole of it shown,
 // centred, transparent black around it), with highlights as Video Out treats them. What the
-// Mapping sends is the full-size output, not this wire.
+// Mapping sends is the full-size output, not this wire, and so is what an Output (Video Out, NDI
+// Out, Full Screen) wired straight from it sends (services.py, SendService).
 uniform sampler2D mapping_output;     // linear, premultiplied, width x height
 uniform vec2 mapping_size;
 uniform int highlights;
