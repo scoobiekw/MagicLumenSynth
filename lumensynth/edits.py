@@ -29,6 +29,9 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
     {"op": "map", "id": "mapping1", "mapping": {...}}, and map_points, map_add, map_remove,
     map_order, map_surface, map_cycle, map_mask: a Mapping's surfaces and masks (mapping.py has their forms), kept
     in its "mapping" field. Compile nothing.
+    {"op": "combine", "id": "combine1", "combine": {"tiles": [[x, y, w, h], ...]}}: a Combine's
+        custom tiles (combine.py), kept in its "combine" field, as is its projector window's
+        screen, which map_screen sets on a Combine as on a Mapping. Compile nothing.
     {"op": "order", "id": "compositor1", "order": ["layer2", "layer1"]}
         a Compositor's z order (compositor.py): its layer ports, bottom first, kept in the
         instance's "order" (omitted when empty). Compiles nothing. Wiring a layer takes it out of
@@ -50,7 +53,7 @@ own undo).
 import copy
 import re
 
-from . import compositor, groups, mapping
+from . import combine, compositor, groups, mapping
 from .manifest import ManifestError
 from .messages import PREFIX
 
@@ -58,7 +61,7 @@ ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = 
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
     "view", "order")                            # edit ops
 MARK = "mark_library"                           # where a Group came from (group_library.py)
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, *mapping.OPS, *groups.OPS)   # edits that compile nothing (an
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, *mapping.OPS, *combine.OPS, *groups.OPS)   # edits that compile nothing (an
                                                 # order only rebinds; a Mapping's surfaces: its
                                                 # service draws the new ones on the next frame; a
                                                 # Group is a view)
@@ -213,6 +216,22 @@ def apply(patch, edits, main_ports=None):
                 inst[HIDDEN] = sorted({*inst.get(HIDDEN, []), port})
             else:
                 _show(patch, iid, port)
+        elif op == mapping.MAP_SCREEN and instance(patch, edit.get("id")).get("module") == combine.MODULE:
+            inst = instance(patch, edit.get("id"))      # a Combine's projector window: as a Mapping's
+            try:
+                screen = edit.get("screen")
+                inst[combine.FIELD] = combine.with_screen(
+                    inst.get(combine.FIELD), None if screen is None else mapping._screen(screen))
+            except (mapping.MappingError, combine.CombineError) as e:
+                raise ManifestError(f"{inst['id']}: {e}") from None
+        elif op in combine.OPS:
+            inst = instance(patch, edit.get("id"))
+            if inst.get("module") != combine.MODULE:
+                raise ManifestError(f"{inst['id']} isn't a Combine")
+            try:
+                inst[combine.FIELD] = combine.apply(inst.get(combine.FIELD), edit)
+            except combine.CombineError as e:
+                raise ManifestError(f"{inst['id']}: {e}") from None
         elif op in mapping.OPS:
             inst = instance(patch, edit.get("id"))
             iid = inst["id"]

@@ -192,6 +192,31 @@ wall** (Geometry, Position X ∓0.18, 540 px) put each Mapping's canvas-fitted p
 its projector lands, and **Wall** (Mixer, add) sums them. `tests/test_lumensynth_patches.py`
 checks the Wall is the canvas, and each projector sends half the light in the overlap's middle.
 
+## `mapping_three_projector_blend.json`: Mapping: three projectors, edge-blended
+
+A 5184 × 1080 canvas into three **Mappings** at 1920 × 1080, **Left**, **Middle** and **Right
+projector**, as the blend helper sets them (`mapping.blend`, 3 across, overlap 288 px = 0.15):
+input regions 0-0.37037, 0.314815-0.685185 and 0.62963-1, one to one, soft 15 % across each
+288 px overlap (the middle soft on both sides). The canvas is a test picture for judging blends
+(**Test picture**, a Compositor): a grey ramp (a Pattern's Phase through Color, Saturation 0),
+a 108 px cyan grid and magenta circles, into each Mapping through a neutral **match** Color of
+its own (for matching projectors' brightness and colour). **… on the wall** (Geometry, Position X ∓0.314815 and
+0) and two add Mixers sum the three, as the wall does. `tests/test_lumensynth_patches.py` checks
+the blend plan is square at 288 px, the Wall is the canvas, each neighbour sends half the light
+in each overlap's middle, and the ramp runs white to black. `docs/projector-test-plan.md` starts
+from it.
+
+## `mapping_quad_splitter_three_projectors.json`: Mapping: three projectors through a 4K quad splitter
+
+The three-projector patch's canvas and test picture, for a 4K-to-quad-1080p wall controller (one
+3840 × 2160 input cut 2 × 2, tiles numbered left to right, top to bottom): one **Mapping**, **Quad
+splitter**, at 3840 × 2160, with three surfaces pinned to tiles 1-3 (top-left, top-right,
+bottom-left), each showing its own input (picture1-3, each from a neutral per-projector
+**match** Color), with the three-projector patch's input regions and soft edges; tile 4 has no
+surface. `tests/test_lumensynth_patches.py` checks each tile is what that patch's Mapping sends,
+and tile 4 is black.
+Until Combine output (#197) lands, this is how a splitter is driven.
+
 ## `video_rack.json`: Video effects rack: another app's picture
 
 Another app's video through MagicLumenSynth's effects. **Texture In** takes a Spout sender (Windows)

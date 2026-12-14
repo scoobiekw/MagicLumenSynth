@@ -219,7 +219,7 @@ The show position, in seconds, that a Show and Media follow: it plays, pauses, l
 _Avoid_: playhead (the Transport's position as drawn), timecode (one way to show or follow it), master clock
 
 **Show**:
-A patch's timeline: tracks that match a Compositor's inputs, in its Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport.
+A patch's timeline: tracks that match a Compositor's inputs, in its Z order, each with Clips, keyframes on Parameters and Cues, played on the Transport. Deferred (ADR 0009): a show controller such as Chataigne runs the show, and the patch keeps the `show` name reserved for it.
 _Avoid_: scene, sequence, project, cue list
 
 **Clip**:
@@ -313,8 +313,16 @@ A shape on a Mapping's output, after the warp, that blacks out its inside (or, i
 _Avoid_: matte, cut-out
 
 **Projector window**:
-A borderless window showing a Mapping full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
+A borderless window showing a Mapping or a **Combine** full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
+
+**Combine**:
+An Output that tiles several Mappings into one output for a splitter or wall controller, whose outputs are locked together where a GPU's are not (#197): input n is tile n, laid out as a grid (`columns` × `rows`, left to right then top to bottom; the default 2 × 2 over 3840 × 2160 is a UHD to 4 × 1080 wall controller) or as custom rectangles. Each Mapping is drawn at its own size into its tile, so its blackout, test card and edit overlay stay in its tile and nothing it does spills onto the next projector. Its `identify` shows each tile's number and what feeds it.
+_Avoid_: mosaic, splitter (the hardware), multiview
+
+**Tile**:
+One rectangle of a **Combine**'s output: what one output of the splitter shows, so one projector.
+_Avoid_: region (a Mapping's input region), quadrant
 
 **Edit mode**:
 A Mapping's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Mapping pane highlighted, so you align by watching the wall (#68).

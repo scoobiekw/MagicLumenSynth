@@ -49,6 +49,8 @@
   .banner:empty { display: none; }
   #updateBanner button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
+  dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
+  dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
   #clock .big { display: flex; gap: 14px; align-items: baseline; }
@@ -1719,7 +1721,7 @@ function render(s) {
     const screen = inst.output && inst.output.screen;
     const pj = inst.output && inst.output.projector;        // a Mapping's projector window
     u.err.textContent = inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning))
-      || (pj && (pj.error || pj.warning)) || "";
+      || (pj && (pj.error || pj.warning)) || (inst.combine && inst.combine.warning) || "";
     if (inst.receives_over) {
       const r = inst.source;
       const size = (r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "")
@@ -1771,7 +1773,9 @@ function render(s) {
       const o = inst.output;
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "")
         + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
-           + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "");
+           + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "")
+        + (inst.combine ? ` · ${inst.combine.size[0]}×${inst.combine.size[1]}, tiles: `      // a Combine's (combine.py)
+           + inst.combine.tiles.map(t => `${t.n} ${t.name || "—"}`).join(", ") : "");
     }
     for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
     if (u.grid && inst.matrix) u.grid.update(inst.matrix);
@@ -2014,6 +2018,36 @@ const menubar = (() => {
       a.append(btn);
     }
     d.showModal();
+  }
+  // Edit > Canvas size > Custom… (scoobiekw/MagicLumenSynth#353): any width and height, 1 to
+  // CFG.max_canvas px a side, as a projection rig's screen needs (5184 × 1080 for three projectors).
+  // The host checks it (host.canvas_size); a size it refuses opens this again with what was typed
+  // and why. The canvas is the patch's, so it is kept with the patch as a preset size is.
+  function canvasDialog(width, height, error) {
+    const box = document.createElement("div");
+    box.className = "canvas-custom";
+    if (error) box.append(Object.assign(document.createElement("p"), {className: "bad",
+      textContent: error[0].toUpperCase() + error.slice(1) + "."}));
+    const field = (label, value) => {
+      const input = Object.assign(document.createElement("input"),
+        {type: "number", min: 1, max: CFG.max_canvas, step: 1, value: value === undefined ? "" : value, required: true});
+      const l = document.createElement("label");
+      l.append(label + " ", input, " px");
+      box.append(l);
+      return input;
+    };
+    const w = field("Width", width), h = field("Height", height);
+    box.append(Object.assign(document.createElement("p"), {className: "dim",
+      textContent: `1 to ${CFG.max_canvas} px a side: the shape of the screen it fills.`}));
+    const set = async () => {
+      const r = await api("/api/canvas", {width: w.value, height: h.value});
+      if (r && r.ok === false) canvasDialog(w.value, h.value, r.error || "the canvas can't be that size");
+    };
+    for (const input of [w, h]) input.onkeydown = e => {
+      if (e.key === "Enter") { e.preventDefault(); $("dialog").close(); set(); }
+    };
+    dialog("Canvas size", box, [["Set", set], ["Cancel", null]]);
+    w.focus(); w.select();
   }
   // File > FFGL plugins (ffgl_sources.py): what the scan made of each plugin file, a rescan, a
   // plugin file anywhere (its path: copied into the plugins folder), and another try for one that failed or stopped
@@ -2270,6 +2304,7 @@ const menubar = (() => {
     graph_redo: () => { if (window.graphRedo) window.graphRedo(); },
     midi_learn: () => showMidiLearn(!midiLearnShown()),
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
+    canvas_custom: a => canvasDialog(a.width, a.height),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
     full_preview: a => {
       if (winApi()) return winApi().full_preview(a.output, a.mode, a.screen === undefined ? null : a.screen);

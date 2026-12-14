@@ -311,7 +311,8 @@ def test_a_controller_sets_the_frame_rate_and_is_sent_what_it_runs_at(app):
         assert app.json("/api/settings")["frame_rate"]["rate"] == 50
         assert not app.control("/lumensynth/frame_rate", "48")["ok"]
         deadline, got = time.monotonic() + 10, {}
-        while " / 50 fps" not in got.get("/lumensynth/fps", [""])[0] and time.monotonic() < deadline:
+        while (("/lumensynth/frame_rate" not in got or " / 50 fps" not in got.get("/lumensynth/fps", [""])[0])
+               and time.monotonic() < deadline):      # the two can come in separate packets (#379)
             controller.sendto(build_message("/lumensynth/sync"), ("127.0.0.1", app.osc_port))
             try:
                 for addr, args in parse_packet(listener.recvfrom(65536)[0]):
@@ -750,6 +751,35 @@ def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
     assert Image.open(io.BytesIO(body)).size == (180, 135)          # thumbnails fit 240 x 135
     assert app.json("/api/state")["canvas"] == [1280, 960]
     assert app.post("/api/canvas", {"width": 0, "height": 480})["ok"] is False
+
+
+@pytest.mark.parametrize("width, height", [(0, 480), (640, 0), (lumen_app.MAX_CANVAS + 1, 480),
+                                           (640.5, 480), ("wide", 480), (None, 480), (True, 480)])
+def test_a_canvas_that_isnt_one_is_refused_and_says_why(app, width, height):
+    before = app.json("/api/state")["canvas"]
+    done = app.post("/api/canvas", {"width": width, "height": height})
+    assert done["ok"] is False and "canvas" in done["error"]
+    assert app.json("/api/state")["canvas"] == before
+
+
+def test_a_custom_canvas_is_typed_in_and_listed_while_it_runs(app):
+    # scoobiekw/MagicLumenSynth#353: Edit > Canvas size > Custom... takes any size up to the most
+    needs_real_time(app)
+    config = app.json("/api/config")
+    assert config["max_canvas"] == lumen_app.MAX_CANVAS
+    assert config["control"]["canvas"] == "/lumensynth/canvas"
+    try:
+        done = app.post("/api/canvas", {"width": "1000", "height": "300"})     # as the dialog's fields give them
+        assert done["ok"], done
+        assert app.json("/api/state")["canvas"] == [1000, 300]
+        edit = next(m["items"] for m in app.json("/api/menu?window=main")["menus"] if m["label"] == "Edit")
+        sizes = next(i for i in edit if i.get("label") == "Canvas size")["items"]
+        assert next(i for i in sizes if i.get("checked"))["label"] == "1000 × 300"
+        assert sizes[-1]["action"] == "canvas_custom" and sizes[-1]["args"] == {"width": 1000, "height": 300}
+        page, _ = app.get("/")
+        assert b"canvas_custom:" in page                # the page carries the action out
+    finally:
+        app.post("/api/canvas", {"width": 1920, "height": 1080})
 
 
 # --- Live edits (#66)
@@ -1224,7 +1254,9 @@ def test_the_page_takes_its_menu_bar_from_the_host(app):
     assert [o["label"] for o in full["items"] if "items" in o] == ["Video Out"]       # the rig's one Output
     edit = next(m["items"] for m in bar["menus"] if m["label"] == "Edit")
     sizes = next(i for i in edit if i.get("label") == "Canvas size")["items"]
-    assert [i["args"] for i in sizes] == [{"width": w, "height": h} for w, h in lumen_app.CANVAS_SIZES]
+    presets = [i["args"] for i in sizes if i.get("action") == "canvas"][:len(lumen_app.CANVAS_SIZES)]
+    assert presets == [{"width": w, "height": h} for w, h in lumen_app.CANVAS_SIZES]
+    assert sizes[-1]["label"] == "Custom…"
     assert [m["label"] for m in app.json("/api/menu?window=window2")["menus"]] == ["View", "Window"]
     config = app.json("/api/config")
     assert config["version"] and config["settings_folder"]                          # for Help > About

@@ -133,6 +133,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to MAX_CANVAS px a side
+                                           (canvas_size): kept in the patch
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py): play, pause, or
                                            pause at 0 s (Triggers); a Media with follow on plays
                                            where it says
@@ -236,6 +238,7 @@ from .measurements import Measurements
 from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import PREFIX, IgnoredLog, address_key, first_number, whole
+from . import combine as combine_module
 from . import compositor as compositor_module
 from . import edits as edits_module
 from . import graph_history
@@ -262,7 +265,7 @@ from .presets import Presets
 from .ptz import ProfileStore, PtzService
 from .receives import Receives, list_sources, open_receiver
 from .sends import Sends, open_sender
-from .services import MappingService
+from .services import CombineService, MappingService
 from .store import read_json, write_json
 from . import transport as transport_module
 from .viewers import LastPreview, is_viewer, shows
@@ -312,6 +315,8 @@ RESOLUME_ADDRESS = PREFIX + "/resolume_address"
 RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
+CANVAS_ADDRESS = PREFIX + "/canvas"             # <width> <height>: the patch runs at that canvas
+MAX_CANVAS = 8192                               # px a side (canvas_size)
 FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every Full Screen off; again: back on (Ctrl+Shift+D)
 UNDO_ADDRESS = PREFIX + "/undo"                 # the node graph's Undo and Redo (graph_history.py):
 REDO_ADDRESS = PREFIX + "/redo"                 # Triggers, so MIDI learn takes them
@@ -382,6 +387,27 @@ def _canvas(size):
         raise ManifestError(f"a patch's canvas is [width, height] in px, not {size!r}") from None
     if w < 1 or h < 1:
         raise ManifestError(f"a patch's canvas is [width, height] in px, not {size!r}")
+    return w, h
+
+
+def canvas_size(width, height):
+    """A canvas the page, OSC or the HTTP API asked for, as (width, height): whole pixels, 1 to
+    MAX_CANVAS a side, each an int, a whole float or its text ("5000", as a form or an OSCQuery
+    client sends it). ValueError says why one isn't."""
+    def side(arg):
+        v = arg
+        if isinstance(v, str):
+            try:
+                v = float(v.strip())
+            except ValueError:
+                v = None
+        n = whole(v)
+        if n is None:
+            raise ValueError(f"a canvas is whole pixels, not {arg!r}")
+        return n
+    w, h = side(width), side(height)
+    if not (1 <= w <= MAX_CANVAS and 1 <= h <= MAX_CANVAS):
+        raise ValueError(f"a canvas is 1 to {MAX_CANVAS} px a side, not {w} × {h}")
     return w, h
 
 
@@ -500,6 +526,7 @@ class Host:
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
+        self._pending_canvas = None         # (w, h) a canvas message from another thread asked for
         self._queued = []                   # waiting to land, as fired: [(beat, instance, trigger or
                                             # quantized parameter, its new value or None)]
         self._held = {}                     # a Matrix's changes held for Take (matrix.py):
@@ -975,6 +1002,11 @@ class Host:
                 except ValueError as e:                     # ManifestError is a ValueError
                     log.warning("ignored control message %s [%r]: can't load the patch: %s",
                                 PATCH_LOAD, pending[0], e)
+            size, self._pending_canvas = self._pending_canvas, None
+            if size is not None:
+                ok, why = self._resize(size)
+                if not ok:
+                    log.warning("ignored control message %s %r: %s", CANVAS_ADDRESS, list(size), why)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             self._land_triggers()
@@ -1123,6 +1155,8 @@ class Host:
         name = address_key(address)
         if name == PATCH_LOAD:
             return self._load_message(args)
+        if name == CANVAS_ADDRESS:
+            return self._canvas_message(args)
         preset = self._preset_message(name, args)
         if preset is not None:
             return preset
@@ -1244,11 +1278,36 @@ class Host:
             return False, f"can't read the patch: {e}"
         if threading.get_ident() != self._gl_thread:
             self._pending_patch = (args[0], patch)
+            self._pending_canvas = None                     # a canvas asked for before it: the file's wins
             return True, ""
         try:
             self.load_patch(patch)
         except ValueError as e:                             # ManifestError is a ValueError
             return False, f"can't load the patch: {e}"
+        return True, ""
+
+    def _canvas_message(self, args):
+        """/lumensynth/canvas <width> <height>: run the patch at that canvas (canvas_size), now on
+        the thread that made the host, else at the next frame (run_frame), as a patch load is."""
+        if len(args) != 2:
+            return False, "not a canvas: <width> <height>"
+        try:
+            size = canvas_size(*args)
+        except ValueError as e:
+            return False, str(e)
+        if threading.get_ident() != self._gl_thread:
+            self._pending_canvas = size
+            return True, ""
+        return self._resize(size)
+
+    def _resize(self, size):
+        """The running patch, as it is now, loaded again at canvas `size` (GL thread, locked)."""
+        patch = self.patch()
+        patch["canvas"] = list(size)
+        try:
+            self.load_patch(patch)
+        except ValueError as e:                             # ManifestError is a ValueError
+            return False, f"can't run the patch at {size[0]} × {size[1]}: {e}"
         return True, ""
 
     # ------------------------------------------------------------ Triggers
@@ -1723,6 +1782,37 @@ class Host:
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
+
+    def combine(self, instance_id):
+        """A Combine's tiles as it drew them on the last frame (services.CombineService.status):
+        {"size": [width, height] (its output, px), "tiles": [{"n", "rect": [x, y, w, h] px,
+        "input", "from" (the instance wired in, or None), "name", "size" (its picture's, px),
+        "placed": [x, y, w, h] px where it landed (combine.placed), or None}], "warning"}.
+        Raises ValueError for an instance that isn't a Combine."""
+        with self.lock:
+            inst = self._known_instance(instance_id)
+            service = next((s for s in inst.services if isinstance(s, CombineService)), None)
+            if service is None:
+                raise ValueError(f"{instance_id!r} isn't a Combine")
+            return {"size": list(service.output_size(self.graph.values(inst))),
+                    "tiles": [dict(t) for t in service.status["tiles"]], "warning": service.status["warning"]}
+
+    def tiles_of(self, instance_id):
+        """Where a Mapping's output lands in the Combines it is wired into, as of the last frame:
+        [{"combine": its id, "tile": n, "rect": [x, y, w, h], "placed": [x, y, w, h]}] px of
+        that Combine's output (combine.placed: Mapping px (u, v) is Combine px (px + u * pw / w,
+        py + v * ph / h) for placed [px, py, pw, ph] and the Mapping's size w x h). Empty when it
+        is in none."""
+        with self.lock:
+            out = []
+            for inst in list(self.graph.instances.values()):
+                service = next((s for s in inst.services if isinstance(s, CombineService)), None)
+                if service is None:
+                    continue
+                out += [{"combine": inst.id, "tile": t["n"], "rect": list(t["rect"]),
+                         "placed": list(t["placed"]) if t["placed"] else None}
+                        for t in service.status["tiles"] if t["from"] == instance_id]
+            return out
 
     def start_scan(self, mapping_id, camera_id, ptz_id=None, surface_id=None, region=None):
         """Start a camera-mapping scan (scanner.py, #342) of Mapping `mapping_id` seen by Camera
@@ -2432,6 +2522,8 @@ class Host:
                         inst.extra.pop(key, None)
                 if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
+                if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame
+                    inst.extra[combine_module.FIELD] = raw[combine_module.FIELD]
             self._regrow_mappings(edited)
         elif not self._swap_in(before, edited, edits, label):
             return False
