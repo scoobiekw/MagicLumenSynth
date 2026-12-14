@@ -21,7 +21,9 @@ audio device of its own, analysed by an AudioIn (audio.py), as Measurements and 
     sampler2D audio_wave       WAVE_SAMPLES x 1, R32F
     vec4 audio_bands           low, mid, high, level
   A hosted shader's audio input (ISF `audio`/`audioFFT`, a Shadertoy audio channel) wired from
-  one of its outputs reads its own layout from native(): shader_host.py.
+  one of its outputs reads its own layout from native(): shader_host.py. An FFGL plugin's FFT
+  buffer wired from one reads buffer(): every bin of the window (audio.FULL_BINS), or the Wave
+  wired from Wave, and the device's rate (ffgl_host.py).
 - It captures whether it runs or idles (its Measurements keep coming for Followers); only the
   upload waits until it runs. A device that wouldn't open, or stopped, is tried again every
   RETRY seconds. A live edit hands its capture on (take_over), so the device never reopens (the
@@ -108,6 +110,7 @@ class AudioInService:
         self.applied = None         # the AudioIn settings last configured
         self.textures = {}          # "spectrum", "wave", "shadertoy" -> its texture
         self.bands = (0.0, 0.0, 0.0, 0.0)
+        self.full = self.wave = None    # this frame's whole spectrum and wave, for FFGL (buffer)
         self.frame = None           # the graph frame its textures were uploaded on
         self._retry_at = None       # when to try a device again that wouldn't open or stopped
         self._held = None           # (graph frame, (values, spectrum)) idle() took that frame
@@ -142,7 +145,7 @@ class AudioInService:
     def _upload(self):
         if self.audio is None:              # the warm-up: silence
             values = dict.fromkeys(audio.MEASURES, 0.0)
-            spectrum, wave = np.zeros(audio.SPECTRUM_BINS), np.full(audio.WAVE_SAMPLES, 0.5)
+            spectrum, wave = np.zeros(audio.FULL_BINS), np.full(audio.WAVE_SAMPLES, 0.5)
         else:
             values, spectrum, wave = self.audio.take_frame()
             if self._held is not None and self._held[0] == self.graph.frame:   # idle this frame, then read
@@ -150,8 +153,9 @@ class AudioInService:
                 values = {k: max(v, held_values[k]) for k, v in values.items()}
                 spectrum = np.maximum(spectrum, held_spectrum)
         self.bands = (values["low"], values["mid"], values["high"], values["level"])
-        spectrum = np.ascontiguousarray(spectrum, np.float32)
-        wave = np.ascontiguousarray(wave, np.float32)
+        self.full = np.ascontiguousarray(spectrum, np.float32)
+        self.wave = wave = np.ascontiguousarray(wave, np.float32)
+        spectrum = self.full[:audio.SPECTRUM_BINS]
         self._texture("spectrum", (len(spectrum), 1)).write(spectrum.tobytes())
         self._texture("wave", (len(wave), 1)).write(wave.tobytes())
         rows = np.zeros((2, audio.SPECTRUM_BINS), np.float32)     # Shadertoy's: row 0 the spectrum, row 1 the wave
@@ -176,6 +180,16 @@ class AudioInService:
         one row: mono) or "shadertoy" (512 x 2: row 0 the spectrum, row 1 the wave); None before
         its first frame. R32F: a shader reads its red."""
         return self.textures.get(layout)
+
+    def buffer(self, layout):
+        """(values, sample rate) for an FFGL plugin's FFT buffer (ffgl_host.py), this frame's:
+        "spectrum" every bin of the window (audio.FULL_BINS, 0 Hz to half the rate, 0..1 as the
+        Spectrum), "wave" the Wave's samples (0..1, 0.5 silence); None before its first frame.
+        The rate is None while no device is open."""
+        if self.full is None:
+            return None
+        rate = self.audio.samplerate if self.audio is not None and self.audio.capturing else None
+        return (self.wave if layout == "wave" else self.full), rate
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)

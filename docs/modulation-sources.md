@@ -459,6 +459,12 @@ Then, on any parameter, `~` → **Audio · Low**.
   scale, peak since the last frame; Wave, the latest 512 samples across, 0.5 silence. Each is
   drawn at the canvas's size with every row the same; a hosted shader's audio input reads its
   own size (shader_host.py).
+- **FFGL plugins**: a plugin's FFT buffer (an FFGL buffer parameter for audio) is an audio input
+  on its module, "<name> (Spectrum)". Wired from an Audio In it gets every bin of the window,
+  0 Hz to half the device's rate, spread over the buffer's elements (each the loudest bin in its
+  stretch), on the same 0..1 scale as Spectrum, and the plugin is told the sample rate; wired
+  from Wave, the Wave's samples; from any other picture, its middle row's red across; unwired,
+  silence. Only elements that changed are sent each frame (ffgl_host.py).
 - The Audio settings and their `audio/*` Measurements are unchanged, so patches from before
   open as they did.
 

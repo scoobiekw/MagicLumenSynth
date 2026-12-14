@@ -51,7 +51,8 @@ Audio In ──► (Measurements: Audio In/level, low, mid, high)
 - **The shader reads the sound as data.** Spectrum and Wave are drawn across the canvas, a
   column a bin or a sample. An ISF `audioFFT` input reads the spectrum as a row of 512 bins and
   an `audio` input the waveform, 0.5 for silence, as ISF hosts give them; the patch carries the
-  shader's text, so it opens on any machine.
+  shader's text, so it opens on any machine. An FFGL plugin with an audio input takes Spectrum
+  the same way.
 
 ## Try this
 

@@ -10,6 +10,13 @@ by its host service, "ffgl" (FfglService), before that pass, each frame the inst
      the plugin is sent the master clock's time, its tempo and bar phase, the parameters that
      changed, and draws into an RGBA8 texture at the canvas size;
   3. RESULT decodes that back to linear light, premultiplied, onto the module's output.
+An FFT buffer's audio input (ffgl_sources.fft_ports) isn't a texture the plugin gets: before it
+draws, its elements are sent (only those that changed). Wired from an Audio In (audio_host.py)
+they are its spectrum, every bin of the window from 0 Hz to half the rate (0..1, -60..0 dBFS, as
+its Spectrum output), each element the loudest bin in its stretch, and the plugin is told the
+device's sample rate; wired from its Wave, the Wave's samples; wired from any other picture, its
+middle row's red across (AUDIO_CONVERT); unwired, silence (zeros). The SDK's helpers spread the
+elements evenly from 0 Hz to half the sample rate, as these are.
 After drawing, the plugin's parameter events (FFGL 2.1) are followed: a value it sets becomes the
 parameter's value; its visibility, display name and an option's elements change what the page
 shows (the instance's manifest, Instance.manifest, adjusted: its parameter ids never change).
@@ -32,14 +39,17 @@ import logging
 from dataclasses import replace
 
 import moderngl
+import numpy as np
 
 from . import ffgl, ffgl_gl
 from .ffgl import CRASHED, NOT_FOUND, Missing, strip_component
-from .shader_host import CONVERT, FULL_SCREEN
+from .audio_host import AudioInService
+from .shader_host import AUDIO_CONVERT, CONVERT, FULL_SCREEN
 
 log = logging.getLogger("lumensynth.ffgl")
 
 GUARDED_FRAMES = 3      # an instance's first draws, written down as they run (module docstring)
+READ_ACROSS = 1024      # samples read across a picture wired to an FFT buffer (module docstring)
 
 
 class PluginFailed(RuntimeError):
@@ -61,6 +71,9 @@ class Running:
         self.hidden = set()             # parameter ids the plugin has hidden
         self.choices = {}               # option parameter id -> ((names), (values)) now
         self.version = 0                # bumped whenever labels, hidden or choices change
+        self.buffers = {}               # FFT buffer's FFGL index -> its elements as last sent (float32)
+        self.sizes = {}                 # FFT buffer's FFGL index -> its element count
+        self.rate = None                # the sample rate last sent
         self.frames = 0
         self.owner = None               # the service using it now (Pool)
 
@@ -140,6 +153,8 @@ class FfglService:
         self.running = None
         self.host = None                # ffgl_gl.HostContext
         self.converted = {}             # input port -> RGBA8 texture
+        self.read_across = {}           # FFT buffer's port -> the row read from a picture (R32F)
+        self.audio_convert = self.audio_convert_vao = None
         self.output = None              # RGBA8 texture the plugin draws into
         self.black = None
         self.convert = self.convert_vao = None
@@ -180,7 +195,7 @@ class FfglService:
         try:
             self._setup()
             self._convert_inputs(inst, unit)
-            self._draw(inst, r, params)
+            self._draw(inst, r, params, self._audio_inputs(inst, unit))
         except (ffgl.PluginError, OSError, ffgl_gl.GLError) as e:
             self._fail(r, e)
             raise PluginFailed(f"disabled ({r.failed}): Reload to try it again") from None
@@ -211,6 +226,8 @@ class FfglService:
         ctx = self.ctx
         self.convert = ctx.program(vertex_shader=FULL_SCREEN, fragment_shader=CONVERT)
         self.convert_vao = ctx.vertex_array(self.convert, [])
+        self.audio_convert = ctx.program(vertex_shader=FULL_SCREEN, fragment_shader=AUDIO_CONVERT)
+        self.audio_convert_vao = ctx.vertex_array(self.audio_convert, [])
         self.black = ctx.texture((1, 1), 4, dtype="f1", data=bytes(4))
         self.sampler = ctx.sampler(filter=(moderngl.NEAREST, moderngl.NEAREST), repeat_x=False, repeat_y=False)
         self.graph.compiles += 1
@@ -218,8 +235,9 @@ class FfglService:
     def _convert_inputs(self, inst, unit):
         """Each wired picture input as sRGB straight alpha, 8 bits (CONVERT)."""
         size = self.graph.size
+        audio = _fft_ports(inst.manifest)
         for port in inst.manifest.inputs:
-            if port.kind != "picture":
+            if port.kind != "picture" or port.id in audio:
                 continue
             wire = self.graph.wire_texture(inst, port.id)
             tex = self.converted.get(port.id)
@@ -241,7 +259,56 @@ class FfglService:
             self.convert_vao.render(moderngl.TRIANGLES, vertices=3)
             fbo.release()
 
-    def _draw(self, inst, r, params):
+    def _audio_inputs(self, inst, unit):
+        """{FFT buffer's FFGL index: (values, peak, rate)} for this frame (module docstring):
+        values None for silence, peak whether an element takes its stretch's loudest (a spectrum)
+        or reads across (anything else), rate the sample rate or None."""
+        out = {}
+        for port, index in _fft_ports(inst.manifest).items():
+            source = inst.wires.get(port)
+            if source is None:
+                out[index] = (None, False, None)
+                continue
+            service = next((s for s in self.graph.instances[source[0]].services if isinstance(s, AudioInService)),
+                           None)
+            if service is not None and (inst.id, port) not in self.graph.feedback:
+                layout = "wave" if source[1] == "wave" else "spectrum"
+                got = service.buffer(layout)
+                out[index] = (got[0], layout == "spectrum", got[1]) if got is not None else (None, False, None)
+                continue
+            wire = self.graph.wire_texture(inst, port)
+            tex = self.read_across.get(port)
+            if tex is None:
+                tex = self.read_across[port] = self.ctx.texture((READ_ACROSS, 1), 1, dtype="f4")
+            fbo = self.ctx.framebuffer(color_attachments=[tex])
+            wire[0].use(unit)
+            self.audio_convert["wire"].value = unit
+            self.audio_convert["wire_plug"].value = 1
+            self.audio_convert["target_size"].value = (float(READ_ACROSS), 1.0)
+            fbo.use()
+            self.audio_convert_vao.render(moderngl.TRIANGLES, vertices=3)
+            out[index] = (np.frombuffer(fbo.read(components=1, dtype="f4"), np.float32), False, None)
+            fbo.release()
+        for port in [p for p in self.read_across if p not in _fft_ports(inst.manifest) or p not in inst.wires]:
+            self.read_across.pop(port).release()
+        return out
+
+    def _send_audio(self, r, audio):
+        """Send each FFT buffer its elements (those that changed), and the sample rate."""
+        for index, (values, peak, rate) in audio.items():
+            n = r.sizes.get(index)
+            if n is None:
+                n = r.sizes[index] = r.instance.buffer_size(index)
+            if not n:
+                continue
+            elements = fit(values, n, peak)
+            r.instance.set_buffer(index, elements, r.buffers.get(index))
+            r.buffers[index] = elements
+            if rate and rate != r.rate:
+                r.instance.set_samplerate(rate)
+                r.rate = rate
+
+    def _draw(self, inst, r, params, audio):
         size = self.graph.size
         if self.output is None or self.output.size != size:
             if self.output is not None:
@@ -253,8 +320,9 @@ class FfglService:
         if first:
             r.context = ffgl_gl.PluginContext(self.host)
         inputs = []
+        skip = _fft_ports(inst.manifest)
         for port in inst.manifest.inputs:
-            if port.kind != "picture":
+            if port.kind != "picture" or port.id in skip:
                 continue
             tex = self.converted.get(port.id, self.black)
             inputs.append((tex.glo, tex.size))
@@ -275,6 +343,7 @@ class FfglService:
             r.instance.set_time(time)
             r.instance.set_beat(clock.bpm, phase)
             self._send(inst, r, params)
+            self._send_audio(r, audio)
             fbo = r.context.target(self.output.glo, size)
             r.instance.process(inputs, fbo)
             self._events(inst, r)
@@ -326,6 +395,8 @@ class FfglService:
     def _read_names(self, r):
         """Each parameter's display name and visibility as the new instance reports them."""
         for s in r.plugin.sends:
+            if s.kind == "fft":
+                continue
             index, pid = s.indices[0], s.params[0]
             self._label(r, s, index, pid)
             if not r.instance.visible(index):
@@ -348,6 +419,8 @@ class FfglService:
             return
         by_index = {}
         for s in r.plugin.sends:
+            if s.kind == "fft":
+                continue
             for k, index in enumerate(s.indices):
                 by_index[index] = (s, k)
         for index, flags in events:
@@ -451,11 +524,32 @@ class FfglService:
     def release(self):
         if self.instance is not None and self.running is not None:
             self.pool.drop(self.instance.id, self.running, self)
-        for obj in (*self.converted.values(), self.output, self.black, self.convert, self.convert_vao,
-                    self.sampler):
+        for obj in (*self.converted.values(), *self.read_across.values(), self.output, self.black, self.convert,
+                    self.convert_vao, self.audio_convert, self.audio_convert_vao, self.sampler):
             if obj is not None:
                 obj.release()
-        self.converted, self.output, self.black, self.convert, self.convert_vao, self.sampler = {}, None, None, None, None, None
+        self.converted, self.read_across, self.output, self.black, self.sampler = {}, {}, None, None, None
+        self.convert = self.convert_vao = self.audio_convert = self.audio_convert_vao = None
+
+
+def _fft_ports(manifest):
+    """{audio input port: its FFT buffer's FFGL index} (ffgl_sources.fft_ports)."""
+    plugin = manifest.plugin
+    sends = getattr(plugin, "sends", ())
+    return {s.params[0]: s.indices[0] for s in sends if s.kind == "fft"}
+
+
+def fit(values, n, peak):
+    """`values` (None: silence) as n floats spread across the same span: with `peak`, each the
+    loudest of those in its stretch (fewer than there are), else read across, linearly."""
+    if values is None or not len(values):
+        return np.zeros(n, np.float32)
+    v = np.asarray(values, np.float32)
+    m = len(v)
+    if peak and n < m:
+        return np.maximum.reduceat(v, (np.arange(n) * m) // n).astype(np.float32)
+    at = (np.arange(n) + 0.5) * m / n - 0.5
+    return np.interp(at, np.arange(m), v).astype(np.float32)
 
 
 def _unique(names):

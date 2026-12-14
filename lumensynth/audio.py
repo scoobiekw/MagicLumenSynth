@@ -34,7 +34,8 @@ published as it is (audio/wave, Measurements.publish_samples): the waveform Milk
 own, its Measurements under the instance's name (`<name>/level`, ...: `prefix`). Each window also
 gives the module's pictures (take_frame): the spectrum, SPECTRUM_BINS magnitudes on the same
 fixed scale (the window's first bins: 0 .. about 12 kHz at 48 kHz, as Shadertoy's audio channel),
-peak since the last take, and the latest WAVE_SAMPLES samples as 0..1 (0.5 silence).
+peak since the last take, and the latest WAVE_SAMPLES samples as 0..1 (0.5 silence). An FFGL
+plugin's FFT buffer gets all the window's bins (FULL_BINS: 0 Hz to half the rate) on that scale.
 
 **The raw sample tap**: the ring keeps the last RING samples (about 5 s at 48 kHz), mono, at the
 device's rate (`samplerate`). read(n) gives the latest n of them, oldest first; subscribe(fn)
@@ -60,6 +61,7 @@ WINDOW = 2048           # samples a window
 HOP = 512               # samples between windows
 RING = 1 << 18          # samples the ring keeps: about 5.5 s at 48 kHz (the raw tap reads it)
 SPECTRUM_BINS = 512     # the spectrum's magnitudes: the window's first bins (Shadertoy's 512)
+FULL_BINS = WINDOW // 2 + 1     # every bin of the window, 0 Hz to half the rate (an FFGL FFT buffer's)
 WAVE_SAMPLES = 512      # the waveform picture's samples: the latest of the window
 FLOOR_DB = -60.0        # reads 0; 0 dBFS reads 1
 DEFAULT_EDGES = (20.0, 250.0, 4000.0, 16000.0)
@@ -411,7 +413,7 @@ class AudioIn:
         self._meters = dict.fromkeys(MEASURES, 0.0)     # the peak since the page last read them
         self._params = (DEFAULT_EDGES, 0.0)      # (edges, trim): the analysis thread reads them whole
         self._frame = dict.fromkeys(MEASURES, 0.0)      # the peak since the module last took them
-        self._spectrum = np.zeros(SPECTRUM_BINS, np.float32)    # ... and the spectrum's
+        self._spectrum = np.zeros(FULL_BINS, np.float32)        # ... and the spectrum's
         self._wave = np.full(WAVE_SAMPLES, 0.5, np.float32)     # the latest samples, 0..1
         self._subscribers = []                   # the raw tap's: fn(samples, samplerate)
 
@@ -533,7 +535,7 @@ class AudioIn:
                 window[n:] = self._ring[:WINDOW - n]
                 edges, trim = self._params
                 try:
-                    got, spectrum = _analyse(window, rate, edges, trim, SPECTRUM_BINS)
+                    got, spectrum = _analyse(window, rate, edges, trim, FULL_BINS)
                 except Exception:                    # never stops the thread
                     log.exception("audio: the analysis")
                     continue
@@ -561,11 +563,12 @@ class AudioIn:
 
     def take_frame(self):
         """For an Audio In module's frame: ({"level", "low", "mid", "high"}, spectrum, wave), the
-        values and the spectrum (SPECTRUM_BINS, 0..1) each the peak since the last take, the wave
-        the latest WAVE_SAMPLES samples as 0..1 (0.5 silence)."""
+        values and the spectrum (FULL_BINS, 0..1: its first SPECTRUM_BINS are the module's
+        Spectrum, all of it an FFGL FFT buffer's) each the peak since the last take, the wave the
+        latest WAVE_SAMPLES samples as 0..1 (0.5 silence)."""
         with self._meter_lock:
             values, self._frame = self._frame, dict.fromkeys(MEASURES, 0.0)
-            spectrum, self._spectrum = self._spectrum, np.zeros(SPECTRUM_BINS, np.float32)
+            spectrum, self._spectrum = self._spectrum, np.zeros(FULL_BINS, np.float32)
             return values, spectrum, self._wave
 
     # the raw sample tap
@@ -619,7 +622,7 @@ class AudioIn:
         with self._meter_lock:
             self._meters = dict.fromkeys(MEASURES, 0.0)
             self._frame = dict.fromkeys(MEASURES, 0.0)
-            self._spectrum = np.zeros(SPECTRUM_BINS, np.float32)
+            self._spectrum = np.zeros(FULL_BINS, np.float32)
             self._wave = np.full(WAVE_SAMPLES, 0.5, np.float32)
 
     def close(self):
