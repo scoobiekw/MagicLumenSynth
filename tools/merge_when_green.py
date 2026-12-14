@@ -13,7 +13,9 @@ It polls `gh` (every --interval seconds) and, in this order:
   - stops if the PR is closed or already merged, or (with --session) another session claimed it;
   - with --new-head, waits until the PR's head differs from the one it had at the start;
   - waits while any check is pending (or none has been reported yet), stops if one failed or was
-    cancelled; --skip leaves out checks whose name or workflow matches a pattern (a regex, any case);
+    cancelled (a rerun replaces the run it reran; a cancelled run beside a passing run of the same
+    check counts as passed); --skip leaves out checks whose name or workflow matches a pattern (a
+    regex, any case);
   - with --after-run, waits for that workflow run too and stops unless it succeeded;
   - waits while GitHub's mergeable state is UNKNOWN, stops if CONFLICTING, and merges when MERGEABLE,
     with `gh pr merge --merge --match-head-commit <the head it checked>`, never --auto (main's ruleset
@@ -62,16 +64,34 @@ def check_name(check):
     return check.get("name") or check.get("context") or "?"
 
 
+def _cancelled(check):
+    return (check.get("status") or "").upper() == "COMPLETED" and \
+        (check.get("conclusion") or "").upper() == "CANCELLED"
+
+
+def _passed(check):
+    return (check.get("status") or "").upper() == "COMPLETED" and \
+        (check.get("conclusion") or "").upper() in PASSED
+
+
 def latest_checks(rollup):
     """The rollup with only the latest run of each check: a rerun job is listed beside the run it
-    replaced, as `gh pr checks` (which drops the older one) doesn't show."""
-    latest = {}
+    replaced, as `gh pr checks` (which drops the older one) doesn't show. One exception: when the
+    latest run was cancelled and another run of the same check on this commit passed, the pass
+    wins. A push can start two runs for one commit and cancel one of them; which of the two started
+    last says nothing about the commit."""
+    runs = {}
     for check in rollup or []:
         key = (check.get("__typename"), check.get("workflowName"), check_name(check))
-        started = check.get("startedAt") or ""
-        if key not in latest or started >= (latest[key].get("startedAt") or ""):
-            latest[key] = check
-    return list(latest.values())
+        runs.setdefault(key, []).append(check)
+    chosen = []
+    for checks in runs.values():
+        ordered = sorted(checks, key=lambda c: c.get("startedAt") or "")   # stable: ties keep order
+        latest = ordered[-1]
+        if _cancelled(latest):
+            latest = next((c for c in reversed(ordered) if _passed(c)), latest)
+        chosen.append(latest)
+    return chosen
 
 
 def check_states(rollup, skip=()):
