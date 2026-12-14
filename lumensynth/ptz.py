@@ -561,6 +561,10 @@ class Settings:
         adopt, moved = {}, False
         p, rb = self.profile, status["readback"]
         names = [n for n in SETTINGS if self._can(_feature(n))]
+        if self.fired is None:
+            # The Triggers' counts as of the first frame, so a Trigger fired while the camera's
+            # settings are still being read (#381) is sent once they have been taken.
+            self.fired = {t: params[t] for t in self.TRIGGERS}
         if self.last is None:
             if self.asked_at is None:
                 client.ask(names)
@@ -576,7 +580,6 @@ class Settings:
             if self._can("focus_position") and "focus" in rb:
                 adopt["focus"] = min(max(p.from_raw("focus", rb["focus"]), 0.0), 1.0)
             self.last = {n: adopt.get(n, params[n]) for n in (*SETTINGS, "focus")}
-            self.fired = {t: params[t] for t in self.TRIGGERS}
             return adopt, moved
         for n in names:                         # a setting changed: send it
             v = params[n]

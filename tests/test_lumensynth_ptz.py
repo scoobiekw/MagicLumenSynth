@@ -688,6 +688,35 @@ def test_store_and_home(running):
     assert r.cam.position()[0] == 12550
 
 
+def test_a_trigger_fired_while_the_settings_are_read_still_goes():
+    # #381: Home, or a preset stored or recalled, before the module had taken the camera's
+    # settings (it waits up to TAKE_SETTINGS for them) was dropped.
+    class Client:
+        def __init__(self):
+            self.sent = []
+
+        def ask(self, names):
+            pass
+
+        def send(self, key, payload):
+            self.sent.append(key)
+
+    params = {"focus_mode": "auto", "exposure": "auto", "white_balance": "auto", "gain": 0.0, "shutter": 0.0,
+              "iris": 0.0, "red_gain": 0.0, "blue_gain": 0.0, "focus": 0.0, "focus_speed": 0.0, "preset": 7.0,
+              **{t: 0 for t in ptz.Settings.TRIGGERS}}
+    settings, client = ptz.Settings(TONGVEO), Client()
+    reading = {"readback": {}, "unread": []}
+    settings.step(params, reading, 0.0, client)
+    fired = {**params, "store": 1, "home": 1}                           # fired while it reads them
+    settings.step(fired, reading, 0.1, client)
+    assert settings.last is None and client.sent == []
+    settings.step(fired, reading, ptz.TAKE_SETTINGS + 0.1, client)      # taken (here: given up on)
+    settings.step(fired, reading, ptz.TAKE_SETTINGS + 0.2, client)
+    assert client.sent == ["home", "store"]
+    settings.step(fired, reading, ptz.TAKE_SETTINGS + 0.3, client)
+    assert client.sent == ["home", "store"]                             # once
+
+
 def test_what_the_camera_refuses_shows_as_not_supported(running):
     r = running(FakeCamera(refuse={"home", "gain"}))
     assert r.run(WAIT, until=lambda: r.value("gain") != 0)
