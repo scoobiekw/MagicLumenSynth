@@ -1262,10 +1262,10 @@ def test_an_armed_midi_learn_is_amber_says_what_it_waits_for_and_esc_cancels_it_
     assert '<footer><span id="learning"></span>' in page                          # the status line's start
     assert "`Learning: ${learningWhat(midi, instances)} (Esc cancels${left})`" in page
     assert "updateMidiLearn(s.midi, s.instances)" in page
-    start = page.index('addEventListener("keydown", e => {                   // Esc cancels an armed learn')
+    start = page.index('addEventListener("keydown", e => {        // Esc cancels an armed learn')
     esc = page[start:page.index("}, true);", start)]
     assert 'e.key !== "Escape" || !midiLearning' in esc                    # only while learning
-    assert "e.stopPropagation()" in esc                                     # not also leaving a Group
+    assert "stopPropagation" not in esc and "preventDefault" not in esc    # a menu or dialog's Esc still works
     assert 'api("/api/midi/learn", {address: null})' in esc                # disarms the host's learn
 
 

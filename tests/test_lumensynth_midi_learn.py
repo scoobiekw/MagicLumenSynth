@@ -179,9 +179,9 @@ def test_learning_left_armed_gives_up_after_the_timeout_and_the_next_control_bin
     host.midi_map.learn("/lumensynth/dial1/level")
     now[0] += LEARN_TIMEOUT - 0.5
     assert host.midi_map.learning.target == "/lumensynth/dial1/level"
-    assert host.midi_map.learning_left() == pytest.approx(0.5)
+    assert host.midi_map.learning.until - now[0] == pytest.approx(0.5)
     now[0] += 0.5
-    assert host.midi_map.learning is None and host.midi_map.learning_left() is None
+    assert host.midi_map.learning is None
     knob.send(CC, 7, 30)
     assert host.midi_map.mappings() == []
     assert value(host, "dial1", "level") != pytest.approx(30 / 127 * 10)   # nor sets anything

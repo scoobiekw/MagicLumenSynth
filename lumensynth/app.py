@@ -382,7 +382,7 @@ def learning_state(midi_map):
     """What MIDI learn is waiting to bind, as the page reads it: the target, its args or value,
     and the seconds left before it gives up (midimap.LEARN_TIMEOUT)."""
     learning = midi_map.learning
-    left = midi_map.learning_left() if learning else None
+    left = max(0.0, learning.until - midi_map.clock()) if learning else None
     return {"learning": learning.target if learning else None,
             "learning_args": learning.args if learning else [],
             "learning_value": learning.value if learning else None,

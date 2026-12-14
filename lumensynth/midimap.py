@@ -109,18 +109,14 @@ class MidiMap:
     @property
     def learning(self):
         """The Learning learn() waits on, or None: none was asked for, it bound a control, it
-        was cancelled, or LEARN_TIMEOUT passed."""
-        found = self._learning
-        if found is not None and self.clock() >= found.until:
-            self._learning = None
-            log.info("MIDI learn for %s timed out", found.target)
-            return None
-        return found
-
-    def learning_left(self):
-        """Seconds until learning gives up (None while not learning)."""
-        found = self.learning
-        return None if found is None else max(0.0, found.until - self.clock())
+        was cancelled, or LEARN_TIMEOUT passed (its .until)."""
+        with self.host.lock:            # the page's polling reads it too: a new learn() isn't cleared
+            found = self._learning
+            if found is not None and self.clock() >= found.until:
+                self._learning = None
+                log.info("MIDI learn for %s timed out", found.target)
+                return None
+            return found
 
     def learn(self, address, args=None, value=None):
         """Bind the next fitting message (see the module docstring) to the parameter or Trigger
@@ -204,7 +200,8 @@ class MidiMap:
         with self.host.lock:
             self._moving = (port, *control)
             try:
-                if self.learning is not None and self._learn(port, control, pressed):
+                learning = self.learning    # read once: it may time out while this runs
+                if learning is not None and self._learn(learning, port, control, pressed):
                     self.show()             # the new mapping's state
                     return
                 m = next((m for m in self._mappings if self._control(m) == (port, *control)), None)
@@ -227,9 +224,9 @@ class MidiMap:
             finally:
                 self._moving = None
 
-    def _learn(self, port, control, pressed):
-        """Bind the control if it fits what is being learned; True if it did."""
-        target, args, value, _ = self.learning
+    def _learn(self, learning, port, control, pressed):
+        """Bind the control if it fits `learning` (a Learning); True if it did."""
+        target, args, value, _ = learning
         if value is not None or self._kind(target) in ("trigger", "toggle"):
             if not pressed:
                 return False

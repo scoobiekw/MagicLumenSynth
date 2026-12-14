@@ -1037,9 +1037,8 @@ function updateMidiLearn(midi, instances = []) {
   const left = midi.learning_left == null ? "" : `, ${Math.ceil(midi.learning_left)} s left`;
   $("learning").textContent = midiLearning ? `Learning: ${learningWhat(midi, instances)} (Esc cancels${left})` : "";
 }
-addEventListener("keydown", e => {                   // Esc cancels an armed learn, before anything else takes Esc
+addEventListener("keydown", e => {        // Esc cancels an armed learn, and still does what else it does there
   if (e.key !== "Escape" || !midiLearning) return;
-  e.preventDefault(); e.stopPropagation();
   midiLearning = null;
   $("learning").textContent = "";
   api("/api/midi/learn", {address: null});            // the host's learn, which is the one that binds
