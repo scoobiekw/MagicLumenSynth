@@ -118,10 +118,19 @@ def described(screen):
     return f"the {w} × {h} screen" if _number(w) and _number(h) else "its screen"
 
 
+def scaled(size, monitor):
+    """`monitor`'s (width, height) when a frame of `size` shows on it at another size (#346: it
+    is resampled to fit, with black bars where the shapes differ), else None: it fits, or it
+    shows in an ordinary window (no monitor), which opens at the frame's own size."""
+    screen = (monitor.width, monitor.height) if monitor is not None else None
+    return screen if screen is not None and tuple(size) != screen else None
+
+
 class Projectors:
     """The host's projector windows, kept across patches, all on the frame thread. Each frame
     the Mappings say what they show (show), then end_frame() opens, moves, draws, swaps and
-    closes the windows. status: per Mapping, {screen, showing, warning, error, rate}.
+    closes the windows. status: per Mapping, {screen, showing, warning, error, rate, fit}; fit:
+    the screen's (width, height) when the frame isn't that size (it's scaled to fit it).
     backend: GLFW on this thread (_Glfw, made when first needed); tests give a stand-in.
     enabled: the app has screens to put windows on (not headless). on_closed(owner): a window's
     Esc (or its close box) closed it; the host forgets the screen."""
@@ -168,9 +177,9 @@ class Projectors:
     def statuses(self):
         return {k: dict(v) for k, v in self.status.items()}
 
-    def _set(self, owner, screen=None, showing=False, warning=None, error=None, rate=None):
+    def _set(self, owner, screen=None, showing=False, warning=None, error=None, rate=None, fit=None):
         self.status[owner] = {"screen": screen, "showing": showing, "warning": warning, "error": error,
-                              "rate": rate}
+                              "rate": rate, "fit": fit}
 
     def _start(self):
         if self.backend is None:
@@ -243,9 +252,13 @@ class Projectors:
                 self._set(w.owner, w.monitor.name if w.monitor else None, error=f"showing failed: {e}")
                 continue
             w.presented(self.clock())
-            screen = asking[w.owner]
-            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate,
-                      warning=self._warning(screen, w.monitor, placed[w.owner][1]))
+            size = shown[w.owner][1].size
+            fit = scaled(size, w.monitor)
+            warnings = [self._warning(asking[w.owner], w.monitor, placed[w.owner][1]), fit and (
+                f"{size[0]} × {size[1]} shown on a {fit[0]} × {fit[1]} screen: scaled to fit"
+                + (", with black bars" if size[0] * fit[1] != size[1] * fit[0] else ""))]
+            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, fit=fit,
+                      warning="; ".join(x for x in warnings if x) or None)
         for w in self._numbers:
             _quietly(w.swap)
 

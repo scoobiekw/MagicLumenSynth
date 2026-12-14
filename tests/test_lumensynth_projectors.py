@@ -160,11 +160,12 @@ class Clock:
         return self.t
 
 
-def shown(p, frames):
-    """Run frames on a Projectors: each a {owner: screen} of what the Mappings ask for."""
+def shown(p, frames, size=(1920, 1200)):
+    """Run frames on a Projectors: each a {owner: screen} of what the Mappings ask for, each
+    Mapping's frame `size`."""
     for wants in frames:
         for owner, screen in wants.items():
-            p.show(owner, screen, Texture(7, (1920, 1200)))
+            p.show(owner, screen, Texture(7, size))
         p.end_frame(set(wants) | {"other"})
 
 
@@ -196,6 +197,32 @@ def test_a_missing_screen_opens_a_window_instead_and_says_so():
     assert p.statuses()["map1"]["warning"] is None
 
 
+def test_a_mapping_not_its_screens_size_is_scaled_to_fit_and_says_so():
+    b = Backend(monitors=[LAPTOP, Monitor("EPSON PJ", 1920, 0, 1280, 800)])
+    p = projectors.Projectors(backend=b, enabled=True)
+    want = {"map1": on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1280, "height": 800})}
+    shown(p, [want], size=(1920, 1080))
+    [w] = b.open_windows()
+    assert w.size == (1280, 800)                        # the window still fills its screen
+    s = p.statuses()["map1"]
+    assert s["showing"] and s["error"] is None
+    assert s["warning"] == "1920 × 1080 shown on a 1280 × 800 screen: scaled to fit, with black bars"
+    assert s["fit"] == (1280, 800)                      # "Use the screen's size" sets Width and Height to it
+    shown(p, [want], size=(2560, 1600))                 # the screen's shape at twice its size: no bars
+    assert p.statuses()["map1"]["warning"] == "2560 × 1600 shown on a 1280 × 800 screen: scaled to fit"
+    shown(p, [want], size=(1280, 800))                  # Width and Height set to the screen's: nothing to warn of
+    s = p.statuses()["map1"]
+    assert s["warning"] is None and s["fit"] is None
+
+
+def test_a_mapping_in_an_ordinary_window_is_never_scaled():
+    b = Backend(monitors=[LAPTOP])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [{"map1": on({})}], size=(3840, 2160))
+    s = p.statuses()["map1"]
+    assert s["showing"] and s["warning"] is None and s["fit"] is None
+
+
 # Three identical projectors (#350): the three-projector show.
 PJ_A = Monitor("PJ A", 1920, 0, 1920, 1080)
 PJ_B = Monitor("PJ B", 3840, 0, 1920, 1080)
@@ -206,7 +233,7 @@ THREE = {f"map{i}": on(dict(m._asdict())) for i, m in enumerate((PJ_A, PJ_B, PJ_
 def test_with_identical_projectors_a_missing_screens_window_never_covers_another_projectors():
     b = Backend(monitors=[LAPTOP, PJ_A, PJ_C])          # PJ B's cable is out
     p = projectors.Projectors(backend=b, enabled=True)
-    shown(p, [THREE])
+    shown(p, [THREE], size=(1920, 1080))
     on_screen = {w.title: w.monitor for w in b.open_windows()}
     assert on_screen == {"MagicLumenSynth projector (map1)": PJ_A, "MagicLumenSynth projector (map2)": None,
                          "MagicLumenSynth projector (map3)": PJ_C}
@@ -219,10 +246,18 @@ def test_a_free_screen_of_its_size_stands_in_and_the_status_says_so():
     spare = Monitor("PJ D", 7680, 0, 1920, 1080)
     b = Backend(monitors=[LAPTOP, PJ_A, PJ_C, spare])
     p = projectors.Projectors(backend=b, enabled=True)
-    shown(p, [THREE])
+    shown(p, [THREE], size=(1920, 1080))
     assert {w.title[-5:-1]: w.monitor for w in b.open_windows()} == {"map1": PJ_A, "map2": spare, "map3": PJ_C}
     s = p.statuses()["map2"]
     assert s["screen"] == "PJ D" and s["warning"] == "PJ B isn't connected: on PJ D by size"
+
+
+def test_a_stand_in_screen_and_a_scaled_mapping_both_say_so():
+    b = Backend(monitors=[LAPTOP, PJ_A, PJ_C, Monitor("PJ D", 7680, 0, 1920, 1080)])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [THREE], size=(1280, 720))
+    assert p.statuses()["map2"]["warning"] == ("PJ B isn't connected: on PJ D by size; "
+                                                "1280 × 720 shown on a 1920 × 1080 screen: scaled to fit")
 
 
 def test_a_screen_connected_at_another_size_says_so_when_one_of_its_old_size_stands_in():
@@ -230,14 +265,14 @@ def test_a_screen_connected_at_another_size_says_so_when_one_of_its_old_size_sta
     smaller = Monitor("PJ B", 3840, 0, 1280, 720)
     b = Backend(monitors=[LAPTOP, PJ_A, smaller, PJ_C, spare])
     p = projectors.Projectors(backend=b, enabled=True)
-    shown(p, [THREE])
+    shown(p, [THREE], size=(1920, 1080))
     assert p.statuses()["map2"]["warning"] == "PJ B is connected at another size: on PJ D by size"
 
 
 def test_a_screen_stored_by_its_size_alone_finds_one_without_a_warning():
     b = Backend(monitors=[LAPTOP, PJ_A])
     p = projectors.Projectors(backend=b, enabled=True)
-    shown(p, [{"map1": on({"width": 1920, "height": 1080})}])
+    shown(p, [{"map1": on({"width": 1920, "height": 1080})}], size=(1920, 1080))
     s = p.statuses()["map1"]
     assert s["screen"] == "PJ A" and s["warning"] is None
 
@@ -246,7 +281,7 @@ def test_when_windows_moves_identical_projectors_each_finds_its_own_by_name():
     moved = [Monitor(m.name, m.x + 10000, m.y, m.width, m.height) for m in (PJ_C, PJ_A, PJ_B)]
     b = Backend(monitors=[LAPTOP, *moved])
     p = projectors.Projectors(backend=b, enabled=True)
-    shown(p, [THREE])
+    shown(p, [THREE], size=(1920, 1080))
     assert {w.title[-5:-1]: w.monitor.name for w in b.open_windows()} == {"map1": "PJ A", "map2": "PJ B",
                                                                           "map3": "PJ C"}
     assert all(s["warning"] is None for s in p.statuses().values())
@@ -432,6 +467,16 @@ def test_a_patch_with_a_screen_opens_its_window_with_the_mapping_at_its_own_size
         [w] = b.open_windows()
         assert w.monitor == PJ and w.drawn[-1].size == (96, 60)
         assert host.status()["outputs"]["map1"]["projector"]["showing"]
+
+
+def test_the_host_says_when_a_mappings_size_isnt_its_screens(ctx):
+    b = Backend()
+    with make_host(ctx, b) as host:
+        host.load_patch(mapping_patch(on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200})))
+        host.run_frame()
+        pj = host.status()["outputs"]["map1"]["projector"]
+        assert pj["warning"] == "96 × 60 shown on a 1920 × 1200 screen: scaled to fit"
+        assert list(pj["fit"]) == [1920, 1200]
 
 
 def test_choosing_a_screen_is_an_edit_kept_in_the_patch_outside_the_undo(ctx):
