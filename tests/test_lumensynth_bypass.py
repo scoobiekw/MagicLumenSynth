@@ -393,3 +393,39 @@ def test_a_loop_closed_through_a_bypass_or_a_cut_keeps_counting_across_an_edit(c
             host.add_instance({"id": "red", "module": "swatch"})
             frame(host, 0.4)
             assert host.read_output("count1")[0, 0, 0] == 4.0, between     # frames 1, 2, 3, then 4
+
+
+def test_a_matrix_draws_only_the_outputs_that_arent_a_cut(ctx):
+    patch = {"format": 2,
+             "instances": [{"id": "red", "module": "swatch", "params": {"r": 1.0}}, {"id": "p", "module": "pattern"},
+                           {"id": "mx", "module": "matrix", "params": {"output1": 1, "output2": 2}},
+                           {"id": "out1", "module": "video_out"}, {"id": "out2", "module": "video_out"}],
+             "wires": [wire("red.picture", "mx.input1"), wire("p.phase", "mx.input2"),
+                       wire("mx.output1", "out1.picture"), wire("mx.output2", "out2.picture")]}
+    with make_host(ctx) as host:
+        host.load_patch(patch)
+        own = host.graph.instances["mx"].outputs["output1"].texture     # drawn once, in the warm-up
+        before, was = runs(host, "mx"), own.read()
+        host.apply_control_message("/lumensynth/red/r/now", [0.25])
+        frame(host, 0.1)
+        assert runs(host, "mx") == before + 1                               # output 2: a phase, as its picture
+        assert not np.allclose(host.read_output("mx", "output2"), host.read_output("p", "phase"))
+        assert own.read() == was                                            # output 1 isn't drawn again
+        assert np.array_equal(host.read_output("out1"), host.read_output("red"))
+        assert host.read_output("red")[0, 0, 0] < 0.5                       # (the new red, not the warm-up's)
+
+
+def test_a_loop_through_a_bypass_keeps_another_kind_in_32_bit_below_high(ctx, tmp_path):
+    patch = {"format": 2,
+             "instances": [{"id": "p", "module": "pattern"},
+                           {"id": "color1", "module": "color", "params": {"bypass": True}},
+                           {"id": "out1", "module": "video_out"}],
+             "wires": [wire("p.coordinates", "color1.picture"), wire("color1.picture", "p.coordinates"),
+                       wire("p.picture", "out1.picture")]}
+    with make_host(ctx, folder=str(tmp_path)) as host:
+        host.set_quality({"level": "medium"})
+        host.load_patch(patch)
+        frame(host, 0.1)
+        frame(host, 0.2)
+        assert ("color1", "picture") in host.graph.previous                 # the loop closes behind the bypass
+        assert {tex.dtype for tex, _, _ in host.graph.previous.values()} == {"f4"}
