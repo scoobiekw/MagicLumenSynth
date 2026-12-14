@@ -5,7 +5,8 @@ outside code (FFGL plugins, scoobiekw/MagicLumenSynth#175), so they map inputs o
 A DeclaredInput is dialect-neutral: an id (kept as declared: control addresses are matched
 ignoring case, Manifest.parameter), a kind, a label and its default, range and choices:
   image             a Picture input port (the first is the module's main input)
-  audio, audioFFT   a Picture input port whose name says it needs an audio module (not yet)
+  audio, audioFFT   a Picture input port for an Audio In's Wave or Spectrum (scoobiekw/MagicLumenSynth#384);
+                    the host reads it in its own layout (shader_host.py)
   float             a float parameter, its range [min, max] (0..1 around the default if absent)
   bool              a toggle
   event             a Trigger: true for the one frame it lands
@@ -90,7 +91,7 @@ def _one(d, group):
     group = d.group or group
     tip = d.tip or f"input {name}"
     if kind in ("image", "audio", "audioFFT"):
-        port_name = label if kind == "image" else f"{label} (needs an audio module: not yet)"
+        port_name = label if kind == "image" else f"{label} (audio: wire an Audio In's {'Spectrum' if kind == 'audioFFT' else 'Wave'})"
         return [Port(name, "picture", port_name)], [], Input(name, kind)
     if kind == "float":
         dv = number(d.default, 0.0)

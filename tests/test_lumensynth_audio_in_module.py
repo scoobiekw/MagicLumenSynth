@@ -206,3 +206,92 @@ def test_the_raw_tap_reads_the_latest_samples_and_calls_subscribers_with_each_ho
         streams["Mic"].feed(x[:HOP])
         settle(host, "a1")
         assert len(got) == len(x) // HOP
+
+
+# ---------------------------------------------------------------- shaders that expect audio
+
+ISF_AUDIO = """/*{"INPUTS": [{"NAME": "fft", "TYPE": "audioFFT"}, {"NAME": "sound", "TYPE": "audio"}]}*/
+void main() {
+    vec2 at = isf_FragNormCoord;
+    gl_FragColor = vec4(IMG_NORM_PIXEL(fft, vec2(at.x, 0.5)).r, IMG_NORM_PIXEL(sound, vec2(at.x, 0.5)).r,
+                        IMG_SIZE(fft).x / 1024.0, 1.0);
+}
+"""
+
+SHADERTOY_AUDIO = {"Shader": {"info": {"name": "Hears"}, "renderpass": [{
+    "type": "image", "name": "Image", "outputs": [], "inputs": [{"channel": 0, "ctype": "music", "id": 1}],
+    "code": ("void mainImage(out vec4 c, in vec2 p) {\n"
+             "    float x = p.x / iResolution.x;\n"
+             "    c = vec4(texture(iChannel0, vec2(x, 0.25)).x, texture(iChannel0, vec2(x, 0.75)).x,\n"
+             "             iChannelResolution[0].y / 4.0, 1.0);\n}\n")}]}}
+
+
+def srgb_decoded(picture):
+    """A shader module's output as the shader wrote it: sRGB-encoded (it is opaque here)."""
+    c = np.clip(picture[..., :3], 0, None)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+def swings(host, streams, iid):
+    """A 375 Hz tone: 4 cycles across the wave's 512 samples, about 0.5 (green, as the shaders draw it)."""
+    streams["Mic"].feed(sine(375, WINDOW, 0.5))
+    settle(host, "a1")
+    host.run_frame()
+    wave = srgb_decoded(host.read_output(iid))[0, :, 1]
+    assert wave.max() > 0.7 and wave.min() < 0.3 and abs(np.median(wave) - 0.5) < 0.15
+
+
+def test_an_isf_shader_with_audiofft_and_audio_inputs_shows_the_sound_wired_from_audio_in(ctx, streams, tmp_path):
+    (tmp_path / "Hears.fs").write_text(ISF_AUDIO)
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR], shader_dirs=[str(tmp_path)]) as host:
+        m = host.registry.get("isf_hears")
+        assert "Audio In" in m.inputs[0].name and "needs" not in dict(m.about)
+        host.load_patch(patch(audio_in("a1", "Mic"), {"id": "fx", "module": "isf_hears"},
+                              wires=[{"from": ["a1", "spectrum"], "to": ["fx", "fft"]},
+                                     {"from": ["a1", "wave"], "to": ["fx", "sound"]}]))
+        host.run_frame()
+        silent = srgb_decoded(host.read_output("fx"))
+        assert np.allclose(silent[..., 0], 0, atol=0.01) and np.allclose(silent[..., 1], 0.5, atol=0.01)
+        assert np.allclose(silent[..., 2], 0.5, atol=0.01)          # 512 bins: IMG_SIZE is the layout's
+        freq = 4 * RATE / WINDOW * 64                               # bin 256: halfway across
+        streams["Mic"].feed(sine(freq, WINDOW * 4, 0.5))
+        settle(host, "a1")
+        host.run_frame()
+        out = srgb_decoded(host.read_output("fx"))
+        fft = out[0, :, 0]
+        assert abs(fft.argmax() - W // 2) <= 1 and fft.max() > 0.3 and fft[:W // 4].max() < 0.05     # linear: between bins
+        swings(host, streams, "fx")
+
+
+def test_a_shadertoy_audio_channel_reads_512_by_2_spectrum_over_wave_from_audio_in(ctx, streams, tmp_path):
+    import json
+    (tmp_path / "hears.json").write_text(json.dumps(SHADERTOY_AUDIO))
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR], shader_dirs=[str(tmp_path)]) as host:
+        m = host.registry.get("shadertoy_hears")
+        assert [p.id for p in m.inputs] == ["iChannel0"] and "Audio In" in m.inputs[0].name
+        assert "needs" not in dict(m.about)
+        host.load_patch(patch(audio_in("a1", "Mic"), {"id": "toy", "module": "shadertoy_hears"},
+                              wires=[{"from": ["a1", "bands"], "to": ["toy", "iChannel0"]}]))
+        host.run_frame()
+        streams["Mic"].feed(sine(4 * RATE / WINDOW * 64, WINDOW * 4, 0.5))
+        settle(host, "a1")
+        host.run_frame()
+        out = srgb_decoded(host.read_output("toy"))
+        assert np.allclose(out[..., 2], 0.5, atol=0.01)              # iChannelResolution: 512 x 2
+        assert abs(out[0, :, 0].argmax() - W // 2) <= 1 and out[0, :, 0].max() > 0.3
+        swings(host, streams, "toy")
+
+
+def test_an_audio_input_wired_from_another_picture_reads_its_red_resampled(ctx, streams, tmp_path):
+    (tmp_path / "Hears.fs").write_text(ISF_AUDIO)
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR], shader_dirs=[str(tmp_path)]) as host:
+        host.load_patch(patch(audio_in("a1", "Mic"), {"id": "fx", "module": "isf_hears"}, {"id": "fx2", "module": "isf_hears"},
+                              wires=[{"from": ["a1", "spectrum"], "to": ["fx", "fft"]},
+                                     {"from": ["fx", "picture"], "to": ["fx2", "fft"]}]))
+        streams["Mic"].feed(sine(4 * RATE / WINDOW * 64, WINDOW * 4, 0.5))
+        settle(host, "a1")
+        host.run_frame()
+        first = srgb_decoded(host.read_output("fx"))[0, :, 0]
+        through = host.read_output("fx2")
+        assert np.allclose(srgb_decoded(through)[0, :, 2], 0.5, atol=0.01)      # still 512 bins
+        assert abs(srgb_decoded(through)[0, :, 0].argmax() - first.argmax()) <= 1

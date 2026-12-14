@@ -135,7 +135,7 @@ void main() { gl_FragColor = vec4(where.x, where.y, on ? float(pick) / 10.0 : 0.
         ids = [p.id for p in m.parameters]
         assert ids[:4] == ["where.x", "where.y", "on", "pick"]
         assert m.parameter("pick").choices == ("two", "five", "nine") and m.parameter("pick").default == "five"
-        assert "audio module" in m.inputs[0].name and "wave is audio" in dict(m.about)["needs"]
+        assert "Audio In" in m.inputs[0].name and "needs" not in dict(m.about)     # scoobiekw/MagicLumenSynth#384
         host.load_patch({"instances": [{"id": "p", "module": "isf_points"}], "wires": []})
         run(host, 1)
         assert shader_value(host.read_output("p")[0, 0, :3]) == pytest.approx([0.25, 0.75, 0.5], abs=0.01)
