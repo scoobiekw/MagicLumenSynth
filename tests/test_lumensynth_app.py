@@ -1644,3 +1644,14 @@ def test_the_clock_pane_shows_the_source_that_leads_and_settings_orders_them(app
     assert '"Clock sources"' in page and "clockSources()" in page and "CFG.control.clock_priority" in page
     assert '"OSC feedback goes to"' in page and "feedbackTargets" in page
     assert app.json("/api/state")["clock"]["leader"] == "tap"
+
+
+def test_the_parameters_pane_can_show_the_selected_box_only_and_narrows(app):
+    # scoobiekw/MagicLumenSynth#403: other cards fold to one line unless pinned; a narrow pane puts
+    # the value under the slider; a module's Take and Bypass go to the Perform view together
+    page = app.get("/")[0].decode()
+    for hook in ("paramsFocus", "Selected box only", "pinButton(inst.id)", "foldCards(s)", ".box.instance.folded",
+                 "@container (max-width: 420px)", "Show Take and Bypass in Perform view"):
+        assert hook in page, hook
+    state = app.json("/api/state")
+    assert "last_preview" in state and "selection" in state           # what keeps a card open

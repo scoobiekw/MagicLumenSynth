@@ -194,6 +194,18 @@
   .viewer .label { position: absolute; left: 6px; top: 4px; background: #000a; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
   .viewer .label .unit { margin-left: 6px; }
   .instance .head { cursor: pointer; }
+  .params-bar { display: block; margin: 0 0 6px; color: var(--dim); font-size: 12px; }
+  .box.instance.folded > :not(.head) { display: none; }      /* Selected box only (#403) */
+  .box.instance.folded > .head { margin-bottom: 0; }
+  .box.instance.folded .thumb { height: 24px; }
+  .instance .pin { margin-left: 6px; } .instance .pin.on { background: var(--accent); color: #fff; }
+  /* a narrow pane (#403): the value goes under the slider; ~ hides with MIDI Learn buttons */
+  #instances, #perform { container-type: inline-size; }
+  @container (max-width: 420px) {
+    .param { grid-template-columns: 80px 1fr; }
+    .param .val { grid-column: 2; }
+    body.no-midi-learn .param .mod { display: none; }
+  }
   .instance.last-preview { border-color: var(--accent); }
   /* the tiled panes (#76): splits of panes with shared gutters */
   #tiles { flex: 1; min-height: 0; display: flex; padding: 6px; }
@@ -1513,9 +1525,44 @@ function rangeButton(box, id) {
 }
 
 let updaters = {};
+// The Parameters pane's "Selected box only" (#403): every other card folds to its header line,
+// unless pinned (its Pin button). Kept in this browser (localStorage), like MIDI Learn buttons.
+const FOCUS_KEY = "lumensynth.params.focus", PINS_KEY = "lumensynth.params.pins";
+const focusOn = () => localStorage.getItem(FOCUS_KEY) === "on";
+const pins = () => new Set(JSON.parse(localStorage.getItem(PINS_KEY) || "[]"));
+function paramsBar() {
+  const bar = Object.assign(document.createElement("label"), {className: "params-bar",
+    title: "Fold every card to one line but the box selected in the node graph and the card clicked last (a card's Pin keeps it open too)"});
+  const box = Object.assign(document.createElement("input"), {type: "checkbox", checked: focusOn(), id: "paramsFocus"});
+  box.onchange = () => { localStorage.setItem(FOCUS_KEY, box.checked ? "on" : "off"); if (STATE) foldCards(STATE); };
+  bar.append(box, " Selected box only");
+  return bar;
+}
+function pinButton(iid) {
+  const b = Object.assign(document.createElement("button"), {className: "small pin", type: "button", textContent: "Pin",
+    title: "Keep this card open while Selected box only is on"});
+  b.classList.toggle("on", pins().has(iid));
+  b.onclick = e => {
+    e.stopPropagation();                    // not a click on the header (which selects the box)
+    const set = pins();
+    if (set.has(iid)) set.delete(iid); else set.add(iid);
+    localStorage.setItem(PINS_KEY, JSON.stringify([...set]));
+    b.classList.toggle("on", set.has(iid));
+    if (STATE) foldCards(STATE);
+  };
+  return b;
+}
+function foldCards(s) {
+  const kept = pins(), on = focusOn();      // open: the node graph's selected box, the card clicked last, the pinned
+  kept.add(s.selection && s.selection.instance); kept.add(s.last_preview);
+  for (const box of document.querySelectorAll("#instances > .box.instance:not(.group-panel)"))
+    box.classList.toggle("folded", on && !kept.has(box.dataset.id));
+}
+
 function buildInstances(state) {
   const root = $("instances");
   root.textContent = "";
+  root.append(paramsBar());
   updaters = {};
   previewers = [];
   for (const inst of state.instances) {
@@ -1560,6 +1607,7 @@ function buildInstances(state) {
     }
     const bypassNote = Object.assign(document.createElement("div"), {className: "bypass-note", hidden: true,
       textContent: "Bypassed: changes show when it's back on"});                // #397
+    names.append(pinButton(inst.id));
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, bypassNote, err);
@@ -1624,7 +1672,7 @@ function groupEdit(edits) {
 function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its OSC address, its Group
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
   e.preventDefault();
-  const items = [performItem(inst.id, p.id), copyAddressItem(inst.id, p.id)];
+  const items = [performItem(inst.id, p.id), ...pairItem(inst), copyAddressItem(inst.id, p.id)];
   if (g) {
     const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
     items.push(c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
@@ -1640,6 +1688,14 @@ function performItem(iid, pid) {            // Show in / Remove from the Perform
   const picked = ((STATE && STATE.perform) || []).some(x => x.param[0] === iid && x.param[1] === pid);
   return picked ? {label: "Remove from Perform view", fn: () => performEdit([{op: "remove_from_perform", param: [iid, pid]}])}
                 : {label: "Show in Perform view", fn: () => performEdit([{op: "show_in_perform", param: [iid, pid]}])};
+}
+function pairItem(inst) {                  // its Take and Bypass at once, for the show (#403)
+  const picked = new Set(((STATE && STATE.perform) || []).filter(x => x.param[0] === inst.id).map(x => x.param[1]));
+  const want = [...inst.params.filter(q => q.type === "trigger" && (inst.pending || q.id === "take")).map(q => q.id),
+                ...(inst.params.some(q => q.id === CFG.bypass) ? [CFG.bypass] : [])].filter(pid => !picked.has(pid));
+  if (want.length < 2) return [];
+  return [{label: "Show Take and Bypass in Perform view",
+           fn: () => performEdit(want.map(pid => ({op: "show_in_perform", param: [inst.id, pid]})))}];
 }
 function copyAddressItem(iid, pid) {        // for TouchOSC, Chataigne or any OSC controller (#398)
   const address = paramAddress(iid, pid);
@@ -2051,6 +2107,7 @@ function render(s) {
   graphPane.update(s);
   tiles.update(s);
   followSelection(s.selection);
+  foldCards(s);
 }
 
 // The FPS at the end of the status line, coloured as the host says (live.fps_level): amber when
