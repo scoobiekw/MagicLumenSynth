@@ -46,8 +46,9 @@ def run_probe(extra_env=None):
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 
-def test_importing_lumensynth_caps_blas_at_one_thread():
-    result = run_probe()
+@pytest.mark.parametrize("given", [None, ""], ids=["unset", "empty"])
+def test_importing_lumensynth_caps_blas_at_one_thread(given):
+    result = run_probe(None if given is None else {name: given for name in ENV_NAMES})
     assert result["env"] == {name: "1" for name in ENV_NAMES}
     if result["threads"] is None:
         pytest.skip(f"numpy has no OpenBLAS here to ask ({result['libs']})")
@@ -60,4 +61,6 @@ def test_a_users_own_value_still_wins():
     assert result["env"]["OMP_NUM_THREADS"] == "1"
     if result["threads"] is None:
         pytest.skip(f"numpy has no OpenBLAS here to ask ({result['libs']})")
+    if (os.cpu_count() or 1) < 2:
+        pytest.skip("OpenBLAS uses at most one thread a core")
     assert result["threads"] == 2
