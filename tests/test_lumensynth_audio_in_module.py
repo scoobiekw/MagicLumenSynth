@@ -2,6 +2,7 @@
 own (a stand-in stream: no audio device in CI), its Measurements under its instance's name, the
 Bands, Spectrum and Wave pictures, two at once on two devices, the Settings device as the
 default, and the raw sample tap."""
+import json
 import os
 import sys
 import time
@@ -14,7 +15,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
 
-from lumensynth import Host, audio, audio_host  # noqa: E402
+from lumensynth import Host, audio, audio_host, bundled  # noqa: E402
 from lumensynth.audio import HOP, SPECTRUM_BINS, WINDOW  # noqa: E402
 from lumensynth.audio_host import AudioInService  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
@@ -264,7 +265,6 @@ def test_an_isf_shader_with_audiofft_and_audio_inputs_shows_the_sound_wired_from
 
 
 def test_a_shadertoy_audio_channel_reads_512_by_2_spectrum_over_wave_from_audio_in(ctx, streams, tmp_path):
-    import json
     (tmp_path / "hears.json").write_text(json.dumps(SHADERTOY_AUDIO))
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR], shader_dirs=[str(tmp_path)]) as host:
         m = host.registry.get("shadertoy_hears")
@@ -331,7 +331,6 @@ def test_a_milkdrop_preset_follows_its_chosen_audio_in_else_the_first_else_the_s
 
 
 def test_the_bundled_audio_in_patch_hears_a_tone_in_its_audio_rings_and_moves_its_grid(ctx, streams):
-    from lumensynth import bundled
     with Host((W * 2, H * 8), ctx=ctx) as host:
         host.audio_settings = lambda: {"device": "Mic", "api": "", "kind": "input"}
         host.load_patch(bundled.read("Audio In: sound into light"))
