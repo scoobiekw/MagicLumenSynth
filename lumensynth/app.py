@@ -930,7 +930,8 @@ class App:
                               **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
-                              "on_air": raw["id"] in status["on_air"],     # else previewed, unless idle (#396)
+                              "on_air": raw["id"] in status["on_air"],
+                              "tally": status["tally"].get(raw["id"], "idle"),     # on_air, previewed, idle (#396)
                               **({"pending": host.pending(raw["id"])} if inst and is_bus_router(inst) or
                                  inst and is_matrix(inst) else {}),        # its Take armed (#395)
                               "bypassed": bool(inst is not None and host.graph.bypassed(inst)),

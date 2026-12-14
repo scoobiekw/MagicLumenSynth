@@ -54,7 +54,8 @@ def router(rid, title, top, colour):
             label(rid + "_preview_label", "Preview", (10, top + 116, 110, 64)),
             *row(rid + "_preview", "numbers", f"/lumensynth/{rid}/preview", inputs, (120, top + 116, 250, 64), colour,
                  count=f"/lumensynth/{rid}/inputs"),
-            *button(rid + "_take", "Take", f"/lumensynth/{rid}/take", (390, top + 44, 150, 136), colour),
+            *button(rid + "_take", "Take", f"/lumensynth/{rid}/take", (390, top + 44, 150, 136), colour,
+                    pending=f"/lumensynth/{rid}/take/pending"),
             label(rid + "_quantize_label", "Quantize", (560, top + 44, 454, 36)),
             *row(rid + "_quantize", "names", f"/lumensynth/{rid}/quantize",
                  [(c, names.get(c, c)) for c in choices("router", "quantize")], (560, top + 84, 454, 96), colour)]

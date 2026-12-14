@@ -89,6 +89,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
     /lumensynth/<router>/take/pending      feedback only: 1 while a Take waits for its quantize point
                                            (armed), 0 once it lands; a Matrix's take too (#395)
+    /lumensynth/<instance>/tally           feedback only: on_air, previewed or idle, for a
+                                           controller's tally light (#396; not a Viewer's)
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
     /lumensynth/<group>/swap <name>        Swap (swap.py): the Group's inside becomes the library
                                            Group <name>; it keeps its id, name and the wires on its
@@ -340,6 +342,8 @@ BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instan
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
 PENDING = "/pending"                            # feedback only, after a Take's address: 1 while it waits
+TALLY_ADDRESS = PREFIX + "/{instance}/tally"    # feedback only: "on_air", "previewed" or "idle" (#396)
+TALLY = ("on_air", "previewed", "idle")
 LINK_ADDRESS = PREFIX + "/link"                 # Ableton Link on (1) or off (0)
 LINK_FILE = "link.json"                         # the settings folder's: {"enabled": bool}
 FRAME_RATE_ADDRESS = PREFIX + "/frame_rate"     # 60, 50, 30, 25 or auto (settings.check_frame_rate)
@@ -710,6 +714,7 @@ class Host:
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
                     "on_air": sorted(g.aired) if g is not None else [],
+                    "tally": {i: self._tally(i) for i in g.instances} if g is not None else {},
                     "clock": self.clock.status(self.time),
                     "link": self.link.status(),
                     "transport": self.transport.status(),
@@ -1409,6 +1414,20 @@ class Host:
                 raise ValueError(f"quantize is one of {QUANTIZE}, not {quantize!r}")
             self._fire(inst, p, quantize)
         self._changed()
+
+    def _tally(self, iid):
+        """TALLY's word for instance iid this frame (host locked): on air if an Output sends it,
+        previewed if it runs without that (a Viewer's, a Bus router's Preview), idle otherwise."""
+        g = self.graph
+        if g is None:
+            return TALLY[2]
+        return TALLY[0] if iid in g.aired else TALLY[1] if iid in g.shown else TALLY[2]
+
+    def tally(self, instance_id):
+        """On air, previewed or idle (TALLY): what the page's and a controller's tally show."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            return self._tally(inst.id) if inst is not None else TALLY[2]
 
     def _waiting(self):
         """The Triggers fired and waiting for their point (host locked): {(id(instance), trigger id)}."""
@@ -3050,11 +3069,15 @@ class Host:
         (/lumensynth/frame_rate, /lumensynth/fps, feedback only). Each Router also reports how many inputs it offers
         (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only. Then each
         Measurement switched on to go out over OSC that something offers, as of the last frame
-        (/lumensynth/measure/<name> <value>, measure_address), feedback only."""
+        (/lumensynth/measure/<name> <value>, measure_address), feedback only. Each instance's
+        tally comes first among its values (/lumensynth/<instance>/tally on_air|previewed|idle,
+        feedback only, #396), and each Take's /pending (1 while it waits for its point, #395)."""
         out = []
         with self.lock:
             waiting = self._waiting()
             for inst in (self.graph.instances.values() if self.graph else ()):
+                if not is_viewer(inst):
+                    out.append((TALLY_ADDRESS.format(instance=inst.id), [self._tally(inst.id)]))
                 for p in inst.manifest.parameters:
                     if p.type == "trigger":
                         if armable(inst, p):            # a Take: armed while it waits for its point

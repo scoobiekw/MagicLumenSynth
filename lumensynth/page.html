@@ -75,6 +75,8 @@
   .instance .thumb { width: 120px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border: 1px solid var(--line); }
   .instance .thumb.idle { opacity: 0.35; }
   .box.instance.on-air { box-shadow: inset 4px 0 0 #e04a4f; } .box.instance.previewed { box-shadow: inset 4px 0 0 #4cc364; }
+  .box.instance.on-air > .head { background: rgba(224, 74, 79, .16); border-radius: 4px; }      /* the header's tally (#396) */
+  .box.instance.previewed > .head { background: rgba(76, 195, 100, .13); border-radius: 4px; }
   .instance .tally { font-size: 12px; font-weight: 600; }
   .instance.on-air .tally { color: #ff7a7e; } .instance.previewed .tally { color: var(--good); } .instance .tally.idle { color: var(--dim); }
   .instance .bypass-toggle { font-weight: 600; padding: 4px 12px; margin-top: 4px; }
@@ -255,6 +257,8 @@
   #graph .node .badge { fill: #9aa3ad; }
   #graph .graph-bar .crumb { font-size: 12px; margin-left: 6px; }
   #graph .graph-bar .crumb button { padding: 0 6px; }
+  #graph .node.on-air .frame { stroke: #e04a4f; stroke-width: 2; }       /* the tally (#396); selection and errors win */
+  #graph .node.previewed .frame { stroke: #4cc364; stroke-width: 2; }
   #graph .node.selected .frame { stroke: var(--text); stroke-width: 2; }
   #graph .node.last-preview .frame { stroke: var(--accent); stroke-width: 2; }
   #graph .node.error .frame { stroke: var(--bad); stroke-width: 2; }
@@ -960,8 +964,9 @@ function routerBuses(inst) {
     rows.push({bus, inline, popped});
   }
   group.append(pop);
-  // names: what's wired to each input ("" for nothing); selected: each bus's input number.
-  const update = (names, selected) => {
+  // names: what's wired to each input ("" for nothing); selected: each bus's input number;
+  // armed: a Take waits, so Preview's input is about to go on air (#395).
+  const update = (names, selected, armed) => {
     for (const {bus, inline, popped} of rows) {
       for (const [k, set] of [[0, inline], [1, popped]]) {
         if (!set) continue;
@@ -970,6 +975,7 @@ function routerBuses(inst) {
           b.textContent = `${i + 1}${names[i] ? " " + names[i] : ""}`;
           b.title = names[i] ? `Input ${i + 1}: ${names[i]}` : `Input ${i + 1}: nothing wired`;
           b.classList.toggle("on", on);
+          b.classList.toggle("armed", !!armed && on && bus !== CFG.router.buses[0]);    // Preview's, about to cut
           b.classList.toggle("empty", !names[i]);
           b.hidden = many && k === 0 && !on;       // inline, past ROUTER_INLINE: only the selected one
         });
@@ -1696,8 +1702,7 @@ const performPane = (() => {
       const p = inst && inst.params.find(q => q.id === r.param[1]);
       if (!p) continue;
       r.update(p);
-      r.row.classList.toggle("on-air", !!inst.on_air);
-      r.row.classList.toggle("previewed", !inst.on_air && !inst.idle);
+      showTallyClass(r.row, inst);
       for (const b of r.row.querySelectorAll("button[data-trigger]")) {   // an armed Take, as in its panel
         const armed = (inst.pending || []).includes(b.dataset.trigger);
         b.classList.toggle("armed", armed);
@@ -1853,14 +1858,18 @@ function dimIdle(inst) {
   if (thumb) { thumb.classList.toggle("idle", !!inst.idle); thumb.title = inst.idle ? "Idle: not on air, not running" : ""; }
 }
 
-// On air (red), previewed (green) or idle, Bypass, and a Take waiting for its point (#395, #396, #397).
+// The host's tally (#396): "on_air" (red), "previewed" (green) or "idle", as classes on el.
+const TALLY_WORDS = {on_air: "On air", previewed: "Previewed", idle: "Idle"};
+function showTallyClass(el, inst) {
+  el.classList.toggle("on-air", inst.tally === "on_air");
+  el.classList.toggle("previewed", inst.tally === "previewed");
+}
+// On air, previewed or idle, Bypass, and a Take waiting for its point (#395, #396, #397).
 function showTally(u, inst) {
-  const previewed = !inst.on_air && !inst.idle;
-  u.box.classList.toggle("on-air", !!inst.on_air);
-  u.box.classList.toggle("previewed", previewed);
+  showTallyClass(u.box, inst);
   u.box.classList.toggle("bypassed", !!inst.bypassed);
-  u.tally.textContent = (inst.on_air ? "On air" : previewed ? "Previewed" : "Idle") + (inst.bypassed ? " · Bypassed" : "");
-  u.tally.classList.toggle("idle", !inst.on_air && !previewed);
+  u.tally.textContent = (TALLY_WORDS[inst.tally] || "Idle") + (inst.bypassed ? " · Bypassed" : "");
+  u.tally.classList.toggle("idle", inst.tally === "idle");
   if (u.bypassBtn) {
     u.bypassBtn.classList.toggle("on", !!inst.bypassed);
     u.bypassBtn.textContent = inst.bypassed ? "Bypassed" : "Bypass";
@@ -1957,7 +1966,8 @@ function render(s) {
     if (u.grid && inst.matrix) u.grid.update(inst.matrix);
     if (u.layers && inst.layers) u.layers.update(inst.layers);
     if (u.buses) u.buses.update(routerSources(inst, s),
-                                Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])));
+                                Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])),
+                                (inst.pending || []).length > 0);
     u.presets.update(inst.presets || []);
     u.measures.update((s.measures || []).filter(m => m.group === inst.name));
     dimIdle(inst);
@@ -5451,8 +5461,7 @@ const graphPane = (() => {
       if (!inst) continue;
       g.classList.toggle("idle", !!inst.idle);
       g.classList.toggle("bypassed", !!inst.bypassed && g.dataset.id === id);   // its Bypass is on (not a Group's)
-      g.classList.toggle("on-air", !!inst.on_air);
-      g.classList.toggle("previewed", !inst.on_air && !inst.idle);
+      showTallyClass(g, inst);
       g.classList.toggle("armed", !!(inst.pending && inst.pending.length));
       const members = g.dataset.id !== id && groupById(g.dataset.id) ? groupById(g.dataset.id).members : [];
       g.classList.toggle("error", !!inst.error || members.some(m => byId[m] && byId[m].error));   // a Group: any member's

@@ -352,7 +352,8 @@ class Graph:
         self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
         self.preview_every = 1  # previews (on_air.py) run every n-th frame (the Host's: its Quality)
         self.ran = set()        # the instance ids not idle on the last frame: on air or previewed
-        self.aired = set()      # those an Output sends (on_air.seen), for the page's tally (#396)
+        self.aired = set()
+        self.shown = set()              # what runs on air or as a preview, the warm-up aside (the tally)      # those an Output sends (on_air.seen), for the page's tally (#396)
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
         self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
         self.map_selected = {}  # Mapping id -> the surface its editor has selected (the Host's)
@@ -522,9 +523,11 @@ class Graph:
             aired = on_air.seen(self)       # what an Output sends, for the page's tally (#396)
             if everything:
                 active = kept = set(self.instances)
+                shown = on_air.live(self) | on_air.previewed(self, self.watching)    # not the warm-up's all
             else:
                 active = on_air.live(self)
                 kept = active | on_air.previewed(self, self.watching)
+                shown = kept
                 if self.frame % max(1, int(self.preview_every)) == 0:
                     active = kept                   # a frame the previews run on, too
             self._run_these(active, time)
@@ -532,7 +535,7 @@ class Graph:
                 if inst.id not in active:
                     for service in inst.services:
                         service.idle(inst)
-        self.ran, self._fresh, self.aired = kept, set(active), set(aired)
+        self.ran, self._fresh, self.aired, self.shown = kept, set(active), set(aired), set(shown)
         self.time = time
         if self.on_air:
             self.sends.end_frame(set(self.instances))

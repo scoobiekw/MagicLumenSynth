@@ -78,6 +78,20 @@ def test_status_says_which_of_what_ran_was_on_air_and_which_only_previewed(ctx):
         assert set(host.status()["on_air"]) == {"router1", "out1", "flat1"}
 
 
+def test_each_box_has_a_tally_and_feedback_sends_it_for_a_controllers_light(ctx):
+    # scoobiekw/MagicLumenSynth#396: on_air, previewed or idle, at /lumensynth/<instance>/tally
+    with make_host(ctx) as h:
+        h.load_patch(RIG)
+        # the warm-up runs every box, but the tally is what runs on air or as a preview after it
+        assert {i: h.tally(i) for i in ("router1", "flat2")} == {"router1": "on_air", "flat2": "previewed"}
+        frame(h, 0.1)
+        assert {i: h.tally(i) for i in ("router1", "out1", "flat1", "flat2")} == \
+            {"router1": "on_air", "out1": "on_air", "flat1": "on_air", "flat2": "previewed"}
+        fed = dict(h.controls())
+        assert fed["/lumensynth/flat1/tally"] == ["on_air"] and fed["/lumensynth/flat2/tally"] == ["previewed"]
+        assert h.status()["tally"]["flat2"] == "previewed"
+
+
 def test_a_chain_on_an_unselected_router_input_doesnt_run_until_it_is_selected(ctx):
     with make_host(ctx) as host:
         host.load_patch(RIG)
@@ -146,3 +160,4 @@ def test_reading_an_idle_instance_runs_it_and_its_chain_once_for_that_frame(ctx)
         host.read_output("probe3")
         assert host.status()["runs"]["dial3"] == runs + 1
         assert "dial3" not in host.status()["ran"]                          # an inspection, not on air
+

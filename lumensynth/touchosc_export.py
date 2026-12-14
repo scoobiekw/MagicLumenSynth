@@ -22,7 +22,9 @@ from . import groups
 from . import perform
 from .bus_router import is_bus_router
 from .host import PARAM_ADDRESS
+from .host import PENDING
 from .host import ROUTER_INPUTS
+from .host import armable
 
 SIZE = (1024, 768)                      # landscape tablet
 MAX_INPUTS = 16                         # the most inputs a Router's row grows to (labels made up front)
@@ -129,6 +131,32 @@ function update()
 end
 """
 
+ARMED_SCRIPT = """\
+-- A Take for MagicLumenSynth: while the host says it waits for its beat or bar
+-- (<take>/pending 1), the button blinks amber; at 0 it is its own colour again.
+local base = nil
+local armed = false
+
+function init()
+  base = self.color
+end
+
+function onReceiveOSC(message)
+  local path, args = message[1], message[2]
+  if string.sub(path, -8) == "/pending" then
+    armed = args[1] ~= nil and tonumber(args[1].value) == 1
+    if not armed then self.color = base end
+    return true
+  end
+end
+
+function update()
+  if armed then
+    if math.floor(getMillis() / 300) % 2 == 0 then self.color = Color(1, 0.62, 0.1) else self.color = base end
+  end
+end
+"""
+
 COLOURS = {"a": (0.10, 0.55, 0.60), "b": (0.50, 0.30, 0.70), "mixer": (0.85, 0.50, 0.15),
            "clock": (0.45, 0.45, 0.50), "text": (1.0, 1.0, 1.0)}
 
@@ -183,10 +211,15 @@ def label(name, text, frame, size=18, visible=True):
                                        prop("color", "c", COLOURS["text"])], values=value("text", text))
 
 
-def button(name, text, address, frame, colour):
-    """A momentary button that sends `address` (no arguments) when pressed."""
-    return [node("BUTTON", name, frame, [prop("color", "c", colour), prop("buttonType", "i", 0)],
-                 values=value("x", 0) + value("touch", "false"), messages=osc(address, "RISE")),
+def button(name, text, address, frame, colour, pending=None):
+    """A momentary button that sends `address` (no arguments) when pressed. `pending`: a Take's
+    /pending address, whose feedback makes it blink amber while the Take waits (ARMED_SCRIPT)."""
+    props = [prop("color", "c", colour), prop("buttonType", "i", 0)]
+    messages = osc(address, "RISE")
+    if pending is not None:
+        props.append(prop("script", "s", ARMED_SCRIPT))
+        messages += osc(pending, "RISE", receive=True, send=False)    # receive only: the script reads it
+    return [node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=messages),
             label(name + "_label", text, frame, 22)]
 
 
@@ -277,7 +310,8 @@ def _control(key, inst, p, frame, colour):
     if p.type == "toggle":
         return toggle(key, _readable(p.id), address, frame, colour)
     if p.type == "trigger":
-        return button(key, _readable(p.id), address, frame, colour)
+        return button(key, _readable(p.id), address, frame, colour,
+                      pending=address + PENDING if armable(inst, p) else None)
     return None
 
 

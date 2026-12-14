@@ -132,7 +132,7 @@ def test_the_layout_has_each_routers_inputs_take_and_quantize_the_mixer_and_the_
 def test_buttons_for_triggers_send_once_per_press_not_on_release():
     for type_, name, msgs, _, _ in controls():
         if type_ == "BUTTON":
-            assert [m["triggers"] for m in msgs] == [["RISE"]], name
+            assert [m["triggers"] for m in msgs if m["send"]] == [["RISE"]], name
 
 
 # --- Every control addresses something the rig answers
@@ -257,6 +257,21 @@ def test_with_a_perform_view_the_patch_layout_is_its_entries_in_order_and_leaves
     assert labels and "Fade" in ET.tostring(labels[0], encoding="unicode")
 
 
+def test_a_take_button_blinks_while_its_take_waits_in_both_layouts(host):
+    # scoobiekw/MagicLumenSynth#395: each Take listens to its /pending feedback, read by its script
+    blob, _ = patch_layout(host)
+    for layout in (None, blob):
+        takes = [(name, msgs, script) for t, name, msgs, _, script in controls(layout)
+                 if t == "BUTTON" and name.endswith("_take")]
+        assert {n for n, _, _ in takes} == {"routera_take", "routerb_take"}
+        for name, msgs, script in takes:
+            assert [(m["path"], m["send"], m["receive"]) for m in msgs][1] == \
+                (f"/lumensynth/{name[:-5]}/take/pending", False, True)
+            assert "onReceiveOSC" in script and "/pending" in script
+    host.apply_control_message("/lumensynth/routera/take", [])
+    assert dict(host.controls())["/lumensynth/routera/take/pending"] == [1]
+
+
 def test_the_app_serves_the_patch_layout(tmp_path):
     needs_gl()
     app = App(tmp_path)
@@ -367,4 +382,5 @@ def test_the_layout_asks_for_every_value_as_it_opens():
     init = script[script.index("function init()"):]
     assert 'sendOSC("/lumensynth/sync")' in init[:init.index("\nend")]
     assert "function update()" in script and script.count('sendOSC("/lumensynth/sync")') == 2
+
 
