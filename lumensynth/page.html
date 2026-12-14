@@ -1599,10 +1599,10 @@ function buildInstances(state) {
     }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
     if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz) names.append(sends);
-    let fitBtn = null;                  // a projector window stretching the Mapping to its screen (#346)
-    if (inst.sends_over && ["width", "height"].every(id => inst.params.some(p => p.id === id))) {
+    let fitBtn = null;                  // a projector window scaling the Mapping to its screen (#346)
+    if (inst.module === "mapping" && ["width", "height"].every(id => inst.params.some(p => p.id === id))) {
       fitBtn = Object.assign(document.createElement("button"), {className: "small", textContent: "Use the screen's size",
-        hidden: true, title: "Set Width and Height to the projector's screen, so the picture isn't stretched to fill it"});
+        hidden: true, title: "Set Width and Height to the projector's screen, so the picture shows pixel for pixel, not scaled to fit it"});
       fitBtn.onclick = () => {
         const fit = JSON.parse(fitBtn.dataset.fit || "null");
         if (fit) ["width", "height"].forEach((id, i) => send(paramAddress(inst.id, id), fit[i]));

@@ -173,7 +173,7 @@ def test_a_missing_screen_opens_a_window_instead_and_says_so():
     assert p.statuses()["map1"]["warning"] is None
 
 
-def test_a_mapping_not_its_screens_size_is_shown_stretched_and_says_so():
+def test_a_mapping_not_its_screens_size_is_scaled_to_fit_and_says_so():
     b = Backend(monitors=[LAPTOP, Monitor("EPSON PJ", 1920, 0, 1280, 800)])
     p = projectors.Projectors(backend=b, enabled=True)
     want = {"map1": on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1280, "height": 800})}
@@ -182,14 +182,16 @@ def test_a_mapping_not_its_screens_size_is_shown_stretched_and_says_so():
     assert w.size == (1280, 800)                        # the window still fills its screen
     s = p.statuses()["map1"]
     assert s["showing"] and s["error"] is None
-    assert s["warning"] == "1920 × 1080 shown on a 1280 × 800 screen: stretched"
+    assert s["warning"] == "1920 × 1080 shown on a 1280 × 800 screen: scaled to fit, with black bars"
     assert s["fit"] == (1280, 800)                      # "Use the screen's size" sets Width and Height to it
+    shown(p, [want], size=(2560, 1600))                 # the screen's shape at twice its size: no bars
+    assert p.statuses()["map1"]["warning"] == "2560 × 1600 shown on a 1280 × 800 screen: scaled to fit"
     shown(p, [want], size=(1280, 800))                  # Width and Height set to the screen's: nothing to warn of
     s = p.statuses()["map1"]
     assert s["warning"] is None and s["fit"] is None
 
 
-def test_a_mapping_in_an_ordinary_window_is_never_stretched():
+def test_a_mapping_in_an_ordinary_window_is_never_scaled():
     b = Backend(monitors=[LAPTOP])
     p = projectors.Projectors(backend=b, enabled=True)
     shown(p, [{"map1": on({})}], size=(3840, 2160))
@@ -376,7 +378,7 @@ def test_the_host_says_when_a_mappings_size_isnt_its_screens(ctx):
         host.load_patch(mapping_patch(on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200})))
         host.run_frame()
         pj = host.status()["outputs"]["map1"]["projector"]
-        assert pj["warning"] == "96 × 60 shown on a 1920 × 1200 screen: stretched"
+        assert pj["warning"] == "96 × 60 shown on a 1920 × 1200 screen: scaled to fit"
         assert list(pj["fit"]) == [1920, 1200]
 
 
