@@ -1633,3 +1633,12 @@ def test_the_perform_view_is_in_the_state_gets_its_pane_and_the_page_builds_it(a
     page = app.get("/")[0].decode()
     for hook in ("performPane.update(s)", "Show in Perform view", "Copy OSC address", '"move_in_perform"'):
         assert hook in page, hook
+
+
+def test_the_clock_pane_shows_the_source_that_leads_and_settings_orders_them(app):
+    # the Master clock pane says which source leads; their order is File > Settings > Clock sources
+    page = app.get("/")[0].decode()
+    pane = page[page.index('<div class="box" id="clock">'):page.index('<section id="instances">')]
+    assert 'id="leader"' in pane and 'id="sources"' not in pane
+    assert '"Clock sources"' in page and "clockSources()" in page and "CFG.control.clock_priority" in page
+    assert app.json("/api/state")["clock"]["leader"] == "tap"

@@ -63,7 +63,8 @@
   .sources li.leader { color: var(--accent); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
   .dot.alive { background: var(--good); }
-  .sources .name { flex: 1; } .sources .bpm { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .sources .name { flex: 1; } .sources .bpm, .clock-source .bpm { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .clock-source { margin: 6px 0; display: flex; gap: 6px; align-items: center; }
   button { background: #22262d; color: var(--text); border: 1px solid #343a43; border-radius: 4px; padding: 3px 9px; cursor: pointer; font: inherit; }
   button:hover { border-color: var(--accent); }
   button.small { padding: 0 5px; }
@@ -375,8 +376,8 @@
     <div class="box" id="clock">
       <h2>Master clock</h2>
       <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span id="beat">-</span><span id="pulse"></span></div>
-      <div>Leader: <span id="leader">-</span></div>
-      <ul class="sources" id="sources"></ul>
+      <div class="clock-source" title="The source leading the master clock. Which leads when several are there: File > Settings > Clock sources">
+        Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <button id="tap" title="Tap tempo">Tap</button>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
@@ -1789,31 +1790,50 @@ function renderClock(c) {
   const bar = Math.floor(c.beat / c.beats_per_bar) + 1, beat = Math.floor(c.beat % c.beats_per_bar) + 1;
   $("beat").textContent = `${bar}.${beat}`;
   $("pulse").classList.toggle("on", c.beat % 1 < 0.25);
-  $("leader").textContent = c.leader;
+  const lead = c.sources.find(x => x.id === c.leader);       // only the source that leads: their order is in Settings
+  $("leader").textContent = lead ? clockName(lead) : c.leader;
+  $("leaderDot").classList.toggle("alive", !!(lead && lead.alive));
+  $("leaderBpm").textContent = lead && lead.bpm && lead.id !== "tap" ? `${lead.bpm.toFixed(1)}` : "";
   if (document.activeElement !== $("beatsPerBar")) $("beatsPerBar").value = c.beats_per_bar;
-  const ul = $("sources");
-  ul.textContent = "";
-  const order = c.sources.map(s => s.id).filter(id => id !== "tap");
-  c.sources.forEach((s, i) => {
-    const li = document.createElement("li");
-    if (s.id === c.leader) li.className = "leader";
-    li.innerHTML = `<span class="dot${s.alive ? " alive" : ""}"></span><span class="name"></span><span class="bpm"></span>`;
-    li.children[1].textContent = `${i + 1}. ${s.id} (${s.reach})`;
-    li.children[2].textContent = s.bpm ? s.bpm.toFixed(1) : "";
-    if (s.id !== "tap") {
-      for (const [label, d] of [["↑", -1], ["↓", 1]]) {
-        const b = Object.assign(document.createElement("button"), {className: "small", textContent: label, title: "Priority"});
-        b.onclick = () => {
-          const o = order.slice(), j = i + d;
-          if (j < 0 || j >= o.length) return;
-          [o[i], o[j]] = [o[j], o[i]];
-          send(CFG.control.clock_priority, ...o);
-        };
-        li.append(b);
+}
+const CLOCK_NAMES = {link: "Link", pulse: "Pulse", resolume: "Resolume", rtpmidi: "rtpMIDI", usb_midi: "USB MIDI", tap: "Tap"};
+const clockName = s => (CLOCK_NAMES[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");
+
+// File > Settings > Clock sources: which leads the master clock when several are there, in order
+// (tap tempo always last). A change applies at once and is kept in the patch, as the clock is.
+function clockSources() {
+  const ul = Object.assign(document.createElement("ul"), {className: "sources", id: "sources"});
+  const draw = () => {
+    const c = STATE && STATE.clock;
+    ul.textContent = "";
+    if (!c) return;
+    const order = c.sources.map(s => s.id).filter(id => id !== "tap");
+    c.sources.forEach((s, i) => {
+      const li = document.createElement("li");
+      if (s.id === c.leader) li.className = "leader";
+      li.innerHTML = `<span class="dot${s.alive ? " alive" : ""}"></span><span class="name"></span><span class="bpm"></span>`;
+      li.children[1].textContent = `${i + 1}. ${clockName(s)}${s.id === c.leader ? ": leads now" : ""}`;
+      li.children[2].textContent = s.bpm ? s.bpm.toFixed(1) : "";
+      if (s.id !== "tap") {
+        for (const [label, d] of [["↑", -1], ["↓", 1]]) {
+          const b = Object.assign(document.createElement("button"), {className: "small", textContent: label,
+            title: d < 0 ? "Before the one above" : "After the one below", type: "button"});
+          b.onclick = async () => {
+            const o = order.slice(), j = i + d;
+            if (j < 0 || j >= o.length) return;
+            [o[i], o[j]] = [o[j], o[i]];
+            await send(CFG.control.clock_priority, ...o);
+            STATE = Object.assign({}, STATE, {clock: (await api("/api/state")).clock});
+            draw();
+          };
+          li.append(b);
+        }
       }
-    }
-    ul.append(li);
-  });
+      ul.append(li);
+    });
+  };
+  draw();
+  return ul;
 }
 
 // Ableton Link: on or off, and how many Link apps are in its session.
@@ -2377,6 +2397,9 @@ const menubar = (() => {
     box.append(t, Object.assign(document.createElement("p"), {textContent:
       "Changed ports take effect the next time MagicLumenSynth starts (an update's restart included). "
       + `As they come: ${Object.keys(labels).map(k => `${labels[k]} ${st.defaults[k]}`).join(", ")}.`}));
+    box.append(Object.assign(document.createElement("h3"), {textContent: "Clock sources"}), clockSources(),
+               Object.assign(document.createElement("p"), {textContent:
+                 "The first one there leads the master clock; Tap tempo always comes last. A change applies at once and is kept in the patch."}));
     box.append(Object.assign(document.createElement("h3"), {textContent: "Frame rate"}));
     const ft = document.createElement("table");
     const rate = Object.assign(document.createElement("select"), {id: "frameRate"});
