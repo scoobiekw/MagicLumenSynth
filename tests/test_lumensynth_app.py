@@ -159,8 +159,23 @@ def instance(state, iid):
     return next(i for i in state["instances"] if i["id"] == iid)
 
 
-def preview(app, iid, after=-1, timeout=5.0):
+PREVIEW_WAIT = 5.0       # seconds a test waits for a new preview on hardware GL
+SOFTWARE_PREVIEW_WAIT = 20.0    # and on a software renderer (Mesa llvmpipe on Linux CI), which a loaded runner slows (#99)
+
+
+def preview_wait(app, timeout=None):
+    """How long to wait for a preview from `app`, and the renderer that decided it: `timeout`
+    if a test gave one, else longer on a software renderer than on hardware GL."""
+    if not hasattr(app, "renderer"):
+        app.renderer = app.json("/api/state").get("renderer") or "an unknown renderer"    # none without a host
+    if timeout is None:
+        timeout = SOFTWARE_PREVIEW_WAIT if window.SOFTWARE_RENDERER.search(app.renderer) else PREVIEW_WAIT
+    return timeout, app.renderer
+
+
+def preview(app, iid, after=-1, timeout=None):
     """An instance's preview (PNG bytes) from a frame run after frame `after`, and that frame."""
+    timeout, renderer = preview_wait(app, timeout)
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         try:
@@ -170,7 +185,7 @@ def preview(app, iid, after=-1, timeout=5.0):
         if int(headers["X-Frame"]) > after:
             return body, int(headers["X-Frame"])
         time.sleep(0.05)
-    raise AssertionError(f"no preview of {iid} after frame {after}")
+    raise AssertionError(f"no preview of {iid} after frame {after} in {timeout:g} s on {renderer}")
 
 
 def needs_real_time(app, fps=30):
@@ -441,9 +456,10 @@ def test_selecting_a_box_brings_the_parameters_tab_forward_and_tells_every_windo
     assert refused["ok"] is False and refused["error"]
 
 
-def full_preview(app, output=None, after=-1, timeout=5.0):
+def full_preview(app, output=None, after=-1, timeout=None):
     """The full preview (PNG bytes) of an Output (None: the first), from a frame after `after`."""
     query = "" if output is None else "?output=" + urllib.parse.quote(output)
+    timeout, renderer = preview_wait(app, timeout)
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         try:
@@ -453,7 +469,7 @@ def full_preview(app, output=None, after=-1, timeout=5.0):
         if int(headers["X-Frame"]) > after:
             return body, int(headers["X-Frame"])
         time.sleep(0.05)
-    raise AssertionError(f"no full preview of {output} after frame {after}")
+    raise AssertionError(f"no full preview of {output} after frame {after} in {timeout:g} s on {renderer}")
 
 
 def test_every_instance_has_a_thumbnail_and_there_is_no_main_view(app):
