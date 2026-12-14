@@ -1899,13 +1899,15 @@ class Host:
         s = mapping_module.find(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), sid)
         return f"{inst.name}: {s.get('name') or sid}" if s else f"{inst.name}: {sid}"
 
-    def start_scan_set(self, projectors, camera_id, ptz_id=None, resume=False):
+    def start_scan_set(self, projectors, camera_id, ptz_id=None, resume=False, together=False):
         """Scan several projectors in turn with one camera that doesn't move (#363, stage 2 of
         #309; scanner.ScanSet): `projectors` their keys (see _projector), each shown the patterns
         while every other one of the set is black, after a first pass that flashes each white to
         find which ones the camera sees. Each result is kept as it finishes, as start_scan keeps
         one (scanner.path_for, by Mapping and surface); with `resume`, projectors with a kept
-        result are skipped. scan_status() watches it, cancel_scan() stops it. Raises ValueError."""
+        result are skipped; with `together` (#366), projectors the camera sees apart are scanned at
+        once (a row in two passes, odd then even). scan_status() watches it, cancel_scan() stops it.
+        Raises ValueError."""
         with self.lock:
             if self._scan is not None and self._scan.state in scanner_module.RUNNING:
                 raise ValueError("a scan is already running")
@@ -1926,7 +1928,8 @@ class Host:
                 whole = tuple(rect) == (0, 0, *full)
                 path = None if folder is None else scanner_module.path_for(folder, inst.name, sid)
                 info = {"mapping": inst.name, "camera": camera.name, "ptz": ptz.name if ptz else None,
-                        "size": list(full), "surface": sid, "region": list(rect), "set": keys}
+                        "size": list(full), "surface": sid, "region": list(rect), "set": keys,
+                        "together": bool(together)}
                 infos[key] = info
 
                 def show(pattern, mid=inst.id, rect=tuple(rect), full=tuple(full), whole=whole):
@@ -1943,7 +1946,7 @@ class Host:
                         log.warning("couldn't keep the scan of %s: %s", info["mapping"], e)
 
                 targets.append(scanner_module.Target(key, self._projector_name(inst, sid), tuple(rect[2:]), show, save,
-                                                     kept=path is not None and os.path.exists(path)))
+                                                     kept=path is not None and os.path.exists(path), output=inst.id))
             tap = scanner_module.FrameTap()
             try:
                 self.receives.add_tap(camera.id, tap)
@@ -1964,7 +1967,7 @@ class Host:
                 for mid in mids:
                     patterns.pop(mid, None)
 
-            scan_set = scanner_module.ScanSet(targets, tap, lock, blank, resume)
+            scan_set = scanner_module.ScanSet(targets, tap, lock, blank, resume, together)
             scan_set.on_done = done
             scan_set.info = {"projectors": keys, "camera": camera.name, "ptz": ptz.name if ptz else None,
                              "names": {t.key: t.name for t in targets}}

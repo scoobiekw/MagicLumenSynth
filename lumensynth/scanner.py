@@ -34,6 +34,7 @@ A scan's result is kept in the settings folder's `scans` folder, one file per Ma
 (save()/load()), so a solve can be redone without scanning again.
 """
 import json
+import logging
 import os
 import threading
 import time
@@ -43,6 +44,8 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import scan
+
+log = logging.getLogger(__name__)
 
 SETTLE = 0.5            # s: black is shown this long before the latency's white
 LATENCY_TRIES = 3
@@ -62,6 +65,7 @@ LOCKED = {"focus_mode": "manual", "exposure": "manual", "white_balance": "manual
 
 RUNNING = ("ready", "flash", "latency", "scanning", "decoding")   # a Scan's (or ScanSet's) states before it ends
 FLASH = 1.0                     # ScanSet's first pass: how long each projector shows white (s)
+MARGIN = 8                      # camera px: projectors whose white flashes come this close aren't scanned together (#366)
 
 
 class Cancelled(Exception):
@@ -281,6 +285,7 @@ class Scan:
         lit = contrast >= scan.MIN_RANGE
         if lit.mean() < MIN_LIT:
             raise scan.ScanError("the camera doesn't see the projector: nothing gets brighter under white")
+        self._check(lit)
         self.progress = 2 / len(patterns)
         for i in range(2, len(patterns), 2):
             plain, inverse = patterns[i], patterns[i + 1]
@@ -302,6 +307,12 @@ class Scan:
             frames[plain], frames[inverse] = pair
             self.progress = (i + 2) / len(patterns)
         self.state = "decoding"
+        return self._decode(frames, white, black)
+
+    def _check(self, lit):
+        """Raises scan.ScanError if what the white lit (camera px) can't be scanned so."""
+
+    def _decode(self, frames, white, black):
         corr = scan.decode(frames, self.size)
         return Result(corr, white, black, self.latency, self.hold, self.retries)
 
@@ -314,18 +325,99 @@ class Scan:
         return out
 
 
+class PassScan(Scan):
+    """Several projectors the camera sees apart, scanned at once (#366): each shows the same
+    patterns (`show` puts one on all of them), and each camera pixel's decode goes to the
+    projector whose region holds it (`parts`: {key: (its patterns' size, its region: camera px,
+    bool)}; the regions don't overlap: see passes()). The sizes must number their columns and
+    rows with the same bits, so the patterns are the same ones; each decodes with its own size.
+    Its results are in `results` {key: Result}, as one Scan of each would give them."""
+
+    def __init__(self, show, tap, parts, lock=None):
+        sizes = {(scan.bits(w), scan.bits(h)) for (w, h), _ in parts.values()}
+        if len(sizes) != 1:
+            raise ValueError("projectors scanned together need patterns of the same bits")
+        super().__init__(show, tap, next(iter(parts.values()))[0], lock)
+        self.parts = parts
+        self.results = {}
+
+    def _check(self, lit):
+        mine = np.zeros_like(lit)
+        for _, region in self.parts.values():
+            mine |= region
+        stray = int((lit & ~mine).sum())
+        if stray > max(16, 0.002 * lit.sum()):          # a flash frame missed some of a projector's light
+            raise scan.ScanError(f"{stray} camera px lit by none of the projectors' flashes")
+
+    def _decode(self, frames, white, black):
+        for key, (size, region) in self.parts.items():
+            c = scan.decode(frames, size)
+            valid = c.valid & region
+            xy = np.where(valid[..., None], c.xy, -1).astype(c.xy.dtype)
+            self.results[key] = Result(scan.Correspondence(xy, valid, c.contrast, c.size),
+                                       np.where(region, white, black), black, self.latency, self.hold, self.retries)
+        return None
+
+
+def passes(lit, kinds=None, outputs=None, margin=MARGIN):
+    """The passes of a ScanSet that scans projectors the camera sees apart at once (#366):
+    `lit` {key: what its white flash lit, camera px (bool)}. Two projectors share a pass only if
+    their flashes come no closer than `margin` px, their `kinds` ({key: hashable}: the patterns'
+    bits) are the same and their `outputs` ({key: what it shows on}) aren't (one output shows one
+    pattern at a time). Each part of projectors that clash only in a chain (a row, however long)
+    takes two passes, odd then even, the projectors ordered left to right; others are coloured
+    greedily in that order. [[key]], the passes in order, each in `lit`'s order."""
+    keys = list(lit)
+    kinds, outputs = kinds or {}, outputs or {}
+    near = {k: scan.near(lit[k], margin) for k in keys}
+    clash = {k: set() for k in keys}
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            if (kinds.get(a) != kinds.get(b) or (outputs.get(a) is not None and outputs.get(a) == outputs.get(b))
+                    or (near[a] & lit[b]).any()):
+                clash[a].add(b)
+                clash[b].add(a)
+
+    def centre(k):
+        ys, xs = np.nonzero(lit[k])
+        return (float(xs.mean()), float(ys.mean())) if len(xs) else (0.0, 0.0)
+    order = sorted(keys, key=centre)
+    colour = {}
+    for start in order:
+        if start in colour:
+            continue
+        part, queue, two = [start], [start], {start: 0}
+        while queue:                            # its connected part, two-coloured if it can be
+            k = queue.pop(0)
+            for n in sorted(clash[k], key=order.index):
+                if n not in two:
+                    two[n] = 1 - two[k]
+                    part.append(n)
+                    queue.append(n)
+        if all(two[a] != two[b] for a in part for b in clash[a]):
+            colour.update(two)
+            continue
+        for k in sorted(part, key=order.index):
+            used = {colour[n] for n in clash[k] if n in colour}
+            colour[k] = next(c for c in range(len(part)) if c not in used)
+    out = [[k for k in keys if colour[k] == c] for c in range(max(colour.values(), default=-1) + 1)]
+    return [p for p in out if p]
+
+
 @dataclass
 class Target:
     """One projector of a ScanSet (#363): a Mapping, or the part of one a surface covers (a
     splitter's tile). `show(pattern)` puts a pattern on it (None: black; the set's other
     projectors are left as they are), `size` is its patterns' (width, height), `save(result)`
-    keeps its result, `kept` says a result is kept already (resume skips it)."""
+    keeps its result, `kept` says a result is kept already (resume skips it), `output` what it
+    shows on (its Mapping: two tiles of one aren't scanned together, #366)."""
     key: str
     name: str
     size: tuple
     show: object
     save: object
     kept: bool = False
+    output: object = None
 
 
 class ScanSet:
@@ -334,10 +426,15 @@ class ScanSet:
     FLASH s (the first pass: which ones the camera sees), then each one seen is scanned (a Scan)
     while the others stay black, and its result saved as it finishes, so a cancelled or failed set
     resumes (`resume`: skip targets whose result is kept). One projector failing doesn't stop the
-    others: its error is in status()["failed"]. Started, watched and cancelled like a Scan."""
+    others: its error is in status()["failed"]. Started, watched and cancelled like a Scan.
 
-    def __init__(self, targets, tap, lock=None, blank=None, resume=False):
-        self.targets, self.tap, self.resume = list(targets), tap, resume
+    With `together` (#366), projectors whose flashes the camera sees apart are scanned at once
+    (passes(): a row takes two passes, odd then even), each camera pixel's decode given to the
+    projector whose flash lit it (within MARGIN / 2 px), so each result is as a scan of it alone
+    would give it."""
+
+    def __init__(self, targets, tap, lock=None, blank=None, resume=False, together=False):
+        self.targets, self.tap, self.resume, self.together = list(targets), tap, resume, together
         self.lock = lock or CameraLock()
         self.blank = blank or (lambda: [t.show(None) for t in self.targets])
         self.cancel_event = threading.Event()
@@ -346,6 +443,8 @@ class ScanSet:
         self.target = None              # ... and its Target
         self.done, self.unseen, self.kept, self.failed = [], [], [], {}
         self.lit = {}                   # key -> what its white flash lit (camera px, bool)
+        self.passes = []                # [[key]]: the projectors scanned at once, pass by pass
+        self.group = []                 # the keys of the pass scanning now
         self.results = {}               # key -> Result
         self.result = None              # (a Scan's field: the set keeps them in results)
         self._thread = None
@@ -411,35 +510,72 @@ class ScanSet:
         if todo:
             self._next(self.tap.clock() + SETTLE)       # the last one dark again
         self.state = "scanning"
-        for i, t in enumerate(seen):
+        by = {t.key: t for t in seen}
+        if self.together:
+            self.passes = passes({t.key: self.lit[t.key] for t in seen},
+                                 {t.key: (scan.bits(t.size[0]), scan.bits(t.size[1])) for t in seen},
+                                 {t.key: t.output for t in seen})
+        else:
+            self.passes = [[t.key] for t in seen]
+        for i, keys in enumerate(self.passes):
             if self.cancel_event.is_set():
                 raise Cancelled()
-            s = Scan(t.show, self.tap, t.size)
-            s.cancel_event = self.cancel_event          # a cancel between projectors reaches the next one
-            self.target, self.current = t, s
-            try:
-                result = self.current.run()
-            except scan.ScanError as e:
-                self.failed[t.key] = str(e)
+            group = [by[k] for k in keys]
+            if len(group) == 1:
+                self._alone(group[0])
             else:
-                self.results[t.key] = result
-                t.save(result)
-                self.done.append(t.key)
-            self.progress = 0.1 + 0.9 * (i + 1) / len(seen)
+                s = PassScan(lambda p, group=group: [t.show(p) for t in group], self.tap,
+                             {t.key: (t.size, scan.near(self.lit[t.key], MARGIN // 2)) for t in group})
+                s.cancel_event = self.cancel_event
+                self.target, self.group, self.current = group[0], keys, s
+                try:
+                    s.run()
+                except scan.ScanError as e:             # light where the flashes showed none, or a stale pair:
+                    log.info("scanning %s together failed (%s): one at a time", keys, e)
+                    for t in group:                     # ... each one alone, as without `together`
+                        self._alone(t)
+                else:
+                    for t in group:
+                        r = s.results[t.key]
+                        if ((r.white - r.black) >= scan.MIN_RANGE).mean() < MIN_LIT:
+                            self.failed[t.key] = "the camera doesn't see the projector: nothing gets brighter under white"
+                        else:
+                            self._keep(t, r)
+            self.progress = 0.1 + 0.9 * (i + 1) / len(self.passes)
         self.target = self.current = None
+        self.group = []
         if not self.done and not self.kept:
             raise scan.ScanError("no projector scanned: " + "; ".join(
                 [f"the camera doesn't see {t.name}" for t in self.unseen]
                 + [f"{next(t.name for t in self.targets if t.key == k)}: {e}" for k, e in self.failed.items()]))
 
+    def _alone(self, t):
+        if self.cancel_event.is_set():
+            raise Cancelled()
+        s = Scan(t.show, self.tap, t.size)
+        s.cancel_event = self.cancel_event          # a cancel between projectors reaches the next one
+        self.target, self.group, self.current = t, [t.key], s
+        try:
+            result = s.run()
+        except scan.ScanError as e:
+            self.failed[t.key] = str(e)
+        else:
+            self._keep(t, result)
+
+    def _keep(self, t, result):
+        self.results[t.key] = result
+        t.save(result)
+        self.done.append(t.key)
+
     def status(self):
         now = self.current
         progress = self.progress
         if now is not None and now.state in RUNNING:
-            progress += 0.9 * now.progress / max(1, len(self.targets) - len(self.unseen) - len(self.kept))
+            progress += 0.9 * now.progress / max(1, len(self.passes))
         out = {"state": self.state if now is None or now.state not in RUNNING else now.state,
                "progress": round(min(progress, 1.0), 3), "error": self.error,
-               "projector": self.target.key if self.target else None,
+               "projector": self.target.key if self.target else None, "group": list(self.group),
+               "passes": [list(p) for p in self.passes], "together": self.together,
                "done": list(self.done), "kept": [t.key for t in self.kept], "unseen": [t.key for t in self.unseen],
                "failed": dict(self.failed), "set": True}
         if now is not None:

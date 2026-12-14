@@ -305,7 +305,7 @@ A **Scan**'s result: for each camera pixel, the projector column and row it saw,
 _Avoid_: lookup table, pixel map
 
 **Scan set**:
-Several projectors scanned in turn with one camera that stays put (#363). Each projector shows the patterns while the others are black. A projector here is a Mapping, or one surface's part of a Mapping's output (a splitter's tile). A first pass flashes each one white to find the ones the camera sees. Their **Correspondence maps** share the camera picture, so where two or more decoded is an overlap, and where none did is a gap.
+Several projectors scanned in turn with one camera that stays put (#363). Each projector shows the patterns while the others are black. A projector here is a Mapping, or one surface's part of a Mapping's output (a splitter's tile). A first pass flashes each one white to find the ones the camera sees. Their **Correspondence maps** share the camera picture, so where two or more decoded is an overlap, and where none did is a gap. With "Faster" ticked (#366), projectors whose light doesn't overlap on the camera picture show the patterns at the same time, in passes (a row takes two: odd, then even); each camera pixel goes to the projector whose white flash lit it.
 _Avoid_: multi-scan, batch scan
 
 **Target**:
