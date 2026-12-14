@@ -38,7 +38,7 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
-           "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "about")
+           "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "log_folder", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
              "delete_selected": ("Del", "Delete the selected boxes or wire"),
              "graph_copy": ("Ctrl+C", "Copy the node graph's selected boxes (while it has the focus)"),
@@ -259,7 +259,8 @@ def _help(ctx):
     return [_item("OSC addresses", "osc_help"), _item("Keyboard shortcuts", "shortcuts"),
             SEPARATOR, _item("Check for updates…", "check_updates"),
             _item("Check for updates at start", "check_updates_on_start", {"on": not on}, checked=on),
-            SEPARATOR, _item("About MagicLumenSynth", "about")]
+            SEPARATOR, _item("Show the log folder", "log_folder", title="Attach its files when you report a problem"),
+            _item("About MagicLumenSynth", "about")]
 
 
 def build(window, ctx):
