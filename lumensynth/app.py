@@ -1148,7 +1148,7 @@ class App:
         def resize():
             patch = self.host.patch()
             patch["canvas"] = [w, h]
-            self.host.load_patch(patch)
+            self.host.load_patch(patch, opened=False)     # a new size is an unsaved change
             return self.frame
         ok, result = self.on_frame_thread(resize)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
@@ -1314,7 +1314,8 @@ class App:
                 host.save_patch(path)
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
-        return {"ok": True}
+        self.patch_name = None              # kept as a file, as one opened from a file: the library's
+        return {"ok": True}                 # copy of the name it had doesn't hold these changes
 
     def touchosc_layout(self):
         """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Routers' and

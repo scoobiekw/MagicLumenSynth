@@ -503,6 +503,21 @@ def armable(inst, p):
     return bool(p.swaps) or (p.id == matrix_module.TAKE and matrix_module.is_matrix(inst))
 
 
+def _kept(patch):
+    """A patch as Host.unsaved compares it: without what changes as the panes are looked at
+    rather than arranged (layout.py: a tab group's "active" tab, a window's "bounds")."""
+    if not isinstance(patch, dict) or not isinstance(patch.get("layout"), dict):
+        return patch
+
+    def strip(node):
+        if isinstance(node, dict):
+            return {k: strip(v) for k, v in node.items() if k not in ("active", "bounds")}
+        if isinstance(node, list):
+            return [strip(v) for v in node]
+        return node
+    return {**patch, "layout": strip(patch["layout"])}
+
+
 class Host:
     def __init__(self, size, ctx=None, module_dirs=None, senders=open_sender, resolume_sender=None,
                  platform=None, folder=None, receivers=open_receiver, sources=list_sources,
@@ -806,10 +821,11 @@ class Host:
         graph.ptz_profiles = self.ptz_profiles      # the PTZ modules' profiles (ptz.ProfileStore)
         return graph
 
-    def load_patch(self, patch):
+    def load_patch(self, patch, opened=True):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
         can't run: a newer format or module version, an unknown module, a bad wire. The patch
-        that was running keeps running."""
+        that was running keeps running. opened: a patch opened, with nothing unsaved (unsaved());
+        False for the running one loaded again (a new canvas size), which keeps what it had."""
         fmt = patch.get("format", PATCH_FORMAT)
         if not isinstance(fmt, int) or fmt > PATCH_FORMAT:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
@@ -848,7 +864,8 @@ class Host:
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
             self.measure_triggers = settings["measure_triggers"]
-            self._saved = self.patch()      # opened: nothing unsaved yet (MagicLumenSynth#400)
+            if opened:
+                self._saved = self.patch()  # nothing unsaved yet (MagicLumenSynth#400)
         self._changed()
 
     def _patch_settings(self, patch, instances):
@@ -1038,12 +1055,13 @@ class Host:
 
     def unsaved(self, patch=None):
         """True while the running patch differs from what was last opened or saved: any edit (a
-        parameter, a box, a wire, the layout...) since; undoing back to it is unsaved no longer.
+        parameter, a box, a wire, the panes' arrangement...) since; undoing back to it is unsaved
+        no longer. Which tab a tab group shows and where pane windows are don't count (_kept).
         patch: a patch() just taken, to compare without taking another (MagicLumenSynth#400)."""
         with self.lock:
             if self.graph is None:
                 return False
-            return (patch if patch is not None else self.patch()) != self._saved
+            return _kept(patch if patch is not None else self.patch()) != _kept(self._saved)
 
     def set_time(self, seconds):
         """Move the clock to `seconds`; the master clock and rate parameters advance with it."""
@@ -1386,7 +1404,7 @@ class Host:
         patch = self.patch()
         patch["canvas"] = list(size)
         try:
-            self.load_patch(patch)
+            self.load_patch(patch, opened=False)
         except ValueError as e:                             # ManifestError is a ValueError
             return False, f"can't run the patch at {size[0]} × {size[1]}: {e}"
         return True, ""

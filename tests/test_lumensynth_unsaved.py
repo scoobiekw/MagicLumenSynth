@@ -60,3 +60,41 @@ def test_saving_opening_and_a_new_patch_clear_it(ctx, tmp_path):
         host.open_patch(path)
         assert host.unsaved() is False
         assert host.unsaved(host.patch()) is False      # given a patch() just taken
+
+
+def panes(node):
+    if isinstance(node, dict):
+        return ([node["pane"]] if "pane" in node else []) + [p for v in node.values() for p in panes(v)]
+    if isinstance(node, list):
+        return [p for v in node for p in panes(v)]
+    return []
+
+
+def test_arranging_the_panes_is_a_change_but_looking_at_them_is_not(ctx):
+    # the layout is kept in the patch; the tab a group shows and where a window is aren't counted
+    with Host((32, 24), ctx=ctx) as host:
+        host.load_patch(PATCH)
+        first, second = panes(host.layout())[:2]
+        host.edit_layout({"op": "tab", "pane": second, "to": first})     # showing `second`
+        assert host.unsaved() is True
+        host.saved(host.patch())
+        host.edit_layout({"op": "activate", "pane": first})
+        assert host.unsaved() is False
+        host.edit_layout({"op": "window", "pane": first, "window": None})
+        assert host.unsaved() is True
+        host.saved(host.patch())
+        window = host.layout()["windows"][-1]["id"]
+        host.edit_layout({"op": "bounds", "window": window, "bounds": [10, 20, 300, 200]})
+        assert host.unsaved() is False
+
+
+def test_a_new_canvas_size_or_quality_reload_keeps_what_was_unsaved(ctx):
+    with Host((32, 24), ctx=ctx) as host:
+        host.load_patch(PATCH)
+        assert host.apply_control_message("/lumensynth/pattern1/spacing", [0.3])
+        assert host.apply_control_message("/lumensynth/canvas", [40, 30])
+        assert host.size == (40, 30) or list(host.size) == [40, 30]
+        assert host.unsaved() is True                   # loaded again, not opened
+        host.saved(host.patch())
+        assert host.apply_control_message("/lumensynth/canvas", [32, 24])
+        assert host.unsaved() is True                   # the size is a change of its own

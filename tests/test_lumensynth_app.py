@@ -1274,6 +1274,8 @@ def test_an_edit_marks_the_patch_unsaved_and_opening_another_then_asks_first(tmp
         assert a.json("/api/state")["unsaved"] is False
         assert a.control("/lumensynth/pattern1/spacing", 0.4)["ok"]
         assert a.json("/api/state")["unsaved"] is True
+        assert a.post("/api/canvas", {"width": 80, "height": 60})["ok"]                       # loaded again
+        assert a.json("/api/state")["unsaved"] is True                                        # not opened
         assert a.post("/api/patch/open", {"name": "Gig one"})["ok"]                          # Open
         assert a.json("/api/state")["unsaved"] is False
         assert a.control("/lumensynth/pattern1/spacing", 0.5)["ok"]
