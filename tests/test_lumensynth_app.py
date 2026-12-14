@@ -30,6 +30,7 @@ from gl_context import standalone_context  # noqa: E402
 from lumensynth import app as lumen_app  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import feedback  # noqa: E402
+from lumensynth import first_run  # noqa: E402
 from lumensynth import live  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import osc  # noqa: E402
@@ -88,6 +89,7 @@ class App:
     again on other ports, so OSC and rtpMIDI run on the ports the tests know."""
 
     def __init__(self, folder, port=None, *extra):
+        self.folder = folder
         with tempfile.TemporaryDirectory() as kept:
             before = os.path.join(kept, "settings") if os.path.isdir(folder) else None
             if before:
@@ -257,6 +259,17 @@ def test_with_no_window_it_doesnt_check_for_updates_and_the_page_can_turn_the_ch
         assert next(i for i in help_menu["items"] if i.get("action") == "check_updates_on_start")["checked"] is False
     finally:
         app.post("/api/update/settings", {"check_on_start": True})
+
+
+def test_a_fresh_settings_folder_shows_the_first_run_note_until_it_is_dismissed(app):
+    note = app.json("/api/config")["first_run"]
+    assert note == {"text": first_run.text()}                  # this computer's (test_lumensynth_first_run.py)
+    try:
+        assert app.post("/api/first_run/dismiss", {}) == {"ok": True}
+        assert app.json("/api/config")["first_run"] is None
+        assert json.loads((app.folder / first_run.FILE).read_text(encoding="utf-8")) == {"dismissed": True}
+    finally:
+        (app.folder / first_run.FILE).unlink(missing_ok=True)       # the module's other tests start fresh
 
 
 def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_command_line_gave(app):
