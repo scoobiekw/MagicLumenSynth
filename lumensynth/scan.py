@@ -196,6 +196,27 @@ class Correspondence:
         return float(self.valid.mean())
 
 
+def coverage(corrs):
+    """Which projectors decoded each camera pixel (#363), from several projectors' scans in one
+    camera frame (Correspondences of one camera size): (count, which), count (height, width)
+    uint8 how many (0: a gap, 2 or more: an overlap), which uint32 a bit per projector, in
+    `corrs`' order (at most 32)."""
+    corrs = list(corrs)
+    if not corrs:
+        raise ScanError("no scans to compare")
+    if len(corrs) > 32:
+        raise ScanError(f"at most 32 projectors at once, not {len(corrs)}")
+    shape = corrs[0].valid.shape
+    if any(c.valid.shape != shape for c in corrs):
+        raise ScanError("the scans are of different camera pictures: scan every projector with the camera where it is now")
+    count = np.zeros(shape, np.uint8)
+    which = np.zeros(shape, np.uint32)
+    for i, c in enumerate(corrs):
+        count += c.valid
+        which |= c.valid.astype(np.uint32) << np.uint32(i)
+    return count, which
+
+
 def _luma(frame):
     """A captured frame as float32 luma, 0..1: from uint8 or float, grey or RGB(A) (not BGR:
     convert OpenCV's frames first; the bits read the same either way, only the contrast moves)."""

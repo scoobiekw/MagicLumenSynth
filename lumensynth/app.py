@@ -111,6 +111,11 @@ HTTP API (JSON in and out):
                               {"ok", "quad"} (the printed corner markers); {"action": "apply",
                               "mapping", "surface", "quad", "rows"?, "cols"?} -> {"ok", "frame"}
   GET  /api/scan/view.png     ?mapping=<id>&surface=<id>?: its kept scan's picture, decoded parts tinted (Host.scan_view)
+  POST /api/scan              several projectors (#363): {"action": "set", "projectors": [keys: "<Mapping
+                              id>" or "<Mapping id>/<surface id>"], "camera", "ptz"?, "resume"?}
+                              (Host.start_scan_set); {"action": "coverage", "projectors"} -> {"ok",
+                              "coverage": Host.scan_coverage}
+  GET  /api/scan/coverage.png ?projectors=<key>,<key>: their coverage (Host.coverage_view)
   GET  /api/scan/markers.png  the printed corner markers' page (scan.marker_sheet)
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
@@ -396,6 +401,13 @@ class _Server(ThreadingHTTPServer):
 
 
 DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in /api/state's list
+
+
+def _keys(projectors):
+    """A scan set's projector keys from JSON (a list) or a query ("a,b")."""
+    if isinstance(projectors, str):
+        projectors = projectors.split(",")
+    return [str(k) for k in (projectors or []) if str(k)]
 
 
 class App:
@@ -1067,7 +1079,12 @@ class App:
                 host.apply_scan(str(body.get("mapping", "")), str(body.get("surface", "")), body.get("quad"),
                                 body.get("rows", scan_module.MESH_SIZE), body.get("cols", scan_module.MESH_SIZE))
                 return {"ok": True, "frame": self.frame}
-            if action == "start":
+            if action == "coverage":
+                return {"ok": True, "coverage": host.scan_coverage(_keys(body.get("projectors")))}
+            if action == "set":
+                host.start_scan_set(_keys(body.get("projectors")), str(body.get("camera", "")), body.get("ptz") or None,
+                                    bool(body.get("resume")))
+            elif action == "start":
                 host.start_scan(str(body.get("mapping", "")), str(body.get("camera", "")), body.get("ptz") or None,
                                 body.get("surface") or None, body.get("region"))
             elif action == "cancel":
@@ -1085,6 +1102,19 @@ class App:
             return None
         try:
             rgb = host.scan_view(mapping, surface or None)
+        except ValueError:
+            return None
+        buf = io.BytesIO()
+        Image.fromarray(rgb, "RGB").save(buf, "PNG", compress_level=1)
+        return buf.getvalue()
+
+    def coverage_png(self, projectors):
+        """The PNG of several projectors' coverage (GET /api/scan/coverage.png), or None."""
+        host = self.host
+        if host is None:
+            return None
+        try:
+            rgb = host.coverage_view(_keys(projectors))
         except ValueError:
             return None
         buf = io.BytesIO()
@@ -1450,6 +1480,11 @@ def _handler(app):
                 found = app.scan_view_png(q.get("mapping", [""])[0], q.get("surface", [None])[0])
                 if found is None:
                     return self._json({"error": "no scan yet"}, 404)
+                return self._send(200, found, "image/png")
+            if path == "/api/scan/coverage.png":
+                found = app.coverage_png(urllib.parse.parse_qs(query).get("projectors", [""])[0])
+                if found is None:
+                    return self._json({"error": "no scans of these projectors yet"}, 404)
                 return self._send(200, found, "image/png")
             if path == "/api/scan/markers.png":
                 return self._send(200, app.markers_png(), "image/png",

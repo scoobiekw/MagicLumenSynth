@@ -242,3 +242,21 @@ def test_solve_caps_the_mesh(curved):
     world, corr = curved
     with pytest.raises(scan.ScanError, match="rows and columns"):
         scan.solve(corr, _target(world), rows=scan.MESH_MOST + 1)
+
+
+def test_coverage_finds_three_projectors_overlaps_and_a_gap():
+    # #363: three projectors in a row, 15 % overlaps between the first two, a gap before the third
+    h, w = 40, 300
+    spans = [(0, 115), (100, 215), (230, 300)]
+    corrs = []
+    for x0, x1 in spans:
+        valid = np.zeros((h, w), bool)
+        valid[:, x0:x1] = True
+        corrs.append(scan.Correspondence(np.zeros((h, w, 2), np.int32), valid, np.ones((h, w), np.float32), (100, 40)))
+    count, which = scan.coverage(corrs)
+    assert (count[:, 100:115] == 2).all() and (which[:, 100:115] == 0b011).all()
+    assert (count[:, 215:230] == 0).all()                         # the gap
+    assert (which[:, 230:] == 0b100).all() and (count == 2).sum() == 15 * h
+    with pytest.raises(scan.ScanError, match="different camera"):
+        scan.coverage([corrs[0], scan.Correspondence(np.zeros((5, 5, 2), np.int32), np.ones((5, 5), bool),
+                                                     np.ones((5, 5), np.float32), (5, 5))])

@@ -60,7 +60,8 @@ SCANS = "scans"         # the settings folder's folder of scans
 LOCKED = {"focus_mode": "manual", "exposure": "manual", "white_balance": "manual"}   # PtzLock
 
 
-RUNNING = ("ready", "latency", "scanning", "decoding")      # a Scan's states before it ends
+RUNNING = ("ready", "flash", "latency", "scanning", "decoding")   # a Scan's (or ScanSet's) states before it ends
+FLASH = 1.0                     # ScanSet's first pass: how long each projector shows white (s)
 
 
 class Cancelled(Exception):
@@ -310,6 +311,139 @@ class Scan:
         if self.result is not None:
             out["coverage"] = round(self.result.corr.coverage(), 4)
             out["camera_size"] = list(self.result.corr.camera_size)
+        return out
+
+
+@dataclass
+class Target:
+    """One projector of a ScanSet (#363): a Mapping, or the part of one a surface covers (a
+    splitter's tile). `show(pattern)` puts a pattern on it (None: black; the set's other
+    projectors are left as they are), `size` is its patterns' (width, height), `save(result)`
+    keeps its result, `kept` says a result is kept already (resume skips it)."""
+    key: str
+    name: str
+    size: tuple
+    show: object
+    save: object
+    kept: bool = False
+
+
+class ScanSet:
+    """Several projectors scanned in turn with one camera that doesn't move (#363, stage 2 of
+    #309): `blank()` turns every projector of the set black, then each shows white in turn for
+    FLASH s (the first pass: which ones the camera sees), then each one seen is scanned (a Scan)
+    while the others stay black, and its result saved as it finishes, so a cancelled or failed set
+    resumes (`resume`: skip targets whose result is kept). One projector failing doesn't stop the
+    others: its error is in status()["failed"]. Started, watched and cancelled like a Scan."""
+
+    def __init__(self, targets, tap, lock=None, blank=None, resume=False):
+        self.targets, self.tap, self.resume = list(targets), tap, resume
+        self.lock = lock or CameraLock()
+        self.blank = blank or (lambda: [t.show(None) for t in self.targets])
+        self.cancel_event = threading.Event()
+        self.state, self.progress, self.error = "ready", 0.0, None
+        self.current = None             # the projector scanning now: its Scan
+        self.target = None              # ... and its Target
+        self.done, self.unseen, self.kept, self.failed = [], [], [], {}
+        self.lit = {}                   # key -> what its white flash lit (camera px, bool)
+        self.results = {}               # key -> Result
+        self.result = None              # (a Scan's field: the set keeps them in results)
+        self._thread = None
+        self.on_done = None
+        self.info = {}
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run_safely, name="scan set", daemon=True)
+        self._thread.start()
+        return self
+
+    def cancel(self):
+        self.cancel_event.set()             # the projector scanning now shares it
+
+    def join(self, timeout=None):
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def _run_safely(self):
+        try:
+            self.run()
+        except Exception:
+            pass
+        finally:
+            if self.on_done is not None:
+                self.on_done(self)
+
+    def _next(self, t):
+        return self.tap.next_after(t, cancel=self.cancel_event)
+
+    def run(self):
+        try:
+            self.lock.lock()
+            try:
+                self._run()
+            finally:
+                self.blank()
+                self.lock.restore()
+            self.state = "done"
+        except Cancelled:
+            self.state, self.error = "cancelled", "cancelled"
+            raise
+        except Exception as e:
+            self.state, self.error = "failed", str(e) or type(e).__name__
+            raise
+
+    def _run(self):
+        todo = []
+        for t in self.targets:
+            (self.kept if self.resume and t.kept else todo).append(t)
+        self.state = "flash"
+        self.blank()
+        black, _ = self._next(self.tap.clock() + SETTLE)
+        seen = []
+        for i, t in enumerate(todo):
+            t.show(scan.Pattern(scan.WHITE))
+            white, _ = self._next(self.tap.clock() + FLASH)
+            t.show(None)
+            lit = (white - black) >= scan.MIN_RANGE
+            self.lit[t.key] = lit
+            (seen if lit.mean() >= MIN_LIT else self.unseen).append(t)
+            self.progress = 0.1 * (i + 1) / max(1, len(todo))
+        if todo:
+            self._next(self.tap.clock() + SETTLE)       # the last one dark again
+        self.state = "scanning"
+        for i, t in enumerate(seen):
+            if self.cancel_event.is_set():
+                raise Cancelled()
+            s = Scan(t.show, self.tap, t.size)
+            s.cancel_event = self.cancel_event          # a cancel between projectors reaches the next one
+            self.target, self.current = t, s
+            try:
+                result = self.current.run()
+            except scan.ScanError as e:
+                self.failed[t.key] = str(e)
+            else:
+                self.results[t.key] = result
+                t.save(result)
+                self.done.append(t.key)
+            self.progress = 0.1 + 0.9 * (i + 1) / len(seen)
+        self.target = self.current = None
+        if not self.done and not self.kept:
+            raise scan.ScanError("no projector scanned: " + "; ".join(
+                [f"the camera doesn't see {t.name}" for t in self.unseen]
+                + [f"{next(t.name for t in self.targets if t.key == k)}: {e}" for k, e in self.failed.items()]))
+
+    def status(self):
+        now = self.current
+        progress = self.progress
+        if now is not None and now.state in RUNNING:
+            progress += 0.9 * now.progress / max(1, len(self.targets) - len(self.unseen) - len(self.kept))
+        out = {"state": self.state if now is None or now.state not in RUNNING else now.state,
+               "progress": round(min(progress, 1.0), 3), "error": self.error,
+               "projector": self.target.key if self.target else None,
+               "done": list(self.done), "kept": [t.key for t in self.kept], "unseen": [t.key for t in self.unseen],
+               "failed": dict(self.failed), "set": True}
+        if now is not None:
+            out.update(latency=now.latency, hold=now.hold, retries=now.retries)
         return out
 
 

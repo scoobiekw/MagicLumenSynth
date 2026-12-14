@@ -272,6 +272,7 @@
   #mapping .handle.selected { fill: var(--warn); stroke: var(--warn); }
   #mapping .camnum { text-anchor: middle; dominant-baseline: central; fill: var(--accent); font-size: 13px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping .map-cam a { color: var(--accent); }
+  #mapping .map-projs { display: inline-flex; flex-wrap: wrap; gap: 8px; }
   #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping svg text.corner { fill: var(--accent); }
   #mapping .meshline { fill: none; stroke: #7fb4ff73; stroke-width: 1; pointer-events: none; }
@@ -2932,6 +2933,8 @@ const mappingPane = (() => {
   let camBar, camSel, ptzSel, lightSel, meshSel, scanBtn, camSays;
   let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
   let camQuad = null, camFor = "", camDrag = null;  // the corners on the camera picture (0..1), whose; a drag
+  let camWrap, projList, setBtn, resumeBtn, covBtn, legend;   // several projectors (#363)
+  let projOn = new Set(), covOn = false, covInfo = null, covAsked = null, covStamp = 0;
 
   async function edit(edits) {
     const r = await api("/api/edit", {edits});
@@ -3255,10 +3258,69 @@ const mappingPane = (() => {
                   button("Apply", "Set the current surface's corner pin and mesh from the scan, so the picture lands inside these corners "
                          + "on the wall (one step: Ctrl+Z undoes it)", applyScan),
                   camSays);
-    camBar.style.display = "none";              // not hidden: .map-head's display wins over it
-    return camBar;
+    const projBar = el("div", {className: "map-head map-cam"});
+    projList = el("span", {className: "map-projs"});
+    setBtn = button("Scan all", "Scan the ticked projectors in turn, each while the others are black (a first pass flashes each "
+                    + "white to find the ones the camera sees). Keep the camera still from the first to the last", () => setStart(false));
+    resumeBtn = button("Resume", "Scan only the ticked projectors with no scan kept yet (after a cancel, or one that failed)", () => setStart(true));
+    covBtn = button("Coverage", "Show where each ticked projector lights the camera picture, a colour each, overlaps striped", () => {
+      covOn = !covOn; covAsked = null; shown = {src: null, frame: -1}; draw(); });
+    legend = el("span", {className: "dim"});
+    projBar.append(el("span", {className: "dim", textContent: "Projectors:"}), projList, setBtn, resumeBtn, covBtn, legend);
+    camWrap = el("div");
+    camWrap.append(camBar, projBar);
+    camWrap.style.display = "none";             // not hidden: .map-head's display wins over it
+    return camWrap;
   }
-  const scanning = () => !!scanRun && ["ready", "latency", "scanning", "decoding"].includes(scanRun.state);
+  function projectors() {                   // a scan set's projectors: each Mapping, and each surface of one with several (a splitter's tiles)
+    const out = [];
+    for (const i of state.instances.filter(i => i.mapping)) {
+      out.push({key: i.id, name: i.name});
+      const ss = i.mapping.mapping.surfaces || [];
+      if (ss.length > 1) for (const x of ss) out.push({key: `${i.id}/${x.id}`, name: `${i.name}: ${x.name || x.id}`});
+    }
+    return out;
+  }
+  function drawProjectors() {
+    const all = projectors(), sig = JSON.stringify(all);
+    projOn = new Set([...projOn].filter(k => all.some(x => x.key === k)));
+    if (projList.dataset.sig !== sig) {
+      projList.dataset.sig = sig;
+      projList.replaceChildren(...all.map(x => {
+        const box = el("input", {type: "checkbox", checked: projOn.has(x.key)});
+        box.onchange = () => { if (box.checked) projOn.add(x.key); else projOn.delete(x.key); covAsked = null; draw(); };
+        return labelled(x.name, box, `Scan ${x.name}${x.key.includes("/") ? " (the box round this surface's corner pin: one projector's tile)" : ""}`);
+      }));
+    }
+    setBtn.disabled = resumeBtn.disabled = scanning() || !projOn.size || !camSel.value;
+    covBtn.classList.toggle("on", covOn);
+    covBtn.disabled = !projOn.size;
+    if (!projOn.size) covOn = false;
+    legend.replaceChildren(...(covOn && covInfo ? covInfo.projectors.map(x => {
+      const sw = el("span", {textContent: "■ " + x.name + ` ${Math.round(x.coverage * 1000) / 10} %  `});
+      sw.style.color = x.colour;
+      return sw;
+    }) : []));
+  }
+  async function askCoverage() {
+    const keys = [...projOn], want = keys.join(",") + "@" + covStamp;
+    if (covAsked === want) return;
+    covAsked = want;
+    const r = await api("/api/scan", {action: "coverage", projectors: keys});
+    if (covAsked !== want) return;
+    covInfo = r.ok ? r.coverage : null;
+    if (!r.ok) camSays.textContent = r.error || "";
+    draw();
+  }
+  async function setStart(resume) {
+    if (!mid) return;
+    const r = await api("/api/scan", {action: "set", projectors: [...projOn], camera: camSel.value, ptz: ptzSel.value || null, resume});
+    if (!r.ok) { camSays.textContent = r.error || "The scan can't start"; return; }
+    scanRun = r.scan;
+    pollScan();
+    draw();
+  }
+  const scanning = () => !!scanRun && ["ready", "flash", "latency", "scanning", "decoding"].includes(scanRun.state);
   function choices(select, module, none) {  // a select of this patch's instances of a module, its pick kept
     const all = state.instances.filter(i => i.module_id === module), was = select.value;
     const sig = JSON.stringify([none, all.map(i => [i.id, i.name])]);
@@ -3296,12 +3358,23 @@ const mappingPane = (() => {
       try { r = await api("/api/scan", {action: "status"}); } catch (err) { return; }
       scanRun = r.ok ? r.scan : null;
       if (!scanning()) {
-        clearInterval(scanPoll); scanAsked = null; askScan();
-        camSays.textContent = !scanRun ? "" : scanRun.error ? scanRun.error : scanRun.state === "done"
+        clearInterval(scanPoll); scanAsked = null; askScan(); covStamp = Date.now(); covAsked = null;
+        camSays.textContent = !scanRun ? "" : scanRun.set ? setSays(scanRun) : scanRun.error ? scanRun.error : scanRun.state === "done"
           ? `Scanned: ${Math.round((scanRun.coverage || 0) * 1000) / 10} % of the camera's picture decoded. Now mark the surface's corners` : scanRun.state;
       }
       if (view === "camera") draw();
     }, 500);
+  }
+  function setSays(run) {                  // what a finished scan set did
+    const names = run.names || {}, name = k => names[k] || k, list = ks => ks.map(name).join(", ");
+    const parts = [];
+    if (run.done.length) parts.push(`Scanned ${list(run.done)}`);
+    if (run.kept.length) parts.push(`kept ${list(run.kept)}`);
+    if (run.unseen.length) parts.push(`the camera doesn't see ${list(run.unseen)}`);
+    for (const k in run.failed) parts.push(`${name(k)}: ${run.failed[k]}`);
+    if (run.state === "cancelled") parts.push("cancelled");
+    else if (run.state === "failed" && !parts.length) parts.push(run.error);
+    return parts.join("; ");
   }
   async function detectCorners() {
     if (!mid) return;
@@ -3327,9 +3400,12 @@ const mappingPane = (() => {
     }
     scanBtn.textContent = scanning() ? "Cancel" : "Scan";
     scanBtn.disabled = !scanning() && !cams;
-    if (scanning()) camSays.textContent = `${scanRun.state === "latency" ? "Timing the camera" : scanRun.state === "decoding" ? "Decoding"
-      : "Scanning"} ${scanRun.mapping || ""}: ${Math.round((scanRun.progress || 0) * 100)} %`;
+    if (scanning()) camSays.textContent = `${scanRun.state === "flash" ? "Finding the projectors" : scanRun.state === "latency" ? "Timing the camera"
+      : scanRun.state === "decoding" ? "Decoding" : "Scanning"} ${scanRun.set ? (scanRun.names || {})[scanRun.projector] || "" : scanRun.mapping || ""}: `
+      + `${Math.round((scanRun.progress || 0) * 100)} %`;
     else if (!cams) camSays.textContent = "Add a Camera In that sees the projector (format: uncompressed) to scan";
+    drawProjectors();
+    if (covOn) { drawCoverage(); return; }
     const [w, h] = size();
     sizeEl.textContent = scanInfo ? `Camera ${w} × ${h}, ${Math.round(scanInfo.coverage * 1000) / 10} % decoded`
       + (scanInfo.surface ? `: ${surface(scanInfo.surface) ? surface(scanInfo.surface).name : scanInfo.surface}'s part` : "") : "No scan yet";
@@ -3342,6 +3418,21 @@ const mappingPane = (() => {
       if (shown.src !== src) { shown = {src, frame: -1}; img.src = src; }
     }
     drawCamOverlay();
+  }
+  function drawCoverage() {                // several projectors' coverage in place of the surface's scan
+    askCoverage();
+    const has = covInfo && covInfo.camera_size;
+    const [w, h] = has ? covInfo.camera_size : [16, 9];
+    sizeEl.textContent = has ? `Camera ${w} × ${h}: lit ${Math.round(covInfo.lit * 1000) / 10} %, overlap ${Math.round(covInfo.overlap * 1000) / 10} %`
+      + (covInfo.missing.length ? `; no scan yet of ${covInfo.missing.length}` : "") : "No scans of these projectors yet";
+    fit(w, h);
+    none.textContent = has ? "" : "No scans of the ticked projectors yet: Scan all";
+    img.hidden = !has;
+    svg.replaceChildren();
+    if (!has) return;
+    Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
+    const src = `/api/scan/coverage.png?projectors=${encodeURIComponent([...projOn].join(","))}&v=${covStamp}`;
+    if (shown.src !== src) { shown = {src, frame: -1}; img.src = src; }
   }
   function drawCamOverlay() {
     svg.replaceChildren();
@@ -3362,7 +3453,7 @@ const mappingPane = (() => {
   }
   function camDown(e) {
     const t = e.target, [x, y] = at(e);
-    if (!camQuad) return;
+    if (!camQuad || covOn) return;
     if (t.dataset.camcorner) camDrag = {n: Number(t.dataset.camcorner), x0: x, y0: y, from: camQuad.map(p => p.slice())};
     else if (t.dataset.camquad) camDrag = {n: 0, x0: x, y0: y, from: camQuad.map(p => p.slice())};
     else return;
@@ -3572,7 +3663,7 @@ const mappingPane = (() => {
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
     keyBtns.on.classList.toggle("on", keyOn);
     keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
-    camBar.style.display = view === "camera" ? "" : "none";
+    camWrap.style.display = view === "camera" ? "" : "none";
     if (view === "camera") {
       askScan();
       drawList(); drawFields(); drawPoint(); drawMaskList(); drawMaskFields();

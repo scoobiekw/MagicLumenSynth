@@ -300,6 +300,10 @@ _Avoid_: calibration (that is the whole process), capture (a single frame)
 A **Scan**'s result: for each camera pixel, the projector column and row it saw, with a confidence mask of where that was clear. A surface's four corners dragged on the camera picture are turned into its corner pin and **Mesh warp** from it, so the surface looks flat from the camera.
 _Avoid_: lookup table, pixel map
 
+**Scan set**:
+Several projectors scanned in turn with one camera that stays put (#363). Each projector shows the patterns while the others are black. A projector here is a Mapping, or one surface's part of a Mapping's output (a splitter's tile). A first pass flashes each one white to find the ones the camera sees. Their **Correspondence maps** share the camera picture, so where two or more decoded is an overlap, and where none did is a gap.
+_Avoid_: multi-scan, batch scan
+
 **Mask**:
 A shape on a Mapping's output, after the warp, that blacks out its inside (or, inverted, keeps only its inside), with a feather, an on/off and rounded (bezier) points (#71). Moving a surface never moves a mask. What it leaves of each pixel is the mask's own coverage, not a field's **Coverage**.
 _Avoid_: matte, cut-out
