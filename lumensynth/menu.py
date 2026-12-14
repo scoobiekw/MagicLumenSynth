@@ -22,6 +22,8 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "group_library": [names] (the Group library's, for Export Group),
           "layout": layout.py's layout, "pane_names": {pane id: name},
           "check_updates_on_start": bool,
+          "unsaved": bool, the running patch has changed since it was opened or saved (Host.unsaved):
+          opening another asks first (OPEN_PATCH_CONFIRM),
           "history": {"undo", "redo"}: the labels of the node graph's next Undo and Redo steps, or
           None (Host.history)}
 """
@@ -61,6 +63,7 @@ OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node gra
               ("E", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)"),
               ("T", "The Mapping pane's Mapping: its test card, on or off (test_card)")]
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
+OPEN_PATCH_CONFIRM = "The patch running now has changes that aren't saved. Open another in its place, losing them?"
 SEPARATOR = {"separator": True}
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"
 TOUCHOSC_PATCH_URL = "/touchosc/patch.tosc"
@@ -128,18 +131,20 @@ def projector_items(outputs, screens):
 
 def _file(ctx):
     patches = ctx.get("patches") or []
-    opens = ([_item(n, "patch_open", {"name": n}, checked=n == ctx.get("patch_name")) for n in patches]
+    asks = {"confirm": OPEN_PATCH_CONFIRM} if ctx.get("unsaved") else {}    # MagicLumenSynth#400
+    opens = ([_item(n, "patch_open", {"name": n}, checked=n == ctx.get("patch_name"), **asks) for n in patches]
              or [_item("No saved patches", enabled=False, title="Save a patch to find it here")])
     bundled = ctx.get("bundled") or []
     if bundled:
         opens += [SEPARATOR, _item("Bundled with MagicLumenSynth", enabled=False,
                                    title="They open unsaved: Save as keeps a copy in your patches")]
         about = ctx.get("bundled_descriptions") or {}
-        opens += [_item(n, "patch_open", {"name": n, "bundled": True}, **({"title": about[n]} if about.get(n) else {}))
+        opens += [_item(n, "patch_open", {"name": n, "bundled": True}, **asks,
+                        **({"title": about[n]} if about.get(n) else {}))
                   for n in bundled]
     return [_item("New patch", "patch_new", confirm=NEW_PATCH_CONFIRM),
             _item("Open patch", items=opens),
-            _item("Open file…", "open_file", app_window=True),
+            _item("Open file…", "open_file", app_window=True, **asks),
             _item("Save", "save", {"name": ctx.get("patch_name")}),
             _item("Save as…", "save_as"),
             _item("Save as file…", "save_file", app_window=True),

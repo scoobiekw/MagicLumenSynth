@@ -569,6 +569,7 @@ class Host:
         self.measures_out = []              # the Measurements sent out over OSC, by name (controls)
         self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
+        self._saved = None                  # the patch (patch()) as last opened or saved: unsaved() compares
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
         self._pending_canvas = None         # (w, h) a canvas message from another thread asked for
@@ -847,6 +848,7 @@ class Host:
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
             self.measure_triggers = settings["measure_triggers"]
+            self._saved = self.patch()      # opened: nothing unsaved yet (MagicLumenSynth#400)
         self._changed()
 
     def _patch_settings(self, patch, instances):
@@ -1022,8 +1024,26 @@ class Host:
         self.load_patch(patch_file.read(path))
 
     def save_patch(self, path):
-        """Write the running patch to a file."""
-        patch_file.write(path, self.patch())
+        """Write the running patch to a file (it then has nothing unsaved)."""
+        with self.lock:
+            patch = self.patch()
+            patch_file.write(path, patch)
+            self._saved = patch
+
+    def saved(self, patch):
+        """The running patch was kept as `patch` (a patch() taken under the lock, as written to the
+        Patches library): what unsaved() compares with from now on."""
+        with self.lock:
+            self._saved = patch
+
+    def unsaved(self, patch=None):
+        """True while the running patch differs from what was last opened or saved: any edit (a
+        parameter, a box, a wire, the layout...) since; undoing back to it is unsaved no longer.
+        patch: a patch() just taken, to compare without taking another (MagicLumenSynth#400)."""
+        with self.lock:
+            if self.graph is None:
+                return False
+            return (patch if patch is not None else self.patch()) != self._saved
 
     def set_time(self, seconds):
         """Move the clock to `seconds`; the master clock and rate parameters advance with it."""

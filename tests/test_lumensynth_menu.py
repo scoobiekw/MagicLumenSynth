@@ -76,6 +76,17 @@ def test_file_opens_the_saved_patches_and_new_asks_first():
     assert empty[0]["enabled"] is False
 
 
+def test_opening_a_patch_asks_first_only_while_the_running_one_has_unsaved_changes():
+    # scoobiekw/MagicLumenSynth#400
+    def opening(ctx):
+        file = menu_of(menu.build("main", ctx), "File")
+        opens = [i for i in item(file, "Open patch")["items"] if i.get("action")]
+        return [i.get("confirm") for i in opens + [item(file, "Open file…")]]
+    ctx = {**CTX, "bundled": ["Starter rig"]}
+    assert opening(ctx) == [None] * 4 == opening({**ctx, "unsaved": False})
+    assert opening({**ctx, "unsaved": True}) == [menu.OPEN_PATCH_CONFIRM] * 4
+
+
 def test_open_patch_lists_the_bundled_patches_under_the_saved_ones():
     opens = item(menu_of(menu.build("main", {**CTX, "bundled": ["Starter rig", "Magic Moire Studio"]}), "File"),
                  "Open patch")["items"]
