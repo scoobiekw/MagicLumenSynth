@@ -94,6 +94,9 @@ def main(argv=None):
             raise ValueError
     except ValueError:
         ap.error(f"--size must be WIDTHxHEIGHT, not {args.size!r}")
+    if not args.out:                            # a run, not one frame: stderr and logs/lumensynth.log (#347)
+        logfile.setup(settings.config_dir())
+        logging.getLogger("lumensynth").info("MagicLumenSynth %s starting: %s", APP_VERSION, " ".join(argv))
     if args.out or args.headless:
         return run_headless(args, size)
     return run_app(args, argv, size)
@@ -126,8 +129,6 @@ def launch_ports(args, folder):
 
 def run_app(args, argv, size):
     folder = settings.config_dir()
-    logfile.setup(folder)                       # stderr and logs/lumensynth.log in the settings folder (#347)
-    logging.getLogger("lumensynth").info("MagicLumenSynth %s starting: %s", APP_VERSION, " ".join(argv))
     if args.self_test:
         show_stacks_if_stuck(args.self_test_wait)
     ports, flags = launch_ports(args, folder)

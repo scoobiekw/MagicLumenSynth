@@ -88,3 +88,37 @@ def test_help_shows_the_log_folder():
     help_items = next(m["items"] for m in menu.build("main", {})["menus"] if m["id"] == "help")
     assert any(i.get("action") == "log_folder" for i in help_items)
     assert "log_folder" in menu.ACTIONS
+
+
+def test_another_copy_holding_the_file_open_stops_rotation_not_logging(tmp_path, root_logging, monkeypatch):
+    """Two copies sharing a settings folder: while one can't rename the file (the other has it
+    open, on Windows) it keeps every line and leaves the older files where they are."""
+    monkeypatch.setattr(logfile, "MAX_BYTES", 2000)
+    path = logfile.setup(tmp_path)
+    with open(path + ".1", "w", encoding="utf-8") as f:
+        f.write("older\n")
+
+    def held(src, dst):
+        raise PermissionError(32, "being used by another process", src)
+    monkeypatch.setattr(os, "replace", held)
+    for n in range(100):
+        logging.getLogger("x").info("line %d %s", n, "." * 50)
+    text = read(path)
+    assert all(f"line {n} " in text for n in range(100))
+    assert sorted(os.listdir(os.path.dirname(path))) == ["lumensynth.log", "lumensynth.log.1"]
+    with open(path + ".1", encoding="utf-8") as f:
+        assert f.read() == "older\n"
+    assert f" {os.getpid()} INFO " in text           # whose line it is
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere a file another process has open still renames")
+def test_on_windows_a_second_handle_on_the_file_is_survived(tmp_path, root_logging, monkeypatch):
+    monkeypatch.setattr(logfile, "MAX_BYTES", 2000)
+    path = logfile.setup(tmp_path)
+    other = logfile.SharedRotatingFileHandler(path, maxBytes=10 ** 9, encoding="utf-8")    # the other copy
+    try:
+        for n in range(100):
+            logging.getLogger("x").info("line %d %s", n, "." * 50)
+        assert "line 99 " in read(path)
+    finally:
+        other.close()
