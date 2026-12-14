@@ -30,7 +30,9 @@ from gl_context import standalone_context  # noqa: E402
 from lumensynth import app as lumen_app  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import feedback  # noqa: E402
+from lumensynth import first_run  # noqa: E402
 from lumensynth import live  # noqa: E402
+from lumensynth import menu  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import osc  # noqa: E402
 from lumensynth import rig  # noqa: E402
@@ -88,6 +90,7 @@ class App:
     again on other ports, so OSC and rtpMIDI run on the ports the tests know."""
 
     def __init__(self, folder, port=None, *extra):
+        self.folder = folder
         with tempfile.TemporaryDirectory() as kept:
             before = os.path.join(kept, "settings") if os.path.isdir(folder) else None
             if before:
@@ -266,6 +269,17 @@ def test_with_no_window_it_doesnt_check_for_updates_and_the_page_can_turn_the_ch
         assert next(i for i in help_menu["items"] if i.get("action") == "check_updates_on_start")["checked"] is False
     finally:
         app.post("/api/update/settings", {"check_on_start": True})
+
+
+def test_a_fresh_settings_folder_shows_the_first_run_note_until_it_is_dismissed(app):
+    note = app.json("/api/config")["first_run"]
+    assert note == {"text": first_run.text()}                  # this computer's (test_lumensynth_first_run.py)
+    try:
+        assert app.post("/api/first_run/dismiss", {}) == {"ok": True}
+        assert app.json("/api/config")["first_run"] is None
+        assert json.loads((app.folder / first_run.FILE).read_text(encoding="utf-8")) == {"dismissed": True}
+    finally:
+        (app.folder / first_run.FILE).unlink(missing_ok=True)       # the module's other tests start fresh
 
 
 def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_command_line_gave(app):
@@ -723,7 +737,9 @@ def test_the_page_learns_a_midi_cc_for_a_parameter_shows_the_mapping_and_clears_
 
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/nothing"})["ok"] is False
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl"})["ok"]
-    assert app.json("/api/state")["midi"]["learning"] == "/lumensynth/pattern1/curl"
+    learning = app.json("/api/state")["midi"]
+    assert learning["learning"] == "/lumensynth/pattern1/curl"
+    assert 0 < learning["learning_left"] <= 10                     # the page counts down to the host giving up
     cc(74, 64)
     assert until(lambda: app.json("/api/state")["midi"]["mappings"])
     state = app.json("/api/state")["midi"]
@@ -737,6 +753,7 @@ def test_the_page_learns_a_midi_cc_for_a_parameter_shows_the_mapping_and_clears_
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl"})["ok"]
     assert app.post("/api/midi/learn", {"address": None})["ok"]     # cancels
     assert app.json("/api/state")["midi"]["learning"] is None
+    assert app.json("/api/state")["midi"]["learning_left"] is None
     assert app.post("/api/midi/learn", {"address": "/lumensynth/pattern1/curl", "value": 0.5})["ok"]
     assert app.json("/api/state")["midi"]["learning_value"] == 0.5  # a button that sets curl to 0.5
 
@@ -1246,6 +1263,58 @@ def test_the_page_saves_lists_and_opens_patches_and_starts_a_new_one(tmp_path):
     assert [i["id"] for i in last["instances"]] == ["pattern1", "output1"]     # last_patch.json still follows
 
 
+def file_menu(app):
+    menus = app.json("/api/menu?window=main")["menus"]
+    return next(m for m in menus if m["id"] == "file")["items"]
+
+
+def opening_asks(app):
+    """What File > Open patch's items and Open file… ask first (None: they open at once)."""
+    items = file_menu(app)
+    opens = [i for i in next(i for i in items if i.get("label") == "Open patch")["items"] if i.get("action")]
+    asks = {i.get("confirm") for i in opens + [next(i for i in items if i.get("label") == "Open file…")]}
+    assert len(asks) == 1, asks                         # all alike
+    return asks.pop()
+
+
+def test_an_edit_marks_the_patch_unsaved_and_opening_another_then_asks_first(tmp_path):
+    # scoobiekw/MagicLumenSynth#400: the header shows "Patch: Name •" while "unsaved"; Save, Save
+    # as and Open clear it; File > Open patch and Open file… ask first only while it is set.
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(MINE), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        assert a.json("/api/state")["unsaved"] is False                      # as it opened
+        assert opening_asks(a) is None
+        assert a.post("/api/patch/save", {"name": "Gig one"})["ok"]
+        assert a.control("/lumensynth/pattern1/spacing", 0.2)["ok"]
+        assert a.json("/api/state")["unsaved"] is True
+        assert opening_asks(a) == menu.OPEN_PATCH_CONFIRM
+        assert next(i for i in file_menu(a) if i.get("label") == "New patch")["confirm"] == menu.NEW_PATCH_CONFIRM
+        assert a.post("/api/patch/save", {"name": "Gig one", "overwrite": True})["ok"]       # Save
+        assert a.json("/api/state")["unsaved"] is False and opening_asks(a) is None
+        assert a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern", "id": "p2"}}]})["ok"]
+        assert a.json("/api/state")["unsaved"] is True
+        assert a.post("/api/patch/save", {"name": "Gig two"})["ok"]                          # Save as
+        assert a.json("/api/state")["unsaved"] is False
+        assert a.control("/lumensynth/pattern1/spacing", 0.4)["ok"]
+        assert a.json("/api/state")["unsaved"] is True
+        assert a.post("/api/canvas", {"width": 80, "height": 60})["ok"]                       # loaded again
+        assert a.json("/api/state")["unsaved"] is True                                        # not opened
+        assert a.post("/api/patch/open", {"name": "Gig one"})["ok"]                          # Open
+        assert a.json("/api/state")["unsaved"] is False
+        assert a.control("/lumensynth/pattern1/spacing", 0.5)["ok"]
+        assert a.post("/api/patch/new", {})["ok"]                                            # a fresh patch
+        assert a.json("/api/state")["unsaved"] is False and opening_asks(a) is None
+        assert a.post("/api/patch/open", {"name": "Starter rig", "bundled": True})["ok"]
+        assert a.json("/api/state")["unsaved"] is False
+    finally:
+        a.close()
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert '(s.unsaved ? " •" : "")' in page                                 # the header's marker
+
+
 # --- The menu bar (menu.py): built from what the host knows, drawn by the page
 
 def test_the_page_opens_its_dialogs_through_the_menu_bar_outside_it():
@@ -1258,6 +1327,21 @@ def test_the_page_opens_its_dialogs_through_the_menu_bar_outside_it():
     outside = page[:start] + page[end:]
     assert not re.findall(r"(?<![.\w])dialog\(", outside)
     assert "menubar.dialog(\"Reload\"" in outside
+
+
+def test_an_armed_midi_learn_is_amber_says_what_it_waits_for_and_esc_cancels_it_on_the_host():
+    # #408: an armed learn showed only "…" and stayed armed until a control came
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert re.search(r"button\.learning \{[^}]*background: var\(--warn\)", page)       # filled amber
+    assert '<footer><span id="learning"></span>' in page                          # the status line's start
+    assert "`Learning: ${learningWhat(midi, instances)} (Esc cancels${left})`" in page
+    assert "updateMidiLearn(s.midi, s.instances)" in page
+    start = page.index('addEventListener("keydown", e => {        // Esc cancels an armed learn')
+    esc = page[start:page.index("}, true);", start)]
+    assert 'e.key !== "Escape" || !midiLearning' in esc                    # only while learning
+    assert "stopPropagation" not in esc and "preventDefault" not in esc    # a menu or dialog's Esc still works
+    assert 'api("/api/midi/learn", {address: null})' in esc                # disarms the host's learn
 
 
 def test_nothing_in_a_parameter_row_covers_its_modulator_or_midi_buttons():

@@ -32,7 +32,8 @@ HTTP API (JSON in and out):
                               prefix and the default layout: layout.py), the Router's buses
                               ("router"), the Mapping pane's nudge steps ("mapping") and
                               labels for choices such as quantize and follows ("choice_labels"),
-                              the app's version, settings folder and log folder (Help > About)
+                              the app's version, settings folder and log folder (Help > About),
+                              and the first-run note ("first_run": first_run.note, None once dismissed)
   GET  /api/menu?window=<id>  the menu bar of the page showing that window (menu.py): File, Edit,
                               View, Window, Help (a pane window: View and Window), built from the
                               patch's Outputs, the screens (App.screens), canvas sizes, the
@@ -62,6 +63,8 @@ HTTP API (JSON in and out):
                               the patch's Outputs ("outputs": [{"id", "name"}], what Full preview offers),
                               the Patches library's names ("patches") and the running patch's
                               name there ("patch_name": None until it is saved or opened),
+                              whether it has changed since it was opened or saved ("unsaved":
+                              Host.unsaved; the header marks it "Patch: Name •"),
                               a Router's inputs ("inputs"),
                               the Group library ("group_library": GroupLibrary.listing),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
@@ -170,7 +173,8 @@ HTTP API (JSON in and out):
   POST /api/midi/learn        {"address", "args"?, "value"?}: MIDI learn (midimap.py) for that parameter
                               or Trigger (args: what a Trigger such as a Router's look is fired
                               with), or with "value" for a button setting that value (a Router's
-                              input buttons); {"address": null} stops learning; {"ok"} or
+                              input buttons); {"address": null} stops learning, as do Esc on the
+                              page and midimap.LEARN_TIMEOUT seconds unbound; {"ok"} or
                               {"ok": false, "error"}
   POST /api/midi/clear        {"address", "args"?, "value"?}: remove the mapping to it; {"ok"}
   POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
@@ -199,6 +203,8 @@ HTTP API (JSON in and out):
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS)}
+  POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
+                              or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom"}, "history": {"budget_gb"}, "quality": {"level"}} (any of them):
                               keep the ports for
@@ -231,6 +237,7 @@ from PIL import Image
 from . import audio_host
 from . import bundled
 from . import combine as combine_module
+from . import first_run
 from . import groups
 from . import history as history_module
 from . import layout
@@ -378,11 +385,15 @@ def needs_host(method):
     return call
 
 
-def learning_state(learning):
-    """What MIDI learn is waiting to bind (midimap.Learning or None), as the page reads it."""
+def learning_state(midi_map):
+    """What MIDI learn is waiting to bind, as the page reads it: the target, its args or value,
+    and the seconds left before it gives up (midimap.LEARN_TIMEOUT)."""
+    learning = midi_map.learning
+    left = max(0.0, learning.until - midi_map.clock()) if learning else None
     return {"learning": learning.target if learning else None,
             "learning_args": learning.args if learning else [],
-            "learning_value": learning.value if learning else None}
+            "learning_value": learning.value if learning else None,
+            "learning_left": None if left is None else round(left, 1)}
 
 
 def parameter(p, value, values=None):
@@ -512,6 +523,7 @@ class App:
         projector_windows: the Mappings may open projector windows (projectors.py): the app has
         screens (its window, or the page in a browser), not --no-window's tests and dev."""
         self.folder, self.size, self.patch_path = folder, size, patch
+        first_run.settle(folder)                # before the last patch is kept: a folder from before the note
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
@@ -806,7 +818,8 @@ class App:
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
-                "log_folder": logfile.folder(self.folder)}      # Help > Show the log folder (#347)
+                "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
+                "first_run": first_run.note(self.folder)}     # the first-run note, None once dismissed
 
     @property
     def frame_rate(self):
@@ -898,7 +911,8 @@ class App:
                "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.names(),
                "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
-               "group_library": host.group_library.names() if host is not None else []}
+               "group_library": host.group_library.names() if host is not None else [],
+               "unsaved": host is not None and host.unsaved()}
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
             ctx.update(canvas=list(host.size), layout=host.layout(), history=host.history())
@@ -977,6 +991,7 @@ class App:
                 "group_library": host.group_library.listing(),
                 "mappings": host.mapping_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
+                "unsaved": host.unsaved(patch),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
                 "history": host.history(), "perform": host.perform(),
@@ -987,7 +1002,7 @@ class App:
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None,
-                         "mappings": host.midi_map.mappings(), **learning_state(host.midi_map.learning),
+                         "mappings": host.midi_map.mappings(), **learning_state(host.midi_map),
                          "error": host.midi_map.error}}
 
     def viewer_state(self, host):
@@ -1146,7 +1161,7 @@ class App:
         def resize():
             patch = self.host.patch()
             patch["canvas"] = [w, h]
-            self.host.load_patch(patch)
+            self.host.load_patch(patch, opened=False)     # a new size is an unsaved change
             return self.frame
         ok, result = self.on_frame_thread(resize)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
@@ -1265,7 +1280,9 @@ class App:
             return {"ok": False, "exists": taken, "error": f'there is a patch called "{taken}" already'}
         try:
             with host.lock:
-                name = self.patches.write(name, host.patch())
+                patch = host.patch()
+                name = self.patches.write(name, patch)
+                host.saved(patch)
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
         self.patch_name = name
@@ -1310,7 +1327,8 @@ class App:
                 host.save_patch(path)
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
-        return {"ok": True}
+        self.patch_name = None              # kept as a file, as one opened from a file: the library's
+        return {"ok": True}                 # copy of the name it had doesn't hold these changes
 
     def touchosc_layout(self):
         """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Routers' and
@@ -1726,6 +1744,12 @@ def _handler(app):
                 return self._json({"ok": True})
             if path == "/api/settings":
                 return self._json(app.save_settings(body))
+            if path == "/api/first_run/dismiss":
+                try:
+                    first_run.dismiss(app.folder)
+                except OSError as e:
+                    return self._json({"ok": False, "error": f"Couldn't keep that: {e}"})
+                return self._json({"ok": True})
             if path == "/api/update/install":
                 try:
                     app.updater.install_async(app.stop)     # stops once the new exe is in place

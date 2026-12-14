@@ -22,13 +22,15 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "group_library": [names] (the Group library's, for Export Group),
           "layout": layout.py's layout, "pane_names": {pane id: name},
           "check_updates_on_start": bool,
+          "unsaved": bool, the running patch has changed since it was opened or saved (Host.unsaved):
+          opening another asks first (OPEN_PATCH_CONFIRM),
           "history": {"undo", "redo"}: the labels of the node graph's next Undo and Redo steps, or
           None (Host.history)}
 """
 from . import layout as layout_module
 from .node_graph import TIDY_TIP
 from .projectors import Monitor
-from .projectors import match
+from .projectors import place
 from .projectors import wanted
 
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
@@ -61,9 +63,11 @@ OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node gra
               ("E", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)"),
               ("T", "The Mapping pane's Mapping: its test card, on or off (test_card)")]
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
+OPEN_PATCH_CONFIRM = "The patch running now has changes that aren't saved. Open another in its place, losing them?"
 SEPARATOR = {"separator": True}
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"
 TOUCHOSC_PATCH_URL = "/touchosc/patch.tosc"
+TOUCHOSC_STARTER_LABEL = "Download TouchOSC layout (starter rig)"     # File's; the first-run note names it
 
 
 def _item(label, action=None, args=None, **more):
@@ -108,9 +112,10 @@ def projector_items(outputs, screens):
     an ordinary window, and Close; then Identify, which numbers the screens as listed here."""
     monitors = [Monitor(s["name"], s["x"], s["y"], s["width"], s["height"]) for s in screens]
     items = []
+    placed = place(monitors, {m["id"]: m.get("screen") for m in outputs if wanted(m.get("screen"))})   # as the windows are (#350)
     for m in outputs:
-        screen, on = m.get("screen"), wanted(m.get("screen"))
-        at = match(monitors, screen) if on else None
+        on = wanted(m.get("screen"))
+        at = placed[m["id"]][0] if on else None
         sub = [_item(f"{s['n']}: {s['name']} ({s['width']} × {s['height']})", "projector",
                      {"id": m["id"], "screen": {k: s[k] for k in ("name", "x", "y", "width", "height")}},
                      checked=at is not None and at == monitors[i])
@@ -128,25 +133,27 @@ def projector_items(outputs, screens):
 
 def _file(ctx):
     patches = ctx.get("patches") or []
-    opens = ([_item(n, "patch_open", {"name": n}, checked=n == ctx.get("patch_name")) for n in patches]
+    asks = {"confirm": OPEN_PATCH_CONFIRM} if ctx.get("unsaved") else {}    # MagicLumenSynth#400
+    opens = ([_item(n, "patch_open", {"name": n}, checked=n == ctx.get("patch_name"), **asks) for n in patches]
              or [_item("No saved patches", enabled=False, title="Save a patch to find it here")])
     bundled = ctx.get("bundled") or []
     if bundled:
         opens += [SEPARATOR, _item("Bundled with MagicLumenSynth", enabled=False,
                                    title="They open unsaved: Save as keeps a copy in your patches")]
         about = ctx.get("bundled_descriptions") or {}
-        opens += [_item(n, "patch_open", {"name": n, "bundled": True}, **({"title": about[n]} if about.get(n) else {}))
+        opens += [_item(n, "patch_open", {"name": n, "bundled": True}, **asks,
+                        **({"title": about[n]} if about.get(n) else {}))
                   for n in bundled]
     return [_item("New patch", "patch_new", confirm=NEW_PATCH_CONFIRM),
             _item("Open patch", items=opens),
-            _item("Open file…", "open_file", app_window=True),
+            _item("Open file…", "open_file", app_window=True, **asks),
             _item("Save", "save", {"name": ctx.get("patch_name")}),
             _item("Save as…", "save_as"),
             _item("Save as file…", "save_file", app_window=True),
             SEPARATOR,
             _item("Export TouchOSC layout for this patch", "touchosc_patch", {"url": TOUCHOSC_PATCH_URL},
                   title="Its Routers' and Matrices' basics, its Perform view and its Groups' Controls, one row each"),
-            _item("Download TouchOSC layout (starter rig)", "download", {"url": TOUCHOSC_URL}),
+            _item(TOUCHOSC_STARTER_LABEL, "download", {"url": TOUCHOSC_URL}),
             SEPARATOR,
             _item("Import Group…", "group_import", title="A Group file (Export Group's) into the Group library"),
             _item("Export Group", items=[_item(n, "group_export", {"name": n}) for n in ctx.get("group_library") or []]

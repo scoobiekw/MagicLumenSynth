@@ -47,7 +47,7 @@
   .banner { padding: 6px 14px; border-bottom: 1px solid var(--line); }
   .banner.warn { color: var(--warn); } .banner.bad { color: var(--bad); }
   .banner:empty { display: none; }
-  #updateBanner button { margin-left: 8px; }
+  #updateBanner button, #firstRun button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
   dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
   dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
@@ -125,7 +125,10 @@
   select.pick { width: 1.9em; padding: 2px 0; }      /* every source or display found, beside its text field */
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
   .param.learnable { grid-template-columns: 92px 1fr minmax(88px, max-content) auto; }
-  .midi { display: inline-flex; gap: 2px; } .midi .learning { color: var(--accent); }
+  .midi { display: inline-flex; gap: 2px; }
+  /* armed MIDI learn (#408): filled amber, and the status line names what it waits for */
+  button.learning { background: var(--warn); border-color: var(--warn); color: #1f1300; font-weight: 600; }
+  #learning { color: var(--warn); font-weight: 600; } #learning:not(:empty)::after { content: "  ·  "; color: var(--dim); font-weight: normal; }
   body.no-midi-learn .midi, body.no-midi-learn .midi-buttons { display: none !important; }
   /* a Matrix router's grid (#87): inputs down the side, outputs across the top */
   .matrix { overflow: auto; max-height: 360px; margin: 4px 0; }
@@ -396,8 +399,9 @@
 <div class="banner warn" id="gpuWarning"></div>
 <div class="banner warn" id="sessionError"></div>
 <div class="banner" id="updateBanner"></div>
+<div class="banner" id="firstRun"></div>
 <div id="tiles"></div>
-<footer><span id="status"></span><span id="fps"></span></footer>
+<footer><span id="learning"></span><span id="status"></span><span id="fps"></span></footer>
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
     <div class="box" id="clock">
       <h2>Master clock</h2>
@@ -923,7 +927,7 @@ function midiLearn(addr, value = null, label = "MIDI") {
     learning = midi.learning === key && (midi.learning_value ?? null) == value;
     learn.classList.toggle("learning", learning);
     learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
-    learn.title = learning ? "Move a control on your MIDI controller (click to stop)"
+    learn.title = learning ? "Move a control on your MIDI controller (click or Esc to stop)"
       : (m ? `${m.message === "cc" ? "CC" : "Note"} ${m.number}, channel ${m.channel}, ${m.port}: click to learn another`
            : "MIDI learn: click, then move a control");
     clear.hidden = !m;
@@ -1014,10 +1018,32 @@ function routerSources(inst, state) {
     return w ? named[w.from[0]] || w.from[0] : "";
   });
 }
-function updateMidiLearn(midi) {
+// An armed learn (#408) says in the status line what it waits for, "Learning: Mixer · crossfade
+// (Esc cancels)"; Esc cancels it, and the host gives up by itself after midimap.LEARN_TIMEOUT
+// (learning_left counts down), so a learn left armed can't take a control touched mid-show.
+let midiLearning = null;
+function learningWhat(midi, instances) {
+  const [, id = "", ...rest] = midi.learning.split("/").filter(Boolean);
+  const inst = instances.find(i => i.id.toLowerCase() === id);
+  if (!inst || !rest.length) return [id, ...rest].join(" ").replace(/_/g, " ");
+  const p = (inst.params || []).find(q => q.id.toLowerCase() === rest[0]);
+  const what = [p ? p.name || p.id.replace(/_/g, " ") : rest[0].replace(/_/g, " "), ...rest.slice(1)];
+  if (midi.learning_value != null) what.push(String(midi.learning_value));
+  return `${inst.name} · ${[...what, ...(midi.learning_args || [])].join(" ")}`;
+}
+function updateMidiLearn(midi, instances = []) {
   midiButtons = midiButtons.filter(b => b.wrap.isConnected);
   for (const b of midiButtons) b.update(midi);
+  midiLearning = midi.learning || null;
+  const left = midi.learning_left == null ? "" : `, ${Math.ceil(midi.learning_left)} s left`;
+  $("learning").textContent = midiLearning ? `Learning: ${learningWhat(midi, instances)} (Esc cancels${left})` : "";
 }
+addEventListener("keydown", e => {        // Esc cancels an armed learn, and still does what else it does there
+  if (e.key !== "Escape" || !midiLearning) return;
+  midiLearning = null;
+  $("learning").textContent = "";
+  api("/api/midi/learn", {address: null});            // the host's learn, which is the one that binds
+}, true);
 
 // ---------------------------------------------------------------- Matrix router grid (#87)
 // Inputs down the side and outputs across the top, labelled with the names of the instances
@@ -2093,7 +2119,8 @@ function render(s) {
   renderClock(s.clock);
   renderLink(s.link);
   renderFps(s.fps);
-  $("patchName").textContent = s.patch_name ? `Patch: ${s.patch_name}` : "Patch: not saved";
+  $("patchName").textContent = (s.patch_name ? `Patch: ${s.patch_name}` : "Patch: not saved") + (s.unsaved ? " •" : "");
+  $("patchName").title = s.unsaved ? "Changed since it was opened or saved" : "";
   const sw = $("stageWhite");
   if (document.activeElement !== sw) sw.value = s.stage_white;
   $("stageWhiteVal").textContent = Math.round(s.stage_white) + " K";
@@ -2106,7 +2133,7 @@ function render(s) {
                               : "USB MIDI needs python-rtmidi";
   $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, s.history_memory && s.history_memory.text,
                               `frame ${s.frame}`].filter(Boolean).join("  ·  ");
-  updateMidiLearn(s.midi);
+  updateMidiLearn(s.midi, s.instances);
   groupLibraryPanel.update(s);
   dmxPanel.update(s);
   audioPanel.update();
@@ -2121,7 +2148,7 @@ function render(s) {
 }
 
 // The FPS at the end of the status line, coloured as the host says (live.fps_level): amber when
-// a frame's work takes over the headroom (File > Settings, 90% as it comes) of a frame, red when it
+// a frame's work takes over the headroom (File > Settings, 90% by default) of a frame, red when it
 // takes longer than a frame and the fps drops. "(auto)": Automatic chose the target. "render a / b
 // ms": a frame's full render cycle (live.FrameMeter) against the time a frame has at the target.
 function renderFps(f) {
@@ -2146,6 +2173,20 @@ async function poll() {
 }
 setInterval(() => previewers.forEach(f => f()), 1000 / 30);
 
+// The first-run note (first_run.py, scoobiekw/MagicLumenSynth#410): where the picture goes and
+// where the TouchOSC layout is, in the main window until dismissed, which the host keeps.
+function firstRunNote(note) {
+  const b = $("firstRun");
+  b.textContent = "";
+  if (!note || WINDOW !== "main") return;
+  const ok = Object.assign(document.createElement("button"), {textContent: "Got it", title: "Don't show this again"});
+  ok.onclick = async () => {
+    const r = await api("/api/first_run/dismiss", {}).catch(e => ({ok: false, error: String(e)}));
+    if (r.ok) b.textContent = ""; else alert(r.error);
+  };
+  b.append(note.text, ok);
+}
+
 async function boot() {
   CFG = await api("/api/config");
   document.title = WINDOW === "main" ? CFG.title : `${CFG.title} - ${WINDOW.replace("window", "window ")}`;
@@ -2168,6 +2209,7 @@ async function boot() {
   showMidiLearn();
   menubar.start();
   updates.start();
+  firstRunNote(CFG.first_run);
   $("hostError").textContent = CFG.host_error || "";
   poll();
 }
@@ -2527,7 +2569,7 @@ const menubar = (() => {
     const error = Object.assign(document.createElement("p"), {className: "bad", id: "settingsError"});
     box.append(t, Object.assign(document.createElement("p"), {textContent:
       "Changed ports take effect the next time MagicLumenSynth starts (an update's restart included). "
-      + `As they come: ${Object.keys(labels).map(k => `${labels[k]} ${st.defaults[k]}`).join(", ")}.`}));
+      + `Default: ${Object.keys(labels).map(k => `${labels[k]} ${st.defaults[k]}`).join(", ")}.`}));
     const fed = (STATE && STATE.osc && STATE.osc.feedback && STATE.osc.feedback.targets) || [];
     box.append(Object.assign(document.createElement("h3"), {textContent: "OSC feedback goes to"}),
                Object.assign(document.createElement("p"), {id: "feedbackTargets", textContent: fed.length
@@ -2548,13 +2590,18 @@ const menubar = (() => {
     let tr = ft.insertRow();
     tr.insertCell().textContent = "Frame rate";
     tr.insertCell().append(rate);
-    tr.insertCell().textContent = st.fps_pinned ? `${st.fps_pinned} fps now, given this run` : "Automatic: the fastest that renders within the headroom";
+    const rateSays = tr.insertCell();             // what the chosen rate does, as it's chosen
+    const sayRate = () => rateSays.textContent = st.fps_pinned ? `${st.fps_pinned} fps now, given this run`
+      : rate.value === st.auto ? `Automatic: the fastest of ${st.rates.join(", ")} fps that renders within the headroom`
+      : `${rate.value} fps while a frame renders in time; past that the fps drops`;
+    rate.onchange = sayRate;
+    sayRate();
     tr = ft.insertRow();
     tr.insertCell().textContent = "Headroom";
     tr.insertCell().append(headroom, " %");
     tr.insertCell().textContent = "of a frame the render may take; over it the status line's fps turns amber";
     box.append(ft, Object.assign(document.createElement("p"), {textContent:
-      `The frame rate changes at once. As it comes: ${st.frame_rate_defaults.rate} fps, ${Math.round(st.frame_rate_defaults.headroom * 100)} % headroom.`}));
+      `The frame rate changes at once. Default: ${st.frame_rate_defaults.rate} fps, ${Math.round(st.frame_rate_defaults.headroom * 100)} % headroom.`}));
     box.append(Object.assign(document.createElement("h3"), {textContent: "Quality"}));
     const quality = Object.assign(document.createElement("select"), {id: "quality"});
     for (const q of st.quality_levels) quality.append(new Option(q.name, q.id));
@@ -2570,7 +2617,7 @@ const menubar = (() => {
     sayQuality();
     box.append(qt, Object.assign(document.createElement("p"), {textContent:
       "Lower is faster. Changing how the wires are kept loads the patch again as it is: its feedback and delays start empty. "
-      + `As it comes: ${st.quality_levels.find(q => q.id === st.quality_default.level).name}.`}));
+      + `Default: ${st.quality_levels.find(q => q.id === st.quality_default.level).name}.`}));
     box.append(Object.assign(document.createElement("h3"), {textContent: "History memory"}));
     const [blo, bhi] = st.history_range;
     const budget = Object.assign(document.createElement("input"), {type: "number", min: blo, max: bhi, step: 0.25,
@@ -2581,7 +2628,7 @@ const menubar = (() => {
     tr.insertCell().append(budget, " GB");
     tr.insertCell().textContent = "of GPU memory the modules' past frames may take between them";
     box.append(ht, Object.assign(document.createElement("p"), {textContent:
-      `A module whose history would go over it passes its input through until it fits. As it comes: ${st.history_defaults.budget_gb} GB.`}), error);
+      `A module whose history would go over it passes its input through until it fits. Default: ${st.history_defaults.budget_gb} GB.`}), error);
     const save = async () => {
       const ports = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
       const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100};
@@ -2594,13 +2641,14 @@ const menubar = (() => {
     const defaults = () => {
       for (const k in inputs) inputs[k].value = st.defaults[k];
       rate.value = String(st.frame_rate_defaults.rate);
+      sayRate();
       headroom.value = Math.round(st.frame_rate_defaults.headroom * 100);
       budget.value = st.history_defaults.budget_gb;
       quality.value = st.quality_default.level;
       sayQuality();
       show();
     };
-    const show = () => dialog("Settings", box, [["Save", save], ["As they come", defaults], ["Cancel", null]]);
+    const show = () => dialog("Settings", box, [["Save", save], ["Reset to defaults", defaults], ["Cancel", null]]);
     show();
   }
   async function done(r) {
@@ -3091,7 +3139,7 @@ const groupLibraryPanel = (() => {
     learn.disabled = swap.disabled && !learning;
     learn.classList.toggle("learning", learning);
     learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
-    learn.title = learning ? "Press a note or button on your MIDI controller (click to stop)"
+    learn.title = learning ? "Press a note or button on your MIDI controller (click or Esc to stop)"
                            : "MIDI learn: a note or button that swaps this library Group onto this Group";
   }
   function update(s) {
@@ -3999,7 +4047,7 @@ const mappingPane = (() => {
     const columns = Math.round(Number(blendFields.columns.value)) || 1, rows = Math.round(Number(blendFields.rows.value)) || 1;
     if (!ids.length) return {why: "Check the Mappings to blend"};
     if (columns * rows !== ids.length)
-      return {why: `${columns} across × ${rows} down is ${columns * rows} Mappings, but ${ids.length} are checked`};
+      return {why: `${columns} across × ${rows} down is ${columns * rows} Mappings, but ${ids.length} ${ids.length === 1 ? "is" : "are"} checked`};
     const ask = {ids, columns, rows};
     if (blendFields.ox.value !== "" || blendFields.oy.value !== "")
       ask.overlap_px = [Math.max(Number(blendFields.ox.value) || 0, 0), Math.max(Number(blendFields.oy.value) || 0, 0)];
