@@ -158,10 +158,6 @@ _Avoid_: lag, slew, smoothing
 Inertia the host gives a parameter's changes, such as Geometry's position, rotate and scale: a change starts slowly, eases in and keeps its momentum, where a Glide moves at full speed from the start.
 _Avoid_: smooth transform, damping, easing
 
-**Quality**:
-A module's choice between cheaper and more faithful rendering, set for every module at once by the host's Draft or Show level.
-_Avoid_: LOD, resolution
-
 **Modulator**:
 A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
@@ -372,7 +368,7 @@ _Avoid_: active, live, enabled
 
 **Quality**:
 File > Settings' level, Low, Medium or High: how exactly frames are drawn against how fast. It sets how picture wires are kept (16- or 32-bit) and, at Low, how often previews run.
-_Avoid_: performance mode, preset (one module's settings)
+_Avoid_: performance mode, LOD, resolution, Draft/Show, preset (one module's settings); a module has no quality of its own
 
 **Mix**:
 An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Delay, Edges, Feedback, Geometry, Key).
