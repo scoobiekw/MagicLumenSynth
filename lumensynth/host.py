@@ -712,7 +712,10 @@ class Host:
         outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
                      last frame: the system it sends over ("spout" on Windows, "syphon" on
                      macOS), the sender name, whether it sent, and why
-                     not (no Spout here, a name another Output has) or None
+                     not (no Spout here, a name another Output has) or None; a Video
+                     Out's, NDI Out's or Full Screen's also has "frame": {"size" [w, h],
+                     "from" (the Mapping or Combine whose full-size output it is, or None),
+                     "note" (why it is only the canvas size, or None)} (SendService.frame)
         resolume     the status check that asks Resolume for its tempo: {"address", "port"
                      (its OSC input), "listen_port", "listening" (the port bound, or None),
                      "running", "sent", "error", "listen_error"}
@@ -726,6 +729,10 @@ class Host:
                 outputs.setdefault(k, {})["screen"] = v
             for k, v in self.sends.projectors.statuses().items():   # a Mapping's projector window
                 outputs.setdefault(k, {})["projector"] = v
+            for inst in (g.instances.values() if g is not None else ()):  # the frame each sends (#427)
+                send = inst.send
+                if send is not None and send.frame is not None:
+                    outputs.setdefault(inst.id, {})["frame"] = dict(send.frame)
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
@@ -3356,7 +3363,7 @@ class Host:
         send = inst.send if inst else None
         if send is None:
             raise KeyError(f"{instance_id!r} isn't an Output in the patch")
-        w, h = send.texture.size                # the canvas's, or the Output's own (a Mapping's)
+        w, h = send.texture.size                # the canvas's, or a Mapping's or Combine's own (#427)
         return np.frombuffer(send.texture.read(), np.uint8).reshape(h, w, 4)[::-1].copy()
 
     def release(self):

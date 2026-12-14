@@ -156,7 +156,8 @@ def test_an_output_sends_over_the_platforms_system_whatever_it_was_saved_as(ctx,
         status = host.status()["outputs"]["out1"]
     assert [(s.system, s.name, len(s.frames)) for s in senders.opened] == [(system, "Stage", 1)]
     assert (senders.opened[0].frames[0] == [124, 124, 124, 255]).all()
-    assert status == {"system": system, "sender": "Stage", "sending": True, "error": None}
+    assert status == {"system": system, "sender": "Stage", "sending": True, "error": None,
+                      "frame": {"size": [W, H], "from": None, "note": None}}
 
 
 # --- Senders
@@ -188,8 +189,10 @@ def test_a_patch_with_two_outputs_sends_two_named_senders(ctx):
         lines = live["Lines"].frames[-1]
         assert lines[..., 3].min() == 0 and lines[..., 3].max() == 255      # lines on transparent
         assert host.status()["outputs"] == {
-            "lines": {"system": "spout", "sender": "Lines", "sending": True, "error": None},
-            "grey": {"system": "spout", "sender": "Grey", "sending": True, "error": None}}
+            "lines": {"system": "spout", "sender": "Lines", "sending": True, "error": None,
+                     "frame": {"size": [W, H], "from": None, "note": None}},
+            "grey": {"system": "spout", "sender": "Grey", "sending": True, "error": None,
+                     "frame": {"size": [W, H], "from": None, "note": None}}}
 
 
 def test_renaming_a_sender_over_osc_releases_the_old_name(ctx):
@@ -283,7 +286,8 @@ def test_ndi_out_sends_the_frame_video_out_sends_over_ndi_on_every_platform(ctx,
         status = host.status()["outputs"]["out1"]
     assert [(s.system, s.name, len(s.frames)) for s in senders.opened] == [("ndi", "Stage", 1)]
     assert (senders.opened[0].frames[0] == [124, 124, 124, 64]).all()
-    assert status == {"system": "ndi", "sender": "Stage", "sending": True, "error": None}
+    assert status == {"system": "ndi", "sender": "Stage", "sending": True, "error": None,
+                      "frame": {"size": [W, H], "from": None, "note": None}}
 
 
 def test_video_out_and_ndi_out_can_send_under_the_same_name(ctx):

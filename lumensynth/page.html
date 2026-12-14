@@ -2006,6 +2006,10 @@ function dimIdle(inst) {
 
 // The host's tally (#396): "on_air" (red), "previewed" (green) or "idle", as classes on el.
 const TALLY_WORDS = {on_air: "On air", previewed: "Previewed", idle: "Idle"};
+function frameText(o) {                 // the frame an Output sends (services.py SendService.frame, #427)
+  const f = o && o.frame;
+  return f ? ` · ${f.size[0]}×${f.size[1]}` + (f.note ? `: ${f.note}` : "") : "";
+}
 function showTallyClass(el, inst) {
   el.classList.toggle("on-air", inst.tally === "on_air");
   el.classList.toggle("previewed", inst.tally === "previewed");
@@ -2097,7 +2101,8 @@ function render(s) {
     if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
       u.sends.textContent = inst.media.error || inst.media.status || "";
     if (inst.full_screen) {
-      u.sends.textContent = screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing";
+      u.sends.textContent = (screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing")
+        + frameText(inst.output);
       const list = document.getElementById(`displays-${inst.id}`);
       const want = JSON.stringify(inst.displays);
       if (list && list.dataset.names !== want) {
@@ -2108,7 +2113,8 @@ function render(s) {
     }
     if (inst.sends_over) {
       const o = inst.output;
-      u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "")
+      u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
+        + frameText(o)
         + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
            + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "")
         + (inst.combine ? ` · ${inst.combine.size[0]}×${inst.combine.size[1]}, tiles: `      // a Combine's (combine.py)

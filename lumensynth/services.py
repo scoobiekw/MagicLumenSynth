@@ -20,7 +20,9 @@ light   The instance's Light: its spectral table (spectral.py), from the `light`
           int light_repeats      1: the table repeats every light_extent; 0: past it, E = 0
 
 video   An Output's send (sends.py): after the pass, the instance's main output (a Picture:
-        linear, premultiplied) encoded as the receiver gets it, sRGB RGBA8 with straight alpha
+        linear, premultiplied; but when its input is wired straight from a Mapping or a Combine,
+        that module's own full-size output, highlights rolled off once if either asks, and the
+        frame its size, #427) encoded as the receiver gets it, sRGB RGBA8 with straight alpha
         (until Video in and out measurement, #37, confirms Resolume's convention), is sent under
         the instance's `sender` parameter over the host's video system: Spout on Windows,
         Syphon on macOS (Sends.system, from the platform the host runs on; a patch never says
@@ -274,10 +276,56 @@ class Service:
         service (a later build) keeps receiving here, so cutting to it is instant; only its
         upload to the GPU waits until it runs again."""
 
+    def full_frame(self, inst):
+        """(texture, roll_off): the instance's picture at its own size, linear and premultiplied,
+        that its main output's wire fits into the canvas (a Mapping's or a Combine's), and whether
+        its highlights roll off; an Output wired straight from that output encodes this instead
+        of the wire (SendService). None: it has none, and the wire is its picture."""
+        return None
+
     def release(self):
         pass
 
 
+def full_frame_into(graph, inst, port):
+    """(source instance, texture, roll_off): the full-size frame (Service.full_frame) of what is
+    wired into inst's input `port`, as the wire shows it this frame (graph.through: behind a
+    bypass or a Router's cut too), when that is a main output that has one; else None (nothing
+    wired, a feedback wire, or a module between them)."""
+    wired = inst.wires.get(port)
+    if wired is None or (inst.id, port) in graph.feedback:
+        return None
+    source = graph.through(wired)
+    if source is None:
+        return None
+    src = graph.instances[source[0]]
+    if source[1] != src.manifest.outputs[0].id:
+        return None
+    for service in src.services:
+        frame = service.full_frame(src)
+        if frame is not None:
+            return (src, *frame)
+    return None
+
+
+def _full_frame_upstream(graph, inst):
+    """(instance, texture) nearest upstream of inst, by its wires, that has a full-size frame
+    (Service.full_frame), or None."""
+    seen, todo = {inst.id}, [inst]
+    while todo:
+        nxt = []
+        for i in todo:
+            for src_id, _ in i.wires.values():
+                if src_id in seen or src_id not in graph.instances:
+                    continue
+                seen.add(src_id)
+                src = graph.instances[src_id]
+                frame = next((f for f in (s.full_frame(src) for s in src.services) if f is not None), None)
+                if frame is not None:
+                    return src, frame[0]
+                nxt.append(src)
+        todo = nxt
+    return None
 
 
 class LightService(Service):
@@ -333,13 +381,19 @@ void main() {
 
 class SendService(Service):
     """Encodes an Output's picture into an RGBA8 texture (the frame it sends) and sends it over
-    `system`: None, the host's video system (Spout or Syphon)."""
+    `system`: None, the host's video system (Spout or Syphon). Its picture is its pass's output,
+    at the canvas size, except when its input is wired straight from a module with a full-size
+    frame of its own (a Mapping's or a Combine's: full_frame_into): then that frame, at its own
+    size (#427). frame: {"size": [w, h], "from": that module's id or None, "note": why the frame
+    is only the canvas size when a module upstream has one of another size, or None}, as of the last
+    frame (Host.status's outputs)."""
     system = None
 
     def __init__(self, graph):
         self.graph = graph
         ctx = graph.ctx
         self.texture = self.fbo = None
+        self.frame = None
         self.resize(graph.size)
         self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=ENCODE)
         self.vao = ctx.vertex_array(self.program, [])
@@ -356,11 +410,38 @@ class SendService(Service):
         self.texture = self.graph.ctx.texture(size, 4, dtype="f1")
         self.fbo = self.graph.ctx.framebuffer(color_attachments=[self.texture])
 
-    def after(self, inst, params, on_air):
-        inst.outputs[inst.manifest.outputs[0].id].texture.use(0)
+    def _encode(self, inst, params):
+        """Encode the Output's picture into self.texture, resized to it, and say what it is in
+        self.frame. A full-size frame has had neither its source's highlights nor the Output's
+        own applied: they roll off once, if either rolls off (the wire would have had both)."""
+        direct = full_frame_into(self.graph, inst, inst.manifest.inputs[0].id)
+        if direct is not None:
+            src, picture, roll_off = direct
+            highlights = roll_off or params.get("highlights") == "roll_off"
+            note = None
+        else:
+            src, picture, highlights = None, inst.outputs[inst.manifest.outputs[0].id].texture, False
+            note = self._canvas_note(inst, picture.size)
+        self.resize(picture.size)
+        picture.use(0)
         self.program["picture"].value = 0
+        self.program["highlights"].value = int(highlights)
         self.fbo.use()
         self.vao.render(moderngl.TRIANGLES, vertices=3)
+        self.frame = {"size": list(self.texture.size), "from": src.id if src else None, "note": note}
+
+    def _canvas_note(self, inst, size):
+        """Why a canvas-sized frame isn't a larger one upstream's, or None."""
+        upstream = _full_frame_upstream(self.graph, inst)
+        if upstream is None or tuple(upstream[1].size) == tuple(size):
+            return None
+        src, texture = upstream
+        w, h = texture.size
+        return (f"the canvas size, not {src.name}'s {w} × {h}: wire this Output straight from "
+                f"{src.name} to send its full size")
+
+    def after(self, inst, params, on_air):
+        self._encode(inst, params)
         sends = self.graph.sends
         system = sends.system if self.system is None else self.system
         if on_air:
@@ -395,10 +476,7 @@ class FullScreenService(SendService):
     Spout under a name of its own, and asks for its window on its display while On and on air."""
 
     def after(self, inst, params, on_air):
-        inst.outputs[inst.manifest.outputs[0].id].texture.use(0)
-        self.program["picture"].value = 0
-        self.fbo.use()
-        self.vao.render(moderngl.TRIANGLES, vertices=3)
+        self._encode(inst, params)
         sends = self.graph.sends
         if on_air and params["on"]:
             name = screens.sender_name(inst.id)
@@ -956,6 +1034,11 @@ class MappingService(SendService):
     def projector_screen(self, inst):
         return (inst.extra.get(mapping_module.FIELD) or {}).get("screen")
 
+    def full_frame(self, inst):
+        if self.output is None:                 # it hasn't drawn yet
+            return None
+        return self.output, self.graph.values(inst).get("highlights") == "roll_off"
+
     def release(self):
         for obj in (*self._meshes, self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler, self.blank,
                     self.overlay_vao, self.overlay_program, self.cross_vao, self.cross_program, self.card_vao, self.card_program, self.card, self.pattern, self.blend,
@@ -1184,6 +1267,9 @@ class CombineService(SendService):
     def projector_screen(self, inst):
         field = inst.extra.get(combine_module.FIELD)
         return field.get("screen") if isinstance(field, dict) else None
+
+    def full_frame(self, inst):
+        return None if self.output is None else (self.output, False)     # its Mappings' highlights are done
 
     def release(self):
         for obj in (self.tile_vao, self.tile_program, self.label_vao, self.label_program, self.labels,
