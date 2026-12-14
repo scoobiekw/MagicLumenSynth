@@ -320,6 +320,7 @@ class Session:
         self.delay = delay
         self.error = None            # why the last patch didn't reopen, for the UI
         self._lock = threading.Lock()
+        self._writing = threading.Lock()  # one save at a time, so an older one never lands last
         self._timer = None
         self._dirty = False
 
@@ -348,14 +349,17 @@ class Session:
             self._timer.start()
 
     def flush(self):
-        with self._lock:
-            dirty, self._dirty, self._timer = self._dirty, False, None
-        if not dirty:
-            return
-        try:
-            patch_file.write(self.path, self.host.patch())
-        except (OSError, RuntimeError, TypeError, ValueError):
-            pass                     # a full or read-only disk mustn't stop the show
+        # Held across the write: close()'s flush waits for a timed save that is still writing,
+        # then writes any change made meanwhile, so nothing is lost when the app quits (#100).
+        with self._writing:
+            with self._lock:
+                dirty, self._dirty, self._timer = self._dirty, False, None
+            if not dirty:
+                return
+            try:
+                patch_file.write(self.path, self.host.patch())
+            except (OSError, RuntimeError, TypeError, ValueError):
+                pass                 # a full or read-only disk mustn't stop the show
 
     def close(self):
         if self._changed in self.host.listeners:
@@ -364,5 +368,5 @@ class Session:
             timer = self._timer
         if timer is not None:
             timer.cancel()
-            timer.join()            # a write already under way finishes before we exit
+            timer.join()
         self.flush()
