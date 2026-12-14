@@ -69,7 +69,7 @@
   button.small { padding: 0 5px; }
   #tap { width: 100%; padding: 8px; font-size: 14px; margin-top: 4px; }
   select, input[type=number], input[type=text] { background: #0f1114; color: var(--text); border: 1px solid #343a43; border-radius: 4px; padding: 2px 4px; font: inherit; }
-  #instances { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; padding: 0 12px 12px; }
+  #instances { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 12px 12px; }   /* one column, however wide the pane */
   .instance .head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 6px; }
   .instance .thumb { width: 120px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border: 1px solid var(--line); }
   .instance .thumb.idle { opacity: 0.35; }
