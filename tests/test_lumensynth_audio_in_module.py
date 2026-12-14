@@ -295,3 +295,36 @@ def test_an_audio_input_wired_from_another_picture_reads_its_red_resampled(ctx, 
         through = host.read_output("fx2")
         assert np.allclose(srgb_decoded(through)[0, :, 2], 0.5, atol=0.01)      # still 512 bins
         assert abs(srgb_decoded(through)[0, :, 0].argmax() - first.argmax()) <= 1
+
+
+# ---------------------------------------------------------------- MilkDrop and NestDrop presets
+
+EARS = "[preset00]\nfDecay=0\nper_frame_1=q1 = bass;\n"
+
+
+def test_a_milkdrop_preset_follows_its_chosen_audio_in_else_the_first_else_the_settings(ctx, streams, tmp_path):
+    (tmp_path / "Ears.milk").write_text(EARS)
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR], shader_dirs=[str(tmp_path)]) as host:
+        host.load_patch(patch({"id": "md", "module": "milkdrop_ears"}))
+        host.run_frame()
+        milk = host.service("md", "milkdrop")
+        assert milk.listens_to(host.graph.values(host.graph.instances["md"])) == "audio"    # as before Audio In
+        host.load_patch(patch(audio_in("a1", "Mic"), audio_in("a2", "Line"),
+                              {"id": "md", "module": "milkdrop_ears", "params": {"audio_in": "a2"}},
+                              {"id": "md2", "module": "milkdrop_ears"}))
+        host.run_frame()
+        values = host.graph.values
+        assert host.service("md", "milkdrop").listens_to(values(host.graph.instances["md"])) == "a2"
+        assert host.service("md2", "milkdrop").listens_to(values(host.graph.instances["md2"])) == "a1"
+        for start in range(0, 40):              # quiet, then a kick on Line only: md hears it, md2 doesn't
+            loud = start == 39
+            streams["Mic"].feed(sine(100, HOP * 2, 0.01, start * HOP * 2))
+            streams["Line"].feed(sine(100, HOP * 2, 1.0 if loud else 0.01, start * HOP * 2))
+            settle(host, "a1")
+            settle(host, "a2")
+            host.set_time(start / 30)
+            host.run_frame()
+            host.read_output("md")              # off air: each runs when read
+            host.read_output("md2")
+        assert host.service("md", "milkdrop").frame_vars["bass"] > 2.0
+        assert host.service("md2", "milkdrop").frame_vars["bass"] == pytest.approx(1.0, abs=0.2)
