@@ -2642,12 +2642,14 @@ const menubar = (() => {
       const r = await done(await winApi().save_touchosc_layout());
       if (r && r.ok) dialog("TouchOSC layout saved", r.path);
     },
-    touchosc_patch: async a => {    // #398: this patch's layout: its Perform view and its Groups' Controls, nothing else
-      const shown = ((STATE && STATE.perform) || []).length
+    touchosc_patch: async a => {    // #398: its Routers' and Matrices' basics, its Perform view and its Groups' Controls
+      const routing = ((STATE && STATE.instances) || []).filter(i => i.matrix
+        || ((i.inputs || []).length && CFG.router.buses.every(b => i.params.some(p => p.id === b)))).length;
+      const shown = routing + ((STATE && STATE.perform) || []).length
         + ((STATE && STATE.graph && STATE.graph.groups) || []).reduce((n, g) => n + (g.controls || []).length, 0);
       if (!shown) {
-        dialog("Nothing to export yet", "The TouchOSC layout holds the Perform view's controls and the Controls each Group "
-          + "shows. Right-click a parameter > Show in Perform view (or Show on Group), then export again.");
+        dialog("Nothing to export yet", "The TouchOSC layout holds each Bus router's and Matrix's basic controls, the Perform view's "
+          + "controls and the Controls each Group shows. Right-click a parameter > Show in Perform view (or Show on Group), then export again.");
         return;
       }
       if (!winApi()) { location.href = a.url; return; }

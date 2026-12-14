@@ -1311,8 +1311,8 @@ class App:
         return {"ok": True}
 
     def touchosc_layout(self):
-        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view's
-        controls and its Groups' Controls): (bytes, {"laid_out", "left_out"}, file name),
+        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Routers' and
+        Matrices' basics, its Perform view's controls and its Groups' Controls): (bytes, {"laid_out", "left_out"}, file name),
         or None without a Host."""
         host = self.host
         if host is None:

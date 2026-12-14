@@ -234,16 +234,32 @@ def picked_for_the_show(host):
     return iid, pid
 
 
-def test_the_patch_layout_holds_only_the_perform_view_and_the_groups_controls(host):
-    # the user's ask: nothing but what the show picked, so the tablet matches the Perform view
+def test_the_patch_layout_holds_the_routing_basics_the_perform_view_and_the_groups_controls(host):
+    # the user's ask: each Bus router's and Matrix's basic controls, then only what the show picked
     blob, info = patch_layout(host)
-    assert info == {"laid_out": 0, "left_out": []}                  # the starter rig picks nothing
+    basics = 2 * len(touchosc_export.BUS_BASICS)                        # the rig's two Bus routers
+    assert info == {"laid_out": basics, "left_out": []}
+    named = [n for t, n, _, _, _ in controls(blob) if t in ("BUTTON", "RADIO", "FADER")]
+    assert not any(n.startswith("mixer_") for n in named)               # no Mixer unless picked
     iid, pid = picked_for_the_show(host)
     host.apply_edits([{"op": "show_in_perform", "param": [iid, pid]}])     # in both: laid out once
     blob, info = patch_layout(host)
-    assert info == {"laid_out": len(SHOW) + 1, "left_out": []}
+    shown = [p for p in SHOW if p[1] not in ("program", "take", "quantize")]      # routera's: already basics
+    assert info == {"laid_out": basics + len(shown) + 1, "left_out": []}
     named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
-    assert f"{iid}_{pid}" in named and "routera_preview" not in named and "routerb_program" not in named
+    assert f"{iid}_{pid}" in named and "mixer_crossfade" in named
+
+
+def test_a_matrix_brings_its_input_for_each_output_take_and_quantize(host):
+    host.add_instance({"id": "matrix1", "module": "matrix"})
+    blob, info = patch_layout(host)
+    m = host.graph.instances["matrix1"]
+    crosspoints = [p.id for p in m.manifest.parameters if p.port is not None and p.port[0] == "output"]
+    assert crosspoints
+    assert {a for a, _, _ in rows(blob)} >= {f"/lumensynth/matrix1/{c}" for c in crosspoints}
+    sends = {m_["path"] for _, _, msgs, _, _ in controls(blob) for m_ in msgs if m_["send"]}
+    assert {"/lumensynth/matrix1/take", "/lumensynth/matrix1/use_take"} <= sends
+    assert "/lumensynth/matrix1/quantize" in {a for a, _, _ in rows(blob)}
 
 
 def test_the_patch_layout_lays_out_its_routers_and_mixer_and_each_address_answers(host):
@@ -253,7 +269,7 @@ def test_the_patch_layout_lays_out_its_routers_and_mixer_and_each_address_answer
     assert {"/lumensynth/routera/take", "/lumensynth/routerb/take", "/lumensynth/mixer/crossfade/norm",
             "/lumensynth/mixer/auto", "/lumensynth/mixer/bypass"} <= sends
     assert {a for a, _, _ in rows(blob)} >= {"/lumensynth/routera/program", "/lumensynth/routera/quantize"}
-    assert info == {"laid_out": len(SHOW) + 1, "left_out": []}
+    assert info["left_out"] == []
     for _, name, msgs, _, _ in controls(blob):
         for m in (m for m in msgs if m["send"]):
             for value in (m["args"][0] if m["args"] else [None]):
@@ -277,9 +293,9 @@ def test_with_a_perform_view_the_patch_layout_is_its_entries_in_order_and_leaves
                       {"op": "show_in_perform", "param": ["routera", "take"]},
                       {"op": "show_in_perform", "param": ["mixer", "bypass"]}])
     blob, info = patch_layout(host)
-    assert info == {"laid_out": 3, "left_out": []}
+    assert info == {"laid_out": 2 * len(touchosc_export.BUS_BASICS) + 2, "left_out": []}   # routera's Take: a basic
     named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
-    assert named == ["mixer_crossfade", "routera_take", "mixer_bypass"]
+    assert named[-2:] == ["mixer_crossfade", "mixer_bypass"] and named.count("routera_take") == 1
     assert prop_of("mixer_bypass", "buttonType", blob) == "2"          # on/off, following the host
     labels = [n for n in tree(blob).iter("node") if prop(n, "name") == "mixer_crossfade_name"]
     assert labels and "Fade" in ET.tostring(labels[0], encoding="unicode")

@@ -145,7 +145,7 @@ def _file(ctx):
             _item("Save as file…", "save_file", app_window=True),
             SEPARATOR,
             _item("Export TouchOSC layout for this patch", "touchosc_patch", {"url": TOUCHOSC_PATCH_URL},
-                  title="Its Perform view's controls and its Groups' Controls, one row each"),
+                  title="Its Routers' and Matrices' basics, its Perform view and its Groups' Controls, one row each"),
             _item("Download TouchOSC layout (starter rig)", "download", {"url": TOUCHOSC_URL}),
             SEPARATOR,
             _item("Import Group…", "group_import", title="A Group file (Export Group's) into the Group library"),

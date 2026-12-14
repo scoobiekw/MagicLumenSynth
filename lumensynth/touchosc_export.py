@@ -19,6 +19,7 @@ import uuid
 import zlib
 
 from . import groups
+from . import matrix
 from . import perform
 from .bus_router import is_bus_router
 from .host import PARAM_ADDRESS
@@ -277,14 +278,33 @@ ROW_H, GAP, TOP = 64, 8, 52             # a row's height, the space between rows
 PATCH_COLOURS = [(0.10, 0.55, 0.60), (0.50, 0.30, 0.70), (0.85, 0.50, 0.15), (0.20, 0.55, 0.25), (0.65, 0.25, 0.30)]
 BUS_INPUTS = ("program", "preview")     # a Bus router's choice of input: a row of its inputs
 SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}
+BUS_BASICS = ("program", "preview", "take", "quantize")
+MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
 
 
-def picked(patch):
-    """The (instance, parameter, name or None) the layout lays out: the Perform view's controls, then
-    each Group's Controls (those it exposes), each once, in that order. Nothing else: a patch with
-    neither gives an empty layout."""
+def basics(inst):
+    """The parameter ids of a Bus router's or a Matrix's basic controls, always in the layout: a Bus
+    router's inputs on Program and Preview, Take and Quantize; a Matrix's input for each output,
+    Take, Use take and Quantize. () for any other box."""
+    if is_bus_router(inst):
+        return BUS_BASICS
+    if matrix.is_matrix(inst):
+        return tuple(p.id for p in inst.manifest.parameters if _crosspoint(inst, p)) + MATRIX_BASICS
+    return ()
+
+
+def _crosspoint(inst, p):
+    return matrix.is_matrix(inst) and p.port is not None and p.port[0] == matrix.CROSSPOINT
+
+
+def picked(patch, instances=None):
+    """The (instance, parameter, name or None) the layout lays out, each once: each Bus router's and
+    Matrix's basics (`instances`: {id: the Host's instance}, to find them), then the Perform view's
+    controls, then each Group's Controls (those it exposes). Nothing else."""
     out, seen = [], set()
-    entries = [(e["param"], e.get("name")) for e in perform.of(patch)]
+    entries = [((i["id"], pid), None) for i in patch["instances"]
+               for pid in basics(instances[i["id"]]) if instances and i["id"] in instances]
+    entries += [(e["param"], e.get("name")) for e in perform.of(patch)]
     entries += [(c["param"], c.get("name")) for g in groups.of(patch) for c in g.get("controls", [])]
     for (iid, pid), name in entries:
         if (iid, pid) not in seen:
@@ -301,7 +321,7 @@ def _readable(pid):
 def _control(key, inst, p, frame, colour):
     """The control for parameter p of `inst` in `frame`, or None for a type that has none."""
     address = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
-    if is_bus_router(inst) and p.id in BUS_INPUTS:
+    if (is_bus_router(inst) and p.id in BUS_INPUTS) or _crosspoint(inst, p):     # a row of its inputs
         return row(key, "numbers", address, [("1", "1"), ("2", "2")], frame, colour,
                    count=ROUTER_INPUTS.format(instance=inst.id))
     if p.type == "float":
@@ -321,7 +341,7 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
     and how many it left out: (bytes, {"laid_out": n, "left_out": [(instance, parameter), ...]}).
     `instances`: {id: the Host's instance} (its manifest and name)."""
     entries, left_out = [], []
-    for iid, pid, name in picked(patch):
+    for iid, pid, name in picked(patch, instances):
         inst = instances.get(iid)
         p = inst.manifest.parameter(pid) if inst is not None else None
         if p is None or p.type not in ("float", "choice", "toggle", "trigger"):
