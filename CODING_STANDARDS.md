@@ -2,6 +2,8 @@
 
 Ruff and pytest enforce the mechanical rules. These are the judgement calls.
 
+One of the mechanical ones: imports are one name per line (`from . import a` then `from . import b`, never `from . import a, b`), sorted, which ruff enforces (`python -m ruff check --fix .` rewrites them). Many sessions add modules in parallel, and two branches that each add a name to one shared import line conflict, where two added lines merge cleanly.
+
 ## Renderers agree with Magic Moire Studio
 
 The Pattern module (`lumensynth/modules/pattern/`) draws Magic Moire Studio's patterns by including its `shaders/MoireField.glsl` unchanged, from the `vendor/MagicMoireStudio` submodule, and sizes everything by the canvas's long side; the Mixer (`lumensynth/modules/mixer/`) blends two pictures with that file's `blendLayers()`. Magic Moire Studio's other renderers (NumPy in `moire_studio.py`, `blend.py`, its live output, its WebGL preview and its Resolume plugins) must agree with that file, and so must these two: `tests/test_lumensynth_host.py` checks Pattern against `moire_studio.py`'s frames and `tests/test_lumensynth_mixer.py` checks the Mixer against `blend.py`'s `blend_np()`. Never edit the submodule's files here: a pattern or blending change is made in Magic Moire Studio (where its `blend.py` docstring says what else to update), then taken here by moving the submodule to that commit, which re-runs these tests. The shared contract: +x moves right, +y moves down, a positive angle turns clockwise, and the pattern centre sits at the frame centre plus the offset.
