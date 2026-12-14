@@ -83,6 +83,44 @@ def live(graph):
                             if inst.send is not None or any(s.watched for s in inst.services)])
 
 
+def seen(graph):
+    """The ids of the instances whose picture an Output sends: what the page marks on air (#396).
+    Like live(), but following the port each wire leaves from, so a Router passes on only the
+    input its wired output shows: a Bus router's Preview input runs every frame (live, to be ready
+    for a Take) but isn't seen until the Take. Watched instances (a Tracker) aren't seen."""
+    found, done = set(), set()
+    todo = [(inst.id, None) for inst in graph.instances.values() if inst.send is not None]
+    while todo:
+        key = todo.pop()
+        if key in done or key[0] not in graph.instances:
+            continue
+        done.add(key)
+        found.add(key[0])
+        todo += [w for w in _feeds(graph, graph.instances[key[0]], key[1]) if w not in done]
+    return found
+
+
+def _feeds(graph, inst, port):
+    """The (instance id, output port) wires inst's output `port` (None: every output) takes its
+    picture from this frame: _reads, by port."""
+    if viewers.is_viewer(inst):
+        return []
+    if graph.bypassed(inst):
+        main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
+        return [tuple(inst.wires[main])] if main in inst.wires else []
+    if routers.of(inst) is not None:
+        chosen = routers.selected(inst, graph.values(inst))
+        shown = set(chosen.values()) if port is None else {chosen.get(port)}
+        inputs = {p.id for p in inst.manifest.inputs}
+        return [tuple(w) for p, w in inst.wires.items() if p in shown or p not in inputs]
+    unread = inst.manifest.unread
+    out = set()
+    if unread:
+        values = graph.values(inst)
+        out = {p for p, pid, n in unread if values[pid] == n}
+    return [tuple(w) for p, w in inst.wires.items() if p not in out]
+
+
 def previewed(graph, watching=()):
     """The ids of the instances the window shows or a Bus router keeps lined up, with what feeds
     them: those of them that aren't on air run as previews."""

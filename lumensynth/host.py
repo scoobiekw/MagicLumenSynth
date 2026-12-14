@@ -87,6 +87,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            at its quantize point
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
     /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
+    /lumensynth/<router>/take/pending      feedback only: 1 while a Take waits for its quantize point
+                                           (armed), 0 once it lands; a Matrix's take too (#395)
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
     /lumensynth/<group>/swap <name>        Swap (swap.py): the Group's inside becomes the library
                                            Group <name>; it keeps its id, name and the wires on its
@@ -199,7 +201,7 @@ control message setting that float stops the fade (fades.py).
 Only what is on air or watched runs (on_air.py): an instance whose picture reaches an Output, an
 instance the window shows (watch) or a Router's selected Program or Preview input. The rest is
 idle and does no GPU work, while its glides, rates and modulators move on; status()["ran"] says
-what ran.
+what ran, and status()["on_air"] which of it was on air.
 A Viewer (viewers.py) shows its wire or the last Preview (the last Router Preview change, or the
 instance last clicked: choose_preview); viewers() says what each shows. A Viewer in watch (a
 shown one) runs what it shows; an unshown one keeps nothing running.
@@ -336,6 +338,7 @@ TAP = PREFIX + "/tap"                           # host-level addresses: two part
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
+PENDING = "/pending"                            # feedback only, after a Take's address: 1 while it waits
 LINK_ADDRESS = PREFIX + "/link"                 # Ableton Link on (1) or off (0)
 LINK_FILE = "link.json"                         # the settings folder's: {"enabled": bool}
 FRAME_RATE_ADDRESS = PREFIX + "/frame_rate"     # 60, 50, 30, 25 or auto (settings.check_frame_rate)
@@ -486,6 +489,13 @@ def _wired(wires):
             if isinstance(port, (list, tuple)) and len(port) == 2 and isinstance(port[1], str):
                 found.setdefault(port[0], set()).add(port[1])
     return ins, outs
+
+
+def armable(inst, p):
+    """Whether Trigger p of inst is a Take, which a page or controller shows armed while it waits for
+    its quantize point (scoobiekw/MagicLumenSynth#395): a Bus router's (it swaps two parameters) or a
+    Matrix router's."""
+    return bool(p.swaps) or (p.id == matrix_module.TAKE and matrix_module.is_matrix(inst))
 
 
 class Host:
@@ -698,6 +708,7 @@ class Host:
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
+                    "on_air": sorted(g.aired) if g is not None else [],
                     "clock": self.clock.status(self.time),
                     "link": self.link.status(),
                     "transport": self.transport.status(),
@@ -1393,11 +1404,30 @@ class Host:
             self._fire(inst, p, quantize)
         self._changed()
 
+    def _waiting(self):
+        """The Triggers fired and waiting for their point (host locked): {(id(instance), trigger id)}."""
+        return {(id(inst), tid) for _, inst, tid, value in self._queued if value is None}
+
+    def pending(self, instance_id):
+        """The ids of an instance's Triggers that were fired and wait for their point (a Take
+        armed for the next beat or bar), for the page to show them armed."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            return sorted(tid for key, tid in self._waiting() if inst is not None and key == id(inst))
+
     def _quantize(self, inst, p):
         return p.quantize if p.quantize in QUANTIZE else inst.values.targets[p.quantize]
 
     def _fire(self, inst, p, quantize=None, value=None):
-        """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point."""
+        """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point. A
+        Take that swaps (a Bus router's) fired again while it waits is called off instead: two
+        swaps would cancel out anyway, and the page and a controller then stop showing it armed
+        at once (scoobiekw/MagicLumenSynth#395)."""
+        if value is None and p.swaps:
+            mine = [q for q in self._queued if q[1] is inst and q[2] == p.id and q[3] is None]
+            if mine:
+                self._queued = [q for q in self._queued if q is not mine[-1]]
+                return True
         quantize = quantize or self._quantize(inst, p)
         beat, bar = self.clock.beat, self.clock.beats_per_bar
         point = {"immediate": -math.inf, "next_beat": math.floor(beat) + 1,
@@ -3006,9 +3036,13 @@ class Host:
         (/lumensynth/measure/<name> <value>, measure_address), feedback only."""
         out = []
         with self.lock:
+            waiting = self._waiting()
             for inst in (self.graph.instances.values() if self.graph else ()):
                 for p in inst.manifest.parameters:
                     if p.type == "trigger":
+                        if armable(inst, p):            # a Take: armed while it waits for its point
+                            out.append((PARAM_ADDRESS.format(instance=inst.id, param=p.id) + PENDING,
+                                        [int((id(inst), p.id) in waiting)]))
                         continue
                     addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
                     mod = inst.values.mods.get(p.id)

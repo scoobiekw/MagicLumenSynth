@@ -1593,3 +1593,25 @@ def test_add_shader_takes_a_presets_path_and_says_which_images_it_couldnt_find(a
     assert os.path.isfile(os.path.join(milk, "Path Clouds.milk")) and os.path.isfile(os.path.join(milk, "textures", "clouds.png"))
     r = app.post("/api/shader", {"path": str(md2 / "presets" / "Gone.milk")})
     assert r["ok"] is False and "there is no file" in r["error"]
+
+
+# --- The tally, an armed Take and Bypass where it can't be missed (scoobiekw/MagicLumenSynth#395-#397)
+
+def test_the_state_says_what_is_on_air_and_which_take_waits_and_the_page_shows_them(app):
+    assert app.control("/lumensynth/routera/quantize", "next_bar")["ok"]
+    state = app.json("/api/state")
+    assert instance(state, "output1")["on_air"] and instance(state, "mixer")["on_air"]
+    assert not instance(state, "routerb")["on_air"]           # the Mixer is fully on A: B isn't seen
+    assert instance(state, "routera")["pending"] == []
+    assert app.control("/lumensynth/routera/take")["ok"]
+    assert instance(app.json("/api/state"), "routera")["pending"] == ["take"]
+    assert app.control("/lumensynth/routera/take")["ok"]       # pressed again: called off
+    assert instance(app.json("/api/state"), "routera")["pending"] == []
+    assert app.control("/lumensynth/routera/quantize", "next_beat")["ok"]
+    assert app.json("/api/config")["bypass"] == "bypass"
+    page = app.get("/")[0].decode()
+    for hook in ("showTally(u, inst)", "bypass-toggle", "bypassSelected()", 'classList.toggle("armed"',
+                 'classList.toggle("on-air"'):
+        assert hook in page, hook
+    assert ["B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"] \
+        in app.json("/api/menu?window=main")["shortcuts"]

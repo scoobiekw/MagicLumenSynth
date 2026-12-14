@@ -352,6 +352,7 @@ class Graph:
         self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
         self.preview_every = 1  # previews (on_air.py) run every n-th frame (the Host's: its Quality)
         self.ran = set()        # the instance ids not idle on the last frame: on air or previewed
+        self.aired = set()      # those an Output sends (on_air.seen), for the page's tally (#396)
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
         self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
         self.map_selected = {}  # Mapping id -> the surface its editor has selected (the Host's)
@@ -518,6 +519,7 @@ class Graph:
         self.frame_time = time
         self.frame += 1
         with self.values_held():
+            aired = on_air.seen(self)       # what an Output sends, for the page's tally (#396)
             if everything:
                 active = kept = set(self.instances)
             else:
@@ -530,7 +532,7 @@ class Graph:
                 if inst.id not in active:
                     for service in inst.services:
                         service.idle(inst)
-        self.ran, self._fresh = kept, set(active)
+        self.ran, self._fresh, self.aired = kept, set(active), set(aired)
         self.time = time
         if self.on_air:
             self.sends.end_frame(set(self.instances))

@@ -286,6 +286,7 @@ from .live import AutoRate
 from .live import FrameMeter
 from .live import fps_readout
 from .live import run_live
+from .manifest import BYPASS
 from .manifest import HISTORY_PRECISION
 from .manifest import QUANTIZE_LABELS
 from .matrix import MAX_CELL
@@ -794,6 +795,7 @@ class App:
                            "viewer_prefix": layout.VIEWER_PANE_PREFIX,
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
+                "bypass": BYPASS.id,            # the host's Bypass parameter, switched from a card's header (#397)
                 "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
                             "mesh_most": mesh_module.MOST},           # and its mesh's rows and columns
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
@@ -924,6 +926,9 @@ class App:
                               **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
+                              "on_air": raw["id"] in status["on_air"],     # else previewed, unless idle (#396)
+                              **({"pending": host.pending(raw["id"])} if inst and is_bus_router(inst) or
+                                 inst and is_matrix(inst) else {}),        # its Take armed (#395)
                               "bypassed": bool(inst is not None and host.graph.bypassed(inst)),
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,

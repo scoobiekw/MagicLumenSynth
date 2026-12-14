@@ -67,6 +67,17 @@ def frame(host, t):
     return set(host.status()["ran"])
 
 
+def test_status_says_which_of_what_ran_was_on_air_and_which_only_previewed(ctx):
+    # scoobiekw/MagicLumenSynth#396: the page's tally, red for on air and green for previewed
+    with make_host(ctx) as host:
+        host.load_patch(RIG)
+        assert frame(host, 0.1) == {"router1", "out1", "flat1", "flat2"}
+        assert set(host.status()["on_air"]) == {"router1", "out1", "flat1"}     # flat2: Preview only
+        host.apply_control_message("/lumensynth/router1/bypass", [1])           # input 1 straight through
+        frame(host, 0.2)
+        assert set(host.status()["on_air"]) == {"router1", "out1", "flat1"}
+
+
 def test_a_chain_on_an_unselected_router_input_doesnt_run_until_it_is_selected(ctx):
     with make_host(ctx) as host:
         host.load_patch(RIG)
