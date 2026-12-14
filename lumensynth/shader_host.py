@@ -227,6 +227,7 @@ class ShaderService:
         self.black = None
         self.convert = self.convert_vao = None
         self.audio_convert = self.audio_convert_vao = None
+        self.sample_rate = 44100.0  # iSampleRate: an Audio In's wired into an audio input, else Shadertoy's
         self.frames = 0             # FRAMEINDEX / iFrame
         self.last_time = None
         self.origin = None          # the time parameter's position at its first frame: TIME counts from it
@@ -351,8 +352,12 @@ class ShaderService:
         size = self.graph.size
         layouts = self._audio_layouts(inst, shader)
         self.audio = {}
+        self.sample_rate = 44100.0
         for port in inst.manifest.inputs:
             if port.id in layouts:
+                service = self._audio_in(inst, port.id)
+                if service is not None and service.audio is not None and service.audio.samplerate:
+                    self.sample_rate = float(service.audio.samplerate)     # iSampleRate: what its bins span
                 tex = self._audio_input(inst, port.id, layouts[port.id], unit)
                 if tex is not None:
                     self.audio[port.id] = tex
@@ -441,7 +446,7 @@ class ShaderService:
                       "iTime": now, "iTimeDelta": delta, "iFrame": self.frames,
                       "iFrameRate": 1.0 / delta if delta > 0 else 60.0,
                       "iResolution": (float(target.size[0]), float(target.size[1]), 1.0),
-                      "iDate": (today.year, today.month - 1, today.day, seconds), "iSampleRate": 44100.0,
+                      "iDate": (today.year, today.month - 1, today.day, seconds), "iSampleRate": self.sample_rate,
                       "iChannelTime": [now] * 4}
             if mouse is not None:
                 values["iMouse"] = mouse

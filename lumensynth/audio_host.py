@@ -23,8 +23,10 @@ audio device of its own, analysed by an AudioIn (audio.py), as Measurements and 
   A hosted shader's audio input (ISF `audio`/`audioFFT`, a Shadertoy audio channel) wired from
   one of its outputs reads its own layout from native(): shader_host.py.
 - It captures whether it runs or idles (its Measurements keep coming for Followers); only the
-  upload waits until it runs. A live edit hands its capture on (take_over), so the device never
-  reopens; release closes it.
+  upload waits until it runs. A device that wouldn't open, or stopped, is tried again every
+  RETRY seconds. A live edit hands its capture on (take_over), so the device never reopens (the
+  new graph's warm-up opens nothing); release closes it. An Audio In named "audio" offers its
+  Measurements as "audio (Audio In)/level", ... (prefix), clear of the Audio settings' own.
 
 `stream_factory`, `query` and `outputs` (class attributes) stand in for sounddevice and
 soundcard in tests, as AudioIn's do.
@@ -41,6 +43,7 @@ OUTPUT_MARK = " (what it plays)"
 EDGES = ("edge_1", "edge_2", "edge_3", "edge_4")
 LIST_FOR = 5.0                  # s a device list is kept before it is asked again
 LAYOUTS = ("spectrum", "wave", "shadertoy")
+RETRY = 2.0                     # s between tries to open a device that wouldn't open or stopped
 _listed = {"at": None, "devices": []}
 
 
@@ -81,6 +84,12 @@ def wanted(value, settings):
     return {"device": value, "api": "", "kind": "input"}
 
 
+def prefix(name):
+    """What an Audio In called `name` names its Measurements with: its name, unless that is
+    "audio", the Audio settings' own (audio/level, ...), which it would collide with."""
+    return name if name != "audio" else "audio (Audio In)"
+
+
 def edges(params):
     """The four band edges (Hz), in order."""
     return sorted(float(params[e]) for e in EDGES)
@@ -100,22 +109,27 @@ class AudioInService:
         self.textures = {}          # "spectrum", "wave", "shadertoy" -> its texture
         self.bands = (0.0, 0.0, 0.0, 0.0)
         self.frame = None           # the graph frame its textures were uploaded on
+        self._retry_at = None       # when to try a device again that wouldn't open or stopped
+        self._held = None           # (graph frame, (values, spectrum)) idle() took that frame
         self._handed = False
 
     # ---------------------------------------------------------------- each frame
     def _tick(self, inst, params):
         if self.audio is None:
             self.audio = audio.AudioIn(self.graph.measurements, stream_factory=self.stream_factory, query=self.query,
-                                       outputs=self.outputs, prefix=inst.name, group=inst.name)
+                                       outputs=self.outputs, prefix=prefix(inst.name), group=inst.name)
             self.name = inst.name
         elif inst.name != self.name:
-            self.audio.rename(inst.name, inst.name)
+            self.audio.rename(prefix(inst.name), inst.name)
             self.name = inst.name
         want = {**wanted(params["device"], getattr(self.graph, "audio_settings", None)),
                 "trim": float(params["trim"]), "edges": edges(params)}
-        if want != self.applied:            # only on a change: opening lists the devices
+        now = time.monotonic()
+        retry = self.audio.error is not None and want["device"] and (self._retry_at is None or now >= self._retry_at)
+        if want != self.applied or retry:   # a change, or now and then while it won't open: opening lists the devices
             self.applied = want
             self.audio.configure(want)
+            self._retry_at = now + RETRY if self.audio.error is not None else None
 
     def _texture(self, key, size):
         tex = self.textures.get(key)
@@ -126,7 +140,15 @@ class AudioInService:
         return tex
 
     def _upload(self):
-        values, spectrum, wave = self.audio.take_frame()
+        if self.audio is None:              # the warm-up: silence
+            values = dict.fromkeys(audio.MEASURES, 0.0)
+            spectrum, wave = np.zeros(audio.SPECTRUM_BINS), np.full(audio.WAVE_SAMPLES, 0.5)
+        else:
+            values, spectrum, wave = self.audio.take_frame()
+            if self._held is not None and self._held[0] == self.graph.frame:   # idle this frame, then read
+                held_values, held_spectrum = self._held[1]
+                values = {k: max(v, held_values[k]) for k, v in values.items()}
+                spectrum = np.maximum(spectrum, held_spectrum)
         self.bands = (values["low"], values["mid"], values["high"], values["level"])
         spectrum = np.ascontiguousarray(spectrum, np.float32)
         wave = np.ascontiguousarray(wave, np.float32)
@@ -140,7 +162,8 @@ class AudioInService:
 
     def uniforms(self, params, unit):
         inst = self._owner()
-        self._tick(inst, params)
+        if self.graph.on_air or self.audio is not None:
+            self._tick(inst, params)        # not in a live edit's warm-up: take_over hands it the capture
         if self.frame != self.graph.frame or "spectrum" not in self.textures:
             self._upload()                  # run again in the same frame (graph.read): as it was
         self.textures["spectrum"].use(unit)
@@ -168,13 +191,18 @@ class AudioInService:
 
     def idle(self, inst):
         self._tick(inst, self.graph.values(inst))
+        values, spectrum, _ = self.audio.take_frame()   # so the first frame on air shows now, not the idle stretch's peak
+        self._held = (self.graph.frame, (values, spectrum))     # unless it is read this frame (graph.read)
 
     def reset(self):
         pass
 
     def take_over(self, old):
-        """A live edit: carry on with the old service's capture and Measurements."""
-        self.audio, self.name, self.applied = old.audio, old.name, old.applied
+        """A live edit: carry on with the old service's capture and Measurements (its warm-up
+        opened nothing: uniforms)."""
+        if self.audio is not None and self.audio is not old.audio:
+            self.audio.close()
+        self.audio, self.name, self.applied, self._retry_at = old.audio, old.name, old.applied, old._retry_at
         old._handed = True
 
     def report(self):

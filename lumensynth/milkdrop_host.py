@@ -36,7 +36,7 @@ import numpy as np
 from PIL import Image
 
 from . import milkdrop_eel, milkdrop_hlsl
-from .audio_host import AudioInService
+from .audio_host import AudioInService, prefix as audio_prefix
 from .prelude import PRELUDE
 
 log = logging.getLogger("lumensynth.shaders")
@@ -546,7 +546,7 @@ class MilkService:
         want = str(params.get("audio_in", "") or "").strip()
         ins = [i for i in self.graph.instances.values() if any(isinstance(s, AudioInService) for s in i.services)]
         chosen = next((i for i in ins if want and want in (i.name, i.id)), None) or (ins[0] if ins else None)
-        return chosen.name if chosen is not None else "audio"
+        return audio_prefix(chosen.name) if chosen is not None else "audio"
 
     def reset(self):
         """After the warm-up: as if it hadn't run (frame 0, no time, init code to run)."""

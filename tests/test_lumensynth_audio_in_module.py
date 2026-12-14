@@ -288,6 +288,7 @@ def test_an_audio_input_wired_from_another_picture_reads_its_red_resampled(ctx, 
         host.load_patch(patch(audio_in("a1", "Mic"), {"id": "fx", "module": "isf_hears"}, {"id": "fx2", "module": "isf_hears"},
                               wires=[{"from": ["a1", "spectrum"], "to": ["fx", "fft"]},
                                      {"from": ["fx", "picture"], "to": ["fx2", "fft"]}]))
+        host.run_frame()                        # opens the device (a load's warm-up opens nothing)
         streams["Mic"].feed(sine(4 * RATE / WINDOW * 64, WINDOW * 4, 0.5))
         settle(host, "a1")
         host.run_frame()
@@ -344,3 +345,48 @@ def test_the_bundled_audio_in_patch_hears_a_tone_in_its_audio_rings_and_moves_it
         assert host.measured.value("Audio In/low") > 0.8
         assert not np.allclose(host.read_output("rings"), quiet, atol=0.02)
         assert host.graph.instances["grid"].values.now()["zoom"] != 1.0     # its Follower moved it
+
+
+# ---------------------------------------------------------------- review fixes
+
+def test_a_live_edit_opens_the_device_no_second_time(ctx, streams, monkeypatch):
+    opened = []
+    factory = AudioInService.stream_factory
+    monkeypatch.setattr(AudioInService, "stream_factory",
+                        staticmethod(lambda *a: opened.append(a[0]["name"]) or factory(*a)))
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.load_patch(patch(audio_in("a1", "Mic")))
+        host.run_frame()
+        assert host.apply_control_message("/lumensynth/instance/add", ["audio_in", "a2"])
+        host.run_frame()
+        host.run_frame()
+        assert opened.count("Mic") == 1 and service(host, "a1").audio is not None
+        streams["Mic"].feed(sine(100, WINDOW * 4))
+        settle(host, "a1")
+        host.set_time(0.1)
+        host.run_frame()
+        assert host.measured.value("a1/low") > 0.95
+
+
+def test_a_device_that_wasnt_there_opens_when_it_comes(ctx, streams, monkeypatch):
+    listed = [DEVICES[0]]
+    monkeypatch.setattr(AudioInService, "query", (lambda: listed, lambda: APIS))
+    monkeypatch.setattr(audio_host, "RETRY", 0.0)
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.load_patch(patch(audio_in("a1", "Line")))
+        host.run_frame()
+        assert "Line" not in streams and "no audio input" in service(host, "a1").report()["error"]
+        listed.append(DEVICES[1])                   # plugged in
+        host.run_frame()
+        assert "Line" in streams and service(host, "a1").report()["receiving"]
+
+
+def test_an_audio_in_named_audio_keeps_clear_of_the_audio_settings_measurements(ctx, streams):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.load_patch(patch({**audio_in("a1", "Mic"), "name": "audio"}))
+        host.run_frame()
+        streams["Mic"].feed(sine(100, WINDOW * 4))
+        settle(host, "a1")
+        host.set_time(0.1)
+        host.run_frame()
+        assert host.measured.value("audio (Audio In)/low") > 0.95 and "audio/low" not in host.measured
