@@ -65,7 +65,7 @@ RUN_ORDER = ("Common", *BUFFERS, "Image")      # Shadertoy's: the buffers, then 
 BUFFER_IDS = {"4dXGR8": "Buffer A", "XsXGR8": "Buffer B", "4sXGR8": "Buffer C", "XdfGR8": "Buffer D",
               "257": "Buffer A", "258": "Buffer B", "259": "Buffer C", "260": "Buffer D"}
 NOT_YET = {"keyboard": "the keyboard", "cubemap": "a cubemap", "volume": "a volume texture"}
-AUDIO = {"music": "music", "musicstream": "music", "mic": "a microphone"}     # a channel an Audio In feeds
+AUDIO = ("music", "musicstream", "mic")         # a channel's types an Audio In feeds (its "(audio)" port)
 
 
 def standard_dirs():
@@ -365,7 +365,7 @@ def load_shadertoy(text, name=None):
                 port_ids.setdefault(n, f"{uniform} (Shadertoy gave it a {ctype}: wire a picture in)")
                 channels.append(Channel(uniform, ("input", uniform), filter=filt, wrap=wrap))
             elif ctype in AUDIO:
-                port_ids.setdefault(n, f"{uniform} (Shadertoy gave it {AUDIO[ctype]}: wire an Audio In)")
+                port_ids.setdefault(n, f"{uniform} (audio)")     # Shadertoy gave it music or a microphone: an Audio In
                 channels.append(Channel(uniform, ("input", uniform), filter=filt, wrap=wrap, audio="shadertoy"))
             elif ctype is None:
                 channels.append(Channel(uniform, ("none",)))

@@ -246,7 +246,7 @@ def test_an_isf_shader_with_audiofft_and_audio_inputs_shows_the_sound_wired_from
     (tmp_path / "Hears.fs").write_text(ISF_AUDIO)
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR], shader_dirs=[str(tmp_path)]) as host:
         m = host.registry.get("isf_hears")
-        assert "Audio In" in m.inputs[0].name and "needs" not in dict(m.about)
+        assert m.inputs[0].name == "fft (Spectrum)" and "needs" not in dict(m.about)
         host.load_patch(patch(audio_in("a1", "Mic"), {"id": "fx", "module": "isf_hears"},
                               wires=[{"from": ["a1", "spectrum"], "to": ["fx", "fft"]},
                                      {"from": ["a1", "wave"], "to": ["fx", "sound"]}]))
@@ -268,7 +268,7 @@ def test_a_shadertoy_audio_channel_reads_512_by_2_spectrum_over_wave_from_audio_
     (tmp_path / "hears.json").write_text(json.dumps(SHADERTOY_AUDIO))
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR], shader_dirs=[str(tmp_path)]) as host:
         m = host.registry.get("shadertoy_hears")
-        assert [p.id for p in m.inputs] == ["iChannel0"] and "Audio In" in m.inputs[0].name
+        assert [p.id for p in m.inputs] == ["iChannel0"] and m.inputs[0].name == "iChannel0 (audio)"
         assert "needs" not in dict(m.about)
         host.load_patch(patch(audio_in("a1", "Mic"), {"id": "toy", "module": "shadertoy_hears"},
                               wires=[{"from": ["a1", "bands"], "to": ["toy", "iChannel0"]}]))

@@ -91,7 +91,7 @@ def _one(d, group):
     group = d.group or group
     tip = d.tip or f"input {name}"
     if kind in ("image", "audio", "audioFFT"):
-        port_name = label if kind == "image" else f"{label} (audio: wire an Audio In's {'Spectrum' if kind == 'audioFFT' else 'Wave'})"
+        port_name = label if kind == "image" else f"{label} ({'Spectrum' if kind == 'audioFFT' else 'Wave'})"   # Audio In's
         return [Port(name, "picture", port_name)], [], Input(name, kind)
     if kind == "float":
         dv = number(d.default, 0.0)
