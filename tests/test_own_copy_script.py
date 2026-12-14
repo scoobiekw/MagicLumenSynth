@@ -5,6 +5,7 @@ and a settings folder of its own, and deletes only its own run folders that no r
 These call tools/own_copy_lib.ps1's functions directly; none starts the app. Other copies may be
 running on this PC while the tests run, so none assumes a slot is free: each holds ports itself.
 """
+import errno
 import json
 import os
 import shutil
@@ -59,12 +60,27 @@ def test_skips_a_slot_whose_page_port_someone_holds():
     assert first["Port"] not in _all(ports)
 
 
+BIND_TRIES = 5      # picks to try when another process takes the picked port before this binds it
+
+
 @pytest.mark.parametrize("key,offset", [("OscPort", 0), ("RtpMidiPort", 1)])
 def test_skips_a_slot_whose_udp_port_someone_holds(key, offset):
-    first = _find()
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as held:
-        held.bind(("0.0.0.0", first[key] + offset))
-        ports = _find()
+    # The slot it picks is free only when it picks it: under -n 8 another worker or copy can take
+    # its port before this binds it (#386), so it picks again then. Once this holds the port,
+    # the picker must pass that slot by.
+    for _ in range(BIND_TRIES):
+        first = _find()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as held:
+            try:
+                held.bind(("0.0.0.0", first[key] + offset))
+            except OSError as e:
+                if e.errno != errno.EADDRINUSE and getattr(e, "winerror", None) != 10048:
+                    raise
+                continue                        # taken in between: a fresh pick
+            ports = _find()
+        break
+    else:
+        pytest.fail(f"another process took the picked {key} first, {BIND_TRIES} times")
 
     assert first[key] + offset not in _all(ports)
 
