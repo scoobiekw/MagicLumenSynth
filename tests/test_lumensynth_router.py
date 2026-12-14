@@ -78,6 +78,35 @@ def test_take_swaps_program_and_preview_on_the_next_beat_by_default(host):
     assert buses(host, 3.05) == {"program": 2, "preview": 1}  # once
 
 
+def test_a_second_take_while_one_waits_cancels_it_rather_than_cutting_back(host):
+    # scoobiekw/MagicLumenSynth#395: a press that seemed to do nothing, pressed again, used to land
+    # both Takes, one bar apart, so the picture cut back by itself
+    assert host.apply_control_message("/lumensynth/router1/quantize", ["next_bar"])
+    buses(host, 1.25)
+    host.apply_control_message("/lumensynth/router1/take", [])
+    host.apply_control_message("/lumensynth/router1/take", [])     # pressed again before the bar
+    assert buses(host, 4.1) == {"program": 1, "preview": 2}        # nothing lands
+    assert buses(host, 8.1) == {"program": 1, "preview": 2}
+    host.apply_control_message("/lumensynth/router1/take", [])     # a fresh press waits as before
+    assert buses(host, 12.1) == {"program": 2, "preview": 1}
+
+
+def test_feedback_says_a_take_is_waiting_until_it_lands(host):
+    pending = "/lumensynth/router1/take/pending"
+    buses(host, 1.25)
+    assert dict(host.controls())[pending] == [0]
+    host.apply_control_message("/lumensynth/router1/take", [])
+    assert dict(host.controls())[pending] == [1]                   # armed: a controller's Take can blink
+    buses(host, 1.5)
+    assert dict(host.controls())[pending] == [1]
+    buses(host, 2.05)
+    assert dict(host.controls())[pending] == [0]                   # landed
+    host.apply_control_message("/lumensynth/router1/take", [])
+    host.apply_control_message("/lumensynth/router1/take", [])     # pressed again: called off at once
+    assert dict(host.controls())[pending] == [0]
+    assert host.pending("router1") == []
+
+
 def test_setting_the_program_input_cuts_straight_to_program_at_the_quantize_point(host):
     buses(host, 1.25)
     assert host.apply_control_message("/lumensynth/router1/program", [3])

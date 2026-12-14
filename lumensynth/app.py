@@ -75,6 +75,7 @@ HTTP API (JSON in and out):
                               its module's histories hold or need)
                               and each instance's "thumb_frame" (the frame its thumbnail is from)
   GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
+  GET  /touchosc/patch.tosc     a TouchOSC layout of the running patch (touchosc_export.py)
                               (touchosc/; README's "TouchOSC layout")
   GET  /api/preview/<k>.png   an instance's thumbnail, or "full" (?output=<id>, none given: the
                               first Output): that Output at full resolution, read back for
@@ -242,6 +243,7 @@ from . import scan as scan_module
 from . import settings
 from . import shader_sources
 from . import store
+from . import touchosc_export
 from .advertise import Advertiser
 from .advertise import service_name
 from .audio import AudioIn
@@ -250,6 +252,7 @@ from .bus_router import BUS_NAMES
 from .bus_router import BUSES
 from .bus_router import is_bus_router
 from .clock import MAX_BEATS_PER_BAR
+from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .compositor import is_compositor
 from .dmx import DmxIn
 from .dmx import group_name as dmx_group
@@ -286,6 +289,7 @@ from .live import AutoRate
 from .live import FrameMeter
 from .live import fps_readout
 from .live import run_live
+from .manifest import BYPASS
 from .manifest import HISTORY_PRECISION
 from .manifest import QUANTIZE_LABELS
 from .matrix import MAX_CELL
@@ -794,8 +798,10 @@ class App:
                            "viewer_prefix": layout.VIEWER_PANE_PREFIX,
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
+                "bypass": BYPASS.id,            # the host's Bypass parameter, switched from a card's header (#397)
                 "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
                             "mesh_most": mesh_module.MOST},           # and its mesh's rows and columns
+                "clock_names": dict(CLOCK_NAMES),
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
@@ -924,6 +930,10 @@ class App:
                               **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
+                              "on_air": raw["id"] in status["on_air"],
+                              "tally": status["tally"].get(raw["id"], "idle"),     # on_air, previewed, idle (#396)
+                              **({"pending": host.pending(raw["id"])} if inst and is_bus_router(inst) or
+                                 inst and is_matrix(inst) else {}),        # its Take armed (#395)
                               "bypassed": bool(inst is not None and host.graph.bypassed(inst)),
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,
@@ -967,7 +977,7 @@ class App:
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
-                "history": host.history(),
+                "history": host.history(), "perform": host.perform(),
                 "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
                         "oscquery": self.oscquery.status() if self.oscquery else None}
@@ -1300,6 +1310,33 @@ class App:
             return {"ok": False, "error": f"can't save the patch: {e}"}
         return {"ok": True}
 
+    def touchosc_layout(self):
+        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Routers' and
+        Matrices' basics, its Perform view's controls and its Groups' Controls): (bytes, {"laid_out", "left_out"}, file name),
+        or None without a Host."""
+        host = self.host
+        if host is None:
+            return None
+        with host.lock:
+            patch, instances = host.patch(), dict(host.graph.instances)
+            title = self.patch_name or "MagicLumenSynth"
+            data, info = touchosc_export.for_patch(patch, instances, title)
+        return data, info, f"{title}.tosc"
+
+    def save_touchosc_file(self, path):
+        """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
+        {"ok", "path", "laid_out", "left_out"} or {"ok": False, "error"}."""
+        made = self.touchosc_layout()
+        if made is None:
+            return {"ok": False, "error": self.host_error}
+        data, info, _ = made
+        try:
+            with open(path, "wb") as f:
+                f.write(data)
+        except OSError as e:
+            return {"ok": False, "error": f"can't save the layout: {e}"}
+        return {"ok": True, "path": path, **info}
+
     def _load(self, load, name):
         def run():
             load()
@@ -1567,6 +1604,15 @@ def _handler(app):
             if path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "page.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
+            if path == menu.TOUCHOSC_PATCH_URL:        # the running patch's layout (#398)
+                made = app.touchosc_layout()
+                if made is None:
+                    return self._send(503, b"no host", "text/plain")
+                data, info, name = made
+                safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in name)
+                return self._send(200, data, "application/octet-stream",
+                                  {"Content-Disposition": f'attachment; filename="{safe}"',
+                                   "X-Left-Out": str(len(info["left_out"]))})
             if path == TOUCHOSC_URL:
                 with open(TOUCHOSC_LAYOUT, "rb") as f:
                     return self._send(200, f.read(), "application/octet-stream",

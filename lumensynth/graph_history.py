@@ -20,6 +20,7 @@ import copy
 
 from . import compositor
 from . import groups
+from . import perform
 from .edits import readable
 from .manifest import ManifestError
 
@@ -31,17 +32,17 @@ STRUCTURE = ("module", "version", *LAYOUT)
 
 def structure(patch):
     """What of `patch` the history keeps steps of: ({id: (module, version, name, position,
-    hidden, order)}, the wires as sorted (from, to) pairs, its Groups)."""
+    hidden, order)}, the wires as sorted (from, to) pairs, its Groups, its Perform view)."""
     boxes = {i["id"]: tuple(_frozen(i.get(k)) for k in STRUCTURE) for i in patch.get("instances", [])}
     wires = sorted((tuple(w["from"]), tuple(w["to"])) for w in patch.get("wires", []))
-    return boxes, wires, repr(groups.of(patch))
+    return boxes, wires, repr(groups.of(patch)), repr(perform.of(patch))
 
 
 def _graph(patch):
-    """What a step keeps of a patch: its instances, wires and Groups (not its embedded shaders or
-    other fields, which restore takes from the patch as it is)."""
+    """What a step keeps of a patch: its instances, wires, Groups and Perform view (not its
+    embedded shaders or other fields, which restore takes from the patch as it is)."""
     return {"instances": copy.deepcopy(patch.get("instances", [])), "wires": copy.deepcopy(patch.get("wires", [])),
-            groups.FIELD: copy.deepcopy(groups.of(patch))}
+            groups.FIELD: copy.deepcopy(groups.of(patch)), perform.FIELD: copy.deepcopy(perform.of(patch))}
 
 
 def _frozen(v):
@@ -67,9 +68,10 @@ def restore(current, target):
                 kept.pop(k, None)
         instances.append(kept)
     out = {**copy.deepcopy(current), "instances": instances, "wires": copy.deepcopy(target.get("wires", []))}
-    out.pop(groups.FIELD, None)
-    if groups.of(target):
-        out[groups.FIELD] = copy.deepcopy(groups.of(target))
+    for field, of in ((groups.FIELD, groups.of), (perform.FIELD, perform.of)):
+        out.pop(field, None)
+        if of(target):
+            out[field] = copy.deepcopy(of(target))
     return out
 
 
@@ -93,6 +95,9 @@ def label(before, edits, after=None):
     grouped = groups.label(before, edits)
     if grouped is not None:
         return grouped
+    picked = perform.label(edits)
+    if picked is not None:
+        return picked
     ops = [e.get("op") for e in edits]
     one = len(set(ops)) == 1
     if one and ops[0] in ("add_instance", "insert_instance"):

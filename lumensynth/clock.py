@@ -34,6 +34,8 @@ from dataclasses import dataclass
 
 REACHES = ("network", "local", "tap")       # where a clock source's tempo comes from
 DEFAULT_PRIORITY = ("link", "pulse", "resolume", "rtpmidi", "usb_midi", "tap")    # network first
+SOURCE_NAMES = {"link": "Link", "pulse": "Pulse", "resolume": "Resolume", "rtpmidi": "rtpMIDI",
+                "usb_midi": "USB MIDI", "tap": "Tap"}           # what the page calls each
 FRESH_BEATS = 2.0           # beats of silence before a beat sender counts as gone (beat.h)
 TEMPO_ONLY_TIMEOUT = 60.0   # seconds a tempo-only sender stays alive after its last tempo
 BPM_RANGE = (20.0, 500.0)   # every tempo input's range (tempo.cpp)

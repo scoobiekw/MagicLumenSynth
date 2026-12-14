@@ -87,6 +87,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            at its quantize point
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
     /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
+    /lumensynth/<router>/take/pending      feedback only: 1 while a Take waits for its quantize point
+                                           (armed), 0 once it lands; a Matrix's take too (#395)
+    /lumensynth/<instance>/tally           feedback only: on_air, previewed or idle, for a
+                                           controller's tally light (#396; not a Viewer's)
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
     /lumensynth/<group>/swap <name>        Swap (swap.py): the Group's inside becomes the library
                                            Group <name>; it keeps its id, name and the wires on its
@@ -199,7 +203,7 @@ control message setting that float stops the fade (fades.py).
 Only what is on air or watched runs (on_air.py): an instance whose picture reaches an Output, an
 instance the window shows (watch) or a Router's selected Program or Preview input. The rest is
 idle and does no GPU work, while its glides, rates and modulators move on; status()["ran"] says
-what ran.
+what ran, and status()["on_air"] which of it was on air.
 A Viewer (viewers.py) shows its wire or the last Preview (the last Router Preview change, or the
 instance last clicked: choose_preview); viewers() says what each shows. A Viewer in watch (a
 shown one) runs what it shows; an unshown one keeps nothing running.
@@ -243,6 +247,7 @@ from . import matrix as matrix_module
 from . import measure_triggers as measure_triggers_module
 from . import node_graph
 from . import patch as patch_file
+from . import perform as perform_module
 from . import quality as quality_module
 from . import rig
 from . import routers
@@ -336,6 +341,9 @@ TAP = PREFIX + "/tap"                           # host-level addresses: two part
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
+PENDING = "/pending"                            # feedback only, after a Take's address: 1 while it waits
+TALLY_ADDRESS = PREFIX + "/{instance}/tally"    # feedback only: "on_air", "previewed" or "idle" (#396)
+TALLY = ("on_air", "previewed", "idle")
 LINK_ADDRESS = PREFIX + "/link"                 # Ableton Link on (1) or off (0)
 LINK_FILE = "link.json"                         # the settings folder's: {"enabled": bool}
 FRAME_RATE_ADDRESS = PREFIX + "/frame_rate"     # 60, 50, 30, 25 or auto (settings.check_frame_rate)
@@ -486,6 +494,13 @@ def _wired(wires):
             if isinstance(port, (list, tuple)) and len(port) == 2 and isinstance(port[1], str):
                 found.setdefault(port[0], set()).add(port[1])
     return ins, outs
+
+
+def armable(inst, p):
+    """Whether Trigger p of inst is a Take, which a page or controller shows armed while it waits for
+    its quantize point (scoobiekw/MagicLumenSynth#395): a Bus router's (it swaps two parameters) or a
+    Matrix router's."""
+    return bool(p.swaps) or (p.id == matrix_module.TAKE and matrix_module.is_matrix(inst))
 
 
 class Host:
@@ -698,6 +713,8 @@ class Host:
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
+                    "on_air": sorted(g.aired) if g is not None else [],
+                    "tally": {i: self._tally(i) for i in g.instances} if g is not None else {},
                     "clock": self.clock.status(self.time),
                     "link": self.link.status(),
                     "transport": self.transport.status(),
@@ -843,6 +860,11 @@ class Host:
                                         groups_module.FIELD: fields.pop(groups_module.FIELD)})
             if groups_module.FIELD in kept:
                 fields[groups_module.FIELD] = kept[groups_module.FIELD]
+        if perform_module.FIELD in fields:          # the Perform view names only instances the patch has
+            kept = perform_module.prune({"instances": [{"id": i} for i in instances],
+                                         perform_module.FIELD: fields.pop(perform_module.FIELD)})
+            if perform_module.FIELD in kept:
+                fields[perform_module.FIELD] = kept[perform_module.FIELD]
         return {"stage_white": float(patch.get("stage_white", self.stage_white)),
                 "clock": self.clock.read(patch.get("clock")),
                 "transport": transport_module.Transport.read(patch.get("transport")),
@@ -1393,11 +1415,44 @@ class Host:
             self._fire(inst, p, quantize)
         self._changed()
 
+    def _tally(self, iid):
+        """TALLY's word for instance iid this frame (host locked): on air if an Output sends it,
+        previewed if it runs without that (a Viewer's, a Bus router's Preview), idle otherwise."""
+        g = self.graph
+        if g is None:
+            return TALLY[2]
+        return TALLY[0] if iid in g.aired else TALLY[1] if iid in g.lit else TALLY[2]
+
+    def tally(self, instance_id):
+        """On air, previewed or idle (TALLY): what the page's and a controller's tally show."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            return self._tally(inst.id) if inst is not None else TALLY[2]
+
+    def _waiting(self):
+        """The Triggers fired and waiting for their point (host locked): {(id(instance), trigger id)}."""
+        return {(id(inst), tid) for _, inst, tid, value in self._queued if value is None}
+
+    def pending(self, instance_id):
+        """The ids of an instance's Triggers that were fired and wait for their point (a Take
+        armed for the next beat or bar), for the page to show them armed."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            return sorted(tid for key, tid in self._waiting() if inst is not None and key == id(inst))
+
     def _quantize(self, inst, p):
         return p.quantize if p.quantize in QUANTIZE else inst.values.targets[p.quantize]
 
     def _fire(self, inst, p, quantize=None, value=None):
-        """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point."""
+        """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point. A
+        Take (a Bus router's or a Matrix's: armable) fired again while it waits is called off
+        instead, unless it asks for now ("immediate"): two swaps would cancel out anyway, and the
+        page and a controller then stop showing it armed at once (scoobiekw/MagicLumenSynth#395)."""
+        if value is None and armable(inst, p) and quantize != "immediate":
+            mine = [q for q in self._queued if q[1] is inst and q[2] == p.id and q[3] is None]
+            if mine:
+                self._queued = [q for q in self._queued if q is not mine[-1]]
+                return True
         quantize = quantize or self._quantize(inst, p)
         beat, bar = self.clock.beat, self.clock.beats_per_bar
         point = {"immediate": -math.inf, "next_beat": math.floor(beat) + 1,
@@ -2492,6 +2547,8 @@ class Host:
                 raise ValueError(f"there is already a Group {new!r}")
             if groups_module.FIELD in self.fields:          # its Group's members, ports and Controls follow it
                 self.fields[groups_module.FIELD] = groups_module.rename(self.fields[groups_module.FIELD], inst.id, new)
+            if perform_module.FIELD in self.fields:         # its Perform view entries follow it
+                self.fields[perform_module.FIELD] = perform_module.rename(self.fields[perform_module.FIELD], inst.id, new)
             if "layout" in self.fields:                     # a Viewer's pane follows it
                 self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
             self.graph.rename(inst.id, new)
@@ -2567,13 +2624,13 @@ class Host:
         return True
 
     def _check_controls(self, edited):
-        """Raises ManifestError for a Group's Control on a parameter its instance's module hasn't."""
+        """Raises ManifestError for a Group's Control, or a Perform view entry, on a parameter its
+        instance's module hasn't."""
         raw = {i["id"]: i for i in edited["instances"]}
-        for g in groups_module.of(edited):
-            for c in g.get("controls", []):
-                iid, pid = c["param"]
-                if self.module_of(raw[iid]).parameter(pid) is None:
-                    raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
+        picked = [c["param"] for g in groups_module.of(edited) for c in g.get("controls", [])]
+        for iid, pid in picked + [e["param"] for e in perform_module.of(edited)]:
+            if self.module_of(raw[iid]).parameter(pid) is None:
+                raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
 
     def undo(self):
         """Take back the node graph's last step (graph_history.py), as a live edit. Raises
@@ -2583,6 +2640,12 @@ class Host:
     def redo(self):
         """Apply again the node graph's last step undone. Raises ManifestError as undo does."""
         self.apply_edits([{"op": graph_history.REDO}])
+
+    def perform(self):
+        """The Perform view's entries (perform.py, MagicLumenSynth#403): [{"param": [instance,
+        parameter], "name"?}, ...] in their order, a copy; [] with none picked."""
+        with self.lock:
+            return copy.deepcopy(perform_module.of(self.fields))
 
     def history(self):
         """What the node graph's Undo and Redo would take: {"undo": its step's label, or None,
@@ -2640,6 +2703,9 @@ class Host:
         self.fields.pop(groups_module.FIELD, None)      # the Groups as edited (a view: nothing compiles)
         if groups_module.of(edited):
             self.fields[groups_module.FIELD] = copy.deepcopy(groups_module.of(edited))
+        self.fields.pop(perform_module.FIELD, None)     # the Perform view as edited (a view too)
+        if perform_module.of(edited):
+            self.fields[perform_module.FIELD] = copy.deepcopy(perform_module.of(edited))
         self._forget_surfaces(before, edited)
         return True
 
@@ -3003,12 +3069,20 @@ class Host:
         (/lumensynth/frame_rate, /lumensynth/fps, feedback only). Each Router also reports how many inputs it offers
         (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only. Then each
         Measurement switched on to go out over OSC that something offers, as of the last frame
-        (/lumensynth/measure/<name> <value>, measure_address), feedback only."""
+        (/lumensynth/measure/<name> <value>, measure_address), feedback only. Each instance's
+        tally comes first among its values (/lumensynth/<instance>/tally on_air|previewed|idle,
+        feedback only, #396), and each Take's /pending (1 while it waits for its point, #395)."""
         out = []
         with self.lock:
+            waiting = self._waiting()
             for inst in (self.graph.instances.values() if self.graph else ()):
+                if not is_viewer(inst):
+                    out.append((TALLY_ADDRESS.format(instance=inst.id), [self._tally(inst.id)]))
                 for p in inst.manifest.parameters:
                     if p.type == "trigger":
+                        if armable(inst, p):            # a Take: armed while it waits for its point
+                            out.append((PARAM_ADDRESS.format(instance=inst.id, param=p.id) + PENDING,
+                                        [int((id(inst), p.id) in waiting)]))
                         continue
                     addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
                     mod = inst.values.mods.get(p.id)
@@ -3199,7 +3273,8 @@ class Host:
         instances = list(self.graph.instances.values()) if self.graph else []
         return layout_module.panes_for([i.id for i in instances if is_viewer(i)],
                                        mapping=any(mapping_module.is_mapping(i) for i in instances),
-                                       matrix=any(matrix_module.is_matrix(i) for i in instances))
+                                       matrix=any(matrix_module.is_matrix(i) for i in instances),
+                                       perform=bool(perform_module.of(self.fields)))
 
     def viewers(self):
         """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":

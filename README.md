@@ -155,14 +155,25 @@ download it (if 8775 was taken, the app uses the next free port: see the address
 a checkout it is `lumensynth/touchosc/MagicLumenSynth.tosc`. Open it in TouchOSC on the computer
 and send it to the tablet with TouchOSC's editor sync, or copy the file to the tablet.
 
+**A layout for your own patch.** File > Export TouchOSC layout for this patch writes one for the
+patch that is running: each Bus router's Program and Preview inputs, Take and Quantize, and each
+Matrix's input for each output, Take, Use take and Quantize; then the parameters in its Perform view
+(right-click a parameter > Show in Perform view), in their order; then the Controls each Group
+shows (right-click > Show on Group). Nothing else. Each is one row: a fader for
+a number (on its `/norm` address), a row of buttons for a choice, an on/off button for a toggle and
+a button for a trigger, following MagicLumenSynth through feedback as the rig's layout does. Colours
+and text have no control on it; it says what it left out. Right-click any parameter > Copy OSC
+address for one to add by hand.
+
 **Ports.** In TouchOSC, under **Connections → OSC**, set connection 1 to **UDP**, Host = the IP
 address of the computer running MagicLumenSynth, Send Port = **9010**, Receive Port = **9011**.
 Or press **Browse** beside Host: MagicLumenSynth lists itself on the network (Bonjour/Zeroconf,
 `_osc._udp`, as Resolume does) as **MagicLumenSynth on <computer>**, and picking it fills in Host
 and Send Port; then set Receive Port to **9011**. `--no-advertise` turns the listing off; the
 status line at the bottom of the page says what it is listed as.
-MagicLumenSynth sends feedback to whichever device last sent it OSC, and a device gets every value
-the first time it does, so press anything once (or send `/lumensynth/sync`) and the layout
+MagicLumenSynth sends feedback to every device that has sent it OSC lately (the 8 most recent, so a
+tablet running TouchOSC and a computer running Chataigne both follow it; File > Settings lists
+them), and a device gets every value the first time it does, so press anything once (or send `/lumensynth/sync`) and the layout
 catches up.
 
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
@@ -252,6 +263,7 @@ settings folder's `updates.json`); **Help > Check for updates…** checks now.
 | `.github/workflows/tests.yml` | Runs `ruff` and `pytest` on pushes to main and pull requests |
 | `.github/workflows/host-release.yml` | Builds the Mac apps (and checks the Windows exe) for each release, and the Mac apps for pull requests that change their build |
 | `lumensynth/touchosc/MagicLumenSynth.tosc` / `tools/touchosc_layout.py` | The TouchOSC layout for the starter rig, and the script that writes it |
+| `lumensynth/touchosc_export.py` | TouchOSC building blocks, and the layout for the running patch (File > Export TouchOSC layout for this patch) |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
 | `tools/list_displays.py` | Pre-flight for projectors: the displays as the projector windows number them, with size, refresh and scaling, and what would get in the way of a blend |

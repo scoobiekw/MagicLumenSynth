@@ -1593,3 +1593,78 @@ def test_add_shader_takes_a_presets_path_and_says_which_images_it_couldnt_find(a
     assert os.path.isfile(os.path.join(milk, "Path Clouds.milk")) and os.path.isfile(os.path.join(milk, "textures", "clouds.png"))
     r = app.post("/api/shader", {"path": str(md2 / "presets" / "Gone.milk")})
     assert r["ok"] is False and "there is no file" in r["error"]
+
+
+# --- The tally, an armed Take and Bypass where it can't be missed (scoobiekw/MagicLumenSynth#395-#397)
+
+def test_the_state_says_what_is_on_air_and_which_take_waits_and_the_page_shows_them(app):
+    cfg = app.json("/api/config")      # the longest bar, so a slow machine reads the state before it lands
+    assert app.control(cfg["control"]["beats_per_bar"], cfg["max_beats_per_bar"])["ok"]
+    assert app.control("/lumensynth/routera/quantize", "next_bar")["ok"]
+    state = app.json("/api/state")
+    assert instance(state, "output1")["on_air"] and instance(state, "mixer")["on_air"]
+    assert not instance(state, "routerb")["on_air"]           # the Mixer is fully on A: B isn't seen
+    assert instance(state, "routera")["pending"] == []
+    assert app.control("/lumensynth/routera/take")["ok"]
+    assert instance(app.json("/api/state"), "routera")["pending"] == ["take"]
+    assert app.control("/lumensynth/routera/take")["ok"]       # pressed again: called off
+    assert instance(app.json("/api/state"), "routera")["pending"] == []
+    assert app.control("/lumensynth/routera/quantize", "next_beat")["ok"]
+    assert app.json("/api/config")["bypass"] == "bypass"
+    page = app.get("/")[0].decode()
+    for hook in ("showTally(u, inst)", "bypass-toggle", "bypass-note", "changes show when it's back on", "bypassSelected()", 'classList.toggle("armed"',
+                 'classList.toggle("on-air"'):
+        assert hook in page, hook
+    assert ["B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"] \
+        in app.json("/api/menu?window=main")["shortcuts"]
+
+
+def test_the_perform_view_is_in_the_state_gets_its_pane_and_the_page_builds_it(app):
+    # scoobiekw/MagicLumenSynth#403: picking a parameter adds it to state["perform"] and the pane
+    # to the layout; the last one taken out takes the pane away again
+    pick = {"op": "show_in_perform", "param": ["routera", "take"]}
+    assert app.post("/api/edit", {"edits": [pick]})["ok"]
+    try:
+        state = app.json("/api/state")
+        assert state["perform"] == [{"param": ["routera", "take"]}]
+        assert "perform" in json.dumps(state["layout"])
+    finally:
+        assert app.post("/api/edit", {"edits": [{"op": "remove_from_perform", "param": ["routera", "take"]}]})["ok"]
+    state = app.json("/api/state")
+    assert state["perform"] == [] and '"perform"' not in json.dumps(state["layout"])
+    page = app.get("/")[0].decode()
+    for hook in ("performPane.update(s)", "Show in Perform view", "Copy OSC address", '"move_in_perform"',
+                 "osc_help: () => dialog(\"OSC addresses\", oscHelp())", "oscSearch"):
+        assert hook in page, hook
+
+
+def test_the_clock_pane_shows_the_source_that_leads_and_settings_orders_them(app):
+    # the Master clock pane says which source leads; their order is File > Settings > Clock sources
+    page = app.get("/")[0].decode()
+    pane = page[page.index('<div class="box" id="clock">'):page.index('<section id="instances">')]
+    assert 'id="leader"' in pane and 'id="sources"' not in pane
+    assert '"Clock sources"' in page and "clockSources()" in page and "CFG.control.clock_priority" in page
+    assert '"OSC feedback goes to"' in page and "feedbackTargets" in page
+    assert app.json("/api/state")["clock"]["leader"] == "tap"
+
+
+def test_the_parameters_pane_can_show_the_selected_box_only_and_narrows(app):
+    # scoobiekw/MagicLumenSynth#403: other cards fold to one line unless pinned; a narrow pane puts
+    # the value under the slider; a module's Take and Bypass go to the Perform view together
+    page = app.get("/")[0].decode()
+    for hook in ("paramsFocus", "Selected box only", "pinButton(inst.id)", "foldCards(s)", ".box.instance.folded",
+                 "@container (max-width: 420px)", "Show Take and Bypass in Perform view"):
+        assert hook in page, hook
+    state = app.json("/api/state")
+    assert "last_preview" in state and "selection" in state           # what keeps a card open
+
+
+def test_a_card_names_its_group_and_a_routers_buses_are_buttons_only(app):
+    # scoobiekw/MagicLumenSynth#403: "Fringes · Pattern A" tells the same-named boxes apart; a
+    # Bus router's program and preview are set by its input buttons, not a slider a slip moves
+    page = app.get("/")[0].decode()
+    assert ".title[data-group]::before" in page and "u.title.dataset.group = groupName" in page
+    assert "Nothing to export yet" in page                      # the TouchOSC export holds only what was picked
+    assert "if (buses && CFG.router.buses.includes(p.id)) { rows[p.id] = () => {}; continue; }" in page
+    groups = app.json("/api/state")["graph"]["groups"]
+    assert groups and all("name" in g and "members" in g for g in groups)

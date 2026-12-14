@@ -63,7 +63,8 @@
   .sources li.leader { color: var(--accent); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
   .dot.alive { background: var(--good); }
-  .sources .name { flex: 1; } .sources .bpm { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .sources .name { flex: 1; } .sources .bpm, .clock-source .bpm { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .clock-source { margin: 6px 0; display: flex; gap: 6px; align-items: center; }
   button { background: #22262d; color: var(--text); border: 1px solid #343a43; border-radius: 4px; padding: 3px 9px; cursor: pointer; font: inherit; }
   button:hover { border-color: var(--accent); }
   button.small { padding: 0 5px; }
@@ -73,6 +74,31 @@
   .instance .head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 6px; }
   .instance .thumb { width: 120px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border: 1px solid var(--line); }
   .instance .thumb.idle { opacity: 0.35; }
+  .box.instance.on-air { box-shadow: inset 4px 0 0 #e04a4f; } .box.instance.previewed { box-shadow: inset 4px 0 0 #4cc364; }
+  .box.instance.on-air > .head { background: rgba(224, 74, 79, .16); border-radius: 4px; }      /* the header's tally (#396) */
+  .box.instance.previewed > .head { background: rgba(76, 195, 100, .13); border-radius: 4px; }
+  .instance .tally { font-size: 12px; font-weight: 600; }
+  .instance.on-air .tally { color: #ff7a7e; } .instance.previewed .tally { color: var(--good); } .instance .tally.idle { color: var(--dim); }
+  .instance .bypass-toggle { font-weight: 600; padding: 4px 12px; margin-top: 4px; }
+  .instance .bypass-note { color: var(--warn); font-weight: 600; margin: 2px 0 6px; }
+  .instance .bypass-toggle.on { background: var(--warn); border-color: var(--warn); color: #1f1300; }
+  .box.instance.bypassed { outline: 2px solid var(--warn); outline-offset: -2px; }
+  .box.instance.bypassed .group:not(.group-bypass):not(.buses) .param { opacity: .5; }
+  .osc-help { max-width: min(900px, 90vw); }
+  .osc-help input[type=search] { width: 100%; margin-bottom: 6px; }
+  .osc-help table { border-collapse: collapse; width: 100%; }
+  .osc-help td { padding: 2px 6px; vertical-align: top; overflow-wrap: anywhere; }
+  .osc-help td:first-child { white-space: nowrap; }
+  /* The Perform view (#403): the picked parameters, large, for the show */
+  #perform { font-size: 16px; }
+  #perform .perform-row { padding: 6px 4px 8px 10px; border-bottom: 1px solid #333; }
+  #perform .perform-row .who { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
+  #perform .perform-row button[data-trigger] { min-height: 40px; min-width: 7em; font-size: 15px; }
+  #perform .perform-row input[type=checkbox] { width: 22px; height: 22px; }
+  #perform .perform-row input[type=range] { height: 28px; }
+  #perform .perform-row.on-air { box-shadow: inset 4px 0 0 #e04a4f; } #perform .perform-row.previewed { box-shadow: inset 4px 0 0 #4cc364; }
+  button.armed { background: repeating-linear-gradient(45deg, #b87a1e 0 6px, #3a2a10 6px 12px); color: #fff; border-color: var(--warn); font-weight: 600; text-shadow: 0 0 3px #000, 0 0 2px #000;
+                 animation: blink 0.5s steps(2) infinite; }
   .instance .thumb:not([src]) { display: none; }   /* none yet, or never (a Viewer has no picture out) */
   .instance .title { font-weight: 600; cursor: text; }
   .instance .rename { font: inherit; font-weight: 600; width: 100%; box-sizing: border-box; border-color: var(--accent); } .instance .module { color: var(--dim); font-size: 12px; }
@@ -168,6 +194,22 @@
   .viewer .label { position: absolute; left: 6px; top: 4px; background: #000a; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
   .viewer .label .unit { margin-left: 6px; }
   .instance .head { cursor: pointer; }
+  .instance .title[data-group]::before { content: attr(data-group) " · "; color: var(--dim); font-weight: normal; }
+  .params-bar { display: block; margin: 0 0 6px; color: var(--dim); font-size: 12px; }
+  .box.instance.folded > :not(.head) { display: none; }      /* Selected box only (#403) */
+  .box.instance.folded > .head { margin-bottom: 0; }
+  .box.instance.folded .thumb { height: 24px; }
+  .instance .pin { margin-left: 6px; } .instance .pin.on { background: var(--accent); color: #fff; }
+  /* a narrow pane (#403): the value goes under the slider; ~ hides with MIDI Learn buttons */
+  #instances, #perform { container-type: inline-size; }
+  @container (max-width: 420px) {         /* label | slider, then the value (and MIDI) on a line of their own */
+    :is(#instances, #perform) .param, :is(#instances, #perform) .param.learnable { grid-template-columns: 80px 1fr auto; }
+    :is(#instances, #perform) .param .val { grid-column: 2; grid-row: 2; }
+    :is(#instances, #perform) .param .midi { grid-column: 3; grid-row: 2; }
+    :is(#instances, #perform) .param .rates, :is(#instances, #perform) .param .modpanel { grid-row: 3; }
+    :is(#instances, #perform) .param .rates ~ .modpanel { grid-row: 4; }
+    body.no-midi-learn :is(#instances, #perform) .param .mod { display: none; }
+  }
   .instance.last-preview { border-color: var(--accent); }
   /* the tiled panes (#76): splits of panes with shared gutters */
   #tiles { flex: 1; min-height: 0; display: flex; padding: 6px; }
@@ -237,6 +279,8 @@
   #graph .node .badge { fill: #9aa3ad; }
   #graph .graph-bar .crumb { font-size: 12px; margin-left: 6px; }
   #graph .graph-bar .crumb button { padding: 0 6px; }
+  #graph .node.on-air .frame { stroke: #e04a4f; stroke-width: 2; }       /* the tally (#396); selection and errors win */
+  #graph .node.previewed .frame { stroke: #4cc364; stroke-width: 2; }
   #graph .node.selected .frame { stroke: var(--text); stroke-width: 2; }
   #graph .node.last-preview .frame { stroke: var(--accent); stroke-width: 2; }
   #graph .node.error .frame { stroke: var(--bad); stroke-width: 2; }
@@ -244,8 +288,17 @@
   #graph .node text { fill: var(--text); font-size: 11px; pointer-events: none; }
   #graph .node text.module, #graph .node text.port-name { fill: var(--dim); font-size: 10px; }
   #graph .node.idle image { opacity: .35; }
-  #graph .node.bypassed .frame { stroke-dasharray: 5 3; }
+  #graph .node.bypassed .frame { stroke-dasharray: 5 3; stroke: var(--warn); }
   #graph .node.bypassed text.module { text-decoration: line-through; }
+  #graph .node.bypassed image { opacity: .3; }
+  /* the tally (#396): red on air, green previewed, as the Bus buttons; amber blinking while a Take waits (#395) */
+  #graph .node .tally { fill: transparent; pointer-events: none; }
+  #graph .node.on-air .tally { fill: #e04a4f; } #graph .node.previewed .tally { fill: #4cc364; }
+  #graph .node.armed .tally { fill: var(--warn); animation: blink 0.5s steps(2) infinite; }
+  #graph .node .bypass-badge { display: none; fill: var(--warn); font-size: 13px; font-weight: 700; letter-spacing: .04em; pointer-events: none; }
+  #graph .node.bypassed .bypass-badge { display: inline; }
+  @keyframes blink { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { #graph .node.armed .tally, button.armed { animation: none; } }
   #graph .port { cursor: crosshair; stroke: #0e1013; stroke-width: 1.5; }
   #graph .port.field { stroke: var(--dim); }
   #graph .wire { fill: none; stroke-width: 2; pointer-events: none; }
@@ -349,8 +402,8 @@
     <div class="box" id="clock">
       <h2>Master clock</h2>
       <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span id="beat">-</span><span id="pulse"></span></div>
-      <div>Leader: <span id="leader">-</span></div>
-      <ul class="sources" id="sources"></ul>
+      <div class="clock-source" title="The source leading the master clock. Which leads when several are there: File > Settings > Clock sources">
+        Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <button id="tap" title="Tap tempo">Tap</button>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
@@ -550,6 +603,7 @@ function control(inst, p) {
   } else if (p.type === "trigger") {
     const b = Object.assign(document.createElement("button"), {textContent: p.id === "take" ? "Take" : "Fire"});
     b.title = "Fires " + (CFG.choice_labels[p.quantize] || "at the point its " + p.quantize.replace(/_/g, " ") + " picks");
+    b.dataset.trigger = p.id; b.dataset.label = b.textContent; b.dataset.quantize = p.quantize;
     if (p.fade) autoButton(b, p.fade);
     b.onclick = () => send(addr, 1);
     row.append(b, document.createElement("span"));
@@ -932,8 +986,9 @@ function routerBuses(inst) {
     rows.push({bus, inline, popped});
   }
   group.append(pop);
-  // names: what's wired to each input ("" for nothing); selected: each bus's input number.
-  const update = (names, selected) => {
+  // names: what's wired to each input ("" for nothing); selected: each bus's input number;
+  // armed: a Take waits, so Preview's input is about to go on air (#395).
+  const update = (names, selected, armed) => {
     for (const {bus, inline, popped} of rows) {
       for (const [k, set] of [[0, inline], [1, popped]]) {
         if (!set) continue;
@@ -942,6 +997,7 @@ function routerBuses(inst) {
           b.textContent = `${i + 1}${names[i] ? " " + names[i] : ""}`;
           b.title = names[i] ? `Input ${i + 1}: ${names[i]}` : `Input ${i + 1}: nothing wired`;
           b.classList.toggle("on", on);
+          b.classList.toggle("armed", !!armed && on && bus !== CFG.router.buses[0]);    // Preview's, about to cut
           b.classList.toggle("empty", !names[i]);
           b.hidden = many && k === 0 && !on;       // inline, past ROUTER_INLINE: only the selected one
         });
@@ -1473,9 +1529,44 @@ function rangeButton(box, id) {
 }
 
 let updaters = {};
+// The Parameters pane's "Selected box only" (#403): every other card folds to its header line,
+// unless pinned (its Pin button). Kept in this browser (localStorage), like MIDI Learn buttons.
+const FOCUS_KEY = "lumensynth.params.focus", PINS_KEY = "lumensynth.params.pins";
+const focusOn = () => localStorage.getItem(FOCUS_KEY) === "on";
+const pins = () => new Set(JSON.parse(localStorage.getItem(PINS_KEY) || "[]"));
+function paramsBar() {
+  const bar = Object.assign(document.createElement("label"), {className: "params-bar",
+    title: "Fold every card to one line but the box selected in the node graph and the card clicked last (a card's Pin keeps it open too)"});
+  const box = Object.assign(document.createElement("input"), {type: "checkbox", checked: focusOn(), id: "paramsFocus"});
+  box.onchange = () => { localStorage.setItem(FOCUS_KEY, box.checked ? "on" : "off"); if (STATE) foldCards(STATE); };
+  bar.append(box, " Selected box only");
+  return bar;
+}
+function pinButton(iid) {
+  const b = Object.assign(document.createElement("button"), {className: "small pin", type: "button", textContent: "Pin",
+    title: "Keep this card open while Selected box only is on"});
+  b.classList.toggle("on", pins().has(iid));
+  b.onclick = e => {
+    e.stopPropagation();                    // not a click on the header (which selects the box)
+    const set = pins();
+    if (set.has(iid)) set.delete(iid); else set.add(iid);
+    localStorage.setItem(PINS_KEY, JSON.stringify([...set]));
+    b.classList.toggle("on", set.has(iid));
+    if (STATE) foldCards(STATE);
+  };
+  return b;
+}
+function foldCards(s) {
+  const kept = pins(), on = focusOn();      // open: the node graph's selected box, the card clicked last, the pinned
+  kept.add(s.selection && s.selection.instance); kept.add(s.last_preview);
+  for (const box of document.querySelectorAll("#instances > .box.instance:not(.group-panel)"))
+    box.classList.toggle("folded", on && !kept.has(box.dataset.id));
+}
+
 function buildInstances(state) {
   const root = $("instances");
   root.textContent = "";
+  root.append(paramsBar());
   updaters = {};
   previewers = [];
   for (const inst of state.instances) {
@@ -1508,9 +1599,22 @@ function buildInstances(state) {
     }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
     if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz) names.append(sends);
+    const tally = Object.assign(document.createElement("div"), {className: "tally"});   // on air, previewed or idle (#396)
+    names.append(tally);
+    let bypassBtn = null;               // Bypass where it can't be missed (#397): the BYPASS row below stays too
+    if (inst.params.some(p => p.id === CFG.bypass)) {
+      bypassBtn = Object.assign(document.createElement("button"), {className: "bypass-toggle", textContent: "Bypass",
+        title: "Bypass: the module does no work and passes its main input on (B toggles the boxes selected in the node graph)"});
+      bypassBtn.onclick = () => send(paramAddress(inst.id, CFG.bypass),
+                                     bypassBtn.classList.contains("on") ? 0 : 1);
+      names.append(bypassBtn);
+    }
+    const bypassNote = Object.assign(document.createElement("div"), {className: "bypass-note", hidden: true,
+      textContent: "Bypassed: changes show when it's back on"});                // #397
+    names.append(pinButton(inst.id));
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
-    box.append(head, err);
+    box.append(head, bypassNote, err);
     const presets = presetRow(inst);
     box.append(presets.row);
     if (inst.params.some(p => p.type === "float" && !p.hidden)) presets.row.append(rangeButton(box, inst.id));
@@ -1531,9 +1635,10 @@ function buildInstances(state) {
       if (crosspoints.has(p.id)) { rows[p.id] = () => {}; continue; }     // the grid shows them
       if (layers && rows[p.id]) continue;                     // the layer list shows them
       if (p.hidden) { rows[p.id] = () => {}; continue; }      // a plugin hid it: still saved and controlled
+      if (buses && CFG.router.buses.includes(p.id)) { rows[p.id] = () => {}; continue; }   // its input buttons set it; a slider slipped (#403); OSC still takes it
       const g = p.group || "Other";
       if (!groups[g]) {
-        groups[g] = document.createElement("div"); groups[g].className = "group";
+        groups[g] = document.createElement("div"); groups[g].className = g === "Bypass" ? "group group-bypass" : "group";
         groups[g].append(Object.assign(document.createElement("h3"), {textContent: g}));
         box.append(groups[g]);
       }
@@ -1552,7 +1657,8 @@ function buildInstances(state) {
     }
     const measures = measuresGroup();
     box.append(measures.el);
-    updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, ptz, layers, buses, measures, title: names.firstChild};
+    updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, ptz, layers, buses, measures, title: names.firstChild,
+                         box, tally, bypassBtn, bypassNote};
     root.append(box);
   }
   groupUpdaters = {};
@@ -1568,15 +1674,154 @@ let groupUpdaters = {};
 function groupEdit(edits) {
   api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Group", r.error || "That edit can't apply"); });
 }
-function controlMenu(e, inst, p) {          // right-click a parameter: Show on Group, or Remove from Group
+function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its OSC address, its Group
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
-  if (!g) return;
   e.preventDefault();
-  const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
-  menubar.popup([c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
-                   : {label: `Show on Group (${g.name})`, fn: () => groupEdit([{op: "show_on_group", param: [inst.id, p.id]}])}],
-                e.clientX, e.clientY);
+  const items = [performItem(inst.id, p.id), ...pairItem(inst), copyAddressItem(inst.id, p.id)];
+  if (g) {
+    const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
+    items.push(c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
+                 : {label: `Show on Group (${g.name})`, fn: () => groupEdit([{op: "show_on_group", param: [inst.id, p.id]}])});
+  }
+  menubar.popup(items, e.clientX, e.clientY);
 }
+const paramAddress = (iid, pid) => CFG.control.param.replace("{instance}", iid).replace("{param}", pid);
+function performEdit(edits) {
+  api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Perform view", r.error || "That edit can't apply"); });
+}
+function performItem(iid, pid) {            // Show in / Remove from the Perform view (#403)
+  const picked = ((STATE && STATE.perform) || []).some(x => x.param[0] === iid && x.param[1] === pid);
+  return picked ? {label: "Remove from Perform view", fn: () => performEdit([{op: "remove_from_perform", param: [iid, pid]}])}
+                : {label: "Show in Perform view", fn: () => performEdit([{op: "show_in_perform", param: [iid, pid]}])};
+}
+function pairItem(inst) {                  // its Take and Bypass at once, for the show (#403)
+  const picked = new Set(((STATE && STATE.perform) || []).filter(x => x.param[0] === inst.id).map(x => x.param[1]));
+  const want = [...inst.params.filter(q => q.type === "trigger" && (inst.pending || q.id === "take")).map(q => q.id),
+                ...(inst.params.some(q => q.id === CFG.bypass) ? [CFG.bypass] : [])].filter(pid => !picked.has(pid));
+  if (want.length < 2) return [];
+  return [{label: "Show Take and Bypass in Perform view",
+           fn: () => performEdit(want.map(pid => ({op: "show_in_perform", param: [inst.id, pid]})))}];
+}
+function copyAddressItem(iid, pid) {        // for TouchOSC, Chataigne or any OSC controller (#398)
+  const address = paramAddress(iid, pid);
+  return {label: `Copy OSC address (${address})`, fn: () => copyText(address)};
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (err) { /* below */ }
+  const t = Object.assign(document.createElement("textarea"), {value: text});   // older webviews
+  Object.assign(t.style, {position: "fixed", left: "-9999px"});
+  document.body.append(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+  t.remove();
+  return ok;
+}
+
+// Help > OSC addresses (#398): this patch's own addresses, one row each with what it sets and a
+// Copy button, then the host's general ones; the search keeps the rows whose text has every word.
+function oscHelp() {
+  const rows = [];
+  for (const inst of (STATE && STATE.instances) || []) {
+    for (const p of inst.params || []) {
+      const what = `${inst.name} · ${p.name || p.id.replace(/_/g, " ")}`;
+      const kind = p.type === "trigger" ? "trigger: any message" : p.type === "choice" ? (p.choices || []).join(" | ")
+        : p.type === "float" && p.range ? `${p.range[0]}..${p.range[1]} (or /norm 0..1)` : p.type;
+      rows.push([paramAddress(inst.id, p.id), `${what}: ${kind}`]);
+      if (p.type === "trigger" && inst.pending)       // a Take: armed while it waits (#395)
+        rows.push([paramAddress(inst.id, p.id) + "/pending", `${what}: 1 while it waits, 0 once it lands (feedback only)`]);
+    }
+    if (inst.tally) rows.push([paramAddress(inst.id, "tally"), `${inst.name}: on_air | previewed | idle (feedback only)`]);
+  }
+  for (const line of CFG.addresses || []) {
+    const [address, ...rest] = line.split(/\s{2,}/);
+    rows.push([address, rest.join(" ")]);
+  }
+  const box = Object.assign(document.createElement("div"), {className: "osc-help"});
+  const search = Object.assign(document.createElement("input"), {type: "search", placeholder: "Search: an instance, a parameter, an address",
+    id: "oscSearch"});
+  const table = document.createElement("table");
+  for (const [address, what] of rows) {
+    const tr = table.insertRow();
+    tr.dataset.text = `${address} ${what}`.toLowerCase();
+    tr.insertCell().append(Object.assign(document.createElement("code"), {textContent: address}));
+    tr.insertCell().textContent = what;
+    const copy = Object.assign(document.createElement("button"), {className: "small", textContent: "Copy", type: "button"});
+    copy.onclick = async () => { copy.textContent = (await copyText(address)) ? "Copied" : "Can't copy"; };
+    tr.insertCell().append(copy);
+  }
+  search.oninput = () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    for (const tr of table.rows) tr.hidden = !words.every(w => tr.dataset.text.includes(w));
+  };
+  box.append(search, table);
+  setTimeout(() => search.focus());
+  return box;
+}
+
+// The Perform view (#403, perform.py): the parameters picked for the show (right-click one >
+// Show in Perform view), from any box, set large in the order they were picked. Each row is the
+// parameter itself (its address, MIDI map and tally are its box's); right-click a row to move it
+// or take it out. The pane joins the layout with the first pick and goes with the last.
+const performPane = (() => {
+  let box = null, list, sig = "", rows = [];
+  function build() {
+    box = Object.assign(document.createElement("div"), {className: "box", id: "perform"});
+    box.append(Object.assign(document.createElement("h2"), {textContent: "Perform"}));
+    list = document.createElement("div");
+    box.append(list);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  function menu(e, entry, i, n) {
+    e.preventDefault();
+    const [iid, pid] = entry.param;
+    const move = to => performEdit([{op: "move_in_perform", param: entry.param, to}]);
+    menubar.popup([...(i > 0 ? [{label: "Move up", fn: () => move(i - 1)}] : []),
+                   ...(i < n - 1 ? [{label: "Move down", fn: () => move(i + 1)}] : []),
+                   performItem(iid, pid), copyAddressItem(iid, pid)], e.clientX, e.clientY);
+  }
+  function rebuild(s) {
+    rows = [];
+    list.replaceChildren();
+    const entries = s.perform || [];
+    entries.forEach((entry, i) => {
+      const inst = s.instances.find(x => x.id === entry.param[0]);
+      const p = inst && inst.params.find(q => q.id === entry.param[1]);
+      if (!p) return;
+      const plain = p.id.replace(/_/g, " ");
+      const [ctl, update] = control(inst, {...p, name: entry.name || p.name || plain[0].toUpperCase() + plain.slice(1)});
+      const row = Object.assign(document.createElement("div"), {className: "perform-row"});
+      const who = Object.assign(document.createElement("div"), {className: "who", textContent: inst.name,
+        title: `${paramAddress(inst.id, p.id)}: right-click to move or remove`});
+      row.append(who, ctl);
+      if (CFG.midi_learn.types.includes(p.type)) row.append(midiLearn(paramAddress(inst.id, p.id)));
+      row.addEventListener("contextmenu", e => menu(e, entry, i, entries.length));
+      list.append(row);
+      rows.push({row, update, param: entry.param});
+    });
+    if (!rows.length) list.append(Object.assign(document.createElement("div"), {className: "module",
+      textContent: "Right-click a parameter in the Parameters pane, then Show in Perform view"}));
+  }
+  function update(s) {
+    if (!box) build();
+    const want = JSON.stringify([s.perform || [], (s.perform || []).map(e => {
+      const inst = s.instances.find(x => x.id === e.param[0]); return inst ? inst.module : "";
+    })]);
+    if (want !== sig) { sig = want; rebuild(s); }
+    for (const r of rows) {
+      const inst = s.instances.find(x => x.id === r.param[0]);
+      const p = inst && inst.params.find(q => q.id === r.param[1]);
+      if (!p) continue;
+      r.update(p);
+      showTallyClass(r.row, inst);
+      for (const b of r.row.querySelectorAll("button[data-trigger]")) {   // an armed Take, as in its panel
+        const armed = (inst.pending || []).includes(b.dataset.trigger);
+        b.classList.toggle("armed", armed);
+        b.textContent = armed ? `${b.dataset.label}: armed` : b.dataset.label;
+      }
+    }
+  }
+  return {update};
+})();
 function renameControl(label, gid, cid) {   // as renamePanel, for a Control's name
   const input = Object.assign(document.createElement("input"), {type: "text", className: "rename", value: label.textContent,
     title: "Its id stays its OSC address"});
@@ -1663,31 +1908,50 @@ function renderClock(c) {
   const bar = Math.floor(c.beat / c.beats_per_bar) + 1, beat = Math.floor(c.beat % c.beats_per_bar) + 1;
   $("beat").textContent = `${bar}.${beat}`;
   $("pulse").classList.toggle("on", c.beat % 1 < 0.25);
-  $("leader").textContent = c.leader;
+  const lead = c.sources.find(x => x.id === c.leader);       // only the source that leads: their order is in Settings
+  $("leader").textContent = lead ? clockName(lead) : c.leader;
+  $("leaderDot").classList.toggle("alive", !!(lead && lead.alive));
+  $("leaderBpm").textContent = lead && lead.bpm && lead.id !== "tap" ? `${lead.bpm.toFixed(1)}` : "";
   if (document.activeElement !== $("beatsPerBar")) $("beatsPerBar").value = c.beats_per_bar;
-  const ul = $("sources");
-  ul.textContent = "";
-  const order = c.sources.map(s => s.id).filter(id => id !== "tap");
-  c.sources.forEach((s, i) => {
-    const li = document.createElement("li");
-    if (s.id === c.leader) li.className = "leader";
-    li.innerHTML = `<span class="dot${s.alive ? " alive" : ""}"></span><span class="name"></span><span class="bpm"></span>`;
-    li.children[1].textContent = `${i + 1}. ${s.id} (${s.reach})`;
-    li.children[2].textContent = s.bpm ? s.bpm.toFixed(1) : "";
-    if (s.id !== "tap") {
-      for (const [label, d] of [["↑", -1], ["↓", 1]]) {
-        const b = Object.assign(document.createElement("button"), {className: "small", textContent: label, title: "Priority"});
-        b.onclick = () => {
-          const o = order.slice(), j = i + d;
-          if (j < 0 || j >= o.length) return;
-          [o[i], o[j]] = [o[j], o[i]];
-          send(CFG.control.clock_priority, ...o);
-        };
-        li.append(b);
+}
+const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");
+
+// File > Settings > Clock sources: which leads the master clock when several are there, in order
+// (tap tempo always last). A change applies at once and is kept in the patch, as the clock is.
+function clockSources() {
+  const ul = Object.assign(document.createElement("ul"), {className: "sources", id: "sources"});
+  const draw = () => {
+    const c = STATE && STATE.clock;
+    ul.textContent = "";
+    if (!c) return;
+    const order = c.sources.map(s => s.id).filter(id => id !== "tap");
+    c.sources.forEach((s, i) => {
+      const li = document.createElement("li");
+      if (s.id === c.leader) li.className = "leader";
+      li.innerHTML = `<span class="dot${s.alive ? " alive" : ""}"></span><span class="name"></span><span class="bpm"></span>`;
+      li.children[1].textContent = `${i + 1}. ${clockName(s)}${s.id === c.leader ? ": leads now" : ""}`;
+      li.children[2].textContent = s.bpm ? s.bpm.toFixed(1) : "";
+      if (s.id !== "tap") {
+        for (const [label, d] of [["↑", -1], ["↓", 1]]) {
+          const b = Object.assign(document.createElement("button"), {className: "small", textContent: label,
+            title: d < 0 ? "Before the one above" : "After the one below", type: "button"});
+          b.onclick = async () => {
+            const o = order.slice(), j = i + d;
+            if (j < 0 || j >= o.length) return;
+            [o[i], o[j]] = [o[j], o[i]];
+            await send(CFG.control.clock_priority, ...o);
+            STATE = Object.assign({}, STATE, {clock: (await api("/api/state")).clock});
+            draw();
+          };
+          li.append(b);
+        }
       }
-    }
-    ul.append(li);
-  });
+      ul.append(li);
+    });
+  };
+  draw();
+  const timer = setInterval(() => { if (ul.isConnected) draw(); else clearInterval(timer); }, 1000);   // alive, BPM, who leads
+  return ul;
 }
 
 // Ableton Link: on or off, and how many Link apps are in its session.
@@ -1702,6 +1966,34 @@ function renderLink(l) {
 function dimIdle(inst) {
   const thumb = document.querySelector(`.instance[data-id="${CSS.escape(inst.id)}"] .thumb`);
   if (thumb) { thumb.classList.toggle("idle", !!inst.idle); thumb.title = inst.idle ? "Idle: not on air, not running" : ""; }
+}
+
+// The host's tally (#396): "on_air" (red), "previewed" (green) or "idle", as classes on el.
+const TALLY_WORDS = {on_air: "On air", previewed: "Previewed", idle: "Idle"};
+function showTallyClass(el, inst) {
+  el.classList.toggle("on-air", inst.tally === "on_air");
+  el.classList.toggle("previewed", inst.tally === "previewed");
+}
+// On air, previewed or idle, Bypass, and a Take waiting for its point (#395, #396, #397).
+function showTally(u, inst) {
+  showTallyClass(u.box, inst);
+  u.box.classList.toggle("bypassed", !!inst.bypassed);
+  u.tally.textContent = (TALLY_WORDS[inst.tally] || "Idle") + (inst.bypassed ? " · Bypassed" : "");
+  u.tally.classList.toggle("idle", inst.tally === "idle");
+  u.bypassNote.hidden = !inst.bypassed;
+  if (u.bypassBtn) {
+    u.bypassBtn.classList.toggle("on", !!inst.bypassed);
+    u.bypassBtn.textContent = inst.bypassed ? "Bypassed" : "Bypass";
+  }
+  for (const b of u.box.querySelectorAll("button[data-trigger]")) {
+    const armed = (inst.pending || []).includes(b.dataset.trigger);
+    b.classList.toggle("armed", armed);
+    const q = inst.params.find(p => p.id === b.dataset.quantize);
+    const when = CFG.choice_labels[q ? q.value : b.dataset.quantize] || "";
+    b.textContent = armed ? `${b.dataset.label}: armed` : b.dataset.label;
+    b.dataset.title ??= b.title;
+    b.title = armed ? `Waits to land ${when}. Press again to call it off` : b.dataset.title;
+  }
 }
 
 function render(s) {
@@ -1720,6 +2012,11 @@ function render(s) {
     const u = updaters[inst.id];
     if (u.title.textContent !== inst.name) {            // renamed here or in the node graph
       u.title.textContent = inst.name; u.title.title = `${inst.name}: double-click to rename`;
+    }
+    const group = ((s.graph && s.graph.groups) || []).find(g => g.members.includes(inst.id));
+    const groupName = group ? group.name : "";          // "Fringes · Pattern A": which of the same-named boxes (#403)
+    if ((u.title.dataset.group || "") !== groupName) {
+      if (groupName) u.title.dataset.group = groupName; else delete u.title.dataset.group;
     }
     const screen = inst.output && inst.output.screen;
     const pj = inst.output && inst.output.projector;        // a Mapping's projector window
@@ -1785,10 +2082,12 @@ function render(s) {
     if (u.grid && inst.matrix) u.grid.update(inst.matrix);
     if (u.layers && inst.layers) u.layers.update(inst.layers);
     if (u.buses) u.buses.update(routerSources(inst, s),
-                                Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])));
+                                Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])),
+                                (inst.pending || []).length > 0);
     u.presets.update(inst.presets || []);
     u.measures.update((s.measures || []).filter(m => m.group === inst.name));
     dimIdle(inst);
+    showTally(u, inst);
   }
   updateGroupPanels(s);
   renderClock(s.clock);
@@ -1813,10 +2112,12 @@ function render(s) {
   audioPanel.update();
   mappingPane.update(s);
   matrixPane.update(s);
+  performPane.update(s);
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);
   followSelection(s.selection);
+  foldCards(s);
 }
 
 // The FPS at the end of the status line, coloured as the host says (live.fps_level): amber when
@@ -2227,6 +2528,14 @@ const menubar = (() => {
     box.append(t, Object.assign(document.createElement("p"), {textContent:
       "Changed ports take effect the next time MagicLumenSynth starts (an update's restart included). "
       + `As they come: ${Object.keys(labels).map(k => `${labels[k]} ${st.defaults[k]}`).join(", ")}.`}));
+    const fed = (STATE && STATE.osc && STATE.osc.feedback && STATE.osc.feedback.targets) || [];
+    box.append(Object.assign(document.createElement("h3"), {textContent: "OSC feedback goes to"}),
+               Object.assign(document.createElement("p"), {id: "feedbackTargets", textContent: fed.length
+                 ? fed.join(", ") + ": every controller that sent OSC lately (TouchOSC, Chataigne...), and the feedback host if set"
+                 : "No controller yet: each one that sends OSC gets feedback from then on (several at once)"}));
+    box.append(Object.assign(document.createElement("h3"), {textContent: "Clock sources"}), clockSources(),
+               Object.assign(document.createElement("p"), {textContent:
+                 "The first one there leads the master clock; Tap tempo always comes last. A change applies at once and is kept in the patch."}));
     box.append(Object.assign(document.createElement("h3"), {textContent: "Frame rate"}));
     const ft = document.createElement("table");
     const rate = Object.assign(document.createElement("select"), {id: "frameRate"});
@@ -2333,6 +2642,21 @@ const menubar = (() => {
       const r = await done(await winApi().save_touchosc_layout());
       if (r && r.ok) dialog("TouchOSC layout saved", r.path);
     },
+    touchosc_patch: async a => {    // #398: its Routers' and Matrices' basics, its Perform view and its Groups' Controls
+      const routing = ((STATE && STATE.instances) || []).filter(i => i.matrix
+        || ((i.inputs || []).length && CFG.router.buses.every(b => i.params.some(p => p.id === b)))).length;
+      const shown = routing + ((STATE && STATE.perform) || []).length
+        + ((STATE && STATE.graph && STATE.graph.groups) || []).reduce((n, g) => n + (g.controls || []).length, 0);
+      if (!shown) {
+        dialog("Nothing to export yet", "The TouchOSC layout holds each Bus router's and Matrix's basic controls, the Perform view's "
+          + "controls and the Controls each Group shows. Right-click a parameter > Show in Perform view (or Show on Group), then export again.");
+        return;
+      }
+      if (!winApi()) { location.href = a.url; return; }
+      const r = await done(await winApi().save_touchosc_patch_layout(STATE && STATE.patch_name));
+      if (r && r.ok) dialog("TouchOSC layout saved", `${r.path}\n${r.laid_out} control${r.laid_out === 1 ? "" : "s"}`
+        + (r.left_out.length ? `; left out (colours, text, or no room): ${r.left_out.map(x => x.join("/")).join(", ")}` : ""));
+    },
     quit: () => api("/api/quit", {}),
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },
     rename_selected: () => { if (window.graphRename) window.graphRename(); },
@@ -2374,8 +2698,7 @@ const menubar = (() => {
     layout_reset: () => api("/api/layout", {op: "reset"}).then(done),
     focus_window: a => winApi() && winApi().focus_window(a.window),
     close_window: a => api("/api/layout", {op: "close_window", window: a.window}).then(r => { if (r.ok && !inApp()) window.close(); }),
-    osc_help: () => dialog("OSC addresses", (CFG.addresses || []).concat(["", "<instance> is the id (the name is only shown):"],
-      ((STATE && STATE.instances) || []).map(i => `  ${i.id.padEnd(16)} ${i.name}`)).join("\n")),
+    osc_help: () => dialog("OSC addresses", oscHelp()),
     shortcuts: () => {
       const t = document.createElement("table");
       for (const [k, what] of model.shortcuts) {
@@ -4829,6 +5152,10 @@ const graphPane = (() => {
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
           && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
+      else if (e.key.toLowerCase() === "b" && !e.ctrlKey && !e.metaKey && !e.altKey && selected.size
+               && root.closest("#tiles") && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+        e.preventDefault(); bypassSelected();         // #397: in and out with one key
+      }
     });
     // Copy, Paste and Duplicate while the graph has the focus (elsewhere the keys are the page's)
     view.addEventListener("keydown", e => {
@@ -4928,6 +5255,7 @@ const graphPane = (() => {
     if (edge) g.classList.add("group-edge");
     g.dataset.thumb = b.thumb || b.id;      // a Group shows its first output's picture
     g.append(node("rect", {class: "frame", width: W, height: h, rx: 5}));
+    g.append(node("rect", {class: "tally", x: 3, y: 1, width: W - 6, height: 4, rx: 2}));    // on air / previewed (#396)
     const head = node("rect", {class: "head", width: W, height: HEAD, fill: "transparent"});
     const title = node("text", {x: b.members ? 20 : 7, y: 14}); title.textContent = b.name;
     if (b.members) {                        // the Group badge: two stacked boxes
@@ -4937,6 +5265,8 @@ const graphPane = (() => {
     const module = node("text", {x: W - 7, y: 14, class: "module", "text-anchor": "end"}); module.textContent = b.module;
     const tw = THUMB_H * 16 / 9;
     const img = node("image", {x: (W - tw) / 2, y: HEAD, width: tw, height: THUMB_H, preserveAspectRatio: "xMidYMid meet"});
+    const badge = node("text", {class: "bypass-badge", x: W / 2, y: HEAD + THUMB_H / 2 + 5, "text-anchor": "middle"});
+    badge.textContent = "BYPASSED";
     const tip = node("title", {});
     tip.textContent = edge ? `${b.name}: the Group's ${b.id === IN ? "inputs, from outside" : "outputs, to outside"}`
       : `${b.name} (id ${b.id}): double-click to rename` + (b.members ? "; double-click the box to open it" : "");
@@ -4944,7 +5274,7 @@ const graphPane = (() => {
     if (!edge) head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
     if (b.members) g.addEventListener("dblclick", e => { if (!e.target.classList.contains("port")) openGroup(b.id); });
     if (b.members) g.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); groupMenu(e, b); });
-    g.append(head, title, module, img);
+    g.append(head, title, module, img, badge);
     let y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
     for (const port of b.fields) { addPort(g, b, "in", port, 0, y, true); y += ROW; }
@@ -5140,6 +5470,13 @@ const graphPane = (() => {
     else return;
     select(null);
   }
+  function bypassSelected() {               // B: the selected boxes' Bypass, all on, or all off if all are on
+    const byId = Object.fromEntries((state.instances || []).map(i => [i.id, i]));
+    const ids = [...selected].filter(id => byId[id] && byId[id].params.some(p => p.id === CFG.bypass));
+    if (!ids.length) return say("None of the selected boxes has a Bypass");
+    const on = !ids.every(id => byId[id].bypassed);
+    for (const id of ids) send(paramAddress(id, CFG.bypass), on ? 1 : 0);
+  }
   function say(text) { msg.textContent = text; }
   async function copySelected() {
     if (!selected.size) return say("Select boxes to copy");
@@ -5254,6 +5591,8 @@ const graphPane = (() => {
       if (!inst) continue;
       g.classList.toggle("idle", !!inst.idle);
       g.classList.toggle("bypassed", !!inst.bypassed && g.dataset.id === id);   // its Bypass is on (not a Group's)
+      showTallyClass(g, inst);
+      g.classList.toggle("armed", !!(inst.pending && inst.pending.length));
       const members = g.dataset.id !== id && groupById(g.dataset.id) ? groupById(g.dataset.id).members : [];
       g.classList.toggle("error", !!inst.error || members.some(m => byId[m] && byId[m].error));   // a Group: any member's
       g.classList.toggle("last-preview", g.dataset.id === s.last_preview);

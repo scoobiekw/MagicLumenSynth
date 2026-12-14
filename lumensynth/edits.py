@@ -57,6 +57,7 @@ from . import combine
 from . import compositor
 from . import groups
 from . import mapping
+from . import perform
 from .manifest import ManifestError
 from .messages import PREFIX
 
@@ -64,7 +65,7 @@ ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = 
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
     "view", "order")                            # edit ops
 MARK = "mark_library"                           # where a Group came from (group_library.py)
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, *mapping.OPS, *combine.OPS, *groups.OPS)   # edits that compile nothing (an
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS)   # edits that compile nothing (an
                                                 # order only rebinds; a Mapping's surfaces: its
                                                 # service draws the new ones on the next frame; a
                                                 # Group is a view)
@@ -182,6 +183,8 @@ def apply(patch, edits, main_ports=None):
             _group_box(groups.find(patch, edit.get("id")), op, edit)
         elif op in groups.OPS:
             groups.apply(patch, edit, free_id, _find)
+        elif op in perform.OPS:
+            perform.apply(patch, edit, _find)
         elif op == MARK:
             _mark(patch, edit)
         elif op == PLACE:
@@ -267,6 +270,7 @@ def apply(patch, edits, main_ports=None):
         else:
             raise ManifestError(f"not an edit: {edit!r}")
     groups.prune(patch)
+    perform.prune(patch)
     if groups.FIELD in patch:
         groups.check(original, patch)       # e.g. a grouped Bus router wired from outside: refused
     return patch

@@ -14,123 +14,26 @@ that address (a choice's name, a Router input's number) selects the step that ma
 """
 import json
 import os
-import uuid
+import sys
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from lumensynth.touchosc_export import COLOURS  # noqa: E402
+from lumensynth.touchosc_export import ROOT_SCRIPT  # noqa: E402
+from lumensynth.touchosc_export import SIZE  # noqa: E402
+from lumensynth.touchosc_export import button  # noqa: E402
+from lumensynth.touchosc_export import fader  # noqa: E402
+from lumensynth.touchosc_export import label  # noqa: E402
+from lumensynth.touchosc_export import node  # noqa: E402
+from lumensynth.touchosc_export import prop  # noqa: E402
+from lumensynth.touchosc_export import readout  # noqa: E402
+from lumensynth.touchosc_export import row  # noqa: E402
+
 MODULES = os.path.join(ROOT, "lumensynth", "modules")
 OUT = os.path.join(ROOT, "lumensynth", "touchosc", "MagicLumenSynth.tosc")
-SIZE = (1024, 768)                      # landscape tablet
-MAX_INPUTS = 16                         # the most inputs a Router's row grows to (labels made up front)
 FRAME_RATES = [("60", "60"), ("50", "50"), ("30", "30"), ("25", "25"), ("auto", "Auto")]   # live.RATES, live.AUTO
 CLOCK_SOURCES = [("link", "Link"), ("pulse", "Pulse"), ("resolume", "Resolume"), ("rtpmidi", "rtpMIDI"), ("usb_midi", "USB MIDI")]
-
-CHOICE_SCRIPT = """\
--- A row of choices for MagicLumenSynth. The tag is "<names|numbers> <address> <choice> ...",
--- one choice per step: picking a step sends its choice to the address, and the host's
--- feedback for the address selects the step whose choice it names.
--- A Router's inputs: "inputs <address> <count address> 1 2 ...": the host's feedback on the
--- count address (how many inputs the Router offers) gives the row that many steps, 1 to n
--- (up to MAX), and shows and spreads its step labels, named <row>_1 .. <row>_<MAX>, to match.
-local MAX = %(max)d
-local kind, address, count, choices = nil, nil, nil, {}
-local quiet = false
-local current = nil
-
-local function parse()
-  local words = {}
-  for w in string.gmatch(self.tag, "%%S+") do words[#words + 1] = w end
-  kind, address, count, choices = words[1], words[2], nil, {}
-  local first = 3
-  if kind == "inputs" then count, first = words[3], 4 end
-  for i = first, #words do choices[#choices + 1] = words[i] end
-end
-
-local function select(value)
-  for i, choice in ipairs(choices) do
-    local same
-    if kind == "names" then same = string.lower(choice) == string.lower(tostring(value))
-    else same = tonumber(choice) == tonumber(value) end
-    if same then
-      quiet = true
-      self.values.x = i - 1
-      quiet = false
-    end
-  end
-end
-
-local function resize(n)
-  n = math.max(1, math.min(MAX, math.floor(n)))
-  choices = {}
-  for i = 1, n do choices[i] = tostring(i) end
-  quiet = true
-  self.steps = n
-  quiet = false
-  local x, w = self.frame.x, self.frame.w / n
-  for i = 1, MAX do
-    local label = self.parent:findByName(self.name .. "_" .. i)
-    if label ~= nil then
-      label.visible = i <= n
-      if i <= n then
-        label.frame.x = math.floor(x + (i - 1) * w + 0.5)
-        label.frame.w = math.floor(w + 0.5)
-      end
-    end
-  end
-  if current ~= nil then select(current) end
-end
-
-function init()
-  parse()
-end
-
-function onValueChanged(key)
-  if key ~= "x" or quiet then return end
-  if address == nil then parse() end
-  local choice = choices[math.floor(self.values.x) + 1]
-  if choice == nil then return end
-  if kind == "names" then sendOSC(address, choice) else sendOSC(address, tonumber(choice)) end
-end
-
-function onReceiveOSC(message, connections)
-  if address == nil then parse() end
-  local path = string.lower(message[1])
-  local arg = message[2][1]
-  if count ~= nil and path == string.lower(count) then
-    if arg ~= nil then resize(tonumber(arg.value)) end
-    return true
-  end
-  if path ~= string.lower(address) then return false end
-  if arg == nil then return true end
-  current = arg.value
-  select(current)
-  return true
-end
-"""
-
-ROOT_SCRIPT = """\
--- MagicLumenSynth's layout: ask the host for every value as it opens (/lumensynth/sync), so the
--- Routers, the Mixer and the clock show where they are before anything is touched; then once
--- more a second later, in case the connection wasn't up yet.
-local opened = 0
-local asked = false
-
-function init()
-  opened = getMillis()
-  sendOSC("/lumensynth/sync")
-end
-
-function update()
-  if not asked and getMillis() - opened > 1000 then
-    asked = true
-    sendOSC("/lumensynth/sync")
-  end
-end
-"""
-
-COLOURS = {"a": (0.10, 0.55, 0.60), "b": (0.50, 0.30, 0.70), "mixer": (0.85, 0.50, 0.15),
-           "clock": (0.45, 0.45, 0.50), "text": (1.0, 1.0, 1.0)}
-
 
 def manifest(module):
     with open(os.path.join(MODULES, module, "manifest.json")) as f:
@@ -139,101 +42,6 @@ def manifest(module):
 
 def choices(module, param):
     return next(p["choices"] for p in manifest(module)["parameters"] if p["id"] == param)
-
-
-def cdata(s):
-    return "<![CDATA[" + s.replace("]]>", "]]]]><![CDATA[>") + "]]>"
-
-
-def prop(key, kind, value):
-    if kind == "s":
-        v = cdata(value)
-    elif kind == "r":
-        v = "".join(f"<{k}>{n}</{k}>" for k, n in zip("xywh", value))
-    elif kind == "c":
-        v = "".join(f"<{k}>{n}</{k}>" for k, n in zip("rgba", (*value, 1)))
-    elif kind == "b":
-        v = str(int(bool(value)))
-    else:
-        v = str(value)
-    return f"<property type='{kind}'><key>{cdata(key)}</key><value>{v}</value></property>"
-
-
-def value(key, default):
-    return (f"<value><key>{cdata(key)}</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent>"
-            f"<default>{cdata(str(default))}</default><defaultPull>0</defaultPull></value>")
-
-
-def partial(type_, conversion, v, lo=0, hi=1):
-    return (f"<partial><type>{type_}</type><conversion>{conversion}</conversion><value>{cdata(v)}</value>"
-            f"<scaleMin>{lo}</scaleMin><scaleMax>{hi}</scaleMax></partial>")
-
-
-def osc(address, condition, args="", receive=False, send=True):
-    return (f"<osc><enabled>1</enabled><send>{int(send)}</send>"
-            f"<receive>{int(receive)}</receive><feedback>0</feedback><connections>00001</connections>"
-            f"<triggers><trigger><var>{cdata('x')}</var><condition>{condition}</condition></trigger></triggers>"
-            f"<path>{partial('CONSTANT', 'STRING', address)}</path><arguments>{args}</arguments></osc>")
-
-
-def node(type_, name, frame, props=(), values="", messages="", children=()):
-    ident = uuid.uuid5(uuid.NAMESPACE_URL, "magiclumensynth-touchosc/" + name)
-    body = prop("name", "s", name) + prop("frame", "r", frame) + "".join(props)
-    kids = f"<children>{''.join(children)}</children>" if children else ""
-    return (f"<node ID='{ident}' type='{type_}'><properties>{body}</properties><values>{values}</values>"
-            f"<messages>{messages}</messages>{kids}</node>")
-
-
-def label(name, text, frame, size=18, visible=True):
-    """A label: TouchOSC shows its "text" value (the property alone shows "Label")."""
-    return node("LABEL", name, frame, [prop("textSize", "i", size), prop("visible", "b", visible),
-                                       prop("interactive", "b", False), prop("background", "b", False),
-                                       prop("color", "c", COLOURS["text"])], values=value("text", text))
-
-
-def button(name, text, address, frame, colour):
-    """A momentary button that sends `address` (no arguments) when pressed."""
-    return [node("BUTTON", name, frame, [prop("color", "c", colour), prop("buttonType", "i", 0)],
-                 values=value("x", 0) + value("touch", "false"), messages=osc(address, "RISE")),
-            label(name + "_label", text, frame, 22)]
-
-
-def readout(name, address, frame, text, size=18):
-    """A label whose text is the host's feedback on `address` (a string); `text` until it comes."""
-    return node("LABEL", name, frame, [prop("textSize", "i", size), prop("interactive", "b", False),
-                                       prop("background", "b", False), prop("color", "c", COLOURS["text"])],
-                values=value("text", text),
-                messages=osc(address, "ANY", partial("VALUE", "STRING", "text"), receive=True, send=False))
-
-
-def fader(name, address, frame, colour):
-    """A horizontal fader 0..1 that sends and follows `address`."""
-    return node("FADER", name, frame, [prop("color", "c", colour), prop("orientation", "i", 1)],
-                values=value("x", 0) + value("touch", "false"),
-                messages=osc(address, "ANY", partial("VALUE", "FLOAT", "x", 0, 1), receive=True))
-
-
-def row(name, kind, address, steps, frame, colour, count=None):
-    """A RADIO of choices, `steps` [(choice, text)], left to right, with their names over it.
-    `count`: for a Router's inputs ("numbers" 1..n), the address whose feedback gives how many it
-    offers; the row then grows and shrinks to it, with MAX_INPUTS labels made, the rest hidden."""
-    x, y, w, h = frame
-    tag = " ".join(([kind, address] if count is None else ["inputs", address, count]) + [c for c, _ in steps])
-    # receive only: TouchOSC hands the script (onReceiveOSC) only what a message receives
-    messages = osc(address, "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False)
-    if count is not None:
-        messages += osc(count, "ANY", receive=True, send=False)
-    out = [node("RADIO", name, frame, [prop("color", "c", colour), prop("steps", "i", len(steps)),
-                                       prop("orientation", "i", 1), prop("tag", "s", tag),
-                                       prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})],
-                values=value("x", 0) + value("touch", "false"), messages=messages)]
-    step = w / len(steps)
-    out += [label(f"{name}_{c}", text, (round(x + i * step), y, round(step), h), 16)
-            for i, (c, text) in enumerate(steps)]
-    if count is not None:
-        out += [label(f"{name}_{i}", str(i), (round(x + w - step), y, round(step), h), 16, visible=False)
-                for i in range(len(steps) + 1, MAX_INPUTS + 1)]
-    return out
 
 
 def router(rid, title, top, colour):
@@ -246,7 +54,8 @@ def router(rid, title, top, colour):
             label(rid + "_preview_label", "Preview", (10, top + 116, 110, 64)),
             *row(rid + "_preview", "numbers", f"/lumensynth/{rid}/preview", inputs, (120, top + 116, 250, 64), colour,
                  count=f"/lumensynth/{rid}/inputs"),
-            *button(rid + "_take", "Take", f"/lumensynth/{rid}/take", (390, top + 44, 150, 136), colour),
+            *button(rid + "_take", "Take", f"/lumensynth/{rid}/take", (390, top + 44, 150, 136), colour,
+                    pending=f"/lumensynth/{rid}/take/pending"),
             label(rid + "_quantize_label", "Quantize", (560, top + 44, 454, 36)),
             *row(rid + "_quantize", "names", f"/lumensynth/{rid}/quantize",
                  [(c, names.get(c, c)) for c in choices("router", "quantize")], (560, top + 84, 454, 96), colour)]

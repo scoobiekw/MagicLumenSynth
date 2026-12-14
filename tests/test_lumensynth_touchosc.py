@@ -25,6 +25,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import rig  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.window import WindowApi  # noqa: E402
 from lumensynth.window import copy_file  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
@@ -56,10 +57,15 @@ def prop(node, key):
     return None
 
 
-def controls():
+def tree(blob=None):
+    """The layout's XML root: the shipped file's, or `blob`'s (a .tosc's bytes)."""
+    return ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read() if blob is None else blob))
+
+
+def controls(blob=None):
     """Every control in the layout: (node type, name, OSC messages, tag, script), where a
     message is {"path", "args": [values it can send], "send", "receive"}."""
-    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
+    root = tree(blob)
     out = []
     for node in root.iter("node"):
         msgs = []
@@ -79,17 +85,17 @@ def controls():
     return out
 
 
-def rows():
+def rows(blob=None):
     """The rows of choices: (address, kind, choices). A row of a Router's inputs ("inputs") also
     names the address that gives their count, and grows and shrinks to it."""
     out = []
-    for type_, name, _, tag, script in controls():
+    for type_, name, _, tag, script in controls(blob):
         if type_ == "RADIO":
             kind, address, *choices = tag.split()
             assert kind in ("names", "numbers", "inputs") and "onReceiveOSC" in script, name
             if kind == "inputs":
                 choices = choices[1:]
-            assert len(choices) == int(prop_of(name, "steps")), name
+            assert len(choices) == int(prop_of(name, "steps", blob)), name
             out.append((address, kind, choices))
     return out
 
@@ -105,9 +111,8 @@ def input_rows():
     return out
 
 
-def prop_of(name, key):
-    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
-    return next(prop(n, key) for n in root.iter("node") if prop(n, "name") == name)
+def prop_of(name, key, blob=None):
+    return next(prop(n, key) for n in tree(blob).iter("node") if prop(n, "name") == name)
 
 
 def sent(kind, choice):
@@ -127,7 +132,7 @@ def test_the_layout_has_each_routers_inputs_take_and_quantize_the_mixer_and_the_
 def test_buttons_for_triggers_send_once_per_press_not_on_release():
     for type_, name, msgs, _, _ in controls():
         if type_ == "BUTTON":
-            assert [m["triggers"] for m in msgs] == [["RISE"]], name
+            assert [m["triggers"] for m in msgs if m["send"]] == [["RISE"]], name
 
 
 # --- Every control addresses something the rig answers
@@ -207,6 +212,121 @@ def test_a_row_follows_a_change_made_elsewhere(host):
 
 
 # --- It ships
+
+# --- A layout for the running patch (scoobiekw/MagicLumenSynth#398: touchosc_export.for_patch)
+
+def patch_layout(host):
+    data, info = touchosc_export.for_patch(host.patch(), dict(host.graph.instances), "Rig")
+    return data, info
+
+
+SHOW = [("routera", "program"), ("routera", "take"), ("routera", "quantize"), ("routerb", "take"),
+        ("mixer", "crossfade"), ("mixer", "auto"), ("mixer", "bypass")]
+
+
+def picked_for_the_show(host):
+    """The Perform view's SHOW, and one Control on the rig's first Group (its first member's first float)."""
+    host.apply_edits([{"op": "show_in_perform", "param": list(p)} for p in SHOW])
+    group = host.patch()["groups"][0]
+    iid = group["members"][0]
+    pid = next(p.id for p in host.graph.instances[iid].manifest.parameters if p.type == "float")
+    host.apply_edits([{"op": "show_on_group", "param": [iid, pid]}])
+    return iid, pid
+
+
+def test_the_patch_layout_holds_the_routing_basics_the_perform_view_and_the_groups_controls(host):
+    # the user's ask: each Bus router's and Matrix's basic controls, then only what the show picked
+    blob, info = patch_layout(host)
+    basics = 2 * len(touchosc_export.BUS_BASICS)                        # the rig's two Bus routers
+    assert info == {"laid_out": basics, "left_out": []}
+    named = [n for t, n, _, _, _ in controls(blob) if t in ("BUTTON", "RADIO", "FADER")]
+    assert not any(n.startswith("mixer_") for n in named)               # no Mixer unless picked
+    iid, pid = picked_for_the_show(host)
+    host.apply_edits([{"op": "show_in_perform", "param": [iid, pid]}])     # in both: laid out once
+    blob, info = patch_layout(host)
+    shown = [p for p in SHOW if p[1] not in ("program", "take", "quantize")]      # routera's: already basics
+    assert info == {"laid_out": basics + len(shown) + 1, "left_out": []}
+    named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
+    assert f"{iid}_{pid}" in named and "mixer_crossfade" in named
+
+
+def test_a_matrix_brings_its_input_for_each_output_take_and_quantize(host):
+    host.add_instance({"id": "matrix1", "module": "matrix"})
+    blob, info = patch_layout(host)
+    m = host.graph.instances["matrix1"]
+    crosspoints = [p.id for p in m.manifest.parameters if p.port is not None and p.port[0] == "output"]
+    assert crosspoints
+    assert {a for a, _, _ in rows(blob)} >= {f"/lumensynth/matrix1/{c}" for c in crosspoints}
+    sends = {m_["path"] for _, _, msgs, _, _ in controls(blob) for m_ in msgs if m_["send"]}
+    assert {"/lumensynth/matrix1/take", "/lumensynth/matrix1/use_take"} <= sends
+    assert "/lumensynth/matrix1/quantize" in {a for a, _, _ in rows(blob)}
+
+
+def test_the_patch_layout_lays_out_its_routers_and_mixer_and_each_address_answers(host):
+    picked_for_the_show(host)
+    blob, info = patch_layout(host)
+    sends = {m["path"] for _, _, msgs, _, _ in controls(blob) for m in msgs if m["send"]}
+    assert {"/lumensynth/routera/take", "/lumensynth/routerb/take", "/lumensynth/mixer/crossfade/norm",
+            "/lumensynth/mixer/auto", "/lumensynth/mixer/bypass"} <= sends
+    assert {a for a, _, _ in rows(blob)} >= {"/lumensynth/routera/program", "/lumensynth/routera/quantize"}
+    assert info["left_out"] == []
+    for _, name, msgs, _, _ in controls(blob):
+        for m in (m for m in msgs if m["send"]):
+            for value in (m["args"][0] if m["args"] else [None]):
+                assert host.apply_control_message(m["path"], [] if value is None else [value]), (name, m["path"])
+    for address, kind, choices in rows(blob):
+        for choice in choices:
+            assert host.apply_control_message(address, [sent(kind, choice)]), (address, choice)
+
+
+def test_the_patch_layouts_controls_that_follow_the_host_find_their_address_in_feedback(host):
+    picked_for_the_show(host)
+    blob, _ = patch_layout(host)
+    fed = dict(host.controls())
+    for _, name, msgs, _, _ in controls(blob):
+        for m in (m for m in msgs if m["receive"]):
+            assert m["path"] in fed, (name, m["path"])
+
+
+def test_with_a_perform_view_the_patch_layout_is_its_entries_in_order_and_leaves_out_what_has_no_control(host):
+    host.apply_edits([{"op": "show_in_perform", "param": ["mixer", "crossfade"], "name": "Fade"},
+                      {"op": "show_in_perform", "param": ["routera", "take"]},
+                      {"op": "show_in_perform", "param": ["mixer", "bypass"]}])
+    blob, info = patch_layout(host)
+    assert info == {"laid_out": 2 * len(touchosc_export.BUS_BASICS) + 2, "left_out": []}   # routera's Take: a basic
+    named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
+    assert named[-2:] == ["mixer_crossfade", "mixer_bypass"] and named.count("routera_take") == 1
+    assert prop_of("mixer_bypass", "buttonType", blob) == "2"          # on/off, following the host
+    labels = [n for n in tree(blob).iter("node") if prop(n, "name") == "mixer_crossfade_name"]
+    assert labels and "Fade" in ET.tostring(labels[0], encoding="unicode")
+
+
+def test_a_take_button_blinks_while_its_take_waits_in_both_layouts(host):
+    # scoobiekw/MagicLumenSynth#395: each Take listens to its /pending feedback, read by its script
+    picked_for_the_show(host)
+    blob, _ = patch_layout(host)
+    for layout in (None, blob):
+        takes = [(name, msgs, script) for t, name, msgs, _, script in controls(layout)
+                 if t == "BUTTON" and name.endswith("_take")]
+        assert {n for n, _, _ in takes} == {"routera_take", "routerb_take"}
+        for name, msgs, script in takes:
+            assert [(m["path"], m["send"], m["receive"]) for m in msgs][1] == \
+                (f"/lumensynth/{name[:-5]}/take/pending", False, True)
+            assert "onReceiveOSC" in script and "/pending" in script
+    host.apply_control_message("/lumensynth/routera/take", [])
+    assert dict(host.controls())["/lumensynth/routera/take/pending"] == [1]
+
+
+def test_the_app_serves_the_patch_layout(tmp_path):
+    needs_gl()
+    app = App(tmp_path)
+    try:
+        body, headers = app.get("/touchosc/patch.tosc")
+    finally:
+        app.close()
+    assert tree(body).iter("node")                          # a layout, empty until the show picks controls
+    assert "attachment" in headers["Content-Disposition"] and headers["X-Left-Out"] == "0"
+
 
 def test_both_builds_carry_the_layout():
     for script, sep in (("build_lumensynth.bat", ";"), ("build_lumensynth_mac.sh", ":")):
@@ -307,3 +427,5 @@ def test_the_layout_asks_for_every_value_as_it_opens():
     init = script[script.index("function init()"):]
     assert 'sendOSC("/lumensynth/sync")' in init[:init.index("\nend")]
     assert "function update()" in script and script.count('sendOSC("/lumensynth/sync")') == 2
+
+
