@@ -16,10 +16,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 pytest.importorskip("moderngl")        # graph.py imports it; nothing here makes a GL context
-from lumensynth import bus_router, matrix, routers  # noqa: E402
+from lumensynth import bus_router  # noqa: E402
+from lumensynth import matrix  # noqa: E402
+from lumensynth import routers  # noqa: E402
 from lumensynth.edits import HIDDEN  # noqa: E402
 from lumensynth.graph import Instance  # noqa: E402
-from lumensynth.manifest import MODULES_DIR, load_manifest  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import load_manifest  # noqa: E402
 from lumensynth.params import Values  # noqa: E402
 
 MANIFESTS = {m: load_manifest(Path(MODULES_DIR) / m) for m in ("router", "matrix", "color", "viewer")}

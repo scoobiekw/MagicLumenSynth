@@ -21,7 +21,9 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, rig, settings  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import rig  # noqa: E402
+from lumensynth import settings  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
 from test_lumensynth_patches import assert_same_render  # noqa: E402

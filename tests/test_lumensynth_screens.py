@@ -8,7 +8,10 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from lumensynth import screens  # noqa: E402
-from lumensynth.screens import Screens, find, named, placement  # noqa: E402
+from lumensynth.screens import Screens  # noqa: E402
+from lumensynth.screens import find  # noqa: E402
+from lumensynth.screens import named  # noqa: E402
+from lumensynth.screens import placement  # noqa: E402
 
 
 def test_fit_keeps_all_of_the_picture_with_black_bars():

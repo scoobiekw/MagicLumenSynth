@@ -16,7 +16,9 @@ import threading
 import pytest
 
 from lumensynth import menu
-from lumensynth.updater import Updater, check, offers_test_builds
+from lumensynth.updater import Updater
+from lumensynth.updater import check
+from lumensynth.updater import offers_test_builds
 
 
 def _release(tag, prerelease=False, draft=False):

@@ -21,10 +21,15 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, combine, menu, node_graph, projectors  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import combine  # noqa: E402
+from lumensynth import menu  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
+from lumensynth import projectors  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
-from test_lumensynth_projectors import Backend, Monitor  # noqa: E402
+from test_lumensynth_projectors import Backend  # noqa: E402
+from test_lumensynth_projectors import Monitor  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 CW, CH = 128, 72                    # the Combine

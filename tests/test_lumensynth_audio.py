@@ -2,9 +2,9 @@
 pure function on synthetic buffers, the capture fed by a stand-in stream (no audio device in CI),
 output devices read through a stand-in for soundcard's WASAPI loopback, the Audio settings and
 pane, and a real device where there is one."""
-import threading
 import os
 import sys
+import threading
 import time
 
 import numpy as np
@@ -13,8 +13,14 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from lumensynth import audio, layout, settings  # noqa: E402
-from lumensynth.audio import HOP, RING, WINDOW, AudioIn, analyse  # noqa: E402
+from lumensynth import audio  # noqa: E402
+from lumensynth import layout  # noqa: E402
+from lumensynth import settings  # noqa: E402
+from lumensynth.audio import HOP  # noqa: E402
+from lumensynth.audio import RING  # noqa: E402
+from lumensynth.audio import WINDOW  # noqa: E402
+from lumensynth.audio import AudioIn  # noqa: E402
+from lumensynth.audio import analyse  # noqa: E402
 from lumensynth.measurements import Measurements  # noqa: E402
 
 RATE = 48000

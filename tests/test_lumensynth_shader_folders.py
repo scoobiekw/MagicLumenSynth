@@ -15,7 +15,11 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 
-from lumensynth import Host, ffgl_sources, node_graph, shader_folders, shader_import  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import ffgl_sources  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
+from lumensynth import shader_folders  # noqa: E402
+from lumensynth import shader_import  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 FLAT = '/*{"INPUTS": []}*/\nvoid main() { gl_FragColor = vec4(%s); }\n'

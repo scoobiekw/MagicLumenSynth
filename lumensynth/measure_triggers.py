@@ -28,7 +28,8 @@ The mappings are the patch's (Host: "measure_triggers"), several per Measurement
      {"measure": "Media 1/remaining", "target": "/lumensynth/router1/take", "args": [],
       "level": 5, "gap": 0.05, "falls": true}]
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field
 
 GAP = 0.05          # a new mapping's gap
 LEVEL = 0.5         # a new mapping's level

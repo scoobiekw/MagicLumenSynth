@@ -11,7 +11,8 @@ that rule, each a module here that says what is its own:
 Everything here works on plain graph.Instances, without GL; the host services (services.py) bind
 the wires this selects.
 """
-from . import bus_router, matrix
+from . import bus_router
+from . import matrix
 
 INPUT = "input"         # a Router's growing input row: ports input1, input2, ...
 KINDS = {kind.SERVICE: kind for kind in (bus_router, matrix)}

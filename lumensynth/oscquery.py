@@ -43,16 +43,27 @@ import logging
 import socket
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer
 
-from . import groups as groups_module, routers
-from .feedback import Throttle, changed
+from . import groups as groups_module
+from . import routers
+from .feedback import Throttle
+from .feedback import changed
 from .host import MAX_CANVAS
 from .messages import PREFIX
 from .osc import build_message
 from .params import GLIDE_MAX
-from .viewer_feed import (CLOSE_TOO_BIG, OPCODE_BINARY, OPCODE_CLOSE, OPCODE_PING, OPCODE_PONG,
-                          OPCODE_TEXT, accept_key, close_frame, frame_head, read_frame)
+from .viewer_feed import CLOSE_TOO_BIG
+from .viewer_feed import OPCODE_BINARY
+from .viewer_feed import OPCODE_CLOSE
+from .viewer_feed import OPCODE_PING
+from .viewer_feed import OPCODE_PONG
+from .viewer_feed import OPCODE_TEXT
+from .viewer_feed import accept_key
+from .viewer_feed import close_frame
+from .viewer_feed import frame_head
+from .viewer_feed import read_frame
 
 OSCQUERY_PORT = 9012
 MAX_CLIENTS = 16                            # WebSockets at once: more are refused (503)

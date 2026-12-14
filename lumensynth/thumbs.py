@@ -13,7 +13,8 @@ at most, and once each has, it refreshes for THUMB_HOLD more, to show it.
 import json
 import time
 
-from . import mapping, on_air
+from . import mapping
+from . import on_air
 
 THUMB_HOLD = 1.0        # seconds a thumbnail keeps refreshing after its instance last changed
 THUMB_WAIT = 5.0        # seconds at most it keeps refreshing for a source's first frame since then

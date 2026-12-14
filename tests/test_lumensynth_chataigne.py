@@ -15,7 +15,8 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 import chataigne_show  # noqa: E402
-from lumensynth import Host, rig  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import rig  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
 
 W, H = 32, 24

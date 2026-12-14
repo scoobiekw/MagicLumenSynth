@@ -18,7 +18,8 @@ loads. A Mapping's surfaces keep their own per-Mapping history (Host._map_histor
 """
 import copy
 
-from . import compositor, groups
+from . import compositor
+from . import groups
 from .edits import readable
 from .manifest import ManifestError
 

@@ -14,11 +14,17 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, mapping, scan, scanner  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import mapping  # noqa: E402
+from lumensynth import scan  # noqa: E402
+from lumensynth import scanner  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_mapping_blend import TEST_MODULES  # noqa: E402
-from test_lumensynth_scan import CAMERA, PROJECTOR, World, _target  # noqa: E402
+from test_lumensynth_scan import CAMERA  # noqa: E402
+from test_lumensynth_scan import PROJECTOR  # noqa: E402
+from test_lumensynth_scan import World  # noqa: E402
+from test_lumensynth_scan import _target  # noqa: E402
 
 
 @pytest.fixture(scope="module")

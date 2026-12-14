@@ -43,9 +43,14 @@ import re
 
 from .clock import ClockReading
 from .manifest import MAX_TEXT
-from .messages import number
 from .measurements import EMPTY
-from .modulators import LFO, OFF, Follower, Lfo, lfo_seed, modulator
+from .messages import number
+from .modulators import LFO
+from .modulators import OFF
+from .modulators import Follower
+from .modulators import Lfo
+from .modulators import lfo_seed
+from .modulators import modulator
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 SCALES = {"halve": 0.5, "double": 2.0}    # a rate's ÷2 and ×2 buttons: /lumensynth/<instance>/<rate>/halve, /double (#279)

@@ -19,11 +19,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import ptz  # noqa: E402
+from lumensynth import ptz_learn  # noqa: E402
+from lumensynth import visca  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
+from lumensynth.manifest import load_manifest  # noqa: E402
+from lumensynth.ptz import ADOPT_AFTER  # noqa: E402
+from lumensynth.ptz import SONY  # noqa: E402
+from lumensynth.ptz import TONGVEO  # noqa: E402
+from lumensynth.ptz import Drive  # noqa: E402
 from visca_fake import FakeCamera  # noqa: E402
-
-from lumensynth import Host, ptz, ptz_learn, visca  # noqa: E402
-from lumensynth.manifest import MODULES_DIR, ManifestError, load_manifest  # noqa: E402
-from lumensynth.ptz import ADOPT_AFTER, SONY, TONGVEO, Drive  # noqa: E402
 
 # ---------------------------------------------------------------- the bytes
 

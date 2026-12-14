@@ -15,10 +15,15 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, ManifestError, graph_history, node_graph  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import ManifestError  # noqa: E402
+from lumensynth import graph_history  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
-from test_lumensynth_midi_learn import NOTE_ON, Controller  # noqa: E402
-from test_lumensynth_mapping import Senders, mapped  # noqa: E402
+from test_lumensynth_mapping import Senders  # noqa: E402
+from test_lumensynth_mapping import mapped  # noqa: E402
+from test_lumensynth_midi_learn import NOTE_ON  # noqa: E402
+from test_lumensynth_midi_learn import Controller  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 96, 64

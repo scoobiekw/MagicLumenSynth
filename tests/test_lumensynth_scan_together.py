@@ -12,7 +12,8 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-from lumensynth import scan, scanner  # noqa: E402
+from lumensynth import scan  # noqa: E402
+from lumensynth import scanner  # noqa: E402
 
 CAMERA = (400, 24)
 SIZE = (80, 12)

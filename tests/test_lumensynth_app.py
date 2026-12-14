@@ -27,8 +27,20 @@ MMS_ROOT = os.path.join(ROOT, "vendor", "MagicMoireStudio")    # the submodule (
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import app as lumen_app, bundled, feedback, live, node_graph, osc, rig, scan, scanner, settings, thumbs, window  # noqa: E402
-from lumensynth.osc import build_message, parse_packet  # noqa: E402
+from lumensynth import app as lumen_app  # noqa: E402
+from lumensynth import bundled  # noqa: E402
+from lumensynth import feedback  # noqa: E402
+from lumensynth import live  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
+from lumensynth import osc  # noqa: E402
+from lumensynth import rig  # noqa: E402
+from lumensynth import scan  # noqa: E402
+from lumensynth import scanner  # noqa: E402
+from lumensynth import settings  # noqa: E402
+from lumensynth import thumbs  # noqa: E402
+from lumensynth import window  # noqa: E402
+from lumensynth.osc import build_message  # noqa: E402
+from lumensynth.osc import parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
 
 

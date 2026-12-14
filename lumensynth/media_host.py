@@ -30,8 +30,10 @@ upload waits until it runs) it:
 """
 import moderngl
 
-from . import audio, media
-from .measurements import SECONDS, UNIPOLAR
+from . import audio
+from . import media
+from .measurements import SECONDS
+from .measurements import UNIPOLAR
 
 MEASURES = (("total", SECONDS), ("remaining", SECONDS), ("position", SECONDS), ("progress", UNIPOLAR))
 LEVEL = "level"

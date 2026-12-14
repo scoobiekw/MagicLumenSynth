@@ -22,8 +22,10 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 import moire_studio  # noqa: E402
-from lumensynth import Host, ManifestError  # noqa: E402
-from lumensynth.manifest import KINDS, MODULES_DIR  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import ManifestError  # noqa: E402
+from lumensynth.manifest import KINDS  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.patch import PATCH_FORMAT  # noqa: E402
 
 # test modules: probe copies its input and reports the wire; warp gives scaled, shifted coordinates

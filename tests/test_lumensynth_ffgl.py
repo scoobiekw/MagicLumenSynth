@@ -32,16 +32,22 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 
-from lumensynth import Host, audio, ffgl, ffgl_host, ffgl_sources, node_graph, shader_folders  # noqa: E402
-from lumensynth.audio_host import AudioInService  # noqa: E402
-from lumensynth.graph import Graph  # noqa: E402
+import build_ffgl  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import audio  # noqa: E402
+from lumensynth import ffgl  # noqa: E402
+from lumensynth import ffgl_host  # noqa: E402
+from lumensynth import ffgl_sources  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
+from lumensynth import shader_folders  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
-from lumensynth.declared_inputs import DeclaredInput, to_graph  # noqa: E402
+from lumensynth.audio_host import AudioInService  # noqa: E402
+from lumensynth.declared_inputs import DeclaredInput  # noqa: E402
+from lumensynth.declared_inputs import to_graph  # noqa: E402
 from lumensynth.ffgl_host import FfglService  # noqa: E402
+from lumensynth.graph import Graph  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.services import SERVICES  # noqa: E402
-
-import build_ffgl  # noqa: E402
 
 SIZE = (96, 64)
 MOIRE_PATTERN, MOIRE_SYNTH, LUMEN_TEST = "ffgl_mmpe", "ffgl_mmss", "ffgl_ltmx"

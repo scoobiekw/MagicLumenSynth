@@ -11,12 +11,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
-from test_lumensynth_osc import Listener, values  # noqa: E402
-
 from lumensynth import Host  # noqa: E402
 from lumensynth.feedback import OscFeedback  # noqa: E402
 from lumensynth.host import measure_address  # noqa: E402
-from lumensynth.measurements import BIPOLAR, UNIPOLAR  # noqa: E402
+from lumensynth.measurements import BIPOLAR  # noqa: E402
+from lumensynth.measurements import UNIPOLAR  # noqa: E402
+from test_lumensynth_osc import Listener  # noqa: E402
+from test_lumensynth_osc import values  # noqa: E402
 
 X, AREA = "Tracker 1/x", "Tracker 1/area"
 

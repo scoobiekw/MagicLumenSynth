@@ -44,9 +44,14 @@ import socket
 import threading
 import time
 
-from .clock import BPM_RANGE, BeatSource, valid_bpm
-from .messages import address_key, first_number, whole
-from .osc import build_message, parse_packet
+from .clock import BPM_RANGE
+from .clock import BeatSource
+from .clock import valid_bpm
+from .messages import address_key
+from .messages import first_number
+from .messages import whole
+from .osc import build_message
+from .osc import parse_packet
 
 PULSE_BEAT = "/beat"
 PULSE_MEASURE = "/measure"

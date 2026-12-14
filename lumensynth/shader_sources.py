@@ -47,10 +47,22 @@ import zlib
 from dataclasses import replace
 from pathlib import Path
 
-from . import milkdrop_sources, shader_folders
-from .declared_inputs import DeclaredInput, to_graph
-from .manifest import DEFAULT_GLIDE, MIX, Manifest, ManifestError, Parameter, Port
-from .shader_host import CHOICE_INPUT, CHOICE_NONE, RESULT, Channel, Pass, Shader
+from . import milkdrop_sources
+from . import shader_folders
+from .declared_inputs import DeclaredInput
+from .declared_inputs import to_graph
+from .manifest import DEFAULT_GLIDE
+from .manifest import MIX
+from .manifest import Manifest
+from .manifest import ManifestError
+from .manifest import Parameter
+from .manifest import Port
+from .shader_host import CHOICE_INPUT
+from .shader_host import CHOICE_NONE
+from .shader_host import RESULT
+from .shader_host import Channel
+from .shader_host import Pass
+from .shader_host import Shader
 
 log = logging.getLogger("lumensynth.shaders")
 

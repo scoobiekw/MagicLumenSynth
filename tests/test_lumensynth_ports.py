@@ -5,7 +5,8 @@ import argparse
 
 import pytest
 
-from lumensynth import menu, settings
+from lumensynth import menu
+from lumensynth import settings
 from lumensynth.__main__ import launch_ports
 from lumensynth.app import HTTP_PORT
 from lumensynth.feedback import FEEDBACK_PORT

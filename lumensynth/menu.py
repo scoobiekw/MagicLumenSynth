@@ -27,7 +27,9 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
 """
 from . import layout as layout_module
 from .node_graph import TIDY_TIP
-from .projectors import Monitor, match, wanted
+from .projectors import Monitor
+from .projectors import match
+from .projectors import wanted
 
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has

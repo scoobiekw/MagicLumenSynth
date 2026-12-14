@@ -25,7 +25,8 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field
 
 # commit-tree needs an identity; a CI runner or fresh clone may have none
 IDENTITY = {"GIT_AUTHOR_NAME": "merge_order", "GIT_AUTHOR_EMAIL": "merge_order@localhost",

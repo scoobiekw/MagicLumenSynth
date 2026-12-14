@@ -20,11 +20,14 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, live  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import live  # noqa: E402
 from lumensynth.live import to_srgb8  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
-from lumensynth.viewer_feed import GpuReadback, ViewerFeed  # noqa: E402
-from test_lumensynth_outputs import FakeHost, FakeTime  # noqa: E402
+from lumensynth.viewer_feed import GpuReadback  # noqa: E402
+from lumensynth.viewer_feed import ViewerFeed  # noqa: E402
+from test_lumensynth_outputs import FakeHost  # noqa: E402
+from test_lumensynth_outputs import FakeTime  # noqa: E402
 
 
 class FakeReadback:

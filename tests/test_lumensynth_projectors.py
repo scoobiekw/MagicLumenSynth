@@ -14,11 +14,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-
-from lumensynth import Host, menu, projectors  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import menu  # noqa: E402
+from lumensynth import projectors  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
-from lumensynth.projectors import Monitor, match  # noqa: E402
-from test_lumensynth_mapping import TEST_MODULES, Senders, mapped  # noqa: E402
+from lumensynth.projectors import Monitor  # noqa: E402
+from lumensynth.projectors import match  # noqa: E402
+from test_lumensynth_mapping import TEST_MODULES  # noqa: E402
+from test_lumensynth_mapping import Senders  # noqa: E402
+from test_lumensynth_mapping import mapped  # noqa: E402
 
 LAPTOP = Monitor("Built-in Display", 0, 0, 1920, 1080)
 PJ = Monitor("EPSON PJ", 1920, 0, 1920, 1200)

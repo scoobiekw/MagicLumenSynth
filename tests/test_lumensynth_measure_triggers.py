@@ -3,8 +3,8 @@ Measurement crossing a level fires a Trigger on the way up past `level`, and re-
 falls back below `level - gap`, so it doesn't chatter. It arms only once the Measurement has
 settled after a start (#190)."""
 import os
-import time
 import sys
+import time
 
 import numpy as np
 import pytest
@@ -13,10 +13,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
-
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
-from lumensynth.measure_triggers import SETTLE_LIMIT, STEADY, Crossing  # noqa: E402
+from lumensynth.measure_triggers import SETTLE_LIMIT  # noqa: E402
+from lumensynth.measure_triggers import STEADY  # noqa: E402
+from lumensynth.measure_triggers import Crossing  # noqa: E402
 from lumensynth.measurements import UNIPOLAR  # noqa: E402
 from test_lumensynth_sources import Receivers  # noqa: E402
 

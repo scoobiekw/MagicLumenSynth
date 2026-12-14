@@ -41,10 +41,16 @@ from dataclasses import replace
 import moderngl
 import numpy as np
 
-from . import ffgl, ffgl_gl
-from .ffgl import CRASHED, NOT_FOUND, Missing, strip_component
+from . import ffgl
+from . import ffgl_gl
 from .audio_host import AudioInService
-from .shader_host import AUDIO_CONVERT, CONVERT, FULL_SCREEN
+from .ffgl import CRASHED
+from .ffgl import NOT_FOUND
+from .ffgl import Missing
+from .ffgl import strip_component
+from .shader_host import AUDIO_CONVERT
+from .shader_host import CONVERT
+from .shader_host import FULL_SCREEN
 
 log = logging.getLogger("lumensynth.ffgl")
 

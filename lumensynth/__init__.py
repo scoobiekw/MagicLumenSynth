@@ -5,8 +5,10 @@ shaders/MoireField.glsl (from the vendor/MagicMoireStudio submodule), which Patt
 include unchanged.
 """
 from . import settings
-from .host import PATCH_FORMAT, Host
-from .manifest import ManifestError, Registry
+from .host import PATCH_FORMAT
+from .host import Host
+from .manifest import ManifestError
+from .manifest import Registry
 from .rig import STARTER_PATCH
 
 __all__ = ["Host", "ManifestError", "PATCH_FORMAT", "Registry", "STARTER_PATCH", "settings"]

@@ -23,7 +23,8 @@ import re
 import struct
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field
 from pathlib import Path
 
 import numpy as np

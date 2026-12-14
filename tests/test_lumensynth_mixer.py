@@ -24,8 +24,10 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 import blend  # noqa: E402
-from lumensynth import Host, ManifestError  # noqa: E402
-from lumensynth.manifest import MODULES_DIR, load_manifest  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import ManifestError  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import load_manifest  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 A = {"level": 0.8, "coverage": 0.75}            # grey #cccccc at 75 %

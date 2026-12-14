@@ -35,16 +35,23 @@ import webbrowser
 
 from PIL import Image
 
-from . import ffgl, settings, window
-from .app import HTTP_PORT, App
+from . import ffgl
+from . import settings
+from . import window
+from .app import HTTP_PORT
+from .app import App
+from .dmx import ARTNET_PORT
+from .dmx import SACN_PORT
 from .feedback import FEEDBACK_PORT
-from .oscquery import OSCQUERY_PORT
-from .host import PATCH_FORMAT, Host
-from .live import report, run_live, to_srgb8
+from .host import PATCH_FORMAT
+from .host import Host
+from .live import report
+from .live import run_live
+from .live import to_srgb8
 from .manifest import ManifestError
-from .dmx import ARTNET_PORT, SACN_PORT
 from .midi import RTPMIDI_PORT
 from .osc import OSC_PORT
+from .oscquery import OSCQUERY_PORT
 from .version import APP_VERSION
 
 DEFAULT_PATCH = {"format": PATCH_FORMAT, "wires": [],

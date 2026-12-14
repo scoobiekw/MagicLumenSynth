@@ -18,7 +18,8 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.receives import CpuReceiver  # noqa: E402
-from lumensynth.thumbs import THUMB_HOLD, Thumbnails  # noqa: E402
+from lumensynth.thumbs import THUMB_HOLD  # noqa: E402
+from lumensynth.thumbs import Thumbnails  # noqa: E402
 
 HOLD, WAIT = 0.1, 1.0       # a short THUMB_HOLD and THUMB_WAIT, so the tests take little time
 

@@ -20,13 +20,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from test_lumensynth_geometry import marker, patch  # noqa: E402
-from test_lumensynth_midi_learn import NOTE_ON, Controller  # noqa: E402
+from test_lumensynth_geometry import marker  # noqa: E402
+from test_lumensynth_geometry import patch  # noqa: E402
+from test_lumensynth_midi_learn import NOTE_ON  # noqa: E402
+from test_lumensynth_midi_learn import Controller  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
-from lumensynth.manifest import MODULES_DIR, load_manifest  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import load_manifest  # noqa: E402
 from lumensynth.params import Values  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")

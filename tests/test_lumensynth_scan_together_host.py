@@ -13,13 +13,16 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 pytest.importorskip("moderngl")
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import Host, scanner  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import scanner  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.receives import CpuReceiver  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_mapping_blend import TEST_MODULES  # noqa: E402
 from test_lumensynth_scan_set import SIZE as MAP_SIZE  # noqa: E402
-from test_lumensynth_scan_set import lit, mapping, patch  # noqa: E402
+from test_lumensynth_scan_set import lit  # noqa: E402
+from test_lumensynth_scan_set import mapping  # noqa: E402
+from test_lumensynth_scan_set import patch  # noqa: E402
 
 STEP = 100
 WIDE = (2 * STEP + MAP_SIZE[0], MAP_SIZE[1])

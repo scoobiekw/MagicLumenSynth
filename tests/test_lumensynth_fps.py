@@ -7,9 +7,14 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from lumensynth import live, settings  # noqa: E402
-from lumensynth.live import AutoRate, FrameMeter, auto_rate, fps_level  # noqa: E402
-from test_lumensynth_outputs import FakeHost, FakeTime  # noqa: E402
+from lumensynth import live  # noqa: E402
+from lumensynth import settings  # noqa: E402
+from lumensynth.live import AutoRate  # noqa: E402
+from lumensynth.live import FrameMeter  # noqa: E402
+from lumensynth.live import auto_rate  # noqa: E402
+from lumensynth.live import fps_level  # noqa: E402
+from test_lumensynth_outputs import FakeHost  # noqa: E402
+from test_lumensynth_outputs import FakeTime  # noqa: E402
 
 
 @pytest.mark.parametrize("actual, render_ms, level", [

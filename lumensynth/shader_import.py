@@ -16,9 +16,13 @@ import os
 import shutil
 import sys
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
+from pathlib import PurePosixPath
 
-from . import ffgl_sources, milkdrop_sources, shader_folders, shader_sources
+from . import ffgl_sources
+from . import milkdrop_sources
+from . import shader_folders
+from . import shader_sources
 
 log = logging.getLogger("lumensynth.shaders")
 

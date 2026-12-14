@@ -17,9 +17,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import Host, edits, group_library, groups, layout, swap  # noqa: E402
-from lumensynth.manifest import MODULES_DIR, ManifestError  # noqa: E402
-from lumensynth.rig import LOOKS, STARTER_PATCH  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import edits  # noqa: E402
+from lumensynth import group_library  # noqa: E402
+from lumensynth import groups  # noqa: E402
+from lumensynth import layout  # noqa: E402
+from lumensynth import swap  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
+from lumensynth.rig import LOOKS  # noqa: E402
+from lumensynth.rig import STARTER_PATCH  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 96, 64

@@ -15,7 +15,8 @@ feedback loop's memory freezes. Host-side time doesn't stop: Graph.advance moves
 instance's glides, rate parameters and modulators on, idle or not, so a chain that comes back
 on air is where it would have been had it kept running.
 """
-from . import routers, viewers
+from . import routers
+from . import viewers
 
 
 def reads(graph, inst):

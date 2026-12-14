@@ -22,7 +22,9 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import receives  # noqa: E402
-from lumensynth.receives import CpuReceiver, Unavailable, pick  # noqa: E402
+from lumensynth.receives import CpuReceiver  # noqa: E402
+from lumensynth.receives import Unavailable  # noqa: E402
+from lumensynth.receives import pick  # noqa: E402
 
 
 @pytest.fixture(scope="module")

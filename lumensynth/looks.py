@@ -22,7 +22,10 @@ import re
 
 from . import edits as edits_module
 from . import groups as groups_module
-from .edits import ADD, ADD_WIRE_OP, readable, renumber
+from .edits import ADD
+from .edits import ADD_WIRE_OP
+from .edits import readable
+from .edits import renumber
 from .manifest import ManifestError
 from .on_air import reach
 from .store import Library

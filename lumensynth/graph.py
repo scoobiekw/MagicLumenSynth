@@ -80,21 +80,29 @@ input through with the reason in `errors` (Instance.refused) and tries again eac
 edit carries them over (take_over); a new graph (a patch load, a resize) starts them empty.
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field
 
 import moderngl
 import numpy as np
 
+from . import history
+from . import on_air
 from .clock import ClockReading
-from .transport import ShowReading
-from . import history, on_air
-from .manifest import HISTORY_PRECISION, KINDS, MIX
+from .manifest import HISTORY_PRECISION
+from .manifest import KINDS
+from .manifest import MIX
 from .measurements import Measurements
 from .params import Values
+from .prelude import PRELUDE
 from .receives import Receives
 from .sends import Sends
-from .prelude import PRELUDE
-from .services import SERVICES, VERTEX, SendService, Service, SourceService
+from .services import SERVICES
+from .services import VERTEX
+from .services import SendService
+from .services import Service
+from .services import SourceService
+from .transport import ShowReading
 
 STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
 

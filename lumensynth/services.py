@@ -209,17 +209,29 @@ import math
 import moderngl
 import numpy as np
 
-from . import combine as combine_module, compositor, mapping as mapping_module, mesh as meshes, ndi_ptz, regions, routers, screens, spectral, testcard, tracking
+from . import combine as combine_module
+from . import compositor
+from . import mapping as mapping_module
+from . import mesh as meshes
+from . import ndi_ptz
+from . import regions
+from . import routers
 from . import scan as scan_module
-from .measurements import BIPOLAR, UNIPOLAR
-from .prelude import PRELUDE
-from .readback import VERTEX, Readback
+from . import screens
+from . import spectral
+from . import testcard
+from . import tracking
 from .audio_host import AudioInService
 from .ffgl_host import FfglService
 from .key_host import KeyService
+from .measurements import BIPOLAR
+from .measurements import UNIPOLAR
 from .media_host import MediaService
 from .milkdrop_host import MilkService
+from .prelude import PRELUDE
 from .ptz import PtzService
+from .readback import VERTEX
+from .readback import Readback
 from .shader_host import ShaderService
 
 log = logging.getLogger(__name__)

@@ -18,7 +18,8 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
-from test_lumensynth_sources import Receivers, srgb  # noqa: E402
+from test_lumensynth_sources import Receivers  # noqa: E402
+from test_lumensynth_sources import srgb  # noqa: E402
 
 W, H, R = 128, 72, 10                       # the canvas and the discs' radius, px
 RED, GREEN, WHITE = (220, 0, 0), (30, 200, 30), (245, 245, 245)        # RGB

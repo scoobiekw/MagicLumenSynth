@@ -17,7 +17,9 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth.manifest import ManifestError  # noqa: E402
-from test_lumensynth_mapping import make_host, mapped, where  # noqa: E402
+from test_lumensynth_mapping import make_host  # noqa: E402
+from test_lumensynth_mapping import mapped  # noqa: E402
+from test_lumensynth_mapping import where  # noqa: E402
 
 
 @pytest.fixture(scope="module")

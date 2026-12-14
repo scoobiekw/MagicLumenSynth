@@ -32,7 +32,8 @@ import ast
 import datetime
 import math
 import operator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field
 
 import moderngl
 import numpy as np

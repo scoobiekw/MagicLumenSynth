@@ -14,8 +14,12 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
-from lumensynth.feedback import FEEDBACK_PORT, OscFeedback  # noqa: E402
-from lumensynth.osc import OSC_PORT, OscServer, build_message, parse_packet  # noqa: E402
+from lumensynth.feedback import FEEDBACK_PORT  # noqa: E402
+from lumensynth.feedback import OscFeedback  # noqa: E402
+from lumensynth.osc import OSC_PORT  # noqa: E402
+from lumensynth.osc import OscServer  # noqa: E402
+from lumensynth.osc import build_message  # noqa: E402
+from lumensynth.osc import parse_packet  # noqa: E402
 
 
 class Listener:

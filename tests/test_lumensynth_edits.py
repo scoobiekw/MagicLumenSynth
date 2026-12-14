@@ -5,9 +5,9 @@ leaving the running patch as it was.
 
 The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
 import copy
-import threading
 import os
 import sys
+import threading
 
 import pytest
 
@@ -17,7 +17,8 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, ManifestError  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import ManifestError  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from test_lumensynth_patches import assert_same_render  # noqa: E402
 

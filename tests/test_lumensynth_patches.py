@@ -17,13 +17,19 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, ManifestError, bundled, mapping, rig, settings  # noqa: E402
-from lumensynth.manifest import MODULES_DIR  # noqa: E402
-from lumensynth.modulators import DIVISIONS, SHAPES  # noqa: E402
-from lumensynth.patch import PATCH_FORMAT  # noqa: E402
-from lumensynth.sends import Unavailable  # noqa: E402
 import moire_studio  # noqa: E402  (Magic Moire Studio, the submodule: conftest.py)
 from app_state import DEFAULT_LAYERS  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import ManifestError  # noqa: E402
+from lumensynth import bundled  # noqa: E402
+from lumensynth import mapping  # noqa: E402
+from lumensynth import rig  # noqa: E402
+from lumensynth import settings  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.modulators import DIVISIONS  # noqa: E402
+from lumensynth.modulators import SHAPES  # noqa: E402
+from lumensynth.patch import PATCH_FORMAT  # noqa: E402
+from lumensynth.sends import Unavailable  # noqa: E402
 from test_lumensynth_sources import Receivers  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")

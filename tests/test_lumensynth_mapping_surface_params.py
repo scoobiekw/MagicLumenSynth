@@ -24,8 +24,13 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
-from lumensynth.manifest import MODULES_DIR, ManifestError, load_manifest  # noqa: E402
-from test_lumensynth_mapping import Senders, mapped, surfaces, where  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
+from lumensynth.manifest import load_manifest  # noqa: E402
+from test_lumensynth_mapping import Senders  # noqa: E402
+from test_lumensynth_mapping import mapped  # noqa: E402
+from test_lumensynth_mapping import surfaces  # noqa: E402
+from test_lumensynth_mapping import where  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 32, 32

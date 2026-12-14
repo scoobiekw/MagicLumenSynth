@@ -28,7 +28,12 @@ and unique ignoring case, the derived ones (.x, .y, .alpha) and the host's own (
 import re
 from dataclasses import dataclass
 
-from .manifest import DEFAULT_GLIDE, GLSL_RESERVED, MAX_TEXT, ManifestError, Parameter, Port
+from .manifest import DEFAULT_GLIDE
+from .manifest import GLSL_RESERVED
+from .manifest import MAX_TEXT
+from .manifest import ManifestError
+from .manifest import Parameter
+from .manifest import Port
 from .shader_host import Input
 
 KINDS = ("image", "audio", "audioFFT", "float", "bool", "event", "long", "color", "point2D", "integer", "option",
