@@ -972,7 +972,7 @@ class App:
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
-                "history": host.history(),
+                "history": host.history(), "perform": host.perform(),
                 "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
                         "oscquery": self.oscquery.status() if self.oscquery else None}

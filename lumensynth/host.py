@@ -245,6 +245,7 @@ from . import matrix as matrix_module
 from . import measure_triggers as measure_triggers_module
 from . import node_graph
 from . import patch as patch_file
+from . import perform as perform_module
 from . import quality as quality_module
 from . import rig
 from . import routers
@@ -854,6 +855,11 @@ class Host:
                                         groups_module.FIELD: fields.pop(groups_module.FIELD)})
             if groups_module.FIELD in kept:
                 fields[groups_module.FIELD] = kept[groups_module.FIELD]
+        if perform_module.FIELD in fields:          # the Perform view names only instances the patch has
+            kept = perform_module.prune({"instances": [{"id": i} for i in instances],
+                                         perform_module.FIELD: fields.pop(perform_module.FIELD)})
+            if perform_module.FIELD in kept:
+                fields[perform_module.FIELD] = kept[perform_module.FIELD]
         return {"stage_white": float(patch.get("stage_white", self.stage_white)),
                 "clock": self.clock.read(patch.get("clock")),
                 "transport": transport_module.Transport.read(patch.get("transport")),
@@ -2522,6 +2528,8 @@ class Host:
                 raise ValueError(f"there is already a Group {new!r}")
             if groups_module.FIELD in self.fields:          # its Group's members, ports and Controls follow it
                 self.fields[groups_module.FIELD] = groups_module.rename(self.fields[groups_module.FIELD], inst.id, new)
+            if perform_module.FIELD in self.fields:         # its Perform view entries follow it
+                self.fields[perform_module.FIELD] = perform_module.rename(self.fields[perform_module.FIELD], inst.id, new)
             if "layout" in self.fields:                     # a Viewer's pane follows it
                 self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
             self.graph.rename(inst.id, new)
@@ -2597,13 +2605,13 @@ class Host:
         return True
 
     def _check_controls(self, edited):
-        """Raises ManifestError for a Group's Control on a parameter its instance's module hasn't."""
+        """Raises ManifestError for a Group's Control, or a Perform view entry, on a parameter its
+        instance's module hasn't."""
         raw = {i["id"]: i for i in edited["instances"]}
-        for g in groups_module.of(edited):
-            for c in g.get("controls", []):
-                iid, pid = c["param"]
-                if self.module_of(raw[iid]).parameter(pid) is None:
-                    raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
+        picked = [c["param"] for g in groups_module.of(edited) for c in g.get("controls", [])]
+        for iid, pid in picked + [e["param"] for e in perform_module.of(edited)]:
+            if self.module_of(raw[iid]).parameter(pid) is None:
+                raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
 
     def undo(self):
         """Take back the node graph's last step (graph_history.py), as a live edit. Raises
@@ -2613,6 +2621,12 @@ class Host:
     def redo(self):
         """Apply again the node graph's last step undone. Raises ManifestError as undo does."""
         self.apply_edits([{"op": graph_history.REDO}])
+
+    def perform(self):
+        """The Perform view's entries (perform.py, MagicLumenSynth#403): [{"param": [instance,
+        parameter], "name"?}, ...] in their order, a copy; [] with none picked."""
+        with self.lock:
+            return copy.deepcopy(perform_module.of(self.fields))
 
     def history(self):
         """What the node graph's Undo and Redo would take: {"undo": its step's label, or None,
@@ -2670,6 +2684,9 @@ class Host:
         self.fields.pop(groups_module.FIELD, None)      # the Groups as edited (a view: nothing compiles)
         if groups_module.of(edited):
             self.fields[groups_module.FIELD] = copy.deepcopy(groups_module.of(edited))
+        self.fields.pop(perform_module.FIELD, None)     # the Perform view as edited (a view too)
+        if perform_module.of(edited):
+            self.fields[perform_module.FIELD] = copy.deepcopy(perform_module.of(edited))
         self._forget_surfaces(before, edited)
         return True
 
@@ -3233,7 +3250,8 @@ class Host:
         instances = list(self.graph.instances.values()) if self.graph else []
         return layout_module.panes_for([i.id for i in instances if is_viewer(i)],
                                        mapping=any(mapping_module.is_mapping(i) for i in instances),
-                                       matrix=any(matrix_module.is_matrix(i) for i in instances))
+                                       matrix=any(matrix_module.is_matrix(i) for i in instances),
+                                       perform=bool(perform_module.of(self.fields)))
 
     def viewers(self):
         """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":

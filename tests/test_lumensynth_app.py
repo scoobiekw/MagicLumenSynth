@@ -1615,3 +1615,21 @@ def test_the_state_says_what_is_on_air_and_which_take_waits_and_the_page_shows_t
         assert hook in page, hook
     assert ["B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"] \
         in app.json("/api/menu?window=main")["shortcuts"]
+
+
+def test_the_perform_view_is_in_the_state_gets_its_pane_and_the_page_builds_it(app):
+    # scoobiekw/MagicLumenSynth#403: picking a parameter adds it to state["perform"] and the pane
+    # to the layout; the last one taken out takes the pane away again
+    pick = {"op": "show_in_perform", "param": ["routera", "take"]}
+    assert app.post("/api/edit", {"edits": [pick]})["ok"]
+    try:
+        state = app.json("/api/state")
+        assert state["perform"] == [{"param": ["routera", "take"]}]
+        assert "perform" in json.dumps(state["layout"])
+    finally:
+        assert app.post("/api/edit", {"edits": [{"op": "remove_from_perform", "param": ["routera", "take"]}]})["ok"]
+    state = app.json("/api/state")
+    assert state["perform"] == [] and '"perform"' not in json.dumps(state["layout"])
+    page = app.get("/")[0].decode()
+    for hook in ("performPane.update(s)", "Show in Perform view", "Copy OSC address", '"move_in_perform"'):
+        assert hook in page, hook

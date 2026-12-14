@@ -80,6 +80,14 @@
   .instance .bypass-toggle.on { background: var(--warn); border-color: var(--warn); color: #1f1300; }
   .box.instance.bypassed { outline: 2px solid var(--warn); outline-offset: -2px; }
   .box.instance.bypassed .group:not(.group-bypass):not(.buses) .param { opacity: .5; }
+  /* The Perform view (#403): the picked parameters, large, for the show */
+  #perform { font-size: 16px; }
+  #perform .perform-row { padding: 6px 4px 8px 10px; border-bottom: 1px solid #333; }
+  #perform .perform-row .who { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
+  #perform .perform-row button[data-trigger] { min-height: 40px; min-width: 7em; font-size: 15px; }
+  #perform .perform-row input[type=checkbox] { width: 22px; height: 22px; }
+  #perform .perform-row input[type=range] { height: 28px; }
+  #perform .perform-row.on-air { box-shadow: inset 4px 0 0 #e04a4f; } #perform .perform-row.previewed { box-shadow: inset 4px 0 0 #4cc364; }
   button.armed { background: repeating-linear-gradient(45deg, #b87a1e 0 6px, #3a2a10 6px 12px); color: #fff; border-color: var(--warn); font-weight: 600; text-shadow: 0 0 3px #000, 0 0 2px #000;
                  animation: blink 0.5s steps(2) infinite; }
   .instance .thumb:not([src]) { display: none; }   /* none yet, or never (a Viewer has no picture out) */
@@ -1598,15 +1606,103 @@ let groupUpdaters = {};
 function groupEdit(edits) {
   api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Group", r.error || "That edit can't apply"); });
 }
-function controlMenu(e, inst, p) {          // right-click a parameter: Show on Group, or Remove from Group
+function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its OSC address, its Group
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
-  if (!g) return;
   e.preventDefault();
-  const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
-  menubar.popup([c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
-                   : {label: `Show on Group (${g.name})`, fn: () => groupEdit([{op: "show_on_group", param: [inst.id, p.id]}])}],
-                e.clientX, e.clientY);
+  const items = [performItem(inst.id, p.id), copyAddressItem(inst.id, p.id)];
+  if (g) {
+    const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
+    items.push(c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
+                 : {label: `Show on Group (${g.name})`, fn: () => groupEdit([{op: "show_on_group", param: [inst.id, p.id]}])});
+  }
+  menubar.popup(items, e.clientX, e.clientY);
 }
+const paramAddress = (iid, pid) => CFG.control.param.replace("{instance}", iid).replace("{param}", pid);
+function performItem(iid, pid) {            // Show in / Remove from the Perform view (#403)
+  const picked = ((STATE && STATE.perform) || []).some(x => x.param[0] === iid && x.param[1] === pid);
+  return picked ? {label: "Remove from Perform view", fn: () => groupEdit([{op: "remove_from_perform", param: [iid, pid]}])}
+                : {label: "Show in Perform view", fn: () => groupEdit([{op: "show_in_perform", param: [iid, pid]}])};
+}
+function copyAddressItem(iid, pid) {        // for TouchOSC, Chataigne or any OSC controller (#398)
+  const address = paramAddress(iid, pid);
+  return {label: `Copy OSC address (${address})`, fn: () => copyText(address)};
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (err) { /* below */ }
+  const t = Object.assign(document.createElement("textarea"), {value: text});   // older webviews
+  Object.assign(t.style, {position: "fixed", left: "-9999px"});
+  document.body.append(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+  t.remove();
+  return ok;
+}
+
+// The Perform view (#403, perform.py): the parameters picked for the show (right-click one >
+// Show in Perform view), from any box, set large in the order they were picked. Each row is the
+// parameter itself (its address, MIDI map and tally are its box's); right-click a row to move it
+// or take it out. The pane joins the layout with the first pick and goes with the last.
+const performPane = (() => {
+  let box = null, list, sig = "", rows = [];
+  function build() {
+    box = Object.assign(document.createElement("div"), {className: "box", id: "perform"});
+    box.append(Object.assign(document.createElement("h2"), {textContent: "Perform"}));
+    list = document.createElement("div");
+    box.append(list);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  function menu(e, entry, i, n) {
+    e.preventDefault();
+    const [iid, pid] = entry.param;
+    const move = to => groupEdit([{op: "move_in_perform", param: entry.param, to}]);
+    menubar.popup([...(i > 0 ? [{label: "Move up", fn: () => move(i - 1)}] : []),
+                   ...(i < n - 1 ? [{label: "Move down", fn: () => move(i + 1)}] : []),
+                   performItem(iid, pid), copyAddressItem(iid, pid)], e.clientX, e.clientY);
+  }
+  function rebuild(s) {
+    rows = [];
+    list.replaceChildren();
+    const entries = s.perform || [];
+    entries.forEach((entry, i) => {
+      const inst = s.instances.find(x => x.id === entry.param[0]);
+      const p = inst && inst.params.find(q => q.id === entry.param[1]);
+      if (!p) return;
+      const plain = p.id.replace(/_/g, " ");
+      const [ctl, update] = control(inst, {...p, name: entry.name || p.name || plain[0].toUpperCase() + plain.slice(1)});
+      const row = Object.assign(document.createElement("div"), {className: "perform-row"});
+      const who = Object.assign(document.createElement("div"), {className: "who", textContent: inst.name,
+        title: `${paramAddress(inst.id, p.id)}: right-click to move or remove`});
+      row.append(who, ctl);
+      if (CFG.midi_learn.types.includes(p.type)) row.append(midiLearn(paramAddress(inst.id, p.id)));
+      row.addEventListener("contextmenu", e => menu(e, entry, i, entries.length));
+      list.append(row);
+      rows.push({row, update, param: entry.param});
+    });
+    if (!rows.length) list.append(Object.assign(document.createElement("div"), {className: "module",
+      textContent: "Right-click a parameter in the Parameters pane, then Show in Perform view"}));
+  }
+  function update(s) {
+    if (!box) build();
+    const want = JSON.stringify([s.perform || [], (s.perform || []).map(e => {
+      const inst = s.instances.find(x => x.id === e.param[0]); return inst ? inst.module : "";
+    })]);
+    if (want !== sig) { sig = want; rebuild(s); }
+    for (const r of rows) {
+      const inst = s.instances.find(x => x.id === r.param[0]);
+      const p = inst && inst.params.find(q => q.id === r.param[1]);
+      if (!p) continue;
+      r.update(p);
+      r.row.classList.toggle("on-air", !!inst.on_air);
+      r.row.classList.toggle("previewed", !inst.on_air && !inst.idle);
+      for (const b of r.row.querySelectorAll("button[data-trigger]")) {   // an armed Take, as in its panel
+        const armed = (inst.pending || []).includes(b.dataset.trigger);
+        b.classList.toggle("armed", armed);
+        b.textContent = armed ? `${b.dataset.label}: armed` : b.dataset.label;
+      }
+    }
+  }
+  return {update};
+})();
 function renameControl(label, gid, cid) {   // as renamePanel, for a Control's name
   const input = Object.assign(document.createElement("input"), {type: "text", className: "rename", value: label.textContent,
     title: "Its id stays its OSC address"});
@@ -1866,6 +1962,7 @@ function render(s) {
   audioPanel.update();
   mappingPane.update(s);
   matrixPane.update(s);
+  performPane.update(s);
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);

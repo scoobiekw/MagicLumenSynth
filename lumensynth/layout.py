@@ -18,8 +18,9 @@ node_graph.py), DMX in's settings and monitor ("dmx", #121: a layout without it 
 for the Window menu to show), audio in's settings and meters ("audio", MagicLumenSynth#123: the
 same), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
 the parameters), the Matrix router's grid ("matrix": only in a patch with a Matrix; it joins below
-the parameters, and follows the selected Matrix as the Mapping pane follows the selected Mapping)
-and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
+the parameters, and follows the selected Matrix as the Mapping pane follows the selected Mapping),
+the Perform view ("perform", MagicLumenSynth#403: perform.py; only once a parameter is picked for
+it, joining left of the parameters) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
 gets its pane at the bottom of the main window; one saved with the old main view ("view", which
 Viewers replaced) opens without it, as with any pane that is gone. The Looks pane ("looks") is
 retired into the Group library's (MagicLumenSynth#246): a layout or a change naming it means
@@ -41,13 +42,14 @@ import math
 
 MAIN = "main"
 FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio")
-OPTIONAL = ("mapping", "matrix")    # panes only some patches have (the Mapping editor, the Matrix grid)
+OPTIONAL = ("mapping", "matrix", "perform")    # panes only some patches have (the Mapping editor, the Matrix grid,
+                                                # the Perform view once a parameter is picked for it, MagicLumenSynth#403)
 PANE_NAMES = {"clock": "Master clock", "parameters": "Parameters",
               "graph": "Node graph", "dmx": "DMX", "audio": "Audio", "groups": "Group library",
-              "mapping": "Mapping", "matrix": "Matrix"}     # what the page calls FIXED's and OPTIONAL's panes
+              "mapping": "Mapping", "matrix": "Matrix", "perform": "Perform"}     # what the page calls FIXED's and OPTIONAL's panes
 STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom")}  # a layout gains these hidden, shown beside
 RETIRED = {"looks": "groups"}       # a pane id that is gone: {old: the pane that took its place}
-JOINS_BESIDE = {"mapping": ("parameters", "right"), "matrix": ("parameters", "bottom")}     # a layout gains these beside that pane, where it shows
+JOINS_BESIDE = {"mapping": ("parameters", "right"), "matrix": ("parameters", "bottom"), "perform": ("parameters", "left")}     # a layout gains these beside that pane, where it shows
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
@@ -60,10 +62,11 @@ class LayoutError(ValueError):
     """A layout change that can't apply."""
 
 
-def panes_for(viewer_ids, mapping=False, matrix=False):
+def panes_for(viewer_ids, mapping=False, matrix=False, perform=False):
     """The panes a patch with these Viewers has (and the Mapping editor, for one with a Mapping;
-    the Matrix grid, for one with a Matrix)."""
+    the Matrix grid, for one with a Matrix; the Perform view, for one with parameters picked for it)."""
     return (list(FIXED) + (["mapping"] if mapping else []) + (["matrix"] if matrix else [])
+            + (["perform"] if perform else [])
             + [VIEWER_PANE_PREFIX + v for v in viewer_ids])
 
 
