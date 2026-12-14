@@ -28,7 +28,7 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
 from . import layout as layout_module
 from .node_graph import TIDY_TIP
 from .projectors import Monitor
-from .projectors import match
+from .projectors import place
 from .projectors import wanted
 
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
@@ -108,9 +108,10 @@ def projector_items(outputs, screens):
     an ordinary window, and Close; then Identify, which numbers the screens as listed here."""
     monitors = [Monitor(s["name"], s["x"], s["y"], s["width"], s["height"]) for s in screens]
     items = []
+    placed = place(monitors, {m["id"]: m.get("screen") for m in outputs if wanted(m.get("screen"))})   # as the windows are (#350)
     for m in outputs:
-        screen, on = m.get("screen"), wanted(m.get("screen"))
-        at = match(monitors, screen) if on else None
+        on = wanted(m.get("screen"))
+        at = placed[m["id"]][0] if on else None
         sub = [_item(f"{s['n']}: {s['name']} ({s['width']} × {s['height']})", "projector",
                      {"id": m["id"], "screen": {k: s[k] for k in ("name", "x", "y", "width", "height")}},
                      checked=at is not None and at == monitors[i])

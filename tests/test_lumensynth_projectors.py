@@ -69,6 +69,30 @@ def test_a_partial_or_odd_stored_screen_never_fails():
     assert match([LAPTOP, PJ], {"width": "wide", "x": None, "name": 3}) is None
 
 
+def test_name_and_size_come_before_size_alone():
+    stored = {"name": "BenQ", "x": -1920, "y": 0, "width": 1920, "height": 1200}
+    assert match([LAPTOP, PJ, PJ2], stored) == PJ2
+    assert projectors.place([LAPTOP, PJ, PJ2], {"m": stored})["m"] == (PJ2, "name and size")
+    assert projectors.place([LAPTOP, PJ, PJ2], {"m": {**stored, "name": "Gone"}})["m"] == (PJ, "size")
+
+
+def test_the_fallbacks_never_pick_a_screen_another_mapping_found():
+    gone = {"name": "Gone", "x": -1920, "y": 0, "width": 1920, "height": 1200}
+    placed = projectors.place([LAPTOP, PJ, PJ2], {"m1": gone, "m2": {**gone, "x": 1920}})
+    assert placed == {"m1": (PJ2, "size"), "m2": (PJ, "exact")}         # m2 holds PJ exactly
+    placed = projectors.place([LAPTOP, PJ], {"m1": gone, "m2": {**gone, "x": 1920}})
+    assert placed == {"m1": (None, None), "m2": (PJ, "exact")}
+
+
+def test_each_way_is_tried_for_every_mapping_before_the_next():
+    # m1's screen is gone and the others moved: m1's size fallback mustn't take BenQ from m2,
+    # which finds it by name and size, whatever their order
+    gone = {"name": "Gone", "x": -1920, "y": 0, "width": 1920, "height": 1200}
+    benq = {"name": "BenQ", "x": 9000, "y": 0, "width": 1920, "height": 1200}
+    placed = projectors.place([LAPTOP, PJ2, PJ], {"m1": gone, "m2": benq})
+    assert placed == {"m1": (PJ, "size"), "m2": (PJ2, "name and size")}
+
+
 # ---------------------------------------------------------------- a stand-in for GLFW
 class Backend:
     """Stands in for GLFW on the frame thread: its monitors, and windows that record what they
@@ -170,6 +194,62 @@ def test_a_missing_screen_opens_a_window_instead_and_says_so():
     assert s["showing"] and s["screen"] is None and "EPSON PJ" in s["warning"]
     shown(p, [{"map1": on({})}])                        # "In a window" asked for: nothing to warn of
     assert p.statuses()["map1"]["warning"] is None
+
+
+# Three identical projectors (#350): the three-projector show.
+PJ_A = Monitor("PJ A", 1920, 0, 1920, 1080)
+PJ_B = Monitor("PJ B", 3840, 0, 1920, 1080)
+PJ_C = Monitor("PJ C", 5760, 0, 1920, 1080)
+THREE = {f"map{i}": on(dict(m._asdict())) for i, m in enumerate((PJ_A, PJ_B, PJ_C), 1)}
+
+
+def test_with_identical_projectors_a_missing_screens_window_never_covers_another_projectors():
+    b = Backend(monitors=[LAPTOP, PJ_A, PJ_C])          # PJ B's cable is out
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [THREE])
+    on_screen = {w.title: w.monitor for w in b.open_windows()}
+    assert on_screen == {"MagicLumenSynth projector (map1)": PJ_A, "MagicLumenSynth projector (map2)": None,
+                         "MagicLumenSynth projector (map3)": PJ_C}
+    s = p.statuses()["map2"]
+    assert s["screen"] is None and "PJ B" in s["warning"] and "showing in a window" in s["warning"]
+    assert p.statuses()["map1"]["warning"] is None and p.statuses()["map3"]["warning"] is None
+
+
+def test_a_free_screen_of_its_size_stands_in_and_the_status_says_so():
+    spare = Monitor("PJ D", 7680, 0, 1920, 1080)
+    b = Backend(monitors=[LAPTOP, PJ_A, PJ_C, spare])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [THREE])
+    assert {w.title[-5:-1]: w.monitor for w in b.open_windows()} == {"map1": PJ_A, "map2": spare, "map3": PJ_C}
+    s = p.statuses()["map2"]
+    assert s["screen"] == "PJ D" and s["warning"] == "PJ B isn't connected: on PJ D by size"
+
+
+def test_a_screen_connected_at_another_size_says_so_when_one_of_its_old_size_stands_in():
+    spare = Monitor("PJ D", 7680, 0, 1920, 1080)
+    smaller = Monitor("PJ B", 3840, 0, 1280, 720)
+    b = Backend(monitors=[LAPTOP, PJ_A, smaller, PJ_C, spare])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [THREE])
+    assert p.statuses()["map2"]["warning"] == "PJ B is connected at another size: on PJ D by size"
+
+
+def test_a_screen_stored_by_its_size_alone_finds_one_without_a_warning():
+    b = Backend(monitors=[LAPTOP, PJ_A])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [{"map1": on({"width": 1920, "height": 1080})}])
+    s = p.statuses()["map1"]
+    assert s["screen"] == "PJ A" and s["warning"] is None
+
+
+def test_when_windows_moves_identical_projectors_each_finds_its_own_by_name():
+    moved = [Monitor(m.name, m.x + 10000, m.y, m.width, m.height) for m in (PJ_C, PJ_A, PJ_B)]
+    b = Backend(monitors=[LAPTOP, *moved])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [THREE])
+    assert {w.title[-5:-1]: w.monitor.name for w in b.open_windows()} == {"map1": "PJ A", "map2": "PJ B",
+                                                                          "map3": "PJ C"}
+    assert all(s["warning"] is None for s in p.statuses().values())
 
 
 def test_the_window_moves_when_its_screen_comes_back():
@@ -304,6 +384,15 @@ def test_the_view_menu_offers_each_mapping_its_screens_a_window_identify_and_clo
     assert close["args"] == {"id": "map1", "screen": None} and close["enabled"]
     assert any(i.get("label") == "Identify screens" and i["action"] == "projector_identify" for i in pw["items"])
     assert "projector" in menu.ACTIONS and "projector_identify" in menu.ACTIONS
+
+
+def test_the_menu_ticks_no_other_projectors_screen_for_a_missing_one():
+    outputs = [{"id": o, "name": o, "screen": sc} for o, sc in THREE.items()]
+    ctx = {"projector_outputs": outputs,
+           "projector_screens": [{"n": n, **m._asdict()} for n, m in enumerate((PJ_A, PJ_C), 1)]}
+    pw = next(i for i in menu.build("main", ctx)["menus"][2]["items"] if i.get("label") == "Projector window")
+    ticked = {m["label"]: [i["label"] for i in m["items"] if i.get("checked")] for m in pw["items"] if "items" in m}
+    assert ticked == {"map1": ["1: PJ A (1920 × 1080)"], "map2": ["In a window"], "map3": ["2: PJ C (1920 × 1080)"]}
 
 
 def test_without_mappings_the_projector_menu_says_why():

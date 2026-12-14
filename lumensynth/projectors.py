@@ -9,8 +9,10 @@ its screen in mapping.screen.
 
 A Mapping keeps the screen it shows on in its `mapping.screen` (mapping.py):
 {"name", "x", "y", "width", "height", "window": true}. The window finds that screen again
-(match) by its position and size, else by its size, else by its name; with none of those
-connected it opens as an ordinary window instead, so a changed rig never blocks a show. With
+(match) by its position and size, else by its name and size, else by its size, else by its name,
+never taking by a fallback a screen another Mapping's window is on (#350); with none of those
+connected it opens as an ordinary window instead, so a changed rig never blocks a show. Found by
+size alone, its status says its screen isn't connected. With
 "window": false (or no screen) nothing opens. The View menu sets it ("Projector window"), and
 Esc on the window closes it, and only it, as the menu's Close does.
 
@@ -52,29 +54,54 @@ def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def match(monitors, screen, avoid=()):
-    """The monitor of `monitors` (each with name, x, y, width, height) that a stored screen
-    names: the one at its position with its size, else the first of its size, else the first of
-    its name; None (an ordinary window) when none is, or the screen names none. The fallbacks
-    (size, name) skip the monitors named in `avoid` (the app's own window is on them: a
-    projector window found by size alone mustn't cover it). Never raises."""
-    if not isinstance(screen, dict):
-        return None
+WAYS = ("exact", "name and size", "size", "name")   # how a stored screen is found again, best first
+
+
+def _found(monitors, screen, how, skip):
+    """The first of `monitors` that `screen` (a stored screen, a dict) names in the way `how`
+    (WAYS); the fallbacks (all but "exact") pass over the monitors named in `skip`."""
     at = tuple(screen.get(k) for k in ("x", "y", "width", "height"))
-    size = at[2:]
-    if all(_number(v) for v in at):
-        found = next((m for m in monitors if (m.x, m.y, m.width, m.height) == at), None)
-        if found is not None:
-            return found
-    monitors = [m for m in monitors if m.name not in avoid]
-    if all(_number(v) for v in size):
-        found = next((m for m in monitors if (m.width, m.height) == size), None)
-        if found is not None:
-            return found
-    name = screen.get("name")
-    if isinstance(name, str) and name:
-        return next((m for m in monitors if m.name == name), None)
-    return None
+    size, name = at[2:], screen.get("name")
+    name = name if isinstance(name, str) and name else None
+    sized = all(_number(v) for v in size)
+    if how == "exact":
+        fits = all(_number(v) for v in at) and (lambda m: (m.x, m.y, m.width, m.height) == at)
+    elif how == "name and size":
+        fits = sized and name is not None and (lambda m: m.name == name and (m.width, m.height) == size)
+    elif how == "size":
+        fits = sized and (lambda m: (m.width, m.height) == size)
+    else:
+        fits = name is not None and (lambda m: m.name == name)
+    if not fits:
+        return None
+    return next((m for m in monitors if (how == "exact" or m.name not in skip) and fits(m)), None)
+
+
+def place(monitors, screens, avoid=()):
+    """Where each stored screen of `screens` ({owner: screen}) finds its monitor among
+    `monitors` (each with name, x, y, width, height): {owner: (monitor, how)}, (None, None) for
+    an ordinary window. Each is found at its position with its size ("exact"), else by its name
+    and size ("name and size": Windows moved it), else by its size alone ("size": another screen
+    stands in for it), else by its name ("name": its size changed). Each way is tried for every
+    owner before the next, and the fallbacks (all but "exact") pass over the monitors named in
+    `avoid` (the app's own window is on them) and those another owner already found (#350: with
+    identical projectors, a missing one's window mustn't cover another's). Never raises."""
+    out = {o: (None, None) for o in screens}
+    for how in WAYS:
+        for owner, screen in screens.items():
+            if out[owner][0] is not None or not isinstance(screen, dict):
+                continue
+            held = {m.name for o, (m, _) in out.items() if m is not None and o != owner}
+            found = _found(monitors, screen, how, set(avoid) | held)
+            if found is not None:
+                out[owner] = (found, how)
+    return out
+
+
+def match(monitors, screen, avoid=()):
+    """The monitor of `monitors` that a stored screen alone finds (place()), or None (an
+    ordinary window)."""
+    return place(monitors, {None: screen}, avoid)[None][0]
 
 
 def wanted(screen):
@@ -181,10 +208,10 @@ class Projectors:
         for owner in [o for o in self._windows if o not in asking or o in self._closed]:
             _quietly(self._windows.pop(owner).close)
         drawn = []
-        for owner, screen in asking.items():
-            if owner in self._closed:
-                continue
-            monitor = match(self.monitors, screen, self.app_screens)
+        live = {o: s for o, s in asking.items() if o not in self._closed}
+        placed = place(self.monitors, live, self.app_screens)
+        for owner in live:
+            monitor = placed[owner][0]
             w = self._windows.get(owner)
             if w is not None and w.monitor != monitor:
                 _quietly(self._windows.pop(owner).close)
@@ -216,12 +243,23 @@ class Projectors:
                 self._set(w.owner, w.monitor.name if w.monitor else None, error=f"showing failed: {e}")
                 continue
             w.presented(self.clock())
-            missing = w.monitor is None and any(k in asking[w.owner] for k in ("name", "x", "y", "width", "height"))
-            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, warning=(
-                f"{described(asking[w.owner])} isn't connected, or is MagicLumenSynth's own screen: "
-                "showing in a window") if missing else None)
+            screen = asking[w.owner]
+            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate,
+                      warning=self._warning(screen, w.monitor, placed[w.owner][1]))
         for w in self._numbers:
             _quietly(w.swap)
+
+    def _warning(self, screen, monitor, how):
+        """What a status says of where a stored screen's window is, or None."""
+        if monitor is None:
+            if any(k in screen for k in ("name", "x", "y", "width", "height")):
+                return f"{described(screen)} isn't connected, or is MagicLumenSynth's own screen: showing in a window"
+            return None                         # "In a window" was asked for
+        if how == "size" and any(k in screen for k in ("name", "x", "y")):   # another screen stands in (#350)
+            there = any(m.name == screen.get("name") for m in self.monitors)
+            return (f"{described(screen)} is connected at another size: on {monitor.name} by size" if there
+                    else f"{described(screen)} isn't connected: on {monitor.name} by size")
+        return None
 
     def _escaped(self, owner):
         if owner not in self._closed:
