@@ -465,7 +465,7 @@ class ShaderService:
             values["iChannelResolution"] = resolutions
             for name, v in values.items():
                 if name in prog:
-                    prog[name].value = v
+                    set_uniform(prog, name, v)
             fbo = target.fbos[1]
             fbo.use()
             vao.render(moderngl.TRIANGLES, vertices=3)
@@ -539,6 +539,19 @@ class ShaderService:
                 obj.release()
         self.programs, self.vaos, self.buffers, self.converted, self.images, self.samplers = None, [], {}, {}, {}, {}
         self.resampled, self.audio = {}, {}
+
+
+PER_CHANNEL = ("iChannelResolution", "iChannelTime")     # Shadertoy's arrays, one item a channel
+
+
+def set_uniform(prog, name, value):
+    """prog[name] = value. A per-channel array (PER_CHANNEL) gets only the items the driver kept:
+    many (Mesa's, for one) keep an array only up to the last item the shader reads, so one that
+    reads iChannelResolution[0] alone has an array of one, which the four channels' values don't fit."""
+    u = prog[name]
+    if name in PER_CHANNEL:
+        value = value[:u.array_length] if u.array_length > 1 else value[0]
+    u.value = value
 
 
 def read_texture(texture):

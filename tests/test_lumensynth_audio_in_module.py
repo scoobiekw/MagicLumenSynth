@@ -19,6 +19,7 @@ from lumensynth import Host, audio, audio_host, bundled  # noqa: E402
 from lumensynth.audio import HOP, SPECTRUM_BINS, WINDOW  # noqa: E402
 from lumensynth.audio_host import AudioInService  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.shader_host import set_uniform  # noqa: E402
 
 W, H = 64, 8
 RATE = 48000.0
@@ -390,3 +391,15 @@ def test_an_audio_in_named_audio_keeps_clear_of_the_audio_settings_measurements(
         host.set_time(0.1)
         host.run_frame()
         assert host.measured.value("audio (Audio In)/low") > 0.95 and "audio/low" not in host.measured
+
+
+def test_a_per_channel_array_the_driver_trimmed_still_takes_its_values(ctx):
+    """Mesa keeps iChannelResolution only up to the last item a shader reads: an array of one."""
+    vertex = "#version 330\nvoid main() { gl_Position = vec4(0.0); }"
+    prog = ctx.program(vertex_shader=vertex, fragment_shader=(
+        "#version 330\nuniform vec3 iChannelResolution[1];\nuniform float iChannelTime[2];\nout vec4 c;\n"
+        "void main() { c = vec4(iChannelResolution[0].y + iChannelTime[1]); }"))
+    set_uniform(prog, "iChannelResolution", [(512.0, 2.0, 1.0)] + [(0.0, 0.0, 0.0)] * 3)
+    set_uniform(prog, "iChannelTime", [1.0, 2.0, 3.0, 4.0])
+    assert prog["iChannelResolution"].value == (512.0, 2.0, 1.0) and prog["iChannelTime"].value == [1.0, 2.0]
+    prog.release()
