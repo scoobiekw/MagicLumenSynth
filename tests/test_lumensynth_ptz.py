@@ -390,10 +390,9 @@ class Running:
                         and {"pan", "tilt", "zoom"} <= set(self.report()["readback"]))
 
     def learn(self):
-        """Start Learn's sweep: True if it started; if not, the assertion says why."""
+        """Start Learn's sweep; if it doesn't start, the assertion says why."""
         ok, why = self.ptz("learn", "sweep")
         assert ok, why
-        return ok
 
     def readback(self):
         """The camera's raw readback, as the module's client has it."""
@@ -821,7 +820,7 @@ SMALL = dict(pan=1000, tilt=500, zoom=100, pan_range=(100, 2100), tilt_range=(50
 def test_learns_sweep_finds_the_end_stops_and_goes_back(running):
     r = running(FakeCamera(**SMALL))
     r.ready()                   # Learn needs pan, tilt and zoom read back, not only an answer (#423)
-    assert r.learn()
+    r.learn()
     assert r.report()["learning"]
     assert r.run(40.0, until=lambda: not r.report()["learning"])
     assert "Learned" in r.report()["learn"], r.report()["learn"]
@@ -842,7 +841,7 @@ def test_the_sweep_keeps_to_a_narrowed_range_by_not_starting_and_stop_cancels_it
     ok, why = r.ptz("learn", "sweep")
     assert not ok and "widen" in why, why
     r.send("pan/range", -1, 1)
-    assert r.learn()
+    r.learn()
     assert r.run(WAIT, until=r.cam.moving)
     r.send("stop")
     r.run(0.3)
@@ -850,10 +849,12 @@ def test_the_sweep_keeps_to_a_narrowed_range_by_not_starting_and_stop_cancels_it
     assert "stopped" in r.report()["learn"]
     assert r.cam.position() == (1000, 500, 100)
     assert r.copy()["pan"] == [0, 25100]                                   # nothing learned
-    assert r.learn()
+    r.learn()
     assert r.run(WAIT, until=r.cam.moving)
+    left = time.monotonic()
     r.send("address", "none")                                              # leaving the camera ends it
-    assert r.run(WAIT, until=lambda: not r.cam.moving())
+    assert r.run(WAIT, until=lambda: visca.pan_tilt_stop() in r.cam.commands_since(left))   # stopped,
+    assert r.run(WAIT, until=lambda: not r.cam.moving())                   # not left to run on
     assert not r.report()["learning"]
 
 
@@ -911,7 +912,7 @@ def test_pan_and_tilt_can_be_set_in_degrees(running):
 def test_the_sweep_keeps_within_max_speed_and_home_cancels_it(running):
     r = running(FakeCamera(**SMALL), max_speed=0.1)
     r.ready()                   # Learn needs pan, tilt and zoom read back, not only an answer (#423)
-    assert r.learn()
+    r.learn()
     def drives():
         return [c for c in r.cam.commands_since() if c[:4] == bytes([0x81, 0x01, 0x06, 0x01]) and c[6:8] != b"\x03\x03"]
     assert r.run(WAIT, until=drives)
