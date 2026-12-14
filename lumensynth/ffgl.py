@@ -10,7 +10,9 @@ pins); its function codes, types and structs are copied, not included.
 Parameter values (what FF_SET_PARAMETER sends): a float for every type but text and file, which
 take a char*. A standard or integer parameter with a range (FFGL 2.2 GetRange) takes its value
 in that range, as the SDK's ParamRange keeps it (and Resolume sends it): a range of 0..1 is
-the old normalized value. An option takes its element's value.
+the old normalized value. An option takes its element's value. An FFT buffer (FF_TYPE_BUFFER
+with FF_USAGE_FFT) takes its elements one by one (FF_SET_PARAMETER_ELEMENT_VALUE), each a float,
+and FF_SET_SAMPLERATE says what rate they came from (PluginInstance.set_buffer, set_samplerate).
 
 A call that fails (FF_FAIL) raises PluginError; a crash inside the plugin raises OSError
 (ctypes turns a Windows access violation into one). The caller disables the instance.
@@ -23,6 +25,8 @@ import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import numpy as np
 
 # function codes (FFGL.h)
 FF_GET_INFO = 0
@@ -46,8 +50,10 @@ FF_GET_NUM_PARAMETER_ELEMENTS = 31
 FF_GET_PARAMETER_USAGE = 32
 FF_GET_PARAMETER_ELEMENT_NAME = 35
 FF_GET_PARAMETER_ELEMENT_VALUE = 36
+FF_SET_PARAMETER_ELEMENT_VALUE = 37
 FF_SET_BEATINFO = 38
 FF_SET_HOSTINFO = 39
+FF_SET_SAMPLERATE = 40
 FF_GET_RANGE = 41
 FF_GET_PARAMETER_VISIBILITY = 45
 FF_GET_PARAMETER_EVENTS = 46
@@ -78,6 +84,7 @@ FF_EVENT_FLAG_ELEMENTS = 0x08
 
 HOST_NAME = b"MagicLumenSynth"
 MAX_STRING = 256        # characters read from a plugin's string buffers
+MAX_BUFFER = 16384      # elements sent to a buffer parameter, at most
 
 
 NOT_FOUND = "{name} (FFGL) not found"
@@ -154,6 +161,11 @@ class ProcessOpenGLStruct(ctypes.Structure):
 
 class ElementStruct(ctypes.Structure):          # GetParameterElementName/ValueStruct
     _fields_ = [("ParameterNumber", ctypes.c_uint32), ("ElementNumber", ctypes.c_uint32)]
+
+
+class SetElementStruct(ctypes.Structure):       # SetParameterElementValueStruct
+    _fields_ = [("ParameterNumber", ctypes.c_uint32), ("ElementNumber", ctypes.c_uint32),
+                ("NewParameterValue", ctypes.c_uint64)]
 
 
 class ParamEventStruct(ctypes.Structure):
@@ -447,6 +459,32 @@ class PluginInstance:
 
     def get_float(self, index):
         return self.lib.float_result(FF_GET_PARAMETER, index, self.handle)
+
+    def buffer_size(self, index):
+        """How many elements a buffer parameter has (0 if it won't say)."""
+        n = self.lib.uint(FF_GET_NUM_PARAMETER_ELEMENTS, index, self.handle)
+        return 0 if n == FF_FAIL else min(int(n), MAX_BUFFER)
+
+    def set_buffer(self, index, values, sent=None):
+        """Send a buffer parameter's elements, `values` (floats), skipping each that is the same
+        in `sent` (what was sent last: a float32 array of the same length, or None)."""
+        values = np.asarray(values, np.float32)
+        changed = range(len(values)) if sent is None or len(sent) != len(values) else np.flatnonzero(values != sent)
+        bits = values.view(np.uint32)
+        s = SetElementStruct(index, 0, 0)
+        for e in changed:
+            s.ElementNumber, s.NewParameterValue = int(e), int(bits[e])
+            self._check(self.lib.call(FF_SET_PARAMETER_ELEMENT_VALUE, s, self.handle),
+                        f"setting parameter {index + 1}, element {int(e) + 1}")
+
+    def element_value(self, index, element):
+        """A buffer or option parameter's element, as the plugin has it."""
+        bits = self.lib.uint(FF_GET_PARAMETER_ELEMENT_VALUE, ElementStruct(index, element), self.handle)
+        return struct.unpack("<f", struct.pack("<I", bits))[0]
+
+    def set_samplerate(self, rate):
+        """The sample rate an FFT buffer's audio came from (plugins that don't ask ignore it)."""
+        self.lib.call(FF_SET_SAMPLERATE, int(rate), self.handle)
 
     def get_text(self, index):
         return self.lib.string(FF_GET_PARAMETER, index, self.handle) or ""

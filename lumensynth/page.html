@@ -567,7 +567,8 @@ function control(inst, p) {
     if (offer) {
       const list = Object.assign(document.createElement("datalist"), {id: `${offer}-${inst.id}`});
       t.setAttribute("list", list.id);
-      t.title = offer === "sources" ? `"any" takes the first ${inst.receives_over} source found; part of a name finds it too`
+      t.title = offer === "sources" ? (inst.any_source === "settings" ? `"settings" takes the device chosen in the Audio settings`
+                                       : `"any" takes the first ${inst.receives_over} source found; part of a name finds it too`)
                                     : "The display to fill: its name, or its number in the list";
       pick = Object.assign(document.createElement("select"),
                                  {id: `pick-${offer}-${inst.id}`, className: "pick", title: `Every ${offer === "sources" ? "source found" : "display connected"}`});
@@ -1739,8 +1740,9 @@ function render(s) {
       const want = JSON.stringify(inst.sources);
       if (list && list.dataset.names !== want) {
         list.dataset.names = want;
-        list.replaceChildren(...["any", ...inst.sources].map(n => new Option(n)));
-        fillPick(`pick-sources-${inst.id}`, ["any", ...inst.sources].map(n => new Option(n)));
+        const any = inst.any_source || "any";       // an Audio In's: "settings"
+        list.replaceChildren(...[any, ...inst.sources].map(n => new Option(n)));
+        fillPick(`pick-sources-${inst.id}`, [any, ...inst.sources].map(n => new Option(n)));
       }
     }
     if (inst.ptz) {                     // a PTZ's camera (ptz.py): whether it answers, where it reads

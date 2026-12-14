@@ -3,7 +3,9 @@ one, by the host service "milkdrop" (MilkService) before the module's pass, each
 
   1. the audio: bass, mid and treb from the audio input's low, mid and high bands (audio.py),
      each relative to its own long-term average as MilkDrop computes it (1 is normal, and 1
-     with no audio input); _att the same, damped. The waves read the input's waveform;
+     with no audio input); _att the same, damped. The waves read the input's waveform. The
+     input is the Audio In its `audio_in` parameter names, else the patch's first Audio In,
+     else the Audio settings' device (audio/*), as before Audio In (listens_to, Following);
   2. the per-frame equations (once, on the first frame, the per-frame init), from the base
      values (the module's parameters), with time, fps, frame, the audio and q1..q32;
   3. the warp: the last frame drawn through a mesh (MESH) whose every point runs the per-pixel
@@ -34,6 +36,7 @@ import numpy as np
 from PIL import Image
 
 from . import milkdrop_eel, milkdrop_hlsl
+from .audio_host import AudioInService, prefix as audio_prefix
 from .prelude import PRELUDE
 
 log = logging.getLogger("lumensynth.shaders")
@@ -362,6 +365,28 @@ def find_image(name, dirs):
 
 
 # ------------------------------------------------------------------------------- the audio
+class Following:
+    """A Measurements snapshot as a preset reads it: the audio input's names (audio/low, ...,
+    audio/wave) read an Audio In's (<prefix>/low, ...) when it follows one (prefix not "audio")."""
+
+    def __init__(self, measures, prefix="audio"):
+        self._measures, self._prefix = measures, prefix
+
+    def _name(self, name):
+        if self._prefix != "audio" and name.startswith("audio/"):
+            return self._prefix + name[len("audio"):]
+        return name
+
+    def value(self, name):
+        return self._measures.value(self._name(name))
+
+    def samples(self, name):
+        return self._measures.samples(self._name(name)) if hasattr(self._measures, "samples") else None
+
+    def __contains__(self, name):
+        return self._name(name) in self._measures
+
+
 class Audio:
     """bass, mid and treb (and _att) from the audio input's bands, as MilkDrop computes them:
     each relative to its long-term average, so 1 is normal; 1 with no audio."""
@@ -513,6 +538,15 @@ class MilkService:
         self.fallbacks = []             # what fell back to MilkDrop's fixed shaders, and why
         self.reset()
         self.first_unit, self.bound = 0, 0
+
+    def listens_to(self, params):
+        """What its Measurements' names start with (Following): its `audio_in` parameter's Audio In
+        by name (or id), else the patch's first Audio In; "audio" (the Audio settings') when the
+        patch has none (scoobiekw/MagicLumenSynth#384)."""
+        want = str(params.get("audio_in", "") or "").strip()
+        ins = [i for i in self.graph.instances.values() if any(isinstance(s, AudioInService) for s in i.services)]
+        chosen = next((i for i in ins if want and want in (i.name, i.id)), None) or (ins[0] if ins else None)
+        return audio_prefix(chosen.name) if chosen is not None else "audio"
 
     def reset(self):
         """After the warm-up: as if it hadn't run (frame 0, no time, init code to run)."""
@@ -677,7 +711,7 @@ class MilkService:
         now = position - self.origin
         dt = 0.0 if self.last_time is None else now - self.last_time
         self.last_time = now
-        measures = inst.values.measures
+        measures = Following(inst.values.measures, self.listens_to(params))
         sound = self.audio.update(measures, abs(dt) if dt else 1 / 30, float(params.get("audio", 1.0)))
         ax, ay = aspect(size)
         ro = {"time": now, "fps": min(max(1.0 / abs(dt), 1.0), 240.0) if dt else 30.0, "frame": float(self.frame),

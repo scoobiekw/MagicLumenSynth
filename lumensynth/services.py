@@ -193,6 +193,11 @@ delay
                                    frame doesn't move what it shows
           int delay_frozen         1 while frozen: its `freeze` Trigger turns that on and off
 
+audio_in
+        An Audio In's device (audio_host.py; scoobiekw/MagicLumenSynth#384): captures it (run or
+        idle), offers its Measurements under the instance's name, and uploads its Spectrum and
+        Wave rows for the pass. Sets audio_spectrum, audio_wave (R32F rows) and audio_bands.
+
 ptz     A PTZ's camera (ptz.py, visca.py; #274): moves a PTZ camera over VISCA over IP from its
         parameters and takes its readback into them, on the client's thread. A module with no
         pass: graph.py calls its idle() every frame. Sets nothing.
@@ -209,6 +214,7 @@ from . import scan as scan_module
 from .measurements import BIPOLAR, UNIPOLAR
 from .prelude import PRELUDE
 from .readback import VERTEX, Readback
+from .audio_host import AudioInService
 from .ffgl_host import FfglService
 from .key_host import KeyService
 from .media_host import MediaService
@@ -1670,4 +1676,4 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService, "media": MediaService, "key": KeyService,
             "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService,
-            "ptz": PtzService}
+            "ptz": PtzService, "audio_in": AudioInService}

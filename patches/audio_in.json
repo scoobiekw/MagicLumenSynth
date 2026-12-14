@@ -1,0 +1,319 @@
+{
+  "format": 4,
+  "name": "Audio In: sound into light",
+  "description": "An Audio In listens to the device in the Audio settings: Followers of its bass, mid and high bands move a polar grid and its colour, and its Spectrum and Wave drive an audio-reactive ISF shader. Choose a device in the Audio settings (or on Audio In) and play some music.",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.25,
+                0.25,
+                0.25,
+                0.25
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_spectrum"
+                },
+                {
+                  "pane": "viewer:view_look"
+                },
+                {
+                  "pane": "viewer:view_rings"
+                },
+                {
+                  "pane": "viewer:view_out"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "audio",
+      "name": "Audio In",
+      "module": "audio_in",
+      "params": {
+        "device": "settings"
+      }
+    },
+    {
+      "id": "grid",
+      "name": "Grid",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "polar_grid",
+        "spacing": 0.08,
+        "weight": 0.25,
+        "count": 12,
+        "zoom": 1.0
+      },
+      "mods": {
+        "zoom": {
+          "source": "Audio In/low",
+          "gain": 1,
+          "attack": 0.02,
+          "release": 0.25,
+          "depth": 0.15
+        },
+        "angle": {
+          "source": "Audio In/high",
+          "gain": 1,
+          "attack": 0.01,
+          "release": 0.15,
+          "depth": 0.08
+        },
+        "weight": {
+          "source": "Audio In/level",
+          "gain": 1,
+          "attack": 0.05,
+          "release": 0.4,
+          "depth": 0.3
+        }
+      }
+    },
+    {
+      "id": "colour",
+      "name": "Colour",
+      "module": "color",
+      "params": {
+        "saturation": 1.5,
+        "tint_amount": 0.0
+      },
+      "mods": {
+        "hue_shift": {
+          "source": "Audio In/mid",
+          "gain": 1,
+          "attack": 0.05,
+          "release": 0.6,
+          "depth": 0.4
+        }
+      }
+    },
+    {
+      "id": "rings",
+      "name": "Audio rings",
+      "module": "isf_audio_rings",
+      "version": "1.0.881326853",
+      "params": {
+        "gain": 1.5,
+        "radius": 0.3
+      }
+    },
+    {
+      "id": "mixer",
+      "name": "Mixer",
+      "module": "mixer",
+      "params": {
+        "mode": "add",
+        "crossfade": 0.5
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 5,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_spectrum",
+      "name": "Spectrum",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_look",
+      "name": "Grid (follows the bands)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_rings",
+      "name": "Audio rings (ISF)",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_out",
+      "name": "Output",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "grid",
+        "picture"
+      ],
+      "to": [
+        "colour",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "audio",
+        "spectrum"
+      ],
+      "to": [
+        "rings",
+        "spectrum"
+      ]
+    },
+    {
+      "from": [
+        "audio",
+        "wave"
+      ],
+      "to": [
+        "rings",
+        "wave"
+      ]
+    },
+    {
+      "from": [
+        "colour",
+        "picture"
+      ],
+      "to": [
+        "mixer",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "rings",
+        "picture"
+      ],
+      "to": [
+        "mixer",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "mixer",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "audio",
+        "spectrum"
+      ],
+      "to": [
+        "view_spectrum",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "colour",
+        "picture"
+      ],
+      "to": [
+        "view_look",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "rings",
+        "picture"
+      ],
+      "to": [
+        "view_rings",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "mixer",
+        "picture"
+      ],
+      "to": [
+        "view_out",
+        "picture"
+      ]
+    }
+  ],
+  "shaders": {
+    "isf_audio_rings": {
+      "1.0.881326853": {
+        "dialect": "isf",
+        "name": "Audio rings",
+        "text": "/*{\n  \"DESCRIPTION\": \"Audio rings: the spectrum pushes a ring out round the circle, low notes at the bottom and high ones at the top, and the waveform runs across the middle. Wire an Audio In's Spectrum to spectrum and its Wave to wave.\",\n  \"CREDIT\": \"MagicLumenSynth\",\n  \"CATEGORIES\": [\"Audio\"],\n  \"INPUTS\": [\n    {\"NAME\": \"spectrum\", \"TYPE\": \"audioFFT\"},\n    {\"NAME\": \"wave\", \"TYPE\": \"audio\"},\n    {\"NAME\": \"gain\", \"TYPE\": \"float\", \"DEFAULT\": 1.5, \"MIN\": 0.0, \"MAX\": 4.0, \"LABEL\": \"Gain\"},\n    {\"NAME\": \"radius\", \"TYPE\": \"float\", \"DEFAULT\": 0.3, \"MIN\": 0.05, \"MAX\": 0.8, \"LABEL\": \"Radius\"}\n  ]\n}*/\nvoid main()\n{\n    vec2 uv = isf_FragNormCoord;\n    vec2 p = (uv - 0.5) * vec2(RENDERSIZE.x / RENDERSIZE.y, 1.0);\n    float r = length(p) * 2.0;\n    float side = abs(atan(p.x, -p.y)) / 3.14159265;     // 0 at the bottom, 1 at the top, both sides\n    float bin = side * side * 0.5;                      // the low half of the spectrum, the lows spread wider\n    float m = clamp(IMG_NORM_PIXEL(spectrum, vec2(bin, 0.5)).r * gain, 0.0, 1.5);\n    float edge = radius + 0.45 * m;\n    float ring = smoothstep(0.025, 0.0, abs(r - edge));\n    float fill = step(r, edge) * 0.2 * m;\n    float w = IMG_NORM_PIXEL(wave, vec2(uv.x, 0.5)).r - 0.5;\n    float line = smoothstep(0.008, 0.0, abs(uv.y - 0.5 - w * 0.8));\n    vec3 colour = mix(vec3(0.1, 0.55, 1.0), vec3(1.0, 0.3, 0.6), side);\n    gl_FragColor = vec4(colour * (ring + fill) + vec3(0.9) * line, 1.0);\n}\n"
+      }
+    }
+  }
+}

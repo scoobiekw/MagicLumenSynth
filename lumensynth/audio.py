@@ -30,6 +30,19 @@ published as it is (audio/wave, Measurements.publish_samples): the waveform Milk
   output playing nothing sends no packets), so the meters fall when the sound stops. On macOS a
   virtual device such as BlackHole, which the performer installs, is an input like any other.
 
+**Audio In modules** (scoobiekw/MagicLumenSynth#384; audio_host.py) each run an AudioIn of their
+own, its Measurements under the instance's name (`<name>/level`, ...: `prefix`). Each window also
+gives the module's pictures (take_frame): the spectrum, SPECTRUM_BINS magnitudes on the same
+fixed scale (the window's first bins: 0 .. about 12 kHz at 48 kHz, as Shadertoy's audio channel),
+peak since the last take, and the latest WAVE_SAMPLES samples as 0..1 (0.5 silence). An FFGL
+plugin's FFT buffer gets all the window's bins (FULL_BINS: 0 Hz to half the rate) on that scale.
+
+**The raw sample tap**: the ring keeps the last RING samples (about 5 s at 48 kHz), mono, at the
+device's rate (`samplerate`). read(n) gives the latest n of them, oldest first; subscribe(fn)
+calls fn(samples, samplerate) on the analysis thread with each HOP of new samples (a copy) until
+the function it returns is called. Nothing in the graph reads it yet: it is there for features
+such as audio embeddings (docs/modulation-sources.md, section 3).
+
 `stream_factory`, `query` and `outputs` stand in for sounddevice and soundcard in tests (no audio
 device in CI).
 """
@@ -46,7 +59,10 @@ log = logging.getLogger(__name__)
 
 WINDOW = 2048           # samples a window
 HOP = 512               # samples between windows
-RING = 1 << 16          # samples the ring keeps: about 1.4 s at 48 kHz
+RING = 1 << 18          # samples the ring keeps: about 5.5 s at 48 kHz (the raw tap reads it)
+SPECTRUM_BINS = 512     # the spectrum's magnitudes: the window's first bins (Shadertoy's 512)
+FULL_BINS = WINDOW // 2 + 1     # every bin of the window, 0 Hz to half the rate (an FFGL FFT buffer's)
+WAVE_SAMPLES = 512      # the waveform picture's samples: the latest of the window
 FLOOR_DB = -60.0        # reads 0; 0 dBFS reads 1
 DEFAULT_EDGES = (20.0, 250.0, 4000.0, 16000.0)
 BANDS = ("low", "mid", "high")
@@ -89,6 +105,12 @@ def analyse(window, samplerate, edges=DEFAULT_EDGES, trim_db=0.0):
     level: the window's RMS. Each band: the power in its bins of the Hann-windowed rfft, from its
     lower edge up to (not including) its upper one, scaled by Parseval so a sine inside the band
     reads the same as the level of that sine. A band above the Nyquist frequency reads 0."""
+    return _analyse(window, samplerate, edges, trim_db)[0]
+
+
+def _analyse(window, samplerate, edges=DEFAULT_EDGES, trim_db=0.0, bins=0):
+    """analyse()'s values, and the first `bins` bins' magnitudes on the same scale (each bin's
+    power as a mean square: a sine between two bins reads a little under its level), or None."""
     x = np.asarray(window, dtype=np.float64)
     out = {"level": to_unit(_db(float(np.mean(x * x))) + trim_db)}
     spectrum = np.fft.rfft(x * _hann(len(x)))
@@ -98,7 +120,13 @@ def analyse(window, samplerate, edges=DEFAULT_EDGES, trim_db=0.0):
     for name, lo, hi in zip(BANDS, edges[:-1], edges[1:]):
         band = float(np.sum(power[(freqs >= lo) & (freqs < hi)])) * scale
         out[name] = to_unit(_db(band) + trim_db)
-    return out
+    if not bins:
+        return out, None
+    p = np.zeros(bins)
+    n = min(bins, len(power))
+    p[:n] = power[:n] * scale
+    db = 10.0 * np.log10(np.maximum(2.0 * p, _TINY)) + trim_db
+    return out, np.clip((db - FLOOR_DB) / -FLOOR_DB, 0.0, 1.0).astype(np.float32)
 
 
 def _hann(n):
@@ -357,10 +385,13 @@ class AudioIn:
     stream_factory(device, samplerate, channels, callback, finished) -> a stream with start(),
     stop() and close() (sounddevice's InputStream), calling callback(indata, frames, time, status)
     with float32 blocks (frames, channels); query: (query_devices, query_hostapis) and outputs (a
-    callable giving [{"name", "channels"}]) for devices()."""
+    callable giving [{"name", "channels"}]) for devices(). prefix: what its Measurements' names
+    start with ("audio": audio/level, ...; an Audio In module's: its instance name), offered in
+    `group` (GROUP when None)."""
 
-    def __init__(self, store, stream_factory=None, query=None, outputs=None):
+    def __init__(self, store, stream_factory=None, query=None, outputs=None, prefix="audio", group=None):
         self.store = store
+        self.prefix, self.group = prefix, group
         self._factory = stream_factory or _open_stream
         self._query = query
         self._outputs = outputs
@@ -381,6 +412,28 @@ class AudioIn:
         self._meter_lock = threading.Lock()
         self._meters = dict.fromkeys(MEASURES, 0.0)     # the peak since the page last read them
         self._params = (DEFAULT_EDGES, 0.0)      # (edges, trim): the analysis thread reads them whole
+        self._frame = dict.fromkeys(MEASURES, 0.0)      # the peak since the module last took them
+        self._spectrum = np.zeros(FULL_BINS, np.float32)        # ... and the spectrum's
+        self._wave = np.full(WAVE_SAMPLES, 0.5, np.float32)     # the latest samples, 0..1
+        self._subscribers = []                   # the raw tap's: fn(samples, samplerate)
+
+    def _name(self, key):
+        return f"{self.prefix}/{key}"
+
+    def _offer(self):
+        for key, label in MEASURES.items():
+            self.store.offer(self._name(key), label, "unipolar", group=self.group or GROUP, peak=True, owner=self)
+
+    def rename(self, prefix, group=None):
+        """Its Measurements under `prefix` from now on (offered under it first, so a Follower never
+        finds them missing, then withdrawn under the old one)."""
+        with self._lock:
+            old = [self._name(k) for k in MEASURES] + [self._name("wave")]
+            self.prefix, self.group = prefix, group
+            if self._stream is not None and not self._stopped:
+                self._offer()
+            if old != [self._name(k) for k in MEASURES] + [self._name("wave")]:
+                self.store.withdraw(self, old)
 
     def devices(self):
         return devices(self._query, self._outputs)
@@ -423,8 +476,7 @@ class AudioIn:
         self.device, self.samplerate, self._stream = device, rate, stream
         self._closing = self._stopped = False
         self._start_analysis()
-        for key, label in MEASURES.items():
-            self.store.offer(measure_name(key), label, "unipolar", group=GROUP, peak=True, owner=self)
+        self._offer()
         try:
             stream.start()
         except Exception as e:
@@ -483,15 +535,24 @@ class AudioIn:
                 window[n:] = self._ring[:WINDOW - n]
                 edges, trim = self._params
                 try:
-                    got = analyse(window, rate, edges, trim)
+                    got, spectrum = _analyse(window, rate, edges, trim, FULL_BINS)
                 except Exception:                    # never stops the thread
                     log.exception("audio: the analysis")
                     continue
-                self.store.publish({measure_name(k): v for k, v in got.items()})
-                self.store.publish_samples(WAVE, window, owner=self)
+                prefix = self.prefix
+                self.store.publish({f"{prefix}/{k}": v for k, v in got.items()})
+                self.store.publish_samples(f"{prefix}/wave", window, owner=self)
                 with self._meter_lock:
                     for k, v in got.items():
                         self._meters[k] = max(self._meters[k], v)
+                        self._frame[k] = max(self._frame[k], v)
+                    np.maximum(self._spectrum, spectrum, out=self._spectrum)
+                    self._wave = window[-WAVE_SAMPLES:] * 0.5 + 0.5
+                for fn in list(self._subscribers):
+                    try:
+                        fn(window[-HOP:].copy(), rate)
+                    except Exception:                # a subscriber's fault never stops the thread
+                        log.exception("audio: a raw tap subscriber")
                 self.analysed = done
 
     def meters(self):
@@ -499,6 +560,42 @@ class AudioIn:
         with self._meter_lock:
             out, self._meters = self._meters, dict.fromkeys(MEASURES, 0.0)
         return out
+
+    def take_frame(self):
+        """For an Audio In module's frame: ({"level", "low", "mid", "high"}, spectrum, wave), the
+        values and the spectrum (FULL_BINS, 0..1: its first SPECTRUM_BINS are the module's
+        Spectrum, all of it an FFGL FFT buffer's) each the peak since the last take, the wave the
+        latest WAVE_SAMPLES samples as 0..1 (0.5 silence)."""
+        with self._meter_lock:
+            values, self._frame = self._frame, dict.fromkeys(MEASURES, 0.0)
+            spectrum, self._spectrum = self._spectrum, np.zeros(FULL_BINS, np.float32)
+            return values, spectrum, self._wave
+
+    # the raw sample tap
+    @property
+    def capturing(self):
+        return self._stream is not None and not self._stopped
+
+    def read(self, n):
+        """The raw tap: the latest n samples captured (mono, float, full scale ±1, at `samplerate`),
+        oldest first; fewer when fewer have come since the device opened (none without one). At
+        most RING - HOP: the callback may be writing the rest."""
+        written = self._written
+        n = max(0, min(int(n), written, RING - HOP))
+        start = (written - n) % RING
+        first = min(n, RING - start)
+        return np.concatenate((self._ring[start:start + first], self._ring[:n - first]))
+
+    def subscribe(self, fn):
+        """The raw tap: fn(samples, samplerate) on the analysis thread with each HOP samples that
+        come (a copy, oldest first; a hop the analysis skipped, lapped, isn't given). Returns the
+        function that unsubscribes it."""
+        self._subscribers.append(fn)
+
+        def unsubscribe():
+            if fn in self._subscribers:
+                self._subscribers.remove(fn)
+        return unsubscribe
 
     def status(self):
         """{"capturing": the device's {"name", "api", "kind"} or None, "samplerate", "error"}."""
@@ -524,6 +621,9 @@ class AudioIn:
         self.store.withdraw(self)
         with self._meter_lock:
             self._meters = dict.fromkeys(MEASURES, 0.0)
+            self._frame = dict.fromkeys(MEASURES, 0.0)
+            self._spectrum = np.zeros(FULL_BINS, np.float32)
+            self._wave = np.full(WAVE_SAMPLES, 0.5, np.float32)
 
     def close(self):
         with self._lock:

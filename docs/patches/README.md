@@ -1,6 +1,6 @@
 # Guides to the bundled patches
 
-MagicLumenSynth ships 20 example patches (**File > Open patch**, under "Bundled with
+MagicLumenSynth ships 21 example patches (**File > Open patch**, under "Bundled with
 MagicLumenSynth"). Each one demonstrates an idea: a light effect, a way of wiring modules, or a
 way to perform. These guides say, for each patch:
 
@@ -33,17 +33,18 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 7 | [Light: thin film, beats and stacked retarders](light_physics.md) | coherence, beats, and retarders that add | |
 | 8 | [Fields: wires into parameters](fields.md) | field-driven parameters and the Polarization kind | |
 | 9 | [Modulation: LFOs and a Tracker](modulation.md) | LFOs, a Tracker's Measurements and Followers | |
-| 10 | [Camera: your hand as a controller](camera_hand.md) | the brightness key with Auto, and Followers from a camera | a camera |
-| 11 | [Camera: a colour key](camera_colour_key.md) | the colour key, the Mask, counting blobs | a camera, something green |
-| 12 | [Camera: motion and flow](camera_motion.md) | the motion key and optical flow | a camera |
-| 13 | [Camera: the camera as the light](camera_light.md) | a picture used as light, and as a path difference | a camera |
-| 14 | [Matrix router: sources to screens](matrix_router.md) | the Matrix router and its Crosspoints | |
-| 15 | [Bus Router: Program, Preview and Take](bus_router.md) | Program, Preview, Take, and a Router as an effect switch | |
-| 16 | [Mapping: two projectors, edge-blended](mapping_two_projector_blend.md) | one canvas across two projectors: Mappings, soft edges, the blend helper and Blend check, then Keystone and Bend | |
-| 17 | [Mapping: three projectors, edge-blended](mapping_three_projector_blend.md) | three projectors in a row, the middle one soft on both sides; a ramp, a grid and circles to judge a blend on; the starting point of [the projector run sheet](../projector-test-plan.md) | |
-| 18 | [Mapping: three projectors through a 4K quad splitter](mapping_quad_splitter_three_projectors.md) | the same blend through a 4K-to-quad-1080p wall controller: one 3840 × 2160 Mapping, a surface per projector's tile | |
-| 19 | [Video effects rack: another app's picture](video_rack.md) | Live inputs from other apps, through Effects | another app sending Spout, Syphon or NDI |
-| 20 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
+| 10 | [Audio In: sound into light](audio_in.md) | Audio In's Measurements into Followers, and its Spectrum and Wave into an ISF shader | music, and a device in the Audio settings |
+| 11 | [Camera: your hand as a controller](camera_hand.md) | the brightness key with Auto, and Followers from a camera | a camera |
+| 12 | [Camera: a colour key](camera_colour_key.md) | the colour key, the Mask, counting blobs | a camera, something green |
+| 13 | [Camera: motion and flow](camera_motion.md) | the motion key and optical flow | a camera |
+| 14 | [Camera: the camera as the light](camera_light.md) | a picture used as light, and as a path difference | a camera |
+| 15 | [Matrix router: sources to screens](matrix_router.md) | the Matrix router and its Crosspoints | |
+| 16 | [Bus Router: Program, Preview and Take](bus_router.md) | Program, Preview, Take, and a Router as an effect switch | |
+| 17 | [Mapping: two projectors, edge-blended](mapping_two_projector_blend.md) | one canvas across two projectors: Mappings, soft edges, the blend helper and Blend check, then Keystone and Bend | |
+| 18 | [Mapping: three projectors, edge-blended](mapping_three_projector_blend.md) | three projectors in a row, the middle one soft on both sides; a ramp, a grid and circles to judge a blend on; the starting point of [the projector run sheet](../projector-test-plan.md) | |
+| 19 | [Mapping: three projectors through a 4K quad splitter](mapping_quad_splitter_three_projectors.md) | the same blend through a 4K-to-quad-1080p wall controller: one 3840 × 2160 Mapping, a surface per projector's tile | |
+| 20 | [Video effects rack: another app's picture](video_rack.md) | Live inputs from other apps, through Effects | another app sending Spout, Syphon or NDI |
+| 21 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
 
 The camera patches open without a camera too: Camera In then shows nothing and the patch waits
 at rest, ready for one.

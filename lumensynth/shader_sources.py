@@ -23,13 +23,15 @@ A shader's module:
   name       its file name (Shadertoy: the shader's own name)
   about      what the shader says about itself, shown on the module: ISF's DESCRIPTION, CREDIT,
              CATEGORIES and any LICENSE; Shadertoy's name, author, description and tags; and
-             what the host can't give it yet (audio, keyboard, cubemaps...). The host never
+             what the host can't give it yet (keyboard, cubemaps...). The host never
              enforces a licence: using a shader within it is the operator's business.
 ISF INPUTS become ports and parameters as declared_inputs.py maps any host's declared inputs
-(id = NAME, name = LABEL; one image makes an Effect, with Mix). TIME is the TIME rate
-parameter: a speed, 1 by default.
+(id = NAME, name = LABEL; one image makes an Effect, with Mix); an audio or audioFFT input is a
+Picture input that takes an Audio In's Wave or Spectrum (shader_host.py reads it in ISF's
+layout). TIME is the TIME rate parameter: a speed, 1 by default.
 Shadertoy: each iChannel a pass reads from outside the shader (not a buffer) is a Picture input
-iChannel<n> (iChannel0 the main input: an Effect, with Mix); iTime is the iTime rate parameter;
+iChannel<n> (iChannel0 the main input: an Effect, with Mix), music or a microphone included (wire
+an Audio In: Shadertoy's 512 x 2 audio layout, shader_host.py); iTime is the iTime rate parameter;
 iMouse is iMouse.x, iMouse.y (0..1 of the canvas, from the bottom left) and iMouse.pressed.
 Pasted tabs don't say what each channel reads, so each pass's channel is a choice parameter,
 <pass>.iChannel<n> (image.iChannel0, buffer_a.iChannel1, ...): input (the module's iChannel<n>
@@ -62,8 +64,8 @@ RUN_ORDER = ("Common", *BUFFERS, "Image")      # Shadertoy's: the buffers, then 
 # A Shadertoy export's buffer output ids, by buffer (older exports give numbers)
 BUFFER_IDS = {"4dXGR8": "Buffer A", "XsXGR8": "Buffer B", "4sXGR8": "Buffer C", "XdfGR8": "Buffer D",
               "257": "Buffer A", "258": "Buffer B", "259": "Buffer C", "260": "Buffer D"}
-NOT_YET = {"keyboard": "the keyboard", "music": "music", "musicstream": "music", "mic": "a microphone",
-           "cubemap": "a cubemap", "volume": "a volume texture"}
+NOT_YET = {"keyboard": "the keyboard", "cubemap": "a cubemap", "volume": "a volume texture"}
+AUDIO = ("music", "musicstream", "mic")         # a channel's types an Audio In feeds (its "(audio)" port)
 
 
 def standard_dirs():
@@ -236,7 +238,10 @@ def load_isf(text, name, vertex=None, folder=None):
                 + ISF_HELPERS + ISF_BIAS + _isf_glsl(text, "fragment"))
     vs = ("#version 330 core\n" + decls + "out vec2 isf_FragNormCoord;\n" + ISF_HELPERS + ISF_VERTEX_INIT
           + (_isf_glsl(vertex, "vertex") if vertex else ISF_VERTEX_MAIN))
-    channels = tuple(Channel(i, ("input", i)) for i in images) + tuple(Channel(t, ("buffer", t)) for t in dict.fromkeys(named))
+    layouts = {"audioFFT": "spectrum", "audio": "wave"}         # shader_host.AUDIO_LAYOUTS
+    channels = tuple(Channel(i.name, ("input", i.name), audio=layouts.get(i.kind)) for i in inputs
+                     if i.kind in ("image", "audio", "audioFFT"))
+    channels += tuple(Channel(t, ("buffer", t)) for t in dict.fromkeys(named))
     channels += tuple(Channel(n, ("image", n)) for n, _ in imported)
     passes = []
     for t, p in zip(targets, raw_passes):
@@ -249,10 +254,6 @@ def load_isf(text, name, vertex=None, folder=None):
             about.append((label, str(header[key])))
     if isinstance(header.get("CATEGORIES"), list) and header["CATEGORIES"]:
         about.append(("categories", ", ".join(str(c) for c in header["CATEGORIES"])))
-    needs = [f"{i.name} is {i.kind}: it needs an audio module (not yet), and reads black" for i in inputs
-             if i.kind in ("audio", "audioFFT")]
-    if needs:
-        about.append(("needs", "; ".join(needs)))
     source = {"dialect": "isf", "name": name, "text": text, **({"vertex": vertex} if vertex else {})}
     shader = Shader("isf", tuple(passes), tuple(inputs), channels, tuple(imported), "TIME", source=source)
     mix = len(images) == 1 and images[0] == ports[0].id and not any(p.id.lower() == MIX.id for p in params)
@@ -363,6 +364,9 @@ def load_shadertoy(text, name=None):
             elif ctype in ("texture", "video", "webcam"):
                 port_ids.setdefault(n, f"{uniform} (Shadertoy gave it a {ctype}: wire a picture in)")
                 channels.append(Channel(uniform, ("input", uniform), filter=filt, wrap=wrap))
+            elif ctype in AUDIO:
+                port_ids.setdefault(n, f"{uniform} (audio)")     # Shadertoy gave it music or a microphone: an Audio In
+                channels.append(Channel(uniform, ("input", uniform), filter=filt, wrap=wrap, audio="shadertoy"))
             elif ctype is None:
                 channels.append(Channel(uniform, ("none",)))
             else:

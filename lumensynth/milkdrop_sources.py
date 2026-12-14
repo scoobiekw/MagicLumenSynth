@@ -104,8 +104,11 @@ SPEED = Parameter("speed", "float", 1.0, unit="x", range=(-4.0, 4.0), rate=True,
                   name="Time speed", tip=("The preset's time runs at this speed on the master clock: 1 is real "
                                           "time, 0 stops it; set it per beat to keep it in step with the bar"))
 AUDIO = Parameter("audio", "float", 1.0, range=(0.0, 2.0), group="Audio", glide=DEFAULT_GLIDE, name="Audio response",
-                  tip=("How strongly the preset answers the audio input (Audio settings): 1 as MilkDrop does, "
+                  tip=("How strongly the preset answers the audio it listens to (Audio In): 1 as MilkDrop does, "
                        "0 not at all, as if the music were steady"))
+AUDIO_IN = Parameter("audio_in", "text", "", group="Audio", name="Audio In",
+                     tip=("The Audio In it listens to, by name (scoobiekw/MagicLumenSynth#384). Empty: the patch's "
+                          "first Audio In, or the Audio settings' device where there is none"))
 SOURCE_MIX = Parameter("source_mix", "float", 0.25, range=(0.0, 1.0), group="Picture in", glide=DEFAULT_GLIDE,
                        name="Picture in", tip=("How strongly the picture wired to Picture in is drawn into the "
                                                "preset's feedback each frame (its shaders read it as sampler_source)"))
@@ -274,8 +277,8 @@ def load(text, name, folder=None, dirs=(), key=None):
     for var, label, group, (lo, hi), tip in PARAMETERS:
         v = preset.values[var]
         declared.append(DeclaredInput(var, "float", label, v, min(lo, v), max(hi, v), tip=tip, group=group))
-    _, params, _ = to_graph(declared, taken=(SPEED.id, AUDIO.id, SOURCE_MIX.id, SOURCE.id))
-    params = [*params, SPEED, AUDIO, SOURCE_MIX]
+    _, params, _ = to_graph(declared, taken=(SPEED.id, AUDIO.id, AUDIO_IN.id, SOURCE_MIX.id, SOURCE.id))
+    params = [*params, SPEED, AUDIO, AUDIO_IN, SOURCE_MIX]
     about = []
     if " - " in name:
         about.append(("credit", name.split(" - ", 1)[0].strip()))

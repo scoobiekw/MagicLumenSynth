@@ -426,7 +426,7 @@ def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
 # --- The bundled patches (bundled.py): File > Open patch lists them under the saved ones
 
 def test_the_bundled_patches_are_the_rig_then_the_named_files():
-    assert bundled.names() == ["Starter rig", "Bus Router: Program, Preview and Take",
+    assert bundled.names() == ["Starter rig", "Audio In: sound into light", "Bus Router: Program, Preview and Take",
                               "Camera: a colour key", "Camera: clean plate, walk in to cut",
                               "Camera: motion and flow", "Camera: the camera as the light",
                               "Camera: your hand as a controller",

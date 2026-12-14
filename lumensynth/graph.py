@@ -308,6 +308,7 @@ class Graph:
         self.time = None        # the time of the last frame run
         self.frame_time = 0.0   # the time of the frame running now (services read it)
         self.ffgl = None        # the host's running FFGL plugin instances (ffgl_host.Pool)
+        self.audio_settings = None  # callable: the Audio settings' device (Host.audio_settings), for Audio In
         self.clock = ClockReading()     # and the master clock's then
         self.show = ShowReading()       # and the Transport's (the show position: transport.py)
         self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)

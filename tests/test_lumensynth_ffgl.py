@@ -32,7 +32,8 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 
-from lumensynth import Host, ffgl, ffgl_host, ffgl_sources, node_graph, shader_folders  # noqa: E402
+from lumensynth import Host, audio, ffgl, ffgl_host, ffgl_sources, node_graph, shader_folders  # noqa: E402
+from lumensynth.audio_host import AudioInService  # noqa: E402
 from lumensynth.graph import Graph  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
 from lumensynth.declared_inputs import DeclaredInput, to_graph  # noqa: E402
@@ -112,6 +113,19 @@ def test_ffgl_kinds_map_through_the_declared_inputs_layer():
     assert by["Glow"].type == "color" and by["Glow"].default == "#00ffff" and "Glow.alpha" in by
     assert by["Tint"].default == "#8040ff" and "Tint.alpha" not in by
     assert by["Caption"].type == "text" and by["Caption"].default == ""
+
+
+def test_an_fft_buffers_port_leaves_the_parameters_ids_as_they_were():
+    """A buffer named as a parameter after it, or as the main input: the parameter keeps its id
+    (saved patches keep their values), the port takes another."""
+    info = ffgl.PluginInfo("x.dll", "ABCD", "Thing", "effect", (2, 2), (1, 0), params=(
+        ffgl.ParamInfo(0, "Level", ffgl.FF_TYPE_BUFFER, 0.0, usage=ffgl.FF_USAGE_FFT),
+        ffgl.ParamInfo(1, "input", ffgl.FF_TYPE_BUFFER, 0.0, usage=ffgl.FF_USAGE_FFT),
+        ffgl.ParamInfo(2, "Level", ffgl.FF_TYPE_STANDARD, 0.5)))
+    m = ffgl_sources.manifest(info)
+    assert [p.id for p in m.parameters if p.id != "mix"] == ["Level"]
+    assert [(p.id, p.name) for p in m.inputs] == [("input", "Input"), ("Level_2", "Level (Spectrum)"),
+                                                  ("input_2", "input (Spectrum)")]
 
 
 # ------------------------------------------------------------------------------- the scan
@@ -227,7 +241,8 @@ def test_every_parameter_type_maps_as_the_table_says(ctx, plugins):
     with make_host(ctx, [plugins]) as h:
         m = h.registry.get(LUMEN_TEST)
     by = {p.id: p for p in m.parameters}
-    assert [p.id for p in m.inputs] == ["input1", "input2"] and [p.id for p in m.outputs] == ["picture"]
+    assert [p.id for p in m.inputs] == ["input1", "input2", "Spectrum"] and [p.id for p in m.outputs] == ["picture"]
+    assert m.inputs[2].name == "Spectrum" and m.inputs[2].kind == "picture"     # its FFT buffer: an audio input
     assert not m.mix
     assert by["Mix"].type == "float" and by["Mix"].range == (0.0, 1.0) and by["Mix"].group == "Mixing"
     assert by["Gain"].range == (-2.0, 8.0) and by["Gain"].default == 1.0           # its display range
@@ -244,7 +259,9 @@ def test_every_parameter_type_maps_as_the_table_says(ctx, plugins):
     assert by["Lone_red"].type == "float" and by["Lone_red"].default == pytest.approx(0.2)
     assert "Picture_file" not in by and "Spectrum" not in by
     about = dict(m.about)
-    assert "Picture file: not supported yet" in about["needs"] and "Spectrum: waits for an audio module" in about["needs"]
+    assert "Picture file: not supported yet" in about["needs"] and "Spectrum" not in about["needs"]
+    assert ffgl_sources.hint(m) == {"name": "Lumen Test", "file": "LumenTest.dll", "type": "mixer", "inputs": 2,
+                                    "audio": [["Spectrum", "Spectrum"]]}
     assert about["description"] == "A test plugin for MagicLumenSynth's FFGL host"
 
 
@@ -546,6 +563,122 @@ def test_placeholder_ports_follow_the_hint():
     m = ffgl_sources.placeholder("ffgl_abcd", "2.0.0", {"name": "Thing", "type": "mixer", "inputs": 3})
     assert [p.id for p in m.inputs] == ["input1", "input2", "input3"] and m.version == "2.0.0"
     assert "ffgl" in m.services and isinstance(m.plugin, ffgl.Missing)
+    m = ffgl_sources.placeholder("ffgl_abcd", "2.0.0", {"name": "Thing", "type": "effect", "inputs": 1,
+                                                        "audio": [["FFT", "FFT"], ["input", "taken"], ["bad id", "x"], 3]})
+    assert [(p.id, p.name) for p in m.inputs] == [("input", "Input"), ("FFT", "FFT")]     # its audio input keeps its wires
+
+
+# ------------------------------------------------------------------------------- audio
+AUDIO_RATE = 48000.0
+
+
+class Stream:
+    """An audio device standing in for a real one (no audio device in CI)."""
+    def __init__(self, device, rate, channels, callback, finished):
+        self.channels, self.callback, self.finished = channels, callback, finished
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        self.finished()
+
+    def feed(self, mono):
+        x = np.repeat(np.asarray(mono, np.float32)[:, None], self.channels, axis=1)
+        for at in range(0, len(x), audio.HOP):
+            part = np.ascontiguousarray(x[at:at + audio.HOP])
+            self.callback(part, len(part), None, None)
+
+
+@pytest.fixture
+def mic(monkeypatch):
+    """[the stream] an Audio In opens on its device "Mic"."""
+    opened = []
+    monkeypatch.setattr(AudioInService, "stream_factory",
+                        staticmethod(lambda *a: opened.append(Stream(*a)) or opened[-1]))
+    monkeypatch.setattr(AudioInService, "query", (
+        lambda: [{"name": "Mic", "hostapi": 0, "max_input_channels": 1, "max_output_channels": 0,
+                  "default_samplerate": AUDIO_RATE}], lambda: [{"name": "Windows WASAPI"}]))
+    monkeypatch.setattr(AudioInService, "outputs", staticmethod(lambda: []))
+    return opened
+
+
+def hear(h, stream, freq, frames=4):
+    """Feed a steady sine and run a frame after each window is analysed."""
+    a = next(s for s in h.graph.instances["a"].services if isinstance(s, AudioInService)).audio
+    for k in range(frames):
+        n = np.arange(audio.WINDOW) + k * audio.WINDOW
+        stream.feed(0.5 * np.sin(2 * np.pi * freq * n / AUDIO_RATE))
+        while a._written - a.analysed >= audio.HOP:
+            threading.Event().wait(0.005)
+        run(h, 1, 1.0 + k / 30)
+
+
+def spectrum_index(h):
+    return next(p.index for p in running(h, "t").plugin.info.params if p.name == "Spectrum")
+
+
+def audio_patch(source_port="spectrum", extra=()):
+    return {"instances": [{"id": "a", "module": "audio_in", "params": {"device": "Mic"}},
+                          {"id": "lines", "module": "pattern", "params": {"pattern": "lines"}},
+                          {"id": "rings", "module": "pattern", "params": {"pattern": "circles"}},
+                          {"id": "t", "module": LUMEN_TEST, "params": {"Mix": 0.0}}, *extra],
+            "wires": [{"from": ["lines", "picture"], "to": ["t", "input1"]},
+                      {"from": ["rings", "picture"], "to": ["t", "input2"]},
+                      {"from": ["a", source_port] if source_port else ["lines", "picture"], "to": ["t", "Spectrum"]}]}
+
+
+def test_an_audio_in_fills_a_plugins_fft_buffer_with_its_spectrum_and_rate(ctx, plugins, mic):
+    """Lumen Test's Spectrum (16 elements, 0 Hz to 24 kHz: 1.5 kHz each) hears a 6 kHz tone in
+    its fifth element, is told the rate, and still mixes its two pictures (the buffer is no texture)."""
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch(audio_patch())
+        run(h, 1)
+        r, index = running(h, "t"), spectrum_index(h)
+        assert r.sizes[index] == 16
+        assert [r.instance.element_value(index, e) for e in range(16)] == [0.0] * 16     # silence
+        hear(h, mic[0], 6000.0)
+        got = [r.instance.element_value(index, e) for e in range(16)]
+        assert int(np.argmax(got)) == 4 and got[4] > 0.8, got
+        assert max(got[:3] + got[6:]) < 0.3, got
+        assert r.rate == AUDIO_RATE and r.failed is None
+        close(h.read_output("t"), h.read_output("lines"))
+
+
+def test_a_plugins_fft_buffer_reads_a_wave_a_picture_and_silence(ctx, plugins, mic):
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch(audio_patch("wave"))
+        run(h, 1)
+        hear(h, mic[0], 375.0)
+        r, index = running(h, "t"), spectrum_index(h)
+        got = np.array([r.instance.element_value(index, e) for e in range(16)])
+        assert got.min() < 0.4 and got.max() > 0.6           # the Wave's samples: 0.5 silence
+        h.load_patch(audio_patch(None))                      # the lines picture: its middle row's red across
+        run(h, 2)
+        r = running(h, "t")
+        out = h.read_output("lines")
+        rows, cols = out.shape[:2]
+        row = out[rows - 1 - rows // 2, :, 0]                # the middle row, as GL counts from the bottom
+        across = row[((np.arange(ffgl_host.READ_ACROSS) + 0.5) / ffgl_host.READ_ACROSS * cols).astype(int)]
+        got = np.array([r.instance.element_value(index, e) for e in range(16)])
+        np.testing.assert_allclose(got, ffgl_host.fit(across, 16, False), atol=1e-4)
+        assert got.max() > got.min()
+        patch = audio_patch(None)
+        patch["wires"] = patch["wires"][:2]                  # unwired: silence
+        h.load_patch(patch)
+        run(h, 1)
+        r = running(h, "t")
+        assert [r.instance.element_value(index, e) for e in range(16)] == [0.0] * 16
+
+
+def test_fit_spreads_values_across_or_takes_each_stretchs_loudest():
+    assert ffgl_host.fit(None, 3, True).tolist() == [0.0, 0.0, 0.0]
+    assert ffgl_host.fit([0, 1, 0, 0, 0, 0.5, 0, 0], 4, True).tolist() == [1.0, 0.0, 0.5, 0.0]
+    assert ffgl_host.fit([0.0, 1.0], 4, False).tolist() == pytest.approx([0.0, 0.25, 0.75, 1.0])
+    assert ffgl_host.fit([0.0, 1.0], 4, True).tolist() == pytest.approx([0.0, 0.25, 0.75, 1.0])
 
 
 # ------------------------------------------------------------------------------- local only

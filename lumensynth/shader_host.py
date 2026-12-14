@@ -5,7 +5,13 @@ shader_sources.py reads a shader (ISF's `.fs`, Shadertoy's JSON export or pasted
 module's own pass (RESULT) is one the host writes: the work is done by its host service, "shader"
 (ShaderService), before that pass, each frame the instance runs:
   1. each picture input's wire (linear light, premultiplied) becomes what such a shader expects
-     to read: sRGB-encoded values with straight alpha, in a texture it can filter (CONVERT);
+     to read: sRGB-encoded values with straight alpha, in a texture it can filter (CONVERT). An
+     audio input (scoobiekw/MagicLumenSynth#384: ISF's `audioFFT` and `audio`, a Shadertoy
+     channel Shadertoy gave music or a microphone, or any Shadertoy channel wired straight from
+     an Audio In) reads the sound in its own layout instead (AUDIO_LAYOUTS), as data, its value
+     in red: from an Audio In, the texture it uploaded this frame (audio_host.native); from any
+     other picture, that picture's red resampled to the layout's size (AUDIO_CONVERT: column x
+     of the layout from the picture's column at the same place across; row y likewise);
   2. the shader's passes run in order (ISF's PASSES; Shadertoy's Buffer A..D then Image), each
      into its buffer at its size (ISF's WIDTH/HEIGHT expressions), with the built-in variables
      (TIME, RENDERSIZE...; iTime, iResolution, iMouse...) and the inputs set as uniforms. A buffer
@@ -32,6 +38,7 @@ import moderngl
 import numpy as np
 from PIL import Image
 
+from .audio_host import AudioInService
 from .prelude import PRELUDE
 
 RESULT = """uniform sampler2D shader_result;
@@ -59,6 +66,26 @@ void main()
 }
 """
 
+AUDIO_CONVERT = """#version 330 core
+uniform sampler2D wire;
+uniform int wire_plug;
+uniform vec2 target_size;
+out vec4 converted;
+void main()
+{
+    ivec2 size = textureSize(wire, 0);
+    vec2 at = gl_FragCoord.xy / target_size;
+    float v = wire_plug == 1 ? texelFetch(wire, min(ivec2(at * vec2(size)), size - 1), 0).r : 0.0;
+    converted = vec4(v, 0.0, 0.0, 1.0);
+}
+"""
+# An audio input's layout: (width, height) of what its shader reads.
+#   spectrum   ISF audioFFT: the spectrum's bins across (audio.SPECTRUM_BINS), one row
+#   wave       ISF audio: the latest samples across (audio.WAVE_SAMPLES), 0.5 silence, a row a
+#              channel (mono: one)
+#   shadertoy  a Shadertoy audio channel: 512 x 2, row 0 the spectrum, row 1 the wave
+AUDIO_LAYOUTS = {"spectrum": (512, 1), "wave": (512, 1), "shadertoy": (512, 2)}
+
 FULL_SCREEN = """#version 330 core
 void main() {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -77,6 +104,7 @@ class Channel:
     port: str = None                # the input port a choice's CHOICE_INPUT reads
     filter: str = "linear"          # linear, nearest (mipmap reads as linear)
     wrap: str = "clamp"             # clamp, repeat
+    audio: str = None               # an audio input's layout (AUDIO_LAYOUTS), else None
 
 
 CHOICE_INPUT = "input"              # a pasted channel reading the module's input port
@@ -192,10 +220,14 @@ class ShaderService:
         self.vaos = []
         self.buffers = {}           # buffer name -> Buffer
         self.converted = {}         # input port -> its texture, sRGB straight
+        self.audio = {}             # audio input port -> the texture its shader reads (an Audio In's, or its own)
+        self.resampled = {}         # audio input port -> its own texture, resampled from another picture
         self.images = {}            # imported image name -> texture
         self.samplers = {}
         self.black = None
         self.convert = self.convert_vao = None
+        self.audio_convert = self.audio_convert_vao = None
+        self.sample_rate = 44100.0  # iSampleRate: an Audio In's wired into an audio input, else Shadertoy's
         self.frames = 0             # FRAMEINDEX / iFrame
         self.last_time = None
         self.origin = None          # the time parameter's position at its first frame: TIME counts from it
@@ -223,6 +255,8 @@ class ShaderService:
         self.graph.compiles += len(self.programs)
         self.convert = ctx.program(vertex_shader=FULL_SCREEN, fragment_shader=CONVERT)
         self.convert_vao = ctx.vertex_array(self.convert, [])
+        self.audio_convert = ctx.program(vertex_shader=FULL_SCREEN, fragment_shader=AUDIO_CONVERT)
+        self.audio_convert_vao = ctx.vertex_array(self.audio_convert, [])
         self.black = ctx.texture((1, 1), 4, dtype="f1", data=bytes(4))
         for name, path in shader.imported:
             self.images[name] = self._load_image(name, path)
@@ -266,10 +300,68 @@ class ShaderService:
         self.first_unit, self.bound = unit, max(self.bound, unit + 1)
         return {"shader_result": unit, "shader_opaque": int(shader.dialect == "shadertoy")}
 
-    def _convert_inputs(self, inst, unit):
-        """Each wired picture input, as sRGB values with straight alpha (see CONVERT)."""
+    def _audio_layouts(self, inst, shader):
+        """{input port: its audio layout} (AUDIO_LAYOUTS) for this frame: the channels that say so,
+        and a Shadertoy channel reading an input wired straight from an Audio In."""
+        out = {}
+        for ch in (*shader.channels, *(c for p in shader.passes for c in p.channels)):
+            port = ch.port if ch.source[0] == "choice" else ch.source[1] if ch.source[0] == "input" else None
+            if port is None:
+                continue
+            if ch.audio:
+                out[port] = ch.audio
+            elif shader.dialect == "shadertoy" and self._audio_in(inst, port) is not None:
+                out.setdefault(port, "shadertoy")
+        return out
+
+    def _audio_in(self, inst, port):
+        """The Audio In service (audio_host.py) whose output is wired straight into `port`, or None."""
+        source = inst.wires.get(port)
+        if source is None:
+            return None
+        return next((s for s in self.graph.instances[source[0]].services if isinstance(s, AudioInService)), None)
+
+    def _audio_input(self, inst, port, layout, unit):
+        """An audio input's texture for this frame (see the module docstring), or None unwired."""
+        service = self._audio_in(inst, port)
+        native = service.native(layout) if service is not None else None
+        if native is not None:
+            return native
+        wire = self.graph.wire_texture(inst, port)
+        if wire is None:
+            return None
+        size = AUDIO_LAYOUTS[layout]
+        tex = self.resampled.get(port)
+        if tex is None or tex.size != size:
+            if tex is not None:
+                tex.release()
+            tex = self.resampled[port] = self.ctx.texture(size, 4, dtype="f4")
+        fbo = self.ctx.framebuffer(color_attachments=[tex])
+        wire[0].use(unit)
+        self.audio_convert["wire"].value = unit
+        self.audio_convert["wire_plug"].value = 1
+        self.audio_convert["target_size"].value = tuple(float(v) for v in size)
+        fbo.use()
+        self.audio_convert_vao.render(moderngl.TRIANGLES, vertices=3)
+        fbo.release()
+        return tex
+
+    def _convert_inputs(self, inst, unit, shader):
+        """Each wired picture input, as sRGB values with straight alpha (see CONVERT), and each
+        audio input in its layout."""
         size = self.graph.size
+        layouts = self._audio_layouts(inst, shader)
+        self.audio = {}
+        self.sample_rate = 44100.0
         for port in inst.manifest.inputs:
+            if port.id in layouts:
+                service = self._audio_in(inst, port.id)
+                if service is not None and service.audio is not None and service.audio.samplerate:
+                    self.sample_rate = float(service.audio.samplerate)     # iSampleRate: what its bins span
+                tex = self._audio_input(inst, port.id, layouts[port.id], unit)
+                if tex is not None:
+                    self.audio[port.id] = tex
+                continue
             wire = self.graph.wire_texture(inst, port.id)
             tex = self.converted.get(port.id)
             if wire is None:
@@ -322,7 +414,7 @@ class ShaderService:
 
     def _run(self, inst, shader, params, unit):
         ctx = self.ctx
-        self._convert_inputs(inst, unit)
+        self._convert_inputs(inst, unit, shader)
         position = float(params.get(shader.time, 0.0))
         if self.origin is None:
             self.origin = position
@@ -354,7 +446,7 @@ class ShaderService:
                       "iTime": now, "iTimeDelta": delta, "iFrame": self.frames,
                       "iFrameRate": 1.0 / delta if delta > 0 else 60.0,
                       "iResolution": (float(target.size[0]), float(target.size[1]), 1.0),
-                      "iDate": (today.year, today.month - 1, today.day, seconds), "iSampleRate": 44100.0,
+                      "iDate": (today.year, today.month - 1, today.day, seconds), "iSampleRate": self.sample_rate,
                       "iChannelTime": [now] * 4}
             if mouse is not None:
                 values["iMouse"] = mouse
@@ -373,7 +465,7 @@ class ShaderService:
             values["iChannelResolution"] = resolutions
             for name, v in values.items():
                 if name in prog:
-                    prog[name].value = v
+                    set_uniform(prog, name, v)
             fbo = target.fbos[1]
             fbo.use()
             vao.render(moderngl.TRIANGLES, vertices=3)
@@ -393,7 +485,10 @@ class ShaderService:
             else:
                 kind, ch = "buffer", Channel(ch.uniform, ("buffer", choice))
         if kind == "input":
-            return self.converted.get(ch.source[1], self.black)
+            port = ch.source[1]
+            if port in self.audio:
+                return self.audio[port]
+            return self.converted.get(port, self.black)
         if kind == "buffer":
             buf = self.buffers.get(ch.source[1])
             return buf.front if buf is not None else self.black
@@ -433,16 +528,30 @@ class ShaderService:
         self.frames, self.last_time, self.origin, self.fired, self.times = 0, None, None, {}, []
 
     def release(self):
-        for objs in (self.programs or [], self.vaos, self.converted.values(), self.images.values(),
-                     self.samplers.values()):
+        for objs in (self.programs or [], self.vaos, self.converted.values(), self.resampled.values(),
+                     self.images.values(), self.samplers.values()):
             for obj in objs:
                 obj.release()
         for buf in self.buffers.values():
             buf.release()
-        for obj in (self.convert, self.convert_vao, self.black):
+        for obj in (self.convert, self.convert_vao, self.audio_convert, self.audio_convert_vao, self.black):
             if obj is not None:
                 obj.release()
         self.programs, self.vaos, self.buffers, self.converted, self.images, self.samplers = None, [], {}, {}, {}, {}
+        self.resampled, self.audio = {}, {}
+
+
+PER_CHANNEL = ("iChannelResolution", "iChannelTime")     # Shadertoy's arrays, one item a channel
+
+
+def set_uniform(prog, name, value):
+    """prog[name] = value. A per-channel array (PER_CHANNEL) gets only the items the driver kept:
+    many (Mesa's, for one) keep an array only up to the last item the shader reads, so one that
+    reads iChannelResolution[0] alone has an array of one, which the four channels' values don't fit."""
+    u = prog[name]
+    if name in PER_CHANNEL:
+        value = value[:u.array_length] if u.array_length > 1 else value[0]
+    u.value = value
 
 
 def read_texture(texture):

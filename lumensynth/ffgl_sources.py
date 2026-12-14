@@ -25,10 +25,11 @@ A plugin's module:
   version    <major>.<minor>.0, from the plugin's version
   name       the plugin's name
   inputs     source: none; effect: input (the main input; an Effect, with Mix); mixer:
-             input1 .. input<n>, n the plugin's maximum input count
+             input1 .. input<n>, n the plugin's maximum input count; then an audio input for
+             each FFT buffer (FF_USAGE_FFT), named "<its name> (Spectrum)" (fft_ports)
   outputs    picture
   about      the plugin's description and about text, its file, and what the host can't give
-             it yet (file parameters, audio). The host never enforces a plugin's licence.
+             it yet (file parameters, other buffers). The host never enforces a plugin's licence.
 Its parameters map through declared_inputs.py (PARAMETERS below for each FFGL type). An id is
 the plugin's parameter name (a colour's: its first component's, less "red" or "hue") with each character that can't be in a GLSL identifier made _
 (runs of _ made one; "Color green" is Color_green), case kept; one that would be a reserved
@@ -171,10 +172,11 @@ def declared(info):
       hue, sat., bright.  one colour, sent as HSB; an alpha after them: <id>.alpha
       x, y position       a float each (0..1)
       text                text
-      file, buffer        not yet (a note in about; an FFT buffer is an audio input port)
+      file, buffer        not yet (a note in about)
+      FFT buffer          an audio input port (Send kind "fft"; ffgl_host.py fills it)
     A colour component with no neighbours to group with is a plain float."""
     params, taken = info.params, ({MIX.id} if info.type == "effect" else set())
-    out, sends, notes = [], [], []
+    out, sends, notes, audio = [], [], [], []
     i = 0
     while i < len(params):
         p = params[i]
@@ -203,7 +205,7 @@ def declared(info):
             continue
         if p.type == ffgl.FF_TYPE_BUFFER:
             if p.usage == ffgl.FF_USAGE_FFT:
-                notes.append(f"its audio input {p.name}: waits for an audio module")
+                audio.append(p)
             else:
                 notes.append(f"its buffer parameter {p.name}: not supported yet")
             continue
@@ -237,7 +239,24 @@ def declared(info):
             sends.append(Send("text", (pid,), (p.index,)))
         else:
             notes.append(f"its parameter {p.name} is of a type the host doesn't know ({p.type})")
+    # an FFT buffer's port: its id after every parameter's, so theirs are as they were before it was one
+    taken |= {p.id for p in input_ports(info.type, info.max_inputs)}
+    for p in audio:
+        pid = _ident(p.name, taken)
+        taken.add(pid.lower())
+        sends.append(Send("fft", (pid,), (p.index,)))
     return out, sends, notes
+
+
+def fft_ports(info, sends):
+    """An audio input port for each FFT buffer (an Audio In's Spectrum or Wave fills it)."""
+    out = []
+    for s in sends:
+        if s.kind == "fft":
+            name = info.params[s.indices[0]].name
+            label = name if re.search(r"spectrum|fft", name, re.IGNORECASE) else f"{name} (Spectrum)"
+            out.append(Port(s.params[0], "picture", label))
+    return tuple(out)
 
 
 def input_ports(ptype, n_inputs):
@@ -253,7 +272,7 @@ def manifest(info):
     decl, sends, notes = declared(info)
     taken = (MIX.id,) if info.type == "effect" else ()
     _, params, _ = to_graph(decl, GROUP, taken)
-    inputs = input_ports(info.type, info.max_inputs)
+    inputs = input_ports(info.type, info.max_inputs) + fft_ports(info, sends)
     mix = info.type == "effect"
     if mix:
         params.append(MIX)
@@ -268,8 +287,12 @@ def manifest(info):
 def hint(m):
     """What a patch keeps of a plugin module, to find it again (and to stand in for it)."""
     info = m.plugin.info
-    return {"name": info.name, "file": Path(info.path).name, "type": info.type,
-            "inputs": sum(1 for p in m.inputs if p.kind == "picture")}
+    audio = {s.params[0] for s in m.plugin.sends if s.kind == "fft"}
+    out = {"name": info.name, "file": Path(info.path).name, "type": info.type,
+           "inputs": sum(1 for p in m.inputs if p.kind == "picture" and p.id not in audio)}
+    if audio:
+        out["audio"] = [[p.id, p.name] for p in m.inputs if p.id in audio]
+    return out
 
 
 def placeholder(mid, ver, hint_, crash=None):
@@ -281,6 +304,11 @@ def placeholder(mid, ver, hint_, crash=None):
     name = str(h.get("name") or mid)
     ptype = h.get("type") if h.get("type") in ("effect", "source", "mixer") else "effect"
     n = h.get("inputs") if isinstance(h.get("inputs"), int) and 0 <= h.get("inputs") <= 16 else 2
+    ports = input_ports(ptype, n)
+    for a in (h.get("audio") if isinstance(h.get("audio"), list) else [])[:16]:     # its audio inputs, so wires keep
+        if (isinstance(a, list) and len(a) == 2 and all(isinstance(v, str) for v in a)
+                and re.fullmatch(r"[A-Za-z_]\w*", a[0]) and a[0] not in {p.id for p in ports}):
+            ports += (Port(a[0], "picture", a[1][:80]),)
     if crash:
         where = f", in instance {crash['instance']}" if crash.get("instance") else ""
         about = (("crashed", f"the FFGL plugin {name} ({crash['path']}) stopped the host as it started last "
@@ -291,7 +319,7 @@ def placeholder(mid, ver, hint_, crash=None):
                              f"in a plugins folder, or point the host at its file, and it takes this one's place"),)
         title = NOT_FOUND.format(name=name)
     return Manifest(mid, ver if isinstance(ver, str) else "0.0.0", title,
-                    input_ports(ptype, n), (OUTPUT,), (), RESULT, (SERVICE,), False, about=about,
+                    ports, (OUTPUT,), (), RESULT, (SERVICE,), False, about=about,
                     plugin=Missing(name, dict(h), dict(crash) if crash else None))
 
 
