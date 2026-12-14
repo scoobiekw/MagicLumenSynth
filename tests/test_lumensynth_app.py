@@ -1598,6 +1598,8 @@ def test_add_shader_takes_a_presets_path_and_says_which_images_it_couldnt_find(a
 # --- The tally, an armed Take and Bypass where it can't be missed (scoobiekw/MagicLumenSynth#395-#397)
 
 def test_the_state_says_what_is_on_air_and_which_take_waits_and_the_page_shows_them(app):
+    cfg = app.json("/api/config")      # the longest bar, so a slow machine reads the state before it lands
+    assert app.control(cfg["control"]["beats_per_bar"], cfg["max_beats_per_bar"])["ok"]
     assert app.control("/lumensynth/routera/quantize", "next_bar")["ok"]
     state = app.json("/api/state")
     assert instance(state, "output1")["on_air"] and instance(state, "mixer")["on_air"]
