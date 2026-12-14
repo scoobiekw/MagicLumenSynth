@@ -20,6 +20,11 @@ the host reads the manifest and runs the passes. A manifest says:
                     output, and its pass is a per-port pass: it declares one output,
                     layout(location = 0), and runs once for each port, seeing int port_index
                     (1 for <id>1) and each per-port parameter as port_<id> (graph.py).
+                    An input with "unread": {"parameter": "<float id>", "at": n} isn't in the
+                    module's picture while that float is exactly n (the Mixer's B at crossfade 0,
+                    a Compositor's layer at opacity 0; on a growing row the float is one of its
+                    per-port parameters): what feeds only that input then needn't run
+                    (on_air.py), and the input holds the last frame it was given.
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
                     type: float, choice (with "choices"), toggle, trigger, color ("#rrggbb",
                     sRGB) or text (a name for the host, such as an Output's sender; not in the
@@ -129,6 +134,7 @@ import re
 from dataclasses import dataclass
 from dataclasses import field
 from dataclasses import replace
+from functools import cached_property
 from pathlib import Path
 
 from . import history as history_module
@@ -199,6 +205,7 @@ class Port:
     grows: bool = False         # a row of ports <id>1, <id>2, ... keeping one spare (manifests only)
     most: int = None            # a growing row's most ports (manifest "most"), None: no cap
     row: str = None             # a grown port's row (the growing port's id), its number after it
+    unread: tuple = None        # inputs: (float parameter id, n): not in the picture while that is n
 
     def carries_pair(self, params):
         """Whether this output's wire carries a phase pair, for an instance's parameters."""
@@ -275,6 +282,14 @@ HISTORY_PRECISION = Parameter("history_precision", "choice", history_module.FLOA
                                   "pictures only, clamped to 0..1); half resolution takes a quarter of either")
 
 
+# Bypass (graph.py): the host adds it to every module that draws, except an Output, whose off switch
+# is its own. A module with a parameter of its own called bypass keeps that one, and has none of the host's.
+BYPASS = Parameter("bypass", "toggle", False, group="Bypass",
+                   tip="Bypass: the module does no work, and its main input goes on to its main output "
+                       "untouched (a source gives nothing)")
+OUTPUT_SERVICES = frozenset({"video", "ndi_out", "fullscreen", "mapping", "combine"})    # the Outputs' (services.py)
+
+
 @dataclass(frozen=True)
 class Manifest:
     id: str
@@ -294,6 +309,23 @@ class Manifest:
     history: tuple = ()         # (history.History, ...): the past frames its shader reads
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
 
+    def __post_init__(self):
+        own = any(p is not BYPASS and p.id.lower() == BYPASS.id for p in self.parameters)
+        if self.outputs and not own and not OUTPUT_SERVICES & set(self.services) \
+                and (not self.parameters or self.parameters[-1] is not BYPASS):
+            object.__setattr__(self, "parameters", (*(p for p in self.parameters if p is not BYPASS), BYPASS))  # last
+
+    @cached_property
+    def unread(self):
+        """((input port id, float parameter id, n), ...): the inputs not in the picture while their
+        float is n (a port's "unread")."""
+        return tuple((p.id, *p.unread) for p in self.inputs if p.unread and not p.grows)
+
+    @cached_property
+    def bypass(self):
+        """Whether it has the host's Bypass (BYPASS)."""
+        return any(p is BYPASS for p in self.parameters)
+
     @property
     def targets(self):
         """{target: format} of the passes before its own, in the order they're first drawn."""
@@ -308,9 +340,20 @@ class Manifest:
         """The parameter `pid`, also by an old id it was renamed from, and ignoring case (control
         addresses are matched lowercase, and a shader's ids keep its NAMEs' capitals); None if
         there is none."""
-        pid = dict(self.renamed).get(pid, pid)
-        return next((p for p in self.parameters if p.id == pid), None) or next(
-            (p for p in self.parameters if isinstance(pid, str) and p.id.lower() == pid.lower()), None)
+        if not isinstance(pid, str):
+            return None
+        by_id, renamed = self._lookup
+        pid = renamed.get(pid, pid)
+        return by_id.get(pid) or next((p for p in self.parameters if p.id.lower() == pid.lower()), None)
+
+    @cached_property
+    def _lookup(self):
+        """({parameter id: the parameter}, {old id: its id now}): parameter() is asked several
+        hundred times a frame."""
+        by_id = {}
+        for p in self.parameters:
+            by_id.setdefault(p.id, p)
+        return by_id, dict(self.renamed)
 
     def current_ids(self, d):
         """The dict `d`, keyed by parameter id, with old ids (renamed) as their ids now; where
@@ -369,7 +412,8 @@ def _grow_row(ports, wired):
         row = re.compile(rf"^{re.escape(p.id)}([1-9][0-9]*)$")
         n = max((int(m.group(1)) for m in map(row.match, wired) if m), default=0) + 1
         n = n if p.most is None else min(n, p.most)
-        out += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}", row=p.id) for i in range(1, n + 1)]
+        out += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}", row=p.id,
+                     unread=p.unread and (f"{p.unread[0]}{i}", p.unread[1])) for i in range(1, n + 1)]
     return tuple(out)
 
 
@@ -393,8 +437,25 @@ def _ports(raw, where):
         most = p.get("most")
         if most is not None and (not grows or isinstance(most, bool) or not isinstance(most, int) or most < 1):
             raise ManifestError(f"{where}: most caps a growing port, at a whole number 1 or more ({p['id']})")
-        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most))
+        unread = p.get("unread")
+        if unread is not None:
+            at = unread.get("at") if isinstance(unread, dict) else None
+            if isinstance(at, bool) or not isinstance(at, (int, float)) or not isinstance(unread.get("parameter"), str):
+                raise ManifestError(f"{where}: port {p['id']}'s unread is {{parameter: a float's id, at: a number}}")
+            unread = (unread["parameter"], float(at))
+        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most, unread=unread))
     return tuple(ports)
+
+
+def _check_unread(inputs, outputs, params, where):
+    """An input's "unread" names a float of the module: for a growing row, one of its per-port ones."""
+    if any(p.unread for p in outputs):
+        raise ManifestError(f"{where}: only an input has unread")
+    for port in inputs:
+        if port.unread and not any(p.id == port.unread[0] and p.type == "float"
+                                   and p.per_port == (port.id if port.grows else None) for p in params):
+            raise ManifestError(f"{where}: port {port.id}'s unread names no float parameter"
+                                + (" of its row" if port.grows else ""))
 
 
 def _check_pairs(outputs, params, where):
@@ -789,6 +850,7 @@ def load_manifest(folder):
     _check_shown_by(params, where)
     inputs = _ports(raw.get("inputs", []), where)
     _check_growing(inputs, outputs, params, where)
+    _check_unread(inputs, outputs, params, where)
     mix = _check_mix(raw, inputs, outputs, params, where)
     if mix:
         params += (MIX,)

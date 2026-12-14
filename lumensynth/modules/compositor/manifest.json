@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "name": "Compositor",
   "inputs": [
-    {"id": "layer", "kind": "picture", "name": "Layer", "grows": true, "most": 16}
+    {"id": "layer", "kind": "picture", "name": "Layer", "grows": true, "most": 16, "unread": {"parameter": "opacity", "at": 0}}
   ],
   "outputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"}

@@ -1,5 +1,5 @@
-"""Static thumbnails (thumbs.py) of source modules whose first frame comes late: a camera opened
-with PyAV takes over a second, longer than THUMB_HOLD. The Host is headless with a stand-in
+"""Static thumbnails (thumbs.py): one picture per change, also of source modules whose first frame
+comes late (a camera opened with PyAV takes over a second, longer than THUMB_SETTLE). The Host is headless with a stand-in
 receiver, and the thumbnails are read as the app reads them (App._preview_sizes): only while
 due, after Host.refresh. The GL tests skip without an OpenGL 3.3 context."""
 import os
@@ -18,10 +18,10 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.receives import CpuReceiver  # noqa: E402
-from lumensynth.thumbs import THUMB_HOLD  # noqa: E402
+from lumensynth.thumbs import THUMB_SETTLE  # noqa: E402
 from lumensynth.thumbs import Thumbnails  # noqa: E402
 
-HOLD, WAIT = 0.1, 1.0       # a short THUMB_HOLD and THUMB_WAIT, so the tests take little time
+HOLD, WAIT = 0.1, 1.0       # a short THUMB_SETTLE and THUMB_WAIT, so the tests take little time
 
 
 @pytest.fixture(scope="module")
@@ -65,14 +65,16 @@ def rig(**params):
     return {"format": 3, "instances": [{"id": "in1", "module": "camera_in", "params": params}], "wires": []}
 
 
-def thumbnails(host, thumbs, seconds):
+def thumbnails(host, thumbs, seconds, frames=None):
     """Run frames for `seconds` as the app does: (when, thumbnail) each time in1's thumbnail is
-    read back (whether it shows a picture)."""
+    read back (whether it shows a picture). `frames`: a list that is given each frame's time."""
     shown, end = [], time.monotonic() + seconds
     while time.monotonic() < end:
         host.run_frame()
+        if frames is not None:
+            frames.append(time.monotonic())
         due = thumbs.due(host)
-        host.refresh(due)
+        host.refresh([*due, *thumbs.waiting])
         if "in1" in due:
             shown.append((time.monotonic(), bool(host.read_output("in1")[..., 3].any())))
         time.sleep(0.01)
@@ -80,18 +82,17 @@ def thumbnails(host, thumbs, seconds):
 
 
 @pytest.mark.parametrize("watched", [True, False], ids=["on air", "idle"])
-def test_a_source_whose_first_frame_comes_after_the_hold_still_gets_a_thumbnail(ctx, watched):
+def test_a_source_whose_first_frame_comes_after_the_settle_still_gets_a_thumbnail(ctx, watched):
     receivers = Receivers(after=3 * HOLD)
     with Host((4, 4), ctx=ctx, receivers=receivers) as host:
         host.load_patch(rig())
         if watched:
             host.watch(["in1"])
-        thumbs = Thumbnails(hold=HOLD, wait=WAIT)
+        thumbs = Thumbnails(settle=HOLD, wait=WAIT)
+        began = time.monotonic()
         shown = thumbnails(host, thumbs, WAIT + 0.5)
-        assert shown and shown[-1][1], "its thumbnail holds black"
-        assert not shown[0][1]                                  # black while it opens
-        picture = next(when for when, seen in shown if seen)
-        assert shown[-1][0] - picture <= HOLD + 0.3             # then it holds: not until the wait is up
+        assert [seen for _, seen in shown] == [True], "one thumbnail, once it has a picture"
+        assert 3 * HOLD <= shown[0][0] - began <= 4 * HOLD + 0.3    # not at once (black), nor when the wait is up
 
 
 def test_a_source_whose_open_takes_most_of_the_wait_still_gets_a_thumbnail(ctx):
@@ -99,10 +100,11 @@ def test_a_source_whose_open_takes_most_of_the_wait_still_gets_a_thumbnail(ctx):
     receivers = Receivers(after=HOLD, opens_in=0.7 * WAIT)
     with Host((4, 4), ctx=ctx, receivers=receivers) as host:
         host.load_patch(rig(size="2160p"))
-        thumbs = Thumbnails(hold=HOLD, wait=WAIT)
-        shown = thumbnails(host, thumbs, WAIT + 0.5)
-        assert len(shown) > 10, "the frames waited on the open"
-        assert shown[-1][1], "its thumbnail holds black"
+        thumbs = Thumbnails(settle=HOLD, wait=WAIT)
+        frames = []
+        shown = thumbnails(host, thumbs, WAIT + 0.5, frames)
+        assert len(frames) > 10, "the frames waited on the open"
+        assert [seen for _, seen in shown] == [True], "its thumbnail holds black"
 
 
 def test_a_thumbnail_waits_again_for_a_source_reopened_by_an_edit(ctx):
@@ -110,45 +112,46 @@ def test_a_thumbnail_waits_again_for_a_source_reopened_by_an_edit(ctx):
     receivers = Receivers(after=3 * HOLD)
     with Host((4, 4), ctx=ctx, receivers=receivers) as host:
         host.load_patch(rig(size="2160p"))
-        thumbs = Thumbnails(hold=HOLD, wait=WAIT)
-        assert thumbnails(host, thumbs, WAIT)[-1][1]
+        thumbs = Thumbnails(settle=HOLD, wait=WAIT)
+        assert [seen for _, seen in thumbnails(host, thumbs, WAIT)] == [True]
         assert host.apply_control_message("/lumensynth/in1/fps", ["60"]) is not False
         shown = thumbnails(host, thumbs, WAIT + 0.5)
         assert len(receivers.opened) == 2 and receivers.opened[-1].get("fps") == "60"
-        assert shown and shown[-1][1], "its thumbnail holds black"
+        assert [seen for _, seen in shown] == [True], "its thumbnail holds black"
 
 
-def test_a_source_that_never_gives_a_frame_stops_refreshing_after_the_wait(ctx):
+def test_a_source_that_never_gives_a_frame_gets_its_thumbnail_when_the_wait_is_up(ctx):
     with Host((4, 4), ctx=ctx, receivers=Receivers(after=None)) as host:
         host.load_patch(rig())
-        thumbs = Thumbnails(hold=HOLD, wait=WAIT)
+        thumbs = Thumbnails(settle=HOLD, wait=WAIT)
+        began = time.monotonic()
         shown = thumbnails(host, thumbs, WAIT + 0.5)
-        assert shown and not any(s for _, s in shown)
-        assert shown[-1][0] - shown[0][0] <= WAIT + 0.1
+        assert [seen for _, seen in shown] == [False] and shown[0][0] - began >= WAIT    # black, once
         assert thumbnails(host, thumbs, 0.3) == []
 
 
-def test_the_wait_is_longer_than_the_hold():
-    assert Thumbnails().wait > THUMB_HOLD
+def test_the_wait_is_longer_than_the_settle():
+    assert Thumbnails().wait > THUMB_SETTLE
 
 
-def test_a_thumbnail_keeps_refreshing_until_a_weighed_move_comes_to_rest(ctx):
-    # weight 1 s (scoobiekw/MagicLumenSynth#201): x is still on its way after the hold, and at
-    # rest (to a ten-thousandth of its range) well within 10 s
+def test_a_thumbnail_is_read_back_once_after_each_change_when_it_has_settled(ctx):
     clock = [0.0]
     with Host((2, 2), ctx=ctx, module_dirs=[MODULES_DIR, os.path.join(ROOT, "tests", "lumensynth_modules")]) as host:
         host.load_patch({"format": 1, "instances": [{"id": "w1", "module": "weighty"}]})
-        thumbs = Thumbnails(hold=HOLD, wait=WAIT, now=lambda: clock[0])
-        thumbs.due(host)
-        clock[0] = 2 * HOLD
-        assert "w1" not in thumbs.due(host)                     # at rest: held
+        thumbs = Thumbnails(settle=HOLD, wait=WAIT, now=lambda: clock[0])
+        assert thumbs.due(host) == []                           # new: not settled yet
+        clock[0] += HOLD
+        assert thumbs.due(host) == ["w1"]                       # its one picture
+        clock[0] += 10 * HOLD
+        assert thumbs.due(host) == []                           # not live: nothing more without a change
         host.apply_control_message("/lumensynth/w1/x", [1.0])
-        assert "w1" in thumbs.due(host)                         # the change
-        host.set_time(host.time + 0.5)
-        clock[0] += 2 * HOLD
-        assert "w1" in thumbs.due(host)                         # past the hold, still moving
-        host.set_time(host.time + 10)
-        clock[0] += 2 * HOLD
-        thumbs.due(host)                                        # last seen moving a hold ago
-        clock[0] += 2 * HOLD
-        assert "w1" not in thumbs.due(host)                     # at rest: held again
+        assert thumbs.due(host) == []                           # the change: it settles first
+        clock[0] += HOLD / 2
+        host.apply_control_message("/lumensynth/w1/x", [0.5])   # changed again: the settle starts again
+        thumbs.due(host)
+        clock[0] += HOLD / 2
+        assert thumbs.due(host) == []
+        clock[0] += HOLD / 2
+        assert thumbs.due(host) == ["w1"]
+        clock[0] += 10 * HOLD
+        assert thumbs.due(host) == []

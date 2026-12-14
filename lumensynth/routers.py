@@ -57,10 +57,10 @@ def reads(inst, values):
     return {src for port, (src, _) in inst.wires.items() if port in shown or port not in inputs}
 
 
-def kept_on_air(inst, values):
-    """The ids of the instances wired to the inputs a Router instance keeps on air whether or not
-    anything watches it: a Bus router's buses (bus_router.py), nothing for a Matrix."""
-    if not of(inst).KEEPS_SELECTED_ON_AIR:
-        return set()
-    shown = {p for p in selected(inst, values).values() if p}
-    return {src for port, (src, _) in inst.wires.items() if port in shown}
+def kept_previewed(inst, values):
+    """The ids of the instances wired to the inputs a Router instance keeps running as previews
+    (on_air.py) whether or not anything shows it: a Bus router's Preview input (bus_router.py),
+    nothing for a Matrix."""
+    shown = selected(inst, values)
+    kept = {shown.get(bus) for bus in of(inst).KEPT_PREVIEWED} - {None}
+    return {src for port, (src, _) in inst.wires.items() if port in kept}

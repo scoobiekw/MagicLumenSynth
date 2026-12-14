@@ -41,8 +41,20 @@ def make_host(ctx, folder, patch=TWO_DIALS):
     return host
 
 
-def params(host, iid):
-    return next(i for i in host.patch()["instances"] if i["id"] == iid)["params"]
+def params(host, iid, bypass=False):
+    """The instance's parameters as its patch keeps them: without the host's Bypass, unless asked."""
+    kept = next(i for i in host.patch()["instances"] if i["id"] == iid)["params"]
+    return kept if bypass else {k: v for k, v in kept.items() if k != "bypass"}
+
+
+def test_a_preset_neither_keeps_nor_changes_bypass(ctx, tmp_path):
+    with make_host(ctx, tmp_path) as host:
+        assert host.apply_control_message("/lumensynth/dial1/bypass", [1])
+        assert host.apply_control_message("/lumensynth/dial1/preset/save", ["Bypassed"])
+        assert host.apply_control_message("/lumensynth/dial2/preset/recall", ["Bypassed"])
+        assert params(host, "dial2", bypass=True)["bypass"] is False
+        assert host.apply_control_message("/lumensynth/dial1/preset/recall", ["Default"])
+        assert params(host, "dial1", bypass=True)["bypass"] is True
 
 
 def dial_values(host, iid, t):

@@ -23,7 +23,9 @@ blur are in half the canvas's height, rounded to whole px. The pass (key.frag) i
 draws the outputs.
 
 After the pass, its Picture is read back small (readback.py) without waiting: the next frame
-maps it, and keeps it for pick and, with auto, Otsu's level. pick(x, y) is the colour
+maps it, and keeps it for pick and, with auto, Otsu's level. With auto that is every frame; for
+pick alone, every PICK_EVERY-th (mapping it costs the frame thread a third of a millisecond, and
+waits for the GPU when the GPU is behind). pick(x, y) is the colour
 (tracking.colour_at) of the last small frame at a point (-1..+1, +y down), for the host's
 /lumensynth/<key>/pick, which a click on a Viewer showing the Key sends. clean_plate copies the
 Picture (sRGB-encoded) into a plate texture at once; clear_plate forgets it. The plate lives as
@@ -120,6 +122,9 @@ def reach(value, height):
     return int(math.floor(abs(value) * height * 0.5 + 0.5))
 
 
+PICK_EVERY = 6      # frames between the small frames read back for pick alone (auto reads every frame)
+
+
 def _set(program, **values):
     for name, value in values.items():
         if name in program:                 # one the GLSL compiler dropped is passed over
@@ -149,6 +154,7 @@ class KeyService:
         self._fired = None                  # the plate Triggers' counts, as last seen
         self.last_frame = None              # the last small frame mapped (BGR), for pick and auto
         self.level = None                   # Otsu's level of last_frame, with auto
+        self._since = 0                     # frames since a small frame was last read back
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -220,10 +226,13 @@ class KeyService:
             self.last_frame = frame
             self.level = tracking.otsu(tracking.luminance(frame).ravel(), float(params["low"])) if params["auto"] else None
         wire = self.graph.wire_texture(inst, "picture")
-        if wire is not None:
-            self.readback.read(*wire)
-        else:                               # nothing to pick from or level
+        if wire is None:                    # nothing to pick from or level
             self.last_frame = self.level = None
+            return
+        self._since += 1
+        if params["auto"] or self.last_frame is None or self._since >= PICK_EVERY:
+            self.readback.read(*wire)
+            self._since = 0
 
     def reset(self):
         pass

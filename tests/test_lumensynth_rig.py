@@ -152,11 +152,16 @@ def test_the_rig_sends_its_composition_over_video_out(host, senders):
     assert_same_render(host.read_output("mixer"), host.read_output("routera", "program"))   # crossfade 0: A
 
 
-def test_what_runs_is_each_routers_program_and_preview_and_the_mixer(host):
+def test_what_runs_is_the_mixers_side_on_air_and_each_routers_preview(host):
     frame(host, 0)
     ran = set(host.status()["ran"])
     patch = host.patch()
-    assert {"routera", "routerb", "mixer", chain_on(patch, "routera", 1), chain_on(patch, "routerb", 1)} <= ran
+    assert {"routera", "mixer", chain_on(patch, "routera", 1)} <= ran           # crossfade 0: A is on air
+    assert not {"routerb", chain_on(patch, "routerb", 1)} & ran                 # B's Program reaches no Output
+    assert {chain_on(patch, "routera", 2), chain_on(patch, "routerb", 2)} <= ran    # lined up on Preview
+    host.apply_control_message("/lumensynth/mixer/crossfade/now", [0.5])
+    frame(host, 0.1)
+    assert {"routera", "routerb", chain_on(patch, "routerb", 1)} <= set(host.status()["ran"])
 
 
 # --- Take and Auto over OSC

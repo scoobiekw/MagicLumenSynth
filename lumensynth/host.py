@@ -243,6 +243,7 @@ from . import matrix as matrix_module
 from . import measure_triggers as measure_triggers_module
 from . import node_graph
 from . import patch as patch_file
+from . import quality as quality_module
 from . import rig
 from . import routers
 from . import scan as scan_module
@@ -585,6 +586,9 @@ class Host:
         self.history_setting = (settings_module.read_history(folder) if folder is not None
                         else dict(settings_module.DEFAULT_HISTORY))
         self._history_budget = int(self.history_setting["budget_gb"] * GB)
+        # File > Settings' Quality (quality.py: a level of quality.LEVELS); without a settings
+        # folder, quality.EXACT
+        self.quality = (settings_module.read_quality(folder)["level"] if folder is not None else quality_module.EXACT)
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.ptz_profiles = ProfileStore(folder)    # PTZ camera profiles kept in settings (ptz.py)
@@ -773,7 +777,7 @@ class Host:
         receivers, Measurements, DMX and Stage white. Patch loads and live edits both build here, so a
         service's new need reaches both."""
         graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements,
-                      lambda: self.dmx)
+                      lambda: self.dmx, picture_wires=quality_module.LEVELS[self.quality].wires)
         graph.stage_white = self._stage_white     # a patch load sets its own over it (stage_white's setter)
         graph.history_budget = self._history_budget
         graph.ffgl = self.ffgl
@@ -1043,6 +1047,7 @@ class Host:
             self._apply_pending_edits()
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
             self.graph.watching = self.watching
+            self.graph.preview_every = quality_module.LEVELS[self.quality].preview_every
             self.last_preview.step(self.graph)
             self.graph.chosen = self.last_preview.source(self.graph)
             self.graph.show = self.transport.reading()
@@ -3048,12 +3053,16 @@ class Host:
     def _control_feedback(self, sent):
         """Each Group's Controls' feedback (host locked): what `sent` (controls()) has at the inner
         parameter's address and those below it, at the Control's own."""
-        out = []
+        out, below = [], None
         for g in groups_module.of(self.fields):
             for c in g.get("controls", []):
+                if below is None:           # a parameter's address -> what `sent` has at and below it, in
+                    below, depth = {}, PARAM_ADDRESS.count("/") + 1     # order: looked through once, not
+                    for a, v in sent:                                   # once per Control
+                        below.setdefault("/".join(a.split("/", depth)[:depth]), []).append((a, v))
                 inner = PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1])
                 own = PARAM_ADDRESS.format(instance=g["id"], param=c["id"])
-                out += [(own + a[len(inner):], v) for a, v in sent if a == inner or a.startswith(inner + "/")]
+                out += [(own + a[len(inner):], v) for a, v in below.get(inner, ())]
         return out
 
     # ------------------------------------------------------------ Ableton Link (link_clock.py)
@@ -3080,6 +3089,29 @@ class Host:
                 pass
         self._changed()
         return ok
+
+    def set_quality(self, doc):
+        """Set the Quality ({"level"}: quality.LEVELS) and keep it in the settings folder. Where
+        it changes how the wires are kept, the running patch is loaded again as it is, at once
+        on the frame thread and before the next frame from another (as a canvas change is: its
+        feedback loops and histories start empty). Returns the setting; raises ValueError for
+        one that won't do."""
+        with self.lock:
+            doc = settings_module.check_quality(doc)
+            wires = quality_module.LEVELS[self.quality].wires
+            self.quality = doc["level"]
+            if self.graph is not None and quality_module.LEVELS[self.quality].wires != wires:
+                if threading.get_ident() == self._gl_thread:
+                    self._resize(self.size)
+                elif self._pending_canvas is None:
+                    self._pending_canvas = self.size
+        if self.folder is not None:
+            try:
+                settings_module.write_quality(self.folder, doc)
+            except OSError:
+                pass
+        self._changed()
+        return doc
 
     def set_frame_rate(self, doc):
         """Set the frame rate and/or headroom ({"rate"?, "headroom"?}; the rest stays) and keep

@@ -277,7 +277,8 @@ class FfglService:
                 continue
             service = next((s for s in self.graph.instances[source[0]].services if isinstance(s, AudioInService)),
                            None)
-            if service is not None and (inst.id, port) not in self.graph.feedback:
+            if service is not None and (inst.id, port) not in self.graph.feedback \
+                    and not self.graph.bypassed(self.graph.instances[source[0]]):      # (bypassed: it gives nothing)
                 layout = "wave" if source[1] == "wave" else "spectrum"
                 got = service.buffer(layout)
                 out[index] = (got[0], layout == "spectrum", got[1]) if got is not None else (None, False, None)

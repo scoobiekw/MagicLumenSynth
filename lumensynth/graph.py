@@ -1,11 +1,13 @@
 """The graph runner: a patch's instances on the GPU.
 
-Every wire is one RGBA32F texture at the canvas size, tagged with the kind its output port
+Every wire is one RGBA float texture at the canvas size (32-bit; a picture's 16-bit where the
+Quality says: quality.py), tagged with the kind its output port
 declares; an output feeding several inputs is one texture. Each instance is one full-screen
 pass that writes its outputs at once (MRT). Instances run in wire order; where wires form a
 feedback loop, the wire that closes it carries the previous frame (transparent black on the
-first), so each frame is acyclic. Only what is on air or watched runs (on_air.py): the other
-instances are idle and keep their last frame; read() runs an idle one (and what feeds it) once.
+first), so each frame is acyclic. Only what is on air runs every frame, and what is only
+previewed every preview_every-th (on_air.py): the other instances are idle and keep their last
+frame; read() runs one whose frame isn't this one's (and what feeds it) once.
 
 Any output plugs into any input: the input sees the wire's kind and reads it by kind, through
 the standard readings below where it doesn't special-case one.
@@ -18,6 +20,18 @@ compiler drops the work that only feeds them.
 
 A module whose pass fails to compile or run passes its main input (its first) through to its
 main output, its other outputs transparent black, and its error is in `errors`.
+
+A bypassed instance (the host's Bypass parameter, manifest.BYPASS, on) has no pass at all: what
+reads its main output reads the wire into its main input instead, as it is and with its kind
+(nothing, where that is unwired or the module has no inputs: a bypassed source), and its other
+outputs read as nothing. It costs the GPU nothing; its histories and services' memories hold
+still, as an idle instance's do, and what feeds only its other inputs goes idle (on_air.py).
+
+A Router's output (routers.py: a Bus router's bus, a Matrix's output) is a hard cut to the input it
+selects, so it is read the same way where that input carries a picture: what reads the output
+reads the wire into the selected input, and a Router all of whose outputs are read so has no
+pass that frame. Its own pass draws an output only where the input carries another kind (which
+the Router turns into its picture) or closes a feedback loop (which reads the frame before).
 
 What a module's fragment shader sees (the host puts this in front of its GLSL):
   #version 330 core; KIND_PICTURE, KIND_PHASE, KIND_COORDINATES, KIND_POLARIZATION
@@ -80,6 +94,7 @@ input through with the reason in `errors` (Instance.refused) and tries again eac
 edit carries them over (take_over); a new graph (a patch load, a resize) starts them empty.
 """
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
 
@@ -88,7 +103,9 @@ import numpy as np
 
 from . import history
 from . import on_air
+from . import routers
 from .clock import ClockReading
+from .manifest import BYPASS
 from .manifest import HISTORY_PRECISION
 from .manifest import KINDS
 from .manifest import MIX
@@ -116,6 +133,8 @@ float drive_{p}(float v) {{
 }}
 """
 
+
+_PLAIN = (int, float, bool, tuple)     # uniform values that compare cheaply and exactly (Graph._set)
 
 _OUTPUT = re.compile(r"layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\s+vec4\s+(\w+)\s*;")
 
@@ -212,6 +231,11 @@ class Instance:
     refused: str = None                             # why it holds no history: over the budget
     prepasses: list = field(default_factory=list)   # (program, vao) of each pass before its own (manifest "passes")
     targets: dict = field(default_factory=dict)     # target -> Target: what those passes draw into
+    samplers: dict = field(default_factory=dict)    # its pass's sampler uniforms in texture-unit order -> the port
+                                                    # each reads (Graph._samplers), as of its last build
+    sent: tuple = None                              # (its values, its field depths) as its pass last had them
+    uniforms: list = None                           # of its pass and each pass before it: ({name: uniform},
+                                                    # {name: the value last set}), made when first set (Graph._set)
 
     @property
     def send(self):
@@ -296,8 +320,10 @@ class Graph:
     host's receivers, receives.py). A DMX In reads DMX through `dmx`: called, it gives the
     host's DMX source (Host.dmx, dmx.DmxIn), or None."""
 
-    def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None, dmx=None):
+    def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None, dmx=None,
+                 picture_wires="f4"):
         self.ctx, self.size = ctx, tuple(size)
+        self.picture_wires = picture_wires      # a picture wire's texture: "f4" or "f2" (quality.py)
         self.dmx = dmx if dmx is not None else (lambda: None)
         self.measurements = Measurements() if measurements is None else measurements   # the host's
         self.sends = Sends() if sends is None else sends
@@ -323,7 +349,8 @@ class Graph:
         self.runs = {}          # instance id -> passes run, warm-up included
         self.pre_runs = {}      # instance id -> runs of the passes before its own (manifest "passes")
         self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
-        self.ran = set()        # the instance ids the last frame ran (the others were idle)
+        self.preview_every = 1  # previews (on_air.py) run every n-th frame (the Host's: its Quality)
+        self.ran = set()        # the instance ids not idle on the last frame: on air or previewed
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
         self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
         self.map_selected = {}  # Mapping id -> the surface its editor has selected (the Host's)
@@ -333,7 +360,11 @@ class Graph:
         self.frame = 0          # frames run (history.Ring.begin tells one from the next)
         self._warming = False   # in the warm-up: modules read no history (none is made yet)
         self._writer = None     # the pass that writes histories (history.Writer), made when first used
+        self._frame_values = None   # instance id -> its values (Graph.values), while values_held is open
+        self.frame_reads = None     # instance id -> the ids it reads (on_air.reads), while it is open
         self.no_history = ctx.texture_array((1, 1, 1), 4, dtype="f2")      # what a module without its ring reads
+        self._cutting = set()   # the Router outputs (instance id, port) _cut is working out now
+        self._read_fbos = {}    # a texture's GL name -> a framebuffer to copy from it (a loop through a bypass)
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
@@ -341,8 +372,8 @@ class Graph:
             for iid, port in self.feedback:
                 source = self.instances[iid].wires[port]
                 if source not in self.previous:
-                    tex = self._texture()
                     src = self.instances[source[0]].outputs[source[1]].texture
+                    tex = self._texture(self.instances[source[0]].outputs[source[1]].kind)
                     self.previous[source] = (tex, self.ctx.framebuffer(color_attachments=[tex]),
                                              self.ctx.framebuffer(color_attachments=[src]))
         except Exception:
@@ -385,16 +416,17 @@ class Graph:
         for i in rendered:
             port = m.outputs[i]
             if port.id not in inst.outputs:
-                inst.outputs[port.id] = Wire(self._texture(), port.kind)
+                inst.outputs[port.id] = Wire(self._texture(port.kind), port.kind)
         if m.per_port_pass:
             inst.port_fbos = {m.outputs[i].id: self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture])
                               for i in rendered}
         else:
             inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
-        for unit, name in enumerate(self._samplers(m)):
+        inst.samplers = self._samplers(m)
+        for unit, name in enumerate(inst.samplers):
             self._set(inst, name, unit)
         for k, t in enumerate(m.targets):
-            self._set(inst, "pass_" + t, len(self._samplers(m)) + len(m.history) + k)
+            self._set(inst, "pass_" + t, len(inst.samplers) + len(m.history) + k)
         if m.mix:
             self._set(inst, "lumen_dry", 0)         # the main input's unit (in_<main input> is first)
 
@@ -410,15 +442,16 @@ class Graph:
             if obj is not None:
                 obj.release()
         inst.fbo = inst.vao = inst.program = None
-        inst.port_fbos, inst.prepasses = {}, []
+        inst.port_fbos, inst.prepasses, inst.uniforms, inst.sent = {}, [], None, None
 
     @staticmethod
     def _framebuffers(inst):
         """The framebuffers inst's pass draws into (one, or a per-port pass's one per port)."""
         return [inst.fbo] if inst.fbo is not None else list(inst.port_fbos.values())
 
-    def _texture(self):
-        tex = self.ctx.texture(self.size, 4, dtype="f4")
+    def _texture(self, kind):
+        """A wire's texture, for an output of `kind`."""
+        tex = self.ctx.texture(self.size, 4, dtype=self.picture_wires if kind == "picture" else "f4")
         tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
         return tex
 
@@ -431,10 +464,21 @@ class Graph:
 
     @staticmethod
     def _set(inst, name, value):
-        """Set a uniform of inst's pass, and of each pass before it that has it."""
-        for program in (inst.program, *(p for p, _ in inst.prepasses)):
-            if program is not None and name in program:
-                program[name].value = value
+        """Set a uniform of inst's pass, and of each pass before it that has it. A frame sets
+        over a thousand, so each program's uniforms are looked up once (finding one by name walks
+        all of them) and a plain value a uniform already holds isn't sent again."""
+        if inst.uniforms is None:
+            inst.uniforms = [({name: program[name] for name in program}, {})
+                             for program in (inst.program, *(p for p, _ in inst.prepasses)) if program is not None]
+        plain = type(value) in _PLAIN
+        for members, last in inst.uniforms:
+            uniform = members.get(name)
+            if uniform is None or (plain and name in last and last[name] == value
+                                   and type(last[name]) is type(value)):
+                continue
+            uniform.value = value
+            if plain:
+                last[name] = value
 
     def advance(self, dt, beats=0.0, clock=None, measures=None):
         """Move every glide, rate parameter and modulator on by dt seconds, over which the master
@@ -472,13 +516,20 @@ class Graph:
         self.clock = clock
         self.frame_time = time
         self.frame += 1
-        active = set(self.instances) if everything else on_air.running(self, self.watching)
-        self._run_these(active, time)
-        for inst in self.order:
-            if inst.id not in active:
-                for service in inst.services:
-                    service.idle(inst)
-        self.ran, self._fresh = active, set(active)
+        with self.values_held():
+            if everything:
+                active = kept = set(self.instances)
+            else:
+                active = on_air.live(self)
+                kept = active | on_air.previewed(self, self.watching)
+                if self.frame % max(1, int(self.preview_every)) == 0:
+                    active = kept                   # a frame the previews run on, too
+            self._run_these(active, time)
+            for inst in self.order:
+                if inst.id not in active:
+                    for service in inst.services:
+                        service.idle(inst)
+        self.ran, self._fresh = kept, set(active)
         self.time = time
         if self.on_air:
             self.sends.end_frame(set(self.instances))
@@ -488,16 +539,26 @@ class Graph:
         """Run the passes of the instances `ids`, in wire order, keeping last frame for the loops
         they close (an idle loop's memory stays as it was)."""
         for source, (_, fbo, src) in self.previous.items():
-            if source[0] in ids:
+            if source[0] not in ids:
+                continue
+            shown = self.through(source)
+            if shown == source:
                 self.ctx.copy_framebuffer(fbo, src)
+            elif shown is None:                 # a bypassed instance closes the loop, with nothing behind it
+                fbo.clear()
+            else:
+                texture = self.instances[shown[0]].outputs[shown[1]].texture
+                if texture.glo not in self._read_fbos:
+                    self._read_fbos[texture.glo] = self.ctx.framebuffer(color_attachments=[texture])
+                self.ctx.copy_framebuffer(fbo, self._read_fbos[texture.glo])
         for inst in self.order:
             if inst.id in ids:
                 self._run(inst, time)
 
     def _run(self, inst, time):
-        if not inst.manifest.outputs:       # no pass (a Viewer, a PTZ): its services' idle(), as off air
-            for service in inst.services:
-                service.idle(inst)
+        if not inst.manifest.outputs or self.bypassed(inst) or self._cuts(inst):    # no pass (a Viewer, a
+            for service in inst.services:               # PTZ, a bypassed instance, a Router that only cuts):
+                service.idle(inst)                      # its services' idle(), as off air
             return
         if inst.manifest.history:
             self._keep_history(inst)
@@ -592,11 +653,12 @@ class Graph:
 
     def _pass(self, inst, time):
         m = inst.manifest
-        for unit, port in enumerate(self._samplers(m).values()):
-            source = inst.wires.get(port)
+        for unit, port in enumerate(inst.samplers.values()):
+            wired = inst.wires.get(port)
+            source = self.through(wired) if wired else None
             wire = self.instances[source[0]].outputs[source[1]] if source else None
             if wire and (inst.id, port) in self.feedback:
-                self.previous[source][0].use(unit)
+                self.previous[wired][0].use(unit)
             else:
                 (wire.texture if wire else self.empty).use(unit)
             kind, pair = self._describe(source) if source else ("picture", False)
@@ -613,14 +675,17 @@ class Graph:
         self._set(inst, "beat", float(self.clock.beat))
         self._set(inst, "bpm", float(self.clock.bpm))
         self._set(inst, "beats_per_bar", int(self.clock.beats_per_bar))
-        for p in m.parameters:
-            v = values[p.id]
-            if p.field:
-                self._set(inst, "depth_" + p.id, inst.values.depths[p.id])
-            if p.type == "text":
-                continue
-            self._set(inst, "lumen_mix" if m.mix and p.id == MIX.id else p.id, _uniform(p, v))
-        unit = len(self._samplers(m))
+        depths = inst.values.depths
+        if inst.sent is None or inst.sent[0] != values or inst.sent[1] != depths:   # else its pass has them all
+            for p in m.parameters:
+                v = values[p.id]
+                if p.field:
+                    self._set(inst, "depth_" + p.id, depths[p.id])
+                if p.type == "text":
+                    continue
+                self._set(inst, "lumen_mix" if m.mix and p.id == MIX.id else p.id, _uniform(p, v))
+            inst.sent = (values, dict(depths))
+        unit = len(inst.samplers)
         for k, h in enumerate(m.history):
             ring = inst.histories.get(h.id)
             if ring is not None:
@@ -693,14 +758,70 @@ class Graph:
         """(texture, kind) of the wire into inst's input `port` as inst's pass reads it this
         frame (over a feedback wire, last frame's copy), kind as the shader's KIND_* number, or
         None if it is unwired."""
-        source = inst.wires.get(port)
+        wired = inst.wires.get(port)
+        source = self.through(wired) if wired else None
         if source is None:
             return None
         if (inst.id, port) in self.feedback:
-            texture = self.previous[source][0]
+            texture = self.previous[wired][0]
         else:
             texture = self.instances[source[0]].outputs[source[1]].texture
         return texture, KINDS.index(self._describe(source)[0])
+
+    def bypassed(self, inst):
+        """Whether inst is bypassed now (the host's Bypass, manifest.BYPASS)."""
+        return inst.manifest.bypass and bool(inst.values.current(BYPASS))
+
+    def through(self, source):
+        """The output (instance id, port) whose wire the output `source` shows this frame: itself,
+        or, behind bypassed instances and Routers' cuts (_cut), what is wired into the last one's
+        main or selected input; None where that is nothing (a bypassed instance's unwired main
+        input or other outputs, a bypassed source, a Router's output on no input, a loop of
+        nothing but those)."""
+        seen = set()
+        while source is not None and source not in seen:
+            inst = self.instances[source[0]]
+            seen.add(source)
+            if self.bypassed(inst):
+                m = inst.manifest
+                source = inst.wires.get(m.inputs[0].id) if m.inputs and source[1] == m.outputs[0].id else None
+            elif routers.of(inst) is not None and inst.error is None:
+                cut = self._cut(inst, source[1])
+                if cut is False:
+                    return source
+                source = cut
+            else:
+                return source
+        return None
+
+    def _cut(self, inst, port):
+        """What a Router's output `port` cuts to: the output (instance id, port) wired into the
+        input it selects, None where that is nothing, or False where the Router's own pass draws
+        it (the input carries another kind than a picture, or closes a feedback loop)."""
+        selected = routers.selected(inst, self.values(inst)).get(port)
+        wired = inst.wires.get(selected) if selected else None
+        if wired is None:
+            return None
+        if (inst.id, selected) in self.feedback or (inst.id, port) in self._cutting:
+            return False                    # (asked again while it is being worked out: a loop back to it)
+        self._cutting.add((inst.id, port))
+        try:
+            shown = self.through(wired)
+        finally:
+            self._cutting.discard((inst.id, port))
+        return wired if shown is None or self._describe(shown)[0] == "picture" else False
+
+    def _cuts(self, inst):
+        """Whether inst is a Router none of whose outputs its own pass draws this frame (_cut)."""
+        return (routers.of(inst) is not None and inst.error is None and not self._warming   # (the warm-up draws it once)
+                and all(self._cut(inst, port) is not False for port in inst.outputs))
+
+    def shown(self, instance_id, port):
+        """The Wire (texture and kind) the output `port` of an instance shows this frame, behind
+        a bypass too (through), or None: nothing, or an output that isn't drawn."""
+        source = self.through((instance_id, port))
+        wire = self.instances[source[0]].outputs.get(source[1]) if source else None
+        return Wire(wire.texture, self._describe(source)[0]) if wire else None
 
     def openings(self, inst, port):
         """{instance id: when it last opened} for each source the picture into inst's input
@@ -714,15 +835,35 @@ class Graph:
         found = on_air.reach([source[0]], lambda iid: on_air.reads(self, self.instances[iid]))
         return {iid: s.opened for iid in found for s in self.instances[iid].services if isinstance(s, SourceService)}
 
+    @contextmanager
+    def values_held(self):
+        """While this is open, values() works an instance's values out once and gives the same
+        dict again (a frame asks for each several times, the thumbnails for each once per
+        instance downstream). Nothing may set a parameter meanwhile, or change what it gives."""
+        outer = self._frame_values
+        if outer is None:
+            self._frame_values, self.frame_reads = {}, {}
+        try:
+            yield
+        finally:
+            self._frame_values = outer
+            if outer is None:
+                self.frame_reads = None
+
     def values(self, inst):
         """The instance's parameters now (Values.now), with those that follow the host and
         that the instance hasn't set filled in from the host."""
+        held = self._frame_values
+        if held is not None and inst.id in held:
+            return held[inst.id]
         follow = {"stage_white": self.stage_white, "canvas_width": float(self.size[0]),
                   "canvas_height": float(self.size[1])}
         values = inst.values.now()
         for p in inst.manifest.parameters:
             if p.follows and p.id not in inst.values.overrides:
                 values[p.id] = follow[p.follows]
+        if held is not None:
+            held[inst.id] = values
         return values
 
     def _describe(self, source, seen=()):
@@ -735,7 +876,7 @@ class Graph:
         if through and source not in seen:
             return self._describe(src.wires[m.inputs[0].id], (*seen, source))
         port = next(p for p in m.outputs if p.id == source[1])
-        return port.kind, bool(port.carries_pair(src.values.now()))
+        return port.kind, bool(port.carries_pair(self.values(src)))
 
     def rename(self, old, new):
         """Give instance `old` the id `new`; its wires, feedback and outputs follow."""
@@ -774,13 +915,15 @@ class Graph:
             for service, before in zip(inst.services, was.services):
                 if type(service) is type(before):
                     service.take_over(before)
-        for iid, port in {source for source in self.previous}:
-            was = old.instances.get(iid)
-            wire = was.outputs.get(port) if was is not None else None
-            if wire is None or old.time is None:
+        for source in set(self.previous):                   # (through a bypass or a Router's cut: the wire
+            mine = self.through(source)                     # the loop's memory is copied from, in each)
+            was = old.through(source) if source[0] in old.instances else None
+            wire = old.instances[was[0]].outputs.get(was[1]) if was is not None else None
+            to = self.instances[mine[0]].outputs.get(mine[1]) if mine is not None else None
+            if wire is None or to is None or old.time is None:
                 continue
             src = self.ctx.framebuffer(color_attachments=[wire.texture])
-            dst = self.ctx.framebuffer(color_attachments=[self.instances[iid].outputs[port].texture])
+            dst = self.ctx.framebuffer(color_attachments=[to.texture])
             self.ctx.copy_framebuffer(dst, src)
             src.release()
             dst.release()
@@ -823,8 +966,12 @@ class Graph:
             if self.time is not None:
                 self._run(inst, self.time)
         w, h = self.size
-        data = np.frombuffer(inst.outputs[port].texture.read(), np.float32).reshape(h, w, 4)
-        return data[::-1].copy()
+        source = self.through((instance_id, port))
+        if source != (instance_id, port):   # bypassed, or a Router's cut: what it passes on, as the wire carries it
+            return np.zeros((h, w, 4), np.float32) if source is None else self.read(*source)
+        texture = inst.outputs[port].texture
+        data = np.frombuffer(texture.read(), np.float16 if texture.dtype == "f2" else np.float32).reshape(h, w, 4)
+        return data[::-1].astype(np.float32)
 
     def release(self):
         for objs in self.previous.values():
@@ -839,6 +986,8 @@ class Graph:
                 w.texture.release()
             for service in inst.services:
                 service.release()
+        for fbo in self._read_fbos.values():
+            fbo.release()
         self.empty.release()
         self.no_history.release()
         if self._writer is not None:
