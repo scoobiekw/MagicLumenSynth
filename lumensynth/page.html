@@ -1542,7 +1542,7 @@ function buildInstances(state) {
     if (inst.params.some(p => p.id === CFG.bypass)) {
       bypassBtn = Object.assign(document.createElement("button"), {className: "bypass-toggle", textContent: "Bypass",
         title: "Bypass: the module does no work and passes its main input on (B toggles the boxes selected in the node graph)"});
-      bypassBtn.onclick = () => send(CFG.control.param.replace("{instance}", inst.id).replace("{param}", CFG.bypass),
+      bypassBtn.onclick = () => send(paramAddress(inst.id, CFG.bypass),
                                      bypassBtn.classList.contains("on") ? 0 : 1);
       names.append(bypassBtn);
     }
@@ -1619,10 +1619,13 @@ function controlMenu(e, inst, p) {          // right-click a parameter: the Perf
   menubar.popup(items, e.clientX, e.clientY);
 }
 const paramAddress = (iid, pid) => CFG.control.param.replace("{instance}", iid).replace("{param}", pid);
+function performEdit(edits) {
+  api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Perform view", r.error || "That edit can't apply"); });
+}
 function performItem(iid, pid) {            // Show in / Remove from the Perform view (#403)
   const picked = ((STATE && STATE.perform) || []).some(x => x.param[0] === iid && x.param[1] === pid);
-  return picked ? {label: "Remove from Perform view", fn: () => groupEdit([{op: "remove_from_perform", param: [iid, pid]}])}
-                : {label: "Show in Perform view", fn: () => groupEdit([{op: "show_in_perform", param: [iid, pid]}])};
+  return picked ? {label: "Remove from Perform view", fn: () => performEdit([{op: "remove_from_perform", param: [iid, pid]}])}
+                : {label: "Show in Perform view", fn: () => performEdit([{op: "show_in_perform", param: [iid, pid]}])};
 }
 function copyAddressItem(iid, pid) {        // for TouchOSC, Chataigne or any OSC controller (#398)
   const address = paramAddress(iid, pid);
@@ -1655,7 +1658,7 @@ const performPane = (() => {
   function menu(e, entry, i, n) {
     e.preventDefault();
     const [iid, pid] = entry.param;
-    const move = to => groupEdit([{op: "move_in_perform", param: entry.param, to}]);
+    const move = to => performEdit([{op: "move_in_perform", param: entry.param, to}]);
     menubar.popup([...(i > 0 ? [{label: "Move up", fn: () => move(i - 1)}] : []),
                    ...(i < n - 1 ? [{label: "Move down", fn: () => move(i + 1)}] : []),
                    performItem(iid, pid), copyAddressItem(iid, pid)], e.clientX, e.clientY);
@@ -1796,8 +1799,7 @@ function renderClock(c) {
   $("leaderBpm").textContent = lead && lead.bpm && lead.id !== "tap" ? `${lead.bpm.toFixed(1)}` : "";
   if (document.activeElement !== $("beatsPerBar")) $("beatsPerBar").value = c.beats_per_bar;
 }
-const CLOCK_NAMES = {link: "Link", pulse: "Pulse", resolume: "Resolume", rtpmidi: "rtpMIDI", usb_midi: "USB MIDI", tap: "Tap"};
-const clockName = s => (CLOCK_NAMES[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");
+const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");
 
 // File > Settings > Clock sources: which leads the master clock when several are there, in order
 // (tap tempo always last). A change applies at once and is kept in the patch, as the clock is.
@@ -1833,6 +1835,7 @@ function clockSources() {
     });
   };
   draw();
+  const timer = setInterval(() => { if (ul.isConnected) draw(); else clearInterval(timer); }, 1000);   // alive, BPM, who leads
   return ul;
 }
 
@@ -1868,7 +1871,8 @@ function showTally(u, inst) {
     const q = inst.params.find(p => p.id === b.dataset.quantize);
     const when = CFG.choice_labels[q ? q.value : b.dataset.quantize] || "";
     b.textContent = armed ? `${b.dataset.label}: armed` : b.dataset.label;
-    if (armed) b.title = `Waits to land ${when}. Press again to call it off`;
+    b.dataset.title ??= b.title;
+    b.title = armed ? `Waits to land ${when}. Press again to call it off` : b.dataset.title;
   }
 }
 
@@ -5331,7 +5335,7 @@ const graphPane = (() => {
     const ids = [...selected].filter(id => byId[id] && byId[id].params.some(p => p.id === CFG.bypass));
     if (!ids.length) return say("None of the selected boxes has a Bypass");
     const on = !ids.every(id => byId[id].bypassed);
-    for (const id of ids) send(CFG.control.param.replace("{instance}", id).replace("{param}", CFG.bypass), on ? 1 : 0);
+    for (const id of ids) send(paramAddress(id, CFG.bypass), on ? 1 : 0);
   }
   function say(text) { msg.textContent = text; }
   async function copySelected() {

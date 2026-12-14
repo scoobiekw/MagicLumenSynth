@@ -1426,10 +1426,10 @@ class Host:
 
     def _fire(self, inst, p, quantize=None, value=None):
         """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point. A
-        Take that swaps (a Bus router's) fired again while it waits is called off instead: two
-        swaps would cancel out anyway, and the page and a controller then stop showing it armed
-        at once (scoobiekw/MagicLumenSynth#395)."""
-        if value is None and p.swaps:
+        Take (a Bus router's or a Matrix's: armable) fired again while it waits is called off
+        instead, unless it asks for now ("immediate"): two swaps would cancel out anyway, and the
+        page and a controller then stop showing it armed at once (scoobiekw/MagicLumenSynth#395)."""
+        if value is None and armable(inst, p) and quantize != "immediate":
             mine = [q for q in self._queued if q[1] is inst and q[2] == p.id and q[3] is None]
             if mine:
                 self._queued = [q for q in self._queued if q is not mine[-1]]

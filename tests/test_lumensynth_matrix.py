@@ -228,6 +228,20 @@ def test_with_use_take_changes_wait_for_take_and_land_together_at_the_quantize_p
     assert [o["held"] for o in host.matrix("matrix1")["outputs"]] == [None] * 4
 
 
+def test_a_second_take_while_one_waits_calls_it_off(host):
+    # scoobiekw/MagicLumenSynth#395: an armed Take pressed again is called off, as a Bus router's
+    use_take(host)
+    shown(host, 1.25)
+    cut(host, 1, 3)
+    take(host)
+    assert host.pending("matrix1") == ["take"]
+    take(host)
+    assert host.pending("matrix1") == []
+    assert shown(host, 2.05) == [1, 2, 3]               # nothing landed at the beat
+    take(host)
+    assert shown(host, 3.05) == [3, 2, 3]               # a fresh press lands as before
+
+
 def test_take_with_nothing_held_changes_nothing(host):
     use_take(host)
     take(host)
@@ -575,3 +589,4 @@ def test_selecting_a_matrix_shows_its_pane_tab_and_the_config_names_the_pane(tmp
         assert group()["active"] == "parameters"
     finally:
         a.close()
+

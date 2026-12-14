@@ -252,6 +252,7 @@ from .bus_router import BUS_NAMES
 from .bus_router import BUSES
 from .bus_router import is_bus_router
 from .clock import MAX_BEATS_PER_BAR
+from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .compositor import is_compositor
 from .dmx import DmxIn
 from .dmx import group_name as dmx_group
@@ -335,7 +336,6 @@ from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"                  # the TouchOSC layout (#79)
-TOUCHOSC_PATCH_URL = "/touchosc/patch.tosc"                       # one for the running patch (#398)
 TOUCHOSC_LAYOUT = os.path.join(HERE, "touchosc", "MagicLumenSynth.tosc")
 PATCHES = "patches"             # the Patches library, in the settings folder
 HTTP_PORT = 8775
@@ -801,6 +801,7 @@ class App:
                 "bypass": BYPASS.id,            # the host's Bypass parameter, switched from a card's header (#397)
                 "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
                             "mesh_most": mesh_module.MOST},           # and its mesh's rows and columns
+                "clock_names": dict(CLOCK_NAMES),
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder)}
@@ -1602,7 +1603,7 @@ def _handler(app):
             if path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "page.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
-            if path == TOUCHOSC_PATCH_URL:        # the running patch's layout (#398)
+            if path == menu.TOUCHOSC_PATCH_URL:        # the running patch's layout (#398)
                 made = app.touchosc_layout()
                 if made is None:
                     return self._send(503, b"no host", "text/plain")

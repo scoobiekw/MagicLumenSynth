@@ -7,7 +7,8 @@ view. It is a view: an entry is the parameter itself, not a copy, so its OSC add
 Presets and Modulators are the instance's. The patch's "perform" field holds the entries:
     [{"param": ["routera", "take"]}, {"param": ["mixer", "crossfade"], "name": "Fade"}, ...]
 - param: [instance id, parameter id]; a parameter is in the view once at most.
-- name: what the pane calls it, if not "<instance name> · <parameter>" (the page's default).
+- name: what the pane calls it, if not the parameter's own name (shown under its instance's
+  name; a TouchOSC export calls it "<instance name> · <parameter>").
 A patch without the field has nothing picked; the last entry removed takes the field away, so a
 patch saved without picking anything is as it was.
 

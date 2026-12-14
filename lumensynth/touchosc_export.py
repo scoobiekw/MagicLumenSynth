@@ -18,7 +18,11 @@ row of its inputs. Colours and text have no control, so they are left out (and c
 import uuid
 import zlib
 
+from . import groups
+from . import perform
 from .bus_router import is_bus_router
+from .host import PARAM_ADDRESS
+from .host import ROUTER_INPUTS
 
 SIZE = (1024, 768)                      # landscape tablet
 MAX_INPUTS = 16                         # the most inputs a Router's row grows to (labels made up front)
@@ -236,7 +240,6 @@ def toggle(name, text, address, frame, colour):
 
 # --- A layout for the open patch (MagicLumenSynth#398)
 
-PREFIX = "/lumensynth"
 ROW_H, GAP, TOP = 64, 8, 52             # a row's height, the space between rows, the title's room
 PATCH_COLOURS = [(0.10, 0.55, 0.60), (0.50, 0.30, 0.70), (0.85, 0.50, 0.15), (0.20, 0.55, 0.25), (0.65, 0.25, 0.30)]
 BUS_INPUTS = ("program", "preview")     # a Bus router's choice of input: a row of its inputs
@@ -247,11 +250,11 @@ SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}
 def picked(patch):
     """The (instance, parameter, name or None) the layout lays out: the Perform view's, or, with
     none picked, each Bus router's and Mixer's DEFAULT_PARAMS and each Group's Controls."""
-    perform = patch.get("perform") or []
-    if perform:
-        return [(e["param"][0], e["param"][1], e.get("name")) for e in perform]
+    entries = perform.of(patch)
+    if entries:
+        return [(e["param"][0], e["param"][1], e.get("name")) for e in entries]
     out = [(i["id"], pid, None) for i in patch["instances"] for pid in DEFAULT_PARAMS.get(i.get("module"), ())]
-    for g in patch.get("groups") or []:
+    for g in groups.of(patch):
         out += [(c["param"][0], c["param"][1], c.get("name")) for c in g.get("controls", [])]
     return out
 
@@ -263,10 +266,10 @@ def _readable(pid):
 
 def _control(key, inst, p, frame, colour):
     """The control for parameter p of `inst` in `frame`, or None for a type that has none."""
-    address = f"{PREFIX}/{inst.id}/{p.id}"
+    address = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
     if is_bus_router(inst) and p.id in BUS_INPUTS:
         return row(key, "numbers", address, [("1", "1"), ("2", "2")], frame, colour,
-                   count=f"{PREFIX}/{inst.id}/inputs")
+                   count=ROUTER_INPUTS.format(instance=inst.id))
     if p.type == "float":
         return [fader(key, address + "/norm", frame, colour)]
     if p.type == "choice":
