@@ -14,6 +14,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import feedback as feedback_module  # noqa: E402
 from lumensynth.feedback import FEEDBACK_PORT  # noqa: E402
 from lumensynth.feedback import OscFeedback  # noqa: E402
 from lumensynth.osc import OSC_PORT  # noqa: E402
@@ -238,3 +239,27 @@ def test_a_value_sent_to_now_lands_unglided_and_isnt_echoed_to_its_sender(rig, h
     host.run_frame()
     inst = host.graph.instances["pattern1"]
     assert inst.values.current(inst.manifest.parameter("opacity")) == pytest.approx(0.25)    # no glide
+
+
+def test_feedback_goes_to_every_recent_controller_not_only_the_last(host):
+    # scoobiekw/MagicLumenSynth#398: TouchOSC and Chataigne at once both follow the host
+    fb = OscFeedback(host)
+    sent = []
+    fb._send = fb.throttle.send = lambda ip, msgs: sent.append((ip, dict(msgs)))      # instead of UDP
+    try:
+        fb.seen("10.0.0.2")                                   # a tablet, then a laptop
+        fb.seen("10.0.0.3")
+        assert fb.targets() == ["10.0.0.2", "10.0.0.3"]
+        sent.clear()
+        host.apply_control_message("/lumensynth/pattern1/angle", [33.0])
+        time.sleep(0.2)                                       # each target's next slot (MIN_INTERVAL)
+        got = {ip for ip, msgs in sent if msgs.get("/lumensynth/pattern1/angle") == [33.0]}
+        assert got == {"10.0.0.2", "10.0.0.3"}
+        for n in range(10, 10 + feedback_module.MAX_SENDERS):  # more controllers than it keeps
+            fb.seen(f"10.0.1.{n}")
+        assert "10.0.0.2" not in fb.targets() and len(fb.targets()) == feedback_module.MAX_SENDERS
+        sent.clear()
+        fb.seen("10.0.0.2")                                   # back: every value again
+        assert sent and sent[-1][0] == "10.0.0.2" and "/lumensynth/pattern1/angle" in sent[-1][1]
+    finally:
+        fb.close()

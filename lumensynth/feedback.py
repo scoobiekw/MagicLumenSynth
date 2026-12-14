@@ -8,7 +8,9 @@ doesn't stream 30 messages a second. A modulated parameter's value does move on 
 calls tick() every frame, which sends what moved. Each target gets at most one bundle per
 `min_interval` (about 30 a second); changes in between are merged and the latest wins.
 
-Targets are a fixed host (if set) and whichever IP last sent OSC (reply_to_sender). A controller
+Targets are a fixed host (if set) and the controllers that sent OSC (reply_to_sender): each of the
+MAX_SENDERS that sent most recently, so TouchOSC and Chataigne connected at once both follow the
+host (scoobiekw/MagicLumenSynth#398), where only the last sender used to. A controller
 isn't sent back the value it just set (that makes faders jitter) unless `echo` is on; a new
 controller gets every value on first contact, as on /lumensynth/sync.
 
@@ -26,6 +28,7 @@ from .osc import build_bundle
 
 FEEDBACK_PORT = 9011
 MIN_INTERVAL = 1 / 30               # seconds between batches to one target
+MAX_SENDERS = 8                     # the controllers fed back to, the most recent senders
 
 
 def changed(last, msgs):
@@ -92,9 +95,9 @@ class OscFeedback:
         self.enabled = True
         self.target_host, self.port = "", int(port)
         self.ip = None                  # target_host resolved
-        self.reply_to_sender = True     # also send to whichever IP last sent us OSC
+        self.reply_to_sender = True     # also send to the controllers that sent us OSC
         self.echo = False               # also send a value back to the controller that set it
-        self.last_sender = None
+        self.senders = []               # the IPs that sent OSC, the most recent last (MAX_SENDERS)
         self.synced_senders = set()     # IPs already given a full sync
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.lock = threading.RLock()
@@ -142,8 +145,8 @@ class OscFeedback:
 
     def targets(self):
         out = [self.ip] if self.ip else []
-        if self.reply_to_sender and self.last_sender and self.last_sender not in out:
-            out.append(self.last_sender)
+        if self.reply_to_sender:
+            out += [ip for ip in self.senders if ip not in out]
         return out
 
     # ---------------------------------------------------------------- events
@@ -199,7 +202,13 @@ class OscFeedback:
     def seen(self, ip, sync=False):
         """A packet arrived from `ip`. A new controller gets every value; so does /lumensynth/sync."""
         with self.lock:
-            self.last_sender = ip
+            if ip in self.senders:
+                self.senders.remove(ip)
+            self.senders.append(ip)
+            for gone in self.senders[:-MAX_SENDERS]:    # no longer fed back: a full sync when it's back
+                self.synced_senders.discard(gone)
+                self.throttle.drop(gone)
+            self.senders = self.senders[-MAX_SENDERS:]
             first = ip not in self.synced_senders
             self.synced_senders.add(ip)
             due = sync or (first and ip in self.targets())

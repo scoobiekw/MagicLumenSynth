@@ -2461,6 +2461,11 @@ const menubar = (() => {
     box.append(t, Object.assign(document.createElement("p"), {textContent:
       "Changed ports take effect the next time MagicLumenSynth starts (an update's restart included). "
       + `As they come: ${Object.keys(labels).map(k => `${labels[k]} ${st.defaults[k]}`).join(", ")}.`}));
+    const fed = (STATE && STATE.osc && STATE.osc.feedback && STATE.osc.feedback.targets) || [];
+    box.append(Object.assign(document.createElement("h3"), {textContent: "OSC feedback goes to"}),
+               Object.assign(document.createElement("p"), {id: "feedbackTargets", textContent: fed.length
+                 ? fed.join(", ") + ": every controller that sent OSC lately (TouchOSC, Chataigne...), and the feedback host if set"
+                 : "No controller yet: each one that sends OSC gets feedback from then on (several at once)"}));
     box.append(Object.assign(document.createElement("h3"), {textContent: "Clock sources"}), clockSources(),
                Object.assign(document.createElement("p"), {textContent:
                  "The first one there leads the master clock; Tap tempo always comes last. A change applies at once and is kept in the patch."}));

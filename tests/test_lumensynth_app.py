@@ -1642,4 +1642,5 @@ def test_the_clock_pane_shows_the_source_that_leads_and_settings_orders_them(app
     pane = page[page.index('<div class="box" id="clock">'):page.index('<section id="instances">')]
     assert 'id="leader"' in pane and 'id="sources"' not in pane
     assert '"Clock sources"' in page and "clockSources()" in page and "CFG.control.clock_priority" in page
+    assert '"OSC feedback goes to"' in page and "feedbackTargets" in page
     assert app.json("/api/state")["clock"]["leader"] == "tap"

@@ -170,8 +170,9 @@ Or press **Browse** beside Host: MagicLumenSynth lists itself on the network (Bo
 `_osc._udp`, as Resolume does) as **MagicLumenSynth on <computer>**, and picking it fills in Host
 and Send Port; then set Receive Port to **9011**. `--no-advertise` turns the listing off; the
 status line at the bottom of the page says what it is listed as.
-MagicLumenSynth sends feedback to whichever device last sent it OSC, and a device gets every value
-the first time it does, so press anything once (or send `/lumensynth/sync`) and the layout
+MagicLumenSynth sends feedback to every device that has sent it OSC lately (the 8 most recent, so a
+tablet running TouchOSC and a computer running Chataigne both follow it; File > Settings lists
+them), and a device gets every value the first time it does, so press anything once (or send `/lumensynth/sync`) and the layout
 catches up.
 
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
