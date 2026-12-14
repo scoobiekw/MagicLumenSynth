@@ -18,8 +18,10 @@ import os
 import sys
 import threading
 
-from . import live, patch as patch_file
-from .store import read_json, write_json
+from . import live
+from . import patch as patch_file
+from .store import read_json
+from .store import write_json
 
 ENV = "LUMENSYNTH_CONFIG_DIR"
 FOLDER = "MagicLumenSynth"

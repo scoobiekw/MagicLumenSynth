@@ -35,7 +35,10 @@ from collections import namedtuple
 
 import moderngl
 
-from .screens import GLFW_LOCK, _app_display_devices, named, placement
+from .screens import GLFW_LOCK
+from .screens import _app_display_devices
+from .screens import named
+from .screens import placement
 
 LIST_EVERY = 1.0            # s between looks at the screens (plugged in, unplugged, moved)
 IDENTIFY_SECONDS = 3.0      # how long Identify shows the numbers

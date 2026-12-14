@@ -10,7 +10,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-from leave_out_ndi_runtime import MARK, edit  # noqa: E402
+from leave_out_ndi_runtime import MARK  # noqa: E402
+from leave_out_ndi_runtime import edit  # noqa: E402
 from lumensynth import ndi_runtime  # noqa: E402
 
 

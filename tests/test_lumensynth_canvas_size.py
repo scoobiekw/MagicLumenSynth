@@ -16,8 +16,11 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, settings  # noqa: E402
-from lumensynth.host import CANVAS_ADDRESS, MAX_CANVAS, canvas_size  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import settings  # noqa: E402
+from lumensynth.host import CANVAS_ADDRESS  # noqa: E402
+from lumensynth.host import MAX_CANVAS  # noqa: E402
+from lumensynth.host import canvas_size  # noqa: E402
 
 PATCH = {"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}]}
 CUSTOM = (200, 30)                  # no preset's shape: a wide strip, as a projector blend's

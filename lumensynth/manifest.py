@@ -126,12 +126,15 @@ How the shader sees all this is the graph runner's business (graph.py).
 import json
 import logging
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
+from dataclasses import field
+from dataclasses import replace
 from pathlib import Path
 
 from . import history as history_module
 from .history import History
-from .prelude import KINDS, SHADERS_DIRS
+from .prelude import KINDS
+from .prelude import SHADERS_DIRS
 from .services import SERVICES
 
 log = logging.getLogger("lumensynth.manifest")

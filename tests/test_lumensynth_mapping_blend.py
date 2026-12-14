@@ -30,7 +30,8 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
-from lumensynth.manifest import MODULES_DIR, ManifestError  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")

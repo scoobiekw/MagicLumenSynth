@@ -18,7 +18,12 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
-from test_lumensynth_mapping_blend import TEST_MODULES, TOL, at, frame, one, patch  # noqa: E402
+from test_lumensynth_mapping_blend import TEST_MODULES  # noqa: E402
+from test_lumensynth_mapping_blend import TOL  # noqa: E402
+from test_lumensynth_mapping_blend import at  # noqa: E402
+from test_lumensynth_mapping_blend import frame  # noqa: E402
+from test_lumensynth_mapping_blend import one  # noqa: E402
+from test_lumensynth_mapping_blend import patch  # noqa: E402
 
 
 @pytest.fixture(scope="module")

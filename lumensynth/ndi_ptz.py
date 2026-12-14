@@ -44,9 +44,14 @@ import logging
 import math
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field
 
-from .ptz import AXES, DEADZONE, MAX_STEP, glide, ranges
+from .ptz import AXES
+from .ptz import DEADZONE
+from .ptz import MAX_STEP
+from .ptz import glide
+from .ptz import ranges
 
 log = logging.getLogger("lumensynth.ndi_ptz")
 

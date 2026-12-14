@@ -5,8 +5,10 @@ import cv2
 import numpy as np
 import pytest
 
-from lumensynth import mapping, regions, scan
+from lumensynth import mapping
 from lumensynth import mesh as meshes
+from lumensynth import regions
+from lumensynth import scan
 
 PROJECTOR = (1024, 768)
 CAMERA = (1280, 960)

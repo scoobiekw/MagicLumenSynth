@@ -46,11 +46,14 @@ import os
 from . import edits as edits_module
 from . import groups as groups_module
 from . import looks
-from .edits import ADD_WIRE_OP, MARK
+from .edits import ADD_WIRE_OP
+from .edits import MARK
 from .manifest import ManifestError
 from .messages import PREFIX
 from .rig import looks as built_in_looks
-from .store import check_name, read_json, write_json
+from .store import check_name
+from .store import read_json
+from .store import write_json
 
 FOLDER = "Groups"                   # in the settings folder
 PLACE_ADDRESS = PREFIX + "/library/place"   # <name> [<instance> <input>]: place one (onto that wire)

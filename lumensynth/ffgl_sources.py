@@ -49,13 +49,22 @@ import os
 import re
 import shutil
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 
-from . import ffgl, shader_folders
-from .ffgl import CRASHED, NOT_FOUND, Missing, strip_component
-from .declared_inputs import DeclaredInput, to_graph
-from .manifest import GLSL_RESERVED, MIX, Manifest, Port
+from . import ffgl
+from . import shader_folders
+from .declared_inputs import DeclaredInput
+from .declared_inputs import to_graph
+from .ffgl import CRASHED
+from .ffgl import NOT_FOUND
+from .ffgl import Missing
+from .ffgl import strip_component
+from .manifest import GLSL_RESERVED
+from .manifest import MIX
+from .manifest import Manifest
+from .manifest import Port
 from .shader_host import RESULT
 
 log = logging.getLogger("lumensynth.ffgl")

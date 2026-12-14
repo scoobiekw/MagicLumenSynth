@@ -147,7 +147,9 @@ def marker_sheet(side=400):
     CORNER_IDS each at its corner of the page, with their corner's number under each, for sticking at a
     surface's corners (each marker's centre marks its corner)."""
     import cv2
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image
+    from PIL import ImageDraw
+    from PIL import ImageFont
 
     pad = side // 4
     page = Image.new("L", (2 * side + 3 * pad, 2 * side + 3 * pad + pad), 255)

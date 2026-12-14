@@ -46,7 +46,8 @@ import time  # noqa: E402
 import pytest  # noqa: E402
 
 from lumensynth.measurements import Measurements  # noqa: E402
-from test_lumensynth_dmx import artdmx, e131  # noqa: E402
+from test_lumensynth_dmx import artdmx  # noqa: E402
+from test_lumensynth_dmx import e131  # noqa: E402
 
 
 def artpoll():

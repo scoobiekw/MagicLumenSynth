@@ -27,7 +27,7 @@ spare starts shown.
 """
 import math
 
-from .edits import HIDDEN
+from . import edits  # read at call time: edits imports this module, through groups, manifest and routers
 
 SERVICE = "matrix"      # its host service's name, and its LumenSynth module's id
 KEEPS_SELECTED_ON_AIR = False
@@ -77,7 +77,7 @@ def salvo_name(name):
 
 def hidden(inst):
     """The ids of a Matrix instance's (graph.Instance) hidden points: those not Visible points."""
-    return set(inst.extra.get(HIDDEN, []))
+    return set(inst.extra.get(edits.HIDDEN, []))
 
 
 def grid(inst, instances, pending, held=None):

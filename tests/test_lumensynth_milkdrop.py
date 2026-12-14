@@ -23,11 +23,16 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from PIL import Image  # noqa: E402
 
-from test_lumensynth_shaders import compare, shader_value  # noqa: E402
-
-from lumensynth import Host, milkdrop_eel, milkdrop_hlsl, milkdrop_sources, node_graph, shader_folders, \
-    shader_import  # noqa: E402
+from lumensynth import Host
+from lumensynth import milkdrop_eel
+from lumensynth import milkdrop_hlsl
+from lumensynth import milkdrop_sources
+from lumensynth import node_graph
+from lumensynth import shader_folders
+from lumensynth import shader_import  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
+from test_lumensynth_shaders import compare  # noqa: E402
+from test_lumensynth_shaders import shader_value  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 PRESETS = os.path.join(ROOT, "tests", "shaders", "milkdrop")

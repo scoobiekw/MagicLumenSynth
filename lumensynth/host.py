@@ -227,48 +227,76 @@ import zlib
 import moderngl
 import numpy as np
 
-from .clock import MasterClock
-from .link_clock import LinkSource, open_session
-from .fades import Fades
-from .osc_clock import PulseSource, ResolumePoll, ResolumeSource
-from .graph import STAGE_WHITE, Graph, Instance
-from .manifest import MODULES_DIR, QUANTIZE, ManifestError, Registry
-from . import ffgl, ffgl_host, ffgl_sources, shader_import, shader_sources
-from .measurements import Measurements
-from . import measure_triggers as measure_triggers_module
-from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
-from .messages import PREFIX, IgnoredLog, address_key, first_number, whole
 from . import combine as combine_module
 from . import compositor as compositor_module
 from . import edits as edits_module
+from . import ffgl
+from . import ffgl_host
+from . import ffgl_sources
 from . import graph_history
-from .history import GB
+from . import group_library as group_library_module
 from . import groups as groups_module
 from . import layout as layout_module
-from . import mapping as mapping_module
-from . import scan as scan_module
-from . import scanner as scanner_module
 from . import looks as looks_module
-from . import swap as swap_module
+from . import mapping as mapping_module
+from . import matrix as matrix_module
+from . import measure_triggers as measure_triggers_module
 from . import node_graph
-from . import group_library as group_library_module
-from .group_library import GroupLibrary
-from . import matrix as matrix_module, routers
-from .bus_router import is_bus_router
 from . import patch as patch_file
 from . import rig
+from . import routers
+from . import scan as scan_module
+from . import scanner as scanner_module
 from . import settings as settings_module
+from . import shader_import
+from . import shader_sources
+from . import swap as swap_module
+from . import transport as transport_module
+from .bus_router import is_bus_router
+from .clock import MasterClock
+from .fades import Fades
+from .graph import STAGE_WHITE
+from .graph import Graph
+from .graph import Instance
+from .group_library import GroupLibrary
+from .history import GB
+from .link_clock import LinkSource
+from .link_clock import open_session
+from .manifest import MODULES_DIR
+from .manifest import QUANTIZE
+from .manifest import ManifestError
+from .manifest import Registry
+from .measurements import Measurements
+from .messages import PREFIX
+from .messages import IgnoredLog
+from .messages import address_key
+from .messages import first_number
+from .messages import whole
 from .midimap import MidiMap
-from .params import SCALES, Values, to_norm
+from .modulators import NORM_SETTINGS
+from .modulators import SETTINGS as MOD_SETTINGS
+from .osc_clock import PulseSource
+from .osc_clock import ResolumePoll
+from .osc_clock import ResolumeSource
+from .params import SCALES
+from .params import Values
+from .params import to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
-from .ptz import ProfileStore, PtzService
-from .receives import Receives, list_sources, open_receiver
-from .sends import Sends, open_sender
-from .services import CombineService, MappingService
-from .store import read_json, write_json
-from . import transport as transport_module
-from .viewers import LastPreview, is_viewer, shows
+from .ptz import ProfileStore
+from .ptz import PtzService
+from .receives import Receives
+from .receives import list_sources
+from .receives import open_receiver
+from .sends import Sends
+from .sends import open_sender
+from .services import CombineService
+from .services import MappingService
+from .store import read_json
+from .store import write_json
+from .viewers import LastPreview
+from .viewers import is_viewer
+from .viewers import shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "transport", "instances", "wires", "measures_out",

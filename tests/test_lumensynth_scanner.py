@@ -7,7 +7,8 @@ import cv2
 import numpy as np
 import pytest
 
-from lumensynth import scan, scanner
+from lumensynth import scan
+from lumensynth import scanner
 
 PROJECTOR = (640, 400)
 CAMERA = (800, 600)

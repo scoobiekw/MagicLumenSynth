@@ -47,7 +47,9 @@ an analysis to finish, and a Measurement finished after it is not published.
 import math
 import threading
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
+from dataclasses import field
+from dataclasses import replace
 
 import numpy as np
 

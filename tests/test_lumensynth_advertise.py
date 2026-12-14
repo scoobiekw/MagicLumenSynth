@@ -9,7 +9,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from lumensynth.advertise import OSCQUERY_SERVICE, Advert, advert_for, announcement, answer, label  # noqa: E402
+from lumensynth.advertise import OSCQUERY_SERVICE  # noqa: E402
+from lumensynth.advertise import Advert  # noqa: E402
+from lumensynth.advertise import advert_for  # noqa: E402
+from lumensynth.advertise import announcement  # noqa: E402
+from lumensynth.advertise import answer  # noqa: E402
+from lumensynth.advertise import label  # noqa: E402
 
 A, PTR, TXT, SRV, ANY = 1, 12, 16, 33, 255
 

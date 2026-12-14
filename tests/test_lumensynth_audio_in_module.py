@@ -14,9 +14,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
-
-from lumensynth import Host, audio, audio_host, bundled  # noqa: E402
-from lumensynth.audio import HOP, SPECTRUM_BINS, WINDOW  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import audio  # noqa: E402
+from lumensynth import audio_host  # noqa: E402
+from lumensynth import bundled  # noqa: E402
+from lumensynth.audio import HOP  # noqa: E402
+from lumensynth.audio import SPECTRUM_BINS  # noqa: E402
+from lumensynth.audio import WINDOW  # noqa: E402
 from lumensynth.audio_host import AudioInService  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.shader_host import set_uniform  # noqa: E402

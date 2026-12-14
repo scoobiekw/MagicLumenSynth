@@ -14,7 +14,8 @@ A shown Viewer is a reader for what runs (on_air.py): the window puts the Viewer
 Host.watch, and what each shows runs, with what feeds it, a clicked idle instance included. An
 unshown Viewer keeps nothing running.
 """
-from . import bus_router, routers
+from . import bus_router
+from . import routers
 
 VIEWER = "viewer"           # the Viewer module's id (and its host service's name)
 INPUT = "picture"           # its input

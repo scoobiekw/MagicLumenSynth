@@ -13,7 +13,8 @@ sys.path.insert(0, ROOT)
 pytest.importorskip("moderngl")         # the lumensynth package imports the Host
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
-from lumensynth.transport import ShowReading, Transport  # noqa: E402
+from lumensynth.transport import ShowReading  # noqa: E402
+from lumensynth.transport import Transport  # noqa: E402
 
 T = "/lumensynth/transport/"
 

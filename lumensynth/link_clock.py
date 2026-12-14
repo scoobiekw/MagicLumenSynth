@@ -36,11 +36,14 @@ Host.lock like every clock source.
 import time
 
 try:
-    import link as ableton_link        # LinkPython-extern
+    import link as ableton_link  # LinkPython-extern
 except ImportError:                     # without it there is no Link, and the host runs on
     ableton_link = None
 
-from .clock import ClockSource, DEFAULT_BEATS_PER_BAR, DEFAULT_BPM, valid_bpm
+from .clock import DEFAULT_BEATS_PER_BAR
+from .clock import DEFAULT_BPM
+from .clock import ClockSource
+from .clock import valid_bpm
 
 LINK = "link"               # the source's id
 TEMPO_STEP = 0.001          # BPM: a smaller change in the host's tempo isn't offered to the session

@@ -60,9 +60,12 @@ import json
 import logging
 import math
 import os
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass
+from dataclasses import field
+from dataclasses import fields
 
-from . import ptz_learn, visca
+from . import ptz_learn
+from . import visca
 from .store import Library
 
 log = logging.getLogger(__name__)

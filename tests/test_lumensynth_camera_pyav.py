@@ -15,7 +15,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-
 from lumensynth import receives  # noqa: E402
 from lumensynth.receives import DecodePool  # noqa: E402
 

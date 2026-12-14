@@ -269,7 +269,8 @@ class NdiReceiver(CpuReceiver):
             ndi_runtime.load()
             from cyndilib.receiver import Receiver as NdiRecv
             from cyndilib.video_frame import VideoFrameSync
-            from cyndilib.wrapper.ndi_recv import RecvBandwidth, RecvColorFormat
+            from cyndilib.wrapper.ndi_recv import RecvBandwidth
+            from cyndilib.wrapper.ndi_recv import RecvColorFormat
         except (ImportError, OSError) as e:
             raise Unavailable(ndi_runtime.missing(e)) from e
         super().__init__()

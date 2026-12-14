@@ -15,12 +15,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from test_lumensynth_midi import CLOCK, START, FakeMidiIn, rtp  # noqa: E402
+from test_lumensynth_midi import CLOCK  # noqa: E402
+from test_lumensynth_midi import START  # noqa: E402
+from test_lumensynth_midi import FakeMidiIn  # noqa: E402
+from test_lumensynth_midi import rtp  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
-from lumensynth.midi import RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source  # noqa: E402
+from lumensynth.midi import RtpMidiServer  # noqa: E402
+from lumensynth.midi import UsbMidiInput  # noqa: E402
+from lumensynth.midi import rtpmidi_source  # noqa: E402
+from lumensynth.midi import usb_midi_source  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 RIG = {"format": 1, "instances": [{"id": "dial1", "module": "dial"}, {"id": "pads1", "module": "pads"}]}

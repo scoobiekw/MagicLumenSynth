@@ -21,7 +21,8 @@ from lumensynth import Host  # noqa: E402
 from lumensynth.feedback import OscFeedback  # noqa: E402
 from lumensynth.live import run_live  # noqa: E402
 from lumensynth.messages import IgnoredLog  # noqa: E402
-from lumensynth.osc import OscServer, build_message  # noqa: E402
+from lumensynth.osc import OscServer  # noqa: E402
+from lumensynth.osc import build_message  # noqa: E402
 
 PATCH = {"format": 1, "instances": [{"id": "pattern1", "module": "pattern"},
                                     {"id": "pattern2", "module": "pattern"}]}

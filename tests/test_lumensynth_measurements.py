@@ -7,7 +7,9 @@ import threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from lumensynth.measurements import BIPOLAR, UNIPOLAR, Measurements  # noqa: E402
+from lumensynth.measurements import BIPOLAR  # noqa: E402
+from lumensynth.measurements import UNIPOLAR  # noqa: E402
+from lumensynth.measurements import Measurements  # noqa: E402
 
 
 def test_a_snapshot_holds_what_was_published_and_later_publishes_dont_change_it():

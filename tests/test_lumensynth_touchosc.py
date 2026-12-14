@@ -23,10 +23,13 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, rig  # noqa: E402
-from test_lumensynth_app import App, needs_gl  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import rig  # noqa: E402
+from lumensynth.window import WindowApi  # noqa: E402
+from lumensynth.window import copy_file  # noqa: E402
+from test_lumensynth_app import App  # noqa: E402
+from test_lumensynth_app import needs_gl  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
-from lumensynth.window import WindowApi, copy_file  # noqa: E402
 
 LAYOUT = os.path.join(ROOT, "lumensynth", "touchosc", "MagicLumenSynth.tosc")
 W, H = 32, 24

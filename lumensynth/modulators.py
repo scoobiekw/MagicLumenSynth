@@ -44,7 +44,8 @@ import math
 import zlib
 
 from .clock import ClockReading
-from .measurements import EMPTY, RANGES
+from .measurements import EMPTY
+from .measurements import RANGES
 from .messages import number
 
 SHAPES = ("sine", "triangle", "saw_up", "saw_down", "square", "random_step", "smooth_random")

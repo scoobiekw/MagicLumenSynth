@@ -17,7 +17,8 @@ sys.path.insert(0, ROOT)
 from lumensynth import window  # noqa: E402
 from lumensynth.version import APP_VERSION  # noqa: E402
 from lumensynth.window import launch_mode  # noqa: E402
-from test_lumensynth_app import free_tcp_port, free_udp_port  # noqa: E402
+from test_lumensynth_app import free_tcp_port  # noqa: E402
+from test_lumensynth_app import free_udp_port  # noqa: E402
 
 
 def test_python_m_lumensynth_opens_its_own_window_by_default():

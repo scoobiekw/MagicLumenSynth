@@ -16,11 +16,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import Host, edits, group_library, groups, layout, menu, node_graph  # noqa: E402
-from lumensynth.group_library import FORMAT, GroupExists, GroupLibrary  # noqa: E402
-from lumensynth.manifest import MODULES_DIR, ManifestError  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import edits  # noqa: E402
+from lumensynth import group_library  # noqa: E402
+from lumensynth import groups  # noqa: E402
+from lumensynth import layout  # noqa: E402
+from lumensynth import menu  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
+from lumensynth.group_library import FORMAT  # noqa: E402
+from lumensynth.group_library import GroupExists  # noqa: E402
+from lumensynth.group_library import GroupLibrary  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.rig import LOOKS  # noqa: E402
-from test_lumensynth_app import App, needs_gl  # noqa: E402
+from test_lumensynth_app import App  # noqa: E402
+from test_lumensynth_app import needs_gl  # noqa: E402
 from test_lumensynth_patches import assert_same_render  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")

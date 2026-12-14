@@ -18,10 +18,13 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, oscquery  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import oscquery  # noqa: E402
 from lumensynth.host import MAX_CANVAS  # noqa: E402
 from lumensynth.osc import parse_packet  # noqa: E402
-from lumensynth.viewer_feed import OPCODE_BINARY, OPCODE_TEXT, read_frame  # noqa: E402
+from lumensynth.viewer_feed import OPCODE_BINARY  # noqa: E402
+from lumensynth.viewer_feed import OPCODE_TEXT  # noqa: E402
+from lumensynth.viewer_feed import read_frame  # noqa: E402
 
 PATCH = {"format": 1, "instances": [
     {"id": "pattern1", "module": "pattern"},

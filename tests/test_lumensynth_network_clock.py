@@ -22,7 +22,8 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
-from lumensynth.osc import build_message, parse_packet  # noqa: E402
+from lumensynth.osc import build_message  # noqa: E402
+from lumensynth.osc import parse_packet  # noqa: E402
 
 FRAME = 1 / 60
 TEMPO = "/composition/tempocontroller/tempo"

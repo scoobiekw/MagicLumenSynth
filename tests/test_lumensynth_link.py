@@ -21,8 +21,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from lumensynth.clock import DEFAULT_PRIORITY, ClockSource, MasterClock, TEMPO_GLIDE  # noqa: E402
-from lumensynth.link_clock import LINK, LinkSource  # noqa: E402
+from lumensynth.clock import DEFAULT_PRIORITY  # noqa: E402
+from lumensynth.clock import TEMPO_GLIDE  # noqa: E402
+from lumensynth.clock import ClockSource  # noqa: E402
+from lumensynth.clock import MasterClock  # noqa: E402
+from lumensynth.link_clock import LINK  # noqa: E402
+from lumensynth.link_clock import LinkSource  # noqa: E402
 
 FRAME = 1 / 60
 
@@ -267,7 +271,8 @@ def test_the_real_binding_reads_a_session_without_joining_the_network():
 
 # ------------------------------------------------------------------ through the Host
 pytest.importorskip("moderngl")
-from lumensynth import Host, rig  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import rig  # noqa: E402
 from lumensynth.host import LINK_ADDRESS  # noqa: E402
 
 

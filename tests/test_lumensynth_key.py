@@ -28,8 +28,11 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, node_graph, tracking  # noqa: E402
-from lumensynth.manifest import load_manifest, MODULES_DIR  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
+from lumensynth import tracking  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import load_manifest  # noqa: E402
 from test_lumensynth_sources import Receivers  # noqa: E402
 
 W, H = 160, 120                         # the canvas (and the pictures), px

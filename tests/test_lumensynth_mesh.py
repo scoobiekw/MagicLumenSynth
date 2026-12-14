@@ -11,11 +11,16 @@ import time
 
 import numpy as np
 import pytest
-from gl_context import standalone_context
-from test_lumensynth_mapping import extent, make_host, mapped, surfaces, where
 
-from lumensynth import mapping, mesh
+from gl_context import standalone_context
+from lumensynth import mapping
+from lumensynth import mesh
 from lumensynth.window import SOFTWARE_RENDERER
+from test_lumensynth_mapping import extent
+from test_lumensynth_mapping import make_host
+from test_lumensynth_mapping import mapped
+from test_lumensynth_mapping import surfaces
+from test_lumensynth_mapping import where
 
 S = 256                                     # these tests' output, px: a pixel is 1/256
 PX = 1 / S

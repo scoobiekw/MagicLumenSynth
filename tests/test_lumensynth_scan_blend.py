@@ -15,14 +15,24 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from gl_context import standalone_context  # noqa: E402
-from scan_world import Device, Wall  # noqa: E402
+from scan_world import Device  # noqa: E402
+from scan_world import Wall  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, mapping, regions, scan, scanner  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import mapping  # noqa: E402
+from lumensynth import regions  # noqa: E402
+from lumensynth import scan  # noqa: E402
+from lumensynth import scanner  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
-from test_lumensynth_mapping_blend import at, linear, one, patch  # noqa: E402
-from test_lumensynth_scan_across import CAMERA, target, tiles_wall  # noqa: E402
+from test_lumensynth_mapping_blend import at  # noqa: E402
+from test_lumensynth_mapping_blend import linear  # noqa: E402
+from test_lumensynth_mapping_blend import one  # noqa: E402
+from test_lumensynth_mapping_blend import patch  # noqa: E402
+from test_lumensynth_scan_across import CAMERA  # noqa: E402
+from test_lumensynth_scan_across import target  # noqa: E402
+from test_lumensynth_scan_across import tiles_wall  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 FULL = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]

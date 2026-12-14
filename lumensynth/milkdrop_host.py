@@ -35,8 +35,10 @@ import moderngl
 import numpy as np
 from PIL import Image
 
-from . import milkdrop_eel, milkdrop_hlsl
-from .audio_host import AudioInService, prefix as audio_prefix
+from . import milkdrop_eel
+from . import milkdrop_hlsl
+from .audio_host import AudioInService
+from .audio_host import prefix as audio_prefix
 from .prelude import PRELUDE
 
 log = logging.getLogger("lumensynth.shaders")

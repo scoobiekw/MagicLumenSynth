@@ -19,9 +19,14 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, history, settings  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import history  # noqa: E402
+from lumensynth import settings  # noqa: E402
+from lumensynth.manifest import HISTORY_PRECISION as PRECISION  # noqa: E402,E501
+from lumensynth.manifest import MODULES_DIR  # noqa: E402,E501
+from lumensynth.manifest import ManifestError  # noqa: E402,E501
+from lumensynth.manifest import load_manifest  # noqa: E402,E501
 from lumensynth.prelude import KINDS  # noqa: E402
-from lumensynth.manifest import HISTORY_PRECISION as PRECISION, MODULES_DIR, ManifestError, load_manifest  # noqa: E402,E501
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 16, 12

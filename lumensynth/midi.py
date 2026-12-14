@@ -44,7 +44,9 @@ import struct
 import threading
 from collections import deque
 
-from .clock import ClockSource, fresh, valid_bpm
+from .clock import ClockSource
+from .clock import fresh
+from .clock import valid_bpm
 
 log = logging.getLogger("lumensynth.midi")
 RTPMIDI, USB_MIDI = "rtpmidi", "usb_midi"

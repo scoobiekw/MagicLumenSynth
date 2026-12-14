@@ -18,7 +18,10 @@ Group, so the next load swaps it (look_edits).
 """
 from . import group_library
 from . import groups as groups_module
-from .edits import ADD_WIRE_OP, ORDER_OP, REMOVE, readable
+from .edits import ADD_WIRE_OP
+from .edits import ORDER_OP
+from .edits import REMOVE
+from .edits import readable
 from .looks import replaced
 from .manifest import ManifestError
 

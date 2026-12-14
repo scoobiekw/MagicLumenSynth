@@ -39,8 +39,10 @@ import math
 import moderngl
 
 from . import tracking
-from .prelude import PRELUDE, shared_shader
-from .readback import VERTEX, Readback
+from .prelude import PRELUDE
+from .prelude import shared_shader
+from .readback import VERTEX
+from .readback import Readback
 
 SCREENS = {"green": "#00b140", "blue": "#0047bb"}       # screen's presets (chroma key green and blue)
 KEYS = ("chroma", "luma", "difference")

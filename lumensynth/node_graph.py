@@ -66,9 +66,12 @@ BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_
 """
 import copy
 
+from . import group_library
 from . import groups as groups_module
-from . import group_library, looks, shader_folders
-from .manifest import KINDS, ManifestError
+from . import looks
+from . import shader_folders
+from .manifest import KINDS
+from .manifest import ManifestError
 from .messages import PREFIX
 
 CATEGORIES = ("Sources", "Process", "Mix and route", "Shaders", "Outputs")     # the add menu's, in its order

@@ -18,14 +18,17 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PIL import Image  # noqa: E402
+
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, media  # noqa: E402
-from lumensynth.media_host import MediaService  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import media  # noqa: E402
 from lumensynth.measure_triggers import Crossing  # noqa: E402
-from lumensynth.measurements import SECONDS, Measurements  # noqa: E402
+from lumensynth.measurements import SECONDS  # noqa: E402
+from lumensynth.measurements import Measurements  # noqa: E402
 from lumensynth.media import Transport  # noqa: E402
+from lumensynth.media_host import MediaService  # noqa: E402
 
 FPS = 10
 FRAMES = 20         # a 2 s clip

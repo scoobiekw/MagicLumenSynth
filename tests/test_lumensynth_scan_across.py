@@ -12,8 +12,13 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-from lumensynth import mapping, mesh as meshes, regions, scan, scanner  # noqa: E402
-from scan_world import Device, Wall  # noqa: E402
+from lumensynth import mapping  # noqa: E402
+from lumensynth import mesh as meshes  # noqa: E402
+from lumensynth import regions  # noqa: E402
+from lumensynth import scan  # noqa: E402
+from lumensynth import scanner  # noqa: E402
+from scan_world import Device  # noqa: E402
+from scan_world import Wall  # noqa: E402
 
 CAMERA = Device((1280, 960), 900, (0.15, -0.1, -2.0), yaw=-2, pitch=-1)
 
@@ -125,7 +130,6 @@ def test_largest_rectangle():
 
 pytest.importorskip("moderngl")
 from gl_context import standalone_context  # noqa: E402
-
 from lumensynth import Host  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 

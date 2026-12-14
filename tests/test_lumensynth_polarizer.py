@@ -21,7 +21,8 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, spectral  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import spectral  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")

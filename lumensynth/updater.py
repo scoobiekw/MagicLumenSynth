@@ -31,7 +31,8 @@ import threading
 import time
 import urllib.request
 
-from .store import read_json, write_json
+from .store import read_json
+from .store import write_json
 from .version import APP_VERSION
 
 SOURCE = "github:scoobiekw/MagicLumenSynth"

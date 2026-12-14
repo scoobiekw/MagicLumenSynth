@@ -53,7 +53,10 @@ own undo).
 import copy
 import re
 
-from . import combine, compositor, groups, mapping
+from . import combine
+from . import compositor
+from . import groups
+from . import mapping
 from .manifest import ManifestError
 from .messages import PREFIX
 

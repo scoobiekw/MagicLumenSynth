@@ -13,7 +13,9 @@ projector. Drawn on the CPU once per name and size (services.MappingService keep
 Sizes scale with the output's shorter side, so a card looks the same on any projector. Pillow's
 own font draws the label (ImageFont.load_default)."""
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
+from PIL import ImageDraw
+from PIL import ImageFont
 
 GROUND = (52, 52, 52)
 GRID = (150, 150, 150)

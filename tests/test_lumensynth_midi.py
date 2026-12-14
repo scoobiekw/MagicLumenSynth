@@ -20,8 +20,12 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
-from lumensynth.midi import (MidiClock, RtpMidiServer, RtpMidiSession, UsbMidiInput,  # noqa: E402
-                             rtpmidi_source, usb_midi_source)
+from lumensynth.midi import MidiClock  # noqa: E402
+from lumensynth.midi import RtpMidiServer  # noqa: E402
+from lumensynth.midi import RtpMidiSession  # noqa: E402
+from lumensynth.midi import UsbMidiInput  # noqa: E402
+from lumensynth.midi import rtpmidi_source  # noqa: E402
+from lumensynth.midi import usb_midi_source  # noqa: E402
 
 CLOCK, START, CONTINUE, STOP, SONG_POSITION = 0xF8, 0xFA, 0xFB, 0xFC, 0xF2
 PULSE_120 = 1 / 48          # seconds between pulses at 120 BPM

@@ -8,7 +8,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import Host, node_graph, rig  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
+from lumensynth import rig  # noqa: E402
 from lumensynth.node_graph import BOX  # noqa: E402
 
 

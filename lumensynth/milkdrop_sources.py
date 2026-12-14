@@ -32,12 +32,20 @@ import os
 import re
 import sys
 import zlib
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
+from dataclasses import field
+from dataclasses import replace
 from pathlib import Path
 
-from . import milkdrop_eel, shader_folders
-from .declared_inputs import DeclaredInput, to_graph
-from .manifest import DEFAULT_GLIDE, Manifest, ManifestError, Parameter, Port
+from . import milkdrop_eel
+from . import shader_folders
+from .declared_inputs import DeclaredInput
+from .declared_inputs import to_graph
+from .manifest import DEFAULT_GLIDE
+from .manifest import Manifest
+from .manifest import ManifestError
+from .manifest import Parameter
+from .manifest import Port
 from .shader_host import RESULT
 
 log = logging.getLogger("lumensynth.shaders")

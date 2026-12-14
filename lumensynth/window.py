@@ -219,7 +219,9 @@ class WindowApi:
         """Choose where to save the TouchOSC layout in the system's dialog and copy it there:
         {"ok", "path"} (None: cancelled). The window has no downloads folder to send it to."""
         import shutil
+
         import webview
+
         from .app import TOUCHOSC_LAYOUT
         chosen = self._window.create_file_dialog(webview.FileDialog.SAVE,
                                                  save_filename=os.path.basename(TOUCHOSC_LAYOUT),

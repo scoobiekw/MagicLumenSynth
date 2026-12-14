@@ -16,9 +16,16 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth.manifest import MODULES_DIR, load_manifest  # noqa: E402
-from test_lumensynth_edges_effect import BLACK, H, SQUARE, W, Rig, runs  # noqa: E402
-from test_lumensynth_feedback_effect import flat, square  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import load_manifest  # noqa: E402
+from test_lumensynth_edges_effect import BLACK  # noqa: E402
+from test_lumensynth_edges_effect import SQUARE  # noqa: E402
+from test_lumensynth_edges_effect import H  # noqa: E402
+from test_lumensynth_edges_effect import Rig  # noqa: E402
+from test_lumensynth_edges_effect import W  # noqa: E402
+from test_lumensynth_edges_effect import runs  # noqa: E402
+from test_lumensynth_feedback_effect import flat  # noqa: E402
+from test_lumensynth_feedback_effect import square  # noqa: E402
 
 
 @pytest.fixture(scope="module")

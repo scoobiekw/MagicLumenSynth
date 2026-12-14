@@ -56,8 +56,10 @@ from typing import NamedTuple
 
 from .messages import address_key
 from .modulators import NORM_SETTINGS
-from .params import SCALES, to_norm
-from .store import read_json, write_json
+from .params import SCALES
+from .params import to_norm
+from .store import read_json
+from .store import write_json
 
 log = logging.getLogger("lumensynth.midi")
 MAPPINGS_FILE = "midi_mappings.json"

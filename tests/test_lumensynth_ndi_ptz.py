@@ -21,9 +21,15 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-from lumensynth import Host, ndi_ptz  # noqa: E402
-from lumensynth.ndi_ptz import REPEAT, TOP, Control, Worker  # noqa: E402
-from lumensynth.receives import CpuReceiver, NdiReceiver, Receives  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import ndi_ptz  # noqa: E402
+from lumensynth.ndi_ptz import REPEAT  # noqa: E402
+from lumensynth.ndi_ptz import TOP  # noqa: E402
+from lumensynth.ndi_ptz import Control  # noqa: E402
+from lumensynth.ndi_ptz import Worker  # noqa: E402
+from lumensynth.receives import CpuReceiver  # noqa: E402
+from lumensynth.receives import NdiReceiver  # noqa: E402
+from lumensynth.receives import Receives  # noqa: E402
 
 FULL = {"pan": (-1.0, 1.0), "tilt": (-1.0, 1.0), "zoom": (0.0, 1.0)}
 

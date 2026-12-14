@@ -217,51 +217,111 @@ import threading
 import time
 import urllib.parse
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer
 
 from PIL import Image
 
-from . import bundled, combine as combine_module, groups, layout, mapping as mapping_module, menu, mesh as mesh_module, node_graph, settings, shader_sources, store
-from . import scan as scan_module
-from .feedback import FEEDBACK_PORT, OscFeedback
-from .group_library import GroupExists, parse as parse_group
-from .clock import MAX_BEATS_PER_BAR
-from .host import (BEATS_PER_BAR, CLOCK_PRIORITY, FULL_SCREEN_TOGGLE, LINK_ADDRESS, LOOK_ADDRESS, MEASURE_SEND,
-                   MEASURE_TRIGGER, SWAP_ADDRESS,
-                   PARAM_ADDRESS, PICK_ADDRESS,
-                   PRESET_ADDRESS, PTZ_ADDRESS, SALVO_ADDRESS,
-                   STAGE_WHITE_ADDRESS, STAGE_WHITE_RANGE, TAP, CANVAS_ADDRESS, MAX_CANVAS, Host, canvas_size)
-from .graph import STAGE_WHITE
-from .link_clock import open_session as open_link_session
-from .matrix import MAX_CELL, MAX_SALVO_NAME
-from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, fps_readout, run_live
 from . import audio_host
+from . import bundled
+from . import combine as combine_module
+from . import groups
+from . import history as history_module
+from . import layout
+from . import mapping as mapping_module
+from . import menu
+from . import mesh as mesh_module
+from . import node_graph
+from . import scan as scan_module
+from . import settings
+from . import shader_sources
+from . import store
+from .advertise import Advertiser
+from .advertise import service_name
 from .audio import AudioIn
 from .audio_host import AudioInService
-from .dmx import DmxIn, group_name as dmx_group
-from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
+from .bus_router import BUS_NAMES
+from .bus_router import BUSES
+from .bus_router import is_bus_router
+from .clock import MAX_BEATS_PER_BAR
+from .compositor import is_compositor
+from .dmx import DmxIn
+from .dmx import group_name as dmx_group
+from .feedback import FEEDBACK_PORT
+from .feedback import OscFeedback
+from .graph import STAGE_WHITE
+from .group_library import GroupExists
+from .group_library import parse as parse_group
+from .host import BEATS_PER_BAR
+from .host import CANVAS_ADDRESS
+from .host import CLOCK_PRIORITY
+from .host import FULL_SCREEN_TOGGLE
+from .host import LINK_ADDRESS
+from .host import LOOK_ADDRESS
+from .host import MAX_CANVAS
+from .host import MEASURE_SEND
+from .host import MEASURE_TRIGGER
+from .host import PARAM_ADDRESS
+from .host import PICK_ADDRESS
+from .host import PRESET_ADDRESS
+from .host import PTZ_ADDRESS
+from .host import SALVO_ADDRESS
+from .host import STAGE_WHITE_ADDRESS
+from .host import STAGE_WHITE_RANGE
+from .host import SWAP_ADDRESS
+from .host import TAP
+from .host import Host
+from .host import canvas_size
+from .link_clock import open_session as open_link_session
+from .live import AUTO
+from .live import FPS
+from .live import RATES
+from .live import AutoRate
+from .live import FrameMeter
+from .live import fps_readout
+from .live import run_live
+from .manifest import HISTORY_PRECISION
+from .manifest import QUANTIZE_LABELS
+from .matrix import MAX_CELL
+from .matrix import MAX_SALVO_NAME
+from .matrix import is_matrix
+from .media_host import MediaService
+from .midi import RTPMIDI_PORT
+from .midi import RtpMidiServer
+from .midi import UsbMidiInput
+from .midi import rtpmidi_source
+from .midi import usb_midi_source
 from .midimap import learnable
-from .modulators import DIVISIONS, FOLLOW_RANGE, FOLLOWER_SETTINGS, FREE_HZ, GAIN, LFO, LFO_SETTINGS, SHAPES, WINDOW, WINDOW_DEFAULT
-from .advertise import Advertiser, service_name
-from .osc import ADDRESS_HELP, OSC_PORT, OscServer
-from .oscquery import OSCQUERY_PORT, OscQueryServer
+from .modulators import DIVISIONS
+from .modulators import FOLLOW_RANGE
+from .modulators import FOLLOWER_SETTINGS
+from .modulators import FREE_HZ
+from .modulators import GAIN
+from .modulators import LFO
+from .modulators import LFO_SETTINGS
+from .modulators import SHAPES
+from .modulators import WINDOW
+from .modulators import WINDOW_DEFAULT
+from .osc import ADDRESS_HELP
+from .osc import OSC_PORT
+from .osc import OscServer
+from .oscquery import OSCQUERY_PORT
+from .oscquery import OscQueryServer
 from .params import to_norm
 from .preview import Previews
-from . import history as history_module
-from .manifest import HISTORY_PRECISION, QUANTIZE_LABELS
-from .bus_router import BUS_NAMES, BUSES, is_bus_router
-from .compositor import is_compositor
-from .matrix import is_matrix
+from .ptz import PtzService
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
-from .media_host import MediaService
-from .ptz import PtzService
-from .services import FullScreenService, NdiService, SourceService
+from .services import FullScreenService
+from .services import NdiService
+from .services import SourceService
 from .thumbs import Thumbnails
 from .updater import Updater
-from .viewer_feed import GpuReadback, ViewerFeed, accept_key
-from .viewers import FOLLOWS_LABELS
 from .version import APP_VERSION
+from .viewer_feed import GpuReadback
+from .viewer_feed import ViewerFeed
+from .viewer_feed import accept_key
+from .viewers import FOLLOWS_LABELS
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))

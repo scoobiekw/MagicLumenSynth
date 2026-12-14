@@ -8,7 +8,6 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import dmx_send  # noqa: E402
-
 from lumensynth import dmx  # noqa: E402
 
 
