@@ -1577,3 +1577,19 @@ def tab_groups(layout):
         for c in node.get("children", []):
             yield from walk(c)
     return [n for w in layout["windows"] for n in walk(w["root"])]
+
+
+def test_add_shader_takes_a_presets_path_and_says_which_images_it_couldnt_find(app, tmp_path):
+    md2 = tmp_path / "Milkdrop2"
+    (md2 / "presets").mkdir(parents=True)
+    (md2 / "textures").mkdir()
+    (md2 / "presets" / "Path Clouds.milk").write_text(
+        "[preset00]\nPSVERSION=2\nwarp_1=`shader_body { ret = tex2D(sampler_clouds, uv).xyz"
+        " + 0.0 * tex2D(sampler_lost, uv).xyz; }\n", encoding="utf-8")
+    (md2 / "textures" / "clouds.png").write_bytes(b"\x89PNG not really")
+    r = app.post("/api/shader", {"path": str(md2 / "presets" / "Path Clouds.milk")})
+    assert r == {"ok": True, "module": "milkdrop_path_clouds", "missing": ["lost"]}
+    milk = os.path.join(app.json("/api/config")["settings_folder"], "Shaders", "MilkDrop")
+    assert os.path.isfile(os.path.join(milk, "Path Clouds.milk")) and os.path.isfile(os.path.join(milk, "textures", "clouds.png"))
+    r = app.post("/api/shader", {"path": str(md2 / "presets" / "Gone.milk")})
+    assert r["ok"] is False and "there is no file" in r["error"]

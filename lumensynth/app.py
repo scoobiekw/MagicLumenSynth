@@ -1002,24 +1002,31 @@ class App:
     @needs_host
     def add_shader(self, host, body):
         """File > Add shader (POST /api/shader): keep a shader and offer it as a module (Host.add_shader):
-        {"filename": "<name>.fs" or "<name>.json", "text", "files": [{"name", "data": base64}, ...]}
-        for a file (files: an ISF shader's .vs and IMPORTED images, picked with it), or {"name",
+        {"path"} for a shader file on this computer, with the files it links to beside it
+        (shader_sources.from_path); {"filename": "<name>.fs", "<name>.json" or "<name>.milk", "text",
+        "files": [{"name", "data": base64}, ...]} for a file picked in the page (files: an ISF
+        shader's .vs and IMPORTED images, or the images a preset's shaders read, picked with it); or {"name",
         "tabs": {"Image": code, "Buffer A": code, ..., "Common": code}} for Shadertoy code pasted
-        tab by tab. {"ok", "module"} or {"ok": false, "error"}."""
+        tab by tab. {"ok", "module", "missing": [images a preset reads that weren't found: they
+        read black]} or {"ok": false, "error"}."""
+        missing = []
         try:
-            if isinstance(body.get("tabs"), dict):
+            if body.get("path"):
+                filename, text, extra = shader_sources.from_path(str(body["path"]))
+                module = host.add_shader(filename, text, extra, missing)
+            elif isinstance(body.get("tabs"), dict):
                 name = str(body.get("name") or "").strip() or "pasted"
                 tabs = {str(k): str(v) for k, v in body["tabs"].items()}
                 module = host.add_shader(name + ".json", shader_sources.pasted(tabs, name))
             else:
                 extra = {str(f.get("name", "")): base64.b64decode(str(f.get("data", "")))
                          for f in body.get("files") or () if isinstance(f, dict)}
-                module = host.add_shader(str(body.get("filename", "")), str(body.get("text", "")), extra)
+                module = host.add_shader(str(body.get("filename", "")), str(body.get("text", "")), extra, missing)
         except ValueError as e:                             # ManifestError is a ValueError
             return {"ok": False, "error": str(e)}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the shader: {e}"}
-        return {"ok": True, "module": module}
+        return {"ok": True, "module": module, "missing": missing}
 
     @needs_host
     def import_shaders(self, host, body=None):

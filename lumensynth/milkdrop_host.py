@@ -28,7 +28,6 @@ warp or composite shader that doesn't compile is replaced by MilkDrop's fixed on
 import logging
 import math
 import random
-import re
 from pathlib import Path
 
 import moderngl
@@ -39,6 +38,7 @@ from . import milkdrop_eel
 from . import milkdrop_hlsl
 from .audio_host import AudioInService
 from .audio_host import prefix as audio_prefix
+from .milkdrop_textures import find_image
 from .prelude import PRELUDE
 
 log = logging.getLogger("lumensynth.shaders")
@@ -49,7 +49,6 @@ SPECTRUM_POINTS = 512
 AUDIO_WAVE = "audio/wave"           # the audio input's waveform (measurements.Snapshot.samples)
 AUDIO_BANDS = ("audio/low", "audio/mid", "audio/high")
 SHAPE_INSTANCES = 1024
-IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".tga", ".bmp", ".dds", ".gif")
 MOTION = ("zoom", "zoomexp", "rot", "warp", "cx", "cy", "dx", "dy", "sx", "sy")
 READ_ONLY = ("time", "fps", "frame", "progress", "bass", "mid", "treb", "bass_att", "mid_att", "treb_att", "vol",
              "vol_att", "meshx", "meshy", "pixelsx", "pixelsy", "aspectx", "aspecty")
@@ -340,30 +339,6 @@ def _noise(rng, shape, zoom):
 
 NOISE_SPECS = {"noise_lq": ((256, 256), 1), "noise_lq_lite": ((32, 32), 1), "noise_mq": ((256, 256), 4),
                "noise_hq": ((256, 256), 8), "noisevol_lq": ((32, 32, 32), 1), "noisevol_hq": ((32, 32, 32), 4)}
-
-
-def find_image(name, dirs):
-    """An image file named `name` (any of IMAGE_EXTENSIONS, ignoring case) in `dirs` or their
-    textures folders, or for rand<NN>[_<prefix>] a random one (of that prefix); None if none."""
-    want = name.lower()
-    m = re.fullmatch(r"rand\d\d(?:_(\w+))?", want)
-    seen = []
-    for d in dirs:
-        for folder in (Path(d), Path(d) / "textures", Path(d) / "Textures"):
-            if not folder.is_dir():
-                continue
-            try:
-                files = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS and p.is_file())
-            except OSError:
-                continue
-            for p in files:
-                if m is None and p.stem.lower() == want:
-                    return p
-                if m is not None and (m[1] is None or p.stem.lower().startswith(m[1])):
-                    seen.append(p)
-    if seen:
-        return random.Random(want).choice(seen)
-    return None
 
 
 # ------------------------------------------------------------------------------- the audio

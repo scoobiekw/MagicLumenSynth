@@ -582,3 +582,26 @@ def test_shadertoy_game_of_life_follows_its_rules(ctx, tmp_path):
         n = sum(p[1 + dy:p.shape[0] - 1 + dy, 1 + dx:p.shape[1] - 1 + dx]
                 for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dx, dy) != (0, 0))
         assert np.array_equal(after, ((n == 3) | ((before == 1) & (n == 2))).astype(np.uint8))
+
+
+def test_add_shader_from_a_path_brings_its_vertex_shader_and_images(ctx, tmp_path):
+    src = tmp_path / "Downloads" / "Logo"
+    src.mkdir(parents=True)
+    Image.new("RGB", (2, 2), (255, 0, 0)).save(src / "red.png")
+    (src / "Logo.fs").write_text('/*{"INPUTS": [], "IMPORTED": {"logo": {"PATH": "red.png"}}}*/\n'
+                                 "void main() { gl_FragColor = IMG_NORM_PIXEL(logo, vec2(0.5)); }\n")
+    vs = open(os.path.join(ISF, "Line Screen.vs"), "rb").read()
+    (src / "logo.VS").write_bytes(vs)
+    (src / "unrelated.png").write_bytes(b"x")
+    filename, text, extra = shader_sources.from_path(src / "Logo.fs")
+    assert filename == "Logo.fs" and sorted(extra) == ["logo.VS", "red.png"]
+    with make_host(ctx, shader_sources.shader_dirs(str(tmp_path)), folder=str(tmp_path)) as host:
+        assert host.add_shader(filename, text, extra) == "isf_logo"
+        assert sorted(p.name for p in (tmp_path / "Shaders" / "ISF" / "Logo").iterdir()) == ["Logo.fs", "Logo.vs", "red.png"]
+    (src / "red.png").unlink()
+    with pytest.raises(ManifestError, match="red.png isn't beside it"):
+        shader_sources.from_path(src / "Logo.fs")
+    with pytest.raises(ManifestError, match="there is no file"):
+        shader_sources.from_path(src / "Gone.fs")
+    with pytest.raises(ManifestError, match="a shader is"):
+        shader_sources.from_path(src / "unrelated.png")

@@ -38,6 +38,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import milkdrop_eel
+from . import milkdrop_hlsl
 from . import shader_folders
 from .declared_inputs import DeclaredInput
 from .declared_inputs import to_graph
@@ -46,11 +47,15 @@ from .manifest import Manifest
 from .manifest import ManifestError
 from .manifest import Parameter
 from .manifest import Port
+from .milkdrop_textures import IMAGE_EXTENSIONS
+from .milkdrop_textures import candidates
+from .milkdrop_textures import reads
 from .shader_host import RESULT
 
 log = logging.getLogger("lumensynth.shaders")
 
 EXTENSIONS = (".milk", ".milk2")
+TEXTURES = "textures"              # the folder in Shaders/MilkDrop that File > Add shader keeps images in
 OUTPUT = Port("picture", "picture", "Picture")
 SOURCE = Port("source", "picture", "Picture in")
 WAVES = SHAPES = 4
@@ -396,6 +401,71 @@ def standard_dirs(home=None, environ=None):
 def textures_beside(presets):
     """The textures folder MilkDrop keeps beside its presets folder (Milkdrop2/textures), or None."""
     return _subfolder(Path(presets).parent, "textures")
+
+
+def images(text):
+    """The names of the images a preset's shaders read (sampler_<name>, texsize_<name>): those
+    MilkDrop doesn't make itself (main, blur1..3, noise...), in order. [] for one that can't be read."""
+    try:
+        preset = read(text)
+    except ManifestError:
+        return []
+    out = []
+    for code in (preset.warp, preset.comp):
+        if code:
+            out += [name for name, _, _ in milkdrop_hlsl.samplers(code).values()]
+            out += milkdrop_hlsl.texsizes(code)
+    return list(dict.fromkeys(n for n in out if n not in milkdrop_hlsl.BUILT_IN))
+
+
+LOOK_UP = 4                         # folders above a preset that linked looks in for its images
+
+
+def linked(path):
+    """The images a preset file's shaders read, found as MilkDrop finds them: beside it, in the
+    folders above it (presets/<pack>/x.milk with Milkdrop2/textures), or in a textures folder of
+    one of those: {file name: bytes}. A random one (rand<NN>) is looked for only in those
+    textures folders, so a preset in Downloads doesn't bring every image there. Raises OSError
+    if the preset can't be read."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8", errors="replace")
+    dirs = [path.parent, *list(path.parent.parents)[:LOOK_UP]]
+    textures = [t for d in dirs if (t := _subfolder(d, TEXTURES)) is not None]
+    files = {}
+    for name in images(text):
+        found, rand = candidates(name, dirs)
+        if rand:
+            found, _ = candidates(name, textures)
+        for f in found:
+            files.setdefault(f.name, f.read_bytes())
+    return files
+
+
+def keep(folder, filename, text, extra=None):
+    """File > Add shader for a preset: keep `text` as Shaders/MilkDrop/<name>.milk (or .milk2) in
+    the settings folder `folder`, after checking it loads, and the images in `extra` ({file name:
+    bytes}) its shaders read in Shaders/MilkDrop/textures, where every preset (and a patch that
+    carries one) finds them. An image already kept under that name is left as it is. Returns
+    (its module, [names of images it reads that are neither picked nor kept]). Raises
+    ManifestError (a different preset is kept under its name, or it isn't one) or OSError."""
+    extra = {Path(k).name: v for k, v in (extra or {}).items() if Path(k).suffix.lower() in IMAGE_EXTENSIONS}
+    stem, suffix = Path(filename).stem, Path(filename).suffix.lower()
+    safe = re.sub(r'[<>:"/\\|?*]+', "_", stem).strip(" .") or "preset"
+    target = shader_folders.folders(folder)["MilkDrop"]
+    textures = _subfolder(target, TEXTURES) or target / TEXTURES
+    m = load(text, safe, target, (str(target),))
+    path = target / (safe + suffix)
+    if path.exists() and path.read_text(encoding="utf-8", errors="replace") != text:
+        raise ManifestError(f"there is a different preset called {safe} already: give this one another name")
+    wanted = images(text)
+    keeping = {k: v for k, v in extra.items() if any(reads(n, k) for n in wanted)}
+    textures.mkdir(parents=True, exist_ok=True)
+    for k, data in keeping.items():
+        if not (textures / k).exists():
+            (textures / k).write_bytes(data)
+    missing = [n for n in wanted if not candidates(n, [str(target)])[0]]
+    path.write_text(text, encoding="utf-8")
+    return m, missing
 
 
 def looks_like(data):
