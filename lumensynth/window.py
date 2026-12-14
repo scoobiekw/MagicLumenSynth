@@ -26,6 +26,8 @@ import threading
 import time
 import urllib.parse
 
+from . import logfile
+
 TITLE = "Magic LumenSynth"
 PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
 GROUP_FILE_TYPES = ("Groups (*.json)", "All files (*.*)")
@@ -50,11 +52,13 @@ class WindowApi:
     """What the page can ask of its window, as window.pywebview.api.*. pywebview shows the page
     every public attribute, so the windows themselves stay private."""
 
-    def __init__(self, url, closed=None, stopped=None, patches=None):
+    def __init__(self, url, closed=None, stopped=None, patches=None, log_folder=None):
         """closed(window id): a pane window the performer closed (not one the layout closed, nor
         one closing because the app stops: stopped is set). patches: what opens and saves patch
-        files (the App: open_patch_file(path), save_patch_file(path))."""
+        files (the App: open_patch_file(path), save_patch_file(path)). log_folder: the folder
+        Help > Show the log folder opens (logfile.folder)."""
         self._url = url
+        self._log_folder = log_folder
         self._patches = patches
         self._window = None
         self._full = None
@@ -164,6 +168,11 @@ class WindowApi:
         if not chosen:
             return None
         return self._patches.open_patch_file(chosen[0] if isinstance(chosen, (list, tuple)) else chosen)
+
+    def show_log_folder(self):
+        """Help > Show the log folder: open it in the system's file manager."""
+        if self._log_folder:
+            logfile.reveal(self._log_folder)
 
     def pick_media(self, folder=False):
         """Choose a Media's file (folder: a folder of images, an image sequence) in the system's
@@ -464,7 +473,7 @@ def run(url, stopped, stop, storage, report=None, closed=None, patches=None, pag
     except Exception as e:                       # not installed / no web view backend
         print(f"App window unavailable ({e}); opening the browser instead.", flush=True)
         return False
-    api = WindowApi(url, closed, stopped, patches)
+    api = WindowApi(url, closed, stopped, patches, log_folder=logfile.folder(storage))
     window = webview.create_window(TITLE, url, width=1400, height=900, min_size=(720, 480),
                                    background_color="#0b0c0e", js_api=api)
     api._window = window

@@ -2785,8 +2785,15 @@ const menubar = (() => {
       else dialog("Updates", u.error || `You have the latest version (${u.current}).`);
     },
     check_updates_on_start: a => api("/api/update/settings", {check_on_start: a.on}).then(refresh),
+    // The window opens it; the browser can't, so it says where it is (#347).
+    log_folder: async () => {
+      const where = () => dialog("Log folder", `The log is lumensynth.log in\n${CFG.log_folder}\nAttach it when you report a problem.`);
+      if (!(winApi() && winApi().show_log_folder)) return where();
+      try { await winApi().show_log_folder(); } catch (e) { where(); }     // no file manager to open it
+    },
     about: () => dialog("About MagicLumenSynth", [`MagicLumenSynth ${CFG.version}`,
       `Renderer: ${(STATE && STATE.renderer) || CFG.host_error || "none"}`, `Settings folder: ${CFG.settings_folder}`,
+      `Log folder: ${CFG.log_folder}`,
       "", "NDI In uses the NDI runtime installed on this computer (https://ndi.link/NDIRedistV6).",
       "NDI® is a registered trademark of Vizrt NDI AB (https://ndi.video)."].join("\n")),
   };

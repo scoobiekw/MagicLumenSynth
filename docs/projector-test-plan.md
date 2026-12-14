@@ -67,8 +67,9 @@ keep the camera block and shorten 7.
 
 ## 0. Before the day
 
-- [ ] **Which build.** Run from source at `main`: it has these patches, and its log reaches the
-  terminal. The released exe keeps no log (#347).
+- [ ] **Which build.** Run from source at `main`: it has these patches. Either way the app
+  keeps its log in the settings folder's `logs\` (`%APPDATA%\MagicLumenSynth\logs\lumensynth.log`;
+  **Help > Show the log folder** opens it).
   ```powershell
   git pull; git submodule update --init
   ```
@@ -221,11 +222,12 @@ the splitter (or which feeds which projector).
 
 ## 3. Start the app and open the patch
 
-- [ ] Start it from a terminal in the checkout, keeping the log in the session folder (put the
-  day's date in the first part):
+- [ ] Start it from a terminal in the checkout:
   ```powershell
-  $logs = "$env:USERPROFILE\Documents\MagicLumenSynth projector test\<date>\logs"; New-Item -ItemType Directory -Force $logs | Out-Null; cmd /c ".venv\Scripts\python.exe -m lumensynth 2>&1" | Tee-Object -FilePath "$logs\lumensynth.log"
+  .venv\Scripts\python.exe -m lumensynth
   ```
+  It logs to the terminal and to `lumensynth.log` in **Help > Show the log folder** (it rotates
+  at 2 MB, keeping four older files, `lumensynth.log.1` the newest).
 - [ ] **File > Open patch**:
   - Route A: **Mapping: three projectors through a 4K quad splitter**. One Mapping, **Quad
     splitter**, at 3840 × 2160, with three surfaces, **Left / Middle / Right projector (tile 1 /
@@ -663,7 +665,8 @@ Documents\MagicLumenSynth projector test\<date, e.g. 2026-12-16>\
 - **The patch at each stage**: **File > Save as** after steps 3, 5.1, 5.4, 6, 7 and 8, named for
   the step (`… 5.4 blend set`). Copy them, and the mapping files, from the settings folder
   (`%APPDATA%\MagicLumenSynth`) into `patches\`.
-- **Logs**: `lumensynth.log` from step 3's command; `self-test.json`; copies of
+- **Logs**: the files in **Help > Show the log folder** (`lumensynth.log` and any
+  `lumensynth.log.1`…); `self-test.json`; copies of
   `last_patch.json`, `frame_rate.json` and `ports.json` from the settings folder. Copy any error
   the app shows word for word (a window shot is fine).
 - **Frame rates**: the projector window's Hz with content running, at the start and after 30
@@ -751,7 +754,6 @@ step.
   sizes, and a share stretches each differently (#352): 5.1's recipe by hand.
 - **No custom canvas size** in the app (#353): Edit > Canvas size has presets only; 5.1 sets one
   from PowerShell.
-- The released exe keeps **no log file** (#347): run from source with step 3's command.
 - A projector window **stretches a Mapping whose size isn't its screen's**, with no warning
   (#346): check sizes with the pre-flight, and look for a soft test card (4.1).
 - With identical projectors on separate outputs, a window whose screen goes missing can open

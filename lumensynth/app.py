@@ -32,7 +32,7 @@ HTTP API (JSON in and out):
                               prefix and the default layout: layout.py), the Router's buses
                               ("router"), the Mapping pane's nudge steps ("mapping") and
                               labels for choices such as quantize and follows ("choice_labels"),
-                              the app's version and settings folder (Help > About),
+                              the app's version, settings folder and log folder (Help > About),
                               and the first-run note ("first_run": first_run.note, None once dismissed)
   GET  /api/menu?window=<id>  the menu bar of the page showing that window (menu.py): File, Edit,
                               View, Window, Help (a pane window: View and Window), built from the
@@ -241,6 +241,7 @@ from . import first_run
 from . import groups
 from . import history as history_module
 from . import layout
+from . import logfile
 from . import mapping as mapping_module
 from . import menu
 from . import mesh as mesh_module
@@ -817,6 +818,7 @@ class App:
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
+                "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
                 "first_run": first_run.note(self.folder)}     # the first-run note, None once dismissed
 
     @property

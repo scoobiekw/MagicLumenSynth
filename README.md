@@ -248,6 +248,9 @@ finds them by these file names. It runs when the app starts (in the background; 
 to its release page. Below 1.0 it offers test builds (prereleases) too; from 1.0 on, only official
 releases. Drafts are never offered. **Help > Check for updates at start** turns it off (kept in the
 settings folder's `updates.json`); **Help > Check for updates…** checks now.
+The app logs to stderr and to `logs\lumensynth.log` in the settings folder (`lumensynth/logfile.py`;
+2 MB, four older files kept), the only log the `--windowed` exe has: **Help > Show the log folder**
+opens it (in the browser it says where it is), and **Help > About** names it.
 
 ### Files
 

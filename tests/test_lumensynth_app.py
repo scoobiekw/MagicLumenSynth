@@ -170,6 +170,15 @@ def app(tmp_path_factory):
     a.close()
 
 
+def test_it_logs_to_the_settings_folders_log_file(app):
+    """The app keeps a log in its settings folder (#347), as the --windowed exe has no stderr;
+    Help > About and Help > Show the log folder name its folder."""
+    config = app.json("/api/config")
+    assert config["log_folder"] == os.path.join(config["settings_folder"], "logs")
+    with open(os.path.join(config["log_folder"], "lumensynth.log"), encoding="utf-8") as f:
+        assert "MagicLumenSynth " + config["version"] + " starting" in f.read()
+
+
 def instance(state, iid):
     return next(i for i in state["instances"] if i["id"] == iid)
 

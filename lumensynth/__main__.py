@@ -36,6 +36,7 @@ import webbrowser
 from PIL import Image
 
 from . import ffgl
+from . import logfile
 from . import settings
 from . import window
 from .app import HTTP_PORT
@@ -93,6 +94,9 @@ def main(argv=None):
             raise ValueError
     except ValueError:
         ap.error(f"--size must be WIDTHxHEIGHT, not {args.size!r}")
+    if not args.out:                            # a run, not one frame: stderr and logs/lumensynth.log (#347)
+        logfile.setup(settings.config_dir())
+        logging.getLogger("lumensynth").info("MagicLumenSynth %s starting: %s", APP_VERSION, " ".join(argv))
     if args.out or args.headless:
         return run_headless(args, size)
     return run_app(args, argv, size)
@@ -124,10 +128,9 @@ def launch_ports(args, folder):
 
 
 def run_app(args, argv, size):
-    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    folder = settings.config_dir()
     if args.self_test:
         show_stacks_if_stuck(args.self_test_wait)
-    folder = settings.config_dir()
     ports, flags = launch_ports(args, folder)
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     app = App(folder, size, port=ports["http"], osc_port=ports["osc"], feedback_port=ports["feedback"],
