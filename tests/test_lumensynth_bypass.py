@@ -375,3 +375,21 @@ def test_a_router_showing_another_kind_still_draws_its_picture(ctx):
         frame(host, 0.1)
         assert runs(host, "router1") == before + 1                          # a phase, turned into its picture
         assert not np.allclose(host.read_output("router1", "program"), host.read_output("p", "phase"))
+
+
+def test_a_loop_closed_through_a_bypass_or_a_cut_keeps_counting_across_an_edit(ctx):
+    for between, params, out in (("color", {"bypass": True}, "picture"), ("matrix", {"output1": 1}, "output1")):
+        entry = "input1" if between == "matrix" else "picture"
+        patch = {"format": 2,
+                 "instances": [{"id": "count1", "module": "accumulate"},
+                               {"id": "mid", "module": between, "params": params},
+                               {"id": "out1", "module": "video_out"}],
+                 "wires": [wire("count1.sum", f"mid.{entry}"), wire(f"mid.{out}", "count1.source"),
+                           wire("count1.sum", "out1.picture")]}
+        with make_host(ctx) as host:
+            host.load_patch(patch)
+            for t in (0.1, 0.2, 0.3):
+                frame(host, t)
+            host.add_instance({"id": "red", "module": "swatch"})
+            frame(host, 0.4)
+            assert host.read_output("count1")[0, 0, 0] == 4.0, between     # frames 1, 2, 3, then 4

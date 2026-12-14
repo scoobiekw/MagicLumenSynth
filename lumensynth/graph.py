@@ -915,13 +915,15 @@ class Graph:
             for service, before in zip(inst.services, was.services):
                 if type(service) is type(before):
                     service.take_over(before)
-        for iid, port in {source for source in self.previous}:
-            was = old.instances.get(iid)
-            wire = was.outputs.get(port) if was is not None else None
-            if wire is None or old.time is None:
+        for source in set(self.previous):                   # (through a bypass or a Router's cut: the wire
+            mine = self.through(source)                     # the loop's memory is copied from, in each)
+            was = old.through(source) if source[0] in old.instances else None
+            wire = old.instances[was[0]].outputs.get(was[1]) if was is not None else None
+            to = self.instances[mine[0]].outputs.get(mine[1]) if mine is not None else None
+            if wire is None or to is None or old.time is None:
                 continue
             src = self.ctx.framebuffer(color_attachments=[wire.texture])
-            dst = self.ctx.framebuffer(color_attachments=[self.instances[iid].outputs[port].texture])
+            dst = self.ctx.framebuffer(color_attachments=[to.texture])
             self.ctx.copy_framebuffer(dst, src)
             src.release()
             dst.release()

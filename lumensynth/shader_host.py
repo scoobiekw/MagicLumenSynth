@@ -318,7 +318,7 @@ class ShaderService:
     def _audio_in(self, inst, port):
         """The Audio In service (audio_host.py) whose output is wired straight into `port`, or None."""
         source = inst.wires.get(port)
-        if source is None:
+        if source is None or self.graph.bypassed(self.graph.instances[source[0]]):     # (bypassed: it gives nothing)
             return None
         return next((s for s in self.graph.instances[source[0]].services if isinstance(s, AudioInService)), None)
 
