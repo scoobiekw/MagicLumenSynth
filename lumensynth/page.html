@@ -2933,7 +2933,7 @@ const mappingPane = (() => {
   let camBar, camSel, ptzSel, lightSel, meshSel, scanBtn, camSays;
   let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
   let camQuad = null, camFor = "", camDrag = null;  // the corners on the camera picture (0..1), whose; a drag
-  let camWrap, projList, setBtn, resumeBtn, covBtn, legend, targetIn, allBtn;   // several projectors (#363, #364)
+  let camWrap, projList, setBtn, resumeBtn, covBtn, legend, targetIn, allBtn, togetherBox;   // several projectors (#363, #364, #366)
   let blendSel, blendBtn, clearBlendBtn;    // blend maps (#365)
   let covQuad = null, covFor = "";          // the target's corners on the coverage picture (0..1), whose
   let projOn = new Set(), covOn = false, covInfo = null, covAsked = null, covStamp = 0;
@@ -3265,6 +3265,7 @@ const mappingPane = (() => {
     setBtn = button("Scan all", "Scan the ticked projectors in turn, each while the others are black (a first pass flashes each "
                     + "white to find the ones the camera sees). Keep the camera still from the first to the last", () => setStart(false));
     resumeBtn = button("Resume", "Scan only the ticked projectors with no scan kept yet (after a cancel, or one that failed)", () => setStart(true));
+    togetherBox = el("input", {type: "checkbox"});
     covBtn = button("Coverage", "Show where each ticked projector lights the camera picture, a colour each, overlaps striped", () => {
       covOn = !covOn; covAsked = null; shown = {src: null, frame: -1}; draw(); });
     legend = el("span", {className: "dim"});
@@ -3281,7 +3282,11 @@ const mappingPane = (() => {
                       + "are now, however the surfaces were made: each projector fades across every overlap so the light there adds up "
                       + "(one undo step per Mapping)", blendMaps);
     clearBlendBtn = button("Clear blend map", "Take the blend map off the ticked projectors' Mappings (one undo step each)", clearBlend);
-    projBar.append(el("span", {className: "dim", textContent: "Projectors:"}), projList, setBtn, resumeBtn, covBtn,
+    projBar.append(el("span", {className: "dim", textContent: "Projectors:"}), projList, setBtn, resumeBtn,
+                   labelled("Faster: scan non-overlapping projectors together", togetherBox,
+                            "Projectors whose light doesn't overlap on the camera picture show their patterns at the same time "
+                            + "(a row takes two passes, odd then even); each camera pixel goes to the projector whose white flash lit it"),
+                   covBtn,
                    labelled("Target", targetIn, "The target's name"), labelled("Blend", blendSel, "How the overlaps blend"),
                    allBtn, blendBtn, clearBlendBtn, legend);
     camWrap = el("div");
@@ -3310,6 +3315,7 @@ const mappingPane = (() => {
       }));
     }
     setBtn.disabled = resumeBtn.disabled = scanning() || !projOn.size || !camSel.value;
+    togetherBox.disabled = scanning();
     allBtn.disabled = !covOn || !covInfo || !covInfo.camera_size || scanning();
     blendBtn.disabled = projOn.size < 2 || scanning();
     clearBlendBtn.disabled = !blendOwners().some(id => {
@@ -3363,13 +3369,20 @@ const mappingPane = (() => {
   }
   async function setStart(resume) {
     if (!mid) return;
-    const r = await api("/api/scan", {action: "set", projectors: [...projOn], camera: camSel.value, ptz: ptzSel.value || null, resume});
+    const r = await api("/api/scan", {action: "set", projectors: [...projOn], camera: camSel.value, ptz: ptzSel.value || null, resume,
+                                     together: togetherBox.checked});
     if (!r.ok) { camSays.textContent = r.error || "The scan can't start"; return; }
     scanRun = r.scan;
     pollScan();
     draw();
   }
   const scanning = () => !!scanRun && ["ready", "flash", "latency", "scanning", "decoding"].includes(scanRun.state);
+  function scanNames() {                    // the projectors of a set scanning now: a pass's together (#366)
+    const names = scanRun.names || {}, keys = scanRun.group && scanRun.group.length ? scanRun.group : [scanRun.projector];
+    const pass = (scanRun.passes || []).findIndex(p => p.includes(keys[0]));
+    return keys.map(k => names[k] || "").filter(Boolean).join(" and ")
+      + (scanRun.together && scanRun.passes && scanRun.passes.length && pass >= 0 ? ` (pass ${pass + 1} of ${scanRun.passes.length})` : "");
+  }
   function choices(select, module, none) {  // a select of this patch's instances of a module, its pick kept
     const all = state.instances.filter(i => i.module_id === module), was = select.value;
     const sig = JSON.stringify([none, all.map(i => [i.id, i.name])]);
@@ -3450,7 +3463,7 @@ const mappingPane = (() => {
     scanBtn.textContent = scanning() ? "Cancel" : "Scan";
     scanBtn.disabled = !scanning() && !cams;
     if (scanning()) camSays.textContent = `${scanRun.state === "flash" ? "Finding the projectors" : scanRun.state === "latency" ? "Timing the camera"
-      : scanRun.state === "decoding" ? "Decoding" : "Scanning"} ${scanRun.set ? (scanRun.names || {})[scanRun.projector] || "" : scanRun.mapping || ""}: `
+      : scanRun.state === "decoding" ? "Decoding" : "Scanning"} ${scanRun.set ? scanNames() : scanRun.mapping || ""}: `
       + `${Math.round((scanRun.progress || 0) * 100)} %`;
     else if (!cams) camSays.textContent = "Add a Camera In that sees the projector (format: uncompressed) to scan";
     drawProjectors();
