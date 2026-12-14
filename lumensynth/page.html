@@ -201,10 +201,13 @@
   .instance .pin { margin-left: 6px; } .instance .pin.on { background: var(--accent); color: #fff; }
   /* a narrow pane (#403): the value goes under the slider; ~ hides with MIDI Learn buttons */
   #instances, #perform { container-type: inline-size; }
-  @container (max-width: 420px) {
-    .param { grid-template-columns: 80px 1fr; }
-    .param .val { grid-column: 2; }
-    body.no-midi-learn .param .mod { display: none; }
+  @container (max-width: 420px) {         /* label | slider, then the value (and MIDI) on a line of their own */
+    :is(#instances, #perform) .param, :is(#instances, #perform) .param.learnable { grid-template-columns: 80px 1fr auto; }
+    :is(#instances, #perform) .param .val { grid-column: 2; grid-row: 2; }
+    :is(#instances, #perform) .param .midi { grid-column: 3; grid-row: 2; }
+    :is(#instances, #perform) .param .rates, :is(#instances, #perform) .param .modpanel { grid-row: 3; }
+    :is(#instances, #perform) .param .rates ~ .modpanel { grid-row: 4; }
+    body.no-midi-learn :is(#instances, #perform) .param .mod { display: none; }
   }
   .instance.last-preview { border-color: var(--accent); }
   /* the tiled panes (#76): splits of panes with shared gutters */
