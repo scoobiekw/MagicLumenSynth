@@ -129,20 +129,20 @@ def test_a_router_showing_nothing_reads_nothing():
     assert routers.reads(mx, mx.values.targets) == set()
 
 
-# ------------------------------------------------------------------ kept on air
-def test_a_bus_router_keeps_its_buses_inputs_on_air():
+# ------------------------------------------------------------------ kept previewed
+def test_a_bus_router_keeps_its_preview_input_running():
     bus = instance("bus", "router", sources(3), {"program": 1, "preview": 3})
-    assert routers.kept_on_air(bus, bus.values.targets) == {"src1", "src3"}
+    assert routers.kept_previewed(bus, bus.values.targets) == {"src3"}
 
 
 def test_a_bus_on_an_unwired_input_keeps_nothing_on_air():
     bus = instance("bus", "router", sources(1), {"program": 2, "preview": 2})      # input2 is the spare
-    assert routers.kept_on_air(bus, bus.values.targets) == set()
+    assert routers.kept_previewed(bus, bus.values.targets) == set()
 
 
 def test_a_matrix_keeps_nothing_on_air_by_itself():
     mx = instance("mx", "matrix", sources(2), {"output1": 1}, wired_outputs={"output1"})
-    assert routers.kept_on_air(mx, mx.values.targets) == set()
+    assert routers.kept_previewed(mx, mx.values.targets) == set()
 
 
 # ------------------------------------------------------------------ a Matrix's grid

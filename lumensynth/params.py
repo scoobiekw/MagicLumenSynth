@@ -509,7 +509,10 @@ class Values:
             self.measures = measures
         for mod in self.mods.values():
             mod.advance(dt, self.measures)
+        positions = self.positions
         for pid, g in self.glides.items():
+            if g.elapsed >= g.duration and pid not in positions and dt >= 0:
+                continue                    # at rest, and no rate: nothing moves (most floats, most frames)
             value = g.value
             area = g.advance(dt)
             if pid in start:
@@ -531,7 +534,18 @@ class Values:
 
     def now(self):
         """Every parameter's current value, by id (see current)."""
-        return {p.id: self.current(p) for p in self.manifest.parameters}
+        mods, weighed, glides, targets, positions = self.mods, self.weighed_by, self.glides, self.targets, self.positions
+        out = {}
+        for p in self.manifest.parameters:      # every instance's, every frame: the common cases first
+            pid = p.id
+            if p.rate:
+                out[pid] = positions[pid]
+            elif pid in mods or pid in weighed:
+                out[pid] = self.modulated(p)
+            else:                               # as base() gives it, with no modulator or weight
+                g = glides.get(pid)
+                out[pid] = targets[pid] if g is None else g.value
+        return out
 
     def current(self, p):
         """p's value now, as the shader sees it (rates: the position), in real units."""

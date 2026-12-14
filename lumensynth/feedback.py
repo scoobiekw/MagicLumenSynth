@@ -104,6 +104,7 @@ class OscFeedback:
         self.sent = 0
         self.error = ""
         self._incoming = threading.local()   # the controller message being handled
+        self._next_tick = 0.0           # time.monotonic() when tick() next looks for moved values
         host.listeners.append(self.on_change)
 
     def configure(self, enabled=None, host=None, port=None, reply_to_sender=None, echo=None):
@@ -187,9 +188,12 @@ class OscFeedback:
     def tick(self):
         """A frame ran: send the modulated values that moved (at most one bundle per target per
         min_interval)."""
-        with self.lock:
-            idle = not self.enabled or not self.targets()
-        if not idle:                        # no one to send to: don't list every value each frame
+        now = time.monotonic()
+        with self.lock:                     # no one to send to, or a batch couldn't go yet anyway: don't
+            idle = not self.enabled or not self.targets() or now < self._next_tick     # list every value
+            if not idle:
+                self._next_tick = now + self.throttle.min_interval
+        if not idle:
             self.on_change()
 
     def seen(self, ip, sync=False):

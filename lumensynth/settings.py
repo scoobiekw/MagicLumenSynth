@@ -9,7 +9,8 @@ It holds last_patch.json: the running patch, written a moment after every change
 host reopens where the performer left off; presets/<module>/<name>.json, the Presets
 (presets.py); ports.json, the ports set in File > Settings (read_ports, write_ports); and
 frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate); history.json,
-the GPU memory the modules' histories may take (read_history, write_history); dmx.json and
+the GPU memory the modules' histories may take (read_history, write_history); quality.json, the
+Quality level (read_quality, write_quality: quality.py); dmx.json and
 audio.json, DMX in's and audio in's settings (read_dmx, read_audio). store.py reads
 and writes what else is kept here.
 """
@@ -20,6 +21,7 @@ import threading
 
 from . import live
 from . import patch as patch_file
+from . import quality
 from .store import read_json
 from .store import write_json
 
@@ -49,6 +51,8 @@ HISTORY = "history.json"
 # The GPU memory, in GB, the modules' histories (history.py) may take between them.
 DEFAULT_HISTORY = {"budget_gb": 2.0}
 HISTORY_BUDGET_RANGE = (0.25, 64.0)
+QUALITY = "quality.json"
+DEFAULT_QUALITY = {"level": quality.DEFAULT}        # one of quality.LEVELS
 # Audio in (audio.py's AudioIn): the device by name and PortAudio host API ("" device: none,
 # nothing captures) and its kind, an input or an output device (what it plays: audio.KINDS), the
 # input trim in dB, and the four band edges in Hz (low, mid and high lie between them).
@@ -292,6 +296,33 @@ def write_history(folder, doc):
     """Keep the history setting (check_history's; raises ValueError for one that won't do)."""
     doc = check_history(doc)
     write_json(os.path.join(folder, HISTORY), doc)
+    return doc
+
+
+def check_quality(doc):
+    """The Quality setting as it will be kept: {"level": one of quality.LEVELS}; left out, the
+    default. Raises ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_QUALITY):
+        raise ValueError(f"the quality setting must have {sorted(DEFAULT_QUALITY)}")
+    level = {**DEFAULT_QUALITY, **doc}["level"]
+    if not isinstance(level, str) or level.strip().lower() not in quality.LEVELS:
+        raise ValueError(f"the quality must be one of {', '.join(quality.LEVELS)}, not {level!r}")
+    return {"level": level.strip().lower()}
+
+
+def read_quality(folder):
+    """The Quality setting kept in the settings folder (quality.json), else DEFAULT_QUALITY (also
+    for a file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_quality(read_json(os.path.join(folder, QUALITY), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_QUALITY)
+
+
+def write_quality(folder, doc):
+    """Keep the Quality setting (check_quality's; raises ValueError for one that won't do)."""
+    doc = check_quality(doc)
+    write_json(os.path.join(folder, QUALITY), doc)
     return doc
 
 

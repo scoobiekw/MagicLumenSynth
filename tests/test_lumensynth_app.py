@@ -896,7 +896,7 @@ def test_thumbnails_are_static_refresh_after_an_edit_and_say_while_their_instanc
         idle = {i["id"]: i["idle"] for i in a.json("/api/state")["instances"]}
         assert idle["pattern9"] and not any(idle[i] for i in ("interference1", "pattern1", "pattern2", "output1"))
                                                         # nothing on air reads pattern9; Router A's Program does
-        time.sleep(thumbs.THUMB_HOLD + 0.5)
+        time.sleep(thumbs.THUMB_SETTLE + 0.5)
         _, settled = preview(a, "pattern9")
         time.sleep(0.5)
         assert preview(a, "pattern9")[1] == settled     # static: no new frame without an edit

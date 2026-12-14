@@ -516,12 +516,16 @@ def test_a_mappings_thumbnail_refreshes_after_its_surfaces_change(ctx):
     # the editor's Output view and the node graph show the Mapping's wire: a static thumbnail
     # (thumbs.py) that has to see a mapping edit as a change
     now = [0.0]
-    thumbs = Thumbnails(hold=1.0, now=lambda: now[0])
+    thumbs = Thumbnails(settle=1.0, now=lambda: now[0])
     with make_host(ctx) as host:
         host.load_patch(mapped())
         host.run_frame()
         thumbs.due(host)
         now[0] += 5
+        assert "map1" in thumbs.due(host)           # its one picture
+        now[0] += 5
         assert "map1" not in thumbs.due(host)
         host.apply_edits([{"op": "map_points", "id": "map1", "surface": "surface1", "points": [[1, 0.2, 0.2]]}])
+        thumbs.due(host)
+        now[0] += 1
         assert "map1" in thumbs.due(host)

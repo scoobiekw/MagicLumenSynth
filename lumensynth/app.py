@@ -38,8 +38,9 @@ HTTP API (JSON in and out):
                               patch's Outputs, the screens (App.screens), canvas sizes, the
                               Patches library and the layout
   GET  /api/state             instances with their parameters (manifest fields, value, norm,
-                              error), whether it is idle (on_air.py: it didn't run on the last
-                              frame; the page dims its thumbnail) and the names of their module's Presets, and for an Output its send status and what it sends over
+                              error), whether it is idle (on_air.py: neither on air nor previewed on the last
+                              frame; the page dims its thumbnail) or bypassed (its Bypass is on: the
+                              node graph draws its box dashed) and the names of their module's Presets, and for an Output its send status and what it sends over
                               (sends_over: "Spout", "Syphon" or "NDI"), for a PTZ its camera ("ptz": PtzService.report:
                               status, error, readback, unsupported), for an NDI In its PTZ ("ndi_ptz":
                               NdiPtz.report: supported, unsupported, params, error), for a source module (Texture In, NDI In, Camera In) its
@@ -194,13 +195,17 @@ HTTP API (JSON in and out):
                               (settings.read_frame_rate), "frame_rate_defaults", "rates", "auto",
                               "headroom_range", "fps_pinned" (a rate this run was given); "history":
                               {"budget_gb"} (settings.read_history), "history_defaults",
-                              "history_range"}
+                              "history_range"; "quality": {"level"} (settings.read_quality),
+                              "quality_default", "quality_levels": [{"id", "name", "says"}]
+                              (quality.LEVELS)}
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
-                              "headroom"}, "history": {"budget_gb"}} (any of them): keep the ports for
+                              "headroom"}, "history": {"budget_gb"}, "quality": {"level"}} (any of them):
+                              keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
-                              next frame (settings.write_frame_rate) and hold the modules' histories
-                              to the budget (settings.write_history); {"ok", "ports", "frame_rate",
-                              "history"} or {"ok": false, "error"}, keeping nothing
+                              next frame (settings.write_frame_rate), hold the modules' histories
+                              to the budget (settings.write_history) and draw at the Quality
+                              (Host.set_quality); {"ok", "ports", "frame_rate",
+                              "history", "quality"} or {"ok": false, "error"}, keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
 import base64
@@ -232,6 +237,7 @@ from . import mapping as mapping_module
 from . import menu
 from . import mesh as mesh_module
 from . import node_graph
+from . import quality
 from . import scan as scan_module
 from . import settings
 from . import shader_sources
@@ -764,7 +770,8 @@ class App:
 
     def _preview_sizes(self, host):
         due = self.thumbs.due(host)
-        host.refresh(due)                       # an idle instance runs once for its thumbnail
+        host.refresh([*due, *self.thumbs.waiting])  # an idle instance runs once for its thumbnail, and
+                                                    # while that waits for a source's first frame
         sizes = {iid: (iid, THUMB_BOX) for iid in due}
         outputs = {o for o, _ in self.outputs(host)}
         for o in self._full_shown():
@@ -836,7 +843,11 @@ class App:
                 "fps_pinned": self.fps_pinned,
                 "history": dict(self.host.history_setting) if self.host is not None else settings.read_history(self.folder),
                 "history_defaults": dict(settings.DEFAULT_HISTORY),
-                "history_range": list(settings.HISTORY_BUDGET_RANGE)}
+                "history_range": list(settings.HISTORY_BUDGET_RANGE),
+                "quality": ({"level": self.host.quality} if self.host is not None
+                            else settings.read_quality(self.folder)),
+                "quality_default": dict(settings.DEFAULT_QUALITY),
+                "quality_levels": [{"id": k, "name": q.name, "says": q.says} for k, q in quality.LEVELS.items()]}
 
     def save_settings(self, body):
         """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
@@ -845,6 +856,7 @@ class App:
             ports = settings.check_ports(body.get("ports")) if "ports" in body else None
             rate = settings.check_frame_rate(body.get("frame_rate")) if "frame_rate" in body else None
             kept = settings.check_history(body.get("history")) if "history" in body else None
+            level = settings.check_quality(body.get("quality")) if "quality" in body else None
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -856,6 +868,10 @@ class App:
                 host = self.host
                 out["history"] = (host.set_history(kept) if host is not None
                                   else settings.write_history(self.folder, kept))
+            if level is not None:
+                host = self.host
+                out["quality"] = (host.set_quality(level) if host is not None
+                                  else settings.write_quality(self.folder, level))
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -908,6 +924,7 @@ class App:
                               **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
+                              "bypassed": bool(inst is not None and host.graph.bypassed(inst)),
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,
                               **({"full_screen": True, "names_display": "display",

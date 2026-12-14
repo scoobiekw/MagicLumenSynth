@@ -30,7 +30,7 @@ import math
 from . import edits  # read at call time: edits imports this module, through groups, manifest and routers
 
 SERVICE = "matrix"      # its host service's name, and its LumenSynth module's id
-KEEPS_SELECTED_ON_AIR = False
+KEPT_PREVIEWED = ()
 CROSSPOINT = "output"   # the per-port parameter declaration: output<n>, the input it shows
 USE_TAKE = "use_take"   # the toggle that holds crosspoint changes for Take
 TAKE = "take"           # the Trigger that lands them

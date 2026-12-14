@@ -64,7 +64,7 @@ class Previews:
             inst = graph.instances.get(iid)
             outputs = inst.manifest.outputs if inst else ()
             port = port[0] if port else (outputs[0].id if outputs else None)
-            wire = inst.outputs.get(port) if inst else None
+            wire = graph.shown(iid, port) if inst and port else None    # behind a bypass: what it passes on
             if wire is None:
                 continue
             size = fit(graph.size, box)

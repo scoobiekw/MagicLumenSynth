@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "name": "Mixer",
   "inputs": [
-    {"id": "a", "kind": "picture", "name": "A"},
-    {"id": "b", "kind": "picture", "name": "B"}
+    {"id": "a", "kind": "picture", "name": "A", "unread": {"parameter": "crossfade", "at": 1}},
+    {"id": "b", "kind": "picture", "name": "B", "unread": {"parameter": "crossfade", "at": 0}}
   ],
   "outputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"}

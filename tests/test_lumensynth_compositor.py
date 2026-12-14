@@ -71,7 +71,8 @@ def test_its_manifest_loads_with_a_capped_growing_layer_row():
     m = load_manifest(os.path.join(MODULES_DIR, "compositor"))
     grown = m.grown(["layer1", "layer2"])
     assert [p.id for p in grown.inputs] == ["layer1", "layer2", "layer3"]          # one spare
-    assert [p.id for p in grown.parameters] == ["opacity1", "opacity2", "opacity3", "mode1", "mode2", "mode3"]
+    assert [p.id for p in grown.parameters] == ["opacity1", "opacity2", "opacity3", "mode1", "mode2", "mode3",
+                                                 "bypass"]
     assert grown.parameter("mode2").port == ("mode", 2, "layer")     # its row: not a per-port pass's output
     full = m.grown([f"layer{n}" for n in range(1, compositor.MOST + 1)])
     assert len(full.inputs) == compositor.MOST                                      # no spare past 16

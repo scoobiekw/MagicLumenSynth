@@ -15,9 +15,13 @@ Every module also has a built-in Preset, DEFAULT ("Default"), listed first: its 
 defaults, no field depths, per-beat rates or modulators, so recalling it brings an instance back
 to how it starts. It isn't a file and can't be saved over. A text parameter (a name, such as an
 Output's sender) keeps its value, and one that follows a host-wide value follows it again.
+
+The host's Bypass (manifest.BYPASS) isn't a Preset's: it says what the instance does in the patch,
+not how it looks, so a Preset neither keeps it nor changes it (the Default included).
 """
 import os
 
+from .manifest import BYPASS
 from .store import Library
 
 PRESETS = "presets"             # the folder in the settings folder
@@ -47,7 +51,7 @@ class Presets:
             raise ValueError(f'"{DEFAULT}" is built in: save under another name')
         v, m = inst.values, inst.manifest
         preset = {"format": PRESET_FORMAT, "module": m.id, "version": m.version,
-                  "params": {p.id: v.targets[p.id] for p in m.parameters if p.type != "trigger"},
+                  "params": {p.id: v.targets[p.id] for p in m.parameters if p.type != "trigger" and p is not BYPASS},
                   "depth": dict(v.depths), "per_beat": sorted(v.per_beat), "mods": v.mod_settings()}
         return self.library(m.id).write(name, preset)
 
@@ -77,7 +81,8 @@ def _is_default(name):
 def default(manifest):
     """The built-in DEFAULT Preset of a module (params.Values' manifest): its defaults."""
     return {"format": PRESET_FORMAT, "module": manifest.id, "version": manifest.version,
-            "params": {p.id: p.default for p in manifest.parameters if p.type not in ("trigger", "text")},
+            "params": {p.id: p.default for p in manifest.parameters
+                       if p.type not in ("trigger", "text") and p is not BYPASS},
             "depth": {p.id: 0.0 for p in manifest.parameters if p.field}, "per_beat": [], "mods": {}}
 
 
@@ -89,7 +94,7 @@ def apply(values, preset):
     absorbs = {p.id for p in m.parameters if p.absorbs}
     for pid, value in sorted(params, key=lambda kv: kv[0] in absorbs):     # after the rate it absorbs
         p = m.parameter(pid)
-        if p is not None and p.type != "trigger":
+        if p is not None and p.type != "trigger" and p is not BYPASS:
             values.set(pid, [value])
     depth = preset.get("depth")
     for pid, value in (depth.items() if isinstance(depth, dict) else ()):

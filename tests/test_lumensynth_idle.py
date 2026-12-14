@@ -1,6 +1,6 @@
 """Only what's on air runs (MagicLumenSynth, #69), through the headless Host: an instance runs only
-if its picture reaches an Output, an instance the window shows (Host.watch), or a Router's
-selected Program or Preview input. Everything else is idle: no GPU work, while its host-side
+if its picture reaches an Output, an instance the window shows (Host.watch), or a Bus router's
+selected Preview input. Everything else is idle: no GPU work, while its host-side
 time (rates, glides, the clock) keeps going. Host.status()["ran"] says which instances ran on
 the last frame.
 

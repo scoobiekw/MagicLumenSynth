@@ -358,6 +358,18 @@ _Avoid_: OSC feedback (the values sent back to controllers over UDP on 9011)
 Any module with a Picture input and a Picture output; it can sit anywhere in a chain, including after a Mixer.
 _Avoid_: filter, FX
 
+**Bypass**:
+The host's off switch on a module, the parameter `bypass`: while on, the module does no work and its main input goes on to its main output untouched (a source gives nothing). Every module that draws has it except an Output. It is kept in the patch, not in a Preset.
+_Avoid_: mute, disable, solo; Mix at 0 (the Effect still runs)
+
+**On air**, **previewed**, **idle**:
+What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle.
+_Avoid_: active, live, enabled
+
+**Quality**:
+File > Settings' level, Low, Medium or High: how exactly frames are drawn against how fast. It sets how picture wires are kept (16- or 32-bit) and, at Low, how often previews run.
+_Avoid_: performance mode, preset (one module's settings)
+
 **Mix**:
 An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Delay, Edges, Feedback, Geometry, Key).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
