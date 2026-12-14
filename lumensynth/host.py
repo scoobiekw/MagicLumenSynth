@@ -503,7 +503,7 @@ def armable(inst, p):
     return bool(p.swaps) or (p.id == matrix_module.TAKE and matrix_module.is_matrix(inst))
 
 
-def _kept(patch):
+def _compared(patch):
     """A patch as Host.unsaved compares it: without what changes as the panes are looked at
     rather than arranged (layout.py: a tab group's "active" tab, a window's "bounds")."""
     if not isinstance(patch, dict) or not isinstance(patch.get("layout"), dict):
@@ -1056,12 +1056,12 @@ class Host:
     def unsaved(self, patch=None):
         """True while the running patch differs from what was last opened or saved: any edit (a
         parameter, a box, a wire, the panes' arrangement...) since; undoing back to it is unsaved
-        no longer. Which tab a tab group shows and where pane windows are don't count (_kept).
+        no longer. Which tab a tab group shows and where pane windows are don't count (_compared).
         patch: a patch() just taken, to compare without taking another (MagicLumenSynth#400)."""
         with self.lock:
             if self.graph is None:
                 return False
-            return _kept(patch if patch is not None else self.patch()) != _kept(self._saved)
+            return _compared(patch if patch is not None else self.patch()) != _compared(self._saved)
 
     def set_time(self, seconds):
         """Move the clock to `seconds`; the master clock and rate parameters advance with it."""
