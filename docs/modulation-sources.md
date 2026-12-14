@@ -384,8 +384,8 @@ keyword). Decisions made while building it:
   - Each Follower has its own gain, attack and release (#15).
   - The **band edges are host settings**, in the Audio panel. They default to 20–250 Hz,
     250 Hz–4 kHz and 4–16 kHz.
-- **Later idea:** an `audio` service a module opts into, giving a 64-band log spectrum as a
-  texture.
+- **Audio In modules** (below) each have a device and band edges of their own, and draw the
+  analysis as pictures for shaders that expect audio.
 
 ### Devices
 
@@ -443,6 +443,32 @@ Then, on any parameter, `~` → **Audio · Low**.
 - **dBFS is sine-referenced** (AES17): a full-scale sine is 0 dBFS, so its level reads 1, and so
   does the band it is in (the band power is scaled by Parseval to match). The input trim, -24 to
   +24 dB, is added before the scale.
+
+### Audio In modules
+
+**As built** (scoobiekw/MagicLumenSynth#384; `lumensynth/audio_host.py`, `modules/audio_in`):
+- **Audio In** is a Source with a device of its own, so two of them can listen to two devices.
+  Its `device` names one as the list beside it shows it: an input by name, an output device
+  with "(what it plays)" after it. `settings`, as it comes, listens to the device chosen in the
+  Audio settings; empty is none.
+- **Measurements** `<instance name>/level`, `low`, `mid` and `high`, as the Audio settings' are
+  (the same fixed scale, peak since the last take), and its waveform as `<name>/wave`. Its band
+  edges are its parameters `edge_1` .. `edge_4` (kept in order) and its trim is `trim`.
+- **Pictures**: Bands (red low, green mid, blue high, alpha level); Spectrum, the first 512 bins
+  of each 2048-sample window across (0 to about 12 kHz at 48 kHz), each bin on the same fixed
+  scale, peak since the last frame; Wave, the latest 512 samples across, 0.5 silence. Each is
+  drawn at the canvas's size with every row the same; a hosted shader's audio input reads its
+  own size (shader_host.py).
+- The Audio settings and their `audio/*` Measurements are unchanged, so patches from before
+  open as they did.
+
+**The raw sample tap.** Each Audio In's `AudioIn` (`audio_host.AudioInService.audio`) keeps the
+last 2^18 mono samples (about 5.5 s at 48 kHz) at its device's rate, for features such as audio
+embeddings that need the sound itself (nothing in the graph reads it yet):
+- `samplerate`: the device's rate (None while it captures nothing);
+- `read(n)`: the latest `n` samples, oldest first, float, full scale ±1;
+- `subscribe(fn)`: `fn(samples, samplerate)` on the analysis thread with each 512 new samples (a
+  copy); it returns the function that unsubscribes. Keep `fn` short: it holds up the analysis.
 
 ### Dependencies and packaging
 

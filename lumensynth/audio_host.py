@@ -178,14 +178,17 @@ class AudioInService:
         old._handed = True
 
     def report(self):
-        """{"receiving", "source", "rate", "error"} for the page, as a source module's."""
+        """{"receiving", "source", "via" (its rate), "error"} for the page, as a source module's."""
         if self.audio is None:
             return None
         s = self.audio.status()
         capturing = s["capturing"]
-        return {"receiving": capturing is not None, "error": s["error"],
+        error = s["error"]
+        if capturing is None and error is None and not (self.applied or {}).get("device"):
+            error = "no device: choose one here, or one in the Audio settings"
+        return {"receiving": capturing is not None, "error": error,
                 "source": label(capturing) if capturing else (self.applied or {}).get("device", ""),
-                "samplerate": s["samplerate"]}
+                "via": f"{s['samplerate']:g} Hz" if s["samplerate"] else None}
 
     def release(self):
         if not self._handed and self.audio is not None:

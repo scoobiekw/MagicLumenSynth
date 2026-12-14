@@ -46,7 +46,9 @@ HTTP API (JSON in and out):
                               receive status ("source": Host.status's), what it receives over
                               (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
                               found ("sources", names) and the parameter that names one
-                              ("names_source"), the clock and the show Transport (Host.status), Stage
+                              ("names_source"); an Audio In the same, over "Audio", its devices
+                              (audio_host.device_labels) and "any_source": "settings" (the
+                              Audio settings' device) in place of "any"; the clock and the show Transport (Host.status), Stage
                               white, canvas, GPU warning, (a parameter with a modulator: its
                               settings "mod" and its value as modulated now, "live"), the
                               Measurements a Follower can follow ("measures": Host.measures),
@@ -233,7 +235,9 @@ from .graph import STAGE_WHITE
 from .link_clock import open_session as open_link_session
 from .matrix import MAX_CELL, MAX_SALVO_NAME
 from .live import AUTO, FPS, RATES, AutoRate, FrameMeter, fps_readout, run_live
+from . import audio_host
 from .audio import AudioIn
+from .audio_host import AudioInService
 from .dmx import DmxIn, group_name as dmx_group
 from .midi import RTPMIDI_PORT, RtpMidiServer, UsbMidiInput, rtpmidi_source, usb_midi_source
 from .midimap import learnable
@@ -836,6 +840,7 @@ class App:
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
             player = next((s for s in inst.services if isinstance(s, MediaService)), None) if inst else None
             ptz = next((s for s in inst.services if isinstance(s, PtzService)), None) if inst else None
+            listens = next((s for s in inst.services if isinstance(s, AudioInService)), None) if inst else None
             now = host.graph.values(inst) if inst else {}
             system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name, "module_id": m.id,
@@ -852,6 +857,9 @@ class App:
                                   "sources": host.receives.sources(system),
                                   "names_source": source.name} if source else {}),
                               **({"ndi_ptz": source.ptz.report()} if isinstance(source, NdiService) else {}),
+                              **({"source": listens.report(), "receives_over": "Audio", "names_source": "device",
+                                  "sources": audio_host.device_labels(), "any_source": audio_host.SETTINGS}
+                                 if listens else {}),
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": [{**parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),
