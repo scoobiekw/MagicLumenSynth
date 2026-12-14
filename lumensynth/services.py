@@ -301,10 +301,18 @@ def full_frame_into(graph, inst, port):
     src = graph.instances[source[0]]
     if source[1] != src.manifest.outputs[0].id:
         return None
-    for service in src.services:
-        frame = service.full_frame(src)
+    frame = _full_frame(src)
+    return None if frame is None else (src, *frame)
+
+
+def _full_frame(inst):
+    """The first of inst's services' full_frame (a service from elsewhere, not a Service, has
+    none), or None."""
+    for service in inst.services:
+        get = getattr(service, "full_frame", None)
+        frame = get(inst) if get is not None else None
         if frame is not None:
-            return (src, *frame)
+            return frame
     return None
 
 
@@ -320,7 +328,7 @@ def _full_frame_upstream(graph, inst):
                     continue
                 seen.add(src_id)
                 src = graph.instances[src_id]
-                frame = next((f for f in (s.full_frame(src) for s in src.services) if f is not None), None)
+                frame = _full_frame(src)
                 if frame is not None:
                     return src, frame[0]
                 nxt.append(src)
