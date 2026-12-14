@@ -49,38 +49,44 @@ def test_picks_ports_that_are_none_of_the_users_or_the_old_fixed_ones():
     assert not _all(ports) & (USER_DEFAULTS | OLD_FIXED)
 
 
-def test_skips_a_slot_whose_page_port_someone_holds():
-    first = _find()
-    with socket.socket() as held:
-        held.bind(("127.0.0.1", first["Port"]))     # as a running copy's page is bound
-        held.listen()
-        ports = _find()
-
-    assert ports["Port"] != first["Port"]
-    assert first["Port"] not in _all(ports)
-
-
 BIND_TRIES = 5      # picks to try when another process takes the picked port before this binds it
 
 
-@pytest.mark.parametrize("key,offset", [("OscPort", 0), ("RtpMidiPort", 1)])
-def test_skips_a_slot_whose_udp_port_someone_holds(key, offset):
-    # The slot it picks is free only when it picks it: under -n 8 another worker or copy can take
-    # its port before this binds it (#386), so it picks again then. Once this holds the port,
-    # the picker must pass that slot by.
+def _pick_while_holding(key, offset, kind):
+    """Picks a slot, holds its `key` port (plus `offset`) as a running copy would, and picks again.
+
+    The slot it picks is free only when it picks it: under -n 8 another worker or copy can take
+    its port before this binds it (#386, #389), so it picks again then. Returns the first pick
+    and the pick made while this held the port."""
     for _ in range(BIND_TRIES):
         first = _find()
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as held:
+        with socket.socket(socket.AF_INET, kind) as held:
+            # On every interface and alone, as the picker and the app bind: then whoever took the port
+            # first, and however, this bind fails with "address in use" rather than succeeding beside it
+            # (Windows lets 127.0.0.1 bind beside a shared 0.0.0.0) or failing with "access denied".
+            held.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             try:
                 held.bind(("0.0.0.0", first[key] + offset))
             except OSError as e:
                 if e.errno != errno.EADDRINUSE and getattr(e, "winerror", None) != 10048:
                     raise
                 continue                        # taken in between: a fresh pick
-            ports = _find()
-        break
-    else:
-        pytest.fail(f"another process took the picked {key} first, {BIND_TRIES} times")
+            if kind == socket.SOCK_STREAM:
+                held.listen()
+            return first, _find()
+    pytest.fail(f"another process took the picked {key} first, {BIND_TRIES} times")
+
+
+def test_skips_a_slot_whose_page_port_someone_holds():
+    first, ports = _pick_while_holding("Port", 0, socket.SOCK_STREAM)     # as a running copy's page is bound
+
+    assert ports["Port"] != first["Port"]
+    assert first["Port"] not in _all(ports)
+
+
+@pytest.mark.parametrize("key,offset", [("OscPort", 0), ("RtpMidiPort", 1)])
+def test_skips_a_slot_whose_udp_port_someone_holds(key, offset):
+    first, ports = _pick_while_holding(key, offset, socket.SOCK_DGRAM)
 
     assert first[key] + offset not in _all(ports)
 
