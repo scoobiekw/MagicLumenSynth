@@ -234,7 +234,14 @@ def test_stop_halts_at_once_and_holds_where_the_camera_is():
 
 # ---------------------------------------------------------------- the client against the fake
 
-def wait_for(test, timeout=2.0):
+# The fake camera runs in real time, and CI runners are shared, so a test waits on the state it
+# needs rather than for a set time: WAIT only stops a test that would otherwise hang (#381). The
+# tests that measure time itself (a rate, a top speed, a frame's cost) are marked `timing`, so
+# they run in the serial pass, unloaded.
+WAIT = 30.0
+
+
+def wait_for(test, timeout=WAIT):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if test():
@@ -258,6 +265,7 @@ def test_the_client_reads_back_and_its_commands_move_the_camera():
             client.close()
 
 
+@pytest.mark.timing
 def test_commands_are_coalesced_and_rate_limited():
     with FakeCamera() as cam:
         client = visca.Client(("127.0.0.1", cam.port), rate=10)
@@ -278,6 +286,7 @@ def test_commands_are_coalesced_and_rate_limited():
             client.close()
 
 
+@pytest.mark.timing
 def test_stop_goes_ahead_of_what_waits():
     with FakeCamera() as cam:
         client = visca.Client(("127.0.0.1", cam.port), rate=1)
@@ -330,7 +339,7 @@ def test_a_camera_that_stops_answering_is_said_to():
             assert wait_for(lambda: client.status()["answering"])
             cam.answering = False
             client.send("zoom", visca.zoom_absolute(5))         # nothing waits on it
-            assert wait_for(lambda: not client.status()["answering"], visca.ANSWERING + 1.0)
+            assert wait_for(lambda: not client.status()["answering"])
         finally:
             client.close()
 
@@ -363,6 +372,15 @@ class Running:
                 return True
             time.sleep(1 / 120)
         return until is None
+
+    def ready(self):
+        """Run until the camera answers and its pan, tilt and zoom have been read back."""
+        assert self.run(WAIT, until=lambda: self.report().get("answering")
+                        and {"pan", "tilt", "zoom"} <= set(self.report()["readback"]))
+
+    def readback(self):
+        """The camera's raw readback, as the module's client has it."""
+        return self.host.service("ptz1", "ptz").client.status()["readback"]
 
     def value(self, pid):
         return self.host.graph.values(self.host.graph.instances["ptz1"])[pid]
@@ -404,63 +422,63 @@ def running(ctx):
 def test_connecting_takes_the_cameras_position_and_moves_nothing(running):
     r = running(FakeCamera(pan=20080, tilt=3120, zoom=718))
     # pan, tilt and zoom come back in separate inquiries: wait for all three
-    assert r.run(1.5, until=lambda: abs(r.value("pan") - 0.6) < 1e-3 and abs(r.value("zoom") - 0.4996) < 1e-3)
+    assert r.run(WAIT, until=lambda: abs(r.value("pan") - 0.6) < 1e-3 and abs(r.value("zoom") - 0.4996) < 1e-3)
     assert r.value("tilt") == pytest.approx(-0.5, abs=1e-3) and r.value("zoom") == pytest.approx(0.4996, abs=1e-3)
     assert r.cam.position() == (20080, 3120, 718)
     assert "VISCA 127.0.0.1" in r.host.service("ptz1", "ptz").report()["status"]
 
 
+@pytest.mark.timing
 def test_pan_goes_where_its_set_within_max_speed(running):
     r = running(max_speed=1.0)
     r.run(0.5)
     r.send("pan", 0.1)
     t0 = time.monotonic()
-    assert r.run(3.0, until=lambda: abs(r.cam.position()[0] - TONGVEO.to_raw("pan", 0.1)) <= 2)
+    assert r.run(WAIT, until=lambda: abs(r.cam.position()[0] - TONGVEO.to_raw("pan", 0.1)) <= 2)
     took = time.monotonic() - t0
     assert took >= (TONGVEO.to_raw("pan", 0.1) - 12550) / 2850 * 0.8   # no faster than the camera's top
 
 
 def test_speed_mode_moves_while_held(running):
     r = running(pan_mode="speed", max_speed=0.5)
-    r.run(0.5)
+    r.ready()
     start = r.cam.position()[0]
     r.send("pan_speed", -1.0)
-    r.run(0.6)
-    assert r.cam.moving() and r.cam.position()[0] < start - 200
+    assert r.run(WAIT, until=lambda: r.cam.position()[0] < start - 200)
+    assert r.cam.moving()
     r.send("pan_speed", 0.0)
-    r.run(0.3)
-    assert not r.cam.moving()
-    assert r.value("pan") == pytest.approx(TONGVEO.from_raw("pan", r.cam.position()[0]), abs=0.01)  # followed
+    assert r.run(WAIT, until=lambda: not r.cam.moving())
+    assert r.run(WAIT, until=lambda: abs(r.value("pan") - TONGVEO.from_raw("pan", r.cam.position()[0])) <= 0.01)
 
 
 def test_stop_halts_the_camera(running):
     r = running(pan_mode="speed", max_speed=1.0)
-    r.run(0.5)
+    r.ready()
     r.send("pan_speed", 1.0)
-    assert r.run(1.0, until=r.cam.moving)
+    assert r.run(WAIT, until=r.cam.moving)
     r.send("stop")
-    r.run(0.15)
-    assert not r.cam.moving()
+    assert r.run(WAIT, until=lambda: not r.cam.moving())
     assert r.value("pan_speed") == 0.0
 
 
 def test_leaving_the_camera_mid_drive_stops_it(running):
     r = running(pan_mode="speed", max_speed=1.0)
-    r.run(0.5)
+    r.ready()
     r.send("pan_speed", 1.0)
-    assert r.run(1.0, until=r.cam.moving)
+    assert r.run(WAIT, until=r.cam.moving)
     r.send("address", "none")                                   # or the module is removed
-    r.run(0.3)
-    assert not r.cam.moving()
+    assert r.run(WAIT, until=lambda: not r.cam.moving())
 
 
 def test_the_range_is_a_limit_nothing_passes(running):
     r = running(max_speed=1.0)
-    r.run(0.5)
+    r.ready()
     r.send("pan/range", -0.2, 0.05)
     r.send("pan", 1.0)                                          # clamped
-    r.run(1.5)
-    assert r.cam.position()[0] == TONGVEO.to_raw("pan", 0.05) // 2 * 2
+    limit = TONGVEO.to_raw("pan", 0.05) // 2 * 2
+    assert r.run(WAIT, until=lambda: r.cam.position()[0] == limit and not r.cam.moving())
+    r.run(0.3)
+    assert r.cam.position()[0] == limit
     r.send("pan_mode", "speed")
     r.send("pan_speed", 1.0)                                    # a drive stops at it too
     r.run(1.0)
@@ -469,15 +487,16 @@ def test_the_range_is_a_limit_nothing_passes(running):
 
 def test_readback_updates_the_module_and_osc_feedback(running):
     r = running()
-    r.run(0.5)
+    r.ready()
     with r.cam.lock:
         r.cam.pan.go(18825, 2000)                               # its own remote: to pan 0.5
-    r.run(ADOPT_AFTER + 4.5, until=lambda: abs(r.value("pan") - 0.5) < 1e-3)   # 3.1 s of travel
+    r.run(WAIT, until=lambda: abs(r.value("pan") - 0.5) < 1e-3)   # 3.1 s of travel, then ADOPT_AFTER
     assert r.value("pan") == pytest.approx(0.5, abs=1e-3)
     sent = dict(r.host.controls())
     assert sent["/lumensynth/ptz1/pan"] == [pytest.approx(0.5, abs=1e-3)]
 
 
+@pytest.mark.timing
 def test_the_rate_holds_under_a_modulator_driving_pan_every_frame(running):
     r = running(max_speed=1.0, command_rate=10)
     r.host.apply_control_message("/lumensynth/ptz1/pan/mod/shape", ["sine"])
@@ -495,7 +514,7 @@ def test_the_rate_holds_under_a_modulator_driving_pan_every_frame(running):
 
 def test_a_live_edit_keeps_the_camera_open(running):
     r = running()
-    r.run(0.5)
+    r.ready()
     client = r.host.service("ptz1", "ptz").client
     r.host.apply_control_message("/lumensynth/instance/add", ["ptz", "ptz2"])
     r.run(0.3)
@@ -504,6 +523,7 @@ def test_a_live_edit_keeps_the_camera_open(running):
     assert r.host.service("ptz2", "ptz").client is None         # no address: no camera
 
 
+@pytest.mark.timing
 def test_a_silent_camera_never_stalls_a_frame(running):
     r = running()
     r.cam.answering = False
@@ -570,7 +590,7 @@ def commands_of(cam, code):
 
 def test_connecting_takes_the_cameras_settings_and_sends_none(running):
     r = running()
-    assert r.run(2.5, until=lambda: r.value("gain") != 0)
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     assert r.value("gain") == pytest.approx(3 / 99)                     # the fake's gain 3 of 0..99
     assert r.value("shutter") == pytest.approx((10 - 7) / 15)           # shutter 10 of 7..22
     assert r.value("iris") == pytest.approx(8 / 17)
@@ -581,34 +601,33 @@ def test_connecting_takes_the_cameras_settings_and_sends_none(running):
 
 def test_each_setting_sends_its_command(running):
     r = running()
-    r.run(2.0, until=lambda: r.value("gain") != 0)
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     r.send("exposure", "manual")
     r.send("gain", 0.6)
     r.send("shutter", 1.0)
     r.send("white_balance", "manual")
     r.send("red_gain", 0.25)
     r.send("focus_mode", "manual")
-    r.run(1.0)
-    s = r.cam.settings
-    assert s[0x39] == 0x03 and s[0x4C] == round(0.6 * 99) and s[0x4A] == 22
-    assert s[0x35] == 0x05 and s[0x43] == round(0.25 * 255)
-    assert s[0x38] == 0x03
+    want = {0x39: 0x03, 0x4C: round(0.6 * 99), 0x4A: 22, 0x35: 0x05, 0x43: round(0.25 * 255), 0x38: 0x03}
+    assert r.run(WAIT, until=lambda: all(r.cam.settings.get(k) == v for k, v in want.items()))
     r.send("focus_one_push")
     r.send("white_balance", "one_push")
     r.send("white_balance_one_push")
-    r.run(0.5)
+    assert r.run(WAIT, until=lambda: len(r.cam.one_pushes) >= 2)
+    r.run(0.3)
     assert r.cam.one_pushes == ["focus", "white_balance"]
 
 
 def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongveo(running):
     r = running()
-    r.run(2.0, until=lambda: r.value("gain") != 0)
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     r.send("focus_mode", "manual")
     r.send("focus", 0.75)                                               # no direct focus on it
     r.send("focus_speed", 1.0)                                          # far
-    r.run(0.6)
+    assert r.run(WAIT, until=lambda: visca.signed16(r.cam.focus) < visca.signed16(0xF830) - 10)
     r.send("focus_speed", 0.0)
-    r.run(0.4)
+    assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
+    r.run(0.1)
     sent = r.cam.commands_since()
     assert visca.focus_drive(1, 7) in sent and sent[-1] == visca.focus_drive(0)
     assert not any(p[:4] == b"\x81\x01\x04\x48" for p in sent)
@@ -621,60 +640,60 @@ def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongve
 
 def test_stop_and_leaving_the_camera_stop_the_focus_drive_too(running):
     r = running()
-    r.run(2.0, until=lambda: r.value("gain") != 0)
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     r.send("focus_mode", "manual")
     r.send("focus_speed", -1.0)
-    assert r.run(1.0, until=lambda: r.cam.focus_axis.moving)
+    assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
     r.send("stop")
-    r.run(0.3)
-    assert not r.cam.focus_axis.moving and r.value("focus_speed") == 0.0
+    assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
+    assert r.value("focus_speed") == 0.0
     r.send("focus_speed", -1.0)
-    assert r.run(1.0, until=lambda: r.cam.focus_axis.moving)
+    assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
     r.send("address", "none")
-    r.run(0.3)
-    assert not r.cam.focus_axis.moving
+    assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
 
 
 def test_autofocus_is_followed_and_manual_starts_where_it_left_off(running):
     r = running(FakeCamera(direct_focus=True, focus_range=(0, 0xFFFF), focus=0x1000), profile="Sony")
-    r.run(2.0, until=lambda: r.value("gain") != 0)
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     r.cam.focus = SONY.to_raw("focus", 0.3)                             # the camera focuses
-    assert r.run(1.0, until=lambda: abs(r.value("focus") - 0.3) < 0.001)
+    assert r.run(WAIT, until=lambda: abs(r.value("focus") - 0.3) < 0.001)
     before = len(r.cam.commands_since())
     r.send("focus_mode", "manual")
+    assert r.run(WAIT, until=lambda: len(r.cam.commands_since()) > before)
     r.run(0.5)
     assert r.cam.commands_since()[before:] == [visca.focus_mode("manual")]   # and no focus move
 
 
 def test_recall_with_an_argument_sets_the_preset_and_the_faders_follow(running):
     r = running()
-    r.run(1.0)
+    r.ready()
     with r.cam.lock:
         r.cam.presets[3] = (18825, 6240, 0)                             # stored: pan 0.5
     r.send("recall", 3)
     assert r.value("preset") == 3
-    assert r.run(5.0, until=lambda: abs(r.value("pan") - 0.5) < 1e-3)   # followed as it moved
+    assert r.run(WAIT, until=lambda: abs(r.value("pan") - 0.5) < 1e-3)  # followed as it moved
     assert visca.preset_recall(3) in r.cam.commands_since()
     assert abs(r.cam.position()[0] - 18825) <= 2                        # and nothing pulled it back
 
 
 def test_store_and_home(running):
     r = running(FakeCamera(pan=20000))
-    r.run(1.0)
+    r.ready()
     r.send("store", 7)
-    r.run(0.3)
+    assert r.run(WAIT, until=lambda: 7 in r.cam.presets)
     assert r.cam.presets[7][0] == 20000
     r.send("home")
-    assert r.run(5.0, until=lambda: abs(r.value("pan")) < 1e-3)          # home: the middle
+    assert r.run(WAIT, until=lambda: abs(r.value("pan")) < 1e-3)         # home: the middle
     assert r.cam.position()[0] == 12550
 
 
 def test_what_the_camera_refuses_shows_as_not_supported(running):
     r = running(FakeCamera(refuse={"home", "gain"}))
-    r.run(1.5, until=lambda: r.value("gain") != 0)
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     r.send("home")
     r.send("gain", 0.5)
-    assert r.run(1.0, until=lambda: {"home", "gain"} <= set(r.host.service("ptz1", "ptz").report()["unsupported"]))
+    assert r.run(WAIT, until=lambda: {"home", "gain"} <= set(r.host.service("ptz1", "ptz").report()["unsupported"]))
     assert "shutter" not in r.host.service("ptz1", "ptz").report()["unsupported"]
 
 
@@ -683,7 +702,7 @@ def test_what_the_profile_says_the_camera_cant_do_is_never_sent(running):
     ptz.PROFILES["nopresets"] = lacking
     try:
         r = running(profile="NoPresets")
-        r.run(1.0)
+        r.ready()
         r.send("recall", 2)
         r.run(0.3)
         assert not any(p[:4] == b"\x81\x01\x04\x3F" for p in r.cam.commands_since())
@@ -753,14 +772,14 @@ SMALL = dict(pan=1000, tilt=500, zoom=100, pan_range=(100, 2100), tilt_range=(50
 @pytest.mark.timing
 def test_learns_sweep_finds_the_end_stops_and_goes_back(running):
     r = running(FakeCamera(**SMALL))
-    assert r.run(2.0, until=lambda: r.report()["answering"])
+    assert r.run(WAIT, until=lambda: r.report()["answering"])
     assert r.ptz("learn", "sweep")[0]
     assert r.report()["learning"]
     assert r.run(40.0, until=lambda: not r.report()["learning"])
     assert "Learned" in r.report()["learn"], r.report()["learn"]
     copy = r.copy()
     assert (copy["pan"], copy["tilt"], copy["zoom"]) == ([100, 2100], [50, 1050], [0, 300])
-    assert r.run(3.0, until=lambda: not r.cam.moving())
+    assert r.run(WAIT, until=lambda: not r.cam.moving())
     assert r.cam.position() == (1000, 500, 100)                            # back where it started
     assert r.report()["profile_state"] == "differs"                        # from the built-in Tongveo
     assert r.report()["profile"]["pan"] == [100, 2100]                     # and it is used
@@ -770,21 +789,21 @@ def test_learns_sweep_finds_the_end_stops_and_goes_back(running):
 @pytest.mark.timing
 def test_the_sweep_keeps_to_a_narrowed_range_by_not_starting_and_stop_cancels_it(running):
     r = running(FakeCamera(**SMALL))
-    assert r.run(2.0, until=lambda: r.report()["answering"])
+    assert r.run(WAIT, until=lambda: r.report()["answering"])
     r.send("pan/range", -0.5, 0.5)
     ok, why = r.ptz("learn", "sweep")
     assert not ok and "widen" in why
     r.send("pan/range", -1, 1)
     assert r.ptz("learn", "sweep")[0]
-    assert r.run(2.0, until=r.cam.moving)
+    assert r.run(WAIT, until=r.cam.moving)
     r.send("stop")
     r.run(0.3)
-    assert r.run(3.0, until=lambda: not r.report()["learning"] and not r.cam.moving())
+    assert r.run(WAIT, until=lambda: not r.report()["learning"] and not r.cam.moving())
     assert "stopped" in r.report()["learn"]
     assert r.cam.position() == (1000, 500, 100)
     assert r.copy()["pan"] == [0, 25100]                                   # nothing learned
     assert r.ptz("learn", "sweep")[0]
-    assert r.run(2.0, until=r.cam.moving)
+    assert r.run(WAIT, until=r.cam.moving)
     r.send("address", "none")                                              # leaving the camera ends it
     r.run(0.3)
     assert not r.cam.moving() and not r.report()["learning"]
@@ -792,11 +811,11 @@ def test_the_sweep_keeps_to_a_narrowed_range_by_not_starting_and_stop_cancels_it
 
 def test_jog_and_mark_records_each_end(running):
     r = running(FakeCamera(**SMALL))
-    assert r.run(2.0, until=lambda: r.report()["answering"])
+    assert r.run(WAIT, until=lambda: r.report()["answering"])
     for mark, axis, at in (("left", "pan", 300), ("right", "pan", 1900), ("up", "tilt", 900), ("wide", "zoom", 20)):
         with r.cam.lock:
             getattr(r.cam, axis).pos = float(at)                           # jogged there
-        r.run(0.6)
+        assert r.run(WAIT, until=lambda: r.readback().get(axis) == at)
         assert r.ptz("mark", mark)[0]
     copy = r.copy()
     assert copy["pan"] == [300, 1900] and copy["tilt"] == [0, 900] and copy["zoom"] == [20, 1437]
@@ -833,21 +852,21 @@ def test_a_profile_found_in_settings_becomes_the_patchs_copy(running):
 
 def test_pan_and_tilt_can_be_set_in_degrees(running):
     r = running(max_speed=1.0)
-    r.run(1.0)
+    r.ready()
     assert r.ptz("degrees", "pan", 30)[0]
     assert r.value("pan") == pytest.approx(TONGVEO.from_degrees("pan", 30))
-    assert r.run(3.0, until=lambda: abs(r.report()["degrees"].get("pan", 0) - 30) < 0.2)
+    assert r.run(WAIT, until=lambda: abs(r.report()["degrees"].get("pan", 0) - 30) < 0.2)
     assert not r.ptz("degrees", "zoom", 3)[0]
 
 
 @pytest.mark.timing
 def test_the_sweep_keeps_within_max_speed_and_home_cancels_it(running):
     r = running(FakeCamera(**SMALL), max_speed=0.1)
-    assert r.run(2.0, until=lambda: r.report()["answering"])
+    assert r.run(WAIT, until=lambda: r.report()["answering"])
     assert r.ptz("learn", "sweep")[0]
     r.run(0.5)
     drives = [c for c in r.cam.commands_since() if c[:4] == bytes([0x81, 0x01, 0x06, 0x01]) and c[6:8] != b"\x03\x03"]
     assert drives and drives[0][4] == TONGVEO.drive_byte("pan", 0.1 * 2850)    # slowed to max_speed
     r.send("home")
-    assert r.run(5.0, until=lambda: not r.report()["learning"]), (r.report()["learn"], r.cam.position())
+    assert r.run(WAIT, until=lambda: not r.report()["learning"]), (r.report()["learn"], r.cam.position())
     assert "sent elsewhere" in r.report()["learn"]
