@@ -1971,18 +1971,99 @@ class Host:
             self._scan = scan_set.start()
             return self.scan_status()
 
-    def _set_scans(self, projectors):
+    def _set_scans(self, projectors, infos=None):
         """[(key, name, scanner.Result)] of the projectors' kept scans (each its own: a tile's
-        own, not its Mapping's whole output's), those with none left out."""
+        own, not its Mapping's whole output's), those with none left out; their info into
+        `infos` {key: info} if given."""
         out = []
         for key in dict.fromkeys(projectors or []):
             key, inst, sid = self._projector(key)
             try:
-                _, result, _ = self._scan_file(inst.id, sid, exact=True)
+                _, result, info = self._scan_file(inst.id, sid, exact=True)
             except ValueError:
                 continue
             out.append((key, self._projector_name(inst, sid), result))
+            if infos is not None:
+                infos[key] = info
         return out
+
+    @staticmethod
+    def _light(info, result):
+        """What a kept scan lit, frame-relative [x0, y0, x1, y1] of its Mapping's output (its
+        region, all of it for a scan of the whole output): a camera-mapped surface keeps it, so
+        "Light: this surface" lights its tile again, not just its pin's box."""
+        w, h = result.corr.size
+        x, y, rw, rh = info.get("region") or [0, 0, w, h]
+        return [x / w, y / h, (x + rw) / w, (y + rh) / h]
+
+    def apply_across(self, projectors, quad, target="Target", rows=scan_module.MESH_SIZE, cols=scan_module.MESH_SIZE):
+        """One target across several projectors (#364, stage 2 of #309; scan.across): `quad` the
+        target's corners on the projectors' shared camera picture (frame-relative, pin order),
+        `projectors` their keys (as start_scan_set's), each with its own kept scan. Each projector
+        that covers part of the target gets a surface showing its share of the picture (input
+        region), aimed by corner pin and mesh at its part of the target, with soft edges where
+        it overlaps a neighbour: the surface camera-mapped to this target and projector before,
+        else a tile's own surface or a Mapping's one surface not camera-mapped yet, else a new
+        one named after the target. Flip, turn and the keystone frame are kept; one undo step
+        per Mapping. Returns {"surfaces": {key: {"mapping", "surface", "span", "soft"}},
+        "outside": [keys], "warnings": [text]}. Raises ValueError."""
+        name = str(target or "").strip() or "Target"
+        try:
+            q = [[float(x), float(y)] for x, y in quad]
+            if len(q) != 4:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ValueError("a target's corners on the camera picture are four [x, y]") from None
+        try:
+            rows, cols = int(rows), int(cols)
+        except (TypeError, ValueError):
+            raise ValueError(f"a mesh's rows and columns are whole numbers, not {rows!r} x {cols!r}") from None
+        with self.lock:
+            keys = [self._projector(k)[0] for k in dict.fromkeys(projectors or [])]
+            if not keys:
+                raise ValueError("Apply to all needs one projector or more")
+            infos = {}
+            scans = self._set_scans(keys, infos)
+            have = {k for k, _, _ in scans}
+            missing = [k for k in keys if k not in have]
+            if missing:
+                raise ValueError("no scan yet of " + ", ".join(self._projector_name(*self._projector(k)[1:]) for k in missing))
+            for key, _, result in scans:
+                _, inst, _ = self._projector(key)
+                if tuple(MappingService.output_size(self.graph.values(inst))) != tuple(result.corr.size):
+                    raise ValueError(f"the scan of {self._projector_name(*self._projector(key)[1:])} was taken at another "
+                                     "output size: scan it again")
+            w, h = scans[0][2].corr.camera_size
+            try:
+                plan = scan_module.across({k: r.corr for k, _, r in scans}, [[x * w - 0.5, y * h - 0.5] for x, y in q],
+                                          rows, cols)
+            except scan_module.ScanError as e:
+                raise ValueError(str(e)) from None
+            results = {k: r for k, _, r in scans}
+            mappings, out = {}, {}
+            for key, got in plan["surfaces"].items():
+                _, inst, sid = self._projector(key)
+                m = mappings.setdefault(inst.id, mapping_module.normalize(inst.extra.get(mapping_module.FIELD)))
+                ss = m["surfaces"]
+                mine = [x for x in ss if (x.get("camera") or {}).get("target") == name
+                        and (x.get("camera") or {}).get("projector") == key]
+                free = [x for x in ss if not (x.get("camera") or {}).get("target")]
+                if mine:
+                    surface = mine[0]
+                elif sid and any(x["id"] == sid for x in free):
+                    surface = next(x for x in free if x["id"] == sid)
+                elif not sid and len(ss) == 1 and free:
+                    surface = free[0]
+                else:
+                    surface = mapping_module.surface(mapping_module.free_id(m), name)
+                    ss.append(surface)
+                surface["from"], surface["to"], surface["mesh"], surface["soft"] = got["from"], got["to"], got["mesh"], got["soft"]
+                surface["camera"] = {"target": name, "projector": key, "quad": q, "rows": rows, "cols": cols,
+                                     "light": self._light(infos[key], results[key])}
+                out[key] = {"mapping": inst.id, "surface": surface["id"], "span": got["span"], "soft": got["soft"]}
+        self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": m} for iid, m in mappings.items()],
+                         label="Camera map")
+        return {"surfaces": out, "outside": plan["outside"], "warnings": plan["warnings"]}
 
     COLOURS = ((255, 120, 90), (90, 170, 255), (130, 220, 110), (240, 200, 70), (200, 120, 240),
                (80, 220, 210), (255, 150, 200), (180, 180, 180))      # a projector's in the coverage view
@@ -2046,8 +2127,12 @@ class Host:
             s = mapping_module.find(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)), surface_id)
             if s is None:
                 raise ValueError(f"{inst.name!r} has no surface {surface_id!r}")
-            xs, ys = [p[0] for p in s["to"]], [p[1] for p in s["to"]]
-            region = [min(xs), min(ys), max(xs), max(ys)]
+            light = (s.get("camera") or {}).get("light")
+            if isinstance(light, list) and len(light) == 4:
+                region = light                  # camera-mapped: the part its scan lit (its tile)
+            else:
+                xs, ys = [p[0] for p in s["to"]], [p[1] for p in s["to"]]
+                region = [min(xs), min(ys), max(xs), max(ys)]
         if region is None:
             return (0, 0, w, h)
         try:
@@ -2132,7 +2217,7 @@ class Host:
         `map` edit, so one undo step. Its flip, turn and soft edges are kept; the quad is kept
         with it ("camera") so it can be applied again. Raises ValueError."""
         with self.lock:
-            inst, result, _ = self._scan_file(mapping_id, surface_id)
+            inst, result, scan_info = self._scan_file(mapping_id, surface_id)
             try:
                 q = [[float(x), float(y)] for x, y in quad]
                 if len(q) != 4:
@@ -2157,7 +2242,7 @@ class Host:
             if s is None:
                 raise ValueError(f"{inst.name!r} has no surface {surface_id!r}")
             s["to"], s["mesh"] = solved["to"], solved["mesh"]
-            s["camera"] = {"quad": q, "rows": rows, "cols": cols}
+            s["camera"] = {"quad": q, "rows": rows, "cols": cols, "light": self._light(scan_info, result)}
             iid = inst.id
         self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": mapping}], label="Camera map")
 

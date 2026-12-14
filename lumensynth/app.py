@@ -114,7 +114,9 @@ HTTP API (JSON in and out):
   POST /api/scan              several projectors (#363): {"action": "set", "projectors": [keys: "<Mapping
                               id>" or "<Mapping id>/<surface id>"], "camera", "ptz"?, "resume"?}
                               (Host.start_scan_set); {"action": "coverage", "projectors"} -> {"ok",
-                              "coverage": Host.scan_coverage}
+                              "coverage": Host.scan_coverage}; {"action": "apply_all", "projectors", "quad",
+                              "target"?, "rows"?, "cols"?}: one target across them (Host.apply_across)
+                              -> {"ok", "frame", "surfaces", "outside", "warnings"}
   GET  /api/scan/coverage.png ?projectors=<key>,<key>: their coverage (Host.coverage_view)
   GET  /api/scan/markers.png  the printed corner markers' page (scan.marker_sheet)
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
@@ -1079,6 +1081,10 @@ class App:
                 host.apply_scan(str(body.get("mapping", "")), str(body.get("surface", "")), body.get("quad"),
                                 body.get("rows", scan_module.MESH_SIZE), body.get("cols", scan_module.MESH_SIZE))
                 return {"ok": True, "frame": self.frame}
+            if action == "apply_all":
+                return {"ok": True, "frame": self.frame,
+                        **host.apply_across(_keys(body.get("projectors")), body.get("quad"), body.get("target") or "Target",
+                                            body.get("rows", scan_module.MESH_SIZE), body.get("cols", scan_module.MESH_SIZE))}
             if action == "coverage":
                 return {"ok": True, "coverage": host.scan_coverage(_keys(body.get("projectors")))}
             if action == "set":
