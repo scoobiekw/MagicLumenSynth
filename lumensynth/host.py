@@ -731,8 +731,8 @@ class Host:
                 outputs.setdefault(k, {})["projector"] = v
             for inst in (g.instances.values() if g is not None else ()):  # the frame each sends (#427)
                 send = inst.send
-                if send is not None and send.frame is not None:
-                    outputs.setdefault(inst.id, {})["frame"] = dict(send.frame)
+                if send is not None and send.frame is not None and inst.id in outputs:
+                    outputs[inst.id]["frame"] = dict(send.frame)
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],

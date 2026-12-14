@@ -154,3 +154,11 @@ def test_rewiring_an_output_resizes_its_frame(ctx):
         host.add_wire(["splitter", "picture"], ["out", "picture"])
         host.run_frame()
         assert senders.opened["Wall"].sizes[-1] == UHD
+
+
+def test_a_full_screen_switched_off_reports_no_output(ctx):
+    # it sends nothing, so it has no outputs entry for live.report to read
+    out = {"id": "fs", "module": "fullscreen_out", "params": {"display": "Projector", "on": False}}
+    host, _ = run(ctx, quad_splitter(out, wires=[(("splitter", "picture"), ("fs", "picture"))]), frames=1)
+    with host:
+        assert "fs" not in host.status()["outputs"]

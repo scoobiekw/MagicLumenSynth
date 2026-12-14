@@ -307,7 +307,10 @@ def full_frame_into(graph, inst, port):
 
 def _full_frame(inst):
     """The first of inst's services' full_frame (a service from elsewhere, not a Service, has
-    none), or None."""
+    none), or None; none while its pass fails or it holds its input back, since its main output
+    is then its main input passed through (graph.py)."""
+    if inst.error is not None or inst.refused is not None:
+        return None
     for service in inst.services:
         get = getattr(service, "full_frame", None)
         frame = get(inst) if get is not None else None
@@ -317,14 +320,17 @@ def _full_frame(inst):
 
 
 def _full_frame_upstream(graph, inst):
-    """(instance, texture) nearest upstream of inst, by its wires, that has a full-size frame
-    (Service.full_frame), or None."""
+    """(instance, texture) nearest upstream of inst that has a full-size frame
+    (Service.full_frame), by the wires as they show this frame (graph.through: past bypasses
+    and Routers' cuts; no feedback wire), or None."""
     seen, todo = {inst.id}, [inst]
     while todo:
         nxt = []
         for i in todo:
-            for src_id, _ in i.wires.values():
-                if src_id in seen or src_id not in graph.instances:
+            for port, wired in i.wires.items():
+                source = None if (i.id, port) in graph.feedback else graph.through(wired)
+                src_id = source[0] if source else None
+                if src_id is None or src_id in seen or src_id not in graph.instances:
                     continue
                 seen.add(src_id)
                 src = graph.instances[src_id]
