@@ -10,8 +10,8 @@ tools/touchosc_layout.py builds the starter rig's layout (touchosc/MagicLumenSyn
 the same blocks.
 
 for_patch lays out, one row each, the parameters in the patch's Perform view (perform.py) or,
-with none picked, each Bus router's Program, Preview, Take and Quantize, each Mixer's crossfade
-and Auto, and each Group's Controls: a float is a fader on its /norm address, a choice a row of
+with none picked, each Bus router's Program, Preview, Take and Quantize, each Mixer's crossfade,
+Auto and Bypass, and each Group's Controls: a float is a fader on its /norm address, a choice a row of
 its choices, a toggle an on/off button, a trigger a button, a Bus router's Program and Preview a
 row of its inputs. Colours and text have no control, so they are left out (and counted).
 """
@@ -276,7 +276,7 @@ def toggle(name, text, address, frame, colour):
 ROW_H, GAP, TOP = 64, 8, 52             # a row's height, the space between rows, the title's room
 PATCH_COLOURS = [(0.10, 0.55, 0.60), (0.50, 0.30, 0.70), (0.85, 0.50, 0.15), (0.20, 0.55, 0.25), (0.65, 0.25, 0.30)]
 BUS_INPUTS = ("program", "preview")     # a Bus router's choice of input: a row of its inputs
-DEFAULT_PARAMS = {"router": ("program", "preview", "take", "quantize"), "mixer": ("crossfade", "auto")}
+DEFAULT_PARAMS = {"router": ("program", "preview", "take", "quantize"), "mixer": ("crossfade", "auto", "bypass")}
 SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}
 
 

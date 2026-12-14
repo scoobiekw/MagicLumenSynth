@@ -80,6 +80,7 @@
   .instance .tally { font-size: 12px; font-weight: 600; }
   .instance.on-air .tally { color: #ff7a7e; } .instance.previewed .tally { color: var(--good); } .instance .tally.idle { color: var(--dim); }
   .instance .bypass-toggle { font-weight: 600; padding: 4px 12px; margin-top: 4px; }
+  .instance .bypass-note { color: var(--warn); font-weight: 600; margin: 2px 0 6px; }
   .instance .bypass-toggle.on { background: var(--warn); border-color: var(--warn); color: #1f1300; }
   .box.instance.bypassed { outline: 2px solid var(--warn); outline-offset: -2px; }
   .box.instance.bypassed .group:not(.group-bypass):not(.buses) .param { opacity: .5; }
@@ -1552,9 +1553,11 @@ function buildInstances(state) {
                                      bypassBtn.classList.contains("on") ? 0 : 1);
       names.append(bypassBtn);
     }
+    const bypassNote = Object.assign(document.createElement("div"), {className: "bypass-note", hidden: true,
+      textContent: "Bypassed: changes show when it's back on"});                // #397
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
-    box.append(head, err);
+    box.append(head, bypassNote, err);
     const presets = presetRow(inst);
     box.append(presets.row);
     if (inst.params.some(p => p.type === "float" && !p.hidden)) presets.row.append(rangeButton(box, inst.id));
@@ -1597,7 +1600,7 @@ function buildInstances(state) {
     const measures = measuresGroup();
     box.append(measures.el);
     updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, ptz, layers, buses, measures, title: names.firstChild,
-                         box, tally, bypassBtn};
+                         box, tally, bypassBtn, bypassNote};
     root.append(box);
   }
   groupUpdaters = {};
@@ -1870,6 +1873,7 @@ function showTally(u, inst) {
   u.box.classList.toggle("bypassed", !!inst.bypassed);
   u.tally.textContent = (TALLY_WORDS[inst.tally] || "Idle") + (inst.bypassed ? " · Bypassed" : "");
   u.tally.classList.toggle("idle", inst.tally === "idle");
+  u.bypassNote.hidden = !inst.bypassed;
   if (u.bypassBtn) {
     u.bypassBtn.classList.toggle("on", !!inst.bypassed);
     u.bypassBtn.textContent = inst.bypassed ? "Bypassed" : "Bypass";

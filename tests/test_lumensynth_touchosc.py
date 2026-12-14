@@ -224,9 +224,9 @@ def test_the_patch_layout_lays_out_its_routers_and_mixer_and_each_address_answer
     blob, info = patch_layout(host)
     sends = {m["path"] for _, _, msgs, _, _ in controls(blob) for m in msgs if m["send"]}
     assert {"/lumensynth/routera/take", "/lumensynth/routerb/take", "/lumensynth/mixer/crossfade/norm",
-            "/lumensynth/mixer/auto"} <= sends
+            "/lumensynth/mixer/auto", "/lumensynth/mixer/bypass"} <= sends
     assert {a for a, _, _ in rows(blob)} >= {"/lumensynth/routera/program", "/lumensynth/routera/quantize"}
-    assert info == {"laid_out": 10, "left_out": []}
+    assert info == {"laid_out": 11, "left_out": []}
     for _, name, msgs, _, _ in controls(blob):
         for m in (m for m in msgs if m["send"]):
             for value in (m["args"][0] if m["args"] else [None]):

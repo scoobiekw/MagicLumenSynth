@@ -1610,7 +1610,7 @@ def test_the_state_says_what_is_on_air_and_which_take_waits_and_the_page_shows_t
     assert app.control("/lumensynth/routera/quantize", "next_beat")["ok"]
     assert app.json("/api/config")["bypass"] == "bypass"
     page = app.get("/")[0].decode()
-    for hook in ("showTally(u, inst)", "bypass-toggle", "bypassSelected()", 'classList.toggle("armed"',
+    for hook in ("showTally(u, inst)", "bypass-toggle", "bypass-note", "changes show when it's back on", "bypassSelected()", 'classList.toggle("armed"',
                  'classList.toggle("on-air"'):
         assert hook in page, hook
     assert ["B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"] \
