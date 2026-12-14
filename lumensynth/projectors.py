@@ -91,10 +91,19 @@ def described(screen):
     return f"the {w} × {h} screen" if _number(w) and _number(h) else "its screen"
 
 
+def stretched(size, monitor):
+    """`monitor`'s (width, height) when a frame of `size` fills it at another size (#346: it is
+    stretched and resampled to fit), else None: it fits, or it shows in an ordinary window (no
+    monitor), which opens at the frame's own size."""
+    screen = (monitor.width, monitor.height) if monitor is not None else None
+    return screen if screen is not None and tuple(size) != screen else None
+
+
 class Projectors:
     """The host's projector windows, kept across patches, all on the frame thread. Each frame
     the Mappings say what they show (show), then end_frame() opens, moves, draws, swaps and
-    closes the windows. status: per Mapping, {screen, showing, warning, error, rate}.
+    closes the windows. status: per Mapping, {screen, showing, warning, error, rate, fit}; fit:
+    the screen's (width, height) when the frame isn't that size (it's stretched to fill it).
     backend: GLFW on this thread (_Glfw, made when first needed); tests give a stand-in.
     enabled: the app has screens to put windows on (not headless). on_closed(owner): a window's
     Esc (or its close box) closed it; the host forgets the screen."""
@@ -141,9 +150,9 @@ class Projectors:
     def statuses(self):
         return {k: dict(v) for k, v in self.status.items()}
 
-    def _set(self, owner, screen=None, showing=False, warning=None, error=None, rate=None):
+    def _set(self, owner, screen=None, showing=False, warning=None, error=None, rate=None, fit=None):
         self.status[owner] = {"screen": screen, "showing": showing, "warning": warning, "error": error,
-                              "rate": rate}
+                              "rate": rate, "fit": fit}
 
     def _start(self):
         if self.backend is None:
@@ -217,9 +226,12 @@ class Projectors:
                 continue
             w.presented(self.clock())
             missing = w.monitor is None and any(k in asking[w.owner] for k in ("name", "x", "y", "width", "height"))
-            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, warning=(
+            size = shown[w.owner][1].size
+            fit = stretched(size, w.monitor)
+            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, fit=fit, warning=(
                 f"{described(asking[w.owner])} isn't connected, or is MagicLumenSynth's own screen: "
-                "showing in a window") if missing else None)
+                "showing in a window") if missing else (
+                f"{size[0]} × {size[1]} shown on a {fit[0]} × {fit[1]} screen: stretched") if fit else None)
         for w in self._numbers:
             _quietly(w.swap)
 

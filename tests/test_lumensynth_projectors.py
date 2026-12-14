@@ -136,11 +136,12 @@ class Clock:
         return self.t
 
 
-def shown(p, frames):
-    """Run frames on a Projectors: each a {owner: screen} of what the Mappings ask for."""
+def shown(p, frames, size=(1920, 1200)):
+    """Run frames on a Projectors: each a {owner: screen} of what the Mappings ask for, each
+    Mapping's frame `size`."""
     for wants in frames:
         for owner, screen in wants.items():
-            p.show(owner, screen, Texture(7, (1920, 1200)))
+            p.show(owner, screen, Texture(7, size))
         p.end_frame(set(wants) | {"other"})
 
 
@@ -170,6 +171,30 @@ def test_a_missing_screen_opens_a_window_instead_and_says_so():
     assert s["showing"] and s["screen"] is None and "EPSON PJ" in s["warning"]
     shown(p, [{"map1": on({})}])                        # "In a window" asked for: nothing to warn of
     assert p.statuses()["map1"]["warning"] is None
+
+
+def test_a_mapping_not_its_screens_size_is_shown_stretched_and_says_so():
+    b = Backend(monitors=[LAPTOP, Monitor("EPSON PJ", 1920, 0, 1280, 800)])
+    p = projectors.Projectors(backend=b, enabled=True)
+    want = {"map1": on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1280, "height": 800})}
+    shown(p, [want], size=(1920, 1080))
+    [w] = b.open_windows()
+    assert w.size == (1280, 800)                        # the window still fills its screen
+    s = p.statuses()["map1"]
+    assert s["showing"] and s["error"] is None
+    assert s["warning"] == "1920 × 1080 shown on a 1280 × 800 screen: stretched"
+    assert s["fit"] == (1280, 800)                      # "Use the screen's size" sets Width and Height to it
+    shown(p, [want], size=(1280, 800))                  # Width and Height set to the screen's: nothing to warn of
+    s = p.statuses()["map1"]
+    assert s["warning"] is None and s["fit"] is None
+
+
+def test_a_mapping_in_an_ordinary_window_is_never_stretched():
+    b = Backend(monitors=[LAPTOP])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [{"map1": on({})}], size=(3840, 2160))
+    s = p.statuses()["map1"]
+    assert s["showing"] and s["warning"] is None and s["fit"] is None
 
 
 def test_the_window_moves_when_its_screen_comes_back():
@@ -343,6 +368,16 @@ def test_a_patch_with_a_screen_opens_its_window_with_the_mapping_at_its_own_size
         [w] = b.open_windows()
         assert w.monitor == PJ and w.drawn[-1].size == (96, 60)
         assert host.status()["outputs"]["map1"]["projector"]["showing"]
+
+
+def test_the_host_says_when_a_mappings_size_isnt_its_screens(ctx):
+    b = Backend()
+    with make_host(ctx, b) as host:
+        host.load_patch(mapping_patch(on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200})))
+        host.run_frame()
+        pj = host.status()["outputs"]["map1"]["projector"]
+        assert pj["warning"] == "96 × 60 shown on a 1920 × 1200 screen: stretched"
+        assert list(pj["fit"]) == [1920, 1200]
 
 
 def test_choosing_a_screen_is_an_edit_kept_in_the_patch_outside_the_undo(ctx):

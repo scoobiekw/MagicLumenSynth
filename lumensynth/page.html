@@ -1599,6 +1599,16 @@ function buildInstances(state) {
     }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
     if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz) names.append(sends);
+    let fitBtn = null;                  // a projector window stretching the Mapping to its screen (#346)
+    if (inst.sends_over && ["width", "height"].every(id => inst.params.some(p => p.id === id))) {
+      fitBtn = Object.assign(document.createElement("button"), {className: "small", textContent: "Use the screen's size",
+        hidden: true, title: "Set Width and Height to the projector's screen, so the picture isn't stretched to fill it"});
+      fitBtn.onclick = () => {
+        const fit = JSON.parse(fitBtn.dataset.fit || "null");
+        if (fit) ["width", "height"].forEach((id, i) => send(paramAddress(inst.id, id), fit[i]));
+      };
+      names.append(fitBtn);
+    }
     const tally = Object.assign(document.createElement("div"), {className: "tally"});   // on air, previewed or idle (#396)
     names.append(tally);
     let bypassBtn = null;               // Bypass where it can't be missed (#397): the BYPASS row below stays too
@@ -1658,7 +1668,7 @@ function buildInstances(state) {
     const measures = measuresGroup();
     box.append(measures.el);
     updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, ptz, layers, buses, measures, title: names.firstChild,
-                         box, tally, bypassBtn, bypassNote};
+                         box, tally, bypassBtn, bypassNote, fitBtn};
     root.append(box);
   }
   groupUpdaters = {};
@@ -2077,6 +2087,12 @@ function render(s) {
            + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "")
         + (inst.combine ? ` · ${inst.combine.size[0]}×${inst.combine.size[1]}, tiles: `      // a Combine's (combine.py)
            + inst.combine.tiles.map(t => `${t.n} ${t.name || "—"}`).join(", ") : "");
+    }
+    if (u.fitBtn) {
+      const fit = pj && pj.showing && pj.fit;
+      u.fitBtn.hidden = !fit;
+      u.fitBtn.dataset.fit = fit ? JSON.stringify(fit) : "";
+      if (fit) u.fitBtn.textContent = `Use the screen's size (${fit[0]} × ${fit[1]})`;
     }
     for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
     if (u.grid && inst.matrix) u.grid.update(inst.matrix);
