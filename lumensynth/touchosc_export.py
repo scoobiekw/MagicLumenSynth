@@ -276,19 +276,20 @@ def toggle(name, text, address, frame, colour):
 ROW_H, GAP, TOP = 64, 8, 52             # a row's height, the space between rows, the title's room
 PATCH_COLOURS = [(0.10, 0.55, 0.60), (0.50, 0.30, 0.70), (0.85, 0.50, 0.15), (0.20, 0.55, 0.25), (0.65, 0.25, 0.30)]
 BUS_INPUTS = ("program", "preview")     # a Bus router's choice of input: a row of its inputs
-DEFAULT_PARAMS = {"router": ("program", "preview", "take", "quantize"), "mixer": ("crossfade", "auto", "bypass")}
 SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}
 
 
 def picked(patch):
-    """The (instance, parameter, name or None) the layout lays out: the Perform view's, or, with
-    none picked, each Bus router's and Mixer's DEFAULT_PARAMS and each Group's Controls."""
-    entries = perform.of(patch)
-    if entries:
-        return [(e["param"][0], e["param"][1], e.get("name")) for e in entries]
-    out = [(i["id"], pid, None) for i in patch["instances"] for pid in DEFAULT_PARAMS.get(i.get("module"), ())]
-    for g in groups.of(patch):
-        out += [(c["param"][0], c["param"][1], c.get("name")) for c in g.get("controls", [])]
+    """The (instance, parameter, name or None) the layout lays out: the Perform view's controls, then
+    each Group's Controls (those it exposes), each once, in that order. Nothing else: a patch with
+    neither gives an empty layout."""
+    out, seen = [], set()
+    entries = [(e["param"], e.get("name")) for e in perform.of(patch)]
+    entries += [(c["param"], c.get("name")) for g in groups.of(patch) for c in g.get("controls", [])]
+    for (iid, pid), name in entries:
+        if (iid, pid) not in seen:
+            seen.add((iid, pid))
+            out.append((iid, pid, name))
     return out
 
 

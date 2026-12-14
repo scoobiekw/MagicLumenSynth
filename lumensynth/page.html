@@ -194,6 +194,7 @@
   .viewer .label { position: absolute; left: 6px; top: 4px; background: #000a; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
   .viewer .label .unit { margin-left: 6px; }
   .instance .head { cursor: pointer; }
+  .instance .title[data-group]::before { content: attr(data-group) " · "; color: var(--dim); font-weight: normal; }
   .params-bar { display: block; margin: 0 0 6px; color: var(--dim); font-size: 12px; }
   .box.instance.folded > :not(.head) { display: none; }      /* Selected box only (#403) */
   .box.instance.folded > .head { margin-bottom: 0; }
@@ -1634,6 +1635,7 @@ function buildInstances(state) {
       if (crosspoints.has(p.id)) { rows[p.id] = () => {}; continue; }     // the grid shows them
       if (layers && rows[p.id]) continue;                     // the layer list shows them
       if (p.hidden) { rows[p.id] = () => {}; continue; }      // a plugin hid it: still saved and controlled
+      if (buses && CFG.router.buses.includes(p.id)) { rows[p.id] = () => {}; continue; }   // its input buttons set it; a slider slipped (#403); OSC still takes it
       const g = p.group || "Other";
       if (!groups[g]) {
         groups[g] = document.createElement("div"); groups[g].className = g === "Bypass" ? "group group-bypass" : "group";
@@ -2010,6 +2012,11 @@ function render(s) {
     const u = updaters[inst.id];
     if (u.title.textContent !== inst.name) {            // renamed here or in the node graph
       u.title.textContent = inst.name; u.title.title = `${inst.name}: double-click to rename`;
+    }
+    const group = ((s.graph && s.graph.groups) || []).find(g => g.members.includes(inst.id));
+    const groupName = group ? group.name : "";          // "Fringes · Pattern A": which of the same-named boxes (#403)
+    if ((u.title.dataset.group || "") !== groupName) {
+      if (groupName) u.title.dataset.group = groupName; else delete u.title.dataset.group;
     }
     const screen = inst.output && inst.output.screen;
     const pj = inst.output && inst.output.projector;        // a Mapping's projector window
@@ -2635,7 +2642,14 @@ const menubar = (() => {
       const r = await done(await winApi().save_touchosc_layout());
       if (r && r.ok) dialog("TouchOSC layout saved", r.path);
     },
-    touchosc_patch: async a => {    // #398: this patch's layout (its Perform view, else its Routers and Mixers)
+    touchosc_patch: async a => {    // #398: this patch's layout: its Perform view and its Groups' Controls, nothing else
+      const shown = ((STATE && STATE.perform) || []).length
+        + ((STATE && STATE.graph && STATE.graph.groups) || []).reduce((n, g) => n + (g.controls || []).length, 0);
+      if (!shown) {
+        dialog("Nothing to export yet", "The TouchOSC layout holds the Perform view's controls and the Controls each Group "
+          + "shows. Right-click a parameter > Show in Perform view (or Show on Group), then export again.");
+        return;
+      }
       if (!winApi()) { location.href = a.url; return; }
       const r = await done(await winApi().save_touchosc_patch_layout(STATE && STATE.patch_name));
       if (r && r.ok) dialog("TouchOSC layout saved", `${r.path}\n${r.laid_out} control${r.laid_out === 1 ? "" : "s"}`

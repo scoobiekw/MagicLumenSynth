@@ -156,9 +156,9 @@ a checkout it is `lumensynth/touchosc/MagicLumenSynth.tosc`. Open it in TouchOSC
 and send it to the tablet with TouchOSC's editor sync, or copy the file to the tablet.
 
 **A layout for your own patch.** File > Export TouchOSC layout for this patch writes one for the
-patch that is running: the parameters in its Perform view (right-click a parameter > Show in
-Perform view), in their order, or, with none picked, each Bus router's Program, Preview, Take and
-Quantize, each Mixer's crossfade, Auto and Bypass, and each Group's Controls. Each is one row: a fader for
+patch that is running, holding only what the show picked: the parameters in its Perform view
+(right-click a parameter > Show in Perform view), in their order, then the Controls each Group
+shows (right-click > Show on Group). With nothing picked it says so. Each is one row: a fader for
 a number (on its `/norm` address), a row of buttons for a choice, an on/off button for a toggle and
 a button for a trigger, following MagicLumenSynth through feedback as the rig's layout does. Colours
 and text have no control on it; it says what it left out. Right-click any parameter > Copy OSC

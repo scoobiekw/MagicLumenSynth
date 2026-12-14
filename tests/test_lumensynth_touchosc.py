@@ -220,13 +220,40 @@ def patch_layout(host):
     return data, info
 
 
+SHOW = [("routera", "program"), ("routera", "take"), ("routera", "quantize"), ("routerb", "take"),
+        ("mixer", "crossfade"), ("mixer", "auto"), ("mixer", "bypass")]
+
+
+def picked_for_the_show(host):
+    """The Perform view's SHOW, and one Control on the rig's first Group (its first member's first float)."""
+    host.apply_edits([{"op": "show_in_perform", "param": list(p)} for p in SHOW])
+    group = host.patch()["groups"][0]
+    iid = group["members"][0]
+    pid = next(p.id for p in host.graph.instances[iid].manifest.parameters if p.type == "float")
+    host.apply_edits([{"op": "show_on_group", "param": [iid, pid]}])
+    return iid, pid
+
+
+def test_the_patch_layout_holds_only_the_perform_view_and_the_groups_controls(host):
+    # the user's ask: nothing but what the show picked, so the tablet matches the Perform view
+    blob, info = patch_layout(host)
+    assert info == {"laid_out": 0, "left_out": []}                  # the starter rig picks nothing
+    iid, pid = picked_for_the_show(host)
+    host.apply_edits([{"op": "show_in_perform", "param": [iid, pid]}])     # in both: laid out once
+    blob, info = patch_layout(host)
+    assert info == {"laid_out": len(SHOW) + 1, "left_out": []}
+    named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
+    assert f"{iid}_{pid}" in named and "routera_preview" not in named and "routerb_program" not in named
+
+
 def test_the_patch_layout_lays_out_its_routers_and_mixer_and_each_address_answers(host):
+    picked_for_the_show(host)
     blob, info = patch_layout(host)
     sends = {m["path"] for _, _, msgs, _, _ in controls(blob) for m in msgs if m["send"]}
     assert {"/lumensynth/routera/take", "/lumensynth/routerb/take", "/lumensynth/mixer/crossfade/norm",
             "/lumensynth/mixer/auto", "/lumensynth/mixer/bypass"} <= sends
     assert {a for a, _, _ in rows(blob)} >= {"/lumensynth/routera/program", "/lumensynth/routera/quantize"}
-    assert info == {"laid_out": 11, "left_out": []}
+    assert info == {"laid_out": len(SHOW) + 1, "left_out": []}
     for _, name, msgs, _, _ in controls(blob):
         for m in (m for m in msgs if m["send"]):
             for value in (m["args"][0] if m["args"] else [None]):
@@ -237,6 +264,7 @@ def test_the_patch_layout_lays_out_its_routers_and_mixer_and_each_address_answer
 
 
 def test_the_patch_layouts_controls_that_follow_the_host_find_their_address_in_feedback(host):
+    picked_for_the_show(host)
     blob, _ = patch_layout(host)
     fed = dict(host.controls())
     for _, name, msgs, _, _ in controls(blob):
@@ -259,6 +287,7 @@ def test_with_a_perform_view_the_patch_layout_is_its_entries_in_order_and_leaves
 
 def test_a_take_button_blinks_while_its_take_waits_in_both_layouts(host):
     # scoobiekw/MagicLumenSynth#395: each Take listens to its /pending feedback, read by its script
+    picked_for_the_show(host)
     blob, _ = patch_layout(host)
     for layout in (None, blob):
         takes = [(name, msgs, script) for t, name, msgs, _, script in controls(layout)
@@ -279,7 +308,7 @@ def test_the_app_serves_the_patch_layout(tmp_path):
         body, headers = app.get("/touchosc/patch.tosc")
     finally:
         app.close()
-    assert any(n.get("type") == "FADER" for n in tree(body).iter("node"))
+    assert tree(body).iter("node")                          # a layout, empty until the show picks controls
     assert "attachment" in headers["Content-Disposition"] and headers["X-Left-Out"] == "0"
 
 

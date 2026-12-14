@@ -1655,3 +1655,14 @@ def test_the_parameters_pane_can_show_the_selected_box_only_and_narrows(app):
         assert hook in page, hook
     state = app.json("/api/state")
     assert "last_preview" in state and "selection" in state           # what keeps a card open
+
+
+def test_a_card_names_its_group_and_a_routers_buses_are_buttons_only(app):
+    # scoobiekw/MagicLumenSynth#403: "Fringes · Pattern A" tells the same-named boxes apart; a
+    # Bus router's program and preview are set by its input buttons, not a slider a slip moves
+    page = app.get("/")[0].decode()
+    assert ".title[data-group]::before" in page and "u.title.dataset.group = groupName" in page
+    assert "Nothing to export yet" in page                      # the TouchOSC export holds only what was picked
+    assert "if (buses && CFG.router.buses.includes(p.id)) { rows[p.id] = () => {}; continue; }" in page
+    groups = app.json("/api/state")["graph"]["groups"]
+    assert groups and all("name" in g and "members" in g for g in groups)
