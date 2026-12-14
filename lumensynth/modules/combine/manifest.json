@@ -1,0 +1,34 @@
+{
+  "id": "combine",
+  "version": "0.1.0",
+  "name": "Combine",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Tile", "grows": true}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "sender", "type": "text", "default": "Magic LumenSynth Combine", "group": "Output",
+     "tip": "The Spout (Windows) or Syphon (macOS) name the combined output is sent under; empty sends nothing"},
+    {"id": "width", "type": "float", "whole": true, "range": [1, 16384], "default": 3840, "unit": "px", "group": "Output",
+     "tip": "The combined output's width: the splitter's input (3840 for a UHD wall controller)"},
+    {"id": "height", "type": "float", "whole": true, "range": [1, 16384], "default": 2160, "unit": "px", "group": "Output",
+     "tip": "The combined output's height: the splitter's input (2160 for a UHD wall controller)"},
+    {"id": "tiling", "type": "choice", "choices": ["grid", "custom"], "default": "grid", "group": "Tiles",
+     "tip": "Grid: columns x rows equal tiles, numbered left to right, then top to bottom. Custom: the tile rectangles kept with the Combine"},
+    {"id": "columns", "type": "float", "whole": true, "range": [1, 4], "default": 2, "group": "Tiles",
+     "shown_by": {"parameter": "tiling", "in": ["grid"]}, "tip": "Tiles across"},
+    {"id": "rows", "type": "float", "whole": true, "range": [1, 4], "default": 2, "group": "Tiles",
+     "shown_by": {"parameter": "tiling", "in": ["grid"]}, "tip": "Tiles down"},
+    {"id": "fit_mappings", "type": "trigger", "group": "Tiles",
+     "tip": "Set each wired Mapping's output size to its tile's, so it lands pixel for pixel"},
+    {"id": "identify", "type": "toggle", "default": false, "group": "Output",
+     "tip": "Show each tile's number and what is wired into it, over the picture, to see which projector is which (not while blacked out)"},
+    {"id": "blackout", "type": "toggle", "default": false, "group": "Output", "tip": "Send black on every tile"}
+  ],
+  "passes": [
+    {"fragment": "combine.frag"}
+  ],
+  "services": ["combine"]
+}

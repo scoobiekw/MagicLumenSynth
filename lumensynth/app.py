@@ -208,7 +208,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image
 
-from . import bundled, groups, layout, mapping as mapping_module, menu, mesh as mesh_module, node_graph, settings, shader_sources, store
+from . import bundled, combine as combine_module, groups, layout, mapping as mapping_module, menu, mesh as mesh_module, node_graph, settings, shader_sources, store
 from . import scan as scan_module
 from .feedback import FEEDBACK_PORT, OscFeedback
 from .group_library import GroupExists, parse as parse_group
@@ -790,9 +790,9 @@ class App:
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
             ctx.update(canvas=list(host.size), layout=host.layout(), history=host.history())
-            ctx.update(projector_outputs=[{"id": i.id, "name": i.name,
-                                  "screen": (i.extra.get(mapping_module.FIELD) or {}).get("screen")}
-                                 for i in list(host.graph.instances.values()) if mapping_module.is_mapping(i)],
+            ctx.update(projector_outputs=[{"id": i.id, "name": i.name, "screen": i.send.projector_screen(i)}
+                                 for i in list(host.graph.instances.values())
+                                 if mapping_module.is_mapping(i) or combine_module.is_combine(i)],
                        projector_screens=host.sends.projectors.screen_list(),
                        projector_error=host.sends.projectors.why_not())
         ctx["pane_names"] = names
@@ -842,7 +842,8 @@ class App:
                               **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {}),
                               **({"mapping": host.mapping(raw["id"])}
                                  if inst and mapping_module.is_mapping(inst) else {}),
-                              **({"layers": self._layers(host, raw["id"])} if inst and is_compositor(inst) else {})})
+                              **({"layers": self._layers(host, raw["id"])} if inst and is_compositor(inst) else {}),
+                              **({"combine": host.combine(raw["id"])} if inst and combine_module.is_combine(inst) else {})})
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],

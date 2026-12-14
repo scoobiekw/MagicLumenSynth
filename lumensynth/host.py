@@ -238,6 +238,7 @@ from .measurements import Measurements
 from . import measure_triggers as measure_triggers_module
 from .modulators import NORM_SETTINGS, SETTINGS as MOD_SETTINGS
 from .messages import PREFIX, IgnoredLog, address_key, first_number, whole
+from . import combine as combine_module
 from . import compositor as compositor_module
 from . import edits as edits_module
 from . import graph_history
@@ -264,7 +265,7 @@ from .presets import Presets
 from .ptz import ProfileStore, PtzService
 from .receives import Receives, list_sources, open_receiver
 from .sends import Sends, open_sender
-from .services import MappingService
+from .services import CombineService, MappingService
 from .store import read_json, write_json
 from . import transport as transport_module
 from .viewers import LastPreview, is_viewer, shows
@@ -1782,6 +1783,37 @@ class Host:
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
+    def combine(self, instance_id):
+        """A Combine's tiles as it drew them on the last frame (services.CombineService.status):
+        {"size": [width, height] (its output, px), "tiles": [{"n", "rect": [x, y, w, h] px,
+        "input", "from" (the instance wired in, or None), "name", "size" (its picture's, px),
+        "placed": [x, y, w, h] px where it landed (combine.placed), or None}], "warning"}.
+        Raises ValueError for an instance that isn't a Combine."""
+        with self.lock:
+            inst = self._known_instance(instance_id)
+            service = next((s for s in inst.services if isinstance(s, CombineService)), None)
+            if service is None:
+                raise ValueError(f"{instance_id!r} isn't a Combine")
+            return {"size": list(service.output_size(self.graph.values(inst))),
+                    "tiles": [dict(t) for t in service.status["tiles"]], "warning": service.status["warning"]}
+
+    def tiles_of(self, instance_id):
+        """Where a Mapping's output lands in the Combines it is wired into, as of the last frame:
+        [{"combine": its id, "tile": n, "rect": [x, y, w, h], "placed": [x, y, w, h]}] px of
+        that Combine's output (combine.placed: Mapping px (u, v) is Combine px (px + u * pw / w,
+        py + v * ph / h) for placed [px, py, pw, ph] and the Mapping's size w x h). Empty when it
+        is in none."""
+        with self.lock:
+            out = []
+            for inst in list(self.graph.instances.values()):
+                service = next((s for s in inst.services if isinstance(s, CombineService)), None)
+                if service is None:
+                    continue
+                out += [{"combine": inst.id, "tile": t["n"], "rect": list(t["rect"]),
+                         "placed": list(t["placed"]) if t["placed"] else None}
+                        for t in service.status["tiles"] if t["from"] == instance_id]
+            return out
+
     def start_scan(self, mapping_id, camera_id, ptz_id=None, surface_id=None, region=None):
         """Start a camera-mapping scan (scanner.py, #342) of Mapping `mapping_id` seen by Camera
         In `camera_id`, with PTZ `ptz_id`'s focus, exposure and white balance held for it (none:
@@ -2247,6 +2279,8 @@ class Host:
                         inst.extra.pop(key, None)
                 if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
+                if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame
+                    inst.extra[combine_module.FIELD] = raw[combine_module.FIELD]
             self._regrow_mappings(edited)
         elif not self._swap_in(before, edited, edits, label):
             return False

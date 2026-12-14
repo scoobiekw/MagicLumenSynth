@@ -100,7 +100,7 @@ def full_preview_items(outputs, screens):
 
 
 def projector_items(outputs, screens):
-    """Projector window's submenu: per Output that has one (a Mapping), each screen (checked: the one its window is on),
+    """Projector window's submenu: per Output that has one (a Mapping or a Combine), each screen (checked: the one its window is on),
     an ordinary window, and Close; then Identify, which numbers the screens as listed here."""
     monitors = [Monitor(s["name"], s["x"], s["y"], s["width"], s["height"]) for s in screens]
     items = []

@@ -77,3 +77,40 @@ def linear(srgb):
     c = srgb[..., :3].astype(np.float32) / 255.0
     lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
     return np.dstack([lin, srgb[..., 3:4].astype(np.float32) / 255.0]).astype(np.float16)
+
+
+TILE_EDGE = (255, 160, 0)       # Identify's tile outlines: amber
+
+
+def tiles(size, shown):
+    """A Combine's Identify overlay (#197) at `size` (width, height px): for each of `shown`,
+    (rect [x, y, w, h] px, tile number, what is wired into it or None), the tile's edges outlined
+    and its number large in its middle, with the name under it, white on a black plate; clear
+    elsewhere. An (height, width, 4) float16 array, linear and premultiplied, first row the top."""
+    w, h = size
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for (x, y, tw, th), n, name in shown:
+        short = max(1, min(tw, th))
+        line = max(1, round(short / 270))
+        x0, y0, x1, y1 = round(x), round(y), round(x + tw) - 1, round(y + th) - 1
+        d.rectangle([x0, y0, x1, y1], outline=TILE_EDGE + (255,), width=2 * line)
+        big = ImageFont.load_default(size=max(8, round(short / 3)))
+        small = ImageFont.load_default(size=max(6, round(short / 16)))
+        text = name or "nothing wired"
+        nb, tb = d.textbbox((0, 0), str(n), font=big), d.textbbox((0, 0), text, font=small)
+        gap = round(short / 30)
+        width = max(nb[2] - nb[0], tb[2] - tb[0])
+        height = (nb[3] - nb[1]) + gap + (tb[3] - tb[1])
+        cx, cy = x + tw / 2, y + th / 2
+        top = cy - height / 2
+        pad = round(short / 20)
+        d.rectangle([round(cx - width / 2 - pad), round(top - pad), round(cx + width / 2 + pad),
+                     round(top + height + pad)], fill=(0, 0, 0, 255))
+        d.text((cx - (nb[2] - nb[0]) / 2 - nb[0], top - nb[1]), str(n), font=big, fill=LINE + (255,))
+        d.text((cx - (tb[2] - tb[0]) / 2 - tb[0], top + (nb[3] - nb[1]) + gap - tb[1]), text, font=small,
+               fill=LINE + (255,))
+    rgba = np.asarray(img, dtype=np.uint8)
+    lin = linear(rgba).astype(np.float32)
+    lin[..., :3] *= lin[..., 3:4]                       # premultiplied
+    return lin.astype(np.float16)

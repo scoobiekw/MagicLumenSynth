@@ -1720,7 +1720,7 @@ function render(s) {
     const screen = inst.output && inst.output.screen;
     const pj = inst.output && inst.output.projector;        // a Mapping's projector window
     u.err.textContent = inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning))
-      || (pj && (pj.error || pj.warning)) || "";
+      || (pj && (pj.error || pj.warning)) || (inst.combine && inst.combine.warning) || "";
     if (inst.receives_over) {
       const r = inst.source;
       const size = (r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "")
@@ -1772,7 +1772,9 @@ function render(s) {
       const o = inst.output;
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o ? ` as "${o.sender}"` : "")
         + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
-           + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "");
+           + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "")
+        + (inst.combine ? ` · ${inst.combine.size[0]}×${inst.combine.size[1]}, tiles: `      // a Combine's (combine.py)
+           + inst.combine.tiles.map(t => `${t.n} ${t.name || "—"}`).join(", ") : "");
     }
     for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
     if (u.grid && inst.matrix) u.grid.update(inst.matrix);
