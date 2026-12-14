@@ -30,8 +30,9 @@ still, as an idle instance's do, and what feeds only its other inputs goes idle 
 A Router's output (routers.py: a Bus router's bus, a Matrix's output) is a hard cut to the input it
 selects, so it is read the same way where that input carries a picture: what reads the output
 reads the wire into the selected input, and a Router all of whose outputs are read so has no
-pass that frame. Its own pass draws an output only where the input carries another kind (which
-the Router turns into its picture) or closes a feedback loop (which reads the frame before).
+pass that frame (a Matrix draws only its other outputs). Its own pass draws an output only
+where the input carries another kind (which the Router turns into its picture) or closes a
+feedback loop (which reads the frame before).
 
 What a module's fragment shader sees (the host puts this in front of its GLSL):
   #version 330 core; KIND_PICTURE, KIND_PHASE, KIND_COORDINATES, KIND_POLARIZATION
@@ -450,7 +451,7 @@ class Graph:
         return [inst.fbo] if inst.fbo is not None else list(inst.port_fbos.values())
 
     def _texture(self, kind):
-        """A wire's texture, for an output of `kind`."""
+        """A wire's texture, for an output of `kind` (None: any kind, 32-bit)."""
         tex = self.ctx.texture(self.size, 4, dtype=self.picture_wires if kind == "picture" else "f4")
         tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
         return tex
@@ -538,7 +539,7 @@ class Graph:
     def _run_these(self, ids, time):
         """Run the passes of the instances `ids`, in wire order, keeping last frame for the loops
         they close (an idle loop's memory stays as it was)."""
-        for source, (_, fbo, src) in self.previous.items():
+        for source, (kept, fbo, src) in self.previous.items():
             if source[0] not in ids:
                 continue
             shown = self.through(source)
@@ -550,6 +551,12 @@ class Graph:
                 texture = self.instances[shown[0]].outputs[shown[1]].texture
                 if texture.glo not in self._read_fbos:
                     self._read_fbos[texture.glo] = self.ctx.framebuffer(color_attachments=[texture])
+                if kept.dtype == "f2" and texture.dtype != "f2":    # a bypass passing on another kind than its
+                    kept.release()                                  # own picture: kept as exactly as it comes
+                    fbo.release()
+                    kept = self._texture(None)
+                    fbo = self.ctx.framebuffer(color_attachments=[kept])
+                    self.previous[source] = (kept, fbo, src)
                 self.ctx.copy_framebuffer(fbo, self._read_fbos[texture.glo])
         for inst in self.order:
             if inst.id in ids:
@@ -709,7 +716,10 @@ class Graph:
             inst.fbo.use()
             inst.fbo.clear()
             inst.vao.render(moderngl.TRIANGLES, vertices=3)
+        cuts = routers.of(inst) is not None and inst.error is None and not self._warming
         for n, (port, fbo) in enumerate(inst.port_fbos.items()):
+            if cuts and self._cut(inst, port) is not False:     # a Router's cut: read from its input, not drawn
+                continue
             fbo.use()
             fbo.clear()
             if inst.error is not None and n:            # a failed module: its main output only
