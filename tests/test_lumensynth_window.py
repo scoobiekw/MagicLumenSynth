@@ -127,6 +127,11 @@ def test_a_self_test_that_never_got_a_window_fails(tmp_path):
     assert json.loads((tmp_path / "self-test.json").read_text())["result"] == 1
 
 
+# How long a test lets --self-test run: past its own page wait (window.PAGE_WAIT) and frames wait,
+# so a slow start ends in its report, which says which check failed, not in a subprocess timeout.
+SELF_TEST_TIMEOUT = window.PAGE_WAIT + window.FRAMES_WAIT + 60
+
+
 def _gl_available():
     try:
         importlib.import_module("moderngl").create_standalone_context(require=330).release()
@@ -135,6 +140,7 @@ def _gl_available():
         return False
 
 
+@pytest.mark.timing      # starts the real window and waits for its page and frames against the clock (#101)
 def test_self_test_opens_the_window_and_the_host_draws(tmp_path):
     """The real thing: python -m lumensynth --self-test, on throwaway settings and ports."""
     pytest.importorskip("webview")
@@ -143,7 +149,7 @@ def test_self_test_opens_the_window_and_the_host_draws(tmp_path):
     done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--size", "320x180",
                            "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
                            "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
-                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=SELF_TEST_TIMEOUT)
     report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
     expected = 0 if _gl_available() else 2              # the Windows CI runner has no GL 3.3
     assert done.returncode == report["result"] == expected, (report, done.stdout, done.stderr)
@@ -161,6 +167,7 @@ def test_self_test_opens_the_window_and_the_host_draws(tmp_path):
 
 
 
+@pytest.mark.timing      # starts the real window and waits for its page against the clock (#101)
 def test_self_test_with_no_gl_checks_the_window_alone(tmp_path):
     """--self-test --no-gl (the Intel Mac release build: a runner too slow to draw): the window and
     its page work, the host draws nothing on purpose, so it exits 2."""
@@ -170,7 +177,7 @@ def test_self_test_with_no_gl_checks_the_window_alone(tmp_path):
     done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--no-gl",
                            "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
                            "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
-                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=SELF_TEST_TIMEOUT)
     report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
     assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
     assert report["ready"] and report["title"] == "Magic LumenSynth"
@@ -189,6 +196,7 @@ VIEWER_PATCH = {"format": 2, "canvas": [320, 180],
                           {"from": ["pattern2", "phase"], "to": ["router1", "input2"]}]}   # on its Preview
 
 
+@pytest.mark.timing      # starts the real window and waits for its page and frames against the clock (#101)
 def test_self_test_shows_every_viewer_pane_receiving_frames_at_its_refresh_cap(tmp_path):
     """--self-test on a patch with two Viewers (10 and 5 fps): each pane draws at its cap."""
     pytest.importorskip("webview")
@@ -199,7 +207,7 @@ def test_self_test_shows_every_viewer_pane_receiving_frames_at_its_refresh_cap(t
     done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--patch", str(patch),
                            "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
                            "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
-                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=SELF_TEST_TIMEOUT)
     report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
     if not _gl_available():                             # the Windows CI runner has no GL 3.3
         assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
@@ -209,6 +217,7 @@ def test_self_test_shows_every_viewer_pane_receiving_frames_at_its_refresh_cap(t
     assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
 
 
+@pytest.mark.timing      # starts the real window and waits for its page and frames against the clock (#101)
 @pytest.mark.xfail(sys.platform == "darwin", strict=False,
                    reason="#82: on macOS CI the second window never reports a started page")
 def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_there(tmp_path):
@@ -226,7 +235,7 @@ def test_self_test_shows_a_viewer_pane_moved_to_another_window_receiving_frames_
     done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--patch", str(patch),
                            "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
                            "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
-                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=SELF_TEST_TIMEOUT)
     report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
     if not _gl_available():                             # the Windows CI runner has no GL 3.3
         assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
@@ -244,6 +253,7 @@ LOOP_PATCH = {"format": 3, "canvas": [320, 180],
                         {"from": ["interference1", "picture"], "to": ["pattern1", "coordinates"]}]}   # a loop
 
 
+@pytest.mark.timing      # starts the real window and waits for its page and frames against the clock (#101)
 def test_self_test_reads_the_node_graph_pane_and_clicks_a_box_to_make_it_the_last_preview(tmp_path):
     """--self-test on a patch with a feedback loop: the graph pane has a box per instance and every
     wire in its kind's colour, the one closing the loop dashed, and the box it clicks becomes the
@@ -256,7 +266,7 @@ def test_self_test_reads_the_node_graph_pane_and_clicks_a_box_to_make_it_the_las
     done = subprocess.run([sys.executable, "-m", "lumensynth", "--self-test", "--patch", str(patch),
                            "--port", str(free_tcp_port()), "--osc-port", str(free_udp_port()),
                            "--feedback-port", str(free_udp_port()), "--rtpmidi-port", str(free_udp_port(2))],
-                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=SELF_TEST_TIMEOUT)
     report = json.loads((tmp_path / "self-test.json").read_text(encoding="utf-8"))
     if not _gl_available():                             # the Windows CI runner has no GL 3.3
         assert done.returncode == report["result"] == 2, (report, done.stdout, done.stderr)
