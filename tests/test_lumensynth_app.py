@@ -4,6 +4,7 @@ playing an OSC controller."""
 import importlib.util
 import io
 import json
+import math
 import os
 import queue
 import re
@@ -1691,18 +1692,43 @@ def test_add_shader_takes_a_presets_path_and_says_which_images_it_couldnt_find(a
 # --- The tally, an armed Take and Bypass where it can't be missed (scoobiekw/MagicLumenSynth#395-#397)
 
 def test_the_state_says_what_is_on_air_and_which_take_waits_and_the_page_shows_them(app):
-    cfg = app.json("/api/config")      # the longest bar, so a slow machine reads the state before it lands
+    cfg = app.json("/api/config")      # the longest bar, so a redo is rarely needed
+    beats = app.json("/api/state")["clock"]["beats_per_bar"]
     assert app.control(cfg["control"]["beats_per_bar"], cfg["max_beats_per_bar"])["ok"]
     assert app.control("/lumensynth/routera/quantize", "next_bar")["ok"]
     state = app.json("/api/state")
     assert instance(state, "output1")["on_air"] and instance(state, "mixer")["on_air"]
     assert not instance(state, "routerb")["on_air"]           # the Mixer is fully on A: B isn't seen
     assert instance(state, "routera")["pending"] == []
-    assert app.control("/lumensynth/routera/take")["ok"]
-    assert instance(app.json("/api/state"), "routera")["pending"] == ["take"]
-    assert app.control("/lumensynth/routera/take")["ok"]       # pressed again: called off
-    assert instance(app.json("/api/state"), "routera")["pending"] == []
+    buses = router_buses(state)
+    # Press Take, read the state, press it again (called off), read it again. A Take armed for
+    # the next bar can land only once the master clock reaches that bar line: so when the clock
+    # read after the last read is still in the bar read before the first press, under the same
+    # leader and not gone back (a new leader's bars can move the beat back by whole bars), no
+    # bar line was reached in between and what was read is what the presses did. When a bar
+    # line fell in between (a slow, loaded machine: scoobiekw/MagicLumenSynth#421), the reads
+    # prove nothing either way, so the sequence is redone from a quiet start.
+    for _ in range(5):
+        start = clock_now(app)
+        assert app.control("/lumensynth/routera/take")["ok"]
+        armed = instance(app.json("/api/state"), "routera")["pending"]
+        assert app.control("/lumensynth/routera/take")["ok"]   # pressed again: called off
+        called_off = instance(app.json("/api/state"), "routera")["pending"]
+        end = clock_now(app)
+        if end["leader"] == start["leader"] and end["beat"] >= start["beat"] and bar_of(end) == bar_of(start):
+            break
+        if called_off:                                         # a Take armed after one landed
+            assert app.control("/lumensynth/routera/take")["ok"]
+        assert instance(app.json("/api/state"), "routera")["pending"] == []
+    else:
+        pytest.fail("a bar line fell inside every Take and call-off")
+    assert armed == ["take"]
+    assert called_off == []
     assert app.control("/lumensynth/routera/quantize", "next_beat")["ok"]
+    if router_buses(app.json("/api/state")) != buses:          # a redo's Take landed: swap back
+        assert app.control("/lumensynth/routera/take")["ok"]
+        assert until(lambda: router_buses(app.json("/api/state")) == buses)
+    assert app.control(cfg["control"]["beats_per_bar"], beats)["ok"]
     assert app.json("/api/config")["bypass"] == "bypass"
     page = app.get("/")[0].decode()
     for hook in ("showTally(u, inst)", "bypass-toggle", "bypass-note", "changes show when it's back on", "bypassSelected()", 'classList.toggle("armed"',
@@ -1710,6 +1736,21 @@ def test_the_state_says_what_is_on_air_and_which_take_waits_and_the_page_shows_t
         assert hook in page, hook
     assert ["B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"] \
         in app.json("/api/menu?window=main")["shortcuts"]
+
+
+def clock_now(app):
+    return app.json("/api/state")["clock"]
+
+
+def bar_of(clock):
+    """The bar a clock reading is in. A hair early counts as the next: a Trigger lands a hair
+    early too (the host's BEAT_EPSILON); this margin is wider, so it can only cause a redo."""
+    return math.floor((clock["beat"] + 1e-6) / clock["beats_per_bar"])
+
+
+def router_buses(state):
+    values = {p["id"]: p["value"] for p in instance(state, "routera")["params"]}
+    return values["program"], values["preview"]
 
 
 def test_the_perform_view_is_in_the_state_gets_its_pane_and_the_page_builds_it(app):
