@@ -1,7 +1,9 @@
 """MIDI mapping (#72): a controller's CCs set parameters and its notes and buttons fire Triggers.
 
 Learn mode maps by moving the control once: learn(address) waits for the next message that fits
-the target, binds it, and stops learning (cancel() stops it without binding).
+the target, binds it, and stops learning (cancel() stops it without binding, and so does
+LEARN_TIMEOUT seconds with nothing bound, #408: a learn left armed would take the next control
+touched, possibly mid-show).
   a parameter (/lumensynth/<instance>/<param>, a float or a choice), or a modulator's depth,
       rate, min or max, or a Follower's gain, attack or release (/lumensynth/<instance>/<param>/mod/<setting>):
       the next CC that moves. Its values
@@ -52,6 +54,7 @@ device never holds the host up. A control's newer state replaces one still queue
 import logging
 import os
 import threading
+import time
 from typing import NamedTuple
 
 from .messages import address_key
@@ -64,6 +67,7 @@ from .store import write_json
 log = logging.getLogger("lumensynth.midi")
 MAPPINGS_FILE = "midi_mappings.json"
 MAPPINGS_FORMAT = 1
+LEARN_TIMEOUT = 10.0                  # seconds learn() waits for a control before it gives up
 CC, NOTE_ON, NOTE_OFF = 0xB0, 0x90, 0x80
 NORM_TYPES = ("float", "choice")      # parameter types a CC maps to (through /norm)
 LEARNABLE_TYPES = (*NORM_TYPES, "toggle", "trigger")
@@ -78,10 +82,11 @@ def learnable():
 
 class Learning(NamedTuple):
     """What learn() is waiting to bind: the target address, the arguments it fires that Trigger
-    with, or the value it sets."""
+    with, or the value it sets; and when it gives up (MidiMap.clock's time)."""
     target: str
     args: list
     value: object = None
+    until: float = float("inf")
 
 
 class MidiMap:
@@ -90,7 +95,8 @@ class MidiMap:
         kept in; None keeps them only while the host runs."""
         self.host = host
         self.path = None if folder is None else os.path.join(folder, MAPPINGS_FILE)
-        self.learning = None            # a Learning while learn() waits for a control, or None
+        self._learning = None           # a Learning while learn() waits for a control, or None
+        self.clock = time.monotonic     # learning's clock (tests set their own)
         self.error = ""                 # why the saved mappings couldn't be read or written
         self._mappings = self._read()
         self._outputs = {}              # port -> send(status, d1, d2): feedback's way back
@@ -100,6 +106,22 @@ class MidiMap:
         host.listeners.append(self.show)
 
     # ------------------------------------------------------------ learning
+    @property
+    def learning(self):
+        """The Learning learn() waits on, or None: none was asked for, it bound a control, it
+        was cancelled, or LEARN_TIMEOUT passed."""
+        found = self._learning
+        if found is not None and self.clock() >= found.until:
+            self._learning = None
+            log.info("MIDI learn for %s timed out", found.target)
+            return None
+        return found
+
+    def learning_left(self):
+        """Seconds until learning gives up (None while not learning)."""
+        found = self.learning
+        return None if found is None else max(0.0, found.until - self.clock())
+
     def learn(self, address, args=None, value=None):
         """Bind the next fitting message (see the module docstring) to the parameter or Trigger
         at `address` (fired with `args`, for a Trigger that takes them), or with `value` to
@@ -128,12 +150,12 @@ class MidiMap:
                         raise ValueError(f"{given!r} isn't a value of {address}")
                 elif self._kind(target) not in ("norm", "toggle", "trigger"):
                     raise ValueError(f"MIDI can't set {address}")
-            self.learning = Learning(target, args, value)
+            self._learning = Learning(target, args, value, self.clock() + LEARN_TIMEOUT)
 
     def cancel(self):
         """Stop learning without binding anything."""
         with self.host.lock:
-            self.learning = None
+            self._learning = None
 
     def clear(self, address, args=None, value=None):
         """Remove the mapping to `address` (with `args`, or to that `value` of it); False if
@@ -207,7 +229,7 @@ class MidiMap:
 
     def _learn(self, port, control, pressed):
         """Bind the control if it fits what is being learned; True if it did."""
-        target, args, value = self.learning
+        target, args, value, _ = self.learning
         if value is not None or self._kind(target) in ("trigger", "toggle"):
             if not pressed:
                 return False
@@ -218,7 +240,7 @@ class MidiMap:
                    "message": control[0], "channel": control[1], "number": control[2]}
         self._mappings = [m for m in self._mappings if self._key(m) != (target, args, value)
                           and self._control(m) != (port, *control)] + [mapping]
-        self.learning = None
+        self._learning = None
         self._write()
         log.info("MIDI: %s %s %d on channel %d maps to %s", port, control[0], control[2], control[1], target)
         return True

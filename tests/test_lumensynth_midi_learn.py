@@ -27,6 +27,7 @@ from lumensynth.midi import RtpMidiServer  # noqa: E402
 from lumensynth.midi import UsbMidiInput  # noqa: E402
 from lumensynth.midi import rtpmidi_source  # noqa: E402
 from lumensynth.midi import usb_midi_source  # noqa: E402
+from lumensynth.midimap import LEARN_TIMEOUT  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 RIG = {"format": 1, "instances": [{"id": "dial1", "module": "dial"}, {"id": "pads1", "module": "pads"}]}
@@ -169,6 +170,30 @@ def test_learning_a_parameter_waits_for_a_cc_and_a_note_doesnt_bind_it(host):
     keys.send(CC, 1, 5)
     assert host.midi_map.learning is None
     assert [m["number"] for m in host.midi_map.mappings()] == [1]
+
+
+def test_learning_left_armed_gives_up_after_the_timeout_and_the_next_control_binds_nothing(host):
+    # #408: a learn left armed would take the next control touched, possibly mid-show
+    knob, now = Controller(host), [100.0]
+    host.midi_map.clock = lambda: now[0]
+    host.midi_map.learn("/lumensynth/dial1/level")
+    now[0] += LEARN_TIMEOUT - 0.5
+    assert host.midi_map.learning.target == "/lumensynth/dial1/level"
+    assert host.midi_map.learning_left() == pytest.approx(0.5)
+    now[0] += 0.5
+    assert host.midi_map.learning is None and host.midi_map.learning_left() is None
+    knob.send(CC, 7, 30)
+    assert host.midi_map.mappings() == []
+    assert value(host, "dial1", "level") != pytest.approx(30 / 127 * 10)   # nor sets anything
+
+
+def test_learning_cancelled_binds_nothing(host):
+    knob = Controller(host)
+    host.midi_map.learn("/lumensynth/dial1/level")
+    host.midi_map.cancel()                              # the page's Esc, through /api/midi/learn
+    assert host.midi_map.learning is None
+    knob.send(CC, 7, 30)
+    assert host.midi_map.mappings() == []
 
 
 def test_a_control_drives_one_target_and_a_target_has_one_control(host):
