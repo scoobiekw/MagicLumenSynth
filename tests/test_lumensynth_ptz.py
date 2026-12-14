@@ -239,6 +239,10 @@ def test_stop_halts_at_once_and_holds_where_the_camera_is():
 # tests that measure time itself (a rate, a top speed, a frame's cost) are marked `timing`, so
 # they run in the serial pass, unloaded.
 WAIT = 30.0
+# A parameter following the camera (moved by Home, a preset or its own remote) takes readback only
+# once it is more than this from where the module has it, so it ends within this of the camera.
+# Where it ends depends on where the readback samples land while the camera moves (#381).
+FOLLOWED = Drive(TONGVEO).tolerance("pan")
 
 
 def wait_for(test, timeout=WAIT):
@@ -490,10 +494,11 @@ def test_readback_updates_the_module_and_osc_feedback(running):
     r.ready()
     with r.cam.lock:
         r.cam.pan.go(18825, 2000)                               # its own remote: to pan 0.5
-    r.run(WAIT, until=lambda: abs(r.value("pan") - 0.5) < 1e-3)   # 3.1 s of travel, then ADOPT_AFTER
-    assert r.value("pan") == pytest.approx(0.5, abs=1e-3)
+    r.run(WAIT, until=lambda: abs(r.value("pan") - 0.5) <= FOLLOWED and not r.cam.moving())   # 3.1 s of travel
+    r.run(ADOPT_AFTER + 0.2)
+    assert r.value("pan") == pytest.approx(0.5, abs=FOLLOWED)
     sent = dict(r.host.controls())
-    assert sent["/lumensynth/ptz1/pan"] == [pytest.approx(0.5, abs=1e-3)]
+    assert sent["/lumensynth/ptz1/pan"] == [pytest.approx(r.value("pan"))]
 
 
 @pytest.mark.timing
@@ -672,7 +677,7 @@ def test_recall_with_an_argument_sets_the_preset_and_the_faders_follow(running):
         r.cam.presets[3] = (18825, 6240, 0)                             # stored: pan 0.5
     r.send("recall", 3)
     assert r.value("preset") == 3
-    assert r.run(WAIT, until=lambda: abs(r.value("pan") - 0.5) < 1e-3)  # followed as it moved
+    assert r.run(WAIT, until=lambda: abs(r.value("pan") - 0.5) <= FOLLOWED and not r.cam.moving())   # followed
     assert visca.preset_recall(3) in r.cam.commands_since()
     assert abs(r.cam.position()[0] - 18825) <= 2                        # and nothing pulled it back
 
@@ -684,7 +689,8 @@ def test_store_and_home(running):
     assert r.run(WAIT, until=lambda: 7 in r.cam.presets)
     assert r.cam.presets[7][0] == 20000
     r.send("home")
-    assert r.run(WAIT, until=lambda: abs(r.value("pan")) < 1e-3)         # home: the middle
+    assert r.run(WAIT, until=lambda: abs(r.value("pan")) <= FOLLOWED and not r.cam.moving()), \
+        (r.value("pan"), r.cam.position(), r.readback())                # home: the middle
     assert r.cam.position()[0] == 12550
 
 
