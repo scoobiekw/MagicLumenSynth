@@ -67,6 +67,28 @@ def test_a_rerun_check_replaces_the_run_it_reran():
     assert decide(pr([failed, dict(rerun, conclusion="FAILURE")])).action == "stop"
 
 
+def test_a_cancelled_duplicate_run_does_not_hide_one_that_passed():
+    # A push started two Tests runs for one commit and one was cancelled (#370, #371): whichever
+    # started later, the pass counts.
+    passed = dict(run("Lint"), startedAt="2026-12-13T10:00:00Z")
+    cancelled = dict(run("Lint", conclusion="CANCELLED"), startedAt="2026-12-13T10:01:00Z")
+    assert decide(pr(GREEN + [passed, cancelled])).action == "merge"
+    assert decide(pr(GREEN + [cancelled, passed])).action == "merge"
+    # A cancelled run with no pass beside it still counts as not passed...
+    assert decide(pr(GREEN + [cancelled])) == mwg.Decision("stop", "failed #7: Lint")
+    # ...and a failure, or a newer run still going, is not hidden by an older pass.
+    failed = dict(cancelled, conclusion="FAILURE")
+    assert decide(pr(GREEN + [passed, failed])).action == "stop"
+    assert decide(pr(GREEN + [passed, dict(cancelled, status="IN_PROGRESS")])).action == "wait"
+
+
+def test_a_queued_rerun_without_a_start_time_replaces_the_failure():
+    failed = dict(run("Lint", conclusion="FAILURE"), startedAt="2026-12-11T10:00:00Z")
+    queued = dict(run("Lint", status="QUEUED"), startedAt=None)
+    assert decide(pr([failed, queued])).action == "wait"
+    assert decide(pr([queued, failed])).action == "wait"
+
+
 def test_status_contexts_count_as_checks():
     ctx = {"__typename": "StatusContext", "context": "ci/legacy", "state": "PENDING"}
     assert decide(pr(GREEN + [ctx])).action == "wait"
