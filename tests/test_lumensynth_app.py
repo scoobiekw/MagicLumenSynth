@@ -31,6 +31,7 @@ from lumensynth import app as lumen_app  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import feedback  # noqa: E402
 from lumensynth import live  # noqa: E402
+from lumensynth import menu  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import osc  # noqa: E402
 from lumensynth import rig  # noqa: E402
@@ -1235,6 +1236,58 @@ def test_the_page_saves_lists_and_opens_patches_and_starts_a_new_one(tmp_path):
         a.close()
     last = json.loads((tmp_path / "last_patch.json").read_text(encoding="utf-8"))
     assert [i["id"] for i in last["instances"]] == ["pattern1", "output1"]     # last_patch.json still follows
+
+
+def file_menu(app):
+    menus = app.json("/api/menu?window=main")["menus"]
+    return next(m for m in menus if m["id"] == "file")["items"]
+
+
+def opening_asks(app):
+    """What File > Open patch's items and Open file… ask first (None: they open at once)."""
+    items = file_menu(app)
+    opens = [i for i in next(i for i in items if i.get("label") == "Open patch")["items"] if i.get("action")]
+    asks = {i.get("confirm") for i in opens + [next(i for i in items if i.get("label") == "Open file…")]}
+    assert len(asks) == 1, asks                         # all alike
+    return asks.pop()
+
+
+def test_an_edit_marks_the_patch_unsaved_and_opening_another_then_asks_first(tmp_path):
+    # scoobiekw/MagicLumenSynth#400: the header shows "Patch: Name •" while "unsaved"; Save, Save
+    # as and Open clear it; File > Open patch and Open file… ask first only while it is set.
+    needs_gl()
+    (tmp_path / "last_patch.json").write_text(json.dumps(MINE), encoding="utf-8")
+    a = App(tmp_path)
+    try:
+        assert a.json("/api/state")["unsaved"] is False                      # as it opened
+        assert opening_asks(a) is None
+        assert a.post("/api/patch/save", {"name": "Gig one"})["ok"]
+        assert a.control("/lumensynth/pattern1/spacing", 0.2)["ok"]
+        assert a.json("/api/state")["unsaved"] is True
+        assert opening_asks(a) == menu.OPEN_PATCH_CONFIRM
+        assert next(i for i in file_menu(a) if i.get("label") == "New patch")["confirm"] == menu.NEW_PATCH_CONFIRM
+        assert a.post("/api/patch/save", {"name": "Gig one", "overwrite": True})["ok"]       # Save
+        assert a.json("/api/state")["unsaved"] is False and opening_asks(a) is None
+        assert a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern", "id": "p2"}}]})["ok"]
+        assert a.json("/api/state")["unsaved"] is True
+        assert a.post("/api/patch/save", {"name": "Gig two"})["ok"]                          # Save as
+        assert a.json("/api/state")["unsaved"] is False
+        assert a.control("/lumensynth/pattern1/spacing", 0.4)["ok"]
+        assert a.json("/api/state")["unsaved"] is True
+        assert a.post("/api/canvas", {"width": 80, "height": 60})["ok"]                       # loaded again
+        assert a.json("/api/state")["unsaved"] is True                                        # not opened
+        assert a.post("/api/patch/open", {"name": "Gig one"})["ok"]                          # Open
+        assert a.json("/api/state")["unsaved"] is False
+        assert a.control("/lumensynth/pattern1/spacing", 0.5)["ok"]
+        assert a.post("/api/patch/new", {})["ok"]                                            # a fresh patch
+        assert a.json("/api/state")["unsaved"] is False and opening_asks(a) is None
+        assert a.post("/api/patch/open", {"name": "Starter rig", "bundled": True})["ok"]
+        assert a.json("/api/state")["unsaved"] is False
+    finally:
+        a.close()
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert '(s.unsaved ? " •" : "")' in page                                 # the header's marker
 
 
 # --- The menu bar (menu.py): built from what the host knows, drawn by the page

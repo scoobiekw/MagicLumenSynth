@@ -62,6 +62,8 @@ HTTP API (JSON in and out):
                               the patch's Outputs ("outputs": [{"id", "name"}], what Full preview offers),
                               the Patches library's names ("patches") and the running patch's
                               name there ("patch_name": None until it is saved or opened),
+                              whether it has changed since it was opened or saved ("unsaved":
+                              Host.unsaved; the header marks it "Patch: Name •"),
                               a Router's inputs ("inputs"),
                               the Group library ("group_library": GroupLibrary.listing),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
@@ -896,7 +898,8 @@ class App:
                "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.names(),
                "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
-               "group_library": host.group_library.names() if host is not None else []}
+               "group_library": host.group_library.names() if host is not None else [],
+               "unsaved": host is not None and host.unsaved()}
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
             ctx.update(canvas=list(host.size), layout=host.layout(), history=host.history())
@@ -975,6 +978,7 @@ class App:
                 "group_library": host.group_library.listing(),
                 "mappings": host.mapping_names(),
                 "patches": self.patches.names(), "patch_name": self.patch_name,
+                "unsaved": host.unsaved(patch),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
                 "history": host.history(), "perform": host.perform(),
@@ -1144,7 +1148,7 @@ class App:
         def resize():
             patch = self.host.patch()
             patch["canvas"] = [w, h]
-            self.host.load_patch(patch)
+            self.host.load_patch(patch, opened=False)     # a new size is an unsaved change
             return self.frame
         ok, result = self.on_frame_thread(resize)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
@@ -1263,7 +1267,9 @@ class App:
             return {"ok": False, "exists": taken, "error": f'there is a patch called "{taken}" already'}
         try:
             with host.lock:
-                name = self.patches.write(name, host.patch())
+                patch = host.patch()
+                name = self.patches.write(name, patch)
+                host.saved(patch)
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
         self.patch_name = name
@@ -1308,7 +1314,8 @@ class App:
                 host.save_patch(path)
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
-        return {"ok": True}
+        self.patch_name = None              # kept as a file, as one opened from a file: the library's
+        return {"ok": True}                 # copy of the name it had doesn't hold these changes
 
     def touchosc_layout(self):
         """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Routers' and
