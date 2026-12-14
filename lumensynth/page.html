@@ -2934,6 +2934,7 @@ const mappingPane = (() => {
   let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
   let camQuad = null, camFor = "", camDrag = null;  // the corners on the camera picture (0..1), whose; a drag
   let camWrap, projList, setBtn, resumeBtn, covBtn, legend, targetIn, allBtn;   // several projectors (#363, #364)
+  let blendSel, blendBtn, clearBlendBtn;    // blend maps (#365)
   let covQuad = null, covFor = "";          // the target's corners on the coverage picture (0..1), whose
   let projOn = new Set(), covOn = false, covInfo = null, covAsked = null, covStamp = 0;
 
@@ -3273,8 +3274,16 @@ const mappingPane = (() => {
     allBtn = button("Apply to all", "Drag the four corners onto the target on the Coverage picture, then: each ticked projector gets a "
                     + "surface showing its share of the picture, aimed at its part of the target, with soft edges where projectors "
                     + "overlap (one undo step per Mapping)", applyAll);
+    blendSel = el("select", {title: "How Apply to all blends the overlaps: soft edges where each is a straight band, else blend maps "
+                                    + "(auto); or always soft edges; or always blend maps"});
+    for (const [v, t] of [["auto", "auto"], ["soft", "soft edges"], ["map", "blend map"]]) blendSel.append(el("option", {value: v, textContent: t}));
+    blendBtn = button("Blend map", "Make a blend map for the ticked projectors' overlaps from their scans and their surfaces as they "
+                      + "are now, however the surfaces were made: each projector fades across every overlap so the light there adds up "
+                      + "(one undo step per Mapping)", blendMaps);
+    clearBlendBtn = button("Clear blend map", "Take the blend map off the ticked projectors' Mappings (one undo step each)", clearBlend);
     projBar.append(el("span", {className: "dim", textContent: "Projectors:"}), projList, setBtn, resumeBtn, covBtn,
-                   labelled("Target", targetIn, "The target's name"), allBtn, legend);
+                   labelled("Target", targetIn, "The target's name"), labelled("Blend", blendSel, "How the overlaps blend"),
+                   allBtn, blendBtn, clearBlendBtn, legend);
     camWrap = el("div");
     camWrap.append(camBar, projBar);
     camWrap.style.display = "none";             // not hidden: .map-head's display wins over it
@@ -3302,6 +3311,11 @@ const mappingPane = (() => {
     }
     setBtn.disabled = resumeBtn.disabled = scanning() || !projOn.size || !camSel.value;
     allBtn.disabled = !covOn || !covInfo || !covInfo.camera_size || scanning();
+    blendBtn.disabled = projOn.size < 2 || scanning();
+    clearBlendBtn.disabled = !blendOwners().some(id => {
+      const i = state.instances.find(x => x.id === id);
+      return i && i.mapping && i.mapping.mapping.blend_map;
+    });
     covBtn.classList.toggle("on", covOn);
     covBtn.disabled = !projOn.size;
     if (!projOn.size) covOn = false;
@@ -3324,13 +3338,28 @@ const mappingPane = (() => {
   async function applyAll() {
     if (!covQuad || !projOn.size) return;
     const n = Number(meshSel.value);
-    const r = await api("/api/scan", {action: "apply_all", projectors: [...projOn], quad: covQuad, target: targetIn.value, rows: n, cols: n});
+    const r = await api("/api/scan", {action: "apply_all", projectors: [...projOn], quad: covQuad, target: targetIn.value, rows: n, cols: n,
+                                      blend: blendSel.value});
     if (!r.ok) { camSays.textContent = r.error || "That can't apply"; return; }
+    const how = r.blend === "map" ? `; ${r.overlaps.length} overlap${r.overlaps.length === 1 ? "" : "s"} blended by blend maps`
+                                    + (blendSel.value === "auto" ? " (soft edges can't describe them)" : "")
+              : r.blend === "soft" ? `; ${r.overlaps.length} overlap${r.overlaps.length === 1 ? "" : "s"} blended by soft edges` : "";
     const names = Object.fromEntries(projectors().map(x => [x.key, x.name])), pc = v => Math.round(v * 100);
     camSays.textContent = Object.entries(r.surfaces).map(([k, x]) => `${names[k] || k}: ${pc(x.span[0])}-${pc(x.span[2])} % across`
       + (x.soft.some(v => v > 0) ? `, soft ${x.soft.map(pc).join("/")} %` : "")).join("; ")
       + (r.outside.length ? `; not on the target: ${r.outside.map(k => names[k] || k).join(", ")}` : "")
-      + (r.warnings.length ? `; ${r.warnings.join("; ")}` : "") + ". Ctrl+Z on a Mapping undoes its part";
+      + how + (r.warnings.length ? `; ${r.warnings.join("; ")}` : "") + ". Ctrl+Z on a Mapping undoes its part";
+  }
+  async function blendMaps() {
+    const r = await api("/api/scan", {action: "blend", projectors: [...projOn]});
+    camSays.textContent = r.ok ? `A blend map for ${blendNames(r.mappings)}. Ctrl+Z on a Mapping undoes it` : r.error || "No blend map";
+  }
+  const blendNames = ids => ids.map(id => (state.instances.find(i => i.id === id) || {}).name || id).join(", ");
+  const blendOwners = () => [...new Set([...projOn].map(k => k.split("/")[0]))];
+  async function clearBlend() {
+    const r = await api("/api/scan", {action: "clear_blend", mappings: blendOwners()});
+    camSays.textContent = !r.ok ? r.error || "That can't clear" : r.mappings.length ? `Blend map cleared from ${blendNames(r.mappings)}`
+                                                                    : "None of these has a blend map";
   }
   async function setStart(resume) {
     if (!mid) return;
@@ -3709,7 +3738,7 @@ const mappingPane = (() => {
     if (check && document.activeElement !== checkSel) checkSel.value = check.value;
     checkSel.classList.toggle("on", !!check && check.value !== "off");
     const [w, h] = size();
-    sizeEl.textContent = `${view === "to" ? "Output" : "Input"} ${w} × ${h}`;
+    sizeEl.textContent = `${view === "to" ? "Output" : "Input"} ${w} × ${h}` + (view === "to" && info.mapping.blend_map ? ", blend map" : "");
     drawList();
     drawFields();
     drawPoint();

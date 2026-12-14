@@ -419,7 +419,30 @@ def span(corr, quad, cells=SPAN_CELLS):
     return (edge(c0, True), edge(r0, True), edge(c1, False), edge(r1, False))
 
 
-def across(corrs, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True):
+SOFT_CHECK = 128                # soft_sums(): sample points each way over the target
+SOFT_TOLERANCE = 0.02           # ... how far from 1 their sum may be where the target is lit
+
+
+def soft_sums(spans, soft, cells=SOFT_CHECK):
+    """How far separable soft edges (`soft` {key: [l, r, t, b]}, straight ramps over each one's
+    share `spans` {key: (u0, v0, u1, v1)}) are from summing to 1, the most, over the points of
+    the target some share covers: 0 where soft edges describe every overlap."""
+    u = (np.arange(cells) + 0.5) / cells
+    uu, vv = np.meshgrid(u, u)
+    total, lit = np.zeros_like(uu), np.zeros(uu.shape, bool)
+    for key, (u0, v0, u1, v1) in spans.items():
+        x, y = (uu - u0) / (u1 - u0), (vv - v0) / (v1 - v0)
+        inside = (x >= 0) & (x <= 1) & (y >= 0) & (y <= 1)
+        f = np.ones_like(uu)
+        for d, w in ((x, soft[key][0]), (1 - x, soft[key][1]), (y, soft[key][2]), (1 - y, soft[key][3])):
+            if w > 0:
+                f *= np.clip(d / w, 0.0, 1.0)
+        total += np.where(inside, f, 0.0)
+        lit |= inside
+    return float(np.abs(total[lit] - 1.0).max()) if lit.any() else 0.0
+
+
+def across(corrs, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True, blend="auto"):
     """One target across several projectors (#364, stage 2 of #309): `corrs` {projector key:
     its Correspondence, all of one camera picture}, `quad` the target's corners on that picture.
     For each projector that covers some of it: its share of the picture (span(), a surface's
@@ -427,9 +450,16 @@ def across(corrs, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True):
     (solve() with the region), and soft edges [left, right, top, bottom] where its share
     overlaps a neighbour's in a straight band: the band's width as a share of each one's region,
     so both blend over the same part of the picture and add up to 1 through the blend curve.
-    Returns {"surfaces": {key: {"span", "from", "to", "mesh", "soft"}}, "outside": [keys that
-    cover too little of it], "warnings": [text]}. Raises ScanError (a degenerate quad, scans of
-    different camera pictures, or no projector covering it)."""
+    Where soft edges can't describe the overlaps (they wouldn't add up to 1 everywhere: three
+    shares over one point off a grid, a share overlapping only part of a neighbour's side), or
+    `blend` is "map", there are none and "blend" says "map": blend_weights() gives each Mapping
+    a blend map for them (#365); "soft" keeps soft edges whatever. Returns {"surfaces": {key:
+    {"span", "from", "to", "mesh", "soft"}}, "blend": "soft" | "map" | None (no overlap),
+    "overlaps": [[key, key], ...], "outside": [keys that cover too little of it], "warnings":
+    [text]}. Raises ScanError (a degenerate quad, scans of different camera pictures, or no
+    projector covering it)."""
+    if blend not in ("auto", "soft", "map"):
+        raise ScanError(f"blend is auto, soft or map, not {blend!r}")
     if len({c.valid.shape for c in corrs.values()}) > 1:
         raise ScanError("the scans are of different camera pictures: scan every projector with the camera where it is now")
     spans, outside = {}, []
@@ -458,13 +488,90 @@ def across(corrs, quad, rows=MESH_SIZE, cols=MESH_SIZE, smooth=True):
             if across_ >= 0.5 * aw and bv0 < av0 and bv1 < av1:       # above it
                 soft[a][2] = max(soft[a][2], down / ah)
     from .mapping import SOFT_MOST
+    overlaps = [[a, b] for i, (a, sa) in enumerate(spans.items()) for b, sb in list(spans.items())[i + 1:]
+                if min(sa[2], sb[2]) > max(sa[0], sb[0]) and min(sa[3], sb[3]) > max(sa[1], sb[1])]
+    clamped = {k: [min(e, SOFT_MOST) for e in v] for k, v in soft.items()}
+    mode = None
+    if overlaps:
+        mode = blend if blend != "auto" else ("soft" if soft_sums(spans, clamped) <= SOFT_TOLERANCE else "map")
     out = {}
     for key, (u0, v0, u1, v1) in spans.items():
-        edges = soft[key]
+        edges = soft[key] if mode == "soft" else [0.0] * 4
         if any(e > SOFT_MOST for e in edges):
             warnings.append(f"{key}: an overlap wider than half its share; its soft edge stops at half, so the blend there won't add up to 1")
             edges = [min(e, SOFT_MOST) for e in edges]
         solved = solve(corrs[key], quad, rows, cols, smooth, region=(u0, v0, u1, v1))
         out[key] = {"span": [u0, v0, u1, v1], "from": [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
                     "to": solved["to"], "mesh": solved["mesh"], "soft": [round(e, 6) for e in edges]}
-    return {"surfaces": out, "outside": outside, "warnings": warnings}
+    return {"surfaces": out, "blend": mode, "overlaps": overlaps, "outside": outside, "warnings": warnings}
+
+
+BLEND_CLEAN = 3                 # blend_weights(): camera px, the opening that drops specks from a projector's part
+BLEND_FILL = 6                  # ... passes that carry weights into blend map cells the camera saw none of
+BLEND_SMOOTH = 1.0              # ... cells, the smoothing over each projector's lit part
+
+
+def blend_weights(corrs, outlines, mapping_of, sizes, most=1024):
+    """Blend maps from a scan set (#365, Raskar et al.): `corrs` {projector key: Correspondence,
+    one camera picture, projector px of its Mapping's whole output}, `outlines` {key: [polygons
+    (frame-relative, its Mapping's output) where it shows the picture]}, `mapping_of` {key:
+    Mapping id}, `sizes` {Mapping id: (width, height)}. Each camera pixel a projector lights
+    inside its outlines gets that projector's distance to the edge of its part (camera px),
+    over the sum of every projector's there: so the weights over one camera point sum to 1. They
+    go back to each projector's own pixels through its correspondences: {Mapping id: weights
+    (rows, cols) float32 0..1, top row first, over its whole output, at most `most` px each way}.
+    1 where no other projector reaches, and where the camera saw nothing. Raises ScanError."""
+    import cv2
+    if len({c.valid.shape for c in corrs.values()}) > 1:
+        raise ScanError("the scans are of different camera pictures: scan every projector with the camera where it is now")
+    grids = {}
+    for mid, (w, h) in sizes.items():
+        s = min(1.0, most / max(w, h))
+        grids[mid] = (max(1, round(w * s)), max(1, round(h * s)))
+    kernel = np.ones((BLEND_CLEAN, BLEND_CLEAN), np.uint8)
+    parts, dist = {}, {}
+    for key, corr in corrs.items():
+        cols, rows = grids[mapping_of[key]]
+        lit = np.zeros((rows, cols), np.uint8)
+        for poly in outlines.get(key, []):
+            if len(poly) >= 3:
+                cv2.fillPoly(lit, [np.round(np.asarray(poly, np.float64) * (cols, rows) * 16).astype(np.int32)], 1,
+                             lineType=cv2.LINE_8, shift=4)
+        w, h = corr.size
+        cx = np.clip(((corr.xy[..., 0] + 0.5) / w * cols).astype(np.int64), 0, cols - 1)
+        cy = np.clip(((corr.xy[..., 1] + 0.5) / h * rows).astype(np.int64), 0, rows - 1)
+        part = (corr.valid & (lit[cy, cx] > 0)).astype(np.uint8)
+        part = cv2.morphologyEx(part, cv2.MORPH_OPEN, kernel)
+        parts[key] = (part > 0, cx, cy, lit > 0)
+        dist[key] = cv2.distanceTransform(part, cv2.DIST_L2, 5)
+    total = np.sum(list(dist.values()), axis=0)
+    out = {mid: [np.zeros(g[::-1]), np.zeros(g[::-1]), np.zeros(g[::-1], bool)] for mid, g in grids.items()
+           if mid in mapping_of.values()}
+    for key, (part, cx, cy, lit) in parts.items():
+        acc, cnt, lit_all = out[mapping_of[key]]
+        wgt = np.where(part, dist[key] / np.maximum(total, 1e-9), 0.0)
+        at = (cy[part] * acc.shape[1] + cx[part]).ravel()
+        acc += np.bincount(at, wgt[part].ravel(), acc.size).reshape(acc.shape)
+        cnt += np.bincount(at, None, acc.size).reshape(acc.shape)
+        lit_all |= lit
+    maps = {}
+    for mid, (acc, cnt, lit) in out.items():
+        seen = cnt > 0
+        weight = np.where(seen, acc / np.maximum(cnt, 1), 1.0)
+        known = seen.astype(np.float64)
+        for _ in range(BLEND_FILL):                 # carry weights into lit cells between camera samples
+            todo = lit & (known == 0)
+            if not todo.any():
+                break
+            a = cv2.blur(weight * known, (3, 3), borderType=cv2.BORDER_REPLICATE)
+            n = cv2.blur(known, (3, 3), borderType=cv2.BORDER_REPLICATE)
+            grow = todo & (n > 0)
+            weight[grow] = a[grow] / n[grow]
+            known[grow] = 1.0
+        weight[lit & (known == 0)] = 1.0           # out of the camera's sight: no overlap known
+        m = lit.astype(np.float64)                  # smoothed within the lit part, so its edge keeps its weight
+        a = cv2.GaussianBlur(weight * m, (0, 0), BLEND_SMOOTH)
+        n = cv2.GaussianBlur(m, (0, 0), BLEND_SMOOTH)
+        weight = np.where(lit & (n > 1e-6), a / np.maximum(n, 1e-6), np.where(lit, weight, 1.0))
+        maps[mid] = np.clip(weight, 0.0, 1.0).astype(np.float32)
+    return maps

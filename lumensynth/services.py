@@ -198,6 +198,7 @@ ptz     A PTZ's camera (ptz.py, visca.py; #274): moves a PTZ camera over VISCA o
         pass: graph.py calls its idle() every frame. Sets nothing.
 """
 import itertools
+import logging
 import math
 
 import moderngl
@@ -214,6 +215,8 @@ from .media_host import MediaService
 from .milkdrop_host import MilkService
 from .ptz import PtzService
 from .shader_host import ShaderService
+
+log = logging.getLogger(__name__)
 
 LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavelength_2"),
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
@@ -413,6 +416,8 @@ in vec2 mesh_grid;
 uniform vec4 soft;          // its soft edges, left, right, top, bottom: shares of the input region
 uniform vec2 blend_curve;   // the Mapping's blend power p and centre luminance L
 uniform vec3 blend_gamma;   // its gamma times each channel's, r, g, b
+uniform sampler2D blend_map;    // the Mapping's blend map (#365): a weight per output px, top row first
+uniform int blend_mapped;       // 1: it has one
 layout(location = 0) out vec4 picture;
 layout(location = 1) out vec4 zone;     // r 1 in a soft edge: no black level there (MappingService)
 
@@ -443,11 +448,17 @@ void main() {
                            : vec4(vec3(check), 1.0)) * opacity;
     // soft edges, in the input region's own 0..1 space (uv): they follow the content through
     // the pin. They dim the light, not the coverage: alpha stays, so the edge goes dark, as a
-    // projector's must, rather than showing what is beneath. A per-pixel blend weight (a camera
-    // calibration's, #195) would multiply f here.
+    // projector's must, rather than showing what is beneath. The Mapping's blend map (a camera
+    // calibration's, #365) is a weight per output px, 0..1 across an overlap: shaped by the same
+    // curve as a soft edge's ramp, and like one, no black level where it dims.
     float f = ramp(uv.x, soft.x) * ramp(1.0 - uv.x, soft.y) * ramp(uv.y, soft.z) * ramp(1.0 - uv.y, soft.w);
+    float weight = 1.0;
+    if (blend_mapped == 1) {
+        weight = texture(blend_map, vec2(gl_FragCoord.x / out_size.x, 1.0 - gl_FragCoord.y / out_size.y)).r;
+        f *= ramp(weight, 1.0);
+    }
     picture.rgb *= pow(vec3(f), 1.0 / blend_gamma);
-    bool soft_here = uv.x < soft.x || 1.0 - uv.x < soft.y || uv.y < soft.z || 1.0 - uv.y < soft.w;
+    bool soft_here = uv.x < soft.x || 1.0 - uv.x < soft.y || uv.y < soft.z || 1.0 - uv.y < soft.w || weight < 0.999;
     // premultiplied over, as the picture: what covers a soft edge decides whether one shows there
     zone = vec4(soft_here ? 1.0 : 0.0, 0.0, 0.0, picture.a);
 }
@@ -611,6 +622,7 @@ class MappingService(SendService):
         self.cross_vao = ctx.vertex_array(self.cross_program, [])
         self.card = self._card_key = None       # the test card, as last drawn
         self.pattern = self._pattern_key = None     # a scan's pattern, as last drawn (#342)
+        self.blend = self._blend_key = None     # the blend map's texture, and the field it is of (#365)
         self.card_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CARD)
         self.card_vao = ctx.vertex_array(self.card_program, [])
 
@@ -667,6 +679,12 @@ class MappingService(SendService):
             if name in prog:
                 prog[name].value = value
         check = BLEND_CHECK[params.get("blend_check", "off")]
+        blend = self._blend_map(mapping.get(mapping_module.BLEND_MAP))
+        if blend is not None:
+            blend.use(1)
+        for name, value in (("blend_map", 1), ("blend_mapped", int(blend is not None))):
+            if name in prog:
+                prog[name].value = value
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
         try:
@@ -692,6 +710,25 @@ class MappingService(SendService):
             self.sampler.clear(0)
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
+
+    def _blend_map(self, field):
+        """The texture of the Mapping's blend map field (rows top first, sampled smoothly), made
+        again only when the field changes; None for none, or one that can't be read (logged)."""
+        key = field.get("png") if isinstance(field, dict) else None
+        if key != self._blend_key:
+            if self.blend is not None:
+                self.blend.release()
+            self.blend, self._blend_key = None, key
+            if key is not None:
+                try:
+                    w = np.ascontiguousarray(mapping_module.blend_map_weights(field), dtype="f4")
+                except mapping_module.MappingError as e:
+                    log.warning("%s's blend map is left out: %s", self._owner().id, e)
+                else:
+                    self.blend = self.graph.ctx.texture((w.shape[1], w.shape[0]), 1, w.tobytes(), dtype="f4")
+                    self.blend.filter = (moderngl.LINEAR, moderngl.LINEAR)
+                    self.blend.repeat_x = self.blend.repeat_y = False
+        return self.blend
 
     def _black_level(self, level):
         """Lift the output by `level` (linear light) outside the surfaces' soft edges (self.zone),
@@ -903,7 +940,7 @@ class MappingService(SendService):
 
     def release(self):
         for obj in (*self._meshes, self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler, self.blank,
-                    self.overlay_vao, self.overlay_program, self.cross_vao, self.cross_program, self.card_vao, self.card_program, self.card, self.pattern,
+                    self.overlay_vao, self.overlay_program, self.cross_vao, self.cross_program, self.card_vao, self.card_program, self.card, self.pattern, self.blend,
                     self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao, self.mask_program,
                     self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
             if obj is not None:
