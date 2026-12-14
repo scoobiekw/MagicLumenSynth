@@ -520,6 +520,7 @@ class Host:
         self.transport = transport_module.Transport()   # the show position (transport.py, ADR 0002)
         self.measurements = Measurements()  # what inputs measure (measurements.py), any thread
         self.dmx = None                     # DMX in (dmx.DmxIn, the app's; tests give fakes) for DMX In
+        self.audio_settings = None          # callable: the Audio settings (the app's), an Audio In's default device
         self.measured = self.measurements.take()    # as of the last set_time
         self.measures_out = []              # the Measurements sent out over OSC, by name (controls)
         self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
@@ -748,6 +749,7 @@ class Host:
         graph.stage_white = self._stage_white     # a patch load sets its own over it (stage_white's setter)
         graph.history_budget = self._history_budget
         graph.ffgl = self.ffgl
+        graph.audio_settings = lambda: self.audio_settings() if self.audio_settings else None
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
         graph.map_marks = self._map_marks           # and marks these with crosshairs
         graph.scan_patterns = self._scan_patterns   # a scan's pattern, in place of the picture

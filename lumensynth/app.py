@@ -628,6 +628,7 @@ class App:
             print(self.dmx.error, flush=True)
         self.audio = AudioIn(host.measurements)          # captures once the Audio settings pick a device
         self.audio.configure(settings.read_audio(self.folder))
+        host.audio_settings = lambda: self.audio.settings     # a new Audio In's device (audio_host.py)
         if self.audio.error:
             print(self.audio.error, flush=True)
 

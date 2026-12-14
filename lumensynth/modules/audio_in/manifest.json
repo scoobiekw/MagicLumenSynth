@@ -1,0 +1,29 @@
+{
+  "id": "audio_in",
+  "version": "0.1.0",
+  "name": "Audio In",
+  "inputs": [],
+  "outputs": [
+    {"id": "bands", "kind": "picture", "name": "Bands"},
+    {"id": "spectrum", "kind": "picture", "name": "Spectrum"},
+    {"id": "wave", "kind": "picture", "name": "Wave"}
+  ],
+  "parameters": [
+    {"id": "device", "type": "text", "default": "settings", "group": "Source",
+     "tip": "The device it listens to: settings takes the one in the Audio settings; an output device (what it plays) is marked so"},
+    {"id": "trim", "type": "float", "unit": "dB", "range": [-24, 24], "default": 0, "group": "Source",
+     "tip": "Added before the fixed -60..0 dBFS scale: no automatic gain"},
+    {"id": "edge_1", "type": "float", "unit": "Hz", "range": [20, 20000], "curve": "log", "default": 20, "group": "Bands",
+     "tip": "Low starts here"},
+    {"id": "edge_2", "type": "float", "unit": "Hz", "range": [20, 20000], "curve": "log", "default": 250, "group": "Bands",
+     "tip": "Low ends and mid starts here"},
+    {"id": "edge_3", "type": "float", "unit": "Hz", "range": [20, 20000], "curve": "log", "default": 4000, "group": "Bands",
+     "tip": "Mid ends and high starts here"},
+    {"id": "edge_4", "type": "float", "unit": "Hz", "range": [20, 20000], "curve": "log", "default": 16000, "group": "Bands",
+     "tip": "High ends here"}
+  ],
+  "passes": [
+    {"fragment": "audio_in.frag"}
+  ],
+  "services": ["audio_in"]
+}

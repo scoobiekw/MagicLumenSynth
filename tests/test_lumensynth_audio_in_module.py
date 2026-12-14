@@ -1,0 +1,208 @@
+"""The Audio In module through the headless Host (scoobiekw/MagicLumenSynth#384): a device of its
+own (a stand-in stream: no audio device in CI), its Measurements under its instance's name, the
+Bands, Spectrum and Wave pictures, two at once on two devices, the Settings device as the
+default, and the raw sample tap."""
+import os
+import sys
+import time
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gl_context import standalone_context  # noqa: E402
+
+from lumensynth import Host, audio, audio_host  # noqa: E402
+from lumensynth.audio import HOP, SPECTRUM_BINS, WINDOW  # noqa: E402
+from lumensynth.audio_host import AudioInService  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+
+W, H = 64, 8
+RATE = 48000.0
+DEVICES = [{"name": "Mic", "hostapi": 0, "max_input_channels": 1, "max_output_channels": 0, "default_samplerate": RATE},
+           {"name": "Line", "hostapi": 0, "max_input_channels": 2, "max_output_channels": 0, "default_samplerate": RATE}]
+APIS = [{"name": "Windows WASAPI"}]
+OUTPUTS = [{"name": "Speakers", "channels": 2}]
+
+
+def sine(freq, n, amplitude=1.0, start=0):
+    return amplitude * np.sin(2 * np.pi * freq * (np.arange(n) + start) / RATE)
+
+
+class StandIn:
+    def __init__(self, device, rate, channels, callback, finished):
+        self.device, self.rate, self.channels = device, rate, channels
+        self.callback, self.finished = callback, finished
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        self.finished()
+
+    def feed(self, mono):
+        x = np.repeat(np.asarray(mono, np.float32)[:, None], self.channels, axis=1)
+        for at in range(0, len(x), HOP):
+            part = np.ascontiguousarray(x[at:at + HOP])
+            self.callback(part, len(part), None, None)
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+@pytest.fixture
+def streams(monkeypatch):
+    """{device name: its stand-in stream}, as Audio Ins open them."""
+    opened = {}
+
+    def open_(device, rate, channels, callback, finished):
+        opened[device["name"]] = StandIn(device, rate, channels, callback, finished)
+        return opened[device["name"]]
+    monkeypatch.setattr(AudioInService, "stream_factory", staticmethod(open_))
+    monkeypatch.setattr(AudioInService, "query", (lambda: DEVICES, lambda: APIS))
+    monkeypatch.setattr(AudioInService, "outputs", staticmethod(lambda: OUTPUTS))
+    return opened
+
+
+def service(host, iid):
+    return next(s for s in host.graph.instances[iid].services if isinstance(s, AudioInService))
+
+
+def settle(host, iid, timeout=5.0):
+    """Wait until the instance's analysis has caught up with every whole hop fed."""
+    a = service(host, iid).audio
+    end = time.monotonic() + timeout
+    while a._written - a.analysed >= HOP:
+        assert time.monotonic() < end, "the analysis thread didn't catch up"
+        time.sleep(0.005)
+
+
+def patch(*instances, wires=()):
+    return {"format": 3, "instances": list(instances), "wires": list(wires)}
+
+
+def audio_in(iid, device, **params):
+    return {"id": iid, "module": "audio_in", "params": {"device": device, **params}}
+
+
+def test_audio_in_is_a_source_with_bands_spectrum_and_wave_and_four_ordered_edges(ctx):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        m = host.registry.get("audio_in")
+        assert [p.id for p in m.outputs] == ["bands", "spectrum", "wave"]
+        assert [m.parameter(e).default for e in audio_host.EDGES] == list(audio.DEFAULT_EDGES)
+    assert audio_host.edges({"edge_1": 4000, "edge_2": 20, "edge_3": 16000, "edge_4": 250}) == [20, 250, 4000, 16000]
+
+
+def test_its_measurements_come_under_its_name_and_bands_draws_them(ctx, streams):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.load_patch(patch(audio_in("mic_in", "Mic")))
+        host.run_frame()
+        streams["Mic"].feed(sine(100, WINDOW * 4))          # a full-scale 100 Hz sine: low
+        settle(host, "mic_in")
+        host.set_time(0.1)
+        host.run_frame()
+        measured = host.measured
+        assert measured.value("mic_in/low") > 0.95 and measured.value("mic_in/level") > 0.95
+        assert measured.value("mic_in/high") == 0
+        assert "audio/low" not in measured                  # the Settings audio is its own
+        bands = host.read_output("mic_in", "bands")
+        r, g, b, a = bands[0, 0]
+        assert r > 0.95 and b == 0 and a > 0.95 and np.allclose(bands, bands[0, 0])
+
+
+def test_spectrum_and_wave_draw_the_bins_and_samples_across(ctx, streams):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.load_patch(patch(audio_in("a1", "Mic")))
+        host.run_frame()
+        freq = 4 * RATE / WINDOW * 64                       # bin 256: the middle of the spectrum
+        streams["Mic"].feed(sine(freq, WINDOW * 4, 0.5))
+        settle(host, "a1")
+        host.run_frame()
+        spectrum = host.read_output("a1", "spectrum")
+        assert np.allclose(spectrum, spectrum[:1])           # every row the same
+        row = spectrum[0, :, 0]
+        assert abs(row.argmax() - W // 2) <= 1 and row[:W // 4].max() < 0.3     # a column shows one bin of 8
+        bins = np.frombuffer(service(host, "a1").native("spectrum").read(), np.float32)
+        assert len(bins) == SPECTRUM_BINS and bins.argmax() == 256 and bins[256] > 0.85   # -6 dBFS: 0.9, less the Hann window's spread
+        wave = np.frombuffer(service(host, "a1").native("wave").read(), np.float32)   # 8 samples a cycle
+        assert np.allclose(wave[-8:], 0.5 + 0.25 * np.sin(2 * np.pi * (np.arange(8) + WINDOW * 4 - 8) / 8), atol=1e-4)
+        picture = host.read_output("a1", "wave")            # a column shows one sample of 8: the same phase
+        expected = wave[((np.arange(W) + 0.5) / W * len(wave)).astype(int)]
+        assert np.allclose(picture[..., 0], expected[None, :], atol=1e-6) and np.allclose(picture[..., 3], 1)
+        native = service(host, "a1").native("shadertoy")
+        assert native.size == (SPECTRUM_BINS, 2)
+
+
+def test_two_audio_ins_on_two_devices_run_at_once_each_with_its_own_measurements(ctx, streams):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.load_patch(patch(audio_in("low_one", "Mic"), audio_in("high_one", "Line")))
+        host.run_frame()
+        for start in (0, WINDOW * 4):           # the second take, past the tones' onsets
+            streams["Mic"].feed(sine(100, WINDOW * 4, start=start))
+            streams["Line"].feed(sine(6000, WINDOW * 4, start=start))
+            settle(host, "low_one")
+            settle(host, "high_one")
+            host.set_time(0.1 + start / RATE)
+            host.run_frame()
+        m = host.measured
+        assert m.value("low_one/low") > 0.95 and m.value("low_one/high") == 0
+        assert m.value("high_one/high") > 0.95 and m.value("high_one/low") == 0
+
+
+def test_the_settings_device_is_the_default_and_an_output_device_can_be_chosen(ctx, streams):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.audio_settings = lambda: {"device": "Line", "api": "Windows WASAPI", "kind": "input"}
+        host.load_patch(patch({"id": "a1", "module": "audio_in"},
+                              audio_in("a2", "Speakers" + audio_host.OUTPUT_MARK)))
+        host.run_frame()
+        assert set(streams) == {"Line", "Speakers"}
+        assert streams["Speakers"].device["kind"] == "output"
+        assert service(host, "a1").report()["source"] == "Line"
+    assert audio_host.device_labels((lambda: DEVICES, lambda: APIS), lambda: OUTPUTS) == \
+        ["Mic", "Line", "Speakers" + audio_host.OUTPUT_MARK]
+
+
+def test_renaming_moves_its_measurements_and_a_live_edit_keeps_the_device_open(ctx, streams):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.load_patch(patch(audio_in("a1", "Mic")))
+        host.run_frame()
+        first = streams["Mic"]
+        host.apply_edits([{"op": "rename", "id": "a1", "name": "Drums"}])
+        host.run_frame()
+        streams["Mic"].feed(sine(100, WINDOW * 4))
+        settle(host, "a1")
+        host.set_time(0.1)
+        host.run_frame()
+        assert host.measured.value("Drums/low") > 0.95 and "a1/low" not in host.measured
+        host.apply_control_message("/lumensynth/a1/edge_2", [2000.0])     # no reopening
+        host.run_frame()
+        assert streams["Mic"] is first
+
+
+def test_the_raw_tap_reads_the_latest_samples_and_calls_subscribers_with_each_hop(ctx, streams):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.load_patch(patch(audio_in("a1", "Mic")))
+        host.run_frame()
+        tap = service(host, "a1").audio
+        got = []
+        unsubscribe = tap.subscribe(lambda samples, rate: got.append((samples, rate)))
+        x = np.arange(WINDOW * 2, dtype=np.float32) / (WINDOW * 4)
+        streams["Mic"].feed(x)
+        settle(host, "a1")
+        assert tap.samplerate == RATE
+        assert np.allclose(tap.read(100), x[-100:]) and len(tap.read(10 ** 9)) == len(x)
+        assert len(got) == len(x) // HOP and np.allclose(np.concatenate([g[0] for g in got]), x)
+        assert got[0][1] == RATE
+        unsubscribe()
+        streams["Mic"].feed(x[:HOP])
+        settle(host, "a1")
+        assert len(got) == len(x) // HOP
