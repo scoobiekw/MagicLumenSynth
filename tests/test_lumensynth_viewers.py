@@ -79,8 +79,9 @@ def test_the_viewer_module_has_one_picture_input_no_outputs_and_follows_and_refr
     m = Registry([MODULES_DIR]).get("viewer")
     assert [(p.id, p.kind) for p in m.inputs] == [("picture", "picture")]
     assert m.outputs == ()
-    assert m.parameter("follows").choices == ("its_wire", "last_preview")
+    assert m.parameter("follows").choices == ("its_wire", "last_preview", "output")
     assert m.parameter("follows").default == "its_wire"
+    assert m.parameter("output").type == "text" and m.parameter("output").default == "none"
     cap = m.parameter("refresh_cap")
     assert cap.unit == "fps" and cap.range == (1.0, 60.0) and cap.whole
 
@@ -167,3 +168,77 @@ def test_viewers_survive_a_patch_round_trip(ctx):
         host.load_patch(saved)
         assert host.patch() == saved
         assert host.viewers()["viewer1"]["refresh_cap"] == 15
+
+
+# Following an Output (#401): what is wired into that Output, named in the Viewer's pane.
+def following(output="out1"):
+    return {**RIG, "instances": RIG["instances"] + [
+        {"id": "viewer3", "module": "viewer", "name": "Composition", "params": {"follows": "output", "output": output}}],
+        "wires": RIG["wires"] + [{"from": ["flat3", "picture"], "to": ["viewer3", "picture"]}]}
+
+
+def test_a_viewer_following_an_output_shows_what_is_wired_into_it(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(following())
+        frame(host, 0.1)
+        v = host.viewers()["viewer3"]
+        assert v["shows"] == ("router1", "program")             # not its own wire (flat3)
+        assert v["output"] == {"id": "out1", "name": host.patch()["instances"][2]["name"]}
+        assert v["lost"] is None
+
+
+def test_an_effect_put_before_the_output_changes_what_a_viewer_following_it_shows(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(following())
+        frame(host, 0.1)
+        host.apply_edits([{"op": "insert_instance", "instance": {"module": "color", "id": "color1"},
+                           "on": ["out1", "picture"]}])
+        frame(host, 0.2)
+        assert shows(host, "viewer3") == ("color1", "picture")
+
+
+def test_a_shown_viewer_following_an_output_runs_what_feeds_that_output(ctx):
+    patch = following()
+    patch = {**patch, "wires": [w for w in patch["wires"] if w["to"] != ["out1", "picture"]]
+             + [{"from": ["flat5", "picture"], "to": ["out1", "picture"]}]}
+    with make_host(ctx) as host:
+        host.load_patch(patch)
+        host.watch(["viewer3"])
+        assert {"viewer3", "flat5"} <= frame(host, 0.1)
+        assert "flat3" not in frame(host, 0.2)                  # its own wire isn't read
+
+
+def test_a_viewer_whose_output_is_removed_falls_back_to_its_wire_and_says_so(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(following())
+        frame(host, 0.1)
+        host.apply_edits([{"op": "remove_instance", "id": "out1"}])
+        frame(host, 0.2)
+        v = host.viewers()["viewer3"]
+        assert v["shows"] == ("flat3", "picture") and v["output"] is None and v["lost"] == "out1"
+        host.apply_edits([{"op": "undo"}])                      # the Output back: followed again
+        assert host.viewers()["viewer3"]["shows"] == ("router1", "program")
+
+
+def test_a_viewer_following_no_output_or_one_that_isnt_an_output_shows_its_wire(ctx):
+    for name in ("none", "flat1", "viewer1"):
+        with make_host(ctx) as host:
+            host.load_patch(following(name))
+            v = host.viewers()["viewer3"]
+            assert v["shows"] == ("flat3", "picture") and v["output"] is None
+            assert v["lost"] == (None if name == "none" else name)
+
+
+def test_a_viewer_follows_its_output_to_a_new_id(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(following())
+        host.rename_instance("out1", "main_out")
+        assert host.viewers()["viewer3"]["output"]["id"] == "main_out"
+        assert next(i for i in host.patch()["instances"] if i["id"] == "viewer3")["params"]["output"] == "main_out"
+
+
+def test_a_patch_from_before_following_outputs_opens_as_it_did(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(RIG)                                    # its Viewers name no output
+        assert host.viewers()["viewer1"]["shows"] == ("flat3", "picture")
+        assert host.viewers()["viewer1"]["output"] is None and host.viewers()["viewer1"]["lost"] is None

@@ -341,6 +341,7 @@ from .viewer_feed import GpuReadback
 from .viewer_feed import ViewerFeed
 from .viewer_feed import accept_key
 from .viewers import FOLLOWS_LABELS
+from .viewers import is_viewer
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -506,6 +507,16 @@ def _keys(projectors):
     if isinstance(projectors, str):
         projectors = projectors.split(",")
     return [str(k) for k in (projectors or []) if str(k)]
+
+
+def _follows_label(viewer):
+    """What a Viewer's pane says it follows (Host.viewers' entry): the Output's name for one
+    following an Output, else its choice's label; its wire, saying so, when that Output is gone."""
+    if viewer["output"] is not None:
+        return viewer["output"]["name"]
+    if viewer["lost"] is not None:
+        return f"its wire (its Output {viewer['lost']} is gone)"
+    return FOLLOWS_LABELS["its_wire" if viewer["follows"] == "output" else viewer["follows"]]
 
 
 class App:
@@ -958,6 +969,8 @@ class App:
                               "bypassed": bool(inst is not None and host.graph.bypassed(inst)),
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,
+                              **({"names_output": "output", "outputs": [{"name": o, "label": name} for o, name in
+                                                                         self.outputs(host)]} if inst and is_viewer(inst) else {}),
                               **({"full_screen": True, "names_display": "display",
                                   "displays": host.sends.screens.display_list()} if full_screen else {}),
                               **({"source": status["sources"].get(raw["id"]),
@@ -1011,7 +1024,9 @@ class App:
                          "error": host.midi_map.error}}
 
     def viewer_state(self, host):
-        """The patch's Viewers as the page shows them: [{"id", "name", "follows", "refresh_cap"
+        """The patch's Viewers as the page shows them: [{"id", "name", "follows", "follows_label"
+        (what its pane says it follows: "its wire", "last preview", the name of the Output it
+        follows, or that the Output it followed is gone, #401), "refresh_cap"
         (fps, capped at the Output rate), "shows" (an instance id or None), "picks" ("hue" when it
         shows a Tracker's picture, "colour" a Key's, else False: a click on its pane picks the
         dye's hue or the key colour, /lumensynth/<instance>/pick),
@@ -1025,6 +1040,7 @@ class App:
         out = []
         for vid, v in host.viewers().items():
             out.append({"id": vid, "name": names.get(vid, vid), "follows": v["follows"],
+                        "follows_label": _follows_label(v),
                         "refresh_cap": min(float(v["refresh_cap"]), float(self.fps)),
                         "shows": v["shows"][0] if v["shows"] else None,
                         "picks": pickers.get(v["shows"][0], False) if v["shows"] and v["shows"][1] == "picture" else False,

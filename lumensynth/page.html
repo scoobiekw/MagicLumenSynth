@@ -619,19 +619,23 @@ function control(inst, p) {
     update = q => { if (document.activeElement !== c) c.value = q.value; };
   } else {
     const t = Object.assign(document.createElement("input"), {type: "text"});
-    // A source module's sources found, or a Full Screen's displays connected: a datalist suggests
-    // them while typing (it shows only those matching what the field holds), and the pick beside
-    // it always lists them all; picking one sets the field as typing it would.
-    const offer = p.id === inst.names_source ? "sources" : p.id === inst.names_display ? "displays" : null;
+    // A source module's sources found, a Full Screen's displays connected, or a Viewer's Outputs to
+    // follow (#401): a datalist suggests them while typing (it shows only those matching what the
+    // field holds), and the pick beside it always lists them all; picking one sets the field as
+    // typing it would.
+    const offer = p.id === inst.names_source ? "sources" : p.id === inst.names_display ? "displays"
+                : p.id === inst.names_output ? "outputs" : null;
     let pick = null;
     if (offer) {
       const list = Object.assign(document.createElement("datalist"), {id: `${offer}-${inst.id}`});
       t.setAttribute("list", list.id);
       t.title = offer === "sources" ? (inst.any_source === "settings" ? `"settings" takes the device chosen in the Audio settings`
                                        : `"any" takes the first ${inst.receives_over} source found; part of a name finds it too`)
-                                    : "The display to fill: its name, or its number in the list";
+              : offer === "outputs" ? "The Output to follow (its id), when Follows is an Output: the Viewer shows what is wired into it"
+              : "The display to fill: its name, or its number in the list";
       pick = Object.assign(document.createElement("select"),
-                                 {id: `pick-${offer}-${inst.id}`, className: "pick", title: `Every ${offer === "sources" ? "source found" : "display connected"}`});
+                                 {id: `pick-${offer}-${inst.id}`, className: "pick",
+                                  title: `Every ${offer === "sources" ? "source found" : offer === "outputs" ? "Output in the patch" : "display connected"}`});
       pick.onchange = () => {
         if (!pick.value) return;
         t.value = pick.value;
@@ -2111,6 +2115,15 @@ function render(s) {
         fillPick(`pick-displays-${inst.id}`, inst.displays.map(d => new Option(d.label, d.name)));
       }
     }
+    if (inst.names_output) {          // a Viewer: the Outputs it can follow (#401)
+      const list = document.getElementById(`outputs-${inst.id}`);
+      const want = JSON.stringify(inst.outputs);
+      if (list && list.dataset.names !== want) {
+        list.dataset.names = want;
+        list.replaceChildren(...inst.outputs.map(o => new Option(o.label, o.name)));
+        fillPick(`pick-outputs-${inst.id}`, inst.outputs.map(o => new Option(o.label, o.name)));
+      }
+    }
     if (inst.sends_over) {
       const o = inst.output;
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
@@ -3295,7 +3308,7 @@ const viewerPanes = (() => {
       p.canvas.classList.toggle("picks", !!p.tracker);
       p.canvas.title = !p.tracker ? "" : v.picks === "colour" ? "Click the screen to set this Key's key colour"
                                                              : "Click the dye to set this Tracker's hue";
-      const what = choiceLabel(v.follows);
+      const what = v.follows_label || choiceLabel(v.follows);     // an Output's name, when it follows one (#401)
       p.label.textContent = v.name;
       p.label.append(Object.assign(document.createElement("span"), {className: "unit",
         textContent: `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`}));

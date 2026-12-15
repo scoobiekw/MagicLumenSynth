@@ -204,8 +204,9 @@ Only what is on air or watched runs (on_air.py): an instance whose picture reach
 instance the window shows (watch) or a Router's selected Program or Preview input. The rest is
 idle and does no GPU work, while its glides, rates and modulators move on; status()["ran"] says
 what ran, and status()["on_air"] which of it was on air.
-A Viewer (viewers.py) shows its wire or the last Preview (the last Router Preview change, or the
-instance last clicked: choose_preview); viewers() says what each shows. A Viewer in watch (a
+A Viewer (viewers.py) shows its wire, the last Preview (the last Router Preview change, or the
+instance last clicked: choose_preview) or what is wired into an Output it follows (#401: its wire
+again when that Output is gone); viewers() says what each shows. A Viewer in watch (a
 shown one) runs what it shows; an unshown one keeps nothing running.
 Measurements (measurements.py) are numbers inputs keep up to date on threads of their own, in
 the host's `measurements` store: set_time takes one snapshot a frame, which every Follower sees.
@@ -303,7 +304,10 @@ from .services import MappingService
 from .store import read_json
 from .store import write_json
 from .viewers import LastPreview
+from .viewers import follow_rename
+from .viewers import followed
 from .viewers import is_viewer
+from .viewers import lost
 from .viewers import shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
@@ -2638,6 +2642,8 @@ class Host:
                 self.fields[perform_module.FIELD] = perform_module.rename(self.fields[perform_module.FIELD], inst.id, new)
             if "layout" in self.fields:                     # a Viewer's pane follows it
                 self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
+            if new != inst.id:                              # Viewers following it follow it (#401)
+                follow_rename(self.graph.instances, inst.id, new)
             self.graph.rename(inst.id, new)
             if new != inst.id:              # the history's steps name the old id
                 self._graph_history.clear()
@@ -3372,14 +3378,23 @@ class Host:
 
     def viewers(self):
         """The patch's Viewers (viewers.py): {viewer id: {"follows", "refresh_cap" (fps), "shows":
-        (instance id, output port) or None}}, in patch order."""
+        (instance id, output port) or None, "output": {"id", "name"} of the Output it follows or
+        None, "lost": the id of an Output it names but can't follow (gone: it shows its wire) or
+        None}}, in patch order."""
         with self.lock:
             if self.graph is None:
                 return {}
-            chosen = self.last_preview.source(self.graph)
-            return {inst.id: {"follows": inst.values.targets["follows"],
-                              "refresh_cap": inst.values.targets["refresh_cap"], "shows": shows(inst, chosen)}
-                    for inst in self.graph.instances.values() if is_viewer(inst)}
+            chosen, everyone = self.last_preview.source(self.graph), self.graph.instances
+            out = {}
+            for inst in everyone.values():
+                if is_viewer(inst):
+                    o = followed(inst, everyone)
+                    out[inst.id] = {"follows": inst.values.targets["follows"],
+                                    "refresh_cap": inst.values.targets["refresh_cap"],
+                                    "shows": shows(inst, chosen, everyone),
+                                    "output": {"id": o.id, "name": o.name} if o is not None else None,
+                                    "lost": lost(inst, everyone)}
+            return out
 
     def refresh(self, instance_ids):
         """Bring idle instances' outputs up to the last frame by running them (and what feeds
