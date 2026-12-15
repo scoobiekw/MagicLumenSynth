@@ -374,6 +374,10 @@ _Avoid_: active, live, enabled
 File > Settings' level, Low, Medium or High: how exactly frames are drawn against how fast. It sets how picture wires are kept (16- or 32-bit) and, at Low, how often previews run.
 _Avoid_: performance mode, LOD, resolution, Draft/Show, preset (one module's settings); a module has no quality of its own
 
+**Interface size**:
+View > Interface size, 100, 125 or 150 %: the page's text and controls in every window, bigger for a dark stage at arm's length. Kept in the settings folder, never in the patch. It doesn't change the pictures the Outputs send.
+_Avoid_: zoom (the node graph's own view), scale, UI scale, font size
+
 **Mix**:
 An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Delay, Edges, Feedback, Geometry, Key).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
