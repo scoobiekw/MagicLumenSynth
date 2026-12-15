@@ -209,6 +209,19 @@ class Buffer:
             obj.release()
 
 
+def compile_errors(ctx, shader):
+    """[(pass target, the GL compiler's log)] for the passes of `shader` (a module's
+    manifest.shader) that don't compile in `ctx`: [] when all do. What File > Paste Shadertoy
+    shader checks before it keeps one (GL work: on the frame thread)."""
+    failed = []
+    for p in shader.passes:
+        try:
+            ctx.program(vertex_shader=p.vertex, fragment_shader=p.fragment).release()
+        except moderngl.Error as e:
+            failed.append((p.target, str(e)))
+    return failed
+
+
 class ShaderService:
     """Runs an instance's shader (manifest.shader) before its pass; see the module docstring."""
     watched = False

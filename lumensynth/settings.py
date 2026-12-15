@@ -15,7 +15,9 @@ Blackout fades over (read_blackout, write_blackout: blackout.py); dmx.json and
 audio.json, DMX in's and audio in's settings (read_dmx, read_audio); folders.json, the folders
 added by hand: "ffgl", those File > FFGL plugins scans beside the Shaders folder's FFGL, and
 "import", those File > Import shaders looks in beside the usual places (read_folders,
-write_folders). store.py reads and writes what else is kept here.
+write_folders); interface.json, View > Interface size (read_interface, write_interface: #406);
+mouse.json, View > Background drag (read_mouse, write_mouse: #260).
+store.py reads and writes what else is kept here.
 """
 import copy
 import os
@@ -64,6 +66,16 @@ DEFAULT_BLACKOUT = {"beats": blackout.DEFAULT_BEATS}  # beats of the master cloc
 # input trim in dB, and the four band edges in Hz (low, mid and high lie between them).
 DEFAULT_AUDIO = {"device": "", "api": "", "kind": "input", "trim": 0.0, "edges": [20.0, 250.0, 4000.0, 16000.0]}
 AUDIO_KINDS = ("input", "output")
+INTERFACE = "interface.json"
+# View > Interface size (#406): the page's text and controls at this percentage, in every window.
+INTERFACE_SIZES = (100, 125, 150)
+DEFAULT_INTERFACE = {"size": 100}
+MOUSE = "mouse.json"
+# View > Background drag (#260): what a plain drag on the node graph's background does, draw the
+# selection box ("select") or pan the view ("pan", as before #260). The keybinding editor's Mouse
+# navigation takes it over (#455).
+BACKGROUND_DRAGS = ("select", "pan")
+DEFAULT_MOUSE = {"background_drag": "select"}
 AUDIO_TRIM = (-24.0, 24.0)
 AUDIO_EDGES = (10.0, 24000.0)
 FOLDERS = "folders.json"
@@ -366,6 +378,64 @@ def write_blackout(folder, doc):
     """Keep the Blackout setting (check_blackout's; raises ValueError for one that won't do)."""
     doc = check_blackout(doc)
     write_json(os.path.join(folder, BLACKOUT), doc)
+    return doc
+
+
+def check_interface(doc):
+    """The Interface size as it will be kept: {"size": one of INTERFACE_SIZES, a percentage}; left
+    out, the default. Raises ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_INTERFACE):
+        raise ValueError(f"the interface setting must have {sorted(DEFAULT_INTERFACE)}")
+    size = {**DEFAULT_INTERFACE, **doc}["size"]
+    try:
+        n = None if isinstance(size, bool) else int(str(size).strip().rstrip("%"))
+    except ValueError:
+        n = None
+    if n not in INTERFACE_SIZES:
+        raise ValueError(f"the interface size must be one of {', '.join(f'{s} %' for s in INTERFACE_SIZES)}, not {size!r}")
+    return {"size": n}
+
+
+def read_interface(folder):
+    """The Interface size kept in the settings folder (interface.json), else DEFAULT_INTERFACE
+    (also for a file that is damaged or holds a size that won't do)."""
+    try:
+        return check_interface(read_json(os.path.join(folder, INTERFACE), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_INTERFACE)
+
+
+def write_interface(folder, doc):
+    """Keep the Interface size (check_interface's; raises ValueError for one that won't do)."""
+    doc = check_interface(doc)
+    write_json(os.path.join(folder, INTERFACE), doc)
+    return doc
+
+
+def check_mouse(doc):
+    """The mouse setting as it will be kept: {"background_drag": one of BACKGROUND_DRAGS}; left
+    out, the default. Raises ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_MOUSE):
+        raise ValueError(f"the mouse setting must have {sorted(DEFAULT_MOUSE)}")
+    drag = {**DEFAULT_MOUSE, **doc}["background_drag"]
+    if drag not in BACKGROUND_DRAGS:
+        raise ValueError(f"a drag on the background must {' or '.join(BACKGROUND_DRAGS)}, not {drag!r}")
+    return {"background_drag": drag}
+
+
+def read_mouse(folder):
+    """The mouse setting kept in the settings folder (mouse.json), else DEFAULT_MOUSE (also for a
+    file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_mouse(read_json(os.path.join(folder, MOUSE), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_MOUSE)
+
+
+def write_mouse(folder, doc):
+    """Keep the mouse setting (check_mouse's; raises ValueError for one that won't do)."""
+    doc = check_mouse(doc)
+    write_json(os.path.join(folder, MOUSE), doc)
     return doc
 
 

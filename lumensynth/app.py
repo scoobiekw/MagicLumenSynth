@@ -70,7 +70,9 @@ HTTP API (JSON in and out):
                               the Group library ("group_library": GroupLibrary.listing),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
-                              Host.layout), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
+                              Host.layout), the Interface size ("interface": {"size"}, View >
+                              Interface size; also while there is no Host), the mouse setting
+                              ("mouse": {"background_drag"}, View > Background drag), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be),
                               what its Undo and Redo would take ("history": Host.history), the
                               modules' histories' GPU memory ("history_memory": {"used", "budget"
@@ -210,19 +212,27 @@ HTTP API (JSON in and out):
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS); "blackout": {"beats"} (settings.read_blackout),
-                              "blackout_default", "blackout_range"}
+                              "blackout_default", "blackout_range"; "interface": {"size"}
+                              (settings.read_interface), "interface_sizes"; "mouse":
+                              {"background_drag"} (settings.read_mouse), "background_drags"}
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom"}, "history": {"budget_gb"}, "quality": {"level"},
-                              "blackout": {"beats"}} (any of them):
+                              "blackout": {"beats"}, "interface": {"size"},
+                              "mouse": {"background_drag"}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
                               to the budget (settings.write_history) and draw at the Quality
                               (Host.set_quality) and fade the Blackout over those beats
-                              (Host.set_blackout); {"ok", "ports", "frame_rate",
-                              "history", "quality", "blackout"} or {"ok": false, "error"}, keeping nothing
+                              (Host.set_blackout) and show the page at the Interface size (View >
+                              Interface size, #406: settings.write_interface; every window's page
+                              follows state's "interface") and drag the node graph's background
+                              as kept (View > Background drag, #260: settings.write_mouse; state's
+                              "mouse"); {"ok", "ports", "frame_rate", "history", "quality",
+                              "blackout", "interface", "mouse"} or {"ok": false, "error"},
+                              keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
 import base64
@@ -233,6 +243,7 @@ import json
 import logging
 import os
 import queue
+import re
 import socket
 import socketserver
 import threading
@@ -303,6 +314,7 @@ from .host import STAGE_WHITE_RANGE
 from .host import SWAP_ADDRESS
 from .host import TAP
 from .host import Host
+from .host import armable
 from .host import canvas_size
 from .link_clock import open_session as open_link_session
 from .live import AUTO
@@ -367,6 +379,7 @@ NO_GL_ERROR = "MagicLumenSynth isn't drawing: it was started with --no-gl"   # A
 PORT_TRIES = 20
 PREVIEW_FPS = 15
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
+PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a paste to compile (a big one, a slow driver)
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
 FULL_KEY = "full:"              # the previews' key of an Output's full preview: "full:<id>"
 CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]   # Edit > Canvas size; any
@@ -553,6 +566,8 @@ class App:
         first_run.settle(folder)                # before the last patch is kept: a folder from before the note
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
+        self.interface = settings.read_interface(folder)    # View > Interface size (#406)
+        self.mouse = settings.read_mouse(folder)            # View > Background drag (#260)
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
         self._auto = False                      # whether Automatic chose the last frame's rate
         self.fps = fps or (FPS if kept["rate"] == AUTO else kept["rate"])     # the rate now
@@ -856,7 +871,9 @@ class App:
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
-                "first_run": first_run.note(self.folder)}     # the first-run note, None once dismissed
+                "first_run": first_run.note(self.folder),     # the first-run note, None once dismissed
+                "interface": dict(self.interface),      # View > Interface size, from the first paint (#406)
+                "mouse": dict(self.mouse)}              # View > Background drag (#260)
 
     @property
     def frame_rate(self):
@@ -908,7 +925,9 @@ class App:
                 "quality_levels": [{"id": k, "name": q.name, "says": q.says} for k, q in quality.LEVELS.items()],
                 "blackout": (dict(self.host.blackout_setting) if self.host is not None
                              else settings.read_blackout(self.folder)),
-                "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS)}
+                "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS),
+                "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
+                "mouse": dict(self.mouse), "background_drags": list(settings.BACKGROUND_DRAGS)}
 
     def save_settings(self, body):
         """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
@@ -919,6 +938,8 @@ class App:
             kept = settings.check_history(body.get("history")) if "history" in body else None
             level = settings.check_quality(body.get("quality")) if "quality" in body else None
             fade = settings.check_blackout(body.get("blackout")) if "blackout" in body else None
+            size = settings.check_interface(body.get("interface")) if "interface" in body else None
+            mouse = settings.check_mouse(body.get("mouse")) if "mouse" in body else None
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -938,6 +959,10 @@ class App:
                 host = self.host
                 out["blackout"] = (host.set_blackout(fade) if host is not None
                                    else settings.write_blackout(self.folder, fade))
+            if size is not None:
+                self.interface = out["interface"] = settings.write_interface(self.folder, size)
+            if mouse is not None:
+                self.mouse = out["mouse"] = settings.write_mouse(self.folder, mouse)
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -956,6 +981,7 @@ class App:
                "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.names(),
                "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
+               "interface_size": self.interface["size"], "background_drag": self.mouse["background_drag"],
                "group_library": host.group_library.names() if host is not None else [],
                "unsaved": host is not None and host.unsaved()}
         if host is not None and host.graph is not None:
@@ -972,7 +998,8 @@ class App:
     def state(self):
         host = self.host
         if host is None or host.graph is None:          # no GL, or the app is stopping
-            return {"host_error": self.host_error, "instances": [], "frame": self.frame}
+            return {"host_error": self.host_error, "instances": [], "frame": self.frame,
+                    "interface": dict(self.interface), "mouse": dict(self.mouse)}
         status, patch = host.status(), host.patch()
         instances = []
         for raw in patch["instances"]:
@@ -989,12 +1016,13 @@ class App:
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name, "module_id": m.id,
                               **({"about": [list(a) for a in m.about]} if m.about else {}),
                               **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
+                              **({"pasted": True} if shader_sources.is_pasted(m) else {}),    # Edit code
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
                               "on_air": raw["id"] in status["on_air"],
                               "tally": status["tally"].get(raw["id"], "idle"),     # on_air, previewed, idle (#396)
-                              **({"pending": host.pending(raw["id"])} if inst and is_bus_router(inst) or
-                                 inst and is_matrix(inst) else {}),        # its Take armed (#395)
+                              **({"pending": host.pending(raw["id"])} if inst and any(armable(inst, p) for p in
+                                 inst.manifest.triggers) else {}),          # its Take or Auto armed (#395, #167)
                               "bypassed": bool(inst is not None and host.graph.bypassed(inst)),
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,
@@ -1040,7 +1068,7 @@ class App:
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "unsaved": host.unsaved(patch),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
-                "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
+                "layout": host.layout(), "interface": dict(self.interface), "mouse": dict(self.mouse), "selection": dict(self.selection), "graph": node_graph.describe(host),
                 "history": host.history(), "perform": host.perform(),
                 "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
@@ -1085,17 +1113,18 @@ class App:
         "files": [{"name", "data": base64}, ...]} for a file picked in the page (files: an ISF
         shader's .vs and IMPORTED images, or the images a preset's shaders read, picked with it); or {"name",
         "tabs": {"Image": code, "Buffer A": code, ..., "Common": code}} for Shadertoy code pasted
-        tab by tab. {"ok", "module", "missing": [images a preset reads that weren't found: they
-        read black]} or {"ok": false, "error"}."""
+        tab by tab (_add_pasted). {"ok", "module", "missing": [images a preset reads that weren't
+        found: they read black]} or {"ok": false, "error"}. {"code": instance id}: the code its pasted
+        shader was pasted with, for Edit code: {"ok", "module", "name", "tabs"} or {"ok": false, "error"}."""
         missing = []
+        if body.get("code") is not None:
+            return self._pasted_code(host, str(body["code"]))
+        if isinstance(body.get("tabs"), dict) and not body.get("path"):
+            return self._add_pasted(host, body)
         try:
             if body.get("path"):
                 filename, text, extra = shader_sources.from_path(str(body["path"]))
                 module = host.add_shader(filename, text, extra, missing)
-            elif isinstance(body.get("tabs"), dict):
-                name = str(body.get("name") or "").strip() or "pasted"
-                tabs = {str(k): str(v) for k, v in body["tabs"].items()}
-                module = host.add_shader(name + ".json", shader_sources.pasted(tabs, name))
             else:
                 extra = {str(f.get("name", "")): base64.b64decode(str(f.get("data", "")))
                          for f in body.get("files") or () if isinstance(f, dict)}
@@ -1105,6 +1134,56 @@ class App:
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the shader: {e}"}
         return {"ok": True, "module": module, "missing": missing}
+
+    def _add_pasted(self, host, body):
+        """add_shader's {"name", "tabs", "edit"?}: Shadertoy code pasted tab by tab, compiled first
+        (on the frame thread) and kept only if every pass compiles, under the name typed (the
+        add menu's, the box's and the dialog's: "pasted" if none). "edit": the module id of the
+        pasted shader whose code this is (Edit code): kept under the same name it replaces it, and
+        its boxes run it. {"ok", "module", "name", "missing": []}, or {"ok": false, "error",
+        "errors": [{"tab", "line", "text"}]} (shader_sources.pasted_errors) when it doesn't
+        compile: nothing is kept. "warning": kept, but its boxes couldn't move to it (Edit code)."""
+        name = " ".join(str(body.get("name") or "").split()) or "pasted"
+        stem = re.sub(r"[\\/]+", "_", name)               # a name, not a path
+        tabs = {str(k): str(v) for k, v in body["tabs"].items() if str(v).strip()}
+        text = shader_sources.pasted(tabs, name)
+        editing = str(body.get("edit") or "")
+
+        def check():
+            try:
+                m = shader_sources.load_shadertoy(text, stem)
+                if editing and m.id != editing:
+                    return {"ok": False, "error": f"Edit code keeps the shader's name: {m.id} isn't {editing}"}
+                failed = host.shader_errors(m)
+                if failed:
+                    errors = shader_sources.pasted_errors(tabs, failed)
+                    return {"ok": False, "errors": errors, "error": f"{name} doesn't compile: " + "; ".join(
+                        f"{e['tab']}" + (f" line {e['line']}" if e["line"] else "") + f": {e['text']}" for e in errors)}
+                module = host.add_shader(stem + ".json", text, replace=bool(editing))
+            except ValueError as e:                         # ManifestError is a ValueError
+                return {"ok": False, "error": str(e)}
+            except OSError as e:
+                return {"ok": False, "error": f"couldn't keep the shader: {e}"}
+            out = {"ok": True, "module": module, "name": m.name, "missing": []}
+            try:
+                if editing:                                 # kept: now its boxes run it
+                    host.repin(module, f"Edit the code of {name}")
+            except Exception as e:                          # kept, but the boxes run what they ran
+                out["warning"] = f"{name} is saved, but its boxes couldn't move to it: {e}"
+            return out
+        ok, result = self.on_frame_thread(check, timeout=PASTE_COMPILE_WAIT)
+        return result if ok else {"ok": False, "error": result}
+
+    @staticmethod
+    def _pasted_code(host, iid):
+        """add_shader's {"code": instance id}: the code the box's pasted shader (the version it
+        runs) was pasted with."""
+        graph = host.graph
+        inst = graph.instances.get(iid) if graph is not None else None
+        pasted = shader_sources.pasted_tabs(inst.manifest) if inst is not None else None
+        if pasted is None:
+            return {"ok": False, "error": f"{iid} isn't a box of a pasted Shadertoy shader"}
+        return {"ok": True, "module": inst.manifest.id, "name": pasted[0], "tabs": pasted[1]}
 
     @needs_host
     def import_shaders(self, host, body=None):

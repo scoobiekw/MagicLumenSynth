@@ -27,10 +27,10 @@ def menu_source():
     """The page's menuSearch and menubar, as written there; menubar also hands out its key handler."""
     text = page()
     start = text.index("function menuSearch(")
-    end_mark = "  return {start, refresh, popup, dialog, runAction};\n})();"
+    end_mark = "  return {start, refresh, popup, dialog, editShaderCode, runAction};\n})();"
     end = text.index(end_mark, start) + len(end_mark)
-    return text[start:end].replace("return {start, refresh, popup, dialog, runAction};",
-                                   "return {start, refresh, popup, dialog, runAction, onKey};")
+    return text[start:end].replace("return {start, refresh, popup, dialog, editShaderCode, runAction};",
+                                   "return {start, refresh, popup, dialog, editShaderCode, runAction, onKey};")
 
 
 DOM = """
@@ -52,6 +52,7 @@ class El {
 const window = globalThis, innerWidth = 1000, innerHeight = 800, WINDOW = "main";
 const document = {createElement: t => new El(t), body: new El("body"), activeElement: null};
 const $ = () => new El("div");
+const uiZoom = () => 1, unzoom = v => v;      // the page's Interface size (#406): 100 %
 """
 
 # the add menu's shape (node_graph.add_menu): categories, Shaders' folders nested, then the Groups
