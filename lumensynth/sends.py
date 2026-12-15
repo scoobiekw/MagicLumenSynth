@@ -240,7 +240,8 @@ class NdiSender:
             self._release_buffers()
             self._make(texture.ctx, w, h)
         if self._pending is not None:                   # read last frame: done on the GPU by now
-            self._pass_on(self._pending, w, h)
+            pending, self._pending = self._pending, None        # if it won't map, the next frame goes on
+            self._pass_on(pending, w, h)
         self._unmap_sent()              # after: mapped now are at most the one read and the one waiting
         free = next(i for i in range(len(self._buffers)) if i not in self._mapped)
         self._draw_packed(texture)
@@ -330,14 +331,13 @@ class NdiSender:
             self.sender, self._shape, sender = None, None, self.sender
             sender.close()
 
-    def _release_buffers(self):
+    def _release_buffers(self, timeout=5):
         """Release the pixel buffers and packing pass, once the thread has let go of them: a frame
-        waiting is dropped, one being read is waited for (a send's copy)."""
+        waiting is dropped, one being read is waited for (a send's copy), `timeout` s at most."""
         with self._cond:
             self._job = None
-            self._cond.wait_for(lambda: self._reading is None or self._stopped)
-            if self._reading is not None:   # the thread hangs in NDI, reading one: leave them to it
-                self._buffers, self._mapped = [], set()
+            if not self._cond.wait_for(lambda: self._reading is None, timeout):
+                self._buffers, self._mapped = [], set()     # NDI hangs in a send: leave them to it
         for i in list(self._mapped):
             self._unmap(i)
         for obj in (*self._buffers, *(self._pack or ())):
@@ -351,7 +351,7 @@ class NdiSender:
         self._thread.join(timeout=5)
         if not self._thread.is_alive():         # else NDI hangs in a send: leave the stream to it
             self._close()
-        self._release_buffers()
+        self._release_buffers(timeout=0)        # joined, or waited for already
 
 
 def open_sender(system, name):

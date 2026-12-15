@@ -331,6 +331,19 @@ def ndi_picture(data, fourcc, w, h):
     return np.dstack([rgb, b[w * h * 2:].reshape(h, w)])
 
 
+def uyva(picture):
+    """`picture` ((h, w, 4) uint8 RGBA, top row first) as the UYVA bytes NDI Out should send:
+    UYVY (BT.709, studio range, each two pixels' chroma averaged), then the alpha plane."""
+    kr, kb = 0.2126, 0.0722
+    luma = np.array([kr, 1 - kr - kb, kb])
+    c = picture[..., :3] / 255
+    pair = (c[:, 0::2] + c[:, 1::2]) / 2
+    y, yc = 16 + 219 * (c @ luma), pair @ luma
+    u, v = 128 + 224 * (pair[..., 2] - yc) / (2 * (1 - kb)), 128 + 224 * (pair[..., 0] - yc) / (2 * (1 - kr))
+    uyvy = np.clip(np.floor(np.stack([u, y[:, 0::2], v, y[:, 1::2]], -1) + 0.5), 0, 255).astype(np.uint8)
+    return np.concatenate([uyvy.ravel(), picture[..., 3].ravel()])
+
+
 class FakeNdi:
     """Stands in for cyndilib's Sender and VideoSendFrame: records each stream opened (its name,
     size, rate, whether it is clocked, its colour form) and the frames written to it, as a
@@ -352,7 +365,7 @@ class FakeNdi:
 
         class Sender:
             def __init__(self, name, clock_video=True):
-                self.name, self.clock_video, self.frames, self.closed = name, clock_video, [], False
+                self.name, self.clock_video, self.frames, self.raw, self.closed = name, clock_video, [], [], False
                 fake.streams.append(self)
 
             def set_video_frame(self, frame):
@@ -362,6 +375,7 @@ class FakeNdi:
                 pass
 
             def write_video_async(self, data):
+                self.raw.append(np.array(data, np.uint8))
                 self.frames.append(ndi_picture(data, self.frame.fourcc, *self.frame.size))
 
             def close(self):
@@ -400,8 +414,8 @@ def test_an_ndi_stream_goes_a_frame_late_right_way_up_and_reopens_for_a_new_size
         assert [(s.name, s.clock_video, s.frame.size, s.frame.rate, s.frame.fourcc, len(s.frames))
                 for s in fake.streams] == [("Stage", False, (W, H), Fraction(60), "UYVA", 2)]   # unclocked, a frame late
         sent = fake.streams[0].frames[-1]
-        off = np.abs(sent.astype(int) - host.sent_frame("out1"))
-        assert np.median(off) <= 1 and (off[..., 3] == 0).all()           # the picture doesn't move
+        off = np.abs(fake.streams[0].raw[-1].astype(int) - uyva(host.sent_frame("out1")))
+        assert off.max() <= 1                                               # the picture doesn't move
         assert sent[0, 0, 1] > 200 and sent[-1, 0, 1] < 50                 # top row first
         host.sends.frame_rate = 30                      # the app's rate (Automatic chose it)
         frames(1)
