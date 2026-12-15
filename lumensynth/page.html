@@ -88,7 +88,7 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
   .dot.alive { background: var(--good); }
   .sources .name { flex: 1; } .sources .bpm, .clock-source .bpm { color: var(--dim); font-variant-numeric: tabular-nums; }
-  .clock-source { margin: 6px 0; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .clock-source { margin: 6px 0; display: flex; gap: 6px; align-items: center; }
   button { background: #22262d; color: var(--text); border: 1px solid #343a43; border-radius: 4px; padding: 3px 9px; cursor: pointer; font: inherit; }
   button:hover { border-color: var(--accent); }
   button.small { padding: 0 5px; }
@@ -500,8 +500,9 @@
     <div class="box" id="clock">
       <h2>Master clock</h2>
       <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span class="beat-label" title="The master clock's bar, and the beat in it">bar <span id="clockBar">-</span> beat <span id="beat">-</span></span><span id="pulse"></span></div>
-      <div class="clock-source" title="The source leading the master clock. Which leads when several are there: File > Settings > Clock sources (click to open it)">
-        Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span></div>
+      <div class="clock-source" title="The source leading the master clock. Which leads when several are there: File > Settings > Clock sources">
+        Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span>
+        <button class="small" id="clockOrder" title="Which source leads when several are there: File > Settings > Clock sources">Order…</button></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <button id="tap" title="Tap tempo">Tap</button>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
@@ -2581,6 +2582,7 @@ async function boot() {
   for (let n = 1; n <= CFG.max_beats_per_bar; n++) $("beatsPerBar").append(new Option(n, n));
   $("beatsPerBar").onchange = e => send(CFG.control.beats_per_bar, Number(e.target.value));
   $("tap").onclick = () => send(CFG.control.tap);
+  $("clockOrder").onclick = () => menubar.settings("Clock sources");
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
   keyBindings.set(CFG.keys);                          // until the menu brings it, kept fresh
@@ -3087,30 +3089,30 @@ const menubar = (() => {
     const st = await api("/api/settings");
     const tabs = settingsTabs(), panels = {}, buttons = {}, KEPT = "lumensynth.settings.tab";
     const bar = Object.assign(document.createElement("div"), {className: "settings-tabs"});
-    bar.setAttribute("role", "tablist");
     const box = document.createElement("div");
     box.append(bar);
     const openTab = name => {
       localStorage.setItem(KEPT, name);
       for (const t of tabs) {
         buttons[t.name].classList.toggle("active", t.name === name);
-        buttons[t.name].setAttribute("aria-selected", String(t.name === name));
+        buttons[t.name].setAttribute("aria-current", String(t.name === name));
         panels[t.name].hidden = t.name !== name;
       }
     };
     for (const t of tabs) {
       buttons[t.name] = Object.assign(document.createElement("button"), {className: "settings-tab", textContent: t.name,
         title: t.sections.join(", ")});
-      buttons[t.name].setAttribute("role", "tab");
       buttons[t.name].onclick = () => openTab(t.name);
       panels[t.name] = Object.assign(document.createElement("div"), {className: "settings-panel"});
-      panels[t.name].setAttribute("role", "tabpanel");
       panels[t.name].dataset.tab = t.name;
       bar.append(buttons[t.name]);
       box.append(panels[t.name]);
     }
-    const section = (title, ...nodes) => panels[settingsTabAt(title)].append(
-      Object.assign(document.createElement("h3"), {textContent: title}), ...nodes);
+    const section = (title, ...nodes) => {         // in the tab that lists it; one none lists is a mistake
+      const tab = tabs.find(t => t.sections.includes(title));
+      if (!tab) throw new Error(`settingsTabs() has no tab for "${title}"`);
+      panels[tab.name].append(Object.assign(document.createElement("h3"), {textContent: title}), ...nodes);
+    };
     const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI",
                     oscquery: "OSCQuery (TCP)"};
     const notes = {http: "the next free of 20 if it's taken", rtpmidi: "and the port after it",
@@ -3221,6 +3223,9 @@ const menubar = (() => {
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
+      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality",
+                  blackout: "Blackout"}[r.field];
+      if (at) openTab(settingsTabAt(at));           // at the tab of the setting at fault
       show();
     };
     const defaults = () => {
@@ -3528,7 +3533,6 @@ const menubar = (() => {
     addEventListener("mousedown", () => { altAlone = false; }, true);     // Alt+drag pans the node graph (#260)
     addEventListener("mousedown", e => { if (open.length && !e.target.closest(".menu") && !bar().contains(e.target)) closeAll(); });
     addEventListener("blur", closeAll);
-    document.querySelector(".clock-source").onclick = () => settingsDialog("Clock sources");    // its pointer leads there
   }
   window.menuReport = () => tops.map(t => t.textContent);
   const refresh = () => { if (model && !open.length) load().then(drawTops).catch(() => {}); };   // the layout changed
@@ -3540,7 +3544,7 @@ const menubar = (() => {
     if (opts && opts.search) search = {all: items, query: "", x, y};
     show(items, x, y, null);
   }
-  return {start, refresh, popup, dialog, editShaderCode, runAction};
+  return {start, refresh, popup, dialog, editShaderCode, runAction, settings: settingsDialog};
 })();
 // ---------------------------------------------------------------- updates
 // The update check (updater.py) runs in the host when the app starts, on its own thread; the main

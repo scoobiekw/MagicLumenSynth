@@ -38,8 +38,8 @@ class Option extends El { constructor(text, value) { super("option"); this.textC
 const document = {createElement: t => new El(t)};
 const store = {};
 const localStorage = {getItem: k => k in store ? store[k] : null, setItem: (k, v) => { store[k] = String(v); }};
-let STATE = null, shown = null, posted = null;
-const api = async (url, body) => { if (body) { posted = body; return {ok: true}; } return ST; };
+let STATE = null, shown = null, posted = null, answer = {ok: true};
+const api = async (url, body) => { if (body) { posted = body; return answer; } return ST; };
 const dialog = (title, body, actions) => { shown = {title, body, actions}; };
 const clockSources = () => Object.assign(new El("ul"), {id: "sources"});
 const pathField = (id, pick, placeholder, value) => {
@@ -55,10 +55,10 @@ REPORT = """
 const report = () => {
   const box = shown.body, bar = box.children[0], panels = box.children.filter(c => c.className === "settings-panel");
   return {
-    title: shown.title, tablist: bar.attrs.role,
-    tabs: bar.children.map(b => ({name: b.textContent, tag: b.tagName, role: b.attrs.role, selected: b.attrs["aria-selected"],
+    title: shown.title, error: box.children[box.children.length - 1].textContent,
+    tabs: bar.children.map(b => ({name: b.textContent, tag: b.tagName, current: b.attrs["aria-current"],
                                   active: b.classList.contains("active")})),
-    panels: panels.map(p => ({tab: p.dataset.tab, role: p.attrs.role, hidden: p.hidden,
+    panels: panels.map(p => ({tab: p.dataset.tab, hidden: p.hidden,
       sections: p.all().filter(e => e.tagName === "H3").map(e => e.textContent),
       fields: p.all().map(e => e.id).filter(Boolean)})),
     outside: box.children.filter(c => !panels.includes(c) && c !== bar).map(c => c.id),
@@ -106,9 +106,9 @@ await settingsDialog(); out.push(report());
 click("Rendering"); out.push(report());
 await settingsDialog(); out.push(report());""")
     shown = lambda r: [p["tab"] for p in r["panels"] if not p["hidden"]]       # noqa: E731
-    assert shown(first) == ["Connections"] and first["tabs"][0]["active"] and first["tabs"][0]["selected"] == "true"
+    assert shown(first) == ["Connections"] and first["tabs"][0]["active"] and first["tabs"][0]["current"] == "true"
     assert shown(clicked) == ["Rendering"] and clicked["kept"] == "Rendering"
-    assert [t["selected"] for t in clicked["tabs"]] == ["false", "true", "false", "false"]
+    assert [t["current"] for t in clicked["tabs"]] == ["false", "true", "false", "false"]
     assert shown(again) == ["Rendering"]
 
 
@@ -125,14 +125,34 @@ localStorage.setItem("lumensynth.settings.tab", "Gone"); await settingsDialog();
 
 
 def test_the_tabs_are_buttons_the_keyboard_reaches(tmp_path):
-    # a <button> takes Tab's focus and Enter or Space clicks it: no key handling of the page's own
+    # a <button> takes Tab's focus and Enter or Space clicks it: no key handling of the page's own,
+    # and no tab roles, whose arrow keys it would then owe
     [r] = run(tmp_path, "await settingsDialog(); out.push(report());")
-    assert r["tablist"] == "tablist"
-    assert all(t["tag"] == "BUTTON" and t["role"] == "tab" for t in r["tabs"])
-    assert all(p["role"] == "tabpanel" for p in r["panels"])
+    assert all(t["tag"] == "BUTTON" for t in r["tabs"])
     text = page()
     code = text[text.index("  async function settingsDialog("):text.index("  // File > Settings > Keys (#454")]
-    assert "keydown" not in code and "tabIndex" not in code
+    assert "keydown" not in code and "tabIndex" not in code and '"tablist"' not in code
+
+
+def test_a_refused_save_opens_the_tab_of_the_setting_at_fault(tmp_path):
+    ports, rate = run(tmp_path, """
+await settingsDialog(); click("Performing");
+answer = {ok: false, error: "different ports, please", field: "ports"};
+await shown.actions.find(a => a[0] === "Save")[1](); out.push(report());
+click("Files and memory"); answer = {ok: false, error: "no such rate", field: "frame_rate"};
+await shown.actions.find(a => a[0] === "Save")[1](); out.push(report());""")
+    shown = lambda r: [p["tab"] for p in r["panels"] if not p["hidden"]]       # noqa: E731
+    assert shown(ports) == ["Connections"] and ports["error"] == "different ports, please"
+    assert shown(rate) == ["Rendering"]
+
+
+def test_a_section_no_tab_lists_is_refused_not_put_in_the_first(tmp_path):
+    text = page()
+    code = text[text.index("  async function settingsDialog("):text.index("  // File > Settings > Keys (#454")]
+    code = code.replace('section("Quality", ', 'section("Recording", ', 1)
+    script = (DOM + f"const ST = {json.dumps(settings_state(tmp_path))};\n" + page_code("settingsTabs", "settingsTabAt")
+              + "\n" + code + "settingsDialog().then(() => console.log('null'), e => console.log(JSON.stringify(e.message)));")
+    assert "Recording" in node(script)
 
 
 def test_save_sends_every_setting_whichever_tab_is_open(tmp_path):
@@ -144,5 +164,9 @@ await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted);""")
 
 
 def test_the_master_clocks_source_line_leads_to_clock_sources():
+    # a button (so the keyboard reaches it too) beside the leader, set up with the clock's others
     text = page()
-    assert 'document.querySelector(".clock-source").onclick = () => settingsDialog("Clock sources")' in text
+    pane = text[text.index('<div class="clock-source"'):text.index('<label>Beats per bar')]
+    assert '<button class="small" id="clockOrder"' in pane
+    assert '$("clockOrder").onclick = () => menubar.settings("Clock sources");' in text
+    assert "return {start, refresh, popup, dialog, editShaderCode, runAction, settings: settingsDialog};" in text
