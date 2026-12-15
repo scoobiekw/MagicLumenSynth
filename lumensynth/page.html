@@ -2370,10 +2370,13 @@ const keyBindings = (() => {
   const handlers = {};
   let table = [];
   function onKey(e) {
-    const id = keyAction(table, e, keyScopes(e.target, !!document.querySelector(".menu")), MAC);
-    if (!id) return;
-    const ran = handlers[id] ? handlers[id](e) !== false : menubar.runAction(id);
-    if (ran === false) return;              // not taken, or not in this window's menu (a pane window's Ctrl+S)
+    let ran = false;                        // a scope's Action that doesn't take it leaves it to the next
+    for (const scope of keyScopes(e.target, !!document.querySelector(".menu"))) {
+      const id = keyAction(table, e, [scope], MAC);
+      ran = !!id && (handlers[id] ? handlers[id](e) !== false : menubar.runAction(id));
+      if (ran) break;
+    }
+    if (!ran) return;                       // not taken, or not in this window's menu (a pane window's Ctrl+S)
     e.preventDefault();
     e.stopPropagation();                    // not a pane's key too (the node graph's B under Ctrl+Shift+B)
   }
@@ -5570,7 +5573,7 @@ const mappingPane = (() => {
   }
   // Its keys (keys.py's Mapping scope, #453), while the focus is inside the stage: in the Camera
   // view only undo and redo, and none while drawing a mask (those are onKey's). Not taken (false),
-  // a key goes on to the page, as Delete to nothing else here.
+  // a key goes on to the Global scope and the page.
   const mapKey = (fn, camera) => e => {
     if (!mid || drawing || (view === "camera" && !camera)) return false;
     fn(e);
@@ -5593,7 +5596,8 @@ const mappingPane = (() => {
   keyBindings.on("map_previous_point", mapKey(() => stepPoint(-1)));
   keyBindings.on("map_row", mapKey(() => selectLine(true)));
   keyBindings.on("map_column", mapKey(() => selectLine(false)));
-  keyBindings.on("map_remove", mapKey(removeCurrent));          // not the node graph's box
+  // taken whenever it isn't drawing's Backspace, so it never deletes the node graph's boxes
+  keyBindings.on("map_remove", () => { if (drawing) return false; if (mid && view !== "camera") removeCurrent(); });
   keyBindings.on("map_edit", mapKey(() => flip("edit")));
   keyBindings.on("map_test_card", mapKey(() => flip("test_card")));
   addEventListener("resize", () => draw());

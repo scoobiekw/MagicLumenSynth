@@ -282,3 +282,35 @@ def test_a_panes_binding_wins_over_a_global_one_while_it_has_the_focus():
     assert run_scopes([{"e": z, "scopes": ["mapping", "global"]}, {"e": z, "scopes": ["global"]},
                        {"inside": [".map-stage"]}, {"inside": []}, {"inside": [".map-stage"], "menu": True}],
                       table) == ["m", "g", ["mapping", "global"], ["global"], ["global"]]
+
+
+def test_a_key_a_panes_action_doesnt_take_goes_on_to_the_global_scope():
+    # the dispatcher itself, its page globals stubbed: the Mapping's handler declines (false), as in
+    # the Camera view, so the Global Action on the same key runs; one that takes it stops there
+    if NODE is None:
+        pytest.skip("Node isn't installed")
+    text = page()
+    found = [re.search(rf"^function {name}\(.*?^}}$", text, re.S | re.M) for name in ("keyMatches", "keyAction", "keyScopes")]
+    dispatcher = re.search(r"^const keyBindings = \(\(\) => \{.*?^\}\)\(\);$", text, re.S | re.M)
+    assert all(found) and dispatcher
+    script = "\n".join(f.group(0) for f in found) + """
+const MAC = false, document = {querySelector: () => null}, menubar = {runAction: () => false};
+let listener = null;
+const addEventListener = (type, fn) => { listener = fn; };
+""" + dispatcher.group(0) + """
+const ran = [];
+keyBindings.set([{id: "m", scope: "mapping", keys: ["E"], repeats: false},
+                 {id: "g", scope: "global", keys: ["E"], repeats: false}]);
+let take = false;
+keyBindings.on("m", () => { ran.push("m"); return take ? undefined : false; });
+keyBindings.on("g", () => { ran.push("g"); });
+keyBindings.start();
+const press = () => { const e = {key: "e", code: "KeyE", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
+  repeat: false, target: {closest: s => s === ".map-stage" ? {} : null}, prevented: false,
+  preventDefault() { this.prevented = true; }, stopPropagation() {}}; listener(e); return e.prevented; };
+const first = press(); take = true; const second = press();
+console.log(JSON.stringify([ran, first, second]));
+"""
+    done = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [["m", "g", "m"], True, True]
