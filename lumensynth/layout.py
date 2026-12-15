@@ -16,7 +16,8 @@ the Group library ("groups", MagicLumenSynth#244), the instances' parameters ("p
 node graph ("graph", #77:
 node_graph.py), DMX in's settings and monitor ("dmx", #121: a layout without it gains it hidden,
 for the Window menu to show), audio in's settings and meters ("audio", MagicLumenSynth#123: the
-same), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
+same), the Shader manager ("shaders", MagicLumenSynth#472: shader_manager.py; the same, shown beside
+the node graph by File > Shader manager…), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
 the parameters, both kept at least their minimum width (MIN_WIDTH, at the window's WINDOW_WIDTH) by
 taking room from the rest of their row, or as their tab with no room there: MagicLumenSynth#409), the Matrix router's grid ("matrix": only in a patch with a Matrix; it joins below
 the parameters, and follows the selected Matrix as the Mapping pane follows the selected Mapping),
@@ -42,13 +43,13 @@ import copy
 import math
 
 MAIN = "main"
-FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio")
+FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio", "shaders")
 OPTIONAL = ("mapping", "matrix", "perform")    # panes only some patches have (the Mapping editor, the Matrix grid,
                                                 # the Perform view once a parameter is picked for it, MagicLumenSynth#403)
 PANE_NAMES = {"clock": "Master clock", "parameters": "Parameters",
               "graph": "Node graph", "dmx": "DMX", "audio": "Audio", "groups": "Group library",
-              "mapping": "Mapping", "matrix": "Matrix", "perform": "Perform"}     # what the page calls FIXED's and OPTIONAL's panes
-STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom")}  # a layout gains these hidden, shown beside
+              "mapping": "Mapping", "matrix": "Matrix", "perform": "Perform", "shaders": "Shader manager"}     # what the page calls FIXED's and OPTIONAL's panes
+STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom"), "shaders": ("graph", "right")}  # a layout gains these hidden, shown beside
 RETIRED = {"looks": "groups"}       # a pane id that is gone: {old: the pane that took its place}
 JOINS_BESIDE = {"mapping": ("parameters", "right"), "matrix": ("parameters", "bottom"), "perform": ("parameters", "left")}     # a layout gains these beside that pane, where it shows
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
@@ -497,10 +498,12 @@ def _hide(layout, pane):
 
 def _show(layout, pane):
     """A hidden pane back where it was: in its tab group, beside the pane it was beside, in its
-    window (reopened where it was, if it closed with it), or else the main window."""
+    window (reopened where it was, if it closed with it), or else the main window. One shown
+    already comes to the front of its tab group (File > Shader manager…, MagicLumenSynth#472)."""
     rec = next((h for h in layout.get("hidden", []) if h["pane"] == pane), None)
     if rec is None:
         if _find_any(layout, pane) is not None:
+            _activate(layout, pane)
             return
         raise LayoutError(f"no pane {pane!r}")
     layout["hidden"].remove(rec)
@@ -586,7 +589,8 @@ def apply(layout, op, panes):
                                                showing it
         {"op": "untab", "pane"}                a pane out of its tab group, to its right
         {"op": "activate", "pane"}             the tab its group shows
-        {"op": "hide", "pane"} / {"op": "show", "pane"}    hide a pane / show it where it was
+        {"op": "hide", "pane"} / {"op": "show", "pane"}    hide a pane / show it where it was (one
+                                               shown: to the front of its tab group)
         {"op": "hide_window", "window"} / {"op": "show_window", "window"}   a pane window's panes
         {"op": "window", "pane", "window"}     move a pane into a window (null: a new one)
         {"op": "close_window", "window"}       its panes go back to the main window (an unknown

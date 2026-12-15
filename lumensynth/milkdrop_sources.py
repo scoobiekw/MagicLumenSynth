@@ -342,7 +342,7 @@ def find(dirs):
                 log.info("passed over %s: %s", path, e)
                 continue
             taken.add(m.id)
-            found.append(replace(m, folder=shader_folders.place(path, d)))
+            found.append(replace(m, folder=shader_folders.place(path, d), file=str(path)))
     return found
 
 

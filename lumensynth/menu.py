@@ -175,6 +175,8 @@ def _file(ctx):
             _item("FFGL plugins…", "ffgl_plugins", title="The FFGL plugins found, a plugin file from anywhere, and folders of plugins to scan too"),
             _item("Import shaders…", "import_shaders",
                   title="Bring shaders and plugins in from the usual places (ISF, Resolume, Downloads) and folders you add"),
+            _item("Shader manager…", "show_pane", {"pane": "shaders", "show": True},
+                  title="Browse what the Shaders folder holds, search it, and add one to the node graph"),
             SEPARATOR,
             _item("Settings…", "settings"),
             SEPARATOR,
