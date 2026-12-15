@@ -139,7 +139,8 @@ HTTP API (JSON in and out):
   GET  /api/canvas/overlap.png ?picture=<instance id>&v=<stamp>: the Canvas view's Overlap
                               picture of that input picture (Host.overlap; picture empty: the
                               surfaces taking nothing), grey: each pixel's value 64 × how many
-                              Mappings show it (255: 4 or more); v, the page's stamp of the regions it shades, is not read
+                              Mappings show it (255: 4 or more); hide=<id>,<id>: Mappings left out (the
+                              Canvas view's hidden ones, #465); v, the page's stamp of the regions it shades, is not read
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
@@ -886,7 +887,8 @@ class App:
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
                 "bypass": BYPASS.id,            # the host's Bypass parameter, switched from a card's header (#397)
                 "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
-                            "mesh_most": mesh_module.MOST},           # and its mesh's rows and columns
+                            "mesh_most": mesh_module.MOST,            # and its mesh's rows and columns,
+                            "palette": list(mapping_module.PALETTE)},  # the Mapping colours (#461) the Canvas view offers
                 "clock_names": dict(CLOCK_NAMES),
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
@@ -1475,16 +1477,16 @@ class App:
         Image.fromarray(rgb, "RGB").save(buf, "PNG", compress_level=1)
         return buf.getvalue()
 
-    def overlap_png(self, picture):
+    def overlap_png(self, picture, hide=""):
         """The PNG of an input picture's Overlap picture (GET /api/canvas/overlap.png), or None (no
-        such picture): grey, a pixel's value OVERLAP_STEP × how many Mappings show it
+        such picture), leaving out the Mappings in `hide` ("a,b": the Canvas view's hidden ones): grey, a pixel's value OVERLAP_STEP × how many Mappings show it
         (Host.overlap), at most 255 (4 or more), so a web view's colour conversion of the image,
         which can move a value by a step or two, can't turn one count into another."""
         host = self.host
         if host is None:
             return None
         try:
-            count = host.overlap(picture or None)["count"]
+            count = host.overlap(picture or None, [m for m in str(hide).split(",") if m])["count"]
         except ValueError:
             return None
         grey = (count.astype("uint16") * OVERLAP_STEP).clip(0, 255).astype("uint8")
@@ -1918,7 +1920,8 @@ def _handler(app):
                     return self._json({"error": "no scans of these projectors yet"}, 404)
                 return self._send(200, found, "image/png")
             if path == "/api/canvas/overlap.png":
-                found = app.overlap_png(urllib.parse.parse_qs(query).get("picture", [""])[0])
+                asked = urllib.parse.parse_qs(query)
+                found = app.overlap_png(asked.get("picture", [""])[0], asked.get("hide", [""])[0])
                 if found is None:
                     return self._json({"error": "no such picture"}, 404)
                 return self._send(200, found, "image/png")

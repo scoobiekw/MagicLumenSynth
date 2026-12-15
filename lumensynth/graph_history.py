@@ -1,7 +1,7 @@
 """The node graph's Undo and Redo (scoobiekw/MagicLumenSynth#247): a history of live-edit batches.
 
 Each batch Host.apply_edits applies that changes the graph's structure or layout (see structure:
-which instances there are, their wires, each box's name, position, a Mapping's colour, a Matrix's hidden points
+which instances there are, their wires, each box's name, position, a Mapping's colour and lock, a Matrix's hidden points
 and a Compositor's order, and the patch's Groups, groups.py) is one step, kept as the patch just before it and just after it. A
 batch that changes none of that (a Mapping's surfaces, an empty batch, a Tidy of a tidy graph) is
 no step.
@@ -27,7 +27,7 @@ from .manifest import ManifestError
 
 UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
 LIMIT = 200                                 # steps kept
-LAYOUT = ("name", "position", "hidden", compositor.ORDER, mapping.COLOUR)   # a box's fields that are the graph's
+LAYOUT = ("name", "position", "hidden", compositor.ORDER, mapping.COLOUR, mapping.LOCKED)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
 
 
