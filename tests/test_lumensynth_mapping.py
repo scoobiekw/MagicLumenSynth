@@ -7,6 +7,7 @@ Pictures come from the test-only Markers module (tests/lumensynth_modules/marker
 squares at the corners, a magenta one at the centre and a cyan line at x = 0.25. Expected places
 come from the spec's worked examples, not from the module's own maths. Sends go to a recording
 stand-in for Spout and Syphon. The GL tests skip without an OpenGL 3.3 context."""
+import json
 import os
 import sys
 
@@ -280,6 +281,30 @@ def test_a_drag_undoes_in_one_step_and_redoes(ctx):
         assert host.mapping("map1")["mapping"] == start                                 # the whole drag
         host.apply_edits([{"op": "map_redo", "id": "map1"}, {"op": "map_redo", "id": "map1"}])
         assert host.mapping("map1")["mapping"]["surfaces"][0]["to"] == dragged
+
+
+TWO_PROJECTORS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "patches",
+                              "mapping_two_projector_blend.json")
+
+
+# the Canvas view's drag (#466): its map_points "from" edits, inside a gesture
+def test_a_gesture_of_from_edits_is_one_undo_step_on_that_mapping_and_none_on_the_others(ctx):
+    with Host((64, 36), ctx=ctx) as host:
+        with open(TWO_PROJECTORS, encoding="utf-8") as f:
+            host.load_patch(json.load(f))
+        left, right = host.mapping("left")["mapping"], host.mapping("right")["mapping"]
+        host.apply_edits([{"op": "map_gesture", "id": "right", "gesture": "start"}])
+        for x in (0.95, 0.9, 0.85):
+            host.apply_edits([{"op": "map_points", "id": "right", "surface": "surface1", "which": "from",
+                               "points": [[2, x, 0.05]]}])
+        host.apply_edits([{"op": "map_gesture", "id": "right", "gesture": "end"}])
+        assert host.mapping("right")["mapping"]["surfaces"][0]["from"][1] == [0.85, 0.05]
+        host.apply_edits([{"op": "map_undo", "id": "left"}])                 # nothing of left's to undo
+        assert host.mapping("left")["mapping"] == left
+        assert host.mapping("right")["mapping"]["surfaces"][0]["from"][1] == [0.85, 0.05]
+        host.apply_edits([{"op": "map_undo", "id": "right"}])
+        assert host.mapping("right")["mapping"] == right                     # the whole drag, at once
+        assert host.mapping("left")["mapping"] == left
 
 
 def test_a_gesture_coalesces_only_point_moves_and_a_lost_end_times_out(ctx):

@@ -1,29 +1,31 @@
 {
   "format": 4,
   "name": "Magic Moire Studio",
-  "description": "Moire from two pattern layers: Magic Moire Studio's default screen rebuilt from two Patterns and a Mixer. Change one layer's spin or spacing and watch the beat pattern between them move.",
+  "description": "Moire from two pattern layers: Magic Moire Studio's default screen rebuilt from two Patterns and a Mixer, over a Background (a Solid, transparent until its opacity is raised). Change one layer's spin or spacing and watch the beat pattern between them move.",
   "category": "Pictures and effects",
   "canvas": [1920, 1080],
   "instances": [
     {"id": "layer_a", "name": "Layer A", "module": "pattern",
      "params": {"pattern": "radial", "spacing": 0.03888889, "weight": 0.5, "count": 36, "curl": -1,
-                "zoom": 1, "angle": 0, "spin": 4, "offset_x": 0, "offset_y": 0,
-                "color": "#ffffff", "opacity": 1}},
+                "follow_spin": true, "zoom": 1, "angle": 0, "spin": 4, "offset_x": 0, "offset_y": 0,
+                "color": "#ffffff", "opacity": 1}, "position": [20, 20]},
     {"id": "layer_b", "name": "Layer B", "module": "pattern",
      "params": {"pattern": "wavy_lines", "spacing": 0.03888889, "weight": 0.5, "count": 36, "curl": 1,
-                "zoom": 1, "angle": 0, "spin": -6, "offset_x": 0.05555556, "offset_y": 0,
-                "color": "#ffffff", "opacity": 1}},
-    {"id": "blend", "name": "Blend", "module": "mixer", "params": {"mode": "alpha", "crossfade": 0.5}},
-    {"id": "live", "name": "Live output", "module": "video_out", "params": {"sender": "Magic Moire Studio"},
-     "position": [551, 1127]},
-    {"id": "viewer1", "name": "Viewer 1", "module": "viewer", "params": {"follows": "its_wire"},
-     "position": [548, 1246]}
+                "follow_spin": true, "zoom": 1, "angle": 0, "spin": -6, "offset_x": 0.05555556, "offset_y": 0,
+                "color": "#ffffff", "opacity": 1}, "position": [20, 171]},
+    {"id": "blend", "name": "Blend", "module": "mixer", "params": {"mode": "alpha", "crossfade": 0.5}, "position": [258, 141]},
+    {"id": "background", "name": "Background", "module": "solid", "params": {"color": "#000000", "opacity": 0}, "position": [258, 20]},
+    {"id": "over_background", "name": "Over background", "module": "mixer", "params": {"mode": "alpha", "crossfade": 0.5}, "position": [496, 80]},
+    {"id": "live", "name": "Live output", "module": "video_out", "params": {"sender": "Magic Moire Studio"}, "position": [734, 20]},
+    {"id": "viewer1", "name": "Viewer 1", "module": "viewer", "params": {"follows": "its_wire"}, "position": [734, 141]}
   ],
   "wires": [
     {"from": ["layer_a", "picture"], "to": ["blend", "a"]},
     {"from": ["layer_b", "picture"], "to": ["blend", "b"]},
-    {"from": ["blend", "picture"], "to": ["live", "picture"]},
-    {"from": ["blend", "picture"], "to": ["viewer1", "picture"]}
+    {"from": ["background", "picture"], "to": ["over_background", "a"]},
+    {"from": ["blend", "picture"], "to": ["over_background", "b"]},
+    {"from": ["over_background", "picture"], "to": ["live", "picture"]},
+    {"from": ["over_background", "picture"], "to": ["viewer1", "picture"]}
   ],
   "layout": {"windows": [{"id": "main", "root": {"split": "column", "children": [{"split": "row", "children": [{"pane": "clock"}, {"pane": "viewer:viewer1"}, {"pane": "looks"}], "sizes": [0.4, 0.3, 0.3]}, {"split": "row", "children": [{"pane": "graph"}, {"pane": "parameters"}], "sizes": [0.55, 0.45]}], "sizes": [0.3, 0.7]}}], "hidden": [{"pane": "dmx", "window": "main", "near": "clock", "side": "bottom"}]}
 }

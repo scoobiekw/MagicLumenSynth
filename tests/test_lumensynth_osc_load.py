@@ -230,11 +230,11 @@ def test_a_batch_that_raises_is_logged_and_osc_carries_on(host, monkeypatch):
     port = free_port()
     real, calls = host.apply_control_messages, []
 
-    def flaky(messages):
+    def flaky(messages, *via):
         calls.append(messages)
         if len(calls) == 1:
             raise RuntimeError("a bug")
-        return real(messages)
+        return real(messages, *via)
 
     monkeypatch.setattr(host, "apply_control_messages", flaky)
     assert server.start(port), server.error

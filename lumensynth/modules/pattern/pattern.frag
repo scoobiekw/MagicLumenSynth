@@ -7,6 +7,10 @@
 // moire_studio.PATTERNS') order. spin, flow: the accumulated turn in degrees and the
 // accumulated flow in cycles (rate parameters).
 //
+// follow_spin (#139): the host gives curl as Magic Moire Studio's bend_at, -1..1 (params.py, the
+// manifest's "bend"), and the spin eased with it; here it is scaled to curl_trail turns at the
+// frame's edge as a share of the spiral's own winding (blend.curl_reach, which ignores zoom).
+//
 // Phase: R, G the pattern's line sets in cycles, unwrapped (one cycle per line), moved on by
 // the flow; G is 0 unless the pattern is a grid (the manifest's pair flag). The triangle
 // grid's third set follows from the other two, so it isn't sent. B = amplitude (the
@@ -26,6 +30,8 @@ uniform float spacing;
 uniform float weight;
 uniform float count;        // radial, spirals, polar grid: lines round the centre (rounded)
 uniform float curl;         // spirals: how the arms bend, -1..1 (the app's bend)
+uniform int follow_spin;    // 1: curl is bend_at, scaled here by curl_trail
+uniform float curl_trail;   // follow spin: turns the frame's edge lags behind the centre
 uniform float zoom;
 uniform float angle;
 uniform float spin;
@@ -53,7 +59,14 @@ void main()
     float c = cos(a), s = sin(a);
     vec2 q = vec2(c * d.x + s * d.y, -s * d.x + c * d.y);    // undo the clockwise turn
     float P = spacing * ref;
-    Field f = patternField(pattern, q / zoom, P, floor(count + 0.5), ref, curl);
+    float n = floor(count + 0.5);
+    float bend = curl;
+    if (follow_spin == 1 && (pattern == 5 || pattern == 6)) {     // spiral, log_spiral: curl_reach
+        float edge = ref * 0.5;
+        float winding = (pattern == 5 ? edge / P : log(edge + 1.0) * ref / (8.0 * P)) / max(n, 1.0);
+        if (winding > 0.0) bend *= min(1.0, curl_trail / winding);
+    }
+    Field f = patternField(pattern, q / zoom, P, n, ref, bend);
     float cover = shade(fieldSD(f, weight, P * zoom, flow), 0, 0.0) * opacity;   // dots: edges in output px
     o_picture = vec4(color * cover, cover);
     vec3 ph = f.ph - flow;

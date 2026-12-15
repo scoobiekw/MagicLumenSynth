@@ -1,7 +1,7 @@
 # MagicLumenSynth
 
 MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
-modules (Pattern, Interference, Polarizer, Mixer, Compositor, Router, Matrix, Color, Geometry, Key, sources and outputs) patched
+modules (Pattern, Interference, Polarizer, Solid, Mixer, Compositor, Router, Matrix, Color, Geometry, Key, sources and outputs) patched
 together and played live, sending pictures to other visual software over Spout, Syphon and NDI, and receiving NDI, Spout,
 Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
@@ -134,6 +134,12 @@ it, and a plugin keeps what the FFGL cache knows of it (so it isn't loaded again
 stays bad). Click a heading for **New folder**, **Rename folder** and **Remove folder** (empty ones
 only). Shaders themselves can't be renamed, as a module's id comes from its name. A loaded plugin,
 and anything in a folder added in File > FFGL plugins, stays where it is.
+
+**View > OSC monitor** shows a pane listing the latest OSC messages and the MIDI and game
+controller controls you mapped with Learn, newest first, each marked **applied** or **ignored**
+with the reason (an unknown address, a value the parameter can't take...). A stream to one address
+is one line with its latest value and a count. The page's own edits aren't listed, and nothing is
+kept while the pane is closed.
 
 **Tests:**
 

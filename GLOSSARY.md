@@ -388,6 +388,10 @@ _Avoid_: master, final output
 The host's parameter tree served over HTTP on TCP 9012 (`oscquery.py`), for show controllers such as Chataigne: every parameter's OSC address with its type, range and choices, its value streamed over a WebSocket while a client listens, and paths added, removed and renamed as instances come and go. Values are still set over OSC on 9010; it is read-only.
 _Avoid_: OSC feedback (the values sent back to controllers over UDP on 9011)
 
+**OSC monitor**:
+The pane (View > OSC monitor) listing the latest control messages from outside the page: OSC messages, and MIDI and game controller controls through their mappings, each marked applied or ignored with the host's reason (`messages.ControlMonitor`, MagicLumenSynth#145). The page's own edits aren't listed. A stream to one address is one line with a count, and the host keeps them only while the pane is open.
+_Avoid_: OSC log (the OSC server's short summary in the status line)
+
 ## Performing
 
 **Effect**:
@@ -502,6 +506,10 @@ _Avoid_: track (the Show's, which feeds a layer), pattern layer (Magic Moire Stu
 A module that combines two pictures, A and B, by a blend mode and a crossfade.
 _Avoid_: crossfader (the Mixer's control), A/B sides
 
+**Solid**:
+A source module that fills the canvas with one colour at an opacity. Under a picture (as A of an alpha Mixer, the picture as B) it is a background, as Magic Moire Studio's is.
+_Avoid_: background (the Solid's use, not the module), colour (the Color module), fill
+
 **Viewer**:
 A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire, Selected, or an Output (what is wired into that Output).
 _Avoid_: monitor, preview (a Bus router's bus)
@@ -521,7 +529,7 @@ One key, with its modifiers, that runs an Action, such as Ctrl+S for Save. `Mod`
 _Avoid_: shortcut, accelerator, hotkey, keymap (a Profile)
 
 **Scope**:
-Where an Action's Key bindings work: **Global** (any focus, even while typing), **Performing** (anywhere but while typing, in a dialog or with a menu open), or one pane while the focus is inside it (**Node graph**, **Mapping**). A pane's binding may reuse a Global or Performing key and wins while it has the focus; inside one Scope a key does one thing.
+Where an Action's Key bindings work: **Global** (any focus, even while typing), **Performing** (anywhere but while typing, in a dialog or with a menu open), or one pane while the focus is inside it (**Node graph**, **Mapping**, **Canvas**). A pane's binding may reuse a Global or Performing key and wins while it has the focus; inside one Scope a key does one thing.
 _Avoid_: context, mode, layer
 
 **Fixed key**:
