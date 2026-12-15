@@ -292,14 +292,22 @@ class Bindings:
 
     def set(self, changes):
         changes = clean_changes(changes)
+        in_use = self._in_use(changes)          # this platform's, worked out once: the menus ask every second
         with self._lock:
-            self.changes = changes
+            self.changes, self._here = changes, in_use
+
+    def snapshot(self):
+        """(the changes, every Action's keys in use on this platform), as one."""
+        with self._lock:
+            return self.changes, self._here
 
     def keys_of(self, action, mac=None):
-        return self._in_use(self.changes, mac)[action]
+        return list(self.in_use(mac)[action])
 
     def in_use(self, mac=None):
-        return self._in_use(self.changes, mac)
+        """{action: [binding, ...]} in use (on a Mac, or not, when `mac` says)."""
+        changes, here = self.snapshot()
+        return here if mac is None or mac == on_mac() else self._in_use(changes, mac)
 
     @staticmethod
     def _in_use(changes, mac=None):
@@ -324,8 +332,8 @@ def keys_of(action):
 def table():
     """What the page's key dispatcher and Help > Keyboard shortcuts get (menu.build's "keys"): every
     Action with the keys it has now."""
-    changes, in_use = current.changes, current.in_use()
-    return [{"id": a.id, "label": a.label, "scope": a.scope, "keys": in_use[a.id], "repeats": a.repeats,
+    changes, in_use = current.snapshot()
+    return [{"id": a.id, "label": a.label, "scope": a.scope, "keys": list(in_use[a.id]), "repeats": a.repeats,
              "family": a.family, "changed": a.id in changes} for a in ACTIONS]
 
 
@@ -407,7 +415,8 @@ def page(bindings=None, mac=None):
     "family_modifiers": [{"value", "shown"}], "fixed": FIXED's rows}."""
     b = current if bindings is None else bindings
     mac = on_mac() if mac is None else mac
-    changes, in_use = b.changes, b.in_use(mac)
+    changes = b.snapshot()[0]
+    in_use = b.in_use(mac)
     groups = []
     for scope in SCOPES:
         rows = []
