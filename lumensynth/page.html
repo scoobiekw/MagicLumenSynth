@@ -930,7 +930,8 @@ addEventListener("storage", e => { if (e.key === MIDI_LEARN_KEY) showMidiLearn()
 // (#275) "Pad 1 A", "Pad 1 left x"; and in full, for their titles.
 function controlName(m) {
   if (m.port !== "xinput") return (m.message === "cc" ? "CC " : "Note ") + m.number;
-  return `Pad ${m.pad} ${m.message === "button" && m.control.length < 3 ? m.control.toUpperCase() : m.control.replace(/_/g, " ")}`;
+  const face = ["a", "b", "x", "y", "lb", "rb", "ls", "rs"].includes(m.control);
+  return `Pad ${m.pad} ${face ? m.control.toUpperCase() : m.control.replace(/_/g, " ")}`;
 }
 function controlTitle(m) {
   if (m.port !== "xinput") return `${controlName(m)}, channel ${m.channel}, ${m.port}`;
@@ -948,7 +949,7 @@ function padAxisSettings(addr, value) {
   const set = settings => api("/api/midi/pad", {address: addr, value, ...settings});
   mode.onchange = () => set({mode: mode.value});
   invert.onchange = () => set({invert: invert.checked});
-  dz.onchange = () => { const v = Number(dz.value); if (v >= 0 && v < 1) set({deadzone: v}); };
+  dz.onchange = () => { const v = Number(dz.value); if (dz.value !== "" && v >= 0 && v < 1) set({deadzone: v}); };
   const inv = Object.assign(document.createElement("label"), {title: "Invert"});
   inv.append(invert, "inv");
   box.append(mode, inv, dz);
@@ -2214,7 +2215,8 @@ function render(s) {
   const usb = s.midi.usb_midi ? (s.midi.usb_midi.port ? `USB MIDI: ${s.midi.usb_midi.port}` : (s.midi.usb_midi.error || "USB MIDI: no port"))
                               : "USB MIDI needs python-rtmidi";
   const pads = !s.midi.pads || !s.midi.pads.pads.length ? "" : "Game controllers: " + s.midi.pads.pads.map(p => p.name).join(", ");
-  $("status").title = s.midi.pads && !s.midi.pads.available ? `No game controllers: ${s.midi.pads.error}` : "";
+  const padMapped = (s.midi.mappings || []).some(m => m.port === "xinput");
+  $("status").title = padMapped && s.midi.pads && !s.midi.pads.available ? `No game controllers: ${s.midi.pads.error}` : "";
   $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, pads, s.history_memory && s.history_memory.text,
                               `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi, s.instances);

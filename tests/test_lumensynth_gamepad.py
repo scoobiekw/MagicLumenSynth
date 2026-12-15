@@ -174,13 +174,16 @@ def test_invert_and_deadzone_are_set_per_axis_and_a_trigger_rests_at_the_bottom(
     assert value(host, "dial1", "level") == pytest.approx(0)
     pad.move(right_trigger=0.5)
     assert value(host, "dial1", "level") == pytest.approx(5)
+    pad.move(right_trigger=0.0)
     host.midi_map.set_pad(LEVEL, invert=True, deadzone=0.5)
+    pad.poll()                                          # the next read only says where it is
+    assert value(host, "dial1", "level") == pytest.approx(0)
+    pad.move(right_trigger=0.75)                        # inverted, half past the deadzone
+    assert value(host, "dial1", "level") == pytest.approx(5)
     pad.move(right_trigger=0.0)                         # inverted: at rest it is the top
     assert value(host, "dial1", "level") == pytest.approx(10)
     pad.move(right_trigger=0.4)                         # inside the new deadzone
     assert value(host, "dial1", "level") == pytest.approx(10)
-    pad.move(right_trigger=0.75)
-    assert value(host, "dial1", "level") == pytest.approx(5)
     with pytest.raises(ValueError):
         host.midi_map.set_pad(LEVEL, mode="sideways")
     with pytest.raises(ValueError):
@@ -301,3 +304,56 @@ def test_an_xinput_report_decodes_to_axes_and_buttons():
     assert s.buttons == {"a", "up", "rb"}
     assert s.axes["left_x"] == 1 and s.axes["left_y"] == -1 and s.axes["left_trigger"] == 1
     assert s.axes["right_y"] == pytest.approx(0.5, abs=1e-4)
+
+
+def test_changing_an_axiss_settings_doesnt_move_its_parameter_until_the_pad_moves(host):
+    pad = Pad(host)
+    host.midi_map.learn(LEVEL)
+    pad.move(right_trigger=1.0)                         # binds it at the top
+    host.apply_control_message(LEVEL, [3])
+    pad.move(right_trigger=0.0)                         # rests: the bottom
+    assert value(host, "dial1", "level") == pytest.approx(0)
+    host.apply_control_message(LEVEL, [3])
+    host.midi_map.set_pad(LEVEL, invert=True)
+    pad.poll()                                          # still at rest: the new setting moves nothing yet
+    assert value(host, "dial1", "level") == pytest.approx(3)
+    pad.move(right_trigger=0.2)
+    assert value(host, "dial1", "level") == pytest.approx(8)
+
+
+def test_speed_mode_carries_on_from_a_change_made_elsewhere_while_the_stick_is_held(host):
+    pad = Pad(host)
+    host.midi_map.learn(LEVEL)
+    pad.move(left_x=0.9)
+    host.midi_map.set_pad(LEVEL, mode="speed")
+    pad.move(left_x=0.0)
+    host.apply_control_message(LEVEL, [5])
+    for _ in range(4):
+        pad.move(left_x=1.0, dt=0.1)                    # 5 + 4 * 0.05 * 10
+    assert value(host, "dial1", "level") == pytest.approx(7)
+    host.apply_control_message(LEVEL, [1])              # a Preset, the page, OSC
+    pad.poll(0.1)
+    assert value(host, "dial1", "level") == pytest.approx(1.5)
+
+
+def test_speed_mode_steps_through_a_choice(host):
+    pad = Pad(host)
+    host.midi_map.learn("/lumensynth/dial1/mode")       # soft, hard, wild
+    pad.move(left_y=0.9)
+    host.midi_map.set_pad("/lumensynth/dial1/mode", mode="speed")
+    pad.move(left_y=0.0)
+    for _ in range(25):                                 # 2.5 s at full tilt: the whole Range and more
+        pad.move(left_y=1.0, dt=0.1)
+    assert value(host, "dial1", "mode") == "wild"
+
+
+def test_an_idle_pad_costs_no_trip_through_the_mappings(host, monkeypatch):
+    pad = Pad(host)
+    host.midi_map.learn(LEVEL)
+    pad.move(left_x=0.9)
+    pad.move(left_x=0.0)
+    calls = []
+    monkeypatch.setattr(host.midi_map, "_kind", lambda target: calls.append(target))
+    for _ in range(10):
+        pad.poll()
+    assert calls == []
