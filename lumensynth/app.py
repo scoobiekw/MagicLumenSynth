@@ -80,6 +80,10 @@ HTTP API (JSON in and out):
                               keeps history}; a history precision parameter carries "memory", what
                               its module's histories hold or need)
                               and each instance's "thumb_frame" (the frame its thumbnail is from)
+  GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
+                              since the poll that gave `token` (none, or another app's: everything):
+                              {"since": the next token, "full", "parts": {top-level key: value},
+                              "gone": [keys], "instances": {id: entry}, "order": [ids] if it changed}
   GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
   GET  /touchosc/patch.tosc     a TouchOSC layout of the running patch (touchosc_export.py)
                               (touchosc/; README's "TouchOSC layout")
@@ -1211,8 +1215,9 @@ class App:
         rows of a module with no modulator are kept under those values."""
         if inst is None:                                # a patch loaded since patch()
             return [parameter(p, raw["params"].get(p.id, p.default)) for p in m.parameters]
-        manifest, v, now, values = inst.manifest, inst.values, None, []
+        manifest, v, now, values, memory = inst.manifest, inst.values, None, [], False
         for p in manifest.parameters:
+            memory = memory or p is HISTORY_PRECISION
             if p.id in v.targets and p.type != "trigger" and (not p.follows or p.id in v.overrides):
                 values.append(v.targets[p.id])              # what Host.patch gives, as it is now
             elif p.id in raw["params"]:
@@ -1226,7 +1231,7 @@ class App:
         def rows():
             return [{**parameter(p, value, v), **({"memory": _history_memory(host, inst)} if p is HISTORY_PRECISION else {})}
                     for p, value in zip(manifest.parameters, values)]
-        if v.mods or manifest.plugin is not None or HISTORY_PRECISION in manifest.parameters:
+        if v.mods or manifest.plugin is not None or memory:
             return rows()           # a modulated value moves every frame; a plugin renames its own; memory in use
         return kept.memo(("params", inst.id), (manifest, values, dict(v.ranges)), rows)
 

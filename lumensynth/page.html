@@ -2569,8 +2569,27 @@ function blackoutBadge(b) {
     : `BLACKOUT ${b.on ? "fading out" : "fading back"} ${Math.round((1 - b.level) * 100)}%`;
 }
 
+// The state is kept between polls: the host sends what changed in it since this page's last one
+// (page_state.py, scoobiekw/MagicLumenSynth#508: building all of it ten times a second held frames
+// up). kept: {since (the token to ask with), parts {top-level key: value}, instances {id: entry},
+// order [instance ids]}, null before the first; d: GET /api/state?since='s answer, everything when
+// d.full. Returns what to keep, with the state as render takes it as its "state".
+function stateFrom(kept, d) {
+  if (!kept || d.full) kept = {parts: {}, instances: {}, order: []};
+  const parts = Object.assign({}, kept.parts, d.parts), instances = Object.assign({}, kept.instances, d.instances);
+  for (const k of d.gone) delete parts[k];
+  const order = d.order || kept.order;
+  for (const id of Object.keys(instances)) if (!order.includes(id)) delete instances[id];
+  return {since: d.since, parts, instances, order,
+          state: Object.assign({}, parts, {instances: order.map(id => instances[id])})};
+}
+
+let polled = null;
 async function poll() {
-  try { render(await api("/api/state")); } catch (e) { /* the app is stopping */ }
+  try {
+    polled = stateFrom(polled, await api("/api/state?since=" + encodeURIComponent(polled ? polled.since : "")));
+    render(polled.state);
+  } catch (e) { /* the app is stopping */ }
   setTimeout(poll, 100);
 }
 setInterval(() => previewers.forEach(f => f()), 1000 / 30);
