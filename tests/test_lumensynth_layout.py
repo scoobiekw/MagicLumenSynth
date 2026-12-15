@@ -439,8 +439,10 @@ def assert_beside_the_parameters_and_wide_enough(found):
     assert width["mapping"] >= layout.MIN_WIDTH["mapping"]
     assert width["parameters"] >= layout.MIN_WIDTH["parameters"]
     assert all(w >= layout.min_width(p) - 1e-6 for p, w in width.items()), width        # nothing squeezed
-    row = next(n for n in all_nodes(found["windows"][0]["root"]) if {"pane": "mapping"} in n.get("children", []))
-    i = row["children"].index({"pane": "mapping"})
+    def holds_mapping(n):                                   # with the Canvas view behind it (#463)
+        return sorted(n.get("tabs", [])) == ["canvas", "mapping"] and n["active"] == "mapping"
+    row = next(n for n in all_nodes(found["windows"][0]["root"]) if any(map(holds_mapping, n.get("children", []))))
+    i = next(k for k, c in enumerate(row["children"]) if holds_mapping(c))
     assert row["split"] == "row" and row["children"][i - 1] == {"pane": "parameters"}     # still beside them
 
 
@@ -470,5 +472,71 @@ def test_a_mapping_pane_with_no_room_beside_the_parameters_opens_as_their_tab():
     narrow = layout.apply(narrow, {"op": "window", "pane": "parameters", "window": None}, layout.panes_for([]))
     narrow = layout.apply(narrow, {"op": "bounds", "window": "window2", "bounds": [0, 0, 500, 700]}, layout.panes_for([]))
     found = layout.normalize(narrow, layout.panes_for([], mapping=True))
-    assert found["windows"][1]["root"] == {"tabs": ["parameters", "mapping"], "active": "mapping"}
+    assert found["windows"][1]["root"] == {"tabs": ["parameters", "mapping", "canvas"], "active": "mapping"}
     assert found["windows"][0] == narrow["windows"][0]                  # the main window as it was
+
+
+# The Canvas view (#463, docs/adr/0011): only in a patch with a Mapping, a tab behind the Mapping pane
+MAPPING_TABS = {"tabs": ["mapping", "canvas"], "active": "mapping"}
+
+
+def test_a_patch_with_a_mapping_gains_the_canvas_tabbed_behind_the_mapping_pane(ctx):
+    with make_host(ctx) as host:
+        host.load_patch({"format": 1, "instances": [{"id": "flat1", "module": "flat"}], "wires": []})
+        assert "canvas" not in str(host.layout()) and "mapping" not in str(host.layout())
+        host.add_instance({"id": "map1", "module": "mapping"})
+        found = host.layout()
+        assert MAPPING_TABS in list(all_nodes(found["windows"][0]["root"]))     # the Mapping tab shows
+        host.add_instance({"id": "map2", "module": "mapping"})
+        assert str(host.layout()).count("'canvas'") == 1                        # one pane, whichever Mappings
+        host.remove_instance("map1")
+        assert "'canvas'" in str(host.layout())
+        host.remove_instance("map2")
+        assert "canvas" not in str(host.layout()) and "mapping" not in str(host.layout())
+
+
+def test_the_canvas_is_named_in_the_window_menu_and_as_wide_as_the_mapping_pane():
+    assert "canvas" in layout.OPTIONAL and layout.PANE_NAMES["canvas"] == "Canvas"
+    assert layout.min_width("canvas") == layout.min_width("mapping")
+    assert layout.panes_for([], mapping=True)[-2:] == ["mapping", "canvas"]
+    assert "canvas" not in layout.panes_for([], matrix=True, perform=True)
+
+
+def test_reset_and_default_place_the_canvas_behind_the_mapping_pane(ctx):
+    viewers = [v[0] for v in rig.VIEWERS]
+    fresh = layout.default(layout.panes_for(viewers, mapping=True))
+    assert MAPPING_TABS in list(all_nodes(fresh["windows"][0]["root"]))
+    with make_host(ctx) as host:
+        host.load_patch(rig.starter())
+        host.add_instance({"id": "map1", "module": "mapping"})
+        gained = host.layout()
+        host.edit_layout({"op": "untab", "pane": "canvas"})
+        host.edit_layout({"op": "window", "pane": "mapping", "window": None})
+        host.edit_layout({"op": "reset"})
+        reset = host.layout()
+    assert reset == fresh
+    assert MAPPING_TABS in list(all_nodes(gained["windows"][0]["root"]))
+
+
+def test_a_hidden_mapping_pane_keeps_the_new_canvas_with_it():
+    viewers = [v[0] for v in rig.VIEWERS]
+    shown = layout.normalize(rig.LAYOUT, layout.panes_for(viewers, mapping=True))
+    no_canvas = [p for p in layout.panes_for(viewers, mapping=True) if p != "canvas"]
+    hidden = layout.apply(layout.normalize(rig.LAYOUT, no_canvas), {"op": "hide", "pane": "mapping"}, no_canvas)
+    found = layout.normalize(hidden, layout.panes_for(viewers, mapping=True))          # a patch from before it
+    assert layout.hidden(found)[-2:] == ["mapping", "canvas"]
+    back = layout.apply(found, {"op": "show", "pane": "mapping"}, layout.panes_for(viewers, mapping=True))
+    back = layout.apply(back, {"op": "show", "pane": "canvas"}, layout.panes_for(viewers, mapping=True))
+    assert {"tabs": ["mapping", "canvas"], "active": "canvas"} in list(all_nodes(back["windows"][0]["root"]))
+    assert MAPPING_TABS in list(all_nodes(shown["windows"][0]["root"]))
+
+
+def test_a_canvas_gained_hidden_and_shown_first_goes_where_the_mapping_pane_was():
+    viewers = [v[0] for v in rig.VIEWERS]
+    no_canvas = [p for p in layout.panes_for(viewers, mapping=True) if p != "canvas"]
+    hidden = layout.apply(layout.normalize(rig.LAYOUT, no_canvas), {"op": "hide", "pane": "mapping"}, no_canvas)
+    panes = layout.panes_for(viewers, mapping=True)
+    shown = layout.apply(layout.normalize(hidden, panes), {"op": "show", "pane": "canvas"}, panes)
+    row = next(n for n in all_nodes(shown["windows"][0]["root"]) if {"pane": "canvas"} in n.get("children", []))
+    i = row["children"].index({"pane": "canvas"})
+    assert row["split"] == "row" and row["children"][i - 1] == {"pane": "parameters"}     # beside them, as it was

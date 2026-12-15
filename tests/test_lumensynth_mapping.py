@@ -501,7 +501,7 @@ def test_a_patch_with_a_mapping_has_the_mapping_pane_beside_the_parameters(ctx):
         row = next(n for n in _nodes(layout["windows"][0]["root"]) if n.get("split") == "row"
                    and {"pane": "parameters"} in n["children"])
         i = row["children"].index({"pane": "parameters"})
-        assert row["children"][i + 1] == {"pane": "mapping"}
+        assert row["children"][i + 1] == {"tabs": ["mapping", "canvas"], "active": "mapping"}     # the Canvas view behind it (#463)
         host.apply_edits([{"op": "remove_instance", "id": "mapping1"}])
         assert "mapping" not in str(host.layout())
 

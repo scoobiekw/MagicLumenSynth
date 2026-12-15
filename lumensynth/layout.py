@@ -21,6 +21,9 @@ the node graph by File > Shader manager…), the Mapping editor ("mapping", #66:
 the parameters, both kept at least their minimum width (MIN_WIDTH, at the window's WINDOW_WIDTH) by
 taking room from the rest of their row, or as their tab with no room there: MagicLumenSynth#409), the Matrix router's grid ("matrix": only in a patch with a Matrix; it joins below
 the parameters, and follows the selected Matrix as the Mapping pane follows the selected Mapping),
+the Canvas view ("canvas", MagicLumenSynth#463, docs/adr/0011: every Mapping's input regions over
+one picture; only in a patch with a Mapping, it joins the Mapping pane's tab group behind it, or
+hidden with it while that is hidden),
 the Perform view ("perform", MagicLumenSynth#403: perform.py; only once a parameter is picked for
 it, joining left of the parameters) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
 gets its pane at the bottom of the main window; one saved with the old main view ("view", which
@@ -44,21 +47,24 @@ import math
 
 MAIN = "main"
 FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio", "shaders")
-OPTIONAL = ("mapping", "matrix", "perform")    # panes only some patches have (the Mapping editor, the Matrix grid,
-                                                # the Perform view once a parameter is picked for it, MagicLumenSynth#403)
+OPTIONAL = ("mapping", "canvas", "matrix", "perform")    # panes only some patches have (the Mapping editor and the
+                                                # Canvas view, the Matrix grid, the Perform view once a parameter is
+                                                # picked for it, MagicLumenSynth#403)
 PANE_NAMES = {"clock": "Master clock", "parameters": "Parameters",
               "graph": "Node graph", "dmx": "DMX", "audio": "Audio", "groups": "Group library",
-              "mapping": "Mapping", "matrix": "Matrix", "perform": "Perform", "shaders": "Shader manager"}     # what the page calls FIXED's and OPTIONAL's panes
+              "mapping": "Mapping", "canvas": "Canvas", "matrix": "Matrix", "perform": "Perform",
+              "shaders": "Shader manager"}     # what the page calls FIXED's and OPTIONAL's panes
 STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom"), "shaders": ("graph", "right")}  # a layout gains these hidden, shown beside
 RETIRED = {"looks": "groups"}       # a pane id that is gone: {old: the pane that took its place}
 JOINS_BESIDE = {"mapping": ("parameters", "right"), "matrix": ("parameters", "bottom"), "perform": ("parameters", "left")}     # a layout gains these beside that pane, where it shows
+JOINS_BEHIND = {"canvas": "mapping"}    # a layout gains these as a tab behind that pane (hidden with it, if it is)
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
 MIN_SHARE = 0.02                    # a pane keeps at least this share of its split
 WINDOW_WIDTH = 1400                 # the main window's width as it opens (window.py), in pixels: what a pane
                                     # joining beside another is fitted to (MagicLumenSynth#409)
-MIN_WIDTH = {"parameters": 300, "mapping": 320}     # a pane narrower than this (pixels) is too narrow to use
+MIN_WIDTH = {"parameters": 300, "mapping": 320, "canvas": 320}     # a pane narrower than this (pixels) is too narrow to use
 DEFAULT_MIN_WIDTH = 160                             # ... for one not named there
 OPS = ("move", "tab", "untab", "activate", "hide", "show", "hide_window", "show_window", "window", "close_window",
        "resize", "bounds", "reset")
@@ -69,9 +75,9 @@ class LayoutError(ValueError):
 
 
 def panes_for(viewer_ids, mapping=False, matrix=False, perform=False):
-    """The panes a patch with these Viewers has (and the Mapping editor, for one with a Mapping;
+    """The panes a patch with these Viewers has (and the Mapping editor and the Canvas view, for one with a Mapping;
     the Matrix grid, for one with a Matrix; the Perform view, for one with parameters picked for it)."""
-    return (list(FIXED) + (["mapping"] if mapping else []) + (["matrix"] if matrix else [])
+    return (list(FIXED) + (["mapping", "canvas"] if mapping else []) + (["matrix"] if matrix else [])
             + (["perform"] if perform else [])
             + [VIEWER_PANE_PREFIX + v for v in viewer_ids])
 
@@ -237,6 +243,14 @@ def normalize(layout, panes):
         if p not in placed and p in STARTS_HIDDEN:     # a layout without it: shown from Window
             near, side = STARTS_HIDDEN[p]
             hidden.append({"pane": p, "window": MAIN, "near": near, "side": side})
+            placed.add(p)
+        elif p not in placed and p in JOINS_BEHIND and _find_any({"windows": windows}, JOINS_BEHIND[p]):
+            _join_tabs({"windows": windows}, p, JOINS_BEHIND[p], show=False)
+            placed.add(p)
+        elif p not in placed and p in JOINS_BEHIND and any(h["pane"] == JOINS_BEHIND[p] for h in hidden):
+            near = next(h for h in hidden if h["pane"] == JOINS_BEHIND[p])
+            hidden.append({"pane": p, "tab": near["pane"],      # shown before it: where it was
+                           **{k: near[k] for k in ("window", "near", "side", "bounds") if k in near}})
             placed.add(p)
         elif p not in placed and p in JOINS_BESIDE and _find_any({"windows": windows}, JOINS_BESIDE[p][0]):
             _join_beside({"windows": windows}, p, *JOINS_BESIDE[p])
@@ -442,10 +456,14 @@ def _tab(layout, pane, to):
     _join_tabs(layout, pane, to)
 
 
-def _join_tabs(layout, pane, to):
+def _join_tabs(layout, pane, to, show=True):
+    """Put a pane (in no window now) into another's tab group, showing it (or, show False, keeping
+    the tab the group shows)."""
     w = _find_any(layout, to)
     path = list(_find(w["root"], to))
-    w["root"] = _replace(w["root"], path, _tabs(_panes(_at(w["root"], path)) + [pane], pane))
+    leaf = _at(w["root"], path)
+    active = pane if show else leaf.get("active", to)
+    w["root"] = _replace(w["root"], path, _tabs(_panes(leaf) + [pane], active))
 
 
 def _untab(layout, pane):

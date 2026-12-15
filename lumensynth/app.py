@@ -190,9 +190,10 @@ HTTP API (JSON in and out):
                               or {"ok": false, "error"}
   POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
-  POST /api/select            {"instance"}: a box selected in a node graph (App.select): the last
+  POST /api/select            {"instance", "show"?}: a box selected in a node graph (App.select): the last
                               Preview too, and the Parameters pane's tab shows (a Mapping's:
-                              the Mapping pane's; a Matrix's: the Matrix pane's); state's
+                              the Mapping pane's; a Matrix's: the Matrix pane's; "show": false,
+                              as a click in the Canvas view sends: no tab changes); state's
                               "selection" ({"instance", "n"}) tells every window, which scrolls its
                               Parameters pane to it
   GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
@@ -1290,10 +1291,11 @@ class App:
         return {"ok": True, **host.sends.screens.check(str(display or ""))}
 
     @needs_host
-    def select(self, host, instance_id):
+    def select(self, host, instance_id, show=True):
         """A box selected in a node graph: it becomes the last Preview, the Parameters pane's tab
         (a Mapping's: the Mapping pane's, which edits it; a Matrix's: the Matrix pane's) shows if it is in a tab group (a hidden
-        pane stays hidden), and every window's page sees
+        pane stays hidden; show False, a Mapping picked in the Canvas view, which shares that
+        tab group (#463): every tab stays as it is), and every window's page sees
         the selection ("selection" in state: n counts them) and scrolls its Parameters pane to it.
         A Group's box (groups.py): its first output's instance becomes the last Preview, and the
         Parameters pane scrolls to the Group's Controls."""
@@ -1302,7 +1304,7 @@ class App:
             outputs = [p["port"][0] for p in group.get("ports", []) if p["dir"] == groups.OUT]
             answer = self.choose_preview((outputs or group["members"])[0])
             if answer["ok"]:
-                if "parameters" not in layout.hidden(host.layout()):
+                if show and "parameters" not in layout.hidden(host.layout()):
                     host.edit_layout({"op": "activate", "pane": "parameters"})
                 self.selection = {"instance": group["id"], "n": self.selection["n"] + 1}
             return answer
@@ -1320,7 +1322,7 @@ class App:
             panes = ("parameters", "matrix")             # a Matrix's grid: the same
         except (KeyError, ValueError):
             pass
-        for pane in panes:
+        for pane in panes if show else ():
             if pane not in layout.hidden(host.layout()):
                 host.edit_layout({"op": "activate", "pane": pane})
         self.selection = {"instance": str(instance_id), "n": self.selection["n"] + 1}
@@ -1893,7 +1895,7 @@ def _handler(app):
             if path == "/api/last_preview":
                 return self._json(app.choose_preview(body.get("instance", "")))
             if path == "/api/select":
-                return self._json(app.select(body.get("instance", "")))
+                return self._json(app.select(body.get("instance", ""), body.get("show", True) is not False))
             if path == "/api/full_screen/check":
                 return self._json(app.check_full_screen(body.get("display", "")))
             if path == "/api/patch/save":
