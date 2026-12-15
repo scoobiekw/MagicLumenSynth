@@ -417,6 +417,11 @@ class Library:
         return tuple(out)
 
 
+def loaded(path):
+    """Whether the plugin file at `path` is loaded into this process (it stays so: Library)."""
+    return str(Path(path).resolve()).lower() in Library._loaded
+
+
 def read_info(path):
     """What the plugin file at `path` reports (PluginInfo). Loads it into this process. Raises
     PluginError or OSError (a plugin that crashes as it loads may take the process with it: the
