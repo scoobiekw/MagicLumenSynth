@@ -213,7 +213,9 @@ def test_the_overlap_band_is_striped_and_a_gap_dimmed_from_the_hosts_overlap_pic
             stamps.append(url)
             body, headers = app.get(url)
             assert headers["Content-Type"] == "image/png"
-            count = np.asarray(Image.open(io.BytesIO(body)))
+            grey = np.asarray(Image.open(io.BytesIO(body)))
+            assert set(np.unique(grey)) <= {0, 64, 128}                             # 64 a Mapping
+            count = grey // 64
             assert count.shape == (184, 512)
             h, w = count.shape
             rgba = run_js(f"return Array.from(canvasShade({json.dumps(count.flatten().tolist())}, {w}, {h}));", state)

@@ -567,12 +567,12 @@ def overlap_picture(polygons, size):
     """The Overlap picture (GLOSSARY; #464) of one input picture at `size` (w, h) px, from
     `polygons`: per Mapping, the input regions ("from", points 0..1) of its surfaces that count.
     (count, which): count (h, w) uint8 how many Mappings show each pixel (0: a gap, 2 or more:
-    an Overlap), a Mapping's surfaces over each other counting once; which (h, w) uint64 a bit
+    an Overlap; at most 255), a Mapping's surfaces over each other counting once; which (h, w) uint64 a bit
     per Mapping in `polygons`' order (the first 64), as scan.coverage gives for scans. Each
     polygon is rasterized per pixel, so a turned region or one of any number of points counts
     by its shape, not its bounding box."""
     w, h = size
-    count = np.zeros((h, w), np.uint8)
+    count = np.zeros((h, w), np.uint16)
     which = np.zeros((h, w), np.uint64)
     for i, shapes in enumerate(polygons):
         shows = np.zeros((h, w), bool)
@@ -582,7 +582,7 @@ def overlap_picture(polygons, size):
         count += shows
         if i < 64:
             which |= shows.astype(np.uint64) << np.uint64(i)
-    return count, which
+    return np.minimum(count, 255).astype(np.uint8), which
 
 
 def _apply_mask(m, op, edit):

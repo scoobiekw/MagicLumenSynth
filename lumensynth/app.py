@@ -138,8 +138,8 @@ HTTP API (JSON in and out):
   GET  /api/scan/markers.png  the printed corner markers' page (scan.marker_sheet)
   GET  /api/canvas/overlap.png ?picture=<instance id>&v=<stamp>: the Canvas view's Overlap
                               picture of that input picture (Host.overlap; picture empty: the
-                              surfaces taking nothing), grey: each pixel's value how many
-                              Mappings show it; v, the page's stamp of the regions it shades, is not read
+                              surfaces taking nothing), grey: each pixel's value 64 × how many
+                              Mappings show it (255: 4 or more); v, the page's stamp of the regions it shades, is not read
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
@@ -394,6 +394,7 @@ NO_GL_ERROR = "MagicLumenSynth isn't drawing: it was started with --no-gl"   # A
 PORT_TRIES = 20
 PREVIEW_FPS = 15
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
+OVERLAP_STEP = 64               # an Overlap picture PNG's grey a Mapping (App.overlap_png; the page divides by it)
 PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a paste to compile (a big one, a slow driver)
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
 FULL_KEY = "full:"              # the previews' key of an Output's full preview: "full:<id>"
@@ -1448,8 +1449,10 @@ class App:
         return buf.getvalue()
 
     def overlap_png(self, picture):
-        """The PNG of an input picture's Overlap picture (GET /api/canvas/overlap.png): grey, a
-        pixel's value how many Mappings show it (Host.overlap), or None (no such picture)."""
+        """The PNG of an input picture's Overlap picture (GET /api/canvas/overlap.png), or None (no
+        such picture): grey, a pixel's value OVERLAP_STEP × how many Mappings show it
+        (Host.overlap), at most 255 (4 or more), so a web view's colour conversion of the image,
+        which can move a value by a step or two, can't turn one count into another."""
         host = self.host
         if host is None:
             return None
@@ -1457,8 +1460,9 @@ class App:
             count = host.overlap(picture or None)["count"]
         except ValueError:
             return None
+        grey = (count.astype("uint16") * OVERLAP_STEP).clip(0, 255).astype("uint8")
         buf = io.BytesIO()
-        Image.fromarray(count, "L").save(buf, "PNG", compress_level=1)
+        Image.fromarray(grey, "L").save(buf, "PNG", compress_level=1)
         return buf.getvalue()
 
     def markers_png(self):

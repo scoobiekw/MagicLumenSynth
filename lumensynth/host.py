@@ -2138,7 +2138,7 @@ class Host:
         canvas's size. Stage 1 (#290) doesn't count masks, or a surface hidden under a later one
         on the same output: it counts every visible surface's whole input region. (Masks can be
         taken back through the pin into the same picture later.) Raises ValueError for an
-        instance that isn't in the patch."""
+        instance that isn't in the patch. Its arrays are read-only: they are kept for the next caller."""
         with self.lock:
             if picture is not None and str(picture) not in self.graph.instances:
                 raise ValueError(f"there's no {picture!r} in the patch")
@@ -2162,8 +2162,10 @@ class Host:
             if kept is not None and kept[0] == key:
                 return kept[1]
         count, which = mapping_module.overlap_picture(polygons, size)
+        count.flags.writeable = which.flags.writeable = False      # kept: shared by every caller
         out = {"picture": picture, "size": list(size), "mappings": ids, "count": count, "which": which}
         with self.lock:
+            self._overlaps = {p: kept for p, kept in self._overlaps.items() if p is None or p in self.graph.instances}
             self._overlaps[picture] = (key, out)
             self.overlap_draws += 1
         return out
