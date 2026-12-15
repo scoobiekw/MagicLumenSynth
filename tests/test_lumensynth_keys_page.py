@@ -210,7 +210,7 @@ def rows():
 def test_the_page_groups_every_action_by_scope_with_its_keys_as_this_platform_names_them():
     model = keys.page(mac=False)
     assert model["profile"] == "LumenSynth"
-    assert [g["name"] for g in model["groups"]] == ["Global", "Performing", "Node graph", "Mapping"]
+    assert [g["name"] for g in model["groups"]] == ["Global", "Performing", "Node graph", "Mapping", "Canvas"]
     assert sum(len(g["actions"]) for g in model["groups"]) == len(keys.ACTIONS)
     r = rows()
     assert [k["shown"] for k in r["save_as"]["keys"]] == ["Ctrl+Shift+S"]
