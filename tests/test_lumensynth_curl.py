@@ -253,3 +253,9 @@ def test_a_following_spiral_draws_the_studios_curl_at_through_a_reversal(ctx, ki
             diff = np.abs(ours - want)
             assert diff.mean() < 0.03, stop
             assert (diff > 0.5).mean() < 0.01, stop
+
+
+def test_a_bend_stays_inside_the_patchs_range():
+    v = Values(PATTERN, {"pattern": "spiral", "follow_spin": True, "spin": 10.0}, ranges={"curl": [-0.5, 1]})
+    run(v, 1.0)
+    assert v.now()["curl"] == -0.5

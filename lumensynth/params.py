@@ -27,7 +27,9 @@ the rate's direction flips, it eases across from wherever it is on an S-curve (B
 taking its seconds float's seconds, and the rate eases with it: the rate's position falls behind
 by the bend's shortfall, so it turns the old way at first, stands as the bend passes 0 and comes
 round the new way (Magic Moire Studio's blend.bend_at and spin_lag, step by step). A step back in
-time, or a condition that stops holding, settles it where it is going.
+time, or a condition that stops holding, settles it where it is going. A condition that starts or
+stops holding (follow spin turned on, the pattern changed) changes what the shader sees at once,
+where the Studio eases a change of its curl's mode.
 
 A float has a Range: Min..Max, its manifest's range unless the patch narrows it for the instance
 (set_range; scoobiekw/MagicLumenSynth#284). The Range is a hard limit in that patch: a control
@@ -550,9 +552,13 @@ class Values:
         return False
 
     def bent(self, p):
-        """Float p's bend if it bends with its rate now (what the shader sees), else None."""
+        """Float p's bend if it bends with its rate now (what the shader sees, inside its Range),
+        else None."""
         bend = self.bends.get(p.id)
-        return bend.value if bend is not None and self.bending(p) else None
+        if bend is None or not self.bending(p):
+            return None
+        lo, hi = self.range(p)
+        return min(max(bend.value, lo), hi)
 
     def modulated(self, p, base=None):
         """p's value with its modulator applied to `base` (default: where its value is now,
