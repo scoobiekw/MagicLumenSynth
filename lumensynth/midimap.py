@@ -33,6 +33,13 @@ running patch lacks is kept and does nothing.
                          "port": "usb_midi", "message": "cc", "channel": 1, "number": 7}, ...]}
                         a value's mapping has its "value" too (a number, or a choice's name)
 
+Game controllers (#275, gamepad.py) learn and map here too, so one learn takes whichever is
+touched first, a MIDI control or a pad's: an axis moved past gamepad.LEARN_TILT binds what a CC
+binds, a button pressed what a note binds. Their mappings sit in the same file, by XInput slot:
+    {"target", "port": "xinput", "message": "axis", "pad": 1, "control": "left_x",
+     "deadzone": 0.15, "invert": false, "mode": "position"}     (set_pad changes the last three)
+    {"target", "port": "xinput", "message": "button", "pad": 1, "control": "a"}
+
 Feedback (#73): the host sends MIDI back to the mapped controls over the port they came from
 (the MIDI inputs connect() their port's way back), so LEDs and rings follow the host whoever
 changed it (OSC, the page, a Preset, a Take landing). After every control change
@@ -57,6 +64,7 @@ import threading
 import time
 from typing import NamedTuple
 
+from . import gamepad
 from .messages import address_key
 from .modulators import NORM_SETTINGS
 from .params import SCALES
@@ -103,6 +111,10 @@ class MidiMap:
         self._sender = FeedbackSender()
         self._shown = {}                # control -> the state it was last sent
         self._moving = None             # the control whose message is being handled
+        self._pad_at = {}               # a pad axis's control -> the /norm it last put its target at (position mode)
+        self._pad_speed = {}            # a pad axis's control -> (where speed mode has moved its target to,
+                                        #   where the target landed: a choice's step)
+        self._pad_axes = {}             # slot -> its axes at the last read
         host.listeners.append(self.show)
 
     # ------------------------------------------------------------ learning
@@ -165,6 +177,25 @@ class MidiMap:
             self._write()
             return True
 
+    def set_pad(self, address, args=None, value=None, deadzone=None, invert=None, mode=None):
+        """Change the pad axis mapped to `address` (with `args`, or that `value`): its deadzone
+        (0..<1), invert, or mode ("position" or "speed"); None leaves one as it is. Raises
+        ValueError if no pad axis is mapped to it, or a setting doesn't fit."""
+        target, args = address_key(str(address)), list(args or [])
+        changes = {k: v for k, v in (("deadzone", deadzone), ("invert", invert), ("mode", mode)) if v is not None}
+        with self.host.lock:
+            m = next((m for m in self._mappings if self._key(m) == (target, args, value)
+                      and m["message"] == "axis"), None)
+            if m is None:
+                raise ValueError(f"no game controller axis is mapped to {address}")
+            if not _valid({**m, **changes}):
+                raise ValueError(f"those settings don't fit a game controller axis: {changes}")
+            m.update(changes)
+            self._pad_speed.pop(self._control(m), None)
+            self._pad_at.pop(self._control(m), None)    # the next read only says where it is
+            self._pad_axes.pop(m["pad"], None)          # and isn't skipped as unchanged
+            self._write()
+
     def forget(self, addresses):
         """Remove every mapping to the parameters at `addresses` (their values, modulator settings
         and /norm too): parameters that went for good, such as a removed surface's, whose address
@@ -181,7 +212,8 @@ class MidiMap:
 
     def mappings(self):
         """The mappings, in the order they were learned: [{"target", "port", "message",
-        "channel", "number"}, with "args" for a Trigger fired with arguments or "value" for a
+        "channel", "number"} (a game controller's: "pad" and "control" for those two, see the
+        module docstring), with "args" for a Trigger fired with arguments or "value" for a
         value's."""
         with self.host.lock:
             return [dict(m) for m in self._mappings]
@@ -208,38 +240,136 @@ class MidiMap:
                 if m is None:
                     return
                 target, kind = m["target"], self._kind(m["target"])
-                if "value" in m:
-                    if pressed and kind is not None:
-                        self.host.apply_control_message(target, [m["value"]])
-                elif kind == "trigger":
-                    if pressed:
-                        self.host.apply_control_message(target, list(m.get("args", [])))
-                elif kind == "toggle":
+                if "value" not in m and kind == "toggle" and control[0] == "cc":
+                    self.host.apply_control_message(target, [1 if pressed else 0])
+                elif "value" not in m and kind == "norm":
                     if control[0] == "cc":
-                        self.host.apply_control_message(target, [1 if pressed else 0])
-                    elif pressed:
-                        self.host.apply_control_message(target, [])        # a note flips it
-                elif kind == "norm" and control[0] == "cc":
-                    self.host.apply_control_message(target + "/norm", [d2 / 127])
+                        self.host.apply_control_message(target + "/norm", [d2 / 127])
+                elif pressed and (press := self._press(m, kind)) is not None:
+                    self.host.apply_control_message(*press)
             finally:
                 self._moving = None
 
+    def _press(self, m, kind):
+        """What a note or a button pressed, mapped by `m`, sends (address, args): fire its
+        Trigger, flip its toggle, or set its value; None if it does nothing."""
+        if kind is None:
+            return None
+        if "value" in m:
+            return m["target"], [m["value"]]
+        if kind == "trigger":
+            return m["target"], list(m.get("args", []))
+        if kind == "toggle":
+            return m["target"], []                  # flips it
+        return None
+
+    def _pressing(self, learning):
+        """Whether `learning` (a Learning) binds a press (a note, a button), not a CC or axis."""
+        return learning.value is not None or self._kind(learning.target) in ("trigger", "toggle")
+
     def _learn(self, learning, port, control, pressed):
         """Bind the control if it fits `learning` (a Learning); True if it did."""
-        target, args, value, _ = learning
-        if value is not None or self._kind(target) in ("trigger", "toggle"):
-            if not pressed:
-                return False
-        elif control[0] != "cc":
+        if not pressed if self._pressing(learning) else control[0] != "cc":
             return False
+        self._bind(learning, {"port": port, "message": control[0], "channel": control[1], "number": control[2]})
+        log.info("MIDI: %s %s %d on channel %d maps to %s", port, control[0], control[2], control[1], learning.target)
+        return True
+
+    def _bind(self, learning, control):
+        """Map the control (its fields: port, message, and channel and number or pad and
+        control) to what `learning` waits for, replacing that target's and that control's
+        mappings, and stop learning."""
+        target, args, value, _ = learning
         mapping = {"target": target, **({"args": args} if args else {}),
-                   **({"value": value} if value is not None else {}), "port": port,
-                   "message": control[0], "channel": control[1], "number": control[2]}
+                   **({"value": value} if value is not None else {}), **control}
         self._mappings = [m for m in self._mappings if self._key(m) != (target, args, value)
-                          and self._control(m) != (port, *control)] + [mapping]
+                          and self._control(m) != self._control(mapping)] + [mapping]
         self._learning = None
         self._write()
-        log.info("MIDI: %s %s %d on channel %d maps to %s", port, control[0], control[2], control[1], target)
+
+    # ------------------------------------------------------------ game controllers
+    def pad(self, slot, axes, pressed, dt):
+        """A read of the pad in XInput slot `slot` (gamepad.GamepadInput.poll): its axes
+        ({name: value}), the buttons pressed since the last read, and the seconds since it
+        (speed mode's step). Learned, or applied to the mappings of its controls (see the module
+        docstrings here and in gamepad.py)."""
+        if (not pressed and axes == self._pad_axes.get(slot) and self._learning is None
+                and not any(c[2] == slot for c in list(self._pad_speed))):
+            return                      # nothing moved (a stick held over in speed mode still moves)
+        with self.host.lock:
+            self._pad_axes[slot] = dict(axes)
+            learning = self.learning
+            if learning is not None and self._learn_pad(learning, slot, axes, pressed):
+                self.show()
+                return
+            sends, speeds = [], []
+            for m in self._mappings:
+                if m["port"] != gamepad.PORT or m["pad"] != slot:
+                    continue
+                if m["message"] == "button":
+                    if m["control"] in pressed and (press := self._press(m, self._kind(m["target"]))) is not None:
+                        sends.append(press)
+                elif "value" not in m and self._kind(m["target"]) == "norm":
+                    norm = self._pad_axis(m, axes[m["control"]], dt)
+                    if norm is not None:
+                        sends.append((m["target"] + "/norm", [norm]))
+                        if m["mode"] == "speed":
+                            speeds.append(m)
+            if sends:                   # one listener pass a read, as OSC's batches (#329)
+                self.host.apply_control_messages(sends)
+            for m in speeds:            # where it landed (a choice's step): a change from elsewhere differs
+                at, _ = self._pad_speed[self._control(m)]
+                self._pad_speed[self._control(m)] = (at, self._norm(m["target"]))
+
+    def pad_gone(self, slot):
+        """The pad in `slot` was unplugged: its mappings stay, and its axes start again from
+        where it is when it comes back."""
+        with self.host.lock:
+            self._pad_axes.pop(slot, None)
+            for d in (self._pad_at, self._pad_speed):
+                for control in [c for c in d if c[2] == slot]:
+                    del d[control]
+
+    def _pad_axis(self, m, raw, dt):
+        """The /norm a pad axis mapped by `m` sets its target to, or None to leave it."""
+        control, axis = self._control(m), m["control"]
+        v = gamepad.shape(axis, raw, m["deadzone"], m["invert"])
+        if m["mode"] == "speed":
+            if v == 0:
+                self._pad_speed.pop(control, None)      # back in the deadzone: it stays put
+                return None
+            now = self._norm(m["target"])
+            if now is None:
+                return None
+            at, landed = self._pad_speed.get(control, (now, now))
+            if now != landed:                           # moved from elsewhere (the page, a Preset): from there
+                at = now
+            at = min(max(at + v * gamepad.SPEED_RATE * dt, 0.0), 1.0)
+            self._pad_speed[control] = (at, None)
+            return at
+        norm = gamepad.position(axis, v, m["invert"])
+        before = self._pad_at.get(control)
+        self._pad_at[control] = norm
+        return norm if before is not None and norm != before else None    # a first read only says where it is
+
+    def _learn_pad(self, learning, slot, axes, pressed):
+        """Bind the pad's control if one fits `learning`: a button pressed, or an axis moved
+        gamepad.LEARN_TILT past its deadzone; True if it did."""
+        if self._pressing(learning):
+            button = next((b for b in gamepad.BUTTONS if b in pressed), None)
+            if button is None:
+                return False
+            control = {"port": gamepad.PORT, "message": "button", "pad": slot, "control": button}
+        else:
+            axis = next((a for a in gamepad.AXES if abs(gamepad.shape(a, axes.get(a, 0.0))) >= gamepad.LEARN_TILT), None)
+            if axis is None:
+                return False
+            control = {"port": gamepad.PORT, "message": "axis", "pad": slot, "control": axis,
+                       "deadzone": gamepad.DEADZONE[axis], "invert": False, "mode": "position"}
+        self._bind(learning, control)
+        if control["message"] == "axis":            # the move that binds it only binds it: the next one sets
+            self._pad_at[self._control(control)] = gamepad.position(axis, gamepad.shape(axis, axes[axis]))
+        log.info("Game controller: %s %s maps to %s", gamepad.pad_name(slot), control["control"], learning.target)
         return True
 
     # ------------------------------------------------------------ feedback
@@ -294,16 +424,17 @@ class MidiMap:
         v = inst.values.targets[p.id]
         if "value" in m or kind == "toggle":
             return 127 if (v == m["value"] if "value" in m else v) else 0
-        if kind != "norm":
-            return None
+        norm = self._norm(m["target"]) if kind == "norm" else None
+        return None if norm is None else min(max(round(norm * 127), 0), 127)
+
+    def _norm(self, target):
+        """Where a parameter (a "norm" target) is set, 0..1 along its curve over its Range, or its
+        modulator's setting; None while it has no modulator with that setting."""
+        inst, p, suffix = self.host.resolve(target)
         if suffix:
             mod = inst.values.mods.get(p.id)
-            norm = mod.norm(suffix.split("/")[1]) if mod is not None else None
-            if norm is None:            # no modulator, or not one with that setting
-                return None
-        else:
-            norm = to_norm(p, v, inst.values.range(p))
-        return min(max(round(norm * 127), 0), 127)
+            return mod.norm(suffix.split("/")[1]) if mod is not None else None
+        return to_norm(p, inst.values.targets[p.id], inst.values.range(p))
 
     def _kind(self, target):
         """How MIDI drives `target`: "trigger", "toggle", "norm" (a CC, through its /norm) or
@@ -334,6 +465,8 @@ class MidiMap:
 
     @staticmethod
     def _control(m):
+        if m["port"] == gamepad.PORT:
+            return m["port"], m["message"], m["pad"], m["control"]
         return m["port"], m["message"], m["channel"], m["number"]
 
     # ------------------------------------------------------------ the file
@@ -364,11 +497,20 @@ def _valid(m):
     """A saved mapping the host can use (others in the file are dropped)."""
     def whole(v, lo, hi):
         return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
-    return (isinstance(m, dict) and isinstance(m.get("target"), str) and isinstance(m.get("port"), str)
-            and m.get("message") in ("cc", "note") and whole(m.get("channel"), 1, 16)
+    if not (isinstance(m, dict) and isinstance(m.get("target"), str) and isinstance(m.get("port"), str)
             and isinstance(m.get("args", []), list)
-            and whole(m.get("number"), 0, 127)
-            and isinstance(m.get("value", 0), (int, float, str)) and not isinstance(m.get("value"), bool))
+            and isinstance(m.get("value", 0), (int, float, str)) and not isinstance(m.get("value"), bool)):
+        return False
+    if m["port"] != gamepad.PORT:
+        return m.get("message") in ("cc", "note") and whole(m.get("channel"), 1, 16) and whole(m.get("number"), 0, 127)
+    if not whole(m.get("pad"), 1, gamepad.SLOTS):
+        return False
+    if m.get("message") == "button":
+        return m.get("control") in gamepad.BUTTONS
+    dz = m.get("deadzone")
+    return (m.get("message") == "axis" and m.get("control") in gamepad.AXES
+            and isinstance(dz, (int, float)) and not isinstance(dz, bool) and 0 <= dz < 1
+            and isinstance(m.get("invert"), bool) and m.get("mode") in gamepad.MODES)
 
 
 class FeedbackSender:
