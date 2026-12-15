@@ -148,9 +148,7 @@ class NdiSender:
         self.waiting = self._unreceived(w, h)
         if self.waiting:                                # nothing to read back, nobody to pass it to
             self._pending = None                        # (stale by the time someone connects)
-            if self.error is not None:
-                raise RuntimeError(self.error)
-            return
+            return                                      # (and no send to fail: an old error is past)
         if self._pending is not None:                   # read last frame: done on the GPU by now
             self._pass_on(self._buffers[self._pending], w, h)
         texture.read_into(self._buffers[self._next], alignment=1)      # no wait

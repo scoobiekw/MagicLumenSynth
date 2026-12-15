@@ -418,7 +418,7 @@ class SendService(Service):
         ctx = graph.ctx
         self.texture = self.fbo = None
         self.frame = None
-        self._cleared = None        # (sender, size) its clear frame went to, while nothing comes in
+        self._cleared = None        # what its clear frame went out for (_clear_frame), while nothing comes in
         self.resize(graph.size)
         # the graph's kept programs' (programs.py): _draw_encoded sets every uniform before each draw
         self.program = graph.program(vertex_shader=VERTEX, fragment_shader=ENCODE)
@@ -477,7 +477,7 @@ class SendService(Service):
         system = sends.system if self.system is None else self.system
         name = params["sender"]
         empty = on_air and system != "ndi" and self._nothing_in(inst)
-        if empty and self._cleared == (sends.senders.get((system, name)), tuple(self.graph.size)):
+        if empty and self._cleared == self._clear_frame(sends, system, name):
             sends.open(system, name, inst.id, waiting="a picture")     # its receivers have the clear frame
             return
         self._encode(inst, params)
@@ -486,7 +486,13 @@ class SendService(Service):
         else:
             sends.open(system, name, inst.id)
         sent = empty and sends.status.get(inst.id, {}).get("sending")
-        self._cleared = (sends.senders.get((system, name)), tuple(self.graph.size)) if sent else None
+        self._cleared = self._clear_frame(sends, system, name) if sent else None
+
+    def _clear_frame(self, sends, system, name):
+        """What the clear frame is sent for: the sender, the size, and the Blackout level, which
+        makes clear black (its receivers keep the frame: the sender, held here, is the one they
+        have it from)."""
+        return sends.senders.get((system, name)), tuple(self.graph.size), float(self.graph.blackout)
 
     def _nothing_in(self, inst):
         """Whether nothing comes into inst's picture this frame: no wire, or one that shows

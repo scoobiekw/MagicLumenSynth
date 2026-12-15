@@ -556,6 +556,25 @@ def test_a_video_out_with_nothing_wired_in_sends_its_clear_frame_once_then_waits
     assert senders.opened == [stage]                                # one sender all along
 
 
+def test_a_video_out_with_nothing_wired_in_follows_the_blackout(ctx):
+    senders = Senders()
+    unwired = flat_into_output(0.2, sender="Stage")
+    unwired["wires"] = []
+    with make_host(ctx, senders) as host:
+        host.load_patch(unwired)
+        host.blackout.beats = 0                                 # a cut
+        host.run_frame()
+        assert host.apply_control_message("/lumensynth/blackout", [1])
+        for _ in range(3):
+            host.run_frame()
+        assert host.apply_control_message("/lumensynth/blackout", [0])
+        for _ in range(3):
+            host.run_frame()
+        frames = senders.live()["Stage"].frames
+    assert len(frames) == 3                                     # clear, black, clear: each once
+    assert (frames[0] == 0).all() and (frames[1] == [0, 0, 0, 255]).all() and (frames[2] == 0).all()
+
+
 class StubTexture:
     """Stands in for an Output's texture, for NdiSender alone: counts what it reads back."""
 
