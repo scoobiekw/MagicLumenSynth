@@ -308,6 +308,7 @@ from .host import STAGE_WHITE_RANGE
 from .host import SWAP_ADDRESS
 from .host import TAP
 from .host import Host
+from .host import armable
 from .host import canvas_size
 from .link_clock import open_session as open_link_session
 from .live import AUTO
@@ -1007,8 +1008,8 @@ class App:
                               "idle": raw["id"] not in status["ran"],
                               "on_air": raw["id"] in status["on_air"],
                               "tally": status["tally"].get(raw["id"], "idle"),     # on_air, previewed, idle (#396)
-                              **({"pending": host.pending(raw["id"])} if inst and is_bus_router(inst) or
-                                 inst and is_matrix(inst) else {}),        # its Take armed (#395)
+                              **({"pending": host.pending(raw["id"])} if inst and any(armable(inst, p) for p in
+                                 inst.manifest.triggers) else {}),          # its Take or Auto armed (#395, #167)
                               "bypassed": bool(inst is not None and host.graph.bypassed(inst)),
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,

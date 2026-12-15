@@ -519,10 +519,11 @@ def _wired(wires):
 
 
 def armable(inst, p):
-    """Whether Trigger p of inst is a Take, which a page or controller shows armed while it waits for
-    its quantize point (scoobiekw/MagicLumenSynth#395): a Bus router's (it swaps two parameters) or a
-    Matrix router's."""
-    return bool(p.swaps) or (p.id == matrix_module.TAKE and matrix_module.is_matrix(inst))
+    """Whether Trigger p of inst is one a page or controller shows armed while it waits for its
+    quantize point (scoobiekw/MagicLumenSynth#395): a Take, a Bus router's (it swaps two parameters)
+    or a Matrix router's, or an Auto (a Trigger with a fade: the Mixer's, whose Quantize can hold it
+    for the beat or bar, #167)."""
+    return bool(p.swaps) or (p.id == matrix_module.TAKE and matrix_module.is_matrix(inst)) or p.fade is not None
 
 
 def _compared(patch):
@@ -1351,11 +1352,11 @@ class Host:
             elif suffix == "range":
                 ok = inst.values.set_range(p.id, args)
                 if ok:
-                    self.fades.stop(inst, p.id)         # an Auto running stops inside the new Range
+                    self._stop_fade(inst, p.id)         # an Auto running stops inside the new Range
             elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
                 ok = inst.values.scale(p.id, SCALES[suffix])
                 if ok:
-                    self.fades.stop(inst, p.id)
+                    self._stop_fade(inst, p.id)
             elif suffix.startswith("mod/"):
                 setting = suffix.split("/")[1]
                 ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
@@ -1368,7 +1369,7 @@ class Host:
             else:
                 ok = inst.values.set(p.id, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
                 if ok:
-                    self.fades.stop(inst, p.id)         # a hand on it stops an Auto
+                    self._stop_fade(inst, p.id)         # a hand on it stops an Auto
                 if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
                     self._release_held(set(map(id, self.graph.instances.values())))
             why = NOT_A_VALUE
@@ -1643,8 +1644,10 @@ class Host:
         """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point. A
         Take (a Bus router's or a Matrix's: armable) fired again while it waits is called off
         instead, unless it asks for now ("immediate"): two swaps would cancel out anyway, and the
-        page and a controller then stop showing it armed at once (scoobiekw/MagicLumenSynth#395)."""
-        if value is None and armable(inst, p) and quantize != "immediate":
+        page and a controller then stop showing it armed at once (scoobiekw/MagicLumenSynth#395). So
+        is an Auto waiting for its beat or bar (#167); one that lands at once just fires again."""
+        if (value is None and armable(inst, p) and quantize != "immediate"
+                and (p.fade is None or self._quantize(inst, p) != "immediate")):
             mine = [q for q in self._queued if q[1] is inst and q[2] == p.id and q[3] is None]
             if mine:
                 self._queued = [q for q in self._queued if q is not mine[-1]]
@@ -1655,6 +1658,15 @@ class Host:
                  "next_bar": (math.floor(beat / bar) + 1) * bar}[quantize]
         self._queued.append((point, inst, p.id, value))
         return True
+
+    def _stop_fade(self, inst, pid=None):
+        """A hand set the instance's parameter pid (None: all of them, as a Preset recall does): its
+        Auto stops where it is, and an Auto still waiting for its beat or bar is called off, so it
+        can't land later and override the hand (host locked)."""
+        self.fades.stop(inst, pid)
+        fading = lambda tid: getattr(inst.manifest.parameter(tid), "fade", None)    # noqa: E731
+        self._queued = [q for q in self._queued if not (q[1] is inst and q[3] is None and fading(q[2])
+                                                         and pid in (None, fading(q[2])[0]))]
 
     def _queue_value(self, inst, p, args, norm=False):
         """A change to a quantized parameter (manifest "quantize"): checked now, and set when
@@ -1880,7 +1892,7 @@ class Host:
         with self.lock:
             inst = self._known_instance(instance_id)
             self.presets.recall(inst, name)
-            self.fades.stop(inst)                       # as a hand on its values would
+            self._stop_fade(inst)                       # as a hand on its values would
         if notify:
             self._changed()
 
