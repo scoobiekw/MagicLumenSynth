@@ -26,7 +26,8 @@ video   An Output's send (sends.py): after the pass, the instance's main output 
         (until Video in and out measurement, #37, confirms Resolume's convention), is sent under
         the instance's `sender` parameter over the host's video system: Spout on Windows,
         Syphon on macOS (Sends.system, from the platform the host runs on; a patch never says
-        which). Sets nothing.
+        which). Every Output's frame is faded towards opaque black by the host's Blackout
+        (Graph.blackout, blackout.py) as it is encoded; its previews are not. Sets nothing.
 
 mapping A Mapping's output (mapping.py; #64): before the pass, draws the instance's surfaces, in
         order, into a linear, premultiplied texture at its own size (`width` x `height`, which
@@ -376,6 +377,7 @@ class LightService(Service):
 ENCODE = """#version 330 core
 uniform sampler2D picture;
 uniform int highlights;     // 1: roll off above the knee, as Video Out's shader (a Mapping's send)
+uniform float level;        // the host's Blackout (blackout.py): 1 the picture, 0 opaque black
 out vec4 sent;
 const float KNEE = 0.5;
 void main() {
@@ -388,7 +390,10 @@ void main() {
     }
     c = min(c, 1.0);
     c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-    sent = vec4(c, a);
+    // the Blackout fades the encoded picture (as a video fader does) towards opaque black:
+    // premultiplied, picture * level + black * (1 - level), then straight again
+    float out_a = a * level + (1.0 - level);
+    sent = vec4(out_a > 0.0 ? c * a * level / out_a : vec3(0.0), out_a);
 }
 """
 
@@ -437,12 +442,18 @@ class SendService(Service):
             src, picture, highlights = None, inst.outputs[inst.manifest.outputs[0].id].texture, False
             note = self._canvas_note(inst, picture.size)
         self.resize(picture.size)
+        self._draw_encoded(picture, highlights)
+        self.frame = {"size": list(self.texture.size), "from": src.id if src else None, "note": note}
+
+    def _draw_encoded(self, picture, highlights):
+        """Encode `picture` into self.texture (already its size), at the host's Blackout level
+        (Graph.blackout)."""
         picture.use(0)
         self.program["picture"].value = 0
         self.program["highlights"].value = int(highlights)
+        self.program["level"].value = float(self.graph.blackout)
         self.fbo.use()
         self.vao.render(moderngl.TRIANGLES, vertices=3)
-        self.frame = {"size": list(self.texture.size), "from": src.id if src else None, "note": note}
 
     def _canvas_note(self, inst, size):
         """Why a canvas-sized frame isn't a larger one upstream's, or None."""
@@ -1031,11 +1042,7 @@ class MappingService(SendService):
 
     def after(self, inst, params, on_air):
         self.resize(self.output.size)
-        self.output.use(0)
-        self.program["picture"].value = 0
-        self.program["highlights"].value = int(params["highlights"] == "roll_off")
-        self.fbo.use()
-        self.vao.render(moderngl.TRIANGLES, vertices=3)
+        self._draw_encoded(self.output, params["highlights"] == "roll_off")
         name, sends = params["sender"].strip(), self.graph.sends
         if not name:                            # no sender name: nothing is sent
             sends.status.pop(inst.id, None)
@@ -1264,11 +1271,7 @@ class CombineService(SendService):
 
     def after(self, inst, params, on_air):
         self.resize(self.output.size)
-        self.output.use(0)
-        self.program["picture"].value = 0
-        self.program["highlights"].value = 0    # each Mapping's own highlights are done
-        self.fbo.use()
-        self.vao.render(moderngl.TRIANGLES, vertices=3)
+        self._draw_encoded(self.output, False)  # each Mapping's own highlights are done
         name, sends = params["sender"].strip(), self.graph.sends
         if not name:                            # no sender name: nothing is sent
             sends.status.pop(inst.id, None)

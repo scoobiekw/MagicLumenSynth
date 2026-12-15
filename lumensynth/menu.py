@@ -55,7 +55,10 @@ SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "
 OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node graph (Ctrl+A: every box)"),
               ("Double-click / Tab, Esc", "Open the node graph's Group, and go back out of it"),
               ("B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"),
-              ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"), ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
+              ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"),
+              ("Ctrl+Shift+B", "Blackout: every Output fades to black over File > Settings' beats, and back "
+                               "(whatever has the focus; also on a Full Screen window)"),
+              ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
               ("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
               ("Tab", "The Mapping pane's next corner (Shift+Tab: the one before)"),
               ("Ctrl+Z / Ctrl+Y", "Undo / redo the Mapping pane's Mapping"),

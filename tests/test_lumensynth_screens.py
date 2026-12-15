@@ -77,7 +77,7 @@ class FakeGlfw:
     def app_display_devices(self, exclude=()):
         return self.ours
 
-    def window(self, display, sender, on_toggle=None):
+    def window(self, display, sender, on_toggle=None, on_blackout=None):
         self.last = FakeWindow(self.log, display, sender, on_toggle)
         return self.last
 

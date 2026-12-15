@@ -15,7 +15,8 @@ Displays are named by their own names (the monitor's), so a patch finds its disp
 after they are rearranged; two of the same name are told apart by a number after it.
 
 A way out: Ctrl+Shift+D on a Full Screen window calls on_toggle (the host switches every
-Full Screen off, and the next press back on; the page has the same key). check() says whether a
+Full Screen off, and the next press back on; the page has the same key), and Ctrl+Shift+B
+calls on_blackout (the host's master Blackout, blackout.py, as the page's key). check() says whether a
 display is the one MagicLumenSynth's own window is on, so the page can ask before covering it.
 At startup (guard_startup) nothing opens until the app's own window has been seen, or `seconds`
 pass with none (--no-window, --browser), and a Full Screen asked for on the app's display is not
@@ -108,6 +109,7 @@ class Screens:
         self.displays = []
         self.ui_devices = set()         # the displays (devices) the app's own windows are on
         self.on_toggle = lambda: None   # Ctrl+Shift+D on a Full Screen window
+        self.on_blackout = lambda: None     # Ctrl+Shift+B on one
         self._guard = None              # (until, on_blocked) while startup is checking
         self._thread, self._running, self._error = None, False, None
 
@@ -223,7 +225,8 @@ class Screens:
                         continue
                     try:
                         if owner not in windows:
-                            windows[owner] = glfw.window(d, want.sender, lambda: self.on_toggle())
+                            windows[owner] = glfw.window(d, want.sender, lambda: self.on_toggle(),
+                                                         lambda: self.on_blackout())
                         windows[owner].place(d)
                         windows[owner].scaling = want.scaling
                     except Exception as e:
@@ -302,8 +305,8 @@ class _Glfw:
         other than the windows `exclude`."""
         return _app_display_devices(set(exclude))
 
-    def window(self, display, sender, on_toggle=None):
-        return _Window(self.glfw, display, sender, on_toggle)
+    def window(self, display, sender, on_toggle=None, on_blackout=None):
+        return _Window(self.glfw, display, sender, on_toggle, on_blackout)
 
     def terminate(self):
         with GLFW_LOCK:
@@ -311,7 +314,7 @@ class _Glfw:
 
 
 class _Window:
-    def __init__(self, glfw, display, sender, on_toggle=None):
+    def __init__(self, glfw, display, sender, on_toggle=None, on_blackout=None):
         import moderngl
         import SpoutGL
         g = self.glfw = glfw
@@ -328,7 +331,7 @@ class _Window:
         self.handle = g.get_win32_window(self.win)
         _hide_from_taskbar(self.handle)
         g.set_input_mode(self.win, g.CURSOR, g.CURSOR_HIDDEN)
-        self._on_key = _toggle_key(g, on_toggle or (lambda: None))     # kept: GLFW holds no reference
+        self._on_key = _toggle_key(g, on_toggle or (lambda: None), on_blackout)   # kept: GLFW holds no reference
         g.set_key_callback(self.win, self._on_key)
         self.display, self.sender, self.scaling, self._at = display.name, sender, "fit", None
         self.place(display)
@@ -390,12 +393,17 @@ class _Window:
                 self.glfw.destroy_window(self.win)     # which leaves no context current
 
 
-def _toggle_key(glfw, on_toggle):
-    """A GLFW key callback: Ctrl+Shift+D (Resolume's "disable outputs") calls on_toggle."""
+def _toggle_key(glfw, on_toggle, on_blackout=None):
+    """A GLFW key callback: Ctrl+Shift+D (Resolume's "disable outputs") calls on_toggle,
+    Ctrl+Shift+B (the master Blackout) on_blackout."""
     def on_key(window, key, scancode, action, mods):
         wanted = glfw.MOD_CONTROL | glfw.MOD_SHIFT
-        if key == glfw.KEY_D and action == glfw.PRESS and mods & wanted == wanted:
+        if action != glfw.PRESS or mods & wanted != wanted:
+            return
+        if key == glfw.KEY_D:
             on_toggle()
+        elif key == glfw.KEY_B and on_blackout is not None:
+            on_blackout()
     return on_key
 
 

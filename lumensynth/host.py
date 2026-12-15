@@ -149,6 +149,11 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/fullscreen/toggle          every Full Screen that's on, off; with none on, the
                                            ones it switched off back on (Ctrl+Shift+D, as
                                            Resolume's "disable outputs")
+    /lumensynth/blackout [<1|0>]           the master Blackout (blackout.py, #433): every Output
+                                           fades to black over File > Settings' beats of the
+                                           master clock (0: a cut), or back; no argument toggles
+                                           (Ctrl+Shift+B). Never kept in the patch; feedback
+                                           sends where it is going, 1 on
     /lumensynth/measure/trigger/add <name> <Trigger's address> [<args>...]
                                            fire that Trigger when the Measurement crosses a level
                                            (measure_triggers.py); .../set <index> <level> <gap>
@@ -231,6 +236,7 @@ import zlib
 import moderngl
 import numpy as np
 
+from . import blackout as blackout_module
 from . import combine as combine_module
 from . import compositor as compositor_module
 from . import edits as edits_module
@@ -357,6 +363,7 @@ STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
 CANVAS_ADDRESS = PREFIX + "/canvas"             # <width> <height>: the patch runs at that canvas
 MAX_CANVAS = 8192                               # px a side (canvas_size)
 FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every Full Screen off; again: back on (Ctrl+Shift+D)
+BLACKOUT_ADDRESS = PREFIX + "/blackout"         # [<1|0>]: every Output to black and back (Ctrl+Shift+B)
 UNDO_ADDRESS = PREFIX + "/undo"                 # the node graph's Undo and Redo (graph_history.py):
 REDO_ADDRESS = PREFIX + "/redo"                 # Triggers, so MIDI learn takes them
 MEASURE_SEND = PREFIX + "/measure/send"         # <name> <1|0>: send a Measurement out over OSC
@@ -577,6 +584,7 @@ class Host:
         self.sends.projectors.on_closed = self._projector_closed
         self.receives = Receives(receivers, sources, platform)  # the source modules' (receives.py), too
         self.sends.screens.on_toggle = lambda: self.apply_control_message(FULL_SCREEN_TOGGLE, [])
+        self.sends.screens.on_blackout = lambda: self.apply_control_message(BLACKOUT_ADDRESS, [])
         self._screens_off = []              # the Full Screens the toggle switched off, to switch on again
         self.fields = {}                    # the running patch's fields the host doesn't read
         self.time = 0.0
@@ -631,6 +639,10 @@ class Host:
         # File > Settings' Quality (quality.py: a level of quality.LEVELS); without a settings
         # folder, quality.EXACT
         self.quality = (settings_module.read_quality(folder)["level"] if folder is not None else quality_module.EXACT)
+        # the master Blackout (blackout.py): never kept in the patch; File > Settings' fade in beats
+        self.blackout_setting = (settings_module.read_blackout(folder) if folder is not None
+                                 else dict(settings_module.DEFAULT_BLACKOUT))
+        self.blackout = blackout_module.Blackout(self.blackout_setting["beats"])
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.ptz_profiles = ProfileStore(folder)    # PTZ camera profiles kept in settings (ptz.py)
@@ -713,6 +725,8 @@ class Host:
         clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
         link         Ableton Link: {"enabled", "peers", and "error" if it couldn't be switched on}
+        blackout     the master Blackout (blackout.py): {"on" (where it is going), "level" (the
+                     Outputs' now, 1 the picture, 0 black), "fading", "beats"}
         transport    the show position (transport.py): {"position" (s), "playing", "rate", "loop",
                      "length" (s; 0: open-ended)}
         sources      {instance id: {system, source, receiving, size, error}} for the source
@@ -751,6 +765,7 @@ class Host:
                     "tally": {i: self._tally(i) for i in g.instances} if g is not None else {},
                     "clock": self.clock.status(self.time),
                     "link": self.link.status(),
+                    "blackout": self.blackout.status(),
                     "transport": self.transport.status(),
                     "outputs": outputs,
                     "sources": {k: dict(v) for k, v in self.receives.status.items()},
@@ -1159,6 +1174,7 @@ class Host:
             self._land_triggers()
             self._apply_pending_edits()
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
+            self.graph.blackout = self.blackout.step(self.clock.beat)     # the Outputs' level
             self.graph.watching = self.watching
             self.graph.preview_every = quality_module.LEVELS[self.quality].preview_every
             self.last_preview.step(self.graph)
@@ -1349,6 +1365,8 @@ class Host:
         if name == FULL_SCREEN_TOGGLE:
             self._toggle_full_screens()
             return True, ""
+        if name == BLACKOUT_ADDRESS:
+            return self._blackout_message(args)
         if name in (UNDO_ADDRESS, REDO_ADDRESS):
             try:
                 self.undo() if name == UNDO_ADDRESS else self.redo()
@@ -1393,6 +1411,33 @@ class Host:
         if self.clock.handle(address, args, self.time):
             return True, ""
         return None
+
+    def _blackout_message(self, args):
+        """/lumensynth/blackout [<1|0>]: the master Blackout on or off; no argument toggles
+        (host locked). A controller's toggle sends 1.0 or 0.0."""
+        if not args:
+            self.blackout.toggle(self.clock.beat)
+            return True, ""
+        v = first_number(args)
+        if v not in (0, 1) or len(args) != 1:
+            return False, NOT_A_VALUE
+        self.blackout.set(bool(v), self.clock.beat)
+        return True, ""
+
+    def set_blackout(self, doc):
+        """Set how many beats the Blackout fades over ({"beats"}) and keep it in the settings
+        folder. Returns the setting; raises ValueError for one that won't do."""
+        with self.lock:
+            doc = settings_module.check_blackout({**self.blackout_setting, **doc})
+            self.blackout_setting = doc
+            self.blackout.beats = doc["beats"]
+        if self.folder is not None:
+            try:
+                settings_module.write_blackout(self.folder, doc)
+            except OSError:
+                pass
+        self._changed()
+        return doc
 
     def _full_screens(self):
         return [i for i in (self.graph.instances.values() if self.graph else ()) if "fullscreen" in i.manifest.services]
@@ -3159,7 +3204,8 @@ class Host:
         modulated now (a rate: its speed), and its modulator's settings (/mod/<setting>): these
         change every frame, so feedback sends them at its capped rate (OscFeedback.tick). Last,
         the master clock's priority order (/lumensynth/clock_priority), whose first source is the
-        one a controller's clock source shows; Link; the frame rate setting and its readout
+        one a controller's clock source shows; Link; the Blackout (/lumensynth/blackout, where it is
+        going: 1 on); the frame rate setting and its readout
         (/lumensynth/frame_rate, /lumensynth/fps, feedback only). Each Router also reports how many inputs it offers
         (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only. Then each
         Measurement switched on to go out over OSC that something offers, as of the last frame
@@ -3215,6 +3261,7 @@ class Host:
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
+            out.append((BLACKOUT_ADDRESS, [int(self.blackout.on)]))
             out += self.transport.controls()
             out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout])]
             out += [(measure_address(n), [float(self.measured.value(n))])

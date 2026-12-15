@@ -331,6 +331,7 @@ class Graph:
         self.receives = Receives() if receives is None else receives
         self.on_air = True      # False in the warm-up: Outputs open their senders but don't send
         self.stage_white = STAGE_WHITE                        # K, the host's (Host.stage_white)
+        self.blackout = 1.0     # the Outputs' level, the host's Blackout (blackout.py): 0 sends black
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
         self.instances = {i.id: i for i in instances}
         self.order, self.feedback = _ordered(self.instances)

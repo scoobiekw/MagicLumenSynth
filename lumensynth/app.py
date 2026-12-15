@@ -202,17 +202,20 @@ HTTP API (JSON in and out):
                               {"budget_gb"} (settings.read_history), "history_defaults",
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
-                              (quality.LEVELS)}
+                              (quality.LEVELS); "blackout": {"beats"} (settings.read_blackout),
+                              "blackout_default", "blackout_range"}
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
-                              "headroom"}, "history": {"budget_gb"}, "quality": {"level"}} (any of them):
+                              "headroom"}, "history": {"budget_gb"}, "quality": {"level"},
+                              "blackout": {"beats"}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
                               to the budget (settings.write_history) and draw at the Quality
-                              (Host.set_quality); {"ok", "ports", "frame_rate",
-                              "history", "quality"} or {"ok": false, "error"}, keeping nothing
+                              (Host.set_quality) and fade the Blackout over those beats
+                              (Host.set_blackout); {"ok", "ports", "frame_rate",
+                              "history", "quality", "blackout"} or {"ok": false, "error"}, keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
 import base64
@@ -257,6 +260,7 @@ from .advertise import Advertiser
 from .advertise import service_name
 from .audio import AudioIn
 from .audio_host import AudioInService
+from .blackout import BEATS_RANGE as BLACKOUT_BEATS
 from .bus_router import BUS_NAMES
 from .bus_router import BUSES
 from .bus_router import is_bus_router
@@ -271,6 +275,7 @@ from .graph import STAGE_WHITE
 from .group_library import GroupExists
 from .group_library import parse as parse_group
 from .host import BEATS_PER_BAR
+from .host import BLACKOUT_ADDRESS
 from .host import CANVAS_ADDRESS
 from .host import CLOCK_PRIORITY
 from .host import FULL_SCREEN_TOGGLE
@@ -361,6 +366,7 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
     "measure_trigger": MEASURE_TRIGGER,         # + add/set/remove (Host._measure_trigger)
     "fullscreen_toggle": FULL_SCREEN_TOGGLE,                          # Ctrl+Shift+D
+    "blackout": BLACKOUT_ADDRESS,                                     # Ctrl+Shift+B; [<1|0>]
     "stage_white": STAGE_WHITE_ADDRESS,
     "canvas": CANVAS_ADDRESS,                                         # <width> <height>
     "preset_save": PRESET_ADDRESS.replace("{action}", "save"),        # {instance} to fill in
@@ -873,7 +879,10 @@ class App:
                 "quality": ({"level": self.host.quality} if self.host is not None
                             else settings.read_quality(self.folder)),
                 "quality_default": dict(settings.DEFAULT_QUALITY),
-                "quality_levels": [{"id": k, "name": q.name, "says": q.says} for k, q in quality.LEVELS.items()]}
+                "quality_levels": [{"id": k, "name": q.name, "says": q.says} for k, q in quality.LEVELS.items()],
+                "blackout": (dict(self.host.blackout_setting) if self.host is not None
+                             else settings.read_blackout(self.folder)),
+                "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS)}
 
     def save_settings(self, body):
         """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
@@ -883,6 +892,7 @@ class App:
             rate = settings.check_frame_rate(body.get("frame_rate")) if "frame_rate" in body else None
             kept = settings.check_history(body.get("history")) if "history" in body else None
             level = settings.check_quality(body.get("quality")) if "quality" in body else None
+            fade = settings.check_blackout(body.get("blackout")) if "blackout" in body else None
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -898,6 +908,10 @@ class App:
                 host = self.host
                 out["quality"] = (host.set_quality(level) if host is not None
                                   else settings.write_quality(self.folder, level))
+            if fade is not None:
+                host = self.host
+                out["blackout"] = (host.set_blackout(fade) if host is not None
+                                   else settings.write_blackout(self.folder, fade))
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -987,7 +1001,7 @@ class App:
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
-                "link": status["link"], "transport": status["transport"],
+                "link": status["link"], "blackout": status["blackout"], "transport": status["transport"],
                 "instances": instances, "triggers": host.triggers(),
                 "measures": [m for m in host.measures() if not m["name"].startswith(DMX_MEASURES)],
                 "dmx": self.dmx_state(),
