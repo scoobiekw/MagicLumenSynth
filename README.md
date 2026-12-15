@@ -124,7 +124,10 @@ says how a preset maps onto the graph, and the ADR what the renderer can't do ye
 **File > Shader manager…** shows a pane listing every shader, plugin and preset the Shaders folder
 holds (and the FFGL folders you added), by kind and folder, searched by name, credit and category.
 Double-click one or press **Add** to put it in the middle of the node graph, or drag it onto the
-graph or onto a wire.
+graph or onto a wire. Pick several with Ctrl or Shift, then **Hide** them (left out of the add
+menu and its search; a patch that uses one still runs it; **Show hidden** lists them, dimmed) or make
+them **Favourite** (a ★, a **★ Favourites** submenu first under Shaders, and first in the add menu's
+search). The marks are kept in the Shaders folder's `library.json`, so they go with it.
 
 **Tests:**
 

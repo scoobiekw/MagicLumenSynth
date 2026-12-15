@@ -116,7 +116,7 @@ def describe(host):
         graph = host.graph
         if graph is None:
             offered = modules(host.registry)
-            return {"instances": [], "wires": [], "modules": offered, "menu": add_menu(offered, _where(host), _library(host)),
+            return {"instances": [], "wires": [], "modules": offered, "menu": add_menu(offered, _where(host), _library(host), _marks(host)),
                     "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": []}
         boxes, wires = [], []
         for inst in graph.instances.values():
@@ -135,7 +135,7 @@ def describe(host):
             b["place"] = place
         shown = _groups(groups_module.of(host.fields), boxes)
         offered = modules(host.registry)
-        return {"instances": boxes, "wires": wires, "modules": offered, "menu": add_menu(offered, _where(host), _library(host)),
+        return {"instances": boxes, "wires": wires, "modules": offered, "menu": add_menu(offered, _where(host), _library(host), _marks(host)),
                 "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": shown}
 
 
@@ -181,6 +181,10 @@ def _where(host):
     return shader_folders.folders(host.folder) if host.folder is not None else None
 
 
+def _marks(host):
+    return shader_folders.marks(shader_folders.root(host.folder)) if host.folder is not None else None
+
+
 def main_ports(manifest):
     """(main input, main output) port ids of a new instance of a module, None where it has none:
     its first input (a growing row's first) and its first output."""
@@ -203,16 +207,17 @@ def modules(registry):
     return sorted(out, key=lambda m: CATEGORIES.index(m["category"]))      # the add menu's order
 
 
-def add_menu(offered, where=None, library=None):
+def add_menu(offered, where=None, library=None, marks=None):
     """The canvas's right-click menu: a submenu per category (CATEGORIES, those with modules; Shaders
     always), each module an item {"label", "title", "module"}; Shaders' a submenu per kind with
     its folders nested (shader_folders.menu); then, given the Group library's items (library:
     GroupLibrary.menu), a Groups heading, each {"label", "title", "library_group"}, sub-folders as
-    submenus. offered: modules(); where: shader_folders.folders."""
+    submenus. offered: modules(); where: shader_folders.folders; marks: the Shaders folder's
+    Hidden and Favourite (shader_folders.marks, #473)."""
     out = []
     for g in CATEGORIES:
         if g == "Shaders":
-            out.append({"label": g, "items": shader_folders.menu([m for m in offered if m["category"] == g], where)})
+            out.append({"label": g, "items": shader_folders.menu([m for m in offered if m["category"] == g], where, marks)})
             continue
         items = [{"label": m["name"], "title": f"{m['name']} ({m['id']} {m['version']})", "module": m["id"]}
                  for m in offered if m["category"] == g]

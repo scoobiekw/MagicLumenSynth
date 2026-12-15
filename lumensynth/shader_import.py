@@ -77,7 +77,7 @@ def prepare(settings):
     """Make each kind's folder in the Shaders folder of the settings folder `settings`
     (shader_folders.root), first moving the old layout in (see the module docstring). Anything
     left loose in the settings folder's Shaders (not in a kind's folder) is sorted in too
-    (_loose_kind); a folder named after NestDrop (OLD_NAMES), once offered as a kind to come, goes
+    (_loose_kind), but for its marks (shader_folders.MARKS); a folder named after NestDrop (OLD_NAMES), once offered as a kind to come, goes
     into MilkDrop's whole. A Shaders folder set elsewhere is the performer's: nothing loose in it is
     touched."""
     settings = Path(settings)
@@ -87,6 +87,8 @@ def prepare(settings):
             for child in list(root.iterdir()):
                 if child.name.lower() in {k.lower() for k in (*shader_folders.KINDS, *shader_folders.PLANNED)}:
                     continue
+                if child.name.lower() in (shader_folders.MARKS, shader_folders.MARKS + ".part"):
+                    continue                # the marks (#473), not a Shadertoy export
                 old_kind = "MilkDrop" if child.name.lower() in {n.lower() for n in shader_folders.OLD_NAMES} else None
                 files = [child] if child.is_file() else [p for p in child.rglob("*") if p.is_file()]
                 for f in files:
@@ -116,7 +118,8 @@ def relocate(settings, new, move=True):
     in it. move: what the old one's kinds' folders hold is moved into the new one's, each file to
     the same place under its kind (a file already there, or one that can't be moved, as a plugin
     in use, is left where it was); else the old one is left as it is and the new one starts with
-    what it holds. The setting is kept before anything moves, so a move cut short leaves each file
+    what it holds. The marks (shader_folders.MARKS: Hidden and Favourite, #473) go with a move,
+    joined with any the new one has; without one each folder keeps its own. The setting is kept before anything moves, so a move cut short leaves each file
     where the setting finds it or where it was. Returns {"root": the new one, "moved": {old path:
     new path}, "left": [paths]}. Raises ValueError for a folder that is a file, or inside the old
     one, or one File > Import shaders looks in (or holding one: its copies would be found again by
@@ -161,7 +164,28 @@ def relocate(settings, new, move=True):
                             pass
                 out["left"].append(str(f))
             _prune(src)
+        _carry_marks(old, new)
     return out
+
+
+def _carry_marks(old, new):
+    """Move the Shaders folder `old`'s marks (library.json) to `new`, each list joined with what
+    new's has, so nothing marked in either is lost."""
+    if not (old / shader_folders.MARKS).is_file():
+        return
+    raw = shader_folders.read_marks_file(new)
+    for key, ids in shader_folders.read_marks_file(old).items():
+        if key in ("hidden", "favourites") and isinstance(ids, list):
+            raw[key] = sorted({*shader_folders.marks(new)[key], *(i for i in ids if isinstance(i, str))})
+        else:
+            raw.setdefault(key, ids)
+    raw.setdefault("hidden", [])
+    raw.setdefault("favourites", [])
+    try:
+        shader_folders.write_marks(new, raw)
+        (old / shader_folders.MARKS).unlink()
+    except OSError as e:
+        log.warning("left the marks in %s: %s", old, e)
 
 
 def _adopt_plugins(settings, ffgl_root):

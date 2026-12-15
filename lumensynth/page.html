@@ -288,6 +288,8 @@
   #shaders .shader-row { position: absolute; left: 0; right: 0; box-sizing: border-box; line-height: 22px; font-size: 12px;
                          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; }
   #shaders .shader-row.head { color: var(--dim); font-size: 11px; cursor: default; }
+  #shaders .shader-row.hidden { opacity: .45; }       /* #473: listed by Show hidden */
+  #shaders .shader-row .star { color: var(--accent); }
   #shaders .shader-row.on { background: rgba(255, 255, 255, .08); outline: 1px solid var(--accent); outline-offset: -1px; }
   #shaders .shader-details { flex: 2 1 0; min-width: 120px; overflow: auto; font-size: 12px; }
   #shaders .shader-details .name { font-weight: 600; margin-bottom: 4px; }
@@ -2496,13 +2498,15 @@ boot();
 // label has each word typed, flat, best match first: the label itself, then one starting with it,
 // then one with a word starting with it, then the rest; shorter, then A-Z, among equals. Each
 // keeps its own; shortcut (the dim text on its right) says where it lives ("Shaders › Shadertoy").
+// Favourites (#473: favourite, marked by the Shader manager) come first; the ★ Favourites submenu
+// (favourites) only repeats them, so it isn't searched: each is found where it lives.
 function menuSearch(items, query) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const q = words.join(" "), found = [];
   (function walk(list, path) {
     for (const it of list || []) {
-      if (it.items) { if (it.enabled !== false) walk(it.items, path.concat(it.label)); }
+      if (it.items) { if (it.enabled !== false && !it.favourites) walk(it.items, path.concat(it.label)); }
       else if (it.fn && it.enabled !== false && it.label) {
         const l = it.label.toLowerCase();
         if (!words.every(w => l.includes(w))) continue;
@@ -2511,7 +2515,7 @@ function menuSearch(items, query) {
       }
     }
   })(items, []);
-  found.sort((a, b) => a.rank - b.rank || a.it.label.length - b.it.label.length || a.it.label.localeCompare(b.it.label));
+  found.sort((a, b) => !!b.it.favourite - !!a.it.favourite || a.rank - b.rank || a.it.label.length - b.it.label.length || a.it.label.localeCompare(b.it.label));
   return found.map(f => f.it);
 }
 const menubar = (() => {
@@ -3651,10 +3655,29 @@ const groupLibraryPanel = (() => {
 // shader_manager.py), searched by name, credit and category. Only the rows in view are drawn,
 // so thousands stay quick. Add (or a double-click, or Enter) places the chosen one in the middle
 // of the node graph's view; dragging a row onto the graph places it there, or onto the wire it
-// is dropped on.
+// is dropped on. Hide / Show and Favourite / Unfavourite (#473) mark the rows picked (a click picks
+// one; Ctrl adds or takes one away, Shift picks the run from the last one clicked) in the Shaders
+// folder's library.json (POST /api/shader_marks): hidden ones leave the add menu and its search,
+// favourites have a ★ and the add menu's ★ Favourites. Show hidden lists the hidden ones, dimmed.
+// shaderPick: the ids picked after a click on `id` (order: the listed ids; anchor: the last one
+// clicked; how: {add: Ctrl or Cmd, range: Shift})
+function shaderPick(order, picked, anchor, id, how) {
+  if (how.range && anchor !== null && order.includes(anchor)) {
+    const [a, b] = [order.indexOf(anchor), order.indexOf(id)].sort((x, y) => x - y);
+    const run = order.slice(a, b + 1);
+    return new Set(how.add ? [...picked, ...run] : run);
+  }
+  if (how.add) {
+    const next = new Set(picked);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  }
+  return new Set([id]);
+}
 const shaderManagerPanel = (() => {
   const ROW = 22;                           // px a row of the list
-  let box = null, find, count, list, inner, details, add, msg, rows = [], chosen = null;
+  let box = null, find, count, list, inner, details, add, hide, star, showHidden, msg, rows = [], chosen = null;
+  let picked = new Set();                   // the ids picked (#473); chosen: the one last clicked, described and added
   let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false;
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   function build() {
@@ -3665,7 +3688,11 @@ const shaderManagerPanel = (() => {
                         title: "Every word must be in its name, credit or categories"});
     find.oninput = () => { clearTimeout(timer); timer = setTimeout(look, 150); };
     count = el("span", {className: "unit"});
-    top.append(find, count);
+    showHidden = el("input", {type: "checkbox"});
+    showHidden.onchange = () => look();
+    const showLabel = el("label", {title: "List the hidden ones too, dimmed: the add menu still leaves them out"});
+    showLabel.append(showHidden, " Show hidden");
+    top.append(find, count, showLabel);
     const body = el("div", {className: "shader-body"});
     list = el("div", {className: "shader-list", tabIndex: 0,
                       title: "Double-click (or Add) to add it to the node graph, or drag it onto the graph or a wire"});
@@ -3679,14 +3706,21 @@ const shaderManagerPanel = (() => {
         const next = items[Math.max(0, Math.min(items.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
         if (next) choose(next.entry.id, true);
       } else if (e.key === "Enter" && chosen) { e.preventDefault(); place(chosen); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault(); picked = new Set(items.map(r => r.entry.id)); marked();
+      }
     };
     details = el("div", {className: "shader-details"});
     body.append(list, details);
     add = el("button", {textContent: "Add", title: "Add the chosen one to the middle of the node graph's view"});
     add.onclick = () => { if (chosen) place(chosen); };
+    hide = el("button", {textContent: "Hide"});
+    hide.onclick = () => mark("hidden");
+    star = el("button", {textContent: "Favourite"});
+    star.onclick = () => mark("favourite");
     msg = el("div", {className: "msg"});
     const bar = el("div", {className: "presets"});
-    bar.append(add);
+    bar.append(add, hide, star);
     box.append(top, body, bar, msg);
     new ResizeObserver(draw).observe(list);
     $("parked").append(box);                // a pane: tiles places it
@@ -3697,23 +3731,38 @@ const shaderManagerPanel = (() => {
     const r = await window.graphAddModule(id);
     if (r && r.ok === false) msg.textContent = r.error || "Can't add it";
   }
-  async function look() {
-    const q = find.value.trim(), want = q + "\n" + sig;
+  const pickedEntries = () => (shown || []).filter(e => picked.has(e.id));
+  // Hide / Show (what: "hidden") or Favourite / Unfavourite ("favourite") the rows picked: Show and
+  // Unfavourite when every one picked has that mark already
+  async function mark(what) {
+    const these = pickedEntries();
+    if (!these.length) return;
+    const on = !these.every(e => e[what]);
+    let r;
+    try { r = await api("/api/shader_marks", {ids: these.map(e => e.id), [what]: on}); }
+    catch (err) { r = {ok: false, error: err.message}; }
+    msg.textContent = r.ok ? "" : r.error || "Couldn't mark them";
+    look(true);
+  }
+  const wanted = () => find.value.trim() + "\n" + showHidden.checked + "\n" + sig;
+  async function look(again) {
+    const q = find.value.trim(), want = wanted();
+    if (again) asked = "";                  // marked: the same search, asked again
     if (busy) return;
     busy = true;
     try {
       let r;
-      try { r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q))).json(); }
+      try { r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q) + (showHidden.checked ? "&hidden=1" : ""))).json(); }
       catch (err) { r = {ok: false, error: "Couldn't list them: " + err.message}; }
       asked = want;                         // a failure isn't asked again until the search or the shaders change
       if (!r.ok) { msg.textContent = r.error || ""; return; }
       msg.textContent = "";
       shown = r.shaders;
-      count.textContent = q ? `${shown.length} of ${r.total}` : `${r.total}`;
+      count.textContent = (q ? `${shown.length} of ${r.total}` : `${r.total}`) + (r.hidden && !showHidden.checked ? ` (${r.hidden} hidden)` : "");
       fill();
     } finally {
       busy = false;
-      if (find.value.trim() + "\n" + sig !== asked) look();     // typed (or rescanned) meanwhile
+      if (wanted() !== asked) look();       // typed (or rescanned, or marked) meanwhile
     }
   }
   function fill() {                         // rows: a heading per kind and folder, then its entries
@@ -3726,6 +3775,7 @@ const shaderManagerPanel = (() => {
       rows.push({entry: e, level: f ? 2 : 1});
     }
     if (!shown.some(e => e.id === chosen)) chosen = null;
+    picked = new Set(shown.filter(e => picked.has(e.id)).map(e => e.id));
     inner.style.height = rows.length * ROW + "px";
     draw();
     describe();
@@ -3736,17 +3786,20 @@ const shaderManagerPanel = (() => {
     const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight) / ROW) + 5);
     inner.textContent = "";
     for (let n = first; n < last; n++) {
-      const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && r.entry.id === chosen ? " on" : "")});
+      const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && picked.has(r.entry.id) ? " on" : "")
+                                                     + (r.entry && r.entry.hidden ? " hidden" : "")});
       Object.assign(row.style, {top: n * ROW + "px", height: ROW + "px", paddingLeft: 4 + r.level * 12 + "px"});
       if (r.head) row.textContent = r.head;
       else {
         const e = r.entry;
-        row.textContent = e.name;
+        if (e.favourite) row.append(el("span", {className: "star", textContent: "★ ", title: "A favourite"}));
+        row.append(e.name);
         if (e.credit) row.append(el("span", {className: "unit", textContent: " " + e.credit}));
-        row.title = `${e.name} (${e.id} ${e.version})${e.file ? "\n" + e.file : ""}`;
+        row.title = `${e.name} (${e.id} ${e.version})${e.hidden ? "\nHidden: not in the add menu" : ""}${e.file ? "\n" + e.file : ""}`;
         row.draggable = true;
         row.dataset.id = e.id;
-        row.onclick = ev => (ev.detail === 2 ? place(e.id) : choose(e.id));     // a double-click adds it
+        row.onclick = ev => (ev.detail === 2 ? place(e.id)                       // a double-click adds it
+                             : choose(e.id, false, {add: ev.ctrlKey || ev.metaKey, range: ev.shiftKey}));
         row.ondragstart = ev => { ev.dataTransfer.setData(MODULE_DRAG, e.id); ev.dataTransfer.effectAllowed = "copy"; };
       }
       inner.append(row);
@@ -3754,26 +3807,38 @@ const shaderManagerPanel = (() => {
     if (!rows.length && shown) inner.append(el("div", {className: "msg", textContent: find.value.trim()
       ? "None found" : "Nothing in the Shaders folder yet: File > Import shaders brings some in"}));
   }
-  function choose(id, reveal) {
-    chosen = id;
+  function choose(id, reveal, how = {}) {
+    picked = shaderPick(rows.filter(r => r.entry).map(r => r.entry.id), picked, chosen, id, how);
+    if (!how.range) chosen = id;            // the run's anchor stays where it was
+    else if (chosen === null) chosen = id;
     if (reveal) {
       const n = rows.findIndex(r => r.entry && r.entry.id === id);
       if (n * ROW < list.scrollTop) list.scrollTop = n * ROW;
       else if ((n + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (n + 1) * ROW - list.clientHeight;
       draw();
     }
-    for (const row of inner.children) row.classList.toggle("on", row.dataset.id === id);    // no redraw: a
-    describe();                             // double-click's second click lands on the same row
+    marked();
+  }
+  function marked() {                       // no redraw: a double-click's second click lands on the same row
+    for (const row of inner.children) row.classList.toggle("on", picked.has(row.dataset.id));
+    describe();
   }
   function describe() {
-    const e = (shown || []).find(e => e.id === chosen);
+    const e = (shown || []).find(e => e.id === chosen && picked.has(e.id)), these = pickedEntries();
     add.disabled = !e;
+    const n = these.length, many = n > 1 ? ` the ${n} picked` : " it";
+    const hidden = n && these.every(x => x.hidden), fav = n && these.every(x => x.favourite);
+    Object.assign(hide, {disabled: !n, textContent: hidden ? "Show" : "Hide",
+                         title: hidden ? `Show${many} in the add menu again` : `Leave${many} out of the add menu and its search (patches still run ${n > 1 ? "them" : "it"})`});
+    Object.assign(star, {disabled: !n, textContent: fav ? "Unfavourite" : "Favourite",
+                         title: fav ? `Take${many} out of ★ Favourites` : `Put${many} in the add menu's ★ Favourites, first in its search`});
     details.textContent = "";
     if (!e) return details.append(el("div", {className: "unit", textContent: "Choose one to see what it is"}));
     details.append(el("div", {className: "name", textContent: e.name}));
     const line = (label, text) => { if (text) { const d = el("div"); d.append(el("span", {className: "unit", textContent: label + " "}), text); details.append(d); } };
     line("Kind", e.kind + (e.folder.length ? " / " + e.folder.join(" / ") : ""));
     line("Module", `${e.id} ${e.version}`);
+    line("Marked", [e.favourite && "★ Favourite", e.hidden && "Hidden: not in the add menu"].filter(Boolean).join(", "));
     line("Credit", e.credit);
     line("Categories", e.categories);
     line("On disk", e.file || "no: carried by a patch");
@@ -3788,7 +3853,7 @@ const shaderManagerPanel = (() => {
       seen = mods;
       sig = mods.filter(m => m.kind).map(m => `${m.id} ${m.version} ${m.folder.join("/")}`).join("|");
     }
-    if (!busy && (shown === null || find.value.trim() + "\n" + sig !== asked)) look();
+    if (!busy && (shown === null || wanted() !== asked)) look();
   }
   return {update};
 })();
@@ -6162,7 +6227,7 @@ const graphPane = (() => {
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
     const add = module => addModule(module, p, wire);
     const at = [Math.round(p.x), Math.round(p.y)];
-    const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
+    const items = list => list.map(it => it.module ? {label: it.label, title: it.title, favourite: it.favourite, fn: () => add(it.module)}
                                          : it.library_group ? {label: it.label, title: it.title,     // a library Group
                                                                fn: () => placeGroup(it.library_group, at, wire ? {on: wire} : {})}
                                          : it.items ? {...it, items: items(it.items)} : it);
