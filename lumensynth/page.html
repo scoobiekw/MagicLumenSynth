@@ -946,6 +946,11 @@ function interfaceSize(doc) {
   document.documentElement.style.zoom = n === 100 ? "" : String(n / 100);
   dispatchEvent(new Event("resize"));       // the panes that fit themselves to the window
 }
+// View > Background drag (#260): what a plain drag on the node graph's background does, "select"
+// (draw the selection box) or "pan", as the host keeps it (settings.py's mouse.json; state's
+// "mouse"), so every window follows it.
+let bgDrag = "select", bgDragHeld = 0;     // bgDragHeld: as uiHeld
+function backgroundDrag(doc) { bgDrag = doc && doc.background_drag === "pan" ? "pan" : "select"; }
 window.interfaceReport = () => ({size: uiSize, zoom: document.documentElement.style.zoom || "1"});
 const MIDI_LEARN_KEY = "lumensynth.midi_learn";
 const midiLearnShown = () => localStorage.getItem(MIDI_LEARN_KEY) !== "off";
@@ -2118,6 +2123,7 @@ function showTally(u, inst) {
 function render(s) {
   STATE = s;
   if (performance.now() > uiHeld) interfaceSize(s.interface);
+  if (performance.now() > bgDragHeld) backgroundDrag(s.mouse);
   $("hostError").textContent = s.host_error || "";
   if (s.host_error) return tiles.update(s);
   blackoutBadge(s.blackout);
@@ -2360,6 +2366,7 @@ function firstRunNote(note) {
 async function boot() {
   CFG = await api("/api/config");
   interfaceSize(CFG.interface);
+  backgroundDrag(CFG.mouse);
   document.title = WINDOW === "main" ? CFG.title : `${CFG.title} - ${WINDOW.replace("window", "window ")}`;
   document.body.classList.toggle("pane-window", WINDOW !== "main");
   Object.assign($("stageWhite"), {min: CFG.stage_white_range[0], max: CFG.stage_white_range[1]});
@@ -3016,6 +3023,11 @@ const menubar = (() => {
       if (r && r.ok) { interfaceSize(r.interface); uiHeld = performance.now() + 1000; }
       refresh();
     },
+    background_drag: async a => {
+      const r = await done(await api("/api/settings", {mouse: {background_drag: a.drag}}));
+      if (r && r.ok) { backgroundDrag(r.mouse); bgDragHeld = performance.now() + 1000; }
+      refresh();
+    },
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
     canvas_custom: a => canvasDialog(a.width, a.height),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
@@ -3083,6 +3095,7 @@ const menubar = (() => {
     setInterval(() => { if (!open.length) load().then(drawTops).catch(() => {}); }, 1000);
     addEventListener("keydown", onKey, true);
     addEventListener("keyup", onKeyUp, true);
+    addEventListener("mousedown", () => { altAlone = false; }, true);     // Alt+drag pans the node graph (#260)
     addEventListener("mousedown", e => { if (open.length && !e.target.closest(".menu") && !bar().contains(e.target)) closeAll(); });
     addEventListener("blur", closeAll);
   }
@@ -5286,16 +5299,18 @@ const tiles = (() => {
 // input to main output) or anywhere else to add it unwired (click it: added unwired, placed for
 // you). Drag from an output onto an input to wire them; drag a wired input off into space to
 // unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
-// head to move it, anywhere (above or left of the others too). Shift-click boxes, or Shift-drag a
-// box round them, to select several (Ctrl+A: every box): they move together, and Delete removes
-// them as one edit. Ctrl+C copies them to the clipboard as text (POST /api/graph/copy: JSON, see
+// head to move it, anywhere (above or left of the others too). Drag the background to draw a box:
+// the boxes it touches are selected (Shift+drag adds them, Ctrl+drag takes them out; #260), a click
+// there selects none; Shift-click a box to add it or take it out (Ctrl+A: every box). Selected boxes
+// move together, as one edit, and Delete removes them as one edit. Ctrl+C copies them to the clipboard as text (POST /api/graph/copy: JSON, see
 // looks.cut); Ctrl+V pastes such text at the pointer, from this patch or another, Ctrl+Shift+V with
 // the wires into them from outside too (POST /api/graph/paste), Ctrl+D duplicates them beside
 // themselves (POST /api/graph/duplicate): each is one live edit, and the copies are selected.
 // Every change is a live edit (POST /api/edit). Clicking a box makes its instance
 // the last Preview and brings its parameters into view (POST /api/select). Double-click a box's
 // title (or Edit > Rename selected) to name it: Enter keeps the name, Esc doesn't; its id stays its
-// address. Drag the background to pan, the wheel zooms about the pointer, Fit (F) shows every box;
+// address. Middle-drag or Alt+drag pans (View > Background drag > Pan: a plain drag on the
+// background too, as before #260), the wheel zooms about the pointer, Fit (F) shows every box;
 // that view is this window's own. Boxes are drawn where node_graph.places puts them (a box without
 // a position: the layout's place, below the placed ones). Tidy (View > Tidy node graph) lays out
 // every box (POST /api/graph/tidy) and fits the view. Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), while the
@@ -5309,17 +5324,45 @@ const tiles = (() => {
 // deletes (its members) as a box does; wires drawn to its ports are the patch's own wires into and
 // out of the members inside. Each is one live edit, one undo step.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
+// What a mousedown in the node graph starts (#260): "pan", a selection box that "select"s, "add"s
+// or "remove"s, or null (the box, port or wire under it has it). Middle-drag and Alt+drag pan
+// anywhere in the graph; the others start only on its background, a plain drag as View >
+// Background drag (drag: bgDrag) says.
+function graphDrag(e, onBackground, drag) {
+  if (e.button === 1 || (e.button === 0 && e.altKey)) return "pan";
+  if (e.button !== 0 || !onBackground) return null;
+  if (e.shiftKey) return "add";
+  if (e.ctrlKey || e.metaKey) return "remove";
+  return drag === "pan" ? "pan" : "select";
+}
+// the boxes a selection box of `mode` leaves selected: those it touches (hit), or was with them
+// added or taken out
+// the node graph's hint (#260): how to add, select and pan, as View > Background drag says
+function graphHint(drag) {
+  return drag === "pan" ? ["Right-click or Tab to add a module; drag to pan, Shift+drag to select",
+                           "Drag the background to pan (View > Background drag); Shift+drag selects the boxes it touches, "
+                           + "Ctrl+drag takes them out; middle-drag or Alt+drag pans too; the wheel zooms"]
+    : ["Right-click or Tab to add a module; drag to select, Alt+drag to pan",
+       "Drag the background to select the boxes it touches (a click there selects none); Shift+drag adds them, "
+       + "Ctrl+drag takes them out; drag a selected box to move them all; middle-drag or Alt+drag pans "
+       + "(View > Background drag > Pan: a plain drag too); the wheel zooms"];
+}
+function marqueePick(mode, was, hit) {
+  if (mode === "add") return [...new Set([...was, ...hit])];
+  if (mode === "remove") return [...was].filter(id => !hit.includes(id));
+  return [...hit];
+}
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
   let W, HEAD, THUMB_H, PORTS, ROW, PAD;     // the boxes' geometry: CFG.graph_box (node_graph.BOX)
-  let root = null, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
+  let root = null, hint, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
   let fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   // selected: the selected boxes' ids, or the selected wire's "instance/input" (wire); pending: the
   // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
   let selected = new Set(), wire = null, pending = null, pointer = null, pointerAt = null, pasteInputs = false;
-  let busy = false, clicked = null;
+  let busy = false, clicked = null, panned = false;
   // added: the box just added from the add menu, chosen (Parameters shows it) once it is drawn (#436)
   let added = null;
   // opened: the Group shown opened, or null (the top level); shown: what is drawn (scene());
@@ -5393,7 +5436,7 @@ const graphPane = (() => {
     const kk = Math.min(ZOOM[1], Math.max(ZOOM[0], k));
     look(kk, (vw - (x1 - x0) * kk) / 2 - x0 * kk, (vh - (y1 - y0) * kk) / 2 - y0 * kk);
   }
-  function pan(e) {                         // a drag on the background pans; a click there selects nothing
+  function pan(e) {                         // a drag pans; a left click on the background selects nothing
     const start = {x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty};
     let moved = false;
     const move = m => {
@@ -5405,26 +5448,36 @@ const graphPane = (() => {
     const up = () => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up);
       view.classList.remove("panning");
-      if (!moved) select(null);
+      if (!moved && e.button === 0 && e.target === svg) select(null);
+      if (moved) {                          // an Alt+drag begun on a box: its click doesn't choose it
+        panned = true; setTimeout(() => { panned = false; });
+      }
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
-  function marquee(e) {                     // Shift-drag on the background: select the boxes it touches
+  function marquee(e, mode) {               // a drag on the background: select the boxes it touches (marqueePick)
     const start = point(e), was = new Set(selected);
+    let moved = false;
     const rect = node("rect", {class: "marquee", fill: "rgba(127,127,127,0.15)", stroke: "currentColor",
                                "stroke-dasharray": "4 3", "vector-effect": "non-scaling-stroke"});
     world.append(rect);
     const move = m => {
-      const p = point(m), x0 = Math.min(start.x, p.x), y0 = Math.min(start.y, p.y);
+      const p = point(m);
+      if (!moved && Math.hypot(p.x - start.x, p.y - start.y) * cam.k < 3) return;
+      moved = true;
+      const x0 = Math.min(start.x, p.x), y0 = Math.min(start.y, p.y);
       const x1 = Math.max(start.x, p.x), y1 = Math.max(start.y, p.y);
       Object.entries({x: x0, y: y0, width: x1 - x0, height: y1 - y0}).forEach(([k, v]) => rect.setAttribute(k, v));
       const hit = shown.boxes.filter(b => b.id !== IN && b.id !== OUT).filter(b => {
         const q = places[b.id];
         return q.x < x1 && q.x + W > x0 && q.y < y1 && q.y + height(b) > y0;
       }).map(b => b.id);
-      selectBoxes([...new Set([...was, ...hit])]);
+      selectBoxes(marqueePick(mode, was, hit));
     };
-    const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); rect.remove(); };
+    const up = () => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up); rect.remove();
+      if (!moved && mode === "select") select(null);       // a click on the background
+    };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
   function rename(id) {                     // edit a box's name over its title: Enter keeps it, Esc doesn't
@@ -5476,9 +5529,9 @@ const graphPane = (() => {
       legend.append(dot, kind[0].toUpperCase() + kind.slice(1));
     }
     msg = el("span", {className: "msg"});
-    const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); drag the background to pan, the wheel zooms"});
+    const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); middle-drag or Alt+drag pans, the wheel zooms, a drag on the background selects"});
     fitBtn.onclick = fitAll;
-    const hint = el("span", {className: "legend", textContent: "Right-click or Tab to add a module"});
+    hint = el("span", {className: "legend hint"});
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
     tidyBtn.onclick = tidy;
     crumb = el("span", {className: "crumb breadcrumb", hidden: true});
@@ -5538,9 +5591,15 @@ const graphPane = (() => {
       if (target.swap) return swapGroup(target.swap, name).then(r => say(r.ok ? "" : r.error));
       placeGroup(name, [Math.round(p.x), Math.round(p.y)], target);
     });
-    svg.addEventListener("mousedown", e => {
-      if (e.target === svg && e.button === 0) { e.preventDefault(); (e.shiftKey ? marquee : pan)(e); }
-    });
+    // a drag (#260): middle or Alt pans anywhere, so it's caught before the box or port under it
+    view.addEventListener("mousedown", e => {
+      if (e.target === view.querySelector(".rename")) return;
+      const how = graphDrag(e, e.target === svg, bgDrag);
+      if (!how) return;
+      e.preventDefault();
+      if (how === "pan") { e.stopPropagation(); view.focus({preventScroll: true}); pan(e); } else marquee(e, how);
+    }, true);
+    view.addEventListener("click", e => { if (panned) { panned = false; e.stopPropagation(); } }, true);
     view.addEventListener("mousemove", e => { pointer = point(e); pointerAt = {clientX: e.clientX, clientY: e.clientY}; });
     view.addEventListener("mouseleave", e => {     // not onto the add menu shown over it: Tab opens the next one there too
       if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".menu")) return;
@@ -6036,6 +6095,7 @@ const graphPane = (() => {
       else fitIfLost();                     // another patch, an undo: what it shows, in view
     }
     removeBtn.disabled = !(selected.size || wire);
+    [hint.textContent, hint.title] = graphHint(bgDrag);
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {
       const id = g.dataset.thumb, inst = byId[id];     // a Group's: its first output's instance
