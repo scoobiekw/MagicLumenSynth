@@ -189,14 +189,17 @@ def main_ports(manifest):
 
 
 def modules(registry):
-    """The modules a new box can be, newest versions, with their main ports."""
+    """The modules a new box can be, newest versions, with their main ports and their box's height
+(box_height: the page centres a new box on the click, #436)."""
     out = []
     for mid in registry.ids():
         m = registry.get(mid)
         main_input, main_output = main_ports(m)
         out.append({"id": m.id, "name": m.name, "version": m.version,
                     "main_input": main_input, "main_output": main_output, "category": category(m),
-                    "kind": shader_folders.kind(m), "folder": list(registry.folder(m.id))})
+                    "kind": shader_folders.kind(m), "folder": list(registry.folder(m.id)),
+                    "height": box_height({"inputs": m.inputs, "outputs": m.outputs,
+                                          "fields": [p for p in m.parameters if p.field]})})
     return sorted(out, key=lambda m: CATEGORIES.index(m["category"]))      # the add menu's order
 
 
@@ -489,16 +492,26 @@ def _paste(host, clip, at, offset, inputs, label, group=None):
     outputs = {iid: {p.id for p in inst.manifest.outputs} for iid, inst in host.graph.instances.items()}
     batch = [e for e in batch if not (e["op"] == "add_wire" and e["from"][0] in outputs
                                       and e["from"][1] not in outputs[e["from"][0]])]
-    host.apply_edits(_pins(host) + batch, label=label)    # one live edit: one undo step (#247)
+    host.apply_edits(pins(host) + batch, label=label)     # one live edit: one undo step (#247)
     return ids
 
 
-def _pins(host):
-    """The copies have positions, so the boxes without one would move below them: the edits that
-    pin those where they are drawn, in the same batch (so they keep those positions from now on,
-    as if moved)."""
-    return [{"op": "place", "id": b["id"], "position": [round(v) for v in b["place"]]}
+def pins(host):
+    """A box given a position (a paste's copies, a box added at a click, one moved) would move the
+    boxes without one below it (places): the edits that pin those where they are drawn, for the
+    same batch (so they keep those positions from now on, as if moved). Each is marked "pin", so
+    the batch's Undo label leaves them out (graph_history.label)."""
+    return [{"op": "place", "id": b["id"], "position": [round(v) for v in b["place"]], "pin": True}
             for b in describe(host)["instances"] if b["position"] is None]
+
+
+def positions(edits):
+    """Whether a batch of live edits gives a box a position: an instance added with one, or a box
+    placed (#436); pins(host) then goes before it."""
+    return any(isinstance(e, dict) and (
+        (e.get("op") in ("add_instance", "insert_instance") and isinstance(e.get("instance"), dict)
+         and e["instance"].get("position") is not None)
+        or (e.get("op") == "place" and e.get("position") is not None)) for e in edits)
 
 
 def _check_at(at):
@@ -554,5 +567,5 @@ def place_group(host, group, at=None, on=None, into=None, label=None):
     with host.lock:
         batch, ids = group_library.place_edits(host.patch(), doc, name=name, at=at, on=on, into=into)
         shown = name or (doc.get("name") if isinstance(doc, dict) else None) or "Group"
-        host.apply_edits(_pins(host) + batch, label=label or f"Add {shown}")
+        host.apply_edits(pins(host) + batch, label=label or f"Add {shown}")
     return ids

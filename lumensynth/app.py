@@ -104,8 +104,11 @@ HTTP API (JSON in and out):
   POST /api/full_screen/check {"display"}: {"ok", "name", "ui"}: the display a Full Screen's
                               display names, and whether the app's own window is on it
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
-                              together between frames (Host.apply_edits); {"ok", "frame"} (in
-                              every frame after it) or {"ok": false, "error"}: nothing changed.
+                              together between frames (Host.apply_edits); {"ok", "frame", "added":
+                              the ids of the instances it added} (the frame: in every frame after
+                              it) or {"ok": false, "error"}: nothing changed. A batch that gives
+                              a box a position pins the boxes without one where they are drawn
+                              (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
   POST /api/scan              a camera-mapping scan (#342, scanner.py): {"action": "start", "mapping",
@@ -1414,11 +1417,20 @@ class App:
         if not isinstance(edits, list):
             return {"ok": False, "error": "edits are a list"}
 
+        def ids():
+            return list(self.host.graph.instances) if self.host.graph is not None else []
+
         def apply():
-            self.host.apply_edits(edits)
-            return self.frame
+            before = set(ids())
+            with self.host.lock:            # a box given a position: the boxes without one stay put (#436)
+                pinned = node_graph.pins(self.host) + edits if node_graph.positions(edits) else edits
+                self.host.apply_edits(pinned)
+            return self.frame, [i for i in ids() if i not in before]
         ok, result = self.on_frame_thread(apply)
-        return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
+        if not ok:
+            return {"ok": False, "error": result}
+        frame, added = result
+        return {"ok": True, "frame": frame, "added": added}     # added: the page selects a new box (#436)
 
     def tidy(self):
         """Tidy the node graph (node_graph.tidy, one undo step): {"ok", "frame", "positions": {box
