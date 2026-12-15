@@ -1,0 +1,759 @@
+{
+  "format": 5,
+  "name": "MIDI and OSC: the TouchOSC layout's tour",
+  "description": "The rig the shipped TouchOSC layout plays: two Bus Routers with three Looks each, a Mixer with Auto, the clock and the master Blackout. Open the layout on a tablet and every control has something to do; MIDI Learn maps a controller the same way.",
+  "stage_white": 5200.0,
+  "clock": {
+    "priority": [
+      "link",
+      "pulse",
+      "resolume",
+      "rtpmidi",
+      "usb_midi",
+      "tap"
+    ],
+    "beats_per_bar": 4
+  },
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "children": [
+            {
+              "split": "row",
+              "children": [
+                {
+                  "pane": "viewer:viewer_a"
+                },
+                {
+                  "pane": "viewer:viewer_b"
+                },
+                {
+                  "pane": "viewer:composition"
+                },
+                {
+                  "pane": "viewer:last_preview"
+                }
+              ],
+              "sizes": [
+                0.25,
+                0.25,
+                0.25,
+                0.25
+              ]
+            },
+            {
+              "split": "row",
+              "children": [
+                {
+                  "split": "row",
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ],
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ]
+                },
+                {
+                  "split": "column",
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "groups"
+                    }
+                  ],
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ]
+                }
+              ],
+              "sizes": [
+                0.8,
+                0.2
+              ]
+            }
+          ],
+          "sizes": [
+            0.4,
+            0.6
+          ]
+        }
+      }
+    ],
+    "hidden": [
+      {
+        "pane": "dmx",
+        "window": "main",
+        "near": "clock",
+        "side": "bottom"
+      },
+      {
+        "pane": "audio",
+        "window": "main",
+        "near": "clock",
+        "side": "bottom"
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "routera",
+      "module": "router",
+      "name": "Router A",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_beat"
+      }
+    },
+    {
+      "id": "routerb",
+      "module": "router",
+      "name": "Router B",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "mixer",
+      "module": "mixer",
+      "name": "Mixer",
+      "params": {
+        "mode": "alpha",
+        "crossfade": 0.0,
+        "auto_length": "8"
+      }
+    },
+    {
+      "id": "output1",
+      "module": "video_out",
+      "name": "Video Out",
+      "seed": 4,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "viewer_a",
+      "module": "viewer",
+      "name": "Viewer A",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "viewer_b",
+      "module": "viewer",
+      "name": "Viewer B",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "composition",
+      "module": "viewer",
+      "name": "Composition",
+      "params": {
+        "follows": "output",
+        "output": "output1"
+      }
+    },
+    {
+      "id": "last_preview",
+      "module": "viewer",
+      "name": "Last preview",
+      "params": {
+        "follows": "last_preview"
+      }
+    },
+    {
+      "id": "interference1",
+      "module": "interference",
+      "name": "Interference",
+      "seed": 3,
+      "params": {
+        "fringe_spacing": 2.0
+      }
+    },
+    {
+      "id": "pattern1",
+      "module": "pattern",
+      "name": "Pattern A",
+      "seed": 1,
+      "params": {
+        "pattern": "lines",
+        "spacing": 0.02
+      }
+    },
+    {
+      "id": "pattern2",
+      "module": "pattern",
+      "name": "Pattern B",
+      "seed": 2,
+      "params": {
+        "pattern": "lines",
+        "spacing": 0.02,
+        "angle": 4.0
+      }
+    },
+    {
+      "id": "interference2",
+      "module": "interference",
+      "name": "Interference",
+      "seed": 33,
+      "params": {
+        "fringe_spacing": 2.0
+      }
+    },
+    {
+      "id": "pattern3",
+      "module": "pattern",
+      "name": "Pattern A",
+      "seed": 31,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.03,
+        "offset_x": -0.04
+      }
+    },
+    {
+      "id": "pattern4",
+      "module": "pattern",
+      "name": "Pattern B",
+      "seed": 32,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.03,
+        "offset_x": 0.04
+      }
+    },
+    {
+      "id": "interference3",
+      "module": "interference",
+      "name": "Interference",
+      "seed": 63,
+      "params": {
+        "fringe_spacing": 2.0
+      }
+    },
+    {
+      "id": "pattern5",
+      "module": "pattern",
+      "name": "Pattern A",
+      "seed": 61,
+      "params": {
+        "pattern": "square_grid",
+        "spacing": 0.025
+      }
+    },
+    {
+      "id": "pattern6",
+      "module": "pattern",
+      "name": "Pattern B",
+      "seed": 62,
+      "params": {
+        "pattern": "square_grid",
+        "spacing": 0.025,
+        "angle": 3.0
+      }
+    },
+    {
+      "id": "interference4",
+      "module": "interference",
+      "name": "Interference",
+      "seed": 93,
+      "params": {
+        "fringe_spacing": 2.0
+      }
+    },
+    {
+      "id": "pattern7",
+      "module": "pattern",
+      "name": "Pattern A",
+      "seed": 91,
+      "params": {
+        "pattern": "spiral",
+        "spacing": 0.03
+      }
+    },
+    {
+      "id": "pattern8",
+      "module": "pattern",
+      "name": "Pattern B",
+      "seed": 92,
+      "params": {
+        "pattern": "spiral",
+        "spacing": 0.03,
+        "angle": 6.0
+      }
+    },
+    {
+      "id": "interference5",
+      "module": "interference",
+      "name": "Interference",
+      "seed": 123,
+      "params": {
+        "fringe_spacing": 2.0
+      }
+    },
+    {
+      "id": "pattern9",
+      "module": "pattern",
+      "name": "Pattern A",
+      "seed": 121,
+      "params": {
+        "pattern": "square_grid",
+        "spacing": 0.025
+      }
+    },
+    {
+      "id": "pattern10",
+      "module": "pattern",
+      "name": "Pattern B",
+      "seed": 122,
+      "params": {
+        "pattern": "square_grid",
+        "spacing": 0.025,
+        "angle": 3.0
+      }
+    },
+    {
+      "id": "interference6",
+      "module": "interference",
+      "name": "Interference",
+      "seed": 153,
+      "params": {
+        "fringe_spacing": 2.0
+      }
+    },
+    {
+      "id": "pattern11",
+      "module": "pattern",
+      "name": "Pattern A",
+      "seed": 151,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.03,
+        "offset_x": -0.04
+      }
+    },
+    {
+      "id": "pattern12",
+      "module": "pattern",
+      "name": "Pattern B",
+      "seed": 152,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.03,
+        "offset_x": 0.04
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "pattern1",
+        "phase"
+      ],
+      "to": [
+        "interference1",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "pattern2",
+        "phase"
+      ],
+      "to": [
+        "interference1",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "interference1",
+        "picture"
+      ],
+      "to": [
+        "routera",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "pattern3",
+        "phase"
+      ],
+      "to": [
+        "interference2",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "pattern4",
+        "phase"
+      ],
+      "to": [
+        "interference2",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "interference2",
+        "picture"
+      ],
+      "to": [
+        "routera",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "pattern5",
+        "phase"
+      ],
+      "to": [
+        "interference3",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "pattern6",
+        "phase"
+      ],
+      "to": [
+        "interference3",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "interference3",
+        "picture"
+      ],
+      "to": [
+        "routera",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "pattern7",
+        "phase"
+      ],
+      "to": [
+        "interference4",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "pattern8",
+        "phase"
+      ],
+      "to": [
+        "interference4",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "interference4",
+        "picture"
+      ],
+      "to": [
+        "routerb",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "pattern9",
+        "phase"
+      ],
+      "to": [
+        "interference5",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "pattern10",
+        "phase"
+      ],
+      "to": [
+        "interference5",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "interference5",
+        "picture"
+      ],
+      "to": [
+        "routerb",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "pattern11",
+        "phase"
+      ],
+      "to": [
+        "interference6",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "pattern12",
+        "phase"
+      ],
+      "to": [
+        "interference6",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "interference6",
+        "picture"
+      ],
+      "to": [
+        "routerb",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "routera",
+        "program"
+      ],
+      "to": [
+        "viewer_a",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "routerb",
+        "program"
+      ],
+      "to": [
+        "viewer_b",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "mixer",
+        "picture"
+      ],
+      "to": [
+        "composition",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "routera",
+        "program"
+      ],
+      "to": [
+        "mixer",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "routerb",
+        "program"
+      ],
+      "to": [
+        "mixer",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "mixer",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "group1",
+      "name": "Fringes",
+      "members": [
+        "interference1",
+        "pattern1",
+        "pattern2"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "interference1",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [],
+      "collapsed": true,
+      "library": {
+        "name": "Fringes",
+        "revision": 1
+      }
+    },
+    {
+      "id": "group2",
+      "name": "Rings",
+      "members": [
+        "interference2",
+        "pattern3",
+        "pattern4"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "interference2",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [],
+      "collapsed": true,
+      "library": {
+        "name": "Rings",
+        "revision": 1
+      }
+    },
+    {
+      "id": "group3",
+      "name": "Grid",
+      "members": [
+        "interference3",
+        "pattern5",
+        "pattern6"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "interference3",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [],
+      "collapsed": true,
+      "library": {
+        "name": "Grid",
+        "revision": 1
+      }
+    },
+    {
+      "id": "group4",
+      "name": "Spirals",
+      "members": [
+        "interference4",
+        "pattern7",
+        "pattern8"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "interference4",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [],
+      "collapsed": true,
+      "library": {
+        "name": "Spirals",
+        "revision": 1
+      }
+    },
+    {
+      "id": "group5",
+      "name": "Grid",
+      "members": [
+        "interference5",
+        "pattern9",
+        "pattern10"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "interference5",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [],
+      "collapsed": true,
+      "library": {
+        "name": "Grid",
+        "revision": 1
+      }
+    },
+    {
+      "id": "group6",
+      "name": "Rings",
+      "members": [
+        "interference6",
+        "pattern11",
+        "pattern12"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "interference6",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [],
+      "collapsed": true,
+      "library": {
+        "name": "Rings",
+        "revision": 1
+      }
+    }
+  ]
+}

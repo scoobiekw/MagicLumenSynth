@@ -1,0 +1,327 @@
+{
+  "format": 5,
+  "name": "DMX In: a console's pixel map as light",
+  "description": "A lighting console's pixel map (Art-Net universe 0, 8 × 8 RGB) as a picture: its colours on a Pattern's rings through a Mixer, and shining as the light through a strained disc between polarizers. Watch universe 0 in the DMX pane.",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "children": [
+            {
+              "split": "row",
+              "children": [
+                {
+                  "pane": "viewer:view_dmx"
+                },
+                {
+                  "pane": "viewer:view_rings"
+                },
+                {
+                  "pane": "viewer:view_disc"
+                },
+                {
+                  "pane": "viewer:view_out"
+                }
+              ],
+              "sizes": [
+                0.25,
+                0.25,
+                0.25,
+                0.25
+              ]
+            },
+            {
+              "split": "row",
+              "children": [
+                {
+                  "split": "row",
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ],
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ]
+                },
+                {
+                  "split": "column",
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "dmx"
+                    },
+                    {
+                      "pane": "groups"
+                    }
+                  ],
+                  "sizes": [
+                    0.2,
+                    0.2,
+                    0.6
+                  ]
+                }
+              ],
+              "sizes": [
+                0.8,
+                0.2
+              ]
+            }
+          ],
+          "sizes": [
+            0.4,
+            0.6
+          ]
+        }
+      }
+    ],
+    "hidden": [
+      {
+        "pane": "audio",
+        "window": "main",
+        "near": "clock",
+        "side": "bottom"
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "dmx",
+      "name": "Console pixel map",
+      "module": "dmx_in",
+      "params": {
+        "protocol": "artnet",
+        "universe": 0,
+        "start": 1,
+        "channels": "rgb",
+        "columns": 8,
+        "rows": 8,
+        "order": "rows",
+        "smoothing": false
+      }
+    },
+    {
+      "id": "rings",
+      "name": "Rings",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.04,
+        "weight": 0.5
+      },
+      "mods": {
+        "zoom": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "2 bars",
+          "phase": 0.0,
+          "depth": 0.02
+        }
+      }
+    },
+    {
+      "id": "on_rings",
+      "name": "Pixels on the rings",
+      "module": "mixer",
+      "params": {
+        "mode": "intersect",
+        "crossfade": 0.5
+      }
+    },
+    {
+      "id": "load",
+      "name": "Point load",
+      "module": "pattern",
+      "seed": 2,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.5
+      }
+    },
+    {
+      "id": "disc",
+      "name": "Through a strained disc",
+      "module": "polarizer",
+      "seed": 3,
+      "params": {
+        "light": "white",
+        "reading": "stress",
+        "stress_scale": 400,
+        "analyser_angle": 0,
+        "spin": 6
+      }
+    },
+    {
+      "id": "show",
+      "name": "Show",
+      "module": "mixer",
+      "params": {
+        "mode": "alpha",
+        "crossfade": 0.5
+      },
+      "mods": {
+        "crossfade": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 0.5
+        }
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 4,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_dmx",
+      "name": "Console pixel map",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_rings",
+      "name": "Pixels on the rings",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_disc",
+      "name": "Through a strained disc",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_out",
+      "name": "Video Out",
+      "module": "viewer",
+      "params": {
+        "follows": "output",
+        "output": "output1"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "dmx",
+        "picture"
+      ],
+      "to": [
+        "on_rings",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "rings",
+        "picture"
+      ],
+      "to": [
+        "on_rings",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "load",
+        "phase"
+      ],
+      "to": [
+        "disc",
+        "sample"
+      ]
+    },
+    {
+      "from": [
+        "dmx",
+        "picture"
+      ],
+      "to": [
+        "disc",
+        "illumination"
+      ]
+    },
+    {
+      "from": [
+        "on_rings",
+        "picture"
+      ],
+      "to": [
+        "show",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "disc",
+        "picture"
+      ],
+      "to": [
+        "show",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "show",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "dmx",
+        "picture"
+      ],
+      "to": [
+        "view_dmx",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "on_rings",
+        "picture"
+      ],
+      "to": [
+        "view_rings",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "disc",
+        "picture"
+      ],
+      "to": [
+        "view_disc",
+        "picture"
+      ]
+    }
+  ]
+}

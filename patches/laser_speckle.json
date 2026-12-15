@@ -1,0 +1,241 @@
+{
+  "format": 5,
+  "name": "Laser speckle: a rough surface in a laser's light",
+  "description": "A rough surface (a noise shader the patch carries) as a path difference into Interference: in a laser's light every grain's random path gives a bright or dark spot, speckle; the same surface in white light washes out to an even grey.",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "children": [
+            {
+              "split": "row",
+              "children": [
+                {
+                  "pane": "viewer:view_surface"
+                },
+                {
+                  "pane": "viewer:view_laser"
+                },
+                {
+                  "pane": "viewer:view_white"
+                }
+              ],
+              "sizes": [
+                0.3333333333333333,
+                0.3333333333333333,
+                0.3333333333333333
+              ]
+            },
+            {
+              "split": "row",
+              "children": [
+                {
+                  "split": "row",
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ],
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ]
+                },
+                {
+                  "split": "column",
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "groups"
+                    }
+                  ],
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ]
+                }
+              ],
+              "sizes": [
+                0.8,
+                0.2
+              ]
+            }
+          ],
+          "sizes": [
+            0.4,
+            0.6
+          ]
+        }
+      }
+    ],
+    "hidden": [
+      {
+        "pane": "dmx",
+        "window": "main",
+        "near": "clock",
+        "side": "bottom"
+      },
+      {
+        "pane": "audio",
+        "window": "main",
+        "near": "clock",
+        "side": "bottom"
+      }
+    ]
+  },
+  "shaders": {
+    "isf_rough_surface": {
+      "1.0.2670581514": {
+        "dialect": "isf",
+        "name": "Rough surface",
+        "text": "/*{\n  \"DESCRIPTION\": \"Rough surface: a random height for each grain, as grey (0 to 1). Wired into Interference's Path it is a rough surface's path difference: in a laser's light, speckle. Boil is how much of it moves: that share glides to a new random surface each second (at Time 1), so the grains shimmer as a moving surface's do; at 0 it holds still.\",\n  \"CREDIT\": \"MagicLumenSynth\",\n  \"CATEGORIES\": [\"Generator\"],\n  \"INPUTS\": [\n    {\"NAME\": \"grain\", \"TYPE\": \"float\", \"DEFAULT\": 0.012, \"MIN\": 0.002, \"MAX\": 0.1, \"LABEL\": \"Grain\"},\n    {\"NAME\": \"boil\", \"TYPE\": \"float\", \"DEFAULT\": 0.3, \"MIN\": 0.0, \"MAX\": 1.0, \"LABEL\": \"Boil\"}\n  ]\n}*/\nfloat hash(vec2 p, float n)\n{\n    vec3 q = fract(vec3(p.xyx + n * 17.31) * vec3(0.1031, 0.1030, 0.0973));\n    q += dot(q, q.yzx + 33.33);\n    return fract((q.x + q.y) * q.z);\n}\n\nfloat height(vec2 cell, float n)\n{\n    return hash(cell, n);\n}\n\nvoid main()\n{\n    vec2 p = isf_FragNormCoord * RENDERSIZE / RENDERSIZE.y;     // square grains, the canvas's height = 1\n    vec2 cell = floor(p / grain);\n    float k = floor(TIME);\n    float moving = mix(height(cell, k), height(cell, k + 1.0), smoothstep(0.0, 1.0, fract(TIME)));\n    float h = mix(height(cell, -1.0), moving, boil);            // Boil 0: one still surface\n    gl_FragColor = vec4(vec3(h), 1.0);\n}\n"
+      }
+    }
+  },
+  "instances": [
+    {
+      "id": "surface",
+      "name": "Rough surface",
+      "module": "isf_rough_surface",
+      "params": {
+        "grain": 0.012,
+        "boil": 0.3
+      }
+    },
+    {
+      "id": "laser",
+      "name": "Laser (532 nm)",
+      "module": "interference",
+      "seed": 1,
+      "params": {
+        "light": "laser",
+        "wavelength": 532,
+        "path_scale": 2000,
+        "path_offset": 3000
+      },
+      "mods": {
+        "path_offset": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "4 bars",
+          "phase": 0.0,
+          "depth": 0.02
+        }
+      }
+    },
+    {
+      "id": "white",
+      "name": "White light",
+      "module": "interference",
+      "seed": 2,
+      "params": {
+        "light": "white",
+        "path_scale": 2000,
+        "path_offset": 3000
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 3,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_surface",
+      "name": "Rough surface",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_laser",
+      "name": "Laser: speckle",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_white",
+      "name": "White light: no speckle",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "surface",
+        "picture"
+      ],
+      "to": [
+        "laser",
+        "path"
+      ]
+    },
+    {
+      "from": [
+        "surface",
+        "picture"
+      ],
+      "to": [
+        "white",
+        "path"
+      ]
+    },
+    {
+      "from": [
+        "laser",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "surface",
+        "picture"
+      ],
+      "to": [
+        "view_surface",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "laser",
+        "picture"
+      ],
+      "to": [
+        "view_laser",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "white",
+        "picture"
+      ],
+      "to": [
+        "view_white",
+        "picture"
+      ]
+    }
+  ]
+}

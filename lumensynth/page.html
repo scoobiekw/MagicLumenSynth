@@ -57,6 +57,7 @@
   .banner:empty { display: none; }
   #updateBanner button, #firstRun button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
+  dialog .paste-error { font-family: monospace; white-space: pre-wrap; }
   dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
   dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
@@ -111,7 +112,7 @@
   .instance .thumb:not([src]) { display: none; }   /* none yet, or never (a Viewer has no picture out) */
   .instance .title { font-weight: 600; cursor: text; }
   .instance .rename { font: inherit; font-weight: 600; width: 100%; box-sizing: border-box; border-color: var(--accent); } .instance .module { color: var(--dim); font-size: 12px; }
-  .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; }
+  .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; white-space: pre-wrap; }   /* a compiler's log keeps its lines */
   .instance .error:empty { display: none; }
   .group { margin-top: 6px; } .group h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 2px; font-weight: 600; }
   /* label | slider | value (number, unit, ~) [| MIDI]: the value column grows to hold what's in it, so a
@@ -946,6 +947,11 @@ function interfaceSize(doc) {
   document.documentElement.style.zoom = n === 100 ? "" : String(n / 100);
   dispatchEvent(new Event("resize"));       // the panes that fit themselves to the window
 }
+// View > Background drag (#260): what a plain drag on the node graph's background does, "select"
+// (draw the selection box) or "pan", as the host keeps it (settings.py's mouse.json; state's
+// "mouse"), so every window follows it.
+let bgDrag = "select", bgDragHeld = 0;     // bgDragHeld: as uiHeld
+function backgroundDrag(doc) { bgDrag = doc && doc.background_drag === "pan" ? "pan" : "select"; }
 window.interfaceReport = () => ({size: uiSize, zoom: document.documentElement.style.zoom || "1"});
 const MIDI_LEARN_KEY = "lumensynth.midi_learn";
 const midiLearnShown = () => localStorage.getItem(MIDI_LEARN_KEY) !== "off";
@@ -1702,6 +1708,12 @@ function buildInstances(state) {
       };
       names.append(reload);
     }
+    if (inst.pasted) {                    // a pasted Shadertoy shader (#404): its code, in the dialog it was pasted in
+      const edit = Object.assign(document.createElement("button"), {className: "small", textContent: "Edit code…",
+        title: "Open its code in the Paste Shadertoy shader dialog: Save compiles it and its boxes run it"});
+      edit.onclick = () => menubar.editShaderCode(inst.id);
+      names.append(edit);
+    }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
     if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz) names.append(sends);
     let fitBtn = null;                  // a projector window scaling the Mapping to its screen (#346)
@@ -2118,6 +2130,7 @@ function showTally(u, inst) {
 function render(s) {
   STATE = s;
   if (performance.now() > uiHeld) interfaceSize(s.interface);
+  if (performance.now() > bgDragHeld) backgroundDrag(s.mouse);
   $("hostError").textContent = s.host_error || "";
   if (s.host_error) return tiles.update(s);
   blackoutBadge(s.blackout);
@@ -2360,6 +2373,7 @@ function firstRunNote(note) {
 async function boot() {
   CFG = await api("/api/config");
   interfaceSize(CFG.interface);
+  backgroundDrag(CFG.mouse);
   document.title = WINDOW === "main" ? CFG.title : `${CFG.title} - ${WINDOW.replace("window", "window ")}`;
   document.body.classList.toggle("pane-window", WINDOW !== "main");
   Object.assign($("stageWhite"), {min: CFG.stage_white_range[0], max: CFG.stage_white_range[1]});
@@ -2696,7 +2710,7 @@ const menubar = (() => {
   }
   // File > Import shaders (shader_folders.py): the usual other places that hold shaders or plugins
   // (the standard ISF folders, Resolume's Extra Effects, Downloads and the zips in it), each with what it has and how
-  // much of it isn't in yet; those ticked are copied into the settings folder's Shaders.
+  // much of it isn't in yet; those ticked are copied into the Shaders folder.
   async function importDialog(r) {
     if (!r) {
       dialog("Import shaders", "Looking in the usual places…");
@@ -2722,7 +2736,7 @@ const menubar = (() => {
       tr.title = `${pl.folder}\ninto ${pl.into}\n\n${pl.files.slice(0, 30).join("\n")}${pl.files.length > 30 ? "\n…" : ""}`;
     }
     box.append(t, Object.assign(document.createElement("p"), {textContent:
-      "Ticked places are copied into the settings folder's Shaders, each into a folder named after where it came from; " +
+      "Ticked places are copied into the Shaders folder, each into a folder named after where it came from; " +
       "nothing is moved or changed where it is. The host doesn't check a shader's or plugin's licence."}));
     // another folder to look in (an ISF folder, say), kept in settings, removable (scoobiekw/MagicLumenSynth#263)
     const folder = pathField("importFolder", "pick_folder", "Another folder to look in (C:\\...\\Shaders)");
@@ -2749,10 +2763,10 @@ const menubar = (() => {
   }
   // File > Add shader (shader_sources.py): an ISF .fs, a Shadertoy .json export or a MilkDrop .milk
   // preset, picked with its other files or given by its path (which brings the files it links to
-  // along). It is kept in the settings folder's Shaders and offered as a module (the node graph's add
+  // along). It is kept in the Shaders folder and offered as a module (the node graph's add
   // menu); its text is never changed. An error opens it again with the path typed (`kept`: {path}).
   const LICENCE = "The host doesn't check a shader's licence: using it within its licence is up to you. Its credit shows on the module.";
-  const shaderAdded = r => dialog("Add shader", `Added: ${r.module}. It is in the node graph's add menu.`
+  const shaderAdded = r => dialog("Add shader", `Added: ${r.name || r.module}. It is in the node graph's add menu.`
     + ((r.missing || []).length ? ` These images it reads weren't found, so they read black: ${r.missing.join(", ")}.` : ""));
   function shaderDialog(error, kept = {}) {
     const box = document.createElement("div");
@@ -2793,34 +2807,80 @@ const menubar = (() => {
     dialog("Add shader", box, [["Add", add], ["Cancel", null]]);
   }
   // File > Paste Shadertoy shader (shader_sources.pasted): Shadertoy code pasted tab by tab, kept and
-  // offered as Add shader keeps a file. An error opens it again with what was pasted (`kept`: {name, tabs}).
-  function pasteShaderDialog(error, kept = {}) {
+  // offered as Add shader keeps a file, under the name typed (the add menu's, the box's and this
+  // dialog's). Add compiles it first (POST /api/shader, App._add_pasted): while it doesn't compile
+  // the dialog stays open with the code, each error on a line of its own at the pasted tab's line,
+  // and nothing is kept. Add and place also puts a box of it in the node graph: onto the selected
+  // wire, else at the middle of the view. Edit code (a pasted shader's box) opens it again with the
+  // box's code (`kept`: {name, tabs, edit: its module id}); Save replaces the shader, and its boxes run it.
+  function pasteShaderDialog(kept = {}) {
     const box = document.createElement("div");
     const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "Name", id: "shaderName",
-      value: kept.name || ""});
+      value: kept.name || "", readOnly: !!kept.edit, title: kept.edit ? "Edit code keeps its name" : ""});
     const tabs = {};
     box.append(Object.assign(document.createElement("p"), {textContent:
       "Paste Shadertoy code, tab by tab (Image is needed; leave the tabs it doesn't have empty):"}), name);
     for (const t of ["Image", "Buffer A", "Buffer B", "Buffer C", "Buffer D", "Common"]) {
-      tabs[t] = Object.assign(document.createElement("textarea"), {rows: t === "Image" ? 6 : 2, cols: 70,
-        placeholder: t, spellcheck: false, value: (kept.tabs || {})[t] || ""});
+      const code = (kept.tabs || {})[t] || "";
+      tabs[t] = Object.assign(document.createElement("textarea"), {rows: t === "Image" || code ? 6 : 2, cols: 70,
+        placeholder: t, spellcheck: false, value: code});
+      tabs[t].dataset.tab = t;
       box.append(Object.assign(document.createElement("div"), {textContent: t}), tabs[t]);
     }
-    const bad = Object.assign(document.createElement("p"), {className: "bad", textContent: error || ""});
+    const bad = Object.assign(document.createElement("div"), {className: "bad paste-errors", id: "pasteErrors"});
     box.append(Object.assign(document.createElement("p"), {textContent: LICENCE}), bad);
-    const add = async () => {
-      const pastedTabs = Object.fromEntries(Object.entries(tabs).map(([k, el]) => [k, el.value]));
-      const r = await api("/api/shader", {name: name.value, tabs: pastedTabs});
-      if (r.ok) return shaderAdded(r);
-      pasteShaderDialog(r.error, {name: name.value, tabs: pastedTabs});
+    const showErrors = r => {               // each error on a line of its own, at the pasted tab's line
+      bad.textContent = "";
+      const errors = r.errors && r.errors.length ? r.errors : [{text: r.error || "it couldn't be kept"}];
+      if (r.errors && r.errors.length) bad.append(Object.assign(document.createElement("p"),
+        {textContent: `${name.value.trim() || "pasted"} doesn't compile:`}));
+      for (const e of errors) bad.append(Object.assign(document.createElement("div"), {className: "paste-error",
+        textContent: (e.tab ? e.tab + (e.line ? ` line ${e.line}` : "") + ": " : "") + e.text}));
     };
-    dialog("Paste Shadertoy shader", box, [["Add", add], ["Cancel", null]]);
+    const add = async place => {
+      const buttons = [...$("dialogActions").children];
+      buttons.forEach(b => { b.disabled = true; });
+      bad.textContent = "Compiling…";
+      let r;
+      try {
+        r = await api("/api/shader", {name: name.value, tabs: Object.fromEntries(
+          Object.entries(tabs).map(([k, el]) => [k, el.value])), ...(kept.edit ? {edit: kept.edit} : {})});
+      } catch (err) {
+        r = {ok: false, error: `the app didn't answer (${err.message || err})`};
+      } finally {
+        buttons.forEach(b => { b.disabled = false; });
+      }
+      if (!r.ok) return showErrors(r);
+      $("dialog").close();
+      if (r.warning) return dialog(kept.edit ? "Edit code" : "Paste Shadertoy shader", r.warning);
+      if (place) {
+        const placed = window.graphPlaceModule ? await window.graphPlaceModule(r.module)
+          : await api("/api/edit", {edits: [{op: "add_instance", instance: {module: r.module}}]});
+        if (!placed.ok) return dialog("Paste Shadertoy shader", `Added ${r.name}, but couldn't place it: ${placed.error || "that edit can't apply"}`);
+        return;
+      }
+      if (!kept.edit) shaderAdded(r);
+    };
+    const actions = kept.edit ? [["Save", () => add(false)], ["Cancel", null]]
+      : [["Add", () => add(false)], ["Add and place", () => add(true)], ["Cancel", null]];
+    dialog(kept.edit ? `Edit code: ${kept.name}` : "Paste Shadertoy shader", box, actions);
+    [...$("dialogActions").children].forEach((b, i) => {      // Add stays in the dialog until it compiles
+      if (actions[i][1]) b.onclick = actions[i][1];
+    });
+  }
+  // Edit code… on a pasted shader's box (its card's button, or the node graph's box menu)
+  async function editShaderCode(iid) {
+    const r = await api("/api/shader", {code: iid});
+    if (!r.ok) return dialog("Edit code", r.error || "That box's code can't be read");
+    pasteShaderDialog({name: r.name, tabs: r.tabs, edit: r.module});
   }
   // File > Settings: the ports (settings.read_ports), kept for the next start. A port the command
   // line gave this run says so: it wins over the one kept here while it is given. Then the frame
   // rate and its headroom (settings.read_frame_rate), and the GPU memory the modules' histories
   // may take (settings.read_history), the Quality (settings.read_quality) and the beats the Blackout
-  // fades over (settings.read_blackout), which take effect at once.
+  // fades over (settings.read_blackout), which take effect at once. Last, the Shaders folder
+  // (Host.shaders_folder, scoobiekw/MagicLumenSynth#266): a new one asks whether to move what the
+  // old one holds there (shaderFolderDialog).
   async function settingsDialog() {
     const st = await api("/api/settings");
     const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI",
@@ -2913,14 +2973,26 @@ const menubar = (() => {
     tr.insertCell().append(budget, " GB");
     tr.insertCell().textContent = "of GPU memory the modules' past frames may take between them";
     box.append(ht, Object.assign(document.createElement("p"), {textContent:
-      `A module whose history would go over it passes its input through until it fits. Default: ${st.history_defaults.budget_gb} GB.`}), error);
+      `A module whose history would go over it passes its input through until it fits. Default: ${st.history_defaults.budget_gb} GB.`}));
+    const sf = st.shaders_folder;
+    const shaders = sf ? pathField("shadersFolder", "pick_folder", sf.default, sf.path) : null;
+    if (sf) {
+      box.append(Object.assign(document.createElement("h3"), {textContent: "Shaders folder"}), shaders.span,
+        Object.assign(document.createElement("p"), {textContent:
+          "Where shaders and plugins are kept, a folder per kind in it (ISF, Shadertoy, FFGL, MilkDrop): File > Import shaders "
+          + `and File > Add shader copy into it. Changing it offers to move what is in the old one. Default: ${sf.default}.`}));
+    }
+    box.append(error);
     const save = async () => {
       const ports = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
       const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100};
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value}});   // "" is refused, not 0
-      if (r.ok) return dialog("Settings", "Saved. The frame rate, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.");
+      const saved = "Saved. The frame rate, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.";
+      if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
+        return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
+      if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
       show();
     };
@@ -2933,10 +3005,32 @@ const menubar = (() => {
       blackoutBeats.value = st.blackout_default.beats;
       quality.value = st.quality_default.level;
       sayQuality();
+      if (sf) shaders.input.value = sf.default;
       show();
     };
     const show = () => dialog("Settings", box, [["Save", save], ["Reset to defaults", defaults], ["Cancel", null]]);
     show();
+  }
+  // Whether two folder paths name one folder, as far as their text says: Windows' ignore case, and
+  // a trailing separator or quotes around one change nothing.
+  function samePath(a, b) {
+    const windows = /^[A-Za-z]:|^\\\\/.test(b);       // a drive letter or a share: Windows' path
+    const norm = p => { p = p.replace(/^"|"$/g, "").replace(/[\\/]+$/, ""); return windows ? p.toLowerCase().replace(/\//g, "\\") : p; };
+    return norm(a) === norm(b);
+  }
+  // A new Shaders folder (settingsDialog): move what the old one holds into it, or leave that
+  // where it is and start with what the new one holds; then the shaders are looked for there.
+  function shaderFolderDialog(sf, path, saved) {
+    const to = path || sf.default;
+    const go = async move => {
+      const r = await api("/api/shaders_folder", {path, move});
+      if (!r.ok) return dialog("Shaders folder", `${saved} The Shaders folder wasn't changed: ${r.error}`);
+      const left = r.left.length ? ` ${r.left.length} file(s) couldn't be moved (one already there, or in use) and stay in ${sf.path}.` : "";
+      dialog("Shaders folder", `${saved} Shaders and plugins are kept in ${r.root} now`
+        + (move ? `: ${r.moved} file(s) moved there.${left}` : "."));
+    };
+    dialog("Shaders folder", `Keep shaders and plugins in ${to} from now on. Move what is in ${sf.path} there, or leave it where it is and start with what ${to} holds? Patches name their shaders, not where they are, so they find the ones moved.`,
+      [["Move them", () => go(true)], ["Leave them", () => go(false)], ["Cancel", () => dialog("Settings", `${saved} The Shaders folder is still ${sf.path}.`)]]);
   }
   async function done(r) {
     if (r && r.ok === false) dialog("That didn't work", r.error || "It didn't work.");
@@ -3016,6 +3110,11 @@ const menubar = (() => {
       if (r && r.ok) { interfaceSize(r.interface); uiHeld = performance.now() + 1000; }
       refresh();
     },
+    background_drag: async a => {
+      const r = await done(await api("/api/settings", {mouse: {background_drag: a.drag}}));
+      if (r && r.ok) { backgroundDrag(r.mouse); bgDragHeld = performance.now() + 1000; }
+      refresh();
+    },
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
     canvas_custom: a => canvasDialog(a.width, a.height),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
@@ -3083,6 +3182,7 @@ const menubar = (() => {
     setInterval(() => { if (!open.length) load().then(drawTops).catch(() => {}); }, 1000);
     addEventListener("keydown", onKey, true);
     addEventListener("keyup", onKeyUp, true);
+    addEventListener("mousedown", () => { altAlone = false; }, true);     // Alt+drag pans the node graph (#260)
     addEventListener("mousedown", e => { if (open.length && !e.target.closest(".menu") && !bar().contains(e.target)) closeAll(); });
     addEventListener("blur", closeAll);
   }
@@ -3096,7 +3196,7 @@ const menubar = (() => {
     if (opts && opts.search) search = {all: items, query: "", x, y};
     show(items, x, y, null);
   }
-  return {start, refresh, popup, dialog};
+  return {start, refresh, popup, dialog, editShaderCode};
 })();
 // ---------------------------------------------------------------- updates
 // The update check (updater.py) runs in the host when the app starts, on its own thread; the main
@@ -5286,16 +5386,18 @@ const tiles = (() => {
 // input to main output) or anywhere else to add it unwired (click it: added unwired, placed for
 // you). Drag from an output onto an input to wire them; drag a wired input off into space to
 // unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
-// head to move it, anywhere (above or left of the others too). Shift-click boxes, or Shift-drag a
-// box round them, to select several (Ctrl+A: every box): they move together, and Delete removes
-// them as one edit. Ctrl+C copies them to the clipboard as text (POST /api/graph/copy: JSON, see
+// head to move it, anywhere (above or left of the others too). Drag the background to draw a box:
+// the boxes it touches are selected (Shift+drag adds them, Ctrl+drag takes them out; #260), a click
+// there selects none; Shift-click a box to add it or take it out (Ctrl+A: every box). Selected boxes
+// move together, as one edit, and Delete removes them as one edit. Ctrl+C copies them to the clipboard as text (POST /api/graph/copy: JSON, see
 // looks.cut); Ctrl+V pastes such text at the pointer, from this patch or another, Ctrl+Shift+V with
 // the wires into them from outside too (POST /api/graph/paste), Ctrl+D duplicates them beside
 // themselves (POST /api/graph/duplicate): each is one live edit, and the copies are selected.
 // Every change is a live edit (POST /api/edit). Clicking a box makes its instance
 // the last Preview and brings its parameters into view (POST /api/select). Double-click a box's
 // title (or Edit > Rename selected) to name it: Enter keeps the name, Esc doesn't; its id stays its
-// address. Drag the background to pan, the wheel zooms about the pointer, Fit (F) shows every box;
+// address. Middle-drag or Alt+drag pans (View > Background drag > Pan: a plain drag on the
+// background too, as before #260), the wheel zooms about the pointer, Fit (F) shows every box;
 // that view is this window's own. Boxes are drawn where node_graph.places puts them (a box without
 // a position: the layout's place, below the placed ones). Tidy (View > Tidy node graph) lays out
 // every box (POST /api/graph/tidy) and fits the view. Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), while the
@@ -5309,17 +5411,45 @@ const tiles = (() => {
 // deletes (its members) as a box does; wires drawn to its ports are the patch's own wires into and
 // out of the members inside. Each is one live edit, one undo step.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
+// What a mousedown in the node graph starts (#260): "pan", a selection box that "select"s, "add"s
+// or "remove"s, or null (the box, port or wire under it has it). Middle-drag and Alt+drag pan
+// anywhere in the graph; the others start only on its background, a plain drag as View >
+// Background drag (drag: bgDrag) says.
+function graphDrag(e, onBackground, drag) {
+  if (e.button === 1 || (e.button === 0 && e.altKey)) return "pan";
+  if (e.button !== 0 || !onBackground) return null;
+  if (e.shiftKey) return "add";
+  if (e.ctrlKey || e.metaKey) return "remove";
+  return drag === "pan" ? "pan" : "select";
+}
+// the node graph's hint (#260): how to add, select and pan, as View > Background drag says
+function graphHint(drag) {
+  return drag === "pan" ? ["Right-click or Tab to add a module; drag to pan, Shift+drag adds to the selection",
+                           "Drag the background to pan (View > Background drag); Shift+drag selects the boxes it touches, "
+                           + "Ctrl+drag takes them out; middle-drag or Alt+drag pans too; the wheel zooms"]
+    : ["Right-click or Tab to add a module; drag to select, Alt+drag to pan",
+       "Drag the background to select the boxes it touches (a click there selects none); Shift+drag adds them, "
+       + "Ctrl+drag takes them out; drag a selected box to move them all; middle-drag or Alt+drag pans "
+       + "(View > Background drag > Pan: a plain drag too); the wheel zooms"];
+}
+// the boxes a selection box of `mode` leaves selected: those it touches (hit), or was with them
+// added or taken out
+function marqueePick(mode, was, hit) {
+  if (mode === "add") return [...new Set([...was, ...hit])];
+  if (mode === "remove") return [...was].filter(id => !hit.includes(id));
+  return [...hit];
+}
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
   let W, HEAD, THUMB_H, PORTS, ROW, PAD;     // the boxes' geometry: CFG.graph_box (node_graph.BOX)
-  let root = null, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
+  let root = null, hint, fitBtn, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
   let fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   // selected: the selected boxes' ids, or the selected wire's "instance/input" (wire); pending: the
   // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
   let selected = new Set(), wire = null, pending = null, pointer = null, pointerAt = null, pasteInputs = false;
-  let busy = false, clicked = null;
+  let busy = false, clicked = null, panned = false;
   // added: the box just added from the add menu, chosen (Parameters shows it) once it is drawn (#436)
   let added = null;
   // opened: the Group shown opened, or null (the top level); shown: what is drawn (scene());
@@ -5393,7 +5523,7 @@ const graphPane = (() => {
     const kk = Math.min(ZOOM[1], Math.max(ZOOM[0], k));
     look(kk, (vw - (x1 - x0) * kk) / 2 - x0 * kk, (vh - (y1 - y0) * kk) / 2 - y0 * kk);
   }
-  function pan(e) {                         // a drag on the background pans; a click there selects nothing
+  function pan(e) {                         // a drag pans; a left click on the background selects nothing
     const start = {x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty};
     let moved = false;
     const move = m => {
@@ -5405,26 +5535,36 @@ const graphPane = (() => {
     const up = () => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up);
       view.classList.remove("panning");
-      if (!moved) select(null);
+      if (!moved && e.button === 0 && e.target === svg) select(null);
+      if (moved || e.target !== svg) {      // an Alt+drag or Alt+click on a box: its click doesn't choose it
+        panned = true; setTimeout(() => { panned = false; });
+      }
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
-  function marquee(e) {                     // Shift-drag on the background: select the boxes it touches
+  function marquee(e, mode) {               // a drag on the background: select the boxes it touches (marqueePick)
     const start = point(e), was = new Set(selected);
+    let moved = false;
     const rect = node("rect", {class: "marquee", fill: "rgba(127,127,127,0.15)", stroke: "currentColor",
                                "stroke-dasharray": "4 3", "vector-effect": "non-scaling-stroke"});
     world.append(rect);
     const move = m => {
-      const p = point(m), x0 = Math.min(start.x, p.x), y0 = Math.min(start.y, p.y);
+      const p = point(m);
+      if (!moved && Math.hypot(p.x - start.x, p.y - start.y) * cam.k < 3) return;
+      moved = true;
+      const x0 = Math.min(start.x, p.x), y0 = Math.min(start.y, p.y);
       const x1 = Math.max(start.x, p.x), y1 = Math.max(start.y, p.y);
       Object.entries({x: x0, y: y0, width: x1 - x0, height: y1 - y0}).forEach(([k, v]) => rect.setAttribute(k, v));
       const hit = shown.boxes.filter(b => b.id !== IN && b.id !== OUT).filter(b => {
         const q = places[b.id];
         return q.x < x1 && q.x + W > x0 && q.y < y1 && q.y + height(b) > y0;
       }).map(b => b.id);
-      selectBoxes([...new Set([...was, ...hit])]);
+      selectBoxes(marqueePick(mode, was, hit));
     };
-    const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); rect.remove(); };
+    const up = () => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up); rect.remove();
+      if (!moved && mode === "select") select(null);       // a click on the background
+    };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
   function rename(id) {                     // edit a box's name over its title: Enter keeps it, Esc doesn't
@@ -5476,9 +5616,9 @@ const graphPane = (() => {
       legend.append(dot, kind[0].toUpperCase() + kind.slice(1));
     }
     msg = el("span", {className: "msg"});
-    const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); drag the background to pan, the wheel zooms"});
+    fitBtn = el("button", {className: "small", textContent: "Fit"});
     fitBtn.onclick = fitAll;
-    const hint = el("span", {className: "legend", textContent: "Right-click or Tab to add a module"});
+    hint = el("span", {className: "legend hint"});
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
     tidyBtn.onclick = tidy;
     crumb = el("span", {className: "crumb breadcrumb", hidden: true});
@@ -5515,6 +5655,7 @@ const graphPane = (() => {
     });
     root.append(bar, view);
     view.addEventListener("contextmenu", e => {
+      if (e.button === 0 && e.ctrlKey) return e.preventDefault();      // a Mac's Ctrl+click: Ctrl+drag takes out (#260)
       if (!graph || !(e.target === svg || e.target.classList.contains("hit"))) return;
       e.preventDefault();
       addMenu(e);
@@ -5538,9 +5679,16 @@ const graphPane = (() => {
       if (target.swap) return swapGroup(target.swap, name).then(r => say(r.ok ? "" : r.error));
       placeGroup(name, [Math.round(p.x), Math.round(p.y)], target);
     });
-    svg.addEventListener("mousedown", e => {
-      if (e.target === svg && e.button === 0) { e.preventDefault(); (e.shiftKey ? marquee : pan)(e); }
-    });
+    // a drag (#260): middle or Alt pans anywhere, so it's caught before the box, port or wire under
+    // it, which leave a press this took (defaultPrevented); it goes on up, so an open menu closes
+    view.addEventListener("mousedown", e => {
+      if (e.target === view.querySelector(".rename")) return;
+      const how = graphDrag(e, e.target === svg, bgDrag);
+      if (!how) return;
+      e.preventDefault();
+      if (how === "pan") pan(e); else marquee(e, how);
+    }, true);
+    view.addEventListener("click", e => { if (panned) { panned = false; e.stopPropagation(); } }, true);
     view.addEventListener("mousemove", e => { pointer = point(e); pointerAt = {clientX: e.clientX, clientY: e.clientY}; });
     view.addEventListener("mouseleave", e => {     // not onto the add menu shown over it: Tab opens the next one there too
       if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".menu")) return;
@@ -5623,7 +5771,7 @@ const graphPane = (() => {
       if (wire === to) path.classList.add("selected");
       const hit = node("path", {d, class: "hit"});
       hit.dataset.to = to;
-      hit.onmousedown = e => { e.stopPropagation(); select({wire: to}); };
+      hit.onmousedown = e => { if (e.defaultPrevented) return; e.stopPropagation(); select({wire: to}); };
       wiresG.append(path, hit);
     }
     const fields = new Set(shown.wires.map(w => key(w.to[0], w.to[1], "in")));
@@ -5648,7 +5796,7 @@ const graphPane = (() => {
                                 "text-anchor": dir === "in" ? "start" : "end"});
     label.textContent = (p.name || p.id).replace(/_/g, " ");
     hit.onmousedown = e => {                // targets overlap when zoomed out: the box's port nearest the pointer
-      if (e.button !== 0 || b.id === IN || b.id === OUT) return;
+      if (e.button !== 0 || e.defaultPrevented || b.id === IN || b.id === OUT) return;
       const own = Object.keys(ports).filter(q => ports[q].id === b.id && q.endsWith(`/${dir}`));
       const near = nearestPort(own.map(spot), point(e), hitRadius()), from = near ? near.key : k;
       if (dir === "in" && !shown.wires.some(w => key(w.to[0], w.to[1], "in") === from)) return;  // no wire to pick up: the box's press
@@ -5697,13 +5845,20 @@ const graphPane = (() => {
     if (!edge) head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
     if (b.members) g.addEventListener("dblclick", e => { if (!e.target.classList.contains("port-hit")) openGroup(b.id); });
     if (b.members) g.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); groupMenu(e, b); });
+    else if (!edge) g.addEventListener("contextmenu", e => {      // a pasted shader's box: Edit code… (#404)
+      const inst = (state && state.instances || []).find(i => i.id === b.id);
+      if (!inst || !inst.pasted) return;
+      e.preventDefault(); e.stopPropagation();
+      menubar.popup([{label: "Edit code…", title: "Open its code in the Paste Shadertoy shader dialog",
+                      fn: () => menubar.editShaderCode(b.id)}], e.clientX, e.clientY);
+    });
     g.append(head, module, img, badge, clip);
     let y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
     for (const port of b.fields) { addPort(g, b, "in", port, 0, y, true); y += ROW; }
     y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.outputs) { addPort(g, b, "out", port, W, y, false); y += ROW; }
-    g.onmousedown = e => { if (e.button === 0 && !edge) moveBox(e, b, g); };
+    g.onmousedown = e => { if (e.button === 0 && !e.defaultPrevented && !edge) moveBox(e, b, g); };
     g.addEventListener("click", e => {
       if (edge) return;
       if (g.dataset.moved) { delete g.dataset.moved; return; }
@@ -6036,6 +6191,8 @@ const graphPane = (() => {
       else fitIfLost();                     // another patch, an undo: what it shows, in view
     }
     removeBtn.disabled = !(selected.size || wire);
+    [hint.textContent, hint.title] = graphHint(bgDrag);
+    fitBtn.title = `Every box in view (F); middle-drag or Alt+drag pans, the wheel zooms, a drag on the background ${bgDrag === "pan" ? "pans" : "selects"}`;
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {
       const id = g.dataset.thumb, inst = byId[id];     // a Group's: its first output's instance
@@ -6087,6 +6244,15 @@ const graphPane = (() => {
   window.graphGroup = () => groupSelected();
   window.graphUngroup = () => ungroupSelected();
   window.graphPlaceGroup = name => placeGroup(name, pasteAt(), {});     // the Group library pane's Add
+  window.graphPlaceModule = async module => {   // Paste Shadertoy shader's Add and place: onto the selected
+    const middle = [Math.round((view.clientWidth / 2 - cam.tx) / cam.k), Math.round((view.clientHeight / 2 - cam.ty) / cam.k)];
+    const instance = {module, position: middle}, inside = opened ? {group: opened} : {};
+    if (wire) {                               // wire, else (one with no input can't go on a wire) the middle of the view
+      const r = await api("/api/edit", {edits: [{op: "insert_instance", instance, on: wire.split("/"), ...inside}]});
+      if (r.ok) return r;
+    }
+    return edit([{op: "add_instance", instance, ...inside}]);
+  };
   window.graphSaveGroup = id => saveGroup(id || [...selected].find(groupById));
   window.graphOpen = id => openGroup(id || null);   // a Group's id; null: back to the top level
   window.graphRedo = () => redo();

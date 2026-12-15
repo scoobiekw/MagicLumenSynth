@@ -1,7 +1,8 @@
 """Setting up the Shaders folder (shader_folders.py, docs/adr/0005) and File > Import shaders.
 
 prepare() makes each kind's folder and moves the host's old ones in (Shaders/*.fs and *.json,
-FFGL Plugins, and plugin files picked by hand). The host reads nothing elsewhere (but the
+FFGL Plugins, and plugin files picked by hand). relocate() sets the Shaders folder somewhere else
+(File > Settings, scoobiekw/MagicLumenSynth#266), moving what the kinds' folders hold there or not. The host reads nothing elsewhere (but the
 folders of FFGL plugins added by hand: ffgl_sources): File > Import shaders (scan, bring_in) offers what is in the usual other places (the standard ISF folders,
 Resolume's Extra Effects, NestDrop's, Winamp's and projectM's MilkDrop presets, with the
 textures folder beside them, the Downloads folder, and the folders the user added to look in:
@@ -25,6 +26,7 @@ from . import milkdrop_sources
 from . import shader_folders
 from . import shader_sources
 from .settings import read_folders
+from .settings import write_shaders_folder
 
 log = logging.getLogger("lumensynth.shaders")
 
@@ -72,14 +74,16 @@ def _loose_kind(path):
 
 
 def prepare(settings):
-    """Make each kind's folder under the settings folder `settings`, first moving the old layout
-    in (see the module docstring). Anything left loose in Shaders (not in a kind's folder) is
-    sorted in too (_loose_kind); a folder named after NestDrop (OLD_NAMES), once offered as a
-    kind to come, goes into MilkDrop's whole."""
+    """Make each kind's folder in the Shaders folder of the settings folder `settings`
+    (shader_folders.root), first moving the old layout in (see the module docstring). Anything
+    left loose in the settings folder's Shaders (not in a kind's folder) is sorted in too
+    (_loose_kind); a folder named after NestDrop (OLD_NAMES), once offered as a kind to come, goes
+    into MilkDrop's whole. A Shaders folder set elsewhere is the performer's: nothing loose in it is
+    touched."""
     settings = Path(settings)
-    root, where = settings / shader_folders.ROOT, shader_folders.folders(settings)
+    root, where = shader_folders.root(settings), shader_folders.folders(settings)
     try:
-        if root.is_dir():
+        if root == shader_folders.default_root(settings) and root.is_dir():
             for child in list(root.iterdir()):
                 if child.name.lower() in {k.lower() for k in (*shader_folders.KINDS, *shader_folders.PLANNED)}:
                     continue
@@ -95,6 +99,69 @@ def prepare(settings):
             d.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         log.warning("the Shaders folder can't be set up: %s", e)
+
+
+def _same(a, b):
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def _inside(a, b):
+    """Whether the folder `a` is inside the folder `b` (not b itself)."""
+    return any(_same(p, b) for p in Path(os.path.abspath(a)).parents)
+
+
+def relocate(settings, new, move=True):
+    """Set the Shaders folder of the settings folder `settings` to `new` (settings.write_shaders_folder;
+    "" or the default, shader_folders.default_root: the default again), making each kind's folder
+    in it. move: what the old one's kinds' folders hold is moved into the new one's, each file to
+    the same place under its kind (a file already there, or one that can't be moved, as a plugin
+    in use, is left where it was); else the old one is left as it is and the new one starts with
+    what it holds. The setting is kept before anything moves, so a move cut short leaves each file
+    where the setting finds it or where it was. Returns {"root": the new one, "moved": {old path:
+    new path}, "left": [paths]}. Raises ValueError for a folder that is a file, or inside the old
+    one, or one File > Import shaders looks in (or holding one: its copies would be found again by
+    the next look), or OSError if it can't be made."""
+    settings = Path(settings)
+    old = shader_folders.root(settings)
+    text = str(new or "").strip().strip('"')
+    default = shader_folders.default_root(settings)
+    new = Path(os.path.abspath(text)) if text and not _same(text, default) else default    # the default as folders() gives it
+    out = {"root": str(new), "moved": {}, "left": []}
+    if _same(new, old):
+        return out
+    if new.exists() and not new.is_dir():
+        raise ValueError(f"{new} is a file, not a folder")
+    if _inside(new, old):
+        raise ValueError(f"{new} is inside the Shaders folder it would move from ({old}): pick a folder outside it")
+    for looked in [Path(f) for f in read_folders(settings, "import")] + [p[2] for p in places()]:
+        if _same(new, looked) or _inside(new, looked) or _inside(looked, new):
+            raise ValueError(f"File > Import shaders looks in {looked}: pick a Shaders folder outside it, "
+                             "and not holding it, or its copies would be found again")
+    for k in shader_folders.KINDS:
+        (new / k).mkdir(parents=True, exist_ok=True)
+    write_shaders_folder(settings, None if new == default else new)
+    if move:
+        for k in shader_folders.KINDS:
+            src = old / k
+            if not src.is_dir():
+                continue
+            for f in sorted(p for p in src.rglob("*") if p.is_file()):
+                dst = new / k / f.relative_to(src)
+                there = dst.exists()
+                try:
+                    if _move(f, dst):
+                        out["moved"][str(f)] = str(dst)
+                        continue
+                except OSError as e:
+                    log.warning("left %s where it is: %s", f, e)
+                    if not there and dst.exists() and f.exists():    # copied to another drive, not deleted (in use)
+                        try:
+                            dst.unlink()
+                        except OSError:
+                            pass
+                out["left"].append(str(f))
+            _prune(src)
+    return out
 
 
 def _adopt_plugins(settings, ffgl_root):
