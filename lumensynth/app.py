@@ -250,6 +250,7 @@ from . import quality
 from . import scan as scan_module
 from . import settings
 from . import shader_sources
+from . import stall
 from . import store
 from . import touchosc_export
 from .advertise import Advertiser
@@ -544,6 +545,7 @@ class App:
         self.oscquery = None
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
+        self.watchdog = stall.Watchdog("frames")     # logs every thread's stack when frames stall (#429)
         self.meter = FrameMeter(self.fps, headroom=kept["headroom"])   # the fps it runs at (live.py)
         self._epoch = time.perf_counter()
         self._jobs = queue.Queue()              # work for the frame thread: [(fn, answer queue)]
@@ -629,6 +631,7 @@ class App:
         previews = readback = None
         try:
             self.host = host
+            self.watchdog.start()               # opening the last patch counts too
             host.sends.projectors.enabled = self.projector_windows
             if self.window:                     # before the last patch opens: a Full Screen it
                 host.guard_full_screens()       # restores never covers the app's own window
@@ -652,6 +655,7 @@ class App:
 
             def each_frame(n):
                 self.frame = n
+                self.watchdog.beat()
                 self._run_jobs()
                 if self.feedback is not None:
                     self.feedback.tick()        # modulated values move every frame
@@ -668,6 +672,7 @@ class App:
             log.exception("the frames stopped")
             raise
         finally:
+            self.watchdog.stop()
             self._ready.set()
             self._stop_inputs()
             if previews is not None:
