@@ -2564,6 +2564,38 @@ const menubar = (() => {
     }
     d.showModal();
   }
+  // A dialog's field that takes a path (scoobiekw/MagicLumenSynth#263): the field, for typing or
+  // pasting, and beside it Browse…, which opens the system's dialog through the app window's
+  // `pick` (window.py: pick_plugin, pick_shader, pick_folder) and puts what was chosen in the
+  // field. A browser has no such dialog: Browse… is hidden there and the field stays as it is.
+  // Every one is made here, so a test can find them all (test_every_dialog_path_field_has_a_picker).
+  function pathField(id, pick, placeholder, value = "") {
+    const input = Object.assign(document.createElement("input"), {type: "text", size: 60, id, placeholder, value});
+    const api = winApi();
+    const browse = Object.assign(document.createElement("button"), {className: "small", textContent: "Browse…",
+      title: pick === "pick_folder" ? "Choose a folder" : "Choose a file", hidden: !(api && api[pick])});
+    browse.onclick = async () => {
+      const chosen = await winApi()[pick]();
+      if (chosen) { input.value = chosen; input.dispatchEvent(new Event("input")); }
+    };
+    const span = document.createElement("span");
+    span.append(input, " ", browse);
+    return {input, browse, span};
+  }
+  // The folders added by hand to a list (File > FFGL plugins', File > Import shaders'), each with
+  // Remove, which calls remove(folder).
+  function addedFolders(folders, remove) {
+    const t = document.createElement("table");
+    for (const f of folders || []) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = f;
+      const off = Object.assign(document.createElement("button"), {className: "small", textContent: "Remove",
+        title: "Stop looking in this folder (nothing in it is changed)"});
+      off.onclick = () => { $("dialog").close(); remove(f); };
+      tr.insertCell().append(off);
+    }
+    return t;
+  }
   // Edit > Canvas size > Custom… (scoobiekw/MagicLumenSynth#353): any width and height, 1 to
   // CFG.max_canvas px a side, as a projection rig's screen needs (5184 × 1080 for three projectors).
   // The host checks it (host.canvas_size); a size it refuses opens this again with what was typed
@@ -2618,10 +2650,18 @@ const menubar = (() => {
     }
     if (!(r.found || []).length) box.append(Object.assign(document.createElement("p"), {textContent: "No plugins found."}));
     box.append(t);
-    const path = Object.assign(document.createElement("input"), {type: "text", size: 60, id: "ffglPath",
-      placeholder: "A plugin file's path (C:\\...\\Plugin.dll)"});
-    const add = document.createElement("p"); add.append("Copy in a plugin from anywhere: ", path);
-    box.append(add, Object.assign(document.createElement("p"), {textContent:
+    const path = pathField("ffglPath", "pick_plugin", "A plugin file's path (C:\\...\\Plugin.dll)").input;
+    const add = document.createElement("p"); add.append("Copy in a plugin from anywhere: ", path.parentNode);
+    // a folder of plugins scanned where it is (kept in settings, removable: scoobiekw/MagicLumenSynth#263)
+    const folder = pathField("ffglFolder", "pick_folder", "A folder of plugins (C:\\...\\Plugins)");
+    const addFolder = Object.assign(document.createElement("button"), {className: "small", textContent: "Add folder",
+      title: "Scan this folder for plugins too, where it is (nothing is copied)"});
+    addFolder.onclick = async () => { $("dialog").close(); pluginsDialog(await api("/api/ffgl", {action: "add_folder", path: folder.input.value})); };
+    const scan = document.createElement("p"); scan.append("Or scan a folder of plugins too: ", folder.span, " ", addFolder);
+    box.append(add, scan);
+    if ((r.added || []).length) box.append(addedFolders(r.added, async f =>
+      pluginsDialog(await api("/api/ffgl", {action: "remove_folder", path: f}))));
+    box.append(Object.assign(document.createElement("p"), {textContent:
       "The host doesn't check a plugin's licence: using it within its licence is up to you."}));
     dialog("FFGL plugins", box, [
       ["Add", async () => pluginsDialog(await api("/api/ffgl", {action: "pick", path: path.value}))],
@@ -2642,7 +2682,8 @@ const menubar = (() => {
       `Copied ${r.copied} file${r.copied === 1 ? "" : "s"} in: they are in the node graph's add menu, under Shaders.`}));
     const places = r.places || [];
     if (!places.length) box.append(Object.assign(document.createElement("p"), {textContent:
-      "No shaders or plugins found in the usual places (the ISF folders, Resolume's Extra Effects, Downloads)."}));
+      "No shaders or plugins found in the usual places (the ISF folders, Resolume's Extra Effects, Downloads)" +
+      ((r.added || []).length ? " or the folders added below." : ".")}));
     const t = document.createElement("table"), ticks = [];
     for (const pl of places) {
       const tr = t.insertRow();
@@ -2656,6 +2697,20 @@ const menubar = (() => {
     box.append(t, Object.assign(document.createElement("p"), {textContent:
       "Ticked places are copied into the settings folder's Shaders, each into a folder named after where it came from; " +
       "nothing is moved or changed where it is. The host doesn't check a shader's or plugin's licence."}));
+    // another folder to look in (an ISF folder, say), kept in settings, removable (scoobiekw/MagicLumenSynth#263)
+    const folder = pathField("importFolder", "pick_folder", "Another folder to look in (C:\\...\\Shaders)");
+    const look = Object.assign(document.createElement("button"), {className: "small", textContent: "Look here too",
+      title: "Look in this folder too, now and each time (nothing in it is changed)"});
+    const again = async body => {
+      dialog("Import shaders", "Looking…");
+      const done = await api("/api/import_shaders", body);
+      $("dialog").close();
+      importDialog(done);
+    };
+    look.onclick = () => { $("dialog").close(); again({add_folder: folder.input.value}); };
+    const more = document.createElement("p"); more.append("Look in another folder too: ", folder.span, " ", look);
+    box.append(more);
+    if ((r.added || []).length) box.append(addedFolders(r.added, f => again({remove_folder: f})));
     dialog("Import shaders", box, places.length ? [
       ["Import", async () => {
         const picked = ticks.filter(c => c.checked).map(c => c.dataset.place);
@@ -2679,16 +2734,9 @@ const menubar = (() => {
     const from = document.createElement("p");
     from.append("A file (an ISF .fs, with its .vs and IMPORTED images if it has them; a Shadertoy JSON export; "
       + "or a MilkDrop .milk preset, with the images its shaders read): ", file);
-    const path = Object.assign(document.createElement("input"), {type: "text", size: 60, id: "shaderPath",
-      placeholder: "C:\\...\\Preset.milk", value: kept.path || ""});
-    const browse = Object.assign(document.createElement("button"), {className: "small", textContent: "Browse…",
-      hidden: !(window.pywebview && window.pywebview.api && window.pywebview.api.pick_shader)});
-    browse.onclick = async () => {
-      const chosen = await window.pywebview.api.pick_shader();
-      if (chosen) path.value = chosen;
-    };
+    const {input: path, span: pathSpan} = pathField("shaderPath", "pick_shader", "C:\\...\\Preset.milk", kept.path || "");
     const fromPath = document.createElement("p");
-    fromPath.append("Or its path on this computer, which brings the files it links to along: ", path, " ", browse);
+    fromPath.append("Or its path on this computer, which brings the files it links to along: ", pathSpan);
     const bad = Object.assign(document.createElement("p"), {className: "bad", textContent: error || ""});
     box.append(from, fromPath, Object.assign(document.createElement("p"), {textContent:
       "To paste Shadertoy code instead: File > Paste Shadertoy shader. " + LICENCE}), bad);

@@ -1107,26 +1107,37 @@ class App:
     @needs_host
     def import_shaders(self, host, body=None):
         """File > Import shaders (POST /api/import_shaders): {} lists what the usual other places
-        hold ({"ok", "places": shader_import.scan's}); {"places": [ids]} copies those in and
-        offers them ({"ok", "copied", "places"}). {"ok": false, "error"} otherwise."""
+        hold ({"ok", "places": shader_import.scan's, "added": the folders added to look in});
+        {"places": [ids]} copies those in and offers them ({"ok", "copied", "places", "added"});
+        {"add_folder": path} or {"remove_folder": path} looks in a folder too, or no longer
+        (scoobiekw/MagicLumenSynth#263). {"ok": false, "error", "added"} otherwise."""
         body = body or {}
         try:
             out = {}
+            try:
+                if body.get("add_folder") is not None:
+                    host.import_folder(str(body["add_folder"]))
+                if body.get("remove_folder") is not None:
+                    host.import_folder(str(body["remove_folder"]), add=False)
+            except (ValueError, OSError) as e:                 # not a folder: say so, with the places as they were
+                out = {"error": str(e)}
             if body.get("places") is not None:
                 out = host.import_shaders([str(i) for i in body["places"]])
-            return {"ok": True, **out, "places": host.import_shaders()}
+            return {"ok": True, **out, "places": host.import_shaders(), "added": host.import_folders()}
         except (ValueError, TypeError) as e:                 # ManifestError is a ValueError
-            return {"ok": False, "error": str(e)}
+            return {"ok": False, "error": str(e), "added": host.import_folders()}
         except OSError as e:
-            return {"ok": False, "error": f"couldn't copy them in: {e}"}
+            return {"ok": False, "error": f"couldn't copy them in: {e}", "added": host.import_folders()}
 
     @needs_host
     def ffgl(self, host, body=None):
         """FFGL plugins (POST /api/ffgl): {"action": "list"} (the default), "rescan", "pick" with a
-        "path" (a plugin file anywhere, copied into the plugins folder), "retry" with a "path" (one marked bad or that
+        "path" (a plugin file anywhere, copied into the plugins folder), "add_folder" or
+        "remove_folder" with a "path" (scan a folder where it is too, or no longer: kept in settings,
+        scoobiekw/MagicLumenSynth#263), "retry" with a "path" (one marked bad or that
         failed: load it again), or "reload" with an "instance" (a fresh instance of its plugin).
-        {"ok", "found": [{"path", "name", "module", "error", "bad"}], "folders", "module"?} or
-        {"ok": false, "error", "found"}."""
+        {"ok", "found": [{"path", "name", "module", "error", "bad"}], "folders", "added", "module"?}
+        ("folders": all those scanned; "added": those added by hand) or {"ok": false, "error", "found", "added"}."""
         body = body or {}
         action, out = body.get("action", "list"), {}
         try:
@@ -1134,6 +1145,8 @@ class App:
                 host.rescan_plugins()
             elif action == "pick":
                 out["module"] = host.pick_plugin(str(body.get("path", "")).strip().strip('"'))
+            elif action in ("add_folder", "remove_folder"):
+                host.plugin_folder(str(body.get("path", "")), add=action == "add_folder")
             elif action == "retry":
                 host.retry_plugin(str(body.get("path", "")))
             elif action == "reload":
@@ -1141,8 +1154,9 @@ class App:
             elif action != "list":
                 return {"ok": False, "error": f"unknown action {action!r}"}
         except (ValueError, RuntimeError, OSError) as e:      # ManifestError, ffgl.PluginError
-            return {"ok": False, "error": str(e), "found": host.plugins_found()}
-        return {"ok": True, "found": host.plugins_found(), "folders": [str(d) for d in host.plugins.dirs], **out}
+            return {"ok": False, "error": str(e), "found": host.plugins_found(), "added": host.plugins.added()}
+        return {"ok": True, "found": host.plugins_found(), "folders": [str(d) for d in host.plugins.dirs],
+                "added": host.plugins.added(), **out}
 
     @needs_host
     def choose_preview(self, host, instance_id):

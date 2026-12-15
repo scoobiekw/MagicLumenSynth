@@ -12,8 +12,10 @@ frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate)
 the GPU memory the modules' histories may take (read_history, write_history); quality.json, the
 Quality level (read_quality, write_quality: quality.py); blackout.json, the beats the master
 Blackout fades over (read_blackout, write_blackout: blackout.py); dmx.json and
-audio.json, DMX in's and audio in's settings (read_dmx, read_audio). store.py reads
-and writes what else is kept here.
+audio.json, DMX in's and audio in's settings (read_dmx, read_audio); folders.json, the folders
+added by hand: "ffgl", those File > FFGL plugins scans beside the Shaders folder's FFGL, and
+"import", those File > Import shaders looks in beside the usual places (read_folders,
+write_folders). store.py reads and writes what else is kept here.
 """
 import copy
 import os
@@ -64,6 +66,8 @@ DEFAULT_AUDIO = {"device": "", "api": "", "kind": "input", "trim": 0.0, "edges":
 AUDIO_KINDS = ("input", "output")
 AUDIO_TRIM = (-24.0, 24.0)
 AUDIO_EDGES = (10.0, 24000.0)
+FOLDERS = "folders.json"
+FOLDER_KINDS = ("ffgl", "import")          # the lists of folders added by hand (read_folders)
 
 
 def config_dir(env=None, platform=None, create=True):
@@ -379,6 +383,54 @@ def write_frame_rate(folder, doc):
     doc = check_frame_rate(doc)
     write_json(os.path.join(folder, FRAME_RATE), doc)
     return doc
+
+
+def read_folders(folder, kind):
+    """The folders of `kind` (one of FOLDER_KINDS) added by hand, kept in folders.json: [str], as
+    added (a damaged file, or no settings folder: none)."""
+    if folder is None:
+        return []
+    try:
+        got = read_json(os.path.join(folder, FOLDERS), {}).get(kind)
+    except (OSError, ValueError):
+        return []
+    return [str(f) for f in got if isinstance(f, str) and f.strip()] if isinstance(got, list) else []
+
+
+def write_folders(folder, kind, folders):
+    """Keep the folders of `kind` (FOLDER_KINDS) added by hand: each once (ignoring case and its
+    trailing separator), in order. Raises ValueError for an unknown kind."""
+    if kind not in FOLDER_KINDS:
+        raise ValueError(f"no list of folders {kind!r}")
+    path = os.path.join(folder, FOLDERS)
+    try:
+        doc = read_json(path, {})
+    except (OSError, ValueError):
+        doc = {}
+    out, seen = [], set()
+    for f in folders:
+        key = os.path.normcase(os.path.abspath(str(f)))
+        if key not in seen:
+            seen.add(key)
+            out.append(str(f))
+    write_json(path, {**doc, kind: out})
+    return out
+
+
+def add_folder(folder, kind, path):
+    """Add a folder of `kind` (write_folders): the list kept. Raises ValueError for a path that
+    isn't a folder."""
+    path = str(path).strip().strip('"')
+    if not path or not os.path.isdir(path):
+        raise ValueError(f"{path or 'that'} isn't a folder")
+    return write_folders(folder, kind, read_folders(folder, kind) + [os.path.abspath(path)])
+
+
+def remove_folder(folder, kind, path):
+    """Take a folder of `kind` off its list (matched ignoring case): the list kept."""
+    key = os.path.normcase(os.path.abspath(str(path).strip().strip('"')))
+    return write_folders(folder, kind, [f for f in read_folders(folder, kind)
+                                        if os.path.normcase(os.path.abspath(f)) != key])
 
 
 class Session:

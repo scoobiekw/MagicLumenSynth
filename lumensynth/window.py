@@ -37,6 +37,7 @@ MEDIA_FILE_TYPES = ("Media (*.mov;*.avi;*.mp4;*.mkv;*.webm;*.mxf;*.m4v;*.wav;*.f
                     "*.opus;*.aif;*.aiff;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.qoi;*.tga;*.gif;*.exr)",
                     "All files (*.*)")
 SHADER_FILE_TYPES = ("Shaders (*.fs;*.json;*.milk;*.milk2)", "All files (*.*)")
+PLUGIN_FILE_TYPES = ("FFGL plugins (*.dll;*.bundle)", "All files (*.*)")
 NO_WINDOW_ENV = "LUMENSYNTH_NO_WINDOW"
 
 
@@ -192,6 +193,24 @@ class WindowApi:
         shader: its path, or None (cancelled). The host brings the files it links to with it."""
         import webview
         chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=SHADER_FILE_TYPES)
+        if not chosen:
+            return None
+        return chosen if isinstance(chosen, str) else chosen[0]
+
+    def pick_plugin(self):
+        """Choose an FFGL plugin file in the system's dialog for File > FFGL plugins: its path,
+        or None (cancelled). The page puts it in the dialog's path field (scoobiekw/MagicLumenSynth#263)."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=PLUGIN_FILE_TYPES)
+        if not chosen:
+            return None
+        return chosen if isinstance(chosen, str) else chosen[0]
+
+    def pick_folder(self):
+        """Choose a folder in the system's dialog, for a dialog's field that takes one (File >
+        FFGL plugins' and File > Import shaders' folders to add): its path, or None (cancelled)."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
         if not chosen:
             return None
         return chosen if isinstance(chosen, str) else chosen[0]
