@@ -2572,16 +2572,18 @@ function blackoutBadge(b) {
 // The state is kept between polls: the host sends what changed in it since this page's last one
 // (page_state.py, scoobiekw/MagicLumenSynth#508: building all of it ten times a second held frames
 // up). kept: {since (the token to ask with), parts {top-level key: value}, instances {id: entry},
-// order [instance ids]}, null before the first; d: GET /api/state?since='s answer, everything when
-// d.full. Returns what to keep, with the state as render takes it as its "state".
+// order [instance ids], thumbs {id: its thumb_frame, sent apart: a moving picture's change at every
+// poll}}, null before the first; d: GET /api/state?since='s answer, everything when d.full. Returns
+// what to keep, with the state as render takes it as its "state".
 function stateFrom(kept, d) {
-  if (!kept || d.full) kept = {parts: {}, instances: {}, order: []};
+  if (!kept || d.full) kept = {parts: {}, instances: {}, order: [], thumbs: {}};
   const parts = Object.assign({}, kept.parts, d.parts), instances = Object.assign({}, kept.instances, d.instances);
   for (const k of d.gone) delete parts[k];
-  const order = d.order || kept.order;
+  const order = d.order || kept.order, thumbs = d.thumbs || kept.thumbs;
   for (const id of Object.keys(instances)) if (!order.includes(id)) delete instances[id];
-  return {since: d.since, parts, instances, order,
-          state: Object.assign({}, parts, {instances: order.map(id => instances[id])})};
+  const whole = id => id in thumbs ? Object.assign({}, instances[id], {thumb_frame: thumbs[id]}) : instances[id];
+  return {since: d.since, parts, instances, order, thumbs,
+          state: Object.assign({}, parts, {instances: order.map(whole)})};
 }
 
 let polled = null;

@@ -83,7 +83,8 @@ HTTP API (JSON in and out):
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
                               {"since": the next token, "full", "parts": {top-level key: value},
-                              "gone": [keys], "instances": {id: entry}, "order": [ids] if it changed}
+                              "gone": [keys], "instances": {id: entry without "thumb_frame"}, "order": [ids]
+                              if it changed, "thumbs": {id: thumb_frame} if any changed}
   GET  /touchosc/MagicLumenSynth.tosc   the TouchOSC layout for the starter rig, to download
   GET  /touchosc/patch.tosc     a TouchOSC layout of the running patch (touchosc_export.py)
                               (touchosc/; README's "TouchOSC layout")

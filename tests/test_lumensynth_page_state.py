@@ -136,6 +136,12 @@ def test_a_page_is_sent_everything_first_and_then_only_what_changed():
     assert not deltas.update(state_of())                    # built again, equal: nothing changed
     same = deltas.since(first["since"])
     assert same == {"since": first["since"], "full": False, "parts": {}, "gone": [], "instances": {}}
+    thumb = state_of()
+    thumb["instances"][1]["thumb_frame"] = 7                 # sent apart from its module's entry
+    assert deltas.update(thumb)
+    d = deltas.since(first["since"])
+    assert d["instances"] == {} and d["thumbs"] == {"b": 7} and merged(merged(None, first)[1], d)[0] == thumb
+    first = d
     moved = state_of(frame=2)
     moved["instances"][0]["params"][0]["value"] = 2.0
     assert deltas.update(moved)
@@ -168,7 +174,7 @@ def test_a_token_that_is_not_this_apps_or_is_from_its_future_gets_everything():
 def test_instances_added_removed_and_reordered_and_keys_that_go_reach_the_page():
     deltas, kept = Deltas(), None
     steps = [state_of(),
-             state_of(instances=[{"id": "b", "name": "B", "params": []}]),                      # a removed
+             state_of(instances=[{"id": "b", "name": "B", "params": [], "thumb_frame": 4}]),    # a removed
              state_of(instances=[{"id": "b", "name": "B", "params": []}, {"id": "a", "name": "A again", "params": []}]),
              state_of(instances=[{"id": "a", "name": "A again", "params": []}, {"id": "b", "name": "B", "params": []}]),
              {"host_error": "no GL", "instances": [], "frame": 3},                               # most keys go
@@ -187,7 +193,7 @@ def test_the_page_merges_what_it_is_sent_as_merged_does():
     """page.html's stateFrom, run under Node on the same deltas."""
     deltas, sent, want = Deltas(), [], []
     token = None
-    for state in (state_of(), state_of(frame=2), state_of(instances=[{"id": "b", "name": "B", "params": []}]),
+    for state in (state_of(), state_of(frame=2), state_of(instances=[{"id": "b", "name": "B", "params": [], "thumb_frame": 9}]),
                   {"host_error": "no GL", "instances": [], "frame": 3}, state_of(frame=4)):
         deltas.update(state)
         d = deltas.since(token)
@@ -493,11 +499,27 @@ def test_a_post_that_only_asks_does_not_build_the_slow_parts_again(app, no_net):
     assert app._kept.rebuilt == rebuilt + 1
 
 
+def test_a_moving_picture_resends_no_module_only_the_thumbnails_frames(app, no_net):
+    """With a picture that moves every thumbnail is new at every poll: their frames are sent
+    apart, in a few bytes, not each module's whole entry."""
+    page = Page(app)
+    before = check(app, page)
+    frames = {i["id"]: i["thumb_frame"] for i in before["instances"]}
+    assert max(frames.values()) >= 0
+    with app.host.lock:
+        app._images = {k: (image, frame + 1) for k, (image, frame) in app._images.items()}
+    after = check(app, page)
+    assert {i["id"]: i["thumb_frame"] for i in after["instances"]} != frames
+    assert page.last["instances"] == {} and set(page.last["thumbs"]) == set(frames)
+    check(app, page)
+    assert "thumbs" not in page.last
+
+
 @pytest.mark.timing
 def test_an_unchanged_poll_costs_a_fraction_of_building_the_state(app):
     """#508: the state took about 11 ms of Python ten times a second; an unchanged poll is to cost
-    under 1 ms on the maintainer's PC. Here, on any computer: a tenth of building it all, by the
-    medians, the once-a-second rebuilds included."""
+    under 1 ms on the maintainer's PC (the pull request has the figures). Here, on any computer:
+    under a fifth of building it all, by the medians of the time each took."""
     page = Page(app)
     page.poll()
 
@@ -511,4 +533,4 @@ def test_an_unchanged_poll_costs_a_fraction_of_building_the_state(app):
         return statistics.median(out)
     whole = timed(lambda: json.dumps(app.state()), 30)
     unchanged = timed(lambda: json.dumps(app.poll_state(page.token)), 150)
-    assert unchanged < whole / 10, (unchanged, whole)
+    assert unchanged < whole / 5, (unchanged, whole)

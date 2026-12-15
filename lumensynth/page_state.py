@@ -28,6 +28,8 @@ import time
 RECHECK = 1.0           # seconds a slow part is kept at most with nothing saying it changed
 INSTANCES = "instances"
 ORDER = "order"
+THUMBS = "thumbs"
+THUMB = "thumb_frame"
 
 
 class Fresh:
@@ -118,6 +120,7 @@ class Deltas:
         self._parts = {}                    # top-level key -> (version, value); not "instances"
         self._instances = {}                # instance id -> (version, value)
         self._order = (0, [])
+        self._thumbs = (0, {})              # instance id -> the frame its thumbnail is from
         self._gone = {}                     # top-level key no longer there -> version it went at
 
     def token(self):
@@ -139,13 +142,19 @@ class Deltas:
             del self._parts[key]
             self._gone[key] = v
             changed = True
-        order = []
+        order, thumbs = [], {}
         for inst in state.get(INSTANCES, ()):
             order.append(inst["id"])
+            if THUMB in inst:                       # sent apart: with a moving picture every thumbnail
+                thumbs[inst["id"]] = inst[THUMB]    # is new at every poll, and nothing else of its module
+                inst = {k: x for k, x in inst.items() if k != THUMB}
             old = self._instances.get(inst["id"])
-            if old is None or not (old[1] is inst or old[1] == inst):
+            if old is None or old[1] != inst:
                 self._instances[inst["id"]] = (v, inst)
                 changed = True
+        if thumbs != self._thumbs[1]:
+            self._thumbs = (v, thumbs)
+            changed = True
         if order != self._order[1]:
             self._order = (v, order)
             here = set(order)
@@ -159,7 +168,8 @@ class Deltas:
         """What a page that last had `token` (None: nothing yet) lacks: {"since": the token to
         ask with next, "full": true when it is everything (the page starts over), "parts":
         {top-level key: value}, "gone": [top-level keys no longer there], "instances":
-        {instance id: its entry}, "order": the instances' ids in order, if that changed}."""
+        {instance id: its entry, without "thumb_frame"}, "order": the instances' ids in order, if
+        that changed, "thumbs": {instance id: its "thumb_frame"}, if any changed}."""
         boot, _, n = str(token or "").partition(".")
         have = None
         if boot == self.boot and n.isascii() and n.isdecimal() and len(n) < 19:
@@ -172,6 +182,8 @@ class Deltas:
         out["instances"] = {k: x for k, (v, x) in self._instances.items() if v > have}
         if self._order[0] > have:
             out[ORDER] = self._order[1]
+        if self._thumbs[0] > have:
+            out[THUMBS] = self._thumbs[1]
         return out
 
 
@@ -179,12 +191,15 @@ def merged(kept, delta):
     """A page's state after `delta` (Deltas.since's), from what it kept (None at first):
     (the state as App.state gives it, what to keep). What the page does in poll(), for tests."""
     if kept is None or delta["full"]:
-        kept = {"parts": {}, "instances": {}, ORDER: []}
+        kept = {"parts": {}, "instances": {}, ORDER: [], THUMBS: {}}
     kept["parts"].update(delta["parts"])
     for key in delta["gone"]:
         kept["parts"].pop(key, None)
     kept["instances"].update(delta["instances"])
+    kept[THUMBS] = delta.get(THUMBS, kept[THUMBS])
     if ORDER in delta:
         kept[ORDER] = delta[ORDER]
         kept["instances"] = {k: kept["instances"][k] for k in kept[ORDER]}
-    return {**kept["parts"], INSTANCES: [kept["instances"][k] for k in kept[ORDER]]}, kept
+    thumbs = kept[THUMBS]
+    return {**kept["parts"], INSTANCES: [{**kept["instances"][k], **({THUMB: thumbs[k]} if k in thumbs else {})}
+                                         for k in kept[ORDER]]}, kept
