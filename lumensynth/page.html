@@ -3700,6 +3700,9 @@ const groupLibraryPanel = (() => {
 // one; Ctrl adds or takes one away, Shift picks the run from the last one clicked) in the Shaders
 // folder's library.json (POST /api/shader_marks): hidden ones leave the add menu and its search,
 // favourites have a ★ and the add menu's ★ Favourites. Show hidden lists the hidden ones, dimmed.
+// Used by (#476) in the details: the saved patches, Groups and Presets that use the chosen one, and
+// the running patch (GET /api/used_by), asked as it is chosen, as the pane opens, as the running
+// patch's modules change, and every USED_AGAIN ms while it is shown (so saves are seen).
 // shaderPick: the ids picked after a click on `id` (order: the listed ids; anchor: the last one
 // clicked; how: {add: Ctrl or Cmd, range: Shift})
 function shaderPick(order, picked, anchor, id, how) {
@@ -3720,6 +3723,8 @@ const shaderManagerPanel = (() => {
   let box = null, find, count, list, inner, details, add, hide, star, showHidden, msg, rows = [], chosen = null;
   let picked = new Set();                   // the ids picked (#473); chosen: the one last clicked, described and added
   let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false, stale = false;   // stale: marked since the last look began
+  const USED_AGAIN = 3000;                  // ms between asks of Used by while one is shown
+  let used = null, usedAt = 0, usedAsking = false, running = "";   // used: {id, text, tip} for the one described
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   function build() {
     box = el("div", {className: "box", id: "shaders"});
@@ -3884,11 +3889,39 @@ const shaderManagerPanel = (() => {
     line("Categories", e.categories);
     line("On disk", e.file || "no: carried by a patch");
     if (e.added) line("From", "a folder added in File > FFGL plugins");
+    if (used && used.id === e.id) {
+      const d = el("div", {title: used.tip});
+      d.append(used.text);
+      details.append(d);
+    } else {
+      details.append(el("div", {className: "unit", textContent: "Used by: looking…"}));
+      askUsed();
+    }
     if (e.description) details.append(el("p", {className: "about", textContent: e.description}));
+  }
+  // Used by for the one described (#476): asked again only once the last ask has answered
+  async function askUsed() {
+    const id = chosen;
+    if (usedAsking || id === null) return;
+    usedAsking = true; usedAt = Date.now();
+    let r;
+    try { r = await (await fetch("/api/used_by?id=" + encodeURIComponent(id))).json(); }
+    catch (err) { r = {ok: false, error: err.message}; }
+    usedAsking = false;
+    const list = (label, names) => names.length ? `${label}: ${names.join(", ")}` : "";
+    const next = r.ok ? {id, text: r.text, tip: [list("Patches", r.patches), list("Groups", r.groups),
+                                                 list("Presets", r.presets)].filter(Boolean).join("\n")}
+                      : {id, text: "Used by: " + (r.error || "can't tell"), tip: ""};
+    const changed = !used || used.id !== next.id || used.text !== next.text || used.tip !== next.tip;
+    used = next;
+    if (id !== chosen) askUsed();           // chosen another meanwhile
+    else if (changed) describe();
   }
   function update(s) {
     if (!box) build();
-    if (box.offsetParent === null) return;  // not on screen: nothing to ask
+    if (box.offsetParent === null) { usedAt = 0; return; }  // not on screen: nothing to ask (Used by again as it opens)
+    const modules = (s.instances || []).map(i => i.module_id).sort().join(" ");
+    if (chosen !== null && (modules !== running || Date.now() - usedAt > USED_AGAIN)) { running = modules; askUsed(); }
     const mods = (s.graph || {}).modules;
     if (mods && mods !== seen) {            // what is offered changed (a rescan, an import): ask again
       seen = mods;
