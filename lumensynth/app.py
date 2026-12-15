@@ -180,6 +180,9 @@ HTTP API (JSON in and out):
                               many are listed, "hidden": how many are hidden}
   POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
                               those modules (the Shaders folder's library.json, #473); {"ok"}
+  GET  /api/used_by?id=       Used by (used_by.py, #476): what uses that module, {"ok", "patches",
+                              "groups", "presets" (names), "running" (the running patch has it),
+                              "text": the details' line, "warning": Delete's (#477), "" if unused}
   GET  /api/audio[?devices=1] the Audio pane: {"settings" (settings.read_audio), "defaults",
                               "devices" (audio.devices: inputs, then output devices, kind
                               "output"; only with devices=1, else None), "status": {"capturing",
@@ -303,6 +306,7 @@ from . import shader_sources
 from . import stall
 from . import store
 from . import touchosc_export
+from . import used_by
 from .advertise import Advertiser
 from .advertise import service_name
 from .audio import AudioIn
@@ -401,7 +405,7 @@ from .window import TITLE
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"                  # the TouchOSC layout (#79)
 TOUCHOSC_LAYOUT = os.path.join(HERE, "touchosc", "MagicLumenSynth.tosc")
-PATCHES = "patches"             # the Patches library, in the settings folder
+PATCHES = used_by.PATCHES       # the Patches library, in the settings folder
 HTTP_PORT = 8775
 NO_GL_ERROR = "MagicLumenSynth isn't drawing: it was started with --no-gl"   # App(draw=False)
 PORT_TRIES = 20
@@ -614,6 +618,8 @@ class App:
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self._shaders = None                    # the Shader manager's list: ((the registry, its revision, folder), entries)
+        self._used_by = None                    # the Shader manager's Used by index (used_by.Index), made when first asked
+        self._used_by_lock = threading.Lock()   # one made at a time, whichever page asks
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.gamepad = None
         self.oscquery = None
@@ -1263,6 +1269,28 @@ class App:
         listed = shader_manager.marked(found, marks, hidden)
         return {"ok": True, "shaders": shader_manager.search(listed, text), "total": len(listed),
                 "hidden": sum(e["id"] in marks["hidden"] for e in found)}
+
+    @needs_host
+    def used_by(self, host, module_id):
+        """What uses a module (GET /api/used_by, #476): the libraries' index, built again for each
+        ask (used_by.Index.build reads only the files saved since), and the running patch, as it
+        is now, saved or not: {"ok", "patches", "groups", "presets", "running", "text", "warning"}."""
+        module_id = str(module_id or "")
+        folder = None if host.folder is None else str(host.folder)
+        with self._used_by_lock:
+            if self._used_by is None or self._used_by.folder != folder:
+                self._used_by = used_by.Index(folder)   # built as it is made
+            else:
+                self._used_by.build()
+            index = self._used_by
+        with host.lock:
+            running = {i.manifest.id for i in host.graph.instances.values()} if host.graph is not None else set()
+            try:
+                kind = shader_folders.kind(host.registry.get(module_id))
+            except ValueError:                          # ManifestError: no such module
+                kind = None
+        used = index.of(module_id, running)
+        return {"ok": True, **used, "text": used_by.text(used), "warning": used_by.warning(used, kind)}
 
     @needs_host
     def shader_marks(self, host, body):
@@ -1947,6 +1975,8 @@ def _handler(app):
             if path == "/api/shaders":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1"))
+            if path == "/api/used_by":
+                return self._json(app.used_by(urllib.parse.parse_qs(query).get("id", [""])[0]))
             if path == "/api/audio":
                 return self._json(app.audio_get(urllib.parse.parse_qs(query).get("devices", [""])[0] == "1"))
             if path == "/api/scan/view.png":
