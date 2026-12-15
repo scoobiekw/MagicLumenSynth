@@ -2710,7 +2710,7 @@ const menubar = (() => {
   }
   // File > Import shaders (shader_folders.py): the usual other places that hold shaders or plugins
   // (the standard ISF folders, Resolume's Extra Effects, Downloads and the zips in it), each with what it has and how
-  // much of it isn't in yet; those ticked are copied into the settings folder's Shaders.
+  // much of it isn't in yet; those ticked are copied into the Shaders folder.
   async function importDialog(r) {
     if (!r) {
       dialog("Import shaders", "Looking in the usual places…");
@@ -2736,7 +2736,7 @@ const menubar = (() => {
       tr.title = `${pl.folder}\ninto ${pl.into}\n\n${pl.files.slice(0, 30).join("\n")}${pl.files.length > 30 ? "\n…" : ""}`;
     }
     box.append(t, Object.assign(document.createElement("p"), {textContent:
-      "Ticked places are copied into the settings folder's Shaders, each into a folder named after where it came from; " +
+      "Ticked places are copied into the Shaders folder, each into a folder named after where it came from; " +
       "nothing is moved or changed where it is. The host doesn't check a shader's or plugin's licence."}));
     // another folder to look in (an ISF folder, say), kept in settings, removable (scoobiekw/MagicLumenSynth#263)
     const folder = pathField("importFolder", "pick_folder", "Another folder to look in (C:\\...\\Shaders)");
@@ -2763,7 +2763,7 @@ const menubar = (() => {
   }
   // File > Add shader (shader_sources.py): an ISF .fs, a Shadertoy .json export or a MilkDrop .milk
   // preset, picked with its other files or given by its path (which brings the files it links to
-  // along). It is kept in the settings folder's Shaders and offered as a module (the node graph's add
+  // along). It is kept in the Shaders folder and offered as a module (the node graph's add
   // menu); its text is never changed. An error opens it again with the path typed (`kept`: {path}).
   const LICENCE = "The host doesn't check a shader's licence: using it within its licence is up to you. Its credit shows on the module.";
   const shaderAdded = r => dialog("Add shader", `Added: ${r.name || r.module}. It is in the node graph's add menu.`
@@ -2878,7 +2878,9 @@ const menubar = (() => {
   // line gave this run says so: it wins over the one kept here while it is given. Then the frame
   // rate and its headroom (settings.read_frame_rate), and the GPU memory the modules' histories
   // may take (settings.read_history), the Quality (settings.read_quality) and the beats the Blackout
-  // fades over (settings.read_blackout), which take effect at once.
+  // fades over (settings.read_blackout), which take effect at once. Last, the Shaders folder
+  // (Host.shaders_folder, scoobiekw/MagicLumenSynth#266): a new one asks whether to move what the
+  // old one holds there (shaderFolderDialog).
   async function settingsDialog() {
     const st = await api("/api/settings");
     const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI",
@@ -2971,14 +2973,26 @@ const menubar = (() => {
     tr.insertCell().append(budget, " GB");
     tr.insertCell().textContent = "of GPU memory the modules' past frames may take between them";
     box.append(ht, Object.assign(document.createElement("p"), {textContent:
-      `A module whose history would go over it passes its input through until it fits. Default: ${st.history_defaults.budget_gb} GB.`}), error);
+      `A module whose history would go over it passes its input through until it fits. Default: ${st.history_defaults.budget_gb} GB.`}));
+    const sf = st.shaders_folder;
+    const shaders = sf ? pathField("shadersFolder", "pick_folder", sf.default, sf.path) : null;
+    if (sf) {
+      box.append(Object.assign(document.createElement("h3"), {textContent: "Shaders folder"}), shaders.span,
+        Object.assign(document.createElement("p"), {textContent:
+          "Where shaders and plugins are kept, a folder per kind in it (ISF, Shadertoy, FFGL, MilkDrop): File > Import shaders "
+          + `and File > Add shader copy into it. Changing it offers to move what is in the old one. Default: ${sf.default}.`}));
+    }
+    box.append(error);
     const save = async () => {
       const ports = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
       const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100};
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value}});   // "" is refused, not 0
-      if (r.ok) return dialog("Settings", "Saved. The frame rate, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.");
+      const saved = "Saved. The frame rate, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.";
+      if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
+        return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
+      if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
       show();
     };
@@ -2991,10 +3005,32 @@ const menubar = (() => {
       blackoutBeats.value = st.blackout_default.beats;
       quality.value = st.quality_default.level;
       sayQuality();
+      if (sf) shaders.input.value = sf.default;
       show();
     };
     const show = () => dialog("Settings", box, [["Save", save], ["Reset to defaults", defaults], ["Cancel", null]]);
     show();
+  }
+  // Whether two folder paths name one folder, as far as their text says: Windows' ignore case, and
+  // a trailing separator or quotes around one change nothing.
+  function samePath(a, b) {
+    const windows = /^[A-Za-z]:|^\\\\/.test(b);       // a drive letter or a share: Windows' path
+    const norm = p => { p = p.replace(/^"|"$/g, "").replace(/[\\/]+$/, ""); return windows ? p.toLowerCase().replace(/\//g, "\\") : p; };
+    return norm(a) === norm(b);
+  }
+  // A new Shaders folder (settingsDialog): move what the old one holds into it, or leave that
+  // where it is and start with what the new one holds; then the shaders are looked for there.
+  function shaderFolderDialog(sf, path, saved) {
+    const to = path || sf.default;
+    const go = async move => {
+      const r = await api("/api/shaders_folder", {path, move});
+      if (!r.ok) return dialog("Shaders folder", `${saved} The Shaders folder wasn't changed: ${r.error}`);
+      const left = r.left.length ? ` ${r.left.length} file(s) couldn't be moved (one already there, or in use) and stay in ${sf.path}.` : "";
+      dialog("Shaders folder", `${saved} Shaders and plugins are kept in ${r.root} now`
+        + (move ? `: ${r.moved} file(s) moved there.${left}` : "."));
+    };
+    dialog("Shaders folder", `Keep shaders and plugins in ${to} from now on. Move what is in ${sf.path} there, or leave it where it is and start with what ${to} holds? Patches name their shaders, not where they are, so they find the ones moved.`,
+      [["Move them", () => go(true)], ["Leave them", () => go(false)], ["Cancel", () => dialog("Settings", `${saved} The Shaders folder is still ${sf.path}.`)]]);
   }
   async function done(r) {
     if (r && r.ok === false) dialog("That didn't work", r.error || "It didn't work.");

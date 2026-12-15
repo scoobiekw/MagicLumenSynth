@@ -109,7 +109,7 @@ A module the host builds from an ISF or Shadertoy shader, used unchanged: its in
 _Avoid_: plugin, effect (an Effect is any module with a picture main input and output)
 
 **Shaders folder**:
-The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
+By default the settings folder's `Shaders`, or another folder set in File > Settings, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
 _Avoid_: plugins folder, shader library (for other apps' folders)
 
 **Group**:
