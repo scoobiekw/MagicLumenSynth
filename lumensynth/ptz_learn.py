@@ -22,7 +22,10 @@ ZOOM_SPEED = 3          # zoom's (of 0..7): max_speed may slow it (the service p
 STILL = 0.8             # seconds without a change in readback: at the end stop
 SETTLE = 0.6            # seconds a leg runs before stillness counts (the drive takes a moment to start)
 LEG_TIMEOUT = 120.0     # seconds: a leg that never stops is given up
-LOST = 1.0              # seconds without fresh readback: the camera stopped answering
+LOST = 1.0              # seconds without fresh readback: the camera stopped answering. Mid-sweep the
+                        # camera is driving, so a second's silence means stop before it runs on; it
+                        # counts from the sweep's start at the earliest, since Learn may start on a
+                        # readback up to visca.ANSWERING (2 s) old (#426)
 BACK_WITHIN = 4         # raw counts: back where it started (a head moving in 2-count steps)
 BACK_TIMEOUT = 30.0     # seconds it may take to get back
 
@@ -35,6 +38,7 @@ class Sweep:
 
     def __init__(self, start, now, speeds=None):
         self.start = dict(start)        # raw pan, tilt, zoom where it began
+        self.started_at = now
         self.speeds = dict(speeds or {"pan": PAN_TILT_SPEED, "tilt": PAN_TILT_SPEED, "zoom": ZOOM_SPEED})
         self.leg = -1
         self.ends = {"pan": [None, None], "tilt": [None, None], "zoom": [None, None]}
@@ -103,7 +107,8 @@ class Sweep:
                     self.error = (self.error + "; " if self.error else "") + "it may not be back where it started"
                 self.done = True
             return []
-        if read_at is None or now - read_at > LOST:
+        heard = self.started_at if read_at is None else max(read_at, self.started_at)
+        if now - heard > LOST:              # LOST counts from the start at the earliest (#426)
             return self._back("the camera stopped answering")
         axis, way = LEGS[self.leg]
         reading = readback.get(axis)
