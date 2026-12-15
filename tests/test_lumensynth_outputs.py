@@ -314,9 +314,27 @@ def test_ndi_out_renders_where_cyndilib_is_missing_and_says_why(ctx, monkeypatch
     assert not status["sending"] and status["error"].startswith("NDI Out")
 
 
+def ndi_picture(data, fourcc, w, h):
+    """What an NDI receiver makes of a frame sent as `fourcc`: (h, w, 4) uint8 RGBA, top row
+    first. UYVA as NDI decodes it: BT.709, studio range, each two pixels' chroma shared."""
+    b = np.frombuffer(bytes(data), np.uint8)
+    if fourcc == "RGBA":
+        return b.reshape(h, w, 4)
+    assert fourcc == "UYVA" and b.size == w * h * 3
+    u, y0, v, y1 = np.moveaxis(b[:w * h * 2].reshape(h, w // 2, 4).astype(float), -1, 0)
+    ey = (np.stack([y0, y1], -1).reshape(h, w) - 16) / 219
+    cb, cr = ((np.repeat(c, 2, axis=1) - 128) / 224 for c in (u, v))
+    kr, kb = 0.2126, 0.0722
+    r, bl = ey + 2 * (1 - kr) * cr, ey + 2 * (1 - kb) * cb
+    g = (ey - kr * r - kb * bl) / (1 - kr - kb)
+    rgb = np.clip(np.floor(np.stack([r, g, bl], -1) * 255 + 0.5), 0, 255).astype(np.uint8)
+    return np.dstack([rgb, b[w * h * 2:].reshape(h, w)])
+
+
 class FakeNdi:
     """Stands in for cyndilib's Sender and VideoSendFrame: records each stream opened (its name,
-    size, rate, whether it is clocked) and the frames written to it."""
+    size, rate, whether it is clocked, its colour form) and the frames written to it, as a
+    receiver sees them (ndi_picture)."""
 
     def __init__(self):
         self.streams = []
@@ -344,8 +362,7 @@ class FakeNdi:
                 pass
 
             def write_video_async(self, data):
-                w, h = self.frame.size
-                self.frames.append(np.array(data).reshape(h, w, 4))
+                self.frames.append(ndi_picture(data, self.frame.fourcc, *self.frame.size))
 
             def close(self):
                 self.closed = True
@@ -359,7 +376,7 @@ def fake_cyndilib(monkeypatch):
                "cyndilib.sender": types.SimpleNamespace(Sender=fake.Sender),
                "cyndilib.video_frame": types.SimpleNamespace(VideoSendFrame=fake.VideoSendFrame),
                "cyndilib.wrapper": types.ModuleType("cyndilib.wrapper"),
-               "cyndilib.wrapper.ndi_structs": types.SimpleNamespace(FourCC=types.SimpleNamespace(RGBA="RGBA"))}
+               "cyndilib.wrapper.ndi_structs": types.SimpleNamespace(FourCC=types.SimpleNamespace(RGBA="RGBA", UYVA="UYVA"))}
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setattr(ndi_runtime, "load", lambda: None)
@@ -381,9 +398,10 @@ def test_an_ndi_stream_goes_a_frame_late_right_way_up_and_reopens_for_a_new_size
         host.load_patch(patch)
         frames(3)
         assert [(s.name, s.clock_video, s.frame.size, s.frame.rate, s.frame.fourcc, len(s.frames))
-                for s in fake.streams] == [("Stage", False, (W, H), Fraction(60), "RGBA", 2)]   # unclocked, a frame late
+                for s in fake.streams] == [("Stage", False, (W, H), Fraction(60), "UYVA", 2)]   # unclocked, a frame late
         sent = fake.streams[0].frames[-1]
-        np.testing.assert_array_equal(sent, host.sent_frame("out1"))      # the picture doesn't move
+        off = np.abs(sent.astype(int) - host.sent_frame("out1"))
+        assert np.median(off) <= 1 and (off[..., 3] == 0).all()           # the picture doesn't move
         assert sent[0, 0, 1] > 200 and sent[-1, 0, 1] < 50                 # top row first
         host.sends.frame_rate = 30                      # the app's rate (Automatic chose it)
         frames(1)
@@ -397,14 +415,17 @@ def test_an_ndi_stream_goes_a_frame_late_right_way_up_and_reopens_for_a_new_size
 def uniform_frames_sent(ctx, monkeypatch, size, count, write):
     """Send `count` frames of `size` through an NdiSender whose NDI is the stand-in: frame k is
     byte k all over. Yields, after each send and again after a flush, what NDI has been given so
-    far, as (lowest byte, highest byte) of each frame; `write(nth)` runs inside the nth
-    write_video_async, on the NDI thread."""
+    far, as (lowest alpha, highest alpha) of each frame, or (-1, -2) for one whose colour isn't
+    one all over (its alpha plane and colour were sent apart: UYVA); `write(nth)` runs inside the
+    nth write_video_async, on the NDI thread."""
     fake = fake_cyndilib(monkeypatch)
     received = []
 
     def write_video_async(self, data):
-        frame = np.array(data)              # as NDI does: copied before it returns
-        received.append((int(frame.min()), int(frame.max())))
+        frame = ndi_picture(data, self.frame.fourcc, *self.frame.size)     # as NDI does: copied first
+        colour, alpha = frame[..., :3], frame[..., 3]
+        uniform = (colour == colour[0, 0]).all()
+        received.append((int(alpha.min()), int(alpha.max())) if uniform else (-1, -2))
         write(len(received))
     monkeypatch.setattr(fake.Sender, "write_video_async", write_video_async)
     w, h = size
@@ -461,6 +482,47 @@ def test_an_ndi_send_that_fails_says_why(ctx, monkeypatch):
         host.run_frame()
         status = host.status()["outputs"]["out1"]
     assert not status["sending"] and status["error"] == "NDI send failed: no room"
+
+
+def sent_over_ndi(ctx, monkeypatch, picture):
+    """`picture` ((h, w, 4) uint8 RGBA, top row first) sent through an NdiSender whose NDI is the
+    stand-in: the stream's colour form and what a receiver makes of the frame."""
+    fake = fake_cyndilib(monkeypatch)
+    h, w = picture.shape[:2]
+    texture, sender = ctx.texture((w, h), 4), open_sender("ndi", "Stage")
+    try:
+        texture.write(np.ascontiguousarray(picture[::-1]).tobytes())       # GL's rows are bottom-up
+        sender.send(texture)
+        sender.send(texture)                # a frame late
+        sender.flush()
+    finally:
+        sender.release()
+        texture.release()
+    stream, = fake.streams
+    return stream.frame.fourcc, stream.frames[-1]
+
+
+@pytest.mark.parametrize("size", [(64, 48), (62, 47), (1280, 720)])
+def test_ndi_out_sends_uyva_the_right_way_up_as_close_to_rgba_as_its_rounding_allows(ctx, monkeypatch, size):
+    """UYVA (#517): UYVY and an alpha plane, packed on the GPU, the right way up. Every two pixels
+    share their chroma, so here they share their colour too; alpha is each pixel's own, and an
+    odd height (47) ends the alpha plane part way through a texel."""
+    w, h = size
+    rng = np.random.default_rng(517)
+    colour = np.repeat(rng.integers(0, 256, (h, w // 2, 3), np.uint8), 2, axis=1)
+    picture = np.dstack([colour, rng.integers(0, 256, (h, w), np.uint8)])
+    fourcc, got = sent_over_ndi(ctx, monkeypatch, picture)
+    assert fourcc == "UYVA"
+    np.testing.assert_array_equal(got[..., 3], picture[..., 3])           # alpha exactly, top row first
+    assert np.abs(got[..., :3].astype(int) - colour).max() <= 2           # colour, but for rounding
+
+
+def test_ndi_out_sends_rgba_the_right_way_up_at_an_odd_width(ctx, monkeypatch):
+    """UYVY can't carry an odd width: such a frame goes as RGBA, flipped on the GPU, as it is."""
+    picture = np.random.default_rng(517).integers(0, 256, (24, 33, 4), np.uint8)
+    fourcc, got = sent_over_ndi(ctx, monkeypatch, picture)
+    assert fourcc == "RGBA"
+    np.testing.assert_array_equal(got, picture)
 
 
 def test_ndi_out_sends_a_source_ndi_in_receives_on_this_computer(ctx):
