@@ -304,8 +304,8 @@ output the same 16 bars on, and the Takes and Auto landing on the bar.
 ## `laser_speckle.json`: Laser speckle: a rough surface in a laser's light
 
 **Rough surface** is an ISF shader the patch carries (`shaders`): a random height (grey, 0 to 1) per
-grain of **Grain** canvas heights, blending to a new surface once a second as far as **Boil**
-says. Into Interference's **Path** (Path scale 2000 nm, Path offset 3000 nm: 3 to 5 µm of path), it
+grain of **Grain** canvas heights; **Boil** is the share of each height that glides on to a new
+random one every second, without a jump. Into Interference's **Path** (Path scale 2000 nm, Path offset 3000 nm: 3 to 5 µm of path), it
 gives a 532 nm **Laser** speckle, each grain bright or dark by its own path, twinkling as a 4-bar
 LFO nudges the offset; in **White light** the same surface is an even grey, its path far past white
 light's coherence length. `tests/test_lumensynth_patch_tours.py` checks the laser's speckle

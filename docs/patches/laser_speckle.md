@@ -22,7 +22,7 @@ Rough surface (ISF shader) ─┬─► Path ─► Laser (Interference, 532 nm)
 
 | Module | Settings that matter |
 |---|---|
-| **Rough surface** (an ISF shader the patch carries) | Grain 0.012 of the canvas's height; Boil 0.3: blends towards a new surface once a second |
+| **Rough surface** (an ISF shader the patch carries) | Grain 0.012 of the canvas's height; Boil 0.3: that share of each grain's height glides to a new random one every second |
 | **Laser** (Interference) | laser, 532 nm; Path scale 2000 nm, Path offset 3000 nm; Path offset on a 4-bar LFO |
 | **White light** (Interference) | white; the same Path scale and offset |
 
@@ -36,8 +36,9 @@ The surface's grey, 0 to 1, becomes a path difference of 3000 to 5000 nm.
 - **3 to 5 µm of path.** Many wavelengths of path give the laser fully random phases, so every
   grain is independent. The same path is far past white light's coherence length, which is why
   its colours wash out to grey.
-- **Boil.** A real surface moves, or the laser does, and speckle boils. Boil blends to a new
-  random surface once a second; at 0 the surface holds still.
+- **Boil.** A real surface moves, or the laser does, and speckle boils. Boil is how much of each
+  grain's height keeps gliding to a new random one, second by second, with no jumps; at 0 the
+  surface holds still.
 - **The shader travels with the patch.** It is carried in the patch file, so the patch opens on any
   computer, with or without the shader in your Shaders folder.
 

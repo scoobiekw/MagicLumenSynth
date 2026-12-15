@@ -189,6 +189,34 @@ def test_a_quantized_auto_waits_for_the_next_bar_then_fades_over_its_length(host
     assert crossfade(host) == pytest.approx(1.0)
 
 
+def test_a_waiting_auto_shows_armed_and_a_second_press_or_a_hand_on_the_crossfade_calls_it_off(host):
+    """Like a Take (#395): pending and /pending while it waits; pressed again it is called off; and
+    the crossfade set by hand while it waits calls it off too, so it can't land on the bar and
+    override the hand."""
+    host.load_patch(mixer_patch("alpha", 0.0, auto_length="4", quantize="next_bar"))
+    mixed(host, 1.0)
+    host.apply_control_message("/lumensynth/mixer/auto", [])
+    assert host.pending("mixer") == ["auto"]
+    assert dict(host.controls())["/lumensynth/mixer/auto/pending"] == [1]
+    host.apply_control_message("/lumensynth/mixer/auto", [])            # pressed again: off
+    assert host.pending("mixer") == []
+    host.apply_control_message("/lumensynth/mixer/auto", [])
+    host.apply_control_message("/lumensynth/mixer/crossfade", [0.3])
+    assert host.pending("mixer") == []
+    mixed(host, 4.0)
+    mixed(host, 7.0)
+    assert crossfade(host) == pytest.approx(0.3)
+
+
+def test_an_auto_that_lands_at_once_pressed_twice_restarts_rather_than_calling_off(host):
+    host.load_patch(mixer_patch("alpha", 0.0, auto_length="4"))
+    host.apply_control_message("/lumensynth/mixer/auto", [])
+    host.apply_control_message("/lumensynth/mixer/auto", [])
+    mixed(host, 1.0)                                    # both land on this frame
+    mixed(host, 3.0)
+    assert crossfade(host) == pytest.approx(0.5)
+
+
 def test_auto_from_the_b_end_fades_back_to_a(host):
     host.load_patch(mixer_patch("alpha", 1.0, auto_length="2"))
     host.apply_control_message("/lumensynth/mixer/auto", [])

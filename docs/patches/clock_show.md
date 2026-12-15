@@ -35,6 +35,8 @@ Grid (Pattern), Fringes (laser)   ──► Deck B (Bus Router) ──► Mixer 
 
 **Deck A** and **Deck B** take on the next bar. The **Mixer** adds them; its **Auto** has
 Quantize next bar and a length of 4 beats: press it and it waits for the bar, then fades over it.
+While it waits its button shows armed, as a Take's does; press it again, or move the crossfade, to
+call it off.
 
 ## Why it's built that way
 

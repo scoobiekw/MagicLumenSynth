@@ -91,6 +91,7 @@ def test_a_consoles_art_net_pixel_map_colours_the_rings_and_lights_the_disc(ctx,
     with Host((w, h), ctx=ctx, senders=no_senders) as host:
         host.dmx = din
         host.load_patch(bundled.read("DMX In: a console's pixel map as light"))
+        sends(din, sock, [255] * 512)           # white first, so the black below is a packet received
         sends(din, sock, [0] * 512)
         run(host, 0.1)
         assert host.read_output("disc")[..., :3].max() < 0.01
@@ -252,14 +253,21 @@ def test_a_rough_surface_speckles_in_a_lasers_light_and_washes_out_in_white_ligh
         assert contrast(white) < 0.05
 
 
+def surface(host, t):
+    run(host, t)
+    return host.read_output("surface")
+
+
 @pytest.mark.parametrize("boil, moves", [(0.3, True), (0.0, False)])
 def test_the_surface_boils_so_the_speckle_shimmers_and_holds_still_at_boil_0(ctx, boil, moves):
+    """Boil glides a share of each grain's height on to a new random one every second (the
+    shader's TIME), with no jump where one second's surface hands over to the next."""
     doc = bundled.read(SPECKLE)
     next(i for i in doc["instances"] if i["id"] == "surface")["params"]["boil"] = boil
     with Host((128, 128), ctx=ctx, senders=no_senders) as host:
         host.load_patch(doc)
-        run(host, 0.5)
-        before = host.read_output("surface")
-        run(host, 1.5)
-        changed = np.abs(host.read_output("surface") - before).mean()
+        before = surface(host, 0.5)
+        changed = np.abs(surface(host, 1.5) - before).mean()
+        seam = np.abs(surface(host, 1.999) - surface(host, 2.001)).max()
     assert (changed > 0.01) == moves
+    assert seam < 0.01
