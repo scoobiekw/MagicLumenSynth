@@ -515,7 +515,7 @@ def _follows_label(viewer):
     if viewer["output"] is not None:
         return viewer["output"]["name"]
     if viewer["lost"] is not None:
-        return f"its wire (its Output {viewer['lost']} is gone)"
+        return f"its wire (no Output {viewer['lost']})"
     return FOLLOWS_LABELS["its_wire" if viewer["follows"] == "output" else viewer["follows"]]
 
 

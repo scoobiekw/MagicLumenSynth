@@ -20,6 +20,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import looks  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.manifest import Registry  # noqa: E402
@@ -242,3 +243,21 @@ def test_a_patch_from_before_following_outputs_opens_as_it_did(ctx):
         host.load_patch(RIG)                                    # its Viewers name no output
         assert host.viewers()["viewer1"]["shows"] == ("flat3", "picture")
         assert host.viewers()["viewer1"]["output"] is None and host.viewers()["viewer1"]["lost"] is None
+
+
+def test_a_viewer_pasted_with_the_output_it_follows_follows_the_copy(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(following())
+        clip = looks.cut(host.patch(), ["out1", "viewer3"])
+        batch, ids = looks.paste_edits(host.patch(), clip, offset=(40, 40))
+        host.apply_edits(batch)
+        out, viewer = ids
+        assert host.viewers()[viewer]["output"]["id"] == out
+        assert host.viewers()["viewer3"]["output"]["id"] == "out1"      # the original still follows its own
+
+
+def test_another_instances_id_change_leaves_a_viewers_output_alone(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(following("flat1"))                     # names an instance that isn't an Output
+        host.rename_instance("flat1", "waves")
+        assert host.viewers()["viewer3"]["lost"] == "flat1"

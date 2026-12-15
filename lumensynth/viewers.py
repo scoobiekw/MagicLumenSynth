@@ -28,7 +28,7 @@ INPUT = "picture"           # its input
 OUTPUT = "output"           # the parameter naming the Output a Viewer following one follows
 NONE = "none"               # its default: no Output
 FOLLOWS = ("its_wire", "last_preview", "output")
-FOLLOWS_LABELS = {"its_wire": "its wire", "last_preview": "last preview", "output": "an Output"}
+FOLLOWS_LABELS = {"its_wire": "its wire", "last_preview": "last preview"}    # (an Output's: its name)
 
 
 def is_viewer(inst):
@@ -49,7 +49,8 @@ def followed(inst, instances):
 
 
 def lost(inst, instances):
-    """The id a Viewer following an Output names but can't follow (removed, or not an Output),
+    """The id a Viewer following an Output names but can't follow (no Output by that id: removed,
+    or another kind of instance),
     or None (it follows one, names none, or doesn't follow an Output)."""
     if inst.values.targets.get("follows") != "output" or followed(inst, instances) is not None:
         return None
@@ -72,7 +73,10 @@ def shows(inst, chosen, instances):
 
 
 def follow_rename(instances, old, new):
-    """Viewers following Output `old` follow it under its new id `new`."""
+    """Viewers naming Output `old` follow it under its new id `new` (another instance's id
+    change leaves them alone)."""
+    if old not in instances or not is_output(instances[old]):
+        return
     for inst in instances.values():
         if is_viewer(inst) and inst.values.targets.get(OUTPUT) == old:
             inst.values.set(OUTPUT, [new])

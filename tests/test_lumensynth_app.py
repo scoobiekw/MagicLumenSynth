@@ -1115,7 +1115,7 @@ def test_a_viewer_following_an_output_names_it_and_says_when_it_is_gone(tmp_path
         assert {"name": "out9", "label": "Stage"} in offered
         assert a.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "out9"}]})["ok"]
         v = next(v for v in a.json("/api/state")["viewers"] if v["id"] == "viewer9")
-        assert (v["follows_label"], v["shows"]) == ("its wire (its Output out9 is gone)", None)
+        assert (v["follows_label"], v["shows"]) == ("its wire (no Output out9)", None)
     finally:
         a.close()
 
