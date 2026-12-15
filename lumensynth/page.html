@@ -298,6 +298,12 @@
   #shaders .shader-row.head { color: var(--dim); font-size: 11px; cursor: default; }
   #shaders .shader-row.hidden { opacity: .45; }       /* #473: listed by Show hidden */
   #shaders .shader-row .star { color: var(--accent); }
+  /* #474: thumbnails, a placeholder until one is rendered (or where none can be) */
+  #shaders .shader-thumb { display: inline-block; width: 36px; height: 20px; margin: 1px 6px 0 0; vertical-align: top;
+                           object-fit: cover; background: #1a1a1a; border-radius: 2px; box-sizing: border-box; }
+  #shaders .shader-thumb.wait { border: 1px dashed var(--line); }
+  #shaders .shader-thumb.bad { border: 1px solid #a33; }
+  #shaders .shader-details .shader-thumb { width: 160px; height: 90px; margin: 0 0 6px; display: block; }
   #shaders .shader-row.on { background: rgba(255, 255, 255, .08); outline: 1px solid var(--accent); outline-offset: -1px; }
   #shaders .shader-details { flex: 2 1 0; min-width: 120px; overflow: auto; font-size: 12px; }
   #shaders .shader-details .name { font-weight: 600; margin-bottom: 4px; }
@@ -3862,6 +3868,10 @@ const groupLibraryPanel = (() => {
 // one; Ctrl adds or takes one away, Shift picks the run from the last one clicked) in the Shaders
 // folder's library.json (POST /api/shader_marks): hidden ones leave the add menu and its search,
 // favourites have a ★ and the add menu's ★ Favourites. Show hidden lists the hidden ones, dimmed.
+// Thumbnails (#474): the rows in view are asked for (POST /api/shader_thumbs: shader_thumbs.py), and
+// asked again while some aren't rendered yet; the frame thread renders one a frame, none while an
+// Output is on air. A row shows a placeholder until its thumbnail is there (or where it has none:
+// it doesn't compile, or isn't a file on disk).
 // Used by (#476) in the details: the saved patches, Groups and Presets that use the chosen one, and
 // the running patch (GET /api/used_by), asked as it is chosen, as the pane opens, as the running
 // patch's modules change, and every USED_AGAIN ms while it is shown (so saves are seen).
@@ -3885,6 +3895,7 @@ const shaderManagerPanel = (() => {
   let box = null, find, count, list, inner, details, add, hide, star, showHidden, msg, rows = [], chosen = null;
   let picked = new Set();                   // the ids picked (#473); chosen: the one last clicked, described and added
   let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false, stale = false;   // stale: marked since the last look began
+  let thumbs = {}, paused = false, thumbing = false, thumbAt = 0, inView = [];    // #474: id -> {key} | {error} | {none} | {} (not yet)
   const USED_AGAIN = 3000;                  // ms between asks of Used by while one is shown
   let used = null, usedAt = 0, usedAsking = false, usedAgain = false;   // used: {id, text, tip} for the one described
   let running = "", runningNow = "";        // the running patch's modules when Used by was last asked, and now
@@ -3994,6 +4005,9 @@ const shaderManagerPanel = (() => {
     const first = Math.max(0, Math.floor(list.scrollTop / ROW) - 5);
     const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight) / ROW) + 5);
     inner.textContent = "";
+    const top = Math.floor(list.scrollTop / ROW), bottom = Math.ceil((list.scrollTop + list.clientHeight) / ROW);
+    inView = rows.slice(top, bottom).filter(r => r.entry).map(r => r.entry.id);
+    if (chosen && !inView.includes(chosen) && rows.some(r => r.entry && r.entry.id === chosen)) inView.push(chosen);   // described
     for (let n = first; n < last; n++) {
       const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && picked.has(r.entry.id) ? " on" : "")
                                                      + (r.entry && r.entry.hidden ? " hidden" : "")});
@@ -4001,6 +4015,7 @@ const shaderManagerPanel = (() => {
       if (r.head) row.textContent = r.head;
       else {
         const e = r.entry;
+        row.append(thumb(e.id));
         if (e.favourite) row.append(el("span", {className: "star", textContent: "★ ", title: "A favourite"}));
         row.append(e.name);
         if (e.credit) row.append(el("span", {className: "unit", textContent: " " + e.credit}));
@@ -4015,6 +4030,30 @@ const shaderManagerPanel = (() => {
     }
     if (!rows.length && shown) inner.append(el("div", {className: "msg", textContent: find.value.trim()
       ? "None found" : "Nothing in the Shaders folder yet: File > Import shaders brings some in"}));
+    askThumbs();
+  }
+  function thumb(id) {                      // its thumbnail, or a placeholder saying why there is none yet
+    const t = thumbs[id];
+    if (t && t.key) return el("img", {className: "shader-thumb", src: `/api/shader_thumb/${t.key}.png`, alt: "", draggable: false});
+    const title = !t ? "" : t.error ? "No thumbnail: it doesn't compile or run" : t.none ? "No thumbnail: not a file on disk"
+      : paused ? "Thumbnails wait while an Output is on air" : "Thumbnail coming";
+    return el("span", {className: "shader-thumb" + (t && t.error ? " bad" : t && !t.none ? " wait" : ""), title});
+  }
+  const waiting = () => inView.some(id => !thumbs[id] || !Object.keys(thumbs[id]).length);
+  // ask for the rows in view while any of them has no thumbnail yet (asks lapse: shader_thumbs.ASK_HOLD)
+  async function askThumbs() {
+    if (thumbing || !inView.length || !waiting() || Date.now() - thumbAt < 400) return;
+    thumbing = true; thumbAt = Date.now();
+    const ids = inView.slice();
+    try {
+      const r = await api("/api/shader_thumbs", {ids});
+      if (!r.ok) return;
+      const changed = ids.some(id => JSON.stringify(thumbs[id]) !== JSON.stringify(r.thumbs[id] || {none: true})) || r.paused !== paused;
+      for (const id of ids) thumbs[id] = r.thumbs[id] || {none: true};
+      paused = r.paused;
+      if (changed) { draw(); describe(); }
+    } catch (err) { /* asked again at the next state */ }
+    finally { thumbing = false; }
   }
   function choose(id, reveal, how = {}) {
     picked = shaderPick(rows.filter(r => r.entry).map(r => r.entry.id), picked, chosen, id, how);
@@ -4043,7 +4082,7 @@ const shaderManagerPanel = (() => {
                          title: fav ? `Take${many} out of ★ Favourites` : `Put${many} in the add menu's ★ Favourites, first in its search`});
     details.textContent = "";
     if (!e) return details.append(el("div", {className: "unit", textContent: "Choose one to see what it is"}));
-    details.append(el("div", {className: "name", textContent: e.name}));
+    details.append(thumb(e.id), el("div", {className: "name", textContent: e.name}));
     const line = (label, text) => { if (text) { const d = el("div"); d.append(el("span", {className: "unit", textContent: label + " "}), text); details.append(d); } };
     line("Kind", e.kind + (e.folder.length ? " / " + e.folder.join(" / ") : ""));
     line("Module", `${e.id} ${e.version}`);
@@ -4051,6 +4090,7 @@ const shaderManagerPanel = (() => {
     line("Credit", e.credit);
     line("Categories", e.categories);
     line("On disk", e.file || "no: carried by a patch");
+    if (thumbs[e.id] && thumbs[e.id].error) line("Doesn't compile", thumbs[e.id].error);
     if (e.added) line("From", "a folder added in File > FFGL plugins");
     if (used && used.id === e.id) {
       const d = el("div", {title: used.tip});
@@ -4091,8 +4131,10 @@ const shaderManagerPanel = (() => {
     if (mods && mods !== seen) {            // what is offered changed (a rescan, an import): ask again
       seen = mods;
       sig = mods.filter(m => m.kind).map(m => `${m.id} ${m.version} ${m.folder.join("/")}`).join("|");
+      thumbs = {};                          // a rescan may have changed a file: ask again
     }
     if (!busy && (shown === null || wanted() !== asked)) look();
+    else askThumbs();                       // keeps asking while thumbnails in view are on their way
   }
   return {update};
 })();
