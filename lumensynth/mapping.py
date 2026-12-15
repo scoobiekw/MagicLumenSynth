@@ -184,6 +184,9 @@ BLEND_PARAMETERS = ("blend_power", "blend_luminance", "blend_gamma", "blend_gamm
 _SURFACE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 COLOUR = "colour"               # a Mapping instance's field: its Mapping colour, "#rrggbb" (#461)
 COLOUR_OP = "colour"            # the edit that sets it: {"op": "colour", "id", "colour"}
+LOCKED = "locked"               # a Mapping instance's field: true where it is locked (#465; the
+                                # Canvas view respects it), left out where it isn't
+LOCK_OP = "lock"                # the edit that sets it: {"op": "lock", "id", "locked": true | false}
 PALETTE = ("#ff785a", "#5aaaff", "#82dc6e", "#f0c846", "#c878f0", "#50dcd2", "#ff96c8", "#b4b4b4")
                                 # the colours a new Mapping takes, in order (the scan coverage
                                 # view's, #363): clear of each other and of the page's greys

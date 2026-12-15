@@ -360,13 +360,24 @@
   #canvas svg text { font-size: 11px; text-anchor: middle; dominant-baseline: central; pointer-events: none;
                      paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #canvas svg text.selected { font-weight: 600; }
-  #canvas .canvas-list { list-style: none; margin: 0; padding: 0; width: 180px; flex: none; overflow-y: auto; }
+  #canvas .canvas-list { list-style: none; margin: 0; padding: 0; width: 200px; flex: none; overflow-y: auto; }
   #canvas .canvas-body.narrow { flex-direction: column; }
   #canvas .canvas-body.narrow .canvas-list { width: auto; max-height: 30%; }
   #canvas .canvas-list li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
   #canvas .canvas-list li:hover { background: #ffffff0d; }
   #canvas .canvas-list li.selected { background: #7fb4ff22; box-shadow: inset 2px 0 0 var(--accent); }
-  #canvas .canvas-list .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  #canvas .canvas-list .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 0; padding: 0; cursor: pointer; }
+  #canvas .canvas-list li { flex-wrap: wrap; }
+  #canvas .canvas-list li.off .name { color: var(--dim); text-decoration: line-through; }   /* hidden, or another solo */
+  #canvas .canvas-list .palette { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; padding: 2px 0 2px 18px; }
+  #canvas .canvas-list .palette[hidden] { display: none; }
+  #canvas .canvas-list .palette .swatch { width: 16px; height: 16px; }
+  #canvas .canvas-list .palette .swatch.current { outline: 2px solid var(--text, #fff); outline-offset: 1px; }
+  #canvas .canvas-list .controls { display: flex; gap: 2px; width: 100%; padding-left: 18px; }
+  #canvas .canvas-list .controls .gap { flex: 1; }
+  #canvas .canvas-list .controls button { min-width: 22px; padding: 0 4px; }
+  #canvas .canvas-list .controls button.on { border-color: var(--accent); color: var(--accent); }   /* as the Mapping pane's */
+  #canvas .region.locked { stroke-dasharray: 6 4; cursor: default; }
   #canvas .canvas-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* the Mapping editor (#66) */
   #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
@@ -4033,11 +4044,39 @@ const viewerPanes = (() => {
 // pane finds it picked when it follows): front true brings the Mapping pane's tab forward as a
 // node-graph click does; false (a click in the Canvas view, which is that pane's tab) leaves
 // every tab as it is.
+// Each row's controls (#465): setColour (a palette colour: the colour edit, a node-graph undo
+// step), lock (the lock edit, saved and undoable too; only the Canvas view respects it), flip (the
+// Mapping's own edit, test_card or blackout parameter, as the Mapping pane's buttons set them),
+// and solo and hide, the page's view state: kept here only, so not saved, not undoable and gone
+// after a reload. drawn() is what they leave on the canvas: the solo Mapping alone, else every
+// Mapping not hidden.
 const mappingList = (() => {
   let picked = null, seen = null;           // the Mapping picked; the selection (n) last followed
+  let soloed = null;                        // the Mapping shown alone, or null
+  const hidden = new Set();                 // the Mappings not drawn
   const COLOUR = /^#[0-9a-fA-F]{6}$/;
   const all = s => (s.instances || []).filter(i => i.mapping);
   const colour = inst => (COLOUR.test(inst.mapping.colour || "") ? inst.mapping.colour : "#888888");
+  const on = (inst, pid) => { const p = inst.params.find(p => p.id === pid); return !!(p && p.value); };
+  function drawn(s) {                       // the ids of the Mappings drawn, in patch order
+    const ids = all(s).map(i => i.id);
+    if (!ids.includes(soloed)) soloed = null;       // a Mapping removed: forgotten, so a new one
+    for (const id of [...hidden]) if (!ids.includes(id)) hidden.delete(id);   // given its id isn't hidden
+    return soloed ? [soloed] : ids.filter(id => !hidden.has(id));
+  }
+  const solo = id => { soloed = soloed === id ? null : id; };
+  const hide = id => { if (!hidden.delete(id)) hidden.add(id); };
+  const setColour = (id, c) => api("/api/edit", {edits: [{op: "colour", id, colour: c}]});
+  const lock = (id, locked) => api("/api/edit", {edits: [{op: "lock", id, locked: !!locked}]});
+  const flipped = {};                      // "id/pid" -> {value, at}: the value sent last
+  function flip(s, id, pid) {               // a toggle parameter of Mapping id: on if off, else off
+    const inst = all(s).find(i => i.id === id), key = `${id}/${pid}`;
+    if (!inst) return Promise.resolve();
+    const last = flipped[key], was = last && last.at > Date.now() - 1000 ? last.value : on(inst, pid);
+    flipped[key] = {value: !was, at: Date.now()};   // a second press before the state comes flips it back (as the Mapping pane's)
+    return api("/api/control", {address: CFG.control.param.replace("{instance}", id).replace("{param}", pid),
+                                args: [was ? 0 : 1]});
+  }
   function follow(s) {                      // the Mapping picked now (null: the patch has none)
     const ids = all(s).map(i => i.id), pick = s.selection;
     if (pick && pick.n !== seen) {
@@ -4047,10 +4086,13 @@ const mappingList = (() => {
     if (!ids.includes(picked)) picked = ids.length ? ids[0] : null;
     return picked;
   }
-  // a row per Mapping, in patch order: {id, name, colour, size (its output's, as text), selected}
+  // a row per Mapping, in patch order: {id, name, colour, size (its output's, as text), selected,
+  // solo, hidden, locked, edit, test_card, blackout}
   const rows = s => {
     const now = follow(s);
-    return all(s).map(i => ({id: i.id, name: i.name, colour: colour(i), size: i.mapping.size.join(" × "), selected: i.id === now}));
+    return all(s).map(i => ({id: i.id, name: i.name, colour: colour(i), size: i.mapping.size.join(" × "), selected: i.id === now,
+                             solo: i.id === soloed, hidden: hidden.has(i.id), locked: !!i.mapping.locked,
+                             edit: on(i, "edit"), test_card: on(i, "test_card"), blackout: on(i, "blackout")}));
   };
   async function select(id, surface, front) {
     picked = id;
@@ -4058,7 +4100,7 @@ const mappingList = (() => {
     await api("/api/select", {instance: id, show: !!front});
   }
   const keep = id => { picked = id; };      // a pane that can't follow the pick now (mid-drag) keeps its own
-  return {follow, rows, select, keep, colour};
+  return {follow, rows, select, keep, colour, drawn, solo, hide, setColour, lock, flip};
 })();
 
 // The Canvas view's picture and regions (#463): the input picture most of the patch's surfaces
@@ -4066,25 +4108,28 @@ const mappingList = (() => {
 // none wired: the surfaces taking nothing)
 // and, over it, every visible surface's input region ("from") of every Mapping that takes that
 // picture: {picture: instance id or null, size: the canvas [w, h] px, regions: [{mapping,
-// surface, points: [[x, y] 0..1, ...], colour, label, selected}]}, drawn in that order (the
-// selected Mapping's last, on top). A region is a polygon of any number of points (#290, "Ready
-// for 3D"), and canvasHit tests it as one.
-function canvasScene(s, selected) {
+// surface, points: [[x, y] 0..1, ...], colour, label, selected, locked}], hidden: [the Mappings
+// left out, sorted]}, drawn in that order (the selected Mapping's last, on top). shown: the ids of
+// the Mappings drawn (mappingList.drawn: solo and hide, #465), null for all. A region is a polygon
+// of any number of points (#290, "Ready for 3D"), and canvasHit tests it as one.
+function canvasScene(s, selected, shown = null) {
   const wires = (s.graph && s.graph.wires) || [];
   const source = (mid, n) => { const w = wires.find(w => w.to[0] === mid && w.to[1] === `picture${n}`); return w ? w.from[0] : null; };
-  const shown = (inst, x) => { const p = inst.params.find(p => p.id === `${x.id}_visible`); return !p || !!p.value; };
+  const visible = (inst, x) => { const p = inst.params.find(p => p.id === `${x.id}_visible`); return !p || !!p.value; };
+  const mappings = (s.instances || []).filter(i => i.mapping), drawn = mappings.filter(i => !shown || shown.includes(i.id));
   const all = [];
-  for (const inst of (s.instances || []).filter(i => i.mapping))
+  for (const inst of mappings)
     for (const x of inst.mapping.mapping.surfaces)
-      if (shown(inst, x)) all.push({inst, x, from: source(inst.id, x.input)});
-  const counts = new Map();
-  for (const r of all) if (r.from) counts.set(r.from, (counts.get(r.from) || 0) + 1);
+      if (visible(inst, x)) all.push({inst, x, from: source(inst.id, x.input), drawn: drawn.includes(inst)});
+  const counts = new Map(), any = all.some(r => r.drawn);   // the picture: the drawn Mappings' (none drawn: all of them)
+  for (const r of all) if (r.from && (r.drawn || !any)) counts.set(r.from, (counts.get(r.from) || 0) + 1);
   let picture = null, most = 0;
   for (const [src, n] of counts) if (n > most) { picture = src; most = n; }
-  const regions = all.filter(r => r.from === picture).map(({inst, x}) => ({
+  const regions = all.filter(r => r.drawn && r.from === picture).map(({inst, x}) => ({
     mapping: inst.id, surface: x.id, points: x.from.map(p => p.slice()), colour: mappingList.colour(inst),
-    label: `${inst.name} / ${x.name || x.id}`, selected: inst.id === selected}));
-  return {picture, size: s.canvas, regions: regions.filter(r => !r.selected).concat(regions.filter(r => r.selected))};
+    label: `${inst.name} / ${x.name || x.id}`, selected: inst.id === selected, locked: !!inst.mapping.locked}));
+  return {picture, size: s.canvas, regions: regions.filter(r => !r.selected).concat(regions.filter(r => r.selected)),
+          hidden: mappings.filter(i => !drawn.includes(i)).map(i => i.id).sort()};
 }
 function insidePolygon(points, [x, y]) {    // even-odd ray casting, any number of points
   let inside = false;
@@ -4094,39 +4139,46 @@ function insidePolygon(points, [x, y]) {    // even-odd ray casting, any number 
   }
   return inside;
 }
-// the region at a point of the picture (0..1): the one drawn on top there, or null
+// the region at a point of the picture (0..1) that can be picked: the one drawn on top there not
+// of a locked Mapping (#465), or null
 function canvasHit(scene, p) {
-  for (let i = scene.regions.length - 1; i >= 0; i--) if (insidePolygon(scene.regions[i].points, p)) return scene.regions[i];
+  for (let i = scene.regions.length - 1; i >= 0; i--)
+    if (!scene.regions[i].locked && insidePolygon(scene.regions[i].points, p)) return scene.regions[i];
   return null;
 }
 // the regions as SVG markup for a picture drawn w x h px: each polygon outlined in its Mapping
-// colour, its label at its middle, or lines below that where it would cover a label before it
+// colour (a locked Mapping's dashed, its label after a lock), its label at its middle, or lines
+// below that where it would cover a label before it
 function canvasSvg(scene, w, h) {
   const line = 14, wide = t => t.length * 6.5, placed = [];      // a label's height and (about) width, px
   const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
   const num = v => String(Math.round(v * 10) / 10);
   return scene.regions.map(r => {
+    const label = (r.locked ? "🔒 " : "") + r.label;
     const pts = r.points.map(([x, y]) => [x * w, y * h]);
     const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
     let cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-    const covers = q => Math.abs(q.x - cx) < (q.w + wide(r.label)) / 2 && Math.abs(q.y - cy) < line;
+    const covers = q => Math.abs(q.x - cx) < (q.w + wide(label)) / 2 && Math.abs(q.y - cy) < line;
     while (placed.some(covers)) cy += line;
-    placed.push({x: cx, y: cy, w: wide(r.label)});
+    placed.push({x: cx, y: cy, w: wide(label)});
     const ids = `data-mapping="${esc(r.mapping)}" data-surface="${esc(r.surface)}"`;
-    return `<polygon class="region${r.selected ? " selected" : ""}" ${ids} points="${pts.map(p => p.map(num).join(",")).join(" ")}" `
-      + `stroke="${r.colour}" fill="${r.colour}"><title>${esc(r.label)}</title></polygon>`
-      + `<text class="label${r.selected ? " selected" : ""}" x="${num(cx)}" y="${num(cy)}" fill="${r.colour}">${esc(r.label)}</text>`;
+    const cls = (r.locked ? " locked" : "") + (r.selected ? " selected" : "");
+    const tip = r.locked ? `${r.label} (locked: unlock it in the Mappings list to pick it here)` : r.label;
+    return `<polygon class="region${cls}" ${ids} points="${pts.map(p => p.map(num).join(",")).join(" ")}" `
+      + `stroke="${r.colour}" fill="${r.colour}"><title>${esc(tip)}</title></polygon>`
+      + `<text class="label${r.selected ? " selected" : ""}" x="${num(cx)}" y="${num(cy)}" fill="${r.colour}">${esc(label)}</text>`;
   }).join("");
 }
 // The host's Overlap picture of the scene's picture (#464; Host.overlap: how many Mappings show
-// each pixel), stamped with the regions it is made from (not the selection), so the page asks
-// again only when they, the picture or the canvas size change
+// each pixel), less the hidden Mappings (#465), stamped with the regions it is made from (not the
+// selection), so the page asks again only when they, the picture or the canvas size change
 function canvasOverlapUrl(scene) {
   const made = JSON.stringify([scene.picture, scene.size, scene.regions.map(r => [r.mapping, r.surface, r.points])
     .sort((a, b) => (a[0] + "/" + a[1] < b[0] + "/" + b[1] ? -1 : 1))]);
   let stamp = 2166136261;                   // FNV-1a
   for (let i = 0; i < made.length; i++) stamp = Math.imul(stamp ^ made.charCodeAt(i), 16777619);
-  return `/api/canvas/overlap.png?picture=${encodeURIComponent(scene.picture || "")}&v=${(stamp >>> 0).toString(36)}`;
+  const hide = (scene.hidden || []).length ? `&hide=${scene.hidden.map(encodeURIComponent).join(",")}` : "";
+  return `/api/canvas/overlap.png?picture=${encodeURIComponent(scene.picture || "")}${hide}&v=${(stamp >>> 0).toString(36)}`;
 }
 // An Overlap picture's counts (w x h, row by row) as the shading drawn over the input picture,
 // RGBA, as the scan coverage view shades its: no Mapping (a gap) dimmed, two or more (an
@@ -4195,15 +4247,50 @@ const canvasPane = (() => {
     if (box.offsetParent === null) return;  // not on screen: nothing to draw
     draw();
   }
+  const ask = p => p.catch(() => { /* stopping */ });
   function fill() {                         // the Mappings list, rebuilt when it changes
-    const rows = mappingList.rows(state), sig = JSON.stringify(rows);
+    const rows = mappingList.rows(state), drawn = mappingList.drawn(state);
+    const sig = JSON.stringify([rows, drawn]);
     if (sig === listSig) return;
     listSig = sig;
     list.replaceChildren(...rows.map(r => {
-      const li = el("li", {className: r.selected ? "selected" : "", title: `${r.name}: click to pick it, double-click to edit it`});
-      const sw = el("span", {className: "swatch"});
+      const li = el("li", {className: (r.selected ? "selected" : "") + (drawn.includes(r.id) ? "" : " off"),
+                           title: `${r.name}: click to pick it, double-click to edit it`});
+      const sw = el("button", {className: "swatch", title: "Its colour: pick another from the palette"});
       sw.style.background = r.colour;
-      li.append(sw, el("span", {className: "name", textContent: r.name}), el("span", {className: "dim", textContent: r.size}));
+      const palette = el("span", {className: "palette", hidden: true});
+      palette.append(...CFG.mapping.palette.map(c => {
+        const b = el("button", {className: "swatch" + (c === r.colour ? " current" : ""), title: c});
+        b.style.background = c;
+        b.onclick = () => { palette.hidden = true; ask(mappingList.setColour(r.id, c)); };
+        return b;
+      }));
+      sw.onclick = () => { palette.hidden = !palette.hidden; };
+      // the page's view (solo, hide): drawn again at once; the rest go to the host, whose state follows
+      const toggle = (text, on, tip, fn) => {
+        const b = el("button", {className: "small" + (on ? " on" : ""), textContent: text, title: tip});
+        b.onclick = fn;
+        return b;
+      };
+      const view = fn => () => { fn(r.id); listSig = ""; draw(); };
+      const param = pid => () => ask(mappingList.flip(state, r.id, pid));
+      const controls = el("span", {className: "controls"});
+      controls.append(
+        toggle("S", r.solo, "Solo: show only this Mapping on the canvas (this page only: not saved)", view(mappingList.solo)),
+        toggle("H", r.hidden, "Hide: leave this Mapping off the canvas and out of its shading; its output is untouched (this page only: not saved)",
+               view(mappingList.hide)),
+        toggle(r.locked ? "🔒" : "🔓", r.locked, r.locked ? "Locked: its regions can't be picked on the canvas. Click to unlock it (saved in the patch)"
+               : "Lock it, so its regions can't be picked on the canvas; the Mapping pane and OSC still edit it (saved in the patch)",
+               () => ask(mappingList.lock(r.id, !r.locked))),
+        el("span", {className: "gap"}),
+        toggle("E", r.edit, "Edit: draw the outlines and handles on its output (its edit parameter)", param("edit")),
+        toggle("T", r.test_card, "Test card: show the test card on its output in place of the picture (its test_card parameter)", param("test_card")),
+        toggle("B", r.blackout, "Blackout: send black on its output (its blackout parameter)", param("blackout")));
+      for (const x of [sw, palette, controls]) {      // a control's click isn't the row's (a pick)
+        x.addEventListener("click", e => e.stopPropagation());
+        x.ondblclick = e => e.stopPropagation();
+      }
+      li.append(sw, el("span", {className: "name", textContent: r.name}), el("span", {className: "dim", textContent: r.size}), palette, controls);
       li.onclick = e => { if (e.detail < 2) pick(r.id, null, false); };
       li.ondblclick = () => pick(r.id, null, true);
       return li;
@@ -4211,7 +4298,7 @@ const canvasPane = (() => {
   }
   function draw() {
     fill();
-    scene = canvasScene(state, mappingList.follow(state));
+    scene = canvasScene(state, mappingList.follow(state), mappingList.drawn(state));
     const [w, h] = scene.size, sw = stage.clientWidth, sh = stage.clientHeight;
     const k = Math.min(sw / w, sh / h) || 1;
     fw = Math.max(1, Math.round(w * k)); fh = Math.max(1, Math.round(h * k));
@@ -4221,9 +4308,12 @@ const canvasPane = (() => {
     svg.innerHTML = canvasSvg(scene, fw, fh);
     const src = scene.picture, inst = src && state.instances.find(i => i.id === src);
     const mappings = state.instances.filter(i => i.mapping).length;
+    const n = scene.regions.length, locked = scene.regions.filter(r => r.locked).length;
     says.textContent = !mappings ? "" : `${inst ? inst.name : "No picture"} · ${state.canvas.join(" × ")} · `
-      + `${scene.regions.length} input region${scene.regions.length === 1 ? "" : "s"}: click one to pick its Mapping, double-click to edit it`;
-    none.textContent = !mappings ? "No Mapping in this patch" : src ? "" : "Nothing is wired into the Mappings' pictures";
+      + `${n} input region${n === 1 ? "" : "s"}${locked ? ` (${locked === n ? "all" : locked} locked)` : ""}`
+      + (locked < n ? ": click one to pick its Mapping, double-click to edit it" : "");
+    none.textContent = !mappings ? "No Mapping in this patch" : !src ? "Nothing is wired into the Mappings' pictures"
+      : scene.hidden.length === mappings ? "Every Mapping is hidden: H in the list shows one again" : "";
     overlap(mappings > 0);
     img.hidden = !src;
     if (!src) { shown = {src: null, frame: -1}; return; }
