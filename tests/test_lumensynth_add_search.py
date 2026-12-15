@@ -154,3 +154,27 @@ def test_past_30_matches_it_says_how_many_more():
       type("wave"); return shown();
     """)
     assert len(r) == 31 and r[-1] == "15 more: type more of the name", r
+
+
+def test_favourites_come_first_and_are_listed_once_and_hidden_ones_never():
+    """#473: the add menu (shader_folders.menu) leaves hidden modules out, so the search can't find them;
+    its ★ Favourites submenu repeats a favourite that is listed where it lives too, marked favourite."""
+    r = run_js("""
+      const fav = label => ({...item(label), favourite: true});
+      menubar.popup([{label: "Shaders", items: [
+                        {label: "★ Favourites", favourites: true, items: [fav("Wave glow"), fav("Zap wave")]},
+                        {label: "ISF", items: [item("Wave"), fav("Wave glow"), fav("Zap wave")]}]},
+                     {label: "Filters", items: [item("Waves")]}], 0, 0, {search: true});
+      type("wave"); const found = shown(), at = where(); press("Enter");
+      return {found, at, added};
+    """)
+    assert r["found"] == ["Wave glow", "Zap wave", "Wave", "Waves"], r      # favourites first, each best-first
+    assert r["at"][:2] == ["Shaders › ISF", "Shaders › ISF"]               # where it lives, not ★ Favourites
+    assert r["added"] == ["Wave glow"]
+
+
+def test_the_add_menu_carries_each_items_favourite_mark_to_the_search():
+    text = page()
+    pane = text[text.index("const graphPane = (() => {"):]
+    add_menu = pane[pane.index("  function addMenu(e) {"):pane.index("  function height(b)")]
+    assert "favourite: it.favourite" in add_menu

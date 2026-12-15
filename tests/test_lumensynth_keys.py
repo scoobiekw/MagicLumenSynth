@@ -219,7 +219,8 @@ def test_the_node_graph_scope_holds_every_key_the_graph_answers():
         "graph_paste": ("Mod+V",), "graph_paste_inputs": ("Mod+Shift+V",),
         "delete_selected": ("Delete", "Backspace"), "graph_bypass": ("B",)}
     # held, these run again, as they did before the table
-    assert {a.id for a in keys.ACTIONS if a.repeats} == {"graph_undo", "graph_redo", "graph_duplicate", "delete_selected"}
+    assert {a.id for a in keys.ACTIONS if a.repeats and a.scope == keys.NODE_GRAPH} == {
+        "graph_undo", "graph_redo", "graph_duplicate", "delete_selected"}
 
 
 def test_a_family_is_bound_by_its_modifier_and_the_digits_follow():
@@ -345,10 +346,12 @@ def test_help_fixes_the_drift_wheel_f10_and_esc_cancelling_learn():
 # --- The guard: no page code but the dispatcher checks a bindable key
 
 FIXED_LITERALS = {"Enter", "Escape", "Alt", "F10", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"}
-# whole handlers of Fixed keys: the menu bar's (menu navigation, the add menu's typing) and, until
-# #453 moves its keys onto the table, the Mapping pane's
+# whole handlers of Fixed keys: the menu bar's (menu navigation, the add menu's typing) and the
+# Mapping stage's while drawing a mask (Enter, Esc, Backspace), and the Shader manager's list (its
+# arrows, Enter and Ctrl+A, as a list's)
 EXEMPT = ("  function onKey(e) {\n    const key = e.key;",           # menubar
-          "  function onKey(e) {\n    const k = e.key, ctrl")         # the Mapping pane (#453)
+          "  function onKey(e) {                     // the Fixed keys while drawing a mask",
+          "    list.onkeydown = e => {")
 DISPATCHER = ("function keyMatches(", "function keyDigit(", "const keyBindings = (() => {")
 
 
@@ -360,7 +363,7 @@ def key_checks(text):
     for start in EXEMPT + DISPATCHER:
         at = text.index(start)
         indent = start[:len(start) - len(start.lstrip())]
-        end = re.compile("\n" + indent + r"\}(?:\)\(\);)?\n")       # its closing brace (an IIFE's too)
+        end = re.compile("\n" + indent + r"\}(?:\)\(\))?;?\n")      # its closing brace (an IIFE's, an arrow's too)
         spans.append((at, end.search(text, at).start()))
     found = []
     pattern = re.compile(r'\b(?:e|ev|event)\.(?:key|code)(?:\.toLowerCase\(\)|\.toUpperCase\(\))?'
@@ -391,3 +394,79 @@ def test_the_guard_catches_a_key_check():
     assert key_checks(page() + "\nfoo.onkeydown = e => { if (e.key === 'b') go(); };\n") != []
     assert key_checks(page() + "\nfoo.onkeydown = e => { switch (e.key) { case 'b': go(); } };\n") != []
     assert key_checks(page() + "\nfoo.onkeydown = e => { const {key} = e; if (key === 'b') go(); };\n") != []
+# --- The Mapping scope (#453): the Mapping pane's keys, while the focus is inside its stage
+
+MAPPING = {"map_undo": ("Mod+Z",), "map_redo": ("Mod+Y", "Mod+Shift+Z"),
+           "map_nudge_left": ("ArrowLeft",), "map_nudge_right": ("ArrowRight",),
+           "map_nudge_up": ("ArrowUp",), "map_nudge_down": ("ArrowDown",),
+           "map_nudge_left_more": ("Shift+ArrowLeft",), "map_nudge_right_more": ("Shift+ArrowRight",),
+           "map_nudge_up_more": ("Shift+ArrowUp",), "map_nudge_down_more": ("Shift+ArrowDown",),
+           "map_nudge_left_less": ("Alt+ArrowLeft",), "map_nudge_right_less": ("Alt+ArrowRight",),
+           "map_nudge_up_less": ("Alt+ArrowUp",), "map_nudge_down_less": ("Alt+ArrowDown",),
+           "map_next_point": ("Tab",), "map_previous_point": ("Shift+Tab",),
+           "map_row": ("R",), "map_column": ("C",), "map_remove": ("Delete", "Backspace"),
+           "map_edit": ("E",), "map_test_card": ("T",)}
+
+
+def test_the_mapping_scope_holds_the_mapping_panes_keys():
+    assert {a.id: a.keys for a in keys.ACTIONS if a.scope == keys.MAPPING} == MAPPING
+    held = {a.id for a in keys.ACTIONS if a.scope == keys.MAPPING and a.repeats}
+    assert held == {i for i in MAPPING if i.startswith(("map_nudge", "map_next", "map_previous", "map_undo", "map_redo"))}
+
+
+def test_every_mapping_action_has_a_handler_and_the_stage_keeps_only_the_fixed_keys():
+    text = page()
+    nudges = "keyBindings.on(`map_nudge_${way}${size}`," in text                 # the twelve, in one loop
+    for a in keys.ACTIONS:
+        if a.scope == keys.MAPPING:
+            assert f'keyBindings.on("{a.id}",' in text or (a.id.startswith("map_nudge_") and nudges), a.id
+    stage_keys = re.search(r"^  function onKey\(e\) \{[^\n]*\n    if \(!drawing\).*?^  \}$", text, re.S | re.M)
+    assert stage_keys, "the stage's own handler: the keys while drawing a mask, and nothing else"
+    for gone in ("Arrow", '"Tab"', '"Delete"', "selectLine", "map_undo", "flip("):
+        assert gone not in stage_keys.group(0), gone
+
+
+def test_help_lists_every_mapping_key_and_the_mask_drawing_fixed_keys():
+    rows = menu.shortcuts()
+    says = {r[0]: r[1] for r in rows if len(r) == 2}
+    assert "row" in says["R"] and "column" in says["C"]
+    assert not hasattr(menu, "OTHER_KEYS")                                           # from the table now
+    fixed = rows[rows.index(["Fixed keys"]) + 1:]
+    assert any("Enter" in k and "Backspace" in k and "mask" in says for k, says in fixed)
+
+
+def test_the_mapping_stage_runs_its_scope_ahead_of_the_global_one():
+    cases = [
+        {"e": {"key": "ArrowLeft", "code": "ArrowLeft"}, "scopes": ["mapping", "global"]},
+        {"e": {"key": "ArrowLeft", "code": "ArrowLeft", "repeat": True}, "scopes": ["mapping", "global"]},    # held: nudges on
+        {"e": {"key": "ArrowUp", "code": "ArrowUp", "shiftKey": True}, "scopes": ["mapping", "global"]},
+        {"e": {"key": "ArrowDown", "code": "ArrowDown", "altKey": True}, "scopes": ["mapping", "global"]},
+        {"e": {"key": "Tab", "code": "Tab", "shiftKey": True}, "scopes": ["mapping", "global"]},
+        {"e": {"key": "r", "code": "KeyR"}, "scopes": ["mapping", "global"]},
+        {"e": {"key": "t", "code": "KeyT"}, "scopes": ["mapping", "global"]},
+        {"e": {"key": "t", "code": "KeyT", "repeat": True}, "scopes": ["mapping", "global"]},         # held: once
+        {"e": {"key": "Z", "code": "KeyZ", "ctrlKey": True, "shiftKey": True}, "scopes": ["mapping", "global"]},
+        {"e": {"key": "Backspace", "code": "Backspace"}, "scopes": ["mapping", "global"]},
+        {"e": {"key": "Enter", "code": "Enter"}, "scopes": ["mapping", "global"]},                    # a Fixed key
+        {"e": {"key": "s", "code": "KeyS", "ctrlKey": True}, "scopes": ["mapping", "global"]},        # Global still
+        {"e": {"key": "t", "code": "KeyT"}},                                                          # not the stage
+    ]
+    assert run_js(cases) == ["map_nudge_left", "map_nudge_left", "map_nudge_up_more", "map_nudge_down_less",
+                             "map_previous_point", "map_row", "map_test_card", None, "map_redo", "map_remove",
+                             None, "save", None]
+
+
+def in_map(key, code, **more):
+    return {"e": {"key": key, "code": code, "target": {"pane": "mapping", "inside": [".map-stage"]}, **more}}
+
+
+def test_the_mapping_panes_keys_win_while_its_stage_has_the_focus_and_one_it_declines_goes_on():
+    assert ran([in_map("t", "KeyT"), in_map("Tab", "Tab"), in_map("Delete", "Delete"), in_map(" ", "Space"),
+                in_map("z", "KeyZ", ctrlKey=True), in_map("t", "KeyT") | {"menu_open": True},
+                press("t", "KeyT"), press("ArrowLeft", "ArrowLeft")]) == [
+        "map_test_card", "map_next_point", "map_remove", "take", "map_undo", None, "tap_tempo", None]
+    # declined (the Camera view, drawing a mask): the key goes on, to Performing's T here (whose own
+    # handler declines inside the stage, in the page)
+    out = dispatch([in_map("t", "KeyT") | {"decline": ["map_test_card"]}])
+    assert out[0]["ran"] == ["map_test_card", "tap_tempo"]
+

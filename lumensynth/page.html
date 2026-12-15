@@ -288,6 +288,8 @@
   #shaders .shader-row { position: absolute; left: 0; right: 0; box-sizing: border-box; line-height: 22px; font-size: 12px;
                          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; }
   #shaders .shader-row.head { color: var(--dim); font-size: 11px; cursor: default; }
+  #shaders .shader-row.hidden { opacity: .45; }       /* #473: listed by Show hidden */
+  #shaders .shader-row .star { color: var(--accent); }
   #shaders .shader-row.on { background: rgba(255, 255, 255, .08); outline: 1px solid var(--accent); outline-offset: -1px; }
   #shaders .shader-details { flex: 2 1 0; min-width: 120px; overflow: auto; font-size: 12px; }
   #shaders .shader-details .name { font-weight: 600; margin-bottom: 4px; }
@@ -349,7 +351,8 @@
   #canvas .canvas-stage { flex: 1; min-width: 0; min-height: 120px; display: flex; align-items: center; justify-content: center;
                           background: #0e1013; overflow: hidden; }
   #canvas .canvas-frame { position: relative; background: #000; outline: 1px solid #343a43; }
-  #canvas .canvas-frame img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #canvas .canvas-frame img, #canvas .canvas-frame canvas.shade { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #canvas .canvas-frame canvas.shade { pointer-events: none; }
   #canvas .canvas-frame .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
   #canvas .canvas-frame svg { position: absolute; left: 0; top: 0; overflow: visible; user-select: none; }
   #canvas .region { fill-opacity: .06; stroke-width: 1.5; cursor: pointer; }
@@ -2328,9 +2331,9 @@ function renderFps(f) {
 
 // Keys (#204, docs/adr/0010): every bound key comes from the host's table of Actions (keys.py,
 // sent with the menu: menu.py build's "keys"); a handler registers by Action id (keyBindings.on)
-// and one dispatcher runs it, and no other page code checks a bindable key (a test guards it; the
-// Mapping pane's keys until #453). An Action with no handler of its own runs the menu item of that
-// action, if this window's menu has it, enabled.
+// and one dispatcher runs it, and no other page code checks a bindable key (a test guards it).
+// An Action with no handler of its own runs the menu item of that action, if this window's menu
+// has it, enabled.
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
 function isTyping(t) {      // a field the key types into: no pane's or Performing key acts there
   return !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
@@ -2359,11 +2362,14 @@ function keyDigit(e) {      // the digit a family's key is (Preview input n's n)
   const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code || "");
   return m ? Number(m[1]) : null;
 }
-// The id of the Action in `table` (keys.py's) that a keydown runs among `scopes`, or null. A held
-// key's repeats run only an Action that repeats.
+// The id of the Action in `table` (keys.py's) that a keydown runs, looking in `scopes` in turn
+// (a pane's binding wins over a Global one), or null. A held key's repeats run only an Action
+// that repeats.
 function keyAction(table, e, scopes, mac) {
-  for (const a of table) {
-    if (scopes.includes(a.scope) && (!e.repeat || a.repeats) && a.keys.some(k => keyMatches(k, e, mac))) return a.id;
+  for (const scope of scopes) {
+    for (const a of table) {
+      if (a.scope === scope && (!e.repeat || a.repeats) && a.keys.some(k => keyMatches(k, e, mac))) return a.id;
+    }
   }
   return null;
 }
@@ -2533,13 +2539,15 @@ boot();
 // label has each word typed, flat, best match first: the label itself, then one starting with it,
 // then one with a word starting with it, then the rest; shorter, then A-Z, among equals. Each
 // keeps its own; shortcut (the dim text on its right) says where it lives ("Shaders › Shadertoy").
+// Favourites (#473: favourite, marked by the Shader manager) come first; the ★ Favourites submenu
+// (favourites) only repeats them, so it isn't searched: each is found where it lives.
 function menuSearch(items, query) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const q = words.join(" "), found = [];
   (function walk(list, path) {
     for (const it of list || []) {
-      if (it.items) { if (it.enabled !== false) walk(it.items, path.concat(it.label)); }
+      if (it.items) { if (it.enabled !== false && !it.favourites) walk(it.items, path.concat(it.label)); }
       else if (it.fn && it.enabled !== false && it.label) {
         const l = it.label.toLowerCase();
         if (!words.every(w => l.includes(w))) continue;
@@ -2548,7 +2556,7 @@ function menuSearch(items, query) {
       }
     }
   })(items, []);
-  found.sort((a, b) => a.rank - b.rank || a.it.label.length - b.it.label.length || a.it.label.localeCompare(b.it.label));
+  found.sort((a, b) => !!b.it.favourite - !!a.it.favourite || a.rank - b.rank || a.it.label.length - b.it.label.length || a.it.label.localeCompare(b.it.label));
   return found.map(f => f.it);
 }
 const menubar = (() => {
@@ -3688,11 +3696,30 @@ const groupLibraryPanel = (() => {
 // shader_manager.py), searched by name, credit and category. Only the rows in view are drawn,
 // so thousands stay quick. Add (or a double-click, or Enter) places the chosen one in the middle
 // of the node graph's view; dragging a row onto the graph places it there, or onto the wire it
-// is dropped on.
+// is dropped on. Hide / Show and Favourite / Unfavourite (#473) mark the rows picked (a click picks
+// one; Ctrl adds or takes one away, Shift picks the run from the last one clicked) in the Shaders
+// folder's library.json (POST /api/shader_marks): hidden ones leave the add menu and its search,
+// favourites have a ★ and the add menu's ★ Favourites. Show hidden lists the hidden ones, dimmed.
+// shaderPick: the ids picked after a click on `id` (order: the listed ids; anchor: the last one
+// clicked; how: {add: Ctrl or Cmd, range: Shift})
+function shaderPick(order, picked, anchor, id, how) {
+  if (how.range && anchor !== null && order.includes(anchor)) {
+    const [a, b] = [order.indexOf(anchor), order.indexOf(id)].sort((x, y) => x - y);
+    const run = order.slice(a, b + 1);
+    return new Set(how.add ? [...picked, ...run] : run);
+  }
+  if (how.add) {
+    const next = new Set(picked);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  }
+  return new Set([id]);
+}
 const shaderManagerPanel = (() => {
   const ROW = 22;                           // px a row of the list
-  let box = null, find, count, list, inner, details, add, msg, rows = [], chosen = null;
-  let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false;
+  let box = null, find, count, list, inner, details, add, hide, star, showHidden, msg, rows = [], chosen = null;
+  let picked = new Set();                   // the ids picked (#473); chosen: the one last clicked, described and added
+  let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false, stale = false;   // stale: marked since the last look began
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   function build() {
     box = el("div", {className: "box", id: "shaders"});
@@ -3702,7 +3729,11 @@ const shaderManagerPanel = (() => {
                         title: "Every word must be in its name, credit or categories"});
     find.oninput = () => { clearTimeout(timer); timer = setTimeout(look, 150); };
     count = el("span", {className: "unit"});
-    top.append(find, count);
+    showHidden = el("input", {type: "checkbox"});
+    showHidden.onchange = () => look();
+    const showLabel = el("label", {title: "List the hidden ones too, dimmed: the add menu still leaves them out"});
+    showLabel.append(showHidden, " Show hidden");
+    top.append(find, count, showLabel);
     const body = el("div", {className: "shader-body"});
     list = el("div", {className: "shader-list", tabIndex: 0,
                       title: "Double-click (or Add) to add it to the node graph, or drag it onto the graph or a wire"});
@@ -3715,15 +3746,22 @@ const shaderManagerPanel = (() => {
         e.preventDefault();
         const next = items[Math.max(0, Math.min(items.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
         if (next) choose(next.entry.id, true);
-      } else if (e.key === "Enter" && chosen) { e.preventDefault(); place(chosen); }
+      } else if (e.key === "Enter" && chosen && picked.has(chosen)) { e.preventDefault(); place(chosen); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault(); picked = new Set(items.map(r => r.entry.id)); marked();
+      }
     };
     details = el("div", {className: "shader-details"});
     body.append(list, details);
     add = el("button", {textContent: "Add", title: "Add the chosen one to the middle of the node graph's view"});
-    add.onclick = () => { if (chosen) place(chosen); };
+    add.onclick = () => { if (chosen && picked.has(chosen)) place(chosen); };
+    hide = el("button", {textContent: "Hide"});
+    hide.onclick = () => mark("hidden");
+    star = el("button", {textContent: "Favourite"});
+    star.onclick = () => mark("favourite");
     msg = el("div", {className: "msg"});
     const bar = el("div", {className: "presets"});
-    bar.append(add);
+    bar.append(add, hide, star);
     box.append(top, body, bar, msg);
     new ResizeObserver(draw).observe(list);
     $("parked").append(box);                // a pane: tiles places it
@@ -3734,23 +3772,38 @@ const shaderManagerPanel = (() => {
     const r = await window.graphAddModule(id);
     if (r && r.ok === false) msg.textContent = r.error || "Can't add it";
   }
-  async function look() {
-    const q = find.value.trim(), want = q + "\n" + sig;
+  const pickedEntries = () => (shown || []).filter(e => picked.has(e.id));
+  // Hide / Show (what: "hidden") or Favourite / Unfavourite ("favourite") the rows picked: Show and
+  // Unfavourite when every one picked has that mark already
+  async function mark(what) {
+    const these = pickedEntries();
+    if (!these.length) return;
+    const on = !these.every(e => e[what]);
+    let r;
+    try { r = await api("/api/shader_marks", {ids: these.map(e => e.id), [what]: on}); }
+    catch (err) { r = {ok: false, error: err.message}; }
+    msg.textContent = r.ok ? "" : r.error || "Couldn't mark them";
+    look(true);
+  }
+  const wanted = () => find.value.trim() + "\n" + showHidden.checked + "\n" + sig;
+  async function look(again) {
+    if (again) stale = true;                // marked: the same search, asked again after any look under way
     if (busy) return;
-    busy = true;
+    const q = find.value.trim(), want = wanted();
+    busy = true; stale = false;
     try {
       let r;
-      try { r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q))).json(); }
+      try { r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q) + (showHidden.checked ? "&hidden=1" : ""))).json(); }
       catch (err) { r = {ok: false, error: "Couldn't list them: " + err.message}; }
       asked = want;                         // a failure isn't asked again until the search or the shaders change
       if (!r.ok) { msg.textContent = r.error || ""; return; }
       msg.textContent = "";
       shown = r.shaders;
-      count.textContent = q ? `${shown.length} of ${r.total}` : `${r.total}`;
+      count.textContent = (q ? `${shown.length} of ${r.total}` : `${r.total}`) + (r.hidden && !showHidden.checked ? ` (${r.hidden} hidden)` : "");
       fill();
     } finally {
       busy = false;
-      if (find.value.trim() + "\n" + sig !== asked) look();     // typed (or rescanned) meanwhile
+      if (stale || wanted() !== asked) look();     // typed (or rescanned, or marked) meanwhile
     }
   }
   function fill() {                         // rows: a heading per kind and folder, then its entries
@@ -3763,6 +3816,7 @@ const shaderManagerPanel = (() => {
       rows.push({entry: e, level: f ? 2 : 1});
     }
     if (!shown.some(e => e.id === chosen)) chosen = null;
+    picked = new Set(shown.filter(e => picked.has(e.id)).map(e => e.id));
     inner.style.height = rows.length * ROW + "px";
     draw();
     describe();
@@ -3773,17 +3827,20 @@ const shaderManagerPanel = (() => {
     const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight) / ROW) + 5);
     inner.textContent = "";
     for (let n = first; n < last; n++) {
-      const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && r.entry.id === chosen ? " on" : "")});
+      const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && picked.has(r.entry.id) ? " on" : "")
+                                                     + (r.entry && r.entry.hidden ? " hidden" : "")});
       Object.assign(row.style, {top: n * ROW + "px", height: ROW + "px", paddingLeft: 4 + r.level * 12 + "px"});
       if (r.head) row.textContent = r.head;
       else {
         const e = r.entry;
-        row.textContent = e.name;
+        if (e.favourite) row.append(el("span", {className: "star", textContent: "★ ", title: "A favourite"}));
+        row.append(e.name);
         if (e.credit) row.append(el("span", {className: "unit", textContent: " " + e.credit}));
-        row.title = `${e.name} (${e.id} ${e.version})${e.file ? "\n" + e.file : ""}`;
+        row.title = `${e.name} (${e.id} ${e.version})${e.hidden ? "\nHidden: not in the add menu" : ""}${e.file ? "\n" + e.file : ""}`;
         row.draggable = true;
         row.dataset.id = e.id;
-        row.onclick = ev => (ev.detail === 2 ? place(e.id) : choose(e.id));     // a double-click adds it
+        row.onclick = ev => (ev.detail === 2 ? place(e.id)                       // a double-click adds it
+                             : choose(e.id, false, {add: ev.ctrlKey || ev.metaKey, range: ev.shiftKey}));
         row.ondragstart = ev => { ev.dataTransfer.setData(MODULE_DRAG, e.id); ev.dataTransfer.effectAllowed = "copy"; };
       }
       inner.append(row);
@@ -3791,26 +3848,38 @@ const shaderManagerPanel = (() => {
     if (!rows.length && shown) inner.append(el("div", {className: "msg", textContent: find.value.trim()
       ? "None found" : "Nothing in the Shaders folder yet: File > Import shaders brings some in"}));
   }
-  function choose(id, reveal) {
-    chosen = id;
+  function choose(id, reveal, how = {}) {
+    picked = shaderPick(rows.filter(r => r.entry).map(r => r.entry.id), picked, chosen, id, how);
+    if (!how.range) chosen = id;            // the run's anchor stays where it was
+    else if (chosen === null) chosen = id;
     if (reveal) {
       const n = rows.findIndex(r => r.entry && r.entry.id === id);
       if (n * ROW < list.scrollTop) list.scrollTop = n * ROW;
       else if ((n + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (n + 1) * ROW - list.clientHeight;
       draw();
     }
-    for (const row of inner.children) row.classList.toggle("on", row.dataset.id === id);    // no redraw: a
-    describe();                             // double-click's second click lands on the same row
+    marked();
+  }
+  function marked() {                       // no redraw: a double-click's second click lands on the same row
+    for (const row of inner.children) row.classList.toggle("on", picked.has(row.dataset.id));
+    describe();
   }
   function describe() {
-    const e = (shown || []).find(e => e.id === chosen);
+    const e = (shown || []).find(e => e.id === chosen && picked.has(e.id)), these = pickedEntries();
     add.disabled = !e;
+    const n = these.length, many = n > 1 ? ` the ${n} picked` : " it";
+    const hidden = n && these.every(x => x.hidden), fav = n && these.every(x => x.favourite);
+    Object.assign(hide, {disabled: !n, textContent: hidden ? "Show" : "Hide",
+                         title: hidden ? `Show${many} in the add menu again` : `Leave${many} out of the add menu and its search (patches still run ${n > 1 ? "them" : "it"})`});
+    Object.assign(star, {disabled: !n, textContent: fav ? "Unfavourite" : "Favourite",
+                         title: fav ? `Take${many} out of ★ Favourites` : `Put${many} in the add menu's ★ Favourites, first in its search`});
     details.textContent = "";
     if (!e) return details.append(el("div", {className: "unit", textContent: "Choose one to see what it is"}));
     details.append(el("div", {className: "name", textContent: e.name}));
     const line = (label, text) => { if (text) { const d = el("div"); d.append(el("span", {className: "unit", textContent: label + " "}), text); details.append(d); } };
     line("Kind", e.kind + (e.folder.length ? " / " + e.folder.join(" / ") : ""));
     line("Module", `${e.id} ${e.version}`);
+    line("Marked", [e.favourite && "★ Favourite", e.hidden && "Hidden: not in the add menu"].filter(Boolean).join(", "));
     line("Credit", e.credit);
     line("Categories", e.categories);
     line("On disk", e.file || "no: carried by a patch");
@@ -3825,7 +3894,7 @@ const shaderManagerPanel = (() => {
       seen = mods;
       sig = mods.filter(m => m.kind).map(m => `${m.id} ${m.version} ${m.folder.join("/")}`).join("|");
     }
-    if (!busy && (shown === null || find.value.trim() + "\n" + sig !== asked)) look();
+    if (!busy && (shown === null || wanted() !== asked)) look();
   }
   return {update};
 })();
@@ -4049,10 +4118,34 @@ function canvasSvg(scene, w, h) {
       + `<text class="label${r.selected ? " selected" : ""}" x="${num(cx)}" y="${num(cy)}" fill="${r.colour}">${esc(r.label)}</text>`;
   }).join("");
 }
+// The host's Overlap picture of the scene's picture (#464; Host.overlap: how many Mappings show
+// each pixel), stamped with the regions it is made from (not the selection), so the page asks
+// again only when they, the picture or the canvas size change
+function canvasOverlapUrl(scene) {
+  const made = JSON.stringify([scene.picture, scene.size, scene.regions.map(r => [r.mapping, r.surface, r.points])
+    .sort((a, b) => (a[0] + "/" + a[1] < b[0] + "/" + b[1] ? -1 : 1))]);
+  let stamp = 2166136261;                   // FNV-1a
+  for (let i = 0; i < made.length; i++) stamp = Math.imul(stamp ^ made.charCodeAt(i), 16777619);
+  return `/api/canvas/overlap.png?picture=${encodeURIComponent(scene.picture || "")}&v=${(stamp >>> 0).toString(36)}`;
+}
+// An Overlap picture's counts (w x h, row by row) as the shading drawn over the input picture,
+// RGBA, as the scan coverage view shades its: no Mapping (a gap) dimmed, two or more (an
+// Overlap) striped light, one left clear
+function canvasShade(count, w, h) {
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0, i = 0; y < h; y++)
+    for (let x = 0; x < w; x++, i++) {
+      const n = count[i], o = i * 4;
+      if (n === 0) out[o + 3] = 150;
+      else if (n >= 2 && ((x + y) >> 2) % 2 === 0) { out[o] = out[o + 1] = out[o + 2] = 255; out[o + 3] = 110; }
+    }
+  return out;
+}
 // ---------------------------------------------------------------- Canvas view (#463)
 // The Canvas pane (docs/adr/0011; GLOSSARY "Canvas view"), read-only in this stage: the input
 // picture most surfaces take, live (the /api/preview frames the Mapping pane's Input view shows),
-// fitted to the pane at the canvas's shape, with every Mapping's input regions over it
+// fitted to the pane at the canvas's shape, shaded from the host's Overlap picture (gaps dimmed,
+// Overlaps striped: canvasShade, #464), with every Mapping's input regions outlined on top
 // (canvasScene) and the Mappings list beside it (mappingList). A click on a region or a row picks
 // that Mapping and its surface for every pane (the Mapping pane, the Parameters pane, the node
 // graph's Viewers following the last Preview); a double-click brings the Mapping pane forward
@@ -4060,7 +4153,8 @@ function canvasSvg(scene, w, h) {
 // state, so changes from the Mapping pane, OSC or another window show.
 const canvasPane = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
-  let box, says, stage, frame, img, svg, list, none, state = null, scene = null, listSig = "";
+  let box, says, stage, frame, img, shade, svg, list, none, state = null, scene = null, listSig = "";
+  let shaded = null, shading = false;       // the Overlap picture's URL drawn in shade, and one loading
   let shown = {src: null, frame: -1}, loading = false, fw = 1, fh = 1;
   const NARROW = 480;                       // px: a pane narrower than this has the list below the picture
   function build() {
@@ -4073,7 +4167,8 @@ const canvasPane = (() => {
     img = el("img", {alt: ""});
     none = el("div", {className: "none"});
     svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    frame.append(img, none, svg);
+    shade = el("canvas", {className: "shade"});
+    frame.append(img, none, shade, svg);
     stage.append(frame);
     list = el("ul", {className: "canvas-list", title: "The patch's Mappings: click one to pick it, double-click to edit it in the Mapping pane"});
     body.append(stage, list);
@@ -4129,6 +4224,7 @@ const canvasPane = (() => {
     says.textContent = !mappings ? "" : `${inst ? inst.name : "No picture"} · ${state.canvas.join(" × ")} · `
       + `${scene.regions.length} input region${scene.regions.length === 1 ? "" : "s"}: click one to pick its Mapping, double-click to edit it`;
     none.textContent = !mappings ? "No Mapping in this patch" : src ? "" : "Nothing is wired into the Mappings' pictures";
+    overlap(mappings > 0);
     img.hidden = !src;
     if (!src) { shown = {src: null, frame: -1}; return; }
     const f = inst ? inst.thumb_frame : -1;
@@ -4138,6 +4234,26 @@ const canvasPane = (() => {
     next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; };
     next.onerror = () => { loading = false; };
     next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
+  }
+  function overlap(any) {                   // the shading, asked for again when its regions change
+    if (!any) { shade.hidden = true; shaded = null; return; }
+    const url = canvasOverlapUrl(scene);
+    if (!url || url === shaded || shading) return;
+    shading = true;
+    const next = new Image();
+    next.onload = () => {
+      const w = next.naturalWidth, h = next.naturalHeight, c = el("canvas", {width: w, height: h});
+      const g = c.getContext("2d", {willReadFrequently: true});
+      g.drawImage(next, 0, 0);
+      const grey = g.getImageData(0, 0, w, h).data, count = new Uint8Array(w * h);
+      for (let i = 0; i < count.length; i++) count[i] = Math.round(grey[i * 4] / 64);   // 64 a Mapping (App.overlap_png)
+      Object.assign(shade, {width: w, height: h});
+      shade.getContext("2d").putImageData(new ImageData(canvasShade(count, w, h), w, h), 0, 0);
+      shade.hidden = false; shaded = url; shading = false;
+      if (state && box.offsetParent !== null) draw();     // the regions may have moved meanwhile
+    };
+    next.onerror = () => { shade.hidden = true; shaded = url; shading = false; };   // none rather than an old one; not again until the regions change
+    next.src = url;
   }
   return {update};
 })();
@@ -5586,45 +5702,47 @@ const mappingPane = (() => {
     current = sid;
     draw();
   }
-  function onKey(e) {
-    const k = e.key, ctrl = e.ctrlKey || e.metaKey, n = CFG.mapping.nudge;
-    if (!mid) return;
-    if (view === "camera") {                // the Camera view: only undo and redo
-      if (ctrl && (k.toLowerCase() === "z" || k.toLowerCase() === "y")) {
-        edit([{op: k.toLowerCase() === "y" || e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
-        e.preventDefault();
-      }
-      return;
-    }
-    if (drawing) {                          // drawing a mask
-      if (k === "Enter") finishDrawing();
-      else if (k === "Escape") { drawing = null; draw(); }
-      else if (k === "Backspace") { drawing.points.pop(); drawOverlay(); }
-      else return;
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
-    if (k.startsWith("Arrow") && !ctrl && keyOn && kSel && view === "to") {     // nudge the picked keystone corner
-      const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step, [w, h] = info.size;
-      const [dx, dy] = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k];
-      const [x, y] = kframe[kSel - 1];
-      kframe[kSel - 1] = [x + dx / w, y + dy / h];
-      edit([{op: "map_keystone", id: mid, points: [[kSel, x + dx / w, y + dy / h]]}]);
-    } else if (k.startsWith("Arrow") && !ctrl) {
-      const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step;
-      transform({move: {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k]});
-    } else if (k === "Tab" && !ctrl) stepPoint(e.shiftKey ? -1 : 1);
-    else if ((k === "r" || k === "R" || k === "c" || k === "C") && !ctrl && !e.altKey) selectLine(k.toLowerCase() === "r");
-    else if (ctrl && k.toLowerCase() === "z") edit([{op: e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
-    else if (ctrl && k.toLowerCase() === "y") edit([{op: "map_redo", id: mid}]);
-    else if ((k === "Delete" || k === "Backspace") && !ctrl) removeCurrent();     // not the node graph's box
-    else if (!ctrl && !e.altKey && k.toLowerCase() === "e") flip("edit");
-    else if (!ctrl && !e.altKey && k.toLowerCase() === "t") flip("test_card");
+  function onKey(e) {                     // the Fixed keys while drawing a mask; the rest are keyBindings'
+    if (!drawing) return;
+    const k = e.key;
+    if (k === "Enter") finishDrawing();
+    else if (k === "Escape") { drawing = null; draw(); }
+    else if (k === "Backspace") { drawing.points.pop(); drawOverlay(); }
     else return;
     e.preventDefault();
     e.stopPropagation();
   }
+  // Its keys (keys.py's Mapping scope, #453), while the focus is inside the stage: in the Camera
+  // view only undo and redo, and none while drawing a mask (those are onKey's). Not taken (false),
+  // a key goes on to the Global scope and the page.
+  const mapKey = (fn, camera) => e => {
+    if (!mid || drawing || (view === "camera" && !camera)) return false;
+    fn(e);
+  };
+  function nudge([dx, dy], step) {          // the picked keystone corner, else the selected points
+    if (keyOn && kSel && view === "to") {
+      const [w, h] = info.size, [x, y] = kframe[kSel - 1];
+      kframe[kSel - 1] = [x + dx * step / w, y + dy * step / h];
+      edit([{op: "map_keystone", id: mid, points: [[kSel, x + dx * step / w, y + dy * step / h]]}]);
+    } else transform({move: [dx * step, dy * step]});
+  }
+  // the pane: its stage, whichever one holds the focus (the view rebuilds it)
+  keyBindings.pane("mapping", {contains: t => !!(t && t.closest && t.closest(".map-stage"))});
+  keyBindings.on("map_undo", mapKey(() => edit([{op: "map_undo", id: mid}]), true));
+  keyBindings.on("map_redo", mapKey(() => edit([{op: "map_redo", id: mid}]), true));
+  for (const [way, d] of Object.entries({left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]})) {
+    for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {
+      keyBindings.on(`map_nudge_${way}${size}`, mapKey(() => nudge(d, CFG.mapping.nudge[step])));
+    }
+  }
+  keyBindings.on("map_next_point", mapKey(() => stepPoint(1)));
+  keyBindings.on("map_previous_point", mapKey(() => stepPoint(-1)));
+  keyBindings.on("map_row", mapKey(() => selectLine(true)));
+  keyBindings.on("map_column", mapKey(() => selectLine(false)));
+  // taken whenever it isn't drawing's Backspace, so it never deletes the node graph's boxes
+  keyBindings.on("map_remove", () => { if (drawing) return false; if (mid && view !== "camera") removeCurrent(); });
+  keyBindings.on("map_edit", mapKey(() => flip("edit")));
+  keyBindings.on("map_test_card", mapKey(() => flip("test_card")));
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
   window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn,
@@ -6191,7 +6309,7 @@ const graphPane = (() => {
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
     const add = module => addModule(module, p, wire);
     const at = [Math.round(p.x), Math.round(p.y)];
-    const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
+    const items = list => list.map(it => it.module ? {label: it.label, title: it.title, favourite: it.favourite, fn: () => add(it.module)}
                                          : it.library_group ? {label: it.label, title: it.title,     // a library Group
                                                                fn: () => placeGroup(it.library_group, at, wire ? {on: wire} : {})}
                                          : it.items ? {...it, items: items(it.items)} : it);

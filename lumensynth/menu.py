@@ -48,13 +48,6 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "pane_to_window", "layout_reset", "interface_size", "background_drag",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "log_folder", "about")
-# The Mapping pane's keys, which it still handles itself until #453 moves them onto keys.py
-OTHER_KEYS = [("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
-              ("Tab", "The Mapping pane's next corner (Shift+Tab: the one before)"),
-              ("Ctrl+Z / Ctrl+Y", "Undo / redo the Mapping pane's Mapping"),
-              ("Del", "Remove the Mapping pane's current surface (while its view has the focus)"),
-              ("E", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)"),
-              ("T", "The Mapping pane's Mapping: its test card, on or off (test_card)")]
 SCOPE_NAMES = {keys.GLOBAL: "Global", keys.PERFORMING: "Performing", keys.NODE_GRAPH: "Node graph",
                keys.MAPPING: "Mapping"}
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
@@ -289,15 +282,12 @@ def _help(ctx):
 
 def shortcuts():
     """Help > Keyboard shortcuts' rows, [keys, what they do] or [heading]: the table of Actions
-    (keys.py) under their Scopes, the Mapping pane's own keys (until #453), the node graph's mouse
-    and the Fixed keys."""
+    (keys.py) under their Scopes, the node graph's mouse and the Fixed keys."""
     rows = []
     for scope in keys.SCOPES:
         rows.append([SCOPE_NAMES[scope]])
         rows += [[", ".join(keys.display(b) for b in a["keys"]), a["label"]]
                  for a in keys.table() if a["scope"] == scope and a["keys"]]
-        if scope == keys.MAPPING:
-            rows += [list(k) for k in OTHER_KEYS]
     return (rows + [["Mouse (node graph)"]] + [list(k) for k in keys.MOUSE]
             + [["Fixed keys"]] + [list(k) for k in keys.FIXED])
 

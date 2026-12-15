@@ -18,8 +18,8 @@ bound by its modifiers alone, its key written 1-9: "Shift+1-9" is Shift with any
 the digit is the n its handler gets.
 
 So far every Action's keys are the LumenSynth Profile's defaults; the performer's changes come with
-the Keys page (#454), other Profiles with #456. The page dispatches the Global, Performing and Node
-graph scopes' Actions; the Mapping pane still handles its own keys until #453 moves them.
+the Keys page (#454), other Profiles with #456. The page dispatches every Scope's Actions: Global,
+Performing, Node graph and Mapping.
 
 FIXED and MOUSE are what Help > Keyboard shortcuts lists beside the Actions: the Fixed keys, which
 are not Key bindings, and the node graph's Mouse navigation.
@@ -82,6 +82,23 @@ ACTIONS = (
     Action("graph_ungroup", "Ungroup the selected Group", NODE_GRAPH, ("Mod+Shift+G",)),
     Action("delete_selected", "Delete the selected boxes or wire", NODE_GRAPH, ("Delete", "Backspace"), repeats=True),
     Action("graph_bypass", "Bypass the node graph's selected boxes, or bring them back", NODE_GRAPH, ("B",)),
+    # the Mapping pane's, while the focus is inside its stage (its view); in the Camera view only
+    # undo and redo, and none while drawing a mask (its Enter, Esc and Backspace are Fixed keys)
+    Action("map_undo", "Undo the Mapping pane's Mapping (while its view has the focus)", MAPPING, ("Mod+Z",), True),
+    Action("map_redo", "Redo the Mapping pane's Mapping", MAPPING, ("Mod+Y", "Mod+Shift+Z"), True),
+    *(Action(f"map_nudge_{way}{size}", f"Nudge the Mapping pane's selected points (or the picked keystone corner) "
+                                       f"{way}{says}", MAPPING, (mod + key,), True)
+      for size, mod, says in (("", "", ""), ("_more", "Shift+", ", further"), ("_less", "Alt+", ", less far"))
+      for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))),
+    Action("map_next_point", "The Mapping pane's next point", MAPPING, ("Tab",), True),
+    Action("map_previous_point", "The Mapping pane's point before", MAPPING, ("Shift+Tab",), True),
+    Action("map_row", "Select the row of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("R",)),
+    Action("map_column", "Select the column of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("C",)),
+    Action("map_remove", "Remove the Mapping pane's current surface or mask (Ctrl+Z brings it back)", MAPPING,
+           ("Delete", "Backspace")),
+    Action("map_edit", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),
+    Action("map_test_card", "The Mapping pane's Mapping: its test card, on or off (test_card; over Tap tempo there)",
+           MAPPING, ("T",)),
 )
 BY_ID = {a.id: a for a in ACTIONS}
 
@@ -107,6 +124,8 @@ FIXED = [("Alt, F10", "Open the menu bar (arrows move, Enter chooses, Esc closes
          ("Esc", "Cancel a MIDI Learn (and still does what it does where the focus is)"),
          ("Enter / Esc", "OK / Cancel in a dialog; keep / drop a rename"),
          ("Enter, Esc, Backspace", "Drawing a mask in the Mapping pane: finish it, drop it, take back its last point"),
+         ("Up, Down, Enter, Ctrl+A", "In the Shader manager's list: the shader before or after, add the chosen one "
+                                     "if it is marked, mark every one"),
          ("Esc", "Close a projector window")]
 # The node graph's Mouse navigation (#260; a choice on the Keys page with #455)
 MOUSE = [("Drag the background", "Draw a box in the node graph: the boxes it touches are selected; a click "

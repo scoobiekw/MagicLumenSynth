@@ -8,6 +8,9 @@ host offers from the Shaders folder (shader_folders.py), and from the FFGL folde
             shader a patch carries, not on disk), "added": whether it is read from a folder
             added by hand rather than the Shaders folder, "credit", "categories",
             "description" ("" where it says none)}
+    marked(entries, marks, hidden=False) -> copies with "hidden" and "favourite" (#473: the Shaders
+                             folder's marks, shader_folders.marks), hidden ones left out
+                             unless `hidden` (Show hidden)
     search(entries, text) -> the entries every word of `text` is found in (name, credit or
                              categories, ignoring case); all of them for no words
 
@@ -60,3 +63,15 @@ def search(found, text):
     if not words:
         return list(found)
     return [e for e in found if all(w in f"{e['name']}\n{e['credit']}\n{e['categories']}".lower() for w in words)]
+
+
+def marked(found, marks, hidden=False):
+    """Copies of the entries `found`, each with "hidden" and "favourite" from `marks`
+    (shader_folders.marks); those hidden left out unless `hidden`."""
+    out = []
+    for e in found:
+        h = e["id"] in marks["hidden"]
+        if h and not hidden:
+            continue
+        out.append({**e, "hidden": h, "favourite": e["id"] in marks["favourites"]})
+    return out
