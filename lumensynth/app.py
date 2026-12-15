@@ -238,6 +238,7 @@ import json
 import logging
 import os
 import queue
+import re
 import socket
 import socketserver
 import threading
@@ -371,6 +372,7 @@ NO_GL_ERROR = "MagicLumenSynth isn't drawing: it was started with --no-gl"   # A
 PORT_TRIES = 20
 PREVIEW_FPS = 15
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
+PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a paste to compile (a big one, a slow driver)
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
 FULL_KEY = "full:"              # the previews' key of an Output's full preview: "full:<id>"
 CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]   # Edit > Canvas size; any
@@ -1000,6 +1002,7 @@ class App:
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name, "module_id": m.id,
                               **({"about": [list(a) for a in m.about]} if m.about else {}),
                               **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
+                              **({"pasted": True} if shader_sources.is_pasted(m) else {}),    # Edit code
                               "error": status["errors"].get(raw["id"]),
                               "idle": raw["id"] not in status["ran"],
                               "on_air": raw["id"] in status["on_air"],
@@ -1096,17 +1099,18 @@ class App:
         "files": [{"name", "data": base64}, ...]} for a file picked in the page (files: an ISF
         shader's .vs and IMPORTED images, or the images a preset's shaders read, picked with it); or {"name",
         "tabs": {"Image": code, "Buffer A": code, ..., "Common": code}} for Shadertoy code pasted
-        tab by tab. {"ok", "module", "missing": [images a preset reads that weren't found: they
-        read black]} or {"ok": false, "error"}."""
+        tab by tab (_add_pasted). {"ok", "module", "missing": [images a preset reads that weren't
+        found: they read black]} or {"ok": false, "error"}. {"code": instance id}: the code its pasted
+        shader was pasted with, for Edit code: {"ok", "module", "name", "tabs"} or {"ok": false, "error"}."""
         missing = []
+        if body.get("code") is not None:
+            return self._pasted_code(host, str(body["code"]))
+        if isinstance(body.get("tabs"), dict) and not body.get("path"):
+            return self._add_pasted(host, body)
         try:
             if body.get("path"):
                 filename, text, extra = shader_sources.from_path(str(body["path"]))
                 module = host.add_shader(filename, text, extra, missing)
-            elif isinstance(body.get("tabs"), dict):
-                name = str(body.get("name") or "").strip() or "pasted"
-                tabs = {str(k): str(v) for k, v in body["tabs"].items()}
-                module = host.add_shader(name + ".json", shader_sources.pasted(tabs, name))
             else:
                 extra = {str(f.get("name", "")): base64.b64decode(str(f.get("data", "")))
                          for f in body.get("files") or () if isinstance(f, dict)}
@@ -1116,6 +1120,56 @@ class App:
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the shader: {e}"}
         return {"ok": True, "module": module, "missing": missing}
+
+    def _add_pasted(self, host, body):
+        """add_shader's {"name", "tabs", "edit"?}: Shadertoy code pasted tab by tab, compiled first
+        (on the frame thread) and kept only if every pass compiles, under the name typed (the
+        add menu's, the box's and the dialog's: "pasted" if none). "edit": the module id of the
+        pasted shader whose code this is (Edit code): kept under the same name it replaces it, and
+        its boxes run it. {"ok", "module", "name", "missing": []}, or {"ok": false, "error",
+        "errors": [{"tab", "line", "text"}]} (shader_sources.pasted_errors) when it doesn't
+        compile: nothing is kept. "warning": kept, but its boxes couldn't move to it (Edit code)."""
+        name = " ".join(str(body.get("name") or "").split()) or "pasted"
+        stem = re.sub(r"[\\/]+", "_", name)               # a name, not a path
+        tabs = {str(k): str(v) for k, v in body["tabs"].items() if str(v).strip()}
+        text = shader_sources.pasted(tabs, name)
+        editing = str(body.get("edit") or "")
+
+        def check():
+            try:
+                m = shader_sources.load_shadertoy(text, stem)
+                if editing and m.id != editing:
+                    return {"ok": False, "error": f"Edit code keeps the shader's name: {m.id} isn't {editing}"}
+                failed = host.shader_errors(m)
+                if failed:
+                    errors = shader_sources.pasted_errors(tabs, failed)
+                    return {"ok": False, "errors": errors, "error": f"{name} doesn't compile: " + "; ".join(
+                        f"{e['tab']}" + (f" line {e['line']}" if e["line"] else "") + f": {e['text']}" for e in errors)}
+                module = host.add_shader(stem + ".json", text, replace=bool(editing))
+            except ValueError as e:                         # ManifestError is a ValueError
+                return {"ok": False, "error": str(e)}
+            except OSError as e:
+                return {"ok": False, "error": f"couldn't keep the shader: {e}"}
+            out = {"ok": True, "module": module, "name": m.name, "missing": []}
+            try:
+                if editing:                                 # kept: now its boxes run it
+                    host.repin(module, f"Edit the code of {name}")
+            except Exception as e:                          # kept, but the boxes run what they ran
+                out["warning"] = f"{name} is saved, but its boxes couldn't move to it: {e}"
+            return out
+        ok, result = self.on_frame_thread(check, timeout=PASTE_COMPILE_WAIT)
+        return result if ok else {"ok": False, "error": result}
+
+    @staticmethod
+    def _pasted_code(host, iid):
+        """add_shader's {"code": instance id}: the code the box's pasted shader (the version it
+        runs) was pasted with."""
+        graph = host.graph
+        inst = graph.instances.get(iid) if graph is not None else None
+        pasted = shader_sources.pasted_tabs(inst.manifest) if inst is not None else None
+        if pasted is None:
+            return {"ok": False, "error": f"{iid} isn't a box of a pasted Shadertoy shader"}
+        return {"ok": True, "module": inst.manifest.id, "name": pasted[0], "tabs": pasted[1]}
 
     @needs_host
     def import_shaders(self, host, body=None):
