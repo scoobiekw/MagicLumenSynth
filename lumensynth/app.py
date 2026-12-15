@@ -136,6 +136,10 @@ HTTP API (JSON in and out):
                               (Host.clear_blend) -> {"ok", "frame", "mappings"}
   GET  /api/scan/coverage.png ?projectors=<key>,<key>: their coverage (Host.coverage_view)
   GET  /api/scan/markers.png  the printed corner markers' page (scan.marker_sheet)
+  GET  /api/canvas/overlap.png ?picture=<instance id>&v=<stamp>: the Canvas view's Overlap
+                              picture of that input picture (Host.overlap; picture empty: the
+                              surfaces taking nothing), grey: each pixel's value how many
+                              Mappings show it; v, the page's stamp of the regions it shades, is not read
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
@@ -1443,6 +1447,20 @@ class App:
         Image.fromarray(rgb, "RGB").save(buf, "PNG", compress_level=1)
         return buf.getvalue()
 
+    def overlap_png(self, picture):
+        """The PNG of an input picture's Overlap picture (GET /api/canvas/overlap.png): grey, a
+        pixel's value how many Mappings show it (Host.overlap), or None (no such picture)."""
+        host = self.host
+        if host is None:
+            return None
+        try:
+            count = host.overlap(picture or None)["count"]
+        except ValueError:
+            return None
+        buf = io.BytesIO()
+        Image.fromarray(count, "L").save(buf, "PNG", compress_level=1)
+        return buf.getvalue()
+
     def markers_png(self):
         """The printed corner markers' page (GET /api/scan/markers.png)."""
         buf = io.BytesIO()
@@ -1866,6 +1884,11 @@ def _handler(app):
                 found = app.coverage_png(urllib.parse.parse_qs(query).get("projectors", [""])[0])
                 if found is None:
                     return self._json({"error": "no scans of these projectors yet"}, 404)
+                return self._send(200, found, "image/png")
+            if path == "/api/canvas/overlap.png":
+                found = app.overlap_png(urllib.parse.parse_qs(query).get("picture", [""])[0])
+                if found is None:
+                    return self._json({"error": "no such picture"}, 404)
                 return self._send(200, found, "image/png")
             if path == "/api/scan/markers.png":
                 return self._send(200, app.markers_png(), "image/png",

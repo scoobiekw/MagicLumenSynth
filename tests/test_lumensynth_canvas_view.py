@@ -7,15 +7,19 @@ brings the Mapping pane forward too.
 
 The page's own mappingList, canvasScene, canvasHit and canvasSvg run here under Node (skipped
 where there is none) on the state a running app gives for the bundled two-projector patch; what
-they ask of the host is then sent to it."""
+they ask of the host is then sent to it. canvasShade shades the host's Overlap picture (#464)."""
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import urllib.error
 
+import numpy as np
 import pytest
+from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -189,3 +193,50 @@ def test_labels_move_down_only_where_they_would_cover_another():
     ys = run_js("return [...canvasSvg(canvasScene(STATE, null), 1000, 1000).matchAll(/<text [^>]*y=\"([\\d.]+)\"/g)].map(m => +m[1]);",
                 state)
     assert ys == [100, 114, 100]           # the second covers the first; the third is far from both
+
+
+def test_the_overlap_band_is_striped_and_a_gap_dimmed_from_the_hosts_overlap_picture(app):
+    """#464: the page asks for the Overlap picture of the scene's picture, stamped with its
+    regions, and shades it: no Mapping (a gap) dimmed, two or more (an Overlap) striped, one
+    left clear. The left region is narrowed to leave a gap, then put back."""
+    state = app.json("/api/state")
+    before = instance(state, "left")["mapping"]["mapping"]
+    narrowed = json.loads(json.dumps(before))
+    narrowed["surfaces"][0]["from"] = [[0, 0], [0.3, 0], [0.3, 1], [0, 1]]             # a gap 0.3 .. 0.36
+    stamps = []
+    try:
+        for m in (before, narrowed):
+            assert app.post("/api/edit", {"edits": [{"op": "map", "id": "left", "mapping": m}]})["ok"]
+            state = app.json("/api/state")
+            url = run_js("return canvasOverlapUrl(canvasScene(STATE, null));", state)
+            assert url.startswith("/api/canvas/overlap.png?picture=fringes&v=")
+            stamps.append(url)
+            body, headers = app.get(url)
+            assert headers["Content-Type"] == "image/png"
+            count = np.asarray(Image.open(io.BytesIO(body)))
+            assert count.shape == (184, 512)
+            h, w = count.shape
+            rgba = run_js(f"return Array.from(canvasShade({json.dumps(count.flatten().tolist())}, {w}, {h}));", state)
+            rgba = np.array(rgba, np.uint8).reshape(h, w, 4)
+            one, band, gap = int(0.1 * w), slice(int(0.37 * w), int(0.63 * w)), int(0.33 * w)
+            assert (rgba[:, one, 3] == 0).all()                                     # one Mapping: clear
+            if m is before:
+                assert (count[:, band] == 2).all() and count.min() == 1
+                striped = rgba[:, band]
+                assert 0.3 < (striped[..., 3] > 0).mean() < 0.7                    # stripes, not a fill
+                assert (striped[striped[..., 3] > 0][:, :3] > 200).all()            # light ones
+            else:
+                assert (count[:, gap] == 0).all() and count.max() == 1
+                assert (rgba[:, gap, 3] > 100).all() and (rgba[:, gap, :3] < 40).all()   # dimmed
+                assert (rgba[..., 3] == 0)[:, band].all()                            # no overlap any more
+    finally:
+        app.post("/api/edit", {"edits": [{"op": "map", "id": "left", "mapping": before}]})
+    assert stamps[0] != stamps[1]                                                    # a new picture for new regions
+    picked = run_js("return canvasOverlapUrl(canvasScene(STATE, \"left\"));", state)
+    assert picked == run_js("return canvasOverlapUrl(canvasScene(STATE, null));", state)   # not the selection's
+
+
+def test_the_overlap_picture_of_no_such_picture_is_not_found(app):
+    with pytest.raises(urllib.error.HTTPError) as e:
+        app.get("/api/canvas/overlap.png?picture=nothing&v=1")
+    assert e.value.code == 404

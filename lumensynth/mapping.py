@@ -535,6 +535,56 @@ def outline(m, steps=24):
     return out
 
 
+OVERLAP_SIDE = 512              # an Overlap picture's longest side, px (#464)
+
+
+def overlap_size(picture):
+    """An Overlap picture's (width, height) for an input picture of `picture` (w, h) px: its
+    longest side OVERLAP_SIDE, at the picture's aspect, at least 1 px a side."""
+    w, h = (max(1, int(v)) for v in picture)
+    k = OVERLAP_SIDE / max(w, h)
+    return max(1, round(w * k)), max(1, round(h * k))
+
+
+def _inside(points, size):
+    """Which pixels of a (w, h) picture a polygon of points (0..1 of it, any number) covers, by
+    each pixel's centre (even-odd): a (h, w) bool array."""
+    w, h = size
+    xs = (np.arange(w, dtype=np.float64) + 0.5) / w
+    ys = ((np.arange(h, dtype=np.float64) + 0.5) / h)[:, None]
+    inside = np.zeros((h, w), bool)
+    pts = [(float(x), float(y)) for x, y in points]
+    for (xi, yi), (xj, yj) in zip(pts, pts[-1:] + pts[:-1]):
+        if yi == yj:
+            continue                                    # a level edge crosses no row's ray
+        rows = (yi > ys) != (yj > ys)                   # (h, 1): the rows this edge spans
+        cross = (xj - xi) * (ys - yi) / (yj - yi) + xi  # (h, 1): where it crosses each
+        inside ^= rows & (xs < cross)
+    return inside
+
+
+def overlap_picture(polygons, size):
+    """The Overlap picture (GLOSSARY; #464) of one input picture at `size` (w, h) px, from
+    `polygons`: per Mapping, the input regions ("from", points 0..1) of its surfaces that count.
+    (count, which): count (h, w) uint8 how many Mappings show each pixel (0: a gap, 2 or more:
+    an Overlap), a Mapping's surfaces over each other counting once; which (h, w) uint64 a bit
+    per Mapping in `polygons`' order (the first 64), as scan.coverage gives for scans. Each
+    polygon is rasterized per pixel, so a turned region or one of any number of points counts
+    by its shape, not its bounding box."""
+    w, h = size
+    count = np.zeros((h, w), np.uint8)
+    which = np.zeros((h, w), np.uint64)
+    for i, shapes in enumerate(polygons):
+        shows = np.zeros((h, w), bool)
+        for points in shapes:
+            if len(points) >= 3:
+                shows |= _inside(points, size)
+        count += shows
+        if i < 64:
+            which |= shows.astype(np.uint64) << np.uint64(i)
+    return count, which
+
+
 def _apply_mask(m, op, edit):
     """A mask edit (one naming "mask", or map_order with "masks") applied to `m` (normalized, a
     copy): the mapping it leaves, normalized."""
