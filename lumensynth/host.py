@@ -305,6 +305,7 @@ from .params import Values
 from .params import to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
+from .programs import Programs
 from .ptz import ProfileStore
 from .ptz import PtzService
 from .receives import Receives
@@ -577,6 +578,7 @@ class Host:
         self.size = (int(size[0]), int(size[1]))
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
+        self.programs = Programs(self.ctx)      # the graphs' compiled programs, kept across edits (#509)
         if folder is not None:
             shader_import.prepare(folder)
         self._own_shader_dirs = shader_dirs is None      # the Shaders folder's: they follow it (set_shaders_folder)
@@ -734,8 +736,9 @@ class Host:
         gpu_warning  why that isn't the discrete GPU, or None
         errors       {instance id: message} for modules whose pass failed (each passes its main
                      input through, transparent black if none)
-        compiles     shader programs compiled for the loaded patch (loading compiles them all)
-                     and the live edits since (each compiles the edited patch, off air)
+        compiles     shader programs compiled for the loaded patch and the live edits since, off
+                     air: only those not kept from the patch running before (programs.py, #509),
+                     so an edit counts its new programs and a patch loaded again may count none
         runs         {instance id: passes run}, counting the warm-up run when the patch loaded
                      and when each live edit since did
         ran          the instance ids the last frame ran, sorted: what is on air or watched
@@ -872,7 +875,8 @@ class Host:
         receivers, Measurements, DMX and Stage white. Patch loads and live edits both build here, so a
         service's new need reaches both."""
         graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements,
-                      lambda: self.dmx, picture_wires=quality_module.LEVELS[self.quality].wires)
+                      lambda: self.dmx, picture_wires=quality_module.LEVELS[self.quality].wires,
+                      programs=self.programs)
         graph.stage_white = self._stage_white     # a patch load sets its own over it (stage_white's setter)
         graph.history_budget = self._history_budget
         graph.ffgl = self.ffgl
@@ -918,6 +922,7 @@ class Host:
         except BaseException:
             try:
                 graph.release()             # its own plugin instances too
+                self.programs.age()         # what it compiled isn't kept for good
             finally:
                 self.ffgl.restore(saved)    # the running patch's carry on as they were (#180)
                 self.unreadable, self.unread_text = carried
@@ -925,6 +930,7 @@ class Host:
         with self.lock:
             if self.graph is not None:
                 self.graph.release()
+            self.programs.age()
             self.graph, self.size = graph, size
             self._standins = {i for i, inst in instances.items() if inst.manifest.missing}   # (#430)
             self._map_history = {}
@@ -3398,6 +3404,7 @@ class Host:
             graph.take_over(old)
         except Exception:
             graph.release()
+            self.programs.age()                             # what it compiled isn't kept for good
             raise
         self.graph = graph                                  # the swap: the next frame runs it
         self._queued = [(point, graph.instances[q.id], pid, value)    # waiting Triggers and cuts
@@ -3406,6 +3413,7 @@ class Host:
         self._held = {id(graph.instances[q.id]): (graph.instances[q.id], ports)  # and so do held
                       for q, ports in self._held.values() if graph.instances.get(q.id) is not None}
         old.release()
+        self.programs.age()         # what only `old` drew with is spare for a few edits, then released
         return True
 
     def _main_ports(self, raw):
@@ -3774,6 +3782,7 @@ class Host:
         if self.graph is not None:
             self.graph.release()
             self.graph = None
+        self.programs.release()
         self.sends.release()
         self.receives.release()
         if self._own_ctx and self.ctx is not None:

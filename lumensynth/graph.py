@@ -113,6 +113,7 @@ from .manifest import MIX
 from .measurements import Measurements
 from .params import Values
 from .prelude import PRELUDE
+from .programs import Programs
 from .receives import Receives
 from .sends import Sends
 from .services import SERVICES
@@ -235,8 +236,8 @@ class Instance:
     samplers: dict = field(default_factory=dict)    # its pass's sampler uniforms in texture-unit order -> the port
                                                     # each reads (Graph._samplers), as of its last build
     sent: tuple = None                              # (its values, its field depths) as its pass last had them
-    uniforms: list = None                           # of its pass and each pass before it: ({name: uniform},
-                                                    # {name: the value last set}), made when first set (Graph._set)
+    uniforms: list = None                           # of its pass and each pass before it: (program, {name:
+                                                    # uniform}, {name: the value it last set}) (Graph._claim)
 
     @property
     def send(self):
@@ -319,11 +320,15 @@ class Graph:
     """A loaded patch, ready to run frames on `ctx` at `size`. Its Outputs send through `sends`
     (the host's senders, sends.py) and its source modules receive through `receives` (the
     host's receivers, receives.py). A DMX In reads DMX through `dmx`: called, it gives the
-    host's DMX source (Host.dmx, dmx.DmxIn), or None."""
+    host's DMX source (Host.dmx, dmx.DmxIn), or None. Its programs come from `programs` (the
+    host's Programs, programs.py: an edit's graph takes the running graph's in place of compiling
+    them again), or from its own."""
 
     def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None, dmx=None,
-                 picture_wires="f4"):
+                 picture_wires="f4", programs=None):
         self.ctx, self.size = ctx, tuple(size)
+        self._own_programs = programs is None
+        self.programs = Programs(ctx) if programs is None else programs
         self.picture_wires = picture_wires      # a picture wire's texture: "f4" or "f2" (quality.py)
         self.dmx = dmx if dmx is not None else (lambda: None)
         self.measurements = Measurements() if measurements is None else measurements   # the host's
@@ -398,13 +403,10 @@ class Graph:
                 drives += "".join(f"uniform sampler2D pass_{t};\n" for t in m.targets)
                 fragment = (_variant(m.fragment, 1, [0]) if m.per_port_pass
                             else _variant(_mixed(m.fragment) if m.mix else m.fragment, len(m.outputs), rendered))
-                self.compiles += 1
-                inst.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + fragment)
+                inst.program = self._program(PRELUDE + drives + fragment)
                 for n, p in enumerate(m.prepasses, 1):
                     try:
-                        self.compiles += 1
-                        prog = self.ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + drives + PASS_RUN
-                                                + _variant(p.fragment, 1, [0]))
+                        prog = self._program(PRELUDE + drives + PASS_RUN + _variant(p.fragment, 1, [0]))
                     except moderngl.Error as e:
                         raise moderngl.Error(f"pass {n} ({p.target}): {e}") from e
                     inst.prepasses.append((prog, self.ctx.vertex_array(prog, [])))
@@ -412,10 +414,8 @@ class Graph:
                 inst.error = f"{inst.label} didn't compile: {e}"
                 self._release_pass(inst)
         if inst.error is not None or inst.refused is not None:
-            self.compiles += 1
-            inst.program = self.ctx.program(vertex_shader=VERTEX,
-                                            fragment_shader=_passthrough(m.inputs[0].id if m.inputs else None,
-                                                                         1 if m.per_port_pass else len(rendered)))
+            inst.program = self._program(_passthrough(m.inputs[0].id if m.inputs else None,
+                                                      1 if m.per_port_pass else len(rendered)))
         inst.vao = self.ctx.vertex_array(inst.program, [])
         for i in rendered:
             port = m.outputs[i]
@@ -427,6 +427,7 @@ class Graph:
         else:
             inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
         inst.samplers = self._samplers(m)
+        self._claim(inst)
         for unit, name in enumerate(inst.samplers):
             self._set(inst, name, unit)
         for k, t in enumerate(m.targets):
@@ -439,12 +440,22 @@ class Graph:
         """The sampler uniforms of a module in texture-unit order, with the port they read."""
         return {**{"in_" + p.id: p.id for p in m.inputs}, **{"field_" + p.id: p.id for p in m.parameters if p.field}}
 
-    @staticmethod
-    def _release_pass(inst):
-        for obj in (inst.fbo, inst.vao, inst.program, *inst.port_fbos.values(),
-                    *(o for pair in inst.prepasses for o in reversed(pair))):
+    def _program(self, fragment):
+        """A program of a pass with `fragment` (its whole text), from the kept programs
+        (programs.py): another graph's if one has it, else compiled now (raises moderngl.Error)."""
+        compiled = self.programs.compiled
+        try:
+            return self.programs.take(self, vertex_shader=VERTEX, fragment_shader=fragment)
+        finally:
+            self.compiles += self.programs.compiled - compiled
+
+    def _release_pass(self, inst):
+        for obj in (inst.fbo, inst.vao, *inst.port_fbos.values(), *(vao for _, vao in inst.prepasses)):
             if obj is not None:
                 obj.release()
+        for program in (inst.program, *(program for program, _ in inst.prepasses)):
+            if program is not None:
+                self.programs.give_back(self, program)
         inst.fbo = inst.vao = inst.program = None
         inst.port_fbos, inst.prepasses, inst.uniforms, inst.sent = {}, [], None, None
 
@@ -466,23 +477,32 @@ class Graph:
             tex.repeat_x = tex.repeat_y = False
         return Target(textures, [self.ctx.framebuffer(color_attachments=[tex]) for tex in textures])
 
+    def _claim(self, inst):
+        """Before inst's pass sets uniforms and draws: its programs' uniforms as inst left them.
+        A program another graph's instance has drawn with since (an edit's graph takes the running
+        graph's programs: programs.py) gets every uniform set again: what inst set, the rest as
+        compiled, so nothing of the other instance's is left in it."""
+        if inst.uniforms is None:       # each program's uniforms are looked up once (finding one by name
+            inst.uniforms = [(program, {name: program[name] for name in program}, {})    # walks all of them)
+                             for program in (inst.program, *(p for p, _ in inst.prepasses)) if program is not None]
+        for program, members, last in inst.uniforms:
+            if not self.programs.claim(program, last):
+                self.programs.reset(program, but=last)
+                for name, value in last.items():
+                    members[name].value = value
+
     @staticmethod
     def _set(inst, name, value):
-        """Set a uniform of inst's pass, and of each pass before it that has it. A frame sets
-        over a thousand, so each program's uniforms are looked up once (finding one by name walks
-        all of them) and a plain value a uniform already holds isn't sent again."""
-        if inst.uniforms is None:
-            inst.uniforms = [({name: program[name] for name in program}, {})
-                             for program in (inst.program, *(p for p, _ in inst.prepasses)) if program is not None]
+        """Set a uniform of inst's pass, and of each pass before it that has it (after _claim). A
+        frame sets over a thousand, so a plain value a uniform already holds isn't sent again."""
         plain = type(value) in _PLAIN
-        for members, last in inst.uniforms:
+        for _, members, last in inst.uniforms:
             uniform = members.get(name)
             if uniform is None or (plain and name in last and last[name] == value
                                    and type(last[name]) is type(value)):
                 continue
             uniform.value = value
-            if plain:
-                last[name] = value
+            last[name] = value
 
     def advance(self, dt, beats=0.0, clock=None, measures=None):
         """Move every glide, rate parameter and modulator on by dt seconds, over which the master
@@ -666,6 +686,7 @@ class Graph:
 
     def _pass(self, inst, time):
         m = inst.manifest
+        self._claim(inst)
         for unit, port in enumerate(inst.samplers.values()):
             wired = inst.wires.get(port)
             source = self.through(wired) if wired else None
@@ -1009,3 +1030,6 @@ class Graph:
         self.no_history.release()
         if self._writer is not None:
             self._writer.release()
+        self.programs.drop(self)        # any a failed build took and never gave back
+        if self._own_programs:
+            self.programs.release()
