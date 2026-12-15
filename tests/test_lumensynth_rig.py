@@ -2,7 +2,7 @@
 Routers, routera and routerb, each with two Groups (Patterns into Interference, from the built-in
 Groups that were the built-in Looks, #246) on its inputs;
 their Program buses into the Mixer's A and B; the Mixer's picture, the Composition, into Video
-Out; and Viewers on A, B, the Composition and the last Preview. The old starter chain (two line
+Out; and Viewers on A, B, the Composition and Selected. The old starter chain (two line
 Patterns into Interference) ships as a built-in Group, Fringes, in the Group library.
 
 Time is the Host's own (set_time): the master clock runs at tap tempo's default 120 BPM, so beat
@@ -115,14 +115,14 @@ def test_each_router_has_two_looks_of_patterns_into_interference_and_a_spare_inp
         assert host.inputs(r) == ["input1", "input2", "input3"]
 
 
-def test_viewers_show_mixer_inputs_a_and_b_the_composition_and_the_last_preview(host):
+def test_viewers_show_mixer_inputs_a_and_b_the_composition_and_selected(host):
     frame(host, 0)
     viewers = host.viewers()
     shows = {v["follows"] + ":" + "/".join(v["shows"]): v for v in viewers.values()}
     patch = host.patch()
     assert len(viewers) == 4
     assert set(shows) == {"its_wire:routera/program", "its_wire:routerb/program", "output:mixer/picture",
-                          "last_preview:" + chain_on(patch, "routera", 2) + "/picture"}   # Router A's Preview
+                          "selected:" + chain_on(patch, "routera", 2) + "/picture"}   # Router A's Preview
     panes = [p for w in host.layout()["windows"] for p in json.dumps(w["root"]).split('"') if p.startswith("viewer:")]
     assert sorted(panes) == sorted("viewer:" + v for v in viewers)
     assert viewers["composition"]["output"] == {"id": "output1", "name": "Video Out"}     # what leaves Video Out (#401)
@@ -139,9 +139,9 @@ def test_an_effect_before_video_out_shows_in_the_composition_viewer(host):
 def test_the_rigs_instances_have_names_a_performer_reads(host):
     names = {i["id"]: i["name"] for i in host.patch()["instances"]}
     assert {k: names[k] for k in ("routera", "routerb", "mixer", "output1", "viewer_a", "viewer_b",
-                                  "composition", "last_preview")} == {
+                                  "composition", "selected")} == {
         "routera": "Router A", "routerb": "Router B", "mixer": "Mixer", "output1": "Video Out",
-        "viewer_a": "Viewer A", "viewer_b": "Viewer B", "composition": "Composition", "last_preview": "Last preview"}
+        "viewer_a": "Viewer A", "viewer_b": "Viewer B", "composition": "Composition", "selected": "Selected"}
 
 
 def test_the_rigs_own_layout_names_only_panes_the_page_has(host):

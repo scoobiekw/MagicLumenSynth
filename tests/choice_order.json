@@ -112,6 +112,6 @@
     "highlights": ["clip", "roll_off"]
   },
   "viewer": {
-    "follows": ["its_wire", "last_preview", "output"]
+    "follows": ["its_wire", "selected", "output"]
   }
 }
