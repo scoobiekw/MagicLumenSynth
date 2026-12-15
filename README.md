@@ -121,6 +121,11 @@ zips included, with the textures folder beside them. A patch carries a preset's 
 NestDrop itself instead, receive its Spout output with **Texture In**. `lumensynth/milkdrop_sources.py`
 says how a preset maps onto the graph, and the ADR what the renderer can't do yet.
 
+**File > Shader manager…** shows a pane listing every shader, plugin and preset the Shaders folder
+holds (and the FFGL folders you added), by kind and folder, searched by name, credit and category.
+Double-click one or press **Add** to put it in the middle of the node graph, or drag it onto the
+graph or onto a wire.
+
 **Tests:**
 
 ```bash

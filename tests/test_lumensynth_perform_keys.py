@@ -41,7 +41,7 @@ def test_the_shortcuts_dialog_shows_a_heading_row():
 
 def page_functions():
     page = open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8").read()
-    found = [re.search(rf"^function {name}\(.*?^}}$", page, re.S | re.M) for name in ("isBusRouter", "performKey", "performRouter")]
+    found = [re.search(rf"^function {name}\(.*?^}}$", page, re.S | re.M) for name in ("isTyping", "isBusRouter", "performKey", "performRouter")]
     assert all(found)
     return "\n".join(f.group(0) for f in found)
 

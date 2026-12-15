@@ -279,6 +279,19 @@
   #groups .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
   #groups .chip.on { outline: 1px solid var(--accent); }
   #groups .folder { flex-basis: 100%; color: var(--dim); font-size: 11px; margin-top: 3px; }
+  #shaders { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }   /* #472 */
+  #shaders .shader-find { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+  #shaders .shader-find input { flex: 1; min-width: 0; }
+  #shaders .shader-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
+  #shaders .shader-list { flex: 3 1 0; min-width: 0; overflow: auto; position: relative; border: 1px solid var(--line); border-radius: 4px; }
+  #shaders .shader-rows { position: relative; }
+  #shaders .shader-row { position: absolute; left: 0; right: 0; box-sizing: border-box; line-height: 22px; font-size: 12px;
+                         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; }
+  #shaders .shader-row.head { color: var(--dim); font-size: 11px; cursor: default; }
+  #shaders .shader-row.on { background: rgba(255, 255, 255, .08); outline: 1px solid var(--accent); outline-offset: -1px; }
+  #shaders .shader-details { flex: 2 1 0; min-width: 120px; overflow: auto; font-size: 12px; }
+  #shaders .shader-details .name { font-weight: 600; margin-bottom: 4px; }
+  #shaders .shader-details > div { margin: 2px 0; overflow-wrap: anywhere; }
   #groups .msg { color: var(--dim); font-size: 12px; }
   #graph .node.group-box.swapover .frame { stroke: var(--accent); stroke-width: 2; }   /* a library Group dragged onto it: Swap */
   #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
@@ -2287,6 +2300,7 @@ function render(s) {
                               `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi, s.instances);
   groupLibraryPanel.update(s);
+  shaderManagerPanel.update(s);
   dmxPanel.update(s);
   audioPanel.update();
   mappingPane.update(s);
@@ -2312,6 +2326,55 @@ function renderFps(f) {
     : `  ·  ${f.actual.toFixed(1)} / ${f.target} fps${f.setting === "auto" ? " (auto)" : ""}  ·  render ${f.render_ms.toFixed(1)} / ${(1000 / f.target).toFixed(1)} ms`;
 }
 
+// Keys (#204, docs/adr/0010): every bound key comes from the host's table of Actions (keys.py,
+// sent with the menu: menu.py build's "keys"); a handler registers by Action id (keyBindings.on)
+// and one dispatcher runs it. So far the Global scope's (whatever has the focus, a text field
+// too); the panes' keys join it in #452 and #453. An Action with no handler of its own runs the
+// menu item of that action, if this window's menu has it, enabled.
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
+function isTyping(t) {      // a field the key types into: no pane's or Performing key acts there
+  return !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
+}
+// Whether a keydown is `binding` (keys.py: "Mod+Shift+S"): exactly its modifiers held (Mod: Cmd
+// on a Mac, else Ctrl); a letter by the character, a digit by the key (top row or number pad),
+// a named key by e.code. A letter goes by its place (e.code) only on a layout whose key isn't a
+// Latin letter (Russian, Greek), as the browsers' own Ctrl+C does.
+function keyMatches(binding, e, mac) {
+  const parts = binding.split("+"), key = parts.pop(), has = m => parts.includes(m);
+  const ctrl = has("Ctrl") || (has("Mod") && !mac), meta = has("Meta") || (has("Mod") && mac);
+  if (!!e.ctrlKey !== ctrl || !!e.metaKey !== meta || !!e.altKey !== has("Alt") || !!e.shiftKey !== has("Shift")) return false;
+  if (/^[A-Z]$/.test(key)) {                // a layout without Latin letters: by the key's place
+    return /^[a-z]$/i.test(e.key || "") ? e.key.toUpperCase() === key : e.code === "Key" + key;
+  }
+  if (/^[0-9]$/.test(key)) return e.code === "Digit" + key || e.code === "Numpad" + key;
+  return e.code === key;
+}
+// The id of the Action in `table` (keys.py's) that a keydown runs among `scopes`, or null. A held
+// key's repeats run only an Action that repeats.
+function keyAction(table, e, scopes, mac) {
+  for (const a of table) {
+    if (scopes.includes(a.scope) && (!e.repeat || a.repeats) && a.keys.some(k => keyMatches(k, e, mac))) return a.id;
+  }
+  return null;
+}
+const keyBindings = (() => {
+  const handlers = {};
+  let table = [];
+  function onKey(e) {
+    const id = keyAction(table, e, ["global"], MAC);
+    if (!id) return;
+    const ran = handlers[id] ? (handlers[id](e), true) : menubar.runAction(id);
+    if (ran === false) return;              // not in this window's menu (a pane window's Ctrl+S)
+    e.preventDefault();
+    e.stopPropagation();                    // not a pane's key too (the node graph's B under Ctrl+Shift+B)
+  }
+  return {
+    on(id, fn) { handlers[id] = fn; },
+    set(t) { table = t || []; },
+    start() { addEventListener("keydown", onKey, true); },     // capture: before any pane's own
+  };
+})();
+
 // The Performing keys (#399; menu.py PERFORMING_KEYS lists them in Help > Keyboard shortcuts):
 // Space takes on a Bus router, 1-9 put an input on its Preview, Shift+1-9 cut one to its Program
 // (at its quantize point, as its buttons do), T taps the tempo. Each sends what the page's own
@@ -2325,7 +2388,7 @@ let lastBusRouter = null;       // the Bus router selected or used last (perform
 function performKey(e, router) {           // router: the Bus router's instance (state's), or null
   const t = e.target;
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return null;
-  if (/INPUT|SELECT|TEXTAREA/.test(t.tagName) || t.isContentEditable || (t.closest && t.closest("dialog"))) return null;
+  if (isTyping(t) || (t.closest && t.closest("dialog"))) return null;
   if (e.code === "KeyT" && !e.shiftKey) return t.closest && t.closest(".map-stage") ? null : [CFG.control.tap];
   if (!router) return null;
   if (e.code === "Space" && !e.shiftKey) return [paramAddress(router.id, "take"), 1];
@@ -2409,19 +2472,10 @@ async function boot() {
   $("tap").onclick = () => send(CFG.control.tap);
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
-  document.addEventListener("keydown", e => {         // Full Screen off, and on again (Resolume's key)
-    if (e.key.toLowerCase() === "d" && e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey) {
-      e.preventDefault();
-      send(CFG.control.fullscreen_toggle);
-    }
-  }, true);
-  document.addEventListener("keydown", e => {         // the Blackout (#433), whatever has the focus
-    if (e.key.toLowerCase() === "b" && e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey && !e.repeat) {
-      e.preventDefault();
-      e.stopPropagation();                            // not a pane's B (the node graph's Bypass)
-      send(CFG.control.blackout);
-    }
-  }, true);
+  keyBindings.set(CFG.keys);                          // until the menu brings it, kept fresh
+  keyBindings.on("outputs_toggle", () => send(CFG.control.fullscreen_toggle));     // Resolume's key
+  keyBindings.on("blackout", () => send(CFG.control.blackout));
+  keyBindings.start();
   $("blackoutBadge").onclick = () => send(CFG.control.blackout);
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };
   showMidiLearn();
@@ -2466,7 +2520,7 @@ const menubar = (() => {
   let model = null, open = [], tops = [];       // open: the menus shown, outermost first: {ul, items, index}
   let search = null;                        // a searchable popup's (#435): {all: its items, query, x, y}
   const MAX_FOUND = 30;
-  const load = async () => { model = await api(`/api/menu?window=${encodeURIComponent(WINDOW)}`); return model; };
+  const load = async () => { model = await api(`/api/menu?window=${encodeURIComponent(WINDOW)}`); keyBindings.set(model.keys); return model; };
   const shown = items => (items || []).filter(i => !i.app_window || inApp());
   const moved = e => e.movementX || e.movementY;      // a real move, not the page changing under a still mouse
   function drawTops() {
@@ -2571,14 +2625,7 @@ const menubar = (() => {
     const key = e.key;
     altAlone = key === "Alt" && !e.repeat;
     if (!open.length) {
-      if (key === "F10") { e.preventDefault(); openTop(0); return; }
-      const combo = (e.ctrlKey || e.metaKey ? "Ctrl+" : "") + (e.shiftKey ? "Shift+" : "") +
-                    (key.length === 1 ? key.toUpperCase() : key);
-      const action = SHORTCUT_ACTIONS[combo];
-      const it = action && findAction(action);  // only what this window's menu has
-      if (!it || (it.app_window && !inApp()) || it.enabled === false) return;
-      e.preventDefault();
-      run(it);
+      if (key === "F10") { e.preventDefault(); openTop(0); }
       return;
     }
     const level = open[open.length - 1], top = open[0].top;
@@ -2605,8 +2652,15 @@ const menubar = (() => {
       else if (top != null) openTop((top - 1 + tops.length) % tops.length);
     } else if (key === "Enter" || key === " ") { e.preventDefault(); choose(level, level.index); }
   }
-  // the menu's shortcuts (menu.py shows them); Delete is the node graph pane's own key
-  const SHORTCUT_ACTIONS = {"Ctrl+N": "patch_new", "Ctrl+S": "save", "Ctrl+Shift+S": "save_as", "F11": "fullscreen"};
+  // A key's Action (keyBindings) that is this window's menu item: run it as a click would, if it
+  // has it, enabled; false if not.
+  function runAction(action) {
+    const it = findAction(action);
+    if (!it || (it.app_window && !inApp()) || it.enabled === false) return false;
+    closeAll();
+    run(it);
+    return true;
+  }
   function findAction(action, items) {      // the item an action's shortcut stands for (its confirm, its args)
     for (const it of items || (model ? model.menus.flatMap(m => m.items) : [])) {
       if (it.action === action) return it;
@@ -3221,7 +3275,7 @@ const menubar = (() => {
     if (opts && opts.search) search = {all: items, query: "", x, y};
     show(items, x, y, null);
   }
-  return {start, refresh, popup, dialog, editShaderCode};
+  return {start, refresh, popup, dialog, editShaderCode, runAction};
 })();
 // ---------------------------------------------------------------- updates
 // The update check (updater.py) runs in the host when the app starts, on its own thread; the main
@@ -3448,6 +3502,7 @@ const audioPanel = (() => {
 // canvas, a wire or an input port) or choose one and Add it. File > Import Group… and Export Group
 // read and write a Group file (the app window's file dialogs; a browser's file picker and download).
 const GROUP_DRAG = "text/x-group";
+const MODULE_DRAG = "text/x-module";        // a module's id, dragged from the Shader manager (#472)
 // Swap (swap.py, #246): a Group's inside becomes a library Group's; it keeps its id, name and the
 // wires on its ports, so its Controls' addresses and MIDI maps keep working. One undo step.
 const swapGroup = (gid, name) => send(CFG.control.swap.replace("{instance}", gid), name);
@@ -3587,6 +3642,153 @@ const groupLibraryPanel = (() => {
       if (inPatch.some(([id]) => id === keep)) onto.value = keep;
     }
     buttons(s);
+  }
+  return {update};
+})();
+// ---------------------------------------------------------------- the Shader manager (#472)
+// A pane (layout "shaders", hidden until File > Shader manager… shows it) listing what the Shaders
+// folder holds, and the FFGL folders added by hand, by kind and folder (GET /api/shaders:
+// shader_manager.py), searched by name, credit and category. Only the rows in view are drawn,
+// so thousands stay quick. Add (or a double-click, or Enter) places the chosen one in the middle
+// of the node graph's view; dragging a row onto the graph places it there, or onto the wire it
+// is dropped on.
+const shaderManagerPanel = (() => {
+  const ROW = 22;                           // px a row of the list
+  let box = null, find, count, list, inner, details, add, msg, rows = [], chosen = null;
+  let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false;
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  function build() {
+    box = el("div", {className: "box", id: "shaders"});
+    box.append(el("h2", {textContent: "Shader manager"}));
+    const top = el("div", {className: "shader-find"});
+    find = el("input", {type: "search", placeholder: "Search name, credit, category",
+                        title: "Every word must be in its name, credit or categories"});
+    find.oninput = () => { clearTimeout(timer); timer = setTimeout(look, 150); };
+    count = el("span", {className: "unit"});
+    top.append(find, count);
+    const body = el("div", {className: "shader-body"});
+    list = el("div", {className: "shader-list", tabIndex: 0,
+                      title: "Double-click (or Add) to add it to the node graph, or drag it onto the graph or a wire"});
+    inner = el("div", {className: "shader-rows"});
+    list.append(inner);
+    list.onscroll = draw;
+    list.onkeydown = e => {
+      const items = rows.filter(r => r.entry), at = items.findIndex(r => r.entry.id === chosen);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const next = items[Math.max(0, Math.min(items.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
+        if (next) choose(next.entry.id, true);
+      } else if (e.key === "Enter" && chosen) { e.preventDefault(); place(chosen); }
+    };
+    details = el("div", {className: "shader-details"});
+    body.append(list, details);
+    add = el("button", {textContent: "Add", title: "Add the chosen one to the middle of the node graph's view"});
+    add.onclick = () => { if (chosen) place(chosen); };
+    msg = el("div", {className: "msg"});
+    const bar = el("div", {className: "presets"});
+    bar.append(add);
+    box.append(top, body, bar, msg);
+    new ResizeObserver(draw).observe(list);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  async function place(id) {
+    msg.textContent = "";
+    if (!window.graphAddModule) return;
+    const r = await window.graphAddModule(id);
+    if (r && r.ok === false) msg.textContent = r.error || "Can't add it";
+  }
+  async function look() {
+    const q = find.value.trim(), want = q + "\n" + sig;
+    if (busy) return;
+    busy = true;
+    try {
+      let r;
+      try { r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q))).json(); }
+      catch (err) { r = {ok: false, error: "Couldn't list them: " + err.message}; }
+      asked = want;                         // a failure isn't asked again until the search or the shaders change
+      if (!r.ok) { msg.textContent = r.error || ""; return; }
+      msg.textContent = "";
+      shown = r.shaders;
+      count.textContent = q ? `${shown.length} of ${r.total}` : `${r.total}`;
+      fill();
+    } finally {
+      busy = false;
+      if (find.value.trim() + "\n" + sig !== asked) look();     // typed (or rescanned) meanwhile
+    }
+  }
+  function fill() {                         // rows: a heading per kind and folder, then its entries
+    rows = [];
+    let kind = null, folder = null;
+    for (const e of shown) {
+      const f = e.folder.join(" / ");
+      if (e.kind !== kind) { rows.push({head: e.kind, level: 0}); kind = e.kind; folder = ""; }
+      if (f !== folder) { if (f) rows.push({head: f, level: 1}); folder = f; }
+      rows.push({entry: e, level: f ? 2 : 1});
+    }
+    if (!shown.some(e => e.id === chosen)) chosen = null;
+    inner.style.height = rows.length * ROW + "px";
+    draw();
+    describe();
+  }
+  function draw() {
+    if (!box || !inner) return;
+    const first = Math.max(0, Math.floor(list.scrollTop / ROW) - 5);
+    const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight) / ROW) + 5);
+    inner.textContent = "";
+    for (let n = first; n < last; n++) {
+      const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && r.entry.id === chosen ? " on" : "")});
+      Object.assign(row.style, {top: n * ROW + "px", height: ROW + "px", paddingLeft: 4 + r.level * 12 + "px"});
+      if (r.head) row.textContent = r.head;
+      else {
+        const e = r.entry;
+        row.textContent = e.name;
+        if (e.credit) row.append(el("span", {className: "unit", textContent: " " + e.credit}));
+        row.title = `${e.name} (${e.id} ${e.version})${e.file ? "\n" + e.file : ""}`;
+        row.draggable = true;
+        row.dataset.id = e.id;
+        row.onclick = ev => (ev.detail === 2 ? place(e.id) : choose(e.id));     // a double-click adds it
+        row.ondragstart = ev => { ev.dataTransfer.setData(MODULE_DRAG, e.id); ev.dataTransfer.effectAllowed = "copy"; };
+      }
+      inner.append(row);
+    }
+    if (!rows.length && shown) inner.append(el("div", {className: "msg", textContent: find.value.trim()
+      ? "None found" : "Nothing in the Shaders folder yet: File > Import shaders brings some in"}));
+  }
+  function choose(id, reveal) {
+    chosen = id;
+    if (reveal) {
+      const n = rows.findIndex(r => r.entry && r.entry.id === id);
+      if (n * ROW < list.scrollTop) list.scrollTop = n * ROW;
+      else if ((n + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (n + 1) * ROW - list.clientHeight;
+      draw();
+    }
+    for (const row of inner.children) row.classList.toggle("on", row.dataset.id === id);    // no redraw: a
+    describe();                             // double-click's second click lands on the same row
+  }
+  function describe() {
+    const e = (shown || []).find(e => e.id === chosen);
+    add.disabled = !e;
+    details.textContent = "";
+    if (!e) return details.append(el("div", {className: "unit", textContent: "Choose one to see what it is"}));
+    details.append(el("div", {className: "name", textContent: e.name}));
+    const line = (label, text) => { if (text) { const d = el("div"); d.append(el("span", {className: "unit", textContent: label + " "}), text); details.append(d); } };
+    line("Kind", e.kind + (e.folder.length ? " / " + e.folder.join(" / ") : ""));
+    line("Module", `${e.id} ${e.version}`);
+    line("Credit", e.credit);
+    line("Categories", e.categories);
+    line("On disk", e.file || "no: carried by a patch");
+    if (e.added) line("From", "a folder added in File > FFGL plugins");
+    if (e.description) details.append(el("p", {className: "about", textContent: e.description}));
+  }
+  function update(s) {
+    if (!box) build();
+    if (box.offsetParent === null) return;  // not on screen: nothing to ask
+    const mods = (s.graph || {}).modules;
+    if (mods && mods !== seen) {            // what is offered changed (a rescan, an import): ask again
+      seen = mods;
+      sig = mods.filter(m => m.kind).map(m => `${m.id} ${m.version} ${m.folder.join("/")}`).join("|");
+    }
+    if (!busy && (shown === null || find.value.trim() + "\n" + sig !== asked)) look();
   }
   return {update};
 })();
@@ -5856,7 +6058,7 @@ const graphPane = (() => {
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
     // Tab opens the selected Group, else the add menu at the pointer, ready to type (#435); Esc goes back out of a Group
     view.addEventListener("keydown", e => {
-      if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Tab" && !e.shiftKey && selected.size === 1 && groupById([...selected][0])) {
         e.preventDefault(); e.stopPropagation(); openGroup([...selected][0]);
       } else if (e.key === "Tab" && !e.shiftKey && graph) {
@@ -5864,13 +6066,13 @@ const graphPane = (() => {
       } else if (e.key === "Escape" && opened) { e.preventDefault(); e.stopPropagation(); openGroup(null); }
     });
     view.addEventListener("keydown", e => {
-      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !isTyping(e.target)) {
         e.preventDefault(); e.stopPropagation(); fitAll();
       }
     });
     root.addEventListener("keydown", e => {   // the pane's own Undo and Redo (a Mapping's are its pane's)
       const k = e.key.toLowerCase();
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTyping(e.target)) return;
       if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
       else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
     });
@@ -5882,6 +6084,9 @@ const graphPane = (() => {
       addMenu(e);
     });
     view.addEventListener("dragover", e => {
+      if (graph && e.dataTransfer.types.includes(MODULE_DRAG)) {   // a shader from the Shader manager (#472)
+        e.preventDefault(); e.dataTransfer.dropEffect = "copy";
+      }
       if (graph && e.dataTransfer.types.includes(GROUP_DRAG)) {
         e.preventDefault(); e.dataTransfer.dropEffect = "copy";
         const t = groupDrop(e.target);
@@ -5890,6 +6095,12 @@ const graphPane = (() => {
     });
     view.addEventListener("dragleave", e => { if (e.target === view) markSwap(null); });
     document.addEventListener("dragend", () => markSwap(null));
+    view.addEventListener("drop", e => {    // a shader from the Shader manager: its box at the drop, onto a wire dropped on
+      const module = e.dataTransfer.getData(MODULE_DRAG);
+      if (!module || !graph) return;
+      e.preventDefault();
+      addModule(module, point(e), e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null);
+    });
     view.addEventListener("drop", e => {    // a Group from the Group library pane
       const name = e.dataTransfer.getData(GROUP_DRAG);
       if (!name || !graph) return;
@@ -5917,15 +6128,15 @@ const graphPane = (() => {
     });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
-          && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
+          && !isTyping(e.target)) { e.preventDefault(); removeSelected(); }
       else if (e.key.toLowerCase() === "b" && !e.ctrlKey && !e.metaKey && !e.altKey && selected.size
-               && root.closest("#tiles") && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+               && root.closest("#tiles") && !isTyping(e.target)) {
         e.preventDefault(); bypassSelected();         // #397: in and out with one key
       }
     });
     // Copy, Paste and Duplicate while the graph has the focus (elsewhere the keys are the page's)
     view.addEventListener("keydown", e => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTyping(e.target)) return;
       const k = e.key.toLowerCase();
       if (k === "c" && !e.shiftKey) { e.preventDefault(); copySelected(); }
       else if (k === "d" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); duplicateSelected(); }
@@ -5949,14 +6160,7 @@ const graphPane = (() => {
   function addMenu(e) {
     const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
-    const add = module => {
-      const m = (graph.modules || []).find(m => m.id === module);
-      const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
-      const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
-      const was = [...selected].join("\n");            // a box clicked meanwhile keeps the selection
-      edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
-        .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); });
-    };
+    const add = module => addModule(module, p, wire);
     const at = [Math.round(p.x), Math.round(p.y)];
     const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
                                          : it.library_group ? {label: it.label, title: it.title,     // a library Group
@@ -5971,6 +6175,16 @@ const graphPane = (() => {
     const at = pointerAt || {clientX: r.left + r.width / 2, clientY: r.top + r.height / 2};
     const under = document.elementFromPoint(at.clientX, at.clientY);
     addMenu({...at, target: under && under.classList.contains("hit") ? under : svg});
+  }
+  // a module's new box centred on p (graph units), onto `wire` ([instance, input]) if given: the
+  // add menu's, the Shader manager's Add and its drop (#472)
+  function addModule(module, p, wire) {
+    const m = (graph.modules || []).find(m => m.id === module);
+    const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
+    const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
+    const was = [...selected].join("\n");            // a box clicked meanwhile keeps the selection
+    return edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
+      .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); return r; });
   }
   function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;
@@ -6465,6 +6679,13 @@ const graphPane = (() => {
   window.graphGroup = () => groupSelected();
   window.graphUngroup = () => ungroupSelected();
   window.graphPlaceGroup = name => placeGroup(name, pasteAt(), {});     // the Group library pane's Add
+  let lastAdd = null;                       // where the Shader manager's Add last put one, and how many there
+  window.graphAddModule = module => {        // the Shader manager's Add: the view's middle (or the pointer, still
+    if (!graph) return Promise.resolve({ok: false, error: "No patch is running"});    // over the graph), each
+    const [x, y] = pasteAt();                // Add in a row a step down and right of the last, not on top of it
+    lastAdd = lastAdd && lastAdd.x === x && lastAdd.y === y ? {x, y, n: lastAdd.n + 1} : {x, y, n: 0};
+    return addModule(module, {x: x + lastAdd.n * 30, y: y + lastAdd.n * 30}, null);
+  };
   window.graphPlaceModule = async module => {   // Paste Shadertoy shader's Add and place: onto the selected
     const middle = [Math.round((view.clientWidth / 2 - cam.tx) / cam.k), Math.round((view.clientHeight / 2 - cam.ty) / cam.k)];
     const instance = {module, position: middle}, inside = opened ? {group: opened} : {};

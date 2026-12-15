@@ -568,7 +568,7 @@ class Plugins:
                 with ffgl.LOADING:      # what is cached of it as it's read (a retry may be clearing it)
                     entry["bad"] = "bad" in self.cache.get(path, {})
                     info = self.read(path)
-                m = replace(manifest(info), folder=self._place(path, dirs))
+                m = replace(manifest(info), folder=self._place(path, dirs), file=str(path))
                 entry["name"] = m.name
                 if (m.id, m.version) in ids:
                     entry["error"] = f"another plugin file has its id ({m.id} {m.version})"

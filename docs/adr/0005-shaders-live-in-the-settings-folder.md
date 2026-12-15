@@ -61,3 +61,5 @@ what was offered changed with what other apps installed.
 - A plugin copied alone may miss a file it loads from beside it; copying its folder in keeps them
   together.
 - Two shaders of one name in different folders are still one module id: the first found wins.
+- Culling what the folder holds (hiding, favourites, deleting, moving between folders) is the
+  Shader manager's: docs/adr/0012. Its marks are kept in the Shaders folder by module id.

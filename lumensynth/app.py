@@ -169,6 +169,8 @@ HTTP API (JSON in and out):
                               "rate", "quiet"}]} (dmx.DmxIn.monitor), or None}
   POST /api/dmx               {"settings"}: keep the DMX settings (settings.write_dmx) and listen as
                               they say; {"ok", "settings"} or {"ok": false, "error"}
+  GET  /api/shaders[?q=]      the Shader manager pane (shader_manager.py, #472): {"ok", "shaders":
+                              the entries the words of q are found in, "total": how many there are}
   GET  /api/audio[?devices=1] the Audio pane: {"settings" (settings.read_audio), "defaults",
                               "devices" (audio.devices: inputs, then output devices, kind
                               "output"; only with devices=1, else None), "status": {"capturing",
@@ -268,6 +270,7 @@ from . import combine as combine_module
 from . import first_run
 from . import groups
 from . import history as history_module
+from . import keys
 from . import layout
 from . import logfile
 from . import mapping as mapping_module
@@ -277,6 +280,8 @@ from . import node_graph
 from . import quality
 from . import scan as scan_module
 from . import settings
+from . import shader_folders
+from . import shader_manager
 from . import shader_sources
 from . import stall
 from . import store
@@ -588,6 +593,7 @@ class App:
         self._ready = threading.Event()
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
+        self._shaders = None                    # the Shader manager's list: ((the registry, its revision, folder), entries)
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.gamepad = None
         self.oscquery = None
@@ -858,6 +864,7 @@ class App:
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
+                "keys": keys.table(),       # the Global keys work before the menu loads (the menu keeps it fresh)
                 "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
@@ -1190,6 +1197,18 @@ class App:
         if pasted is None:
             return {"ok": False, "error": f"{iid} isn't a box of a pasted Shadertoy shader"}
         return {"ok": True, "module": inst.manifest.id, "name": pasted[0], "tabs": pasted[1]}
+
+    @needs_host
+    def shaders(self, host, text=""):
+        """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
+        for `text`, "total": every one's count}."""
+        with host.lock:                     # built again only after a rescan or an add (Registry.revision)
+            key = (id(host.registry), host.registry.revision, host.folder)
+            if self._shaders is None or self._shaders[0] != key:
+                where = shader_folders.folders(host.folder) if host.folder is not None else None
+                self._shaders = (key, shader_manager.entries(host.registry, where))
+            found = self._shaders[1]
+        return {"ok": True, "shaders": shader_manager.search(found, text), "total": len(found)}
 
     @needs_host
     def import_shaders(self, host, body=None):
@@ -1833,6 +1852,8 @@ def _handler(app):
             if path == "/api/dmx":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
+            if path == "/api/shaders":
+                return self._json(app.shaders(urllib.parse.parse_qs(query).get("q", [""])[0]))
             if path == "/api/audio":
                 return self._json(app.audio_get(urllib.parse.parse_qs(query).get("devices", [""])[0] == "1"))
             if path == "/api/scan/view.png":
