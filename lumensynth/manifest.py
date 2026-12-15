@@ -317,7 +317,7 @@ class Manifest:
 
     def __post_init__(self):
         own = any(p is not BYPASS and p.id.lower() == BYPASS.id for p in self.parameters)
-        if self.outputs and not own and not OUTPUT_SERVICES & set(self.services) \
+        if self.outputs and not own and not OUTPUT_SERVICES & set(self.services) and self.missing is None \
                 and (not self.parameters or self.parameters[-1] is not BYPASS):
             object.__setattr__(self, "parameters", (*(p for p in self.parameters if p is not BYPASS), BYPASS))  # last
 

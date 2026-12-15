@@ -569,6 +569,7 @@ class Host:
         self.ffgl_hints = {}                    # FFGL module id -> what a patch keeps of it (hint)
         self.unreadable = {}                    # shader module id -> why the text a patch carries can't be read
         self.unread_text = {}                   # and that text, {version: embedded}, which saving keeps
+        self._standins = set()                  # ids of the stand-ins the patch opened with (missing.py)
         self.registry = Registry(module_dirs or (MODULES_DIR,), shader_dirs,
                                  lambda dirs: shader_sources.find(dirs) + self.plugins.modules())
         self.graph = None
@@ -818,7 +819,7 @@ class Host:
             except ManifestError as e:
                 if not isinstance(mid, str) or not mid or isinstance(e, NewerModule):    # update to open it
                     raise
-                why = missing_module.why(mid, version, e, self.unreadable.get(mid))
+                why = missing_module.why(mid, version, e, self.unreadable.get(mid), mid in self.registry.ids())
                 return missing_module.placeholder(mid, version, why, inputs, outputs)
         try:
             return self.registry.get(mid, version)
@@ -861,11 +862,17 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
-        self.add_shaders(patch.get("shaders"))
-        self.add_plugin_hints(patch.get("ffgl"))
-        instances = self._instances(patch)
-        settings = self._patch_settings(patch, instances)   # before renew: nothing after warm-up can fail (#208)
-        graph = self._new_graph(size, instances)
+        carried = self.unreadable, self.unread_text     # the running patch's, back if this one fails
+        self.unreadable, self.unread_text = {}, {}      # this patch's carried shaders that can't be read (#430)
+        try:
+            self.add_shaders(patch.get("shaders"))
+            self.add_plugin_hints(patch.get("ffgl"))
+            instances = self._instances(patch)
+            settings = self._patch_settings(patch, instances)   # before renew: nothing after warm-up can fail (#208)
+            graph = self._new_graph(size, instances)
+        except BaseException:
+            self.unreadable, self.unread_text = carried
+            raise
         saved = self.ffgl.checkpoint()
         self.ffgl.renew()                   # a patch loaded (again) starts its plugins afresh
         try:
@@ -877,11 +884,13 @@ class Host:
                 graph.release()             # its own plugin instances too
             finally:
                 self.ffgl.restore(saved)    # the running patch's carry on as they were (#180)
+                self.unreadable, self.unread_text = carried
             raise
         with self.lock:
             if self.graph is not None:
                 self.graph.release()
             self.graph, self.size = graph, size
+            self._standins = {i for i, inst in instances.items() if inst.manifest.missing}   # (#430)
             self._map_history = {}
             self._map_selected.clear()
             self._map_marks.clear()
@@ -936,7 +945,8 @@ class Host:
                 ranges = {**copy.deepcopy(kept.get("range", {})), **v.range_settings()}
                 instances.append({
                     **copy.deepcopy(inst.extra), "id": inst.id, "module": inst.manifest.id,
-                    "version": inst.manifest.version, "name": inst.name, "seed": inst.seed,
+                    **({"version": inst.manifest.version} if inst.manifest.version else {}),    # (a stand-in's
+                    "name": inst.name, "seed": inst.seed,                                       # may have none)
                     "params": {**copy.deepcopy(kept.get("params", {})),
                                **{p.id: v.targets[p.id] for p in inst.manifest.parameters
                                   if p.type != "trigger" and (not p.follows or p.id in v.overrides)}},
@@ -3036,8 +3046,8 @@ class Host:
             if raw["id"] not in had and raw["id"] in HOST_IDS:
                 raise ManifestError(f"{raw['id']!r} is the host's own (its addresses), not an instance id")
         instances = self._instances(edited)
-        for iid, inst in instances.items():         # a stand-in only keeps the place of one a patch had (#430)
-            if iid not in had and inst.manifest.missing:
+        for iid, inst in instances.items():         # a stand-in only keeps the place of one the patch
+            if iid not in had and iid not in self._standins and inst.manifest.missing:     # opened with (#430)
                 raise ManifestError(inst.manifest.missing)
         if threading.get_ident() != self._gl_thread:
             self._pending_edits.append((list(edits), label))
@@ -3072,6 +3082,9 @@ class Host:
 
     def _main_ports(self, raw):
         """(main input, main output) port ids of a patch instance's module (node_graph.main_ports)."""
+        inst = self.graph.instances.get(raw.get("id")) if self.graph is not None else None
+        if inst is not None and inst.manifest.missing:      # a stand-in: its ports are its wires' (#430)
+            return node_graph.main_ports(inst.manifest)
         return node_graph.main_ports(self.module_of(raw))
 
     def add_instance(self, instance):

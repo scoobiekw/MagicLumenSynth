@@ -134,3 +134,48 @@ def test_the_instance_becomes_the_shader_once_it_turns_up(ctx, tmp_path):
         assert fx.values.targets["gain"] == 0.25        # with the values the patch kept
         red = ((0.25 + 0.055) / 1.055) ** 2.4                # the shader's 0.25, sRGB, as the host keeps it
         assert host.read_output("fx")[0, 0, :3] == pytest.approx([red, 0, 0], abs=0.01)
+
+
+def test_deleting_a_stand_in_can_be_undone(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(gone_patch())
+        host.apply_edits([{"op": "remove_instance", "id": "fx"}])
+        assert "fx" not in host.graph.instances
+        host.apply_edits([{"op": "undo"}])
+        assert host.graph.instances["fx"].manifest.missing
+        assert {"from": ["card", "picture"], "to": ["fx", "inputImage"]} in host.patch()["wires"]
+
+
+def test_a_stand_in_without_a_version_is_saved_without_one(ctx):
+    patch = gone_patch()
+    del patch["instances"][1]["version"]
+    with make_host(ctx) as host:
+        host.load_patch(patch)
+        assert "version" not in host.patch()["instances"][1]
+
+
+def test_a_stand_in_passes_on_its_picture_input_and_has_no_bypass_switch(ctx):
+    patch = gone_patch()
+    patch["wires"].insert(0, {"from": ["card2", "picture"], "to": ["fx", "mask"]})     # listed first
+    with make_host(ctx) as host:
+        host.load_patch(patch)
+        run(host)
+        m = host.graph.instances["fx"].manifest
+        assert [p.id for p in m.inputs] == ["inputImage", "mask"] and not m.parameters
+        assert np.allclose(host.read_output("fx"), host.read_output("card"))
+        assert host._main_ports({"id": "fx", "module": "isf_gone"}) == ("inputImage", "picture")
+
+
+def test_a_shader_that_changed_since_the_patch_says_so(ctx, tmp_path):
+    (tmp_path / "Gone.fs").write_text(RED)
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch(gone_patch())
+        assert "has changed since the patch was made" in host.status()["errors"]["fx"]
+
+
+def test_what_one_patch_carried_unreadably_is_not_the_next_ones(ctx):
+    with make_host(ctx) as host:
+        host.load_patch({**gone_patch(), "shaders": {"isf_gone": {"1.0.123": {"dialect": "isf", "text": "no"}}}})
+        host.load_patch(gone_patch())
+        assert "can't be read" not in host.status()["errors"]["fx"]
+        assert "shaders" not in host.patch()
