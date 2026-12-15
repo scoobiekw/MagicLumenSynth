@@ -521,7 +521,7 @@ One key, with its modifiers, that runs an Action, such as Ctrl+S for Save. `Mod`
 _Avoid_: shortcut, accelerator, hotkey, keymap (a Profile)
 
 **Scope**:
-Where an Action's Key bindings work: **Global** (any focus, even while typing), **Performing** (anywhere but while typing, in a dialog or with a menu open), or one pane while the focus is inside it (**Node graph**, **Mapping**). A pane's binding may reuse a Global or Performing key and wins while it has the focus; inside one Scope a key does one thing.
+Where an Action's Key bindings work: **Global** (any focus, even while typing), **Performing** (anywhere but while typing, in a dialog or with a menu open), or one pane while the focus is inside it (**Node graph**, **Mapping**, **Canvas**). A pane's binding may reuse a Global or Performing key and wins while it has the focus; inside one Scope a key does one thing.
 _Avoid_: context, mode, layer
 
 **Fixed key**:

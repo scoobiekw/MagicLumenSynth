@@ -25,7 +25,7 @@ the performer's changes from File > Settings > Keys (#454) on top: `current`, a 
 app sets from settings.read_keys at start and after every edit, so the menus, every window's page
 (the menu brings it) and the Full Screen windows' keys (glfw_matches) follow at once. A change is
 an Action's whole list of keys ([] turns it off); settings keep only the changes (docs/adr/0010).
-The page dispatches every Scope's Actions: Global, Performing, Node graph and Mapping.
+The page dispatches every Scope's Actions: Global, Performing, Node graph, Mapping and Canvas.
 
 FIXED and MOUSE are what Help > Keyboard shortcuts lists beside the Actions: the Fixed keys, which
 are not Key bindings, and the node graph's Mouse navigation.
@@ -34,13 +34,15 @@ import sys
 import threading
 from dataclasses import dataclass
 
-GLOBAL, PERFORMING, NODE_GRAPH, MAPPING = "global", "performing", "node_graph", "mapping"
-SCOPES = (GLOBAL, PERFORMING, NODE_GRAPH, MAPPING)
-SCOPE_NAMES = {GLOBAL: "Global", PERFORMING: "Performing", NODE_GRAPH: "Node graph", MAPPING: "Mapping"}
-PANES = (NODE_GRAPH, MAPPING)               # a pane's keys win over Global and Performing ones while it has the focus
+GLOBAL, PERFORMING, NODE_GRAPH, MAPPING, CANVAS = "global", "performing", "node_graph", "mapping", "canvas"
+SCOPES = (GLOBAL, PERFORMING, NODE_GRAPH, MAPPING, CANVAS)
+SCOPE_NAMES = {GLOBAL: "Global", PERFORMING: "Performing", NODE_GRAPH: "Node graph", MAPPING: "Mapping",
+               CANVAS: "Canvas"}
+PANES = (NODE_GRAPH, MAPPING, CANVAS)               # a pane's keys win over Global and Performing ones while it has the focus
 # the Scopes whose keys can't share one: Global and Performing both act page-wide (Global first), so
 # a key both had would never reach the Performing one; a pane's own keys shadow those (a note, not this)
-RIVALS = {GLOBAL: (GLOBAL, PERFORMING), PERFORMING: (GLOBAL, PERFORMING), NODE_GRAPH: (NODE_GRAPH,), MAPPING: (MAPPING,)}
+RIVALS = {GLOBAL: (GLOBAL, PERFORMING), PERFORMING: (GLOBAL, PERFORMING), NODE_GRAPH: (NODE_GRAPH,), MAPPING: (MAPPING,),
+          CANVAS: (CANVAS,)}
 PROFILE = "LumenSynth"                      # the only Profile so far (#456 brings others)
 MODIFIERS = ("Mod", "Ctrl", "Alt", "Shift", "Meta")
 NAMED = {"F" + str(n) for n in range(1, 13)} | {
@@ -114,6 +116,14 @@ ACTIONS = (
     Action("map_edit", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),
     Action("map_test_card", "The Mapping pane's Mapping: its test card, on or off (test_card; over Tap tempo there)",
            MAPPING, ("T",)),
+    # the Canvas view's (#466), while the focus is inside its picture: one Mapping per edit
+    Action("canvas_undo", "Undo the last Mapping the Canvas view edited (while its picture has the focus)", CANVAS,
+           ("Mod+Z",), True),
+    Action("canvas_redo", "Redo the last Mapping the Canvas view edited", CANVAS, ("Mod+Y", "Mod+Shift+Z"), True),
+    *(Action(f"canvas_nudge_{way}{size}", f"Nudge the Canvas view's selected input region {way}{says}", CANVAS,
+             (mod + key,), True)
+      for size, mod, says in (("", "", ""), ("_more", "Shift+", ", further"), ("_less", "Alt+", ", less far"))
+      for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))),
 )
 BY_ID = {a.id: a for a in ACTIONS}
 
