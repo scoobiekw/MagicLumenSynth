@@ -62,6 +62,12 @@ OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node gra
               ("Del", "Remove the Mapping pane's current surface (while its view has the focus)"),
               ("E", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)"),
               ("T", "The Mapping pane's Mapping: its test card, on or off (test_card)")]
+# The Performing keys (#399): anywhere but a text field or a dialog (page.html performKey); the Bus
+# router they act on is the node graph's selected one, else the last one used (performRouter).
+PERFORMING_KEYS = [("Space", "Take on the selected Bus router (or the last one used)"),
+                   ("1 – 9", "Put that input on the Bus router's Preview"),
+                   ("Shift+1 – 9", "Cut that input to the Bus router's Program"),
+                   ("T", "Tap tempo (not while the Mapping view has the focus)")]
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
 OPEN_PATCH_CONFIRM = "The patch running now has changes that aren't saved. Open another in its place, losing them?"
 SEPARATOR = {"separator": True}
@@ -276,4 +282,5 @@ def build(window, ctx):
               "window": lambda c: _window(window, c), "help": _help}
     tops = TOP if window == layout_module.MAIN else [t for t in TOP if t[0] in PANE_WINDOW_MENUS]
     return {"menus": [{"id": mid, "label": label, "items": makers[mid](ctx)} for mid, label in tops],
-            "shortcuts": [list(k) for k in SHORTCUTS.values()] + [list(k) for k in OTHER_KEYS]}
+            "shortcuts": [list(k) for k in SHORTCUTS.values()] + [list(k) for k in OTHER_KEYS]
+            + [["Performing"]] + [list(k) for k in PERFORMING_KEYS]}     # ["Performing"]: a heading
