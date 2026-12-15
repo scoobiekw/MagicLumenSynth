@@ -18,7 +18,9 @@ added by hand: "ffgl", those File > FFGL plugins scans beside the Shaders folder
 write_folders), and "shaders", the Shaders folder when one is set in File > Settings
 (read_shaders_folder, write_shaders_folder: shader_folders.root); interface.json, View > Interface
 size (read_interface, write_interface: #406); mouse.json, View > Background drag (read_mouse,
-write_mouse: #260). store.py reads and writes what else is kept here.
+write_mouse: #260); keys.json, the performer's changes to the Profile's Key bindings, only the
+changes (read_keys, write_keys: File > Settings > Keys, #454, docs/adr/0010). store.py reads and
+writes what else is kept here.
 """
 import copy
 import os
@@ -26,6 +28,7 @@ import sys
 import threading
 
 from . import blackout
+from . import keys
 from . import live
 from . import patch as patch_file
 from . import quality
@@ -77,6 +80,10 @@ MOUSE = "mouse.json"
 # navigation takes it over (#455).
 BACKGROUND_DRAGS = ("select", "pan")
 DEFAULT_MOUSE = {"background_drag": "select"}
+KEYS = "keys.json"
+# File > Settings > Keys (#454): the Profile the keys start from and the performer's changes to it,
+# {action: [binding, ...]}, only those (docs/adr/0010); never in the patch
+DEFAULT_KEYS = {"profile": keys.PROFILE, "changes": {}}
 AUDIO_TRIM = (-24.0, 24.0)
 AUDIO_EDGES = (10.0, 24000.0)
 FOLDERS = "folders.json"
@@ -438,6 +445,35 @@ def write_mouse(folder, doc):
     """Keep the mouse setting (check_mouse's; raises ValueError for one that won't do)."""
     doc = check_mouse(doc)
     write_json(os.path.join(folder, MOUSE), doc)
+    return doc
+
+
+def check_keys(doc):
+    """The Key bindings as they will be kept: {"profile", "changes"}, the changes only those that
+    differ from the Profile's (keys.clean_changes). A Profile this release doesn't have falls back
+    to LumenSynth, the changes on top. Raises ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_KEYS):
+        raise ValueError(f"the keys setting must have {sorted(DEFAULT_KEYS)}")
+    return {"profile": keys.PROFILE, "changes": keys.clean_changes(doc.get("changes", {}))}
+
+
+def read_keys(folder):
+    """The Key bindings kept in the settings folder (keys.json), else DEFAULT_KEYS's (also for a
+    damaged file). An Action this release hasn't, or a key it can't read, is left out; the rest
+    still hold."""
+    try:
+        doc = read_json(os.path.join(folder, KEYS), {})
+        if not isinstance(doc, dict):
+            raise ValueError("not a keys setting")
+        return {"profile": keys.PROFILE, "changes": keys.clean_changes(doc.get("changes", {}), strict=False)}
+    except (OSError, ValueError):
+        return copy.deepcopy(DEFAULT_KEYS)
+
+
+def write_keys(folder, doc):
+    """Keep the Key bindings (check_keys'; raises ValueError for ones that won't do)."""
+    doc = check_keys(doc)
+    write_json(os.path.join(folder, KEYS), doc)
     return doc
 
 

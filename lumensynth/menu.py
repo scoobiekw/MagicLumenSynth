@@ -48,8 +48,7 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "pane_to_window", "layout_reset", "interface_size", "background_drag",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "log_folder", "about")
-SCOPE_NAMES = {keys.GLOBAL: "Global", keys.PERFORMING: "Performing", keys.NODE_GRAPH: "Node graph",
-               keys.MAPPING: "Mapping"}
+SCOPE_NAMES = keys.SCOPE_NAMES
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
 OPEN_PATCH_CONFIRM = "The patch running now has changes that aren't saved. Open another in its place, losing them?"
 SEPARATOR = {"separator": True}
@@ -282,7 +281,8 @@ def _help(ctx):
 
 def shortcuts():
     """Help > Keyboard shortcuts' rows, [keys, what they do] or [heading]: the table of Actions
-    (keys.py) under their Scopes, the node graph's mouse and the Fixed keys."""
+    (keys.py) under their Scopes, with the keys in use (File > Settings > Keys' changes too), the
+    node graph's mouse and the Fixed keys."""
     rows = []
     for scope in keys.SCOPES:
         rows.append([SCOPE_NAMES[scope]])

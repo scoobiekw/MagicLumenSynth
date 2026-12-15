@@ -352,7 +352,7 @@ FIXED_LITERALS = {"Enter", "Escape", "Alt", "F10", "ArrowUp", "ArrowDown", "Arro
 EXEMPT = ("  function onKey(e) {\n    const key = e.key;",           # menubar
           "  function onKey(e) {                     // the Fixed keys while drawing a mask",
           "    list.onkeydown = e => {")
-DISPATCHER = ("function keyMatches(", "function keyDigit(", "const keyBindings = (() => {")
+DISPATCHER = ("function keyMatches(", "function keyDigit(", "function keyBinding(", "const keyBindings = (() => {")
 
 
 def key_checks(text):

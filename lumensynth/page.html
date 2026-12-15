@@ -57,6 +57,14 @@
   .banner:empty { display: none; }
   #updateBanner button, #firstRun button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
+  #keysDialog { max-height: 85vh; overflow: auto; min-width: 620px; }
+  #keysDialog .dim { color: var(--dim); font-size: 12px; }
+  #keysDialog .keys-table td { vertical-align: top; padding: 2px 6px; }
+  #keysDialog .keys-chips { white-space: nowrap; }
+  #keysDialog .keys-table tr.changed td:first-child > div:first-child { font-weight: 600; }
+  #keysDialog .keychipbox { display: inline-flex; margin: 0 4px 2px 0; }
+  #keysDialog .keychip.capturing, #keysDialog .keyadd.capturing { outline: 1px solid var(--accent); }
+  #keysDialog .keys-ask { padding: 4px 6px; border: 1px solid var(--accent); }
   dialog .paste-error { font-family: monospace; white-space: pre-wrap; }
   dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
   dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
@@ -2362,6 +2370,19 @@ function keyDigit(e) {      // the digit a family's key is (Preview input n's n)
   const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code || "");
   return m ? Number(m[1]) : null;
 }
+// The binding a keydown is, written as keys.py writes them and as keyMatches reads them, for File >
+// Settings > Keys' capture (#454): null for a modifier alone (the key comes next) or a key the
+// table can't hold. Off a Mac Ctrl is Mod and the Windows key Meta; on one Cmd is Mod.
+function keyBinding(e, mac) {
+  const named = /^(?:F(?:[1-9]|1[0-2])|Space|Delete|Backspace|Tab|Escape|Enter|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|Minus|Equal|Comma|Period|Slash|Semicolon|Quote|Bracket(?:Left|Right)|Backslash|Backquote)$/;
+  const code = e.code || "", digit = /^(?:Digit|Numpad)([0-9])$/.exec(code), letter = /^Key([A-Z])$/.exec(code);
+  const key = digit ? digit[1] : /^[a-z]$/i.test(e.key || "") ? e.key.toUpperCase() : letter ? letter[1]
+    : named.test(code) ? code : null;
+  if (!key) return null;
+  const mods = [[mac ? e.metaKey : e.ctrlKey, "Mod"], [mac && e.ctrlKey, "Ctrl"], [e.altKey, "Alt"],
+                [e.shiftKey, "Shift"], [!mac && e.metaKey, "Meta"]];
+  return [...mods.filter(([held]) => held).map(([, m]) => m), key].join("+");
+}
 // The id of the Action in `table` (keys.py's) that a keydown runs, looking in `scopes` in turn
 // (a pane's binding wins over a Global one), or null. A held key's repeats run only an Action
 // that repeats.
@@ -2385,7 +2406,14 @@ const keyBindings = (() => {
   const handlers = {}, panes = [];
   const held = new Set();                   // the keys down whose press ran an Action, till their keyup
   let table = [];
+  let capturing = null;                     // File > Settings > Keys waits for a key: it gets the next one
   function onKey(e) {
+    if (capturing) {                        // nothing runs: the key is the one being bound
+      e.preventDefault(); e.stopImmediatePropagation();
+      const b = keyBinding(e, MAC), got = capturing;
+      if (b) { capturing = null; got(b); }
+      return;
+    }
     const pane = panes.find(p => p.el.contains(e.target));
     for (const scope of keyScopes(e.target, pane && pane.scope, !!document.querySelector(".menu"))) {
       const id = keyAction(table, e, [scope], MAC);
@@ -2411,6 +2439,7 @@ const keyBindings = (() => {
     on(id, fn, {keepDefault = false} = {}) { handlers[id] = {fn, keepDefault}; },
     pane(scope, el) { panes.push({scope, el}); },           // its Scope's keys while the focus is inside el
     set(t) { table = t || []; },
+    capture(fn) { capturing = fn || null; },                // fn(binding) gets the next key pressed; null: stop
     start() {
       addEventListener("keydown", onKey, true);               // capture: before any pane's own
       addEventListener("keyup", e => held.delete(e.code), true);
@@ -3087,6 +3116,11 @@ const menubar = (() => {
     tr.insertCell().textContent = "of the master clock every Output takes to fade to black, and back (0: a cut)";
     box.append(bt, Object.assign(document.createElement("p"), {textContent:
       `Ctrl+Shift+B, its OSC address (Help > OSC addresses) or the TouchOSC layout's Blackout button. Previews and Viewers stay live. Default: ${st.blackout_default.beats} beats.`}));
+    const keysButton = Object.assign(document.createElement("button"), {textContent: "Change keys…", id: "settingsKeys"});
+    keysButton.onclick = () => keysPage();
+    box.append(Object.assign(document.createElement("h3"), {textContent: "Keys"}), keysButton,
+               Object.assign(document.createElement("p"), {textContent:
+                 "Every Action's keys, under its Scope. A change applies at once in every window and is kept in the settings, not the patch."}));
     box.append(Object.assign(document.createElement("h3"), {textContent: "History memory"}));
     const [blo, bhi] = st.history_range;
     const budget = Object.assign(document.createElement("input"), {type: "number", min: blo, max: bhi, step: 0.25,
@@ -3134,6 +3168,115 @@ const menubar = (() => {
     };
     const show = () => dialog("Settings", box, [["Save", save], ["Reset to defaults", defaults], ["Cancel", null]]);
     show();
+  }
+  // File > Settings > Keys (#454, docs/adr/0010): every Action under its Scope, with a search; its
+  // keys as chips: click one to press another in its place, × clears it, + adds one by pressing it.
+  // A family (Preview input n) chooses only its modifier. Each change is the host's (POST
+  // /api/keys: keys.edited): kept in the settings at once, as only the changes from the Profile,
+  // and in use in this window now (keyBindings.set) and in the others with their next menu. A key
+  // another Action of the Scope has asks to move it (Move / Cancel); a Fixed key is refused. No undo.
+  async function keysPage() {
+    let model = await api("/api/keys"), query = "", ask = null, said = null, waiting = null;   // waiting: the chip pressed
+    const d = $("keysDialog") || document.body.appendChild(Object.assign(document.createElement("dialog"), {id: "keysDialog"}));
+    d.textContent = "";
+    const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids); return n; };
+    const search = el("input", {type: "search", placeholder: "Search actions and keys", id: "keysSearch"});
+    const rows = el("div", {className: "keys-rows"});
+    const resetAll = el("button", {textContent: "Reset all", title: "Every Action's keys back to the Profile's"});
+    const close = el("button", {textContent: "Close"});
+    d.append(el("h2", {textContent: "Keys"}), el("p", {className: "dim", id: "keysProfile"}), search, rows,
+             el("div", {className: "actions"}, resetAll, close));
+    const stop = () => { waiting = null; keyBindings.capture(null); };
+    close.onclick = () => { stop(); d.close(); };
+    d.onclose = stop;
+    search.oninput = () => { query = search.value.toLowerCase(); draw(); };
+    resetAll.onclick = () => { ask = {id: "*", text: "Every Action's keys back to the Profile's?", yes: "Reset all",
+                                      go: () => edit("reset_all", {})}; draw(); };
+    async function edit(op, more) {
+      stop();
+      const r = await api("/api/keys", {op, ...more}).catch(e => ({ok: false, error: String(e)}));
+      ask = said = null;
+      if (r.ok) { model = r.keys; keyBindings.set(r.table); }
+      else if (r.taken) ask = {id: more.action, text: r.error, yes: "Move", go: () => edit(op, {...more, move: true})};
+      else said = {id: more.action, text: r.error};
+      draw();
+    }
+    function press(button, row, old) {           // the next key pressed is bound (in old's place)
+      button.textContent = "Press a key…";
+      button.classList.add("capturing");
+      waiting = button;
+      button.onblur = () => { if (waiting === button) { stop(); draw(); } };     // a click elsewhere: no key
+      keyBindings.capture(b => edit("add", {action: row.id, binding: b, ...(old ? {old} : {})}));
+      button.focus();
+    }
+    const found = (row, group) => !query || query.split(/\s+/).every(w =>
+      (row.label + " " + group.name + " " + row.keys.map(k => k.shown).join(" ")).toLowerCase().includes(w));
+    function draw() {
+      $("keysProfile").textContent = `Profile: ${model.profile}. Your changes are kept on top of it; Reset brings an Action's back.`;
+      rows.textContent = "";
+      if (ask && ask.id === "*") rows.append(prompt());
+      for (const group of model.groups) {
+        const shown = group.actions.filter(r => found(r, group));
+        if (!shown.length) continue;
+        const t = el("table", {className: "keys-table"});
+        t.dataset.scope = group.scope;
+        rows.append(el("h3", {textContent: group.name}), t);
+        for (const row of shown) {
+          const tr = t.insertRow();
+          tr.dataset.action = row.id;
+          tr.classList.toggle("changed", row.changed);
+          const what = tr.insertCell();
+          what.append(el("div", {textContent: row.label}));
+          for (const n of row.notes) what.append(el("div", {className: "dim", textContent: n}));
+          for (const c of row.conflicts.concat(row.lost.map(k => `${k}: taken by a change of yours`)))
+            what.append(el("div", {className: "bad", textContent: c}));
+          if (said && said.id === row.id) what.append(el("div", {className: "bad", textContent: said.text}));
+          tr.insertCell().append(row.family ? modifier(row) : chips(row));
+          const reset = el("button", {className: "small", textContent: "Reset", title: "The Profile's keys for this Action again"});
+          reset.style.visibility = row.changed ? "" : "hidden";      // its place kept: the chips don't move
+          reset.onclick = () => edit("reset", {action: row.id});
+          tr.insertCell().append(reset);
+          if (ask && ask.id === row.id) t.insertRow().insertCell().append(prompt());
+        }
+      }
+      rows.append(el("h3", {textContent: "Fixed keys"}));
+      const fixed = el("table", {className: "keys-table dim"});
+      for (const [k, says] of model.fixed) { const tr = fixed.insertRow(); tr.insertCell().textContent = k; tr.insertCell().textContent = says; }
+      rows.append(fixed, el("p", {className: "dim", textContent: "Fixed keys can't be changed, and can't be bound where they act."}));
+    }
+    function prompt() {                       // Move it here? / Reset all? (Cancel: nothing changes)
+      const yes = el("button", {textContent: ask.yes}), no = el("button", {textContent: "Cancel"});
+      yes.onclick = ask.go;
+      no.onclick = () => { ask = null; draw(); };
+      return el("div", {className: "keys-ask"}, ask.text + " ", yes, " ", no);
+    }
+    function chips(row) {
+      const span = el("span", {className: "keys-chips"});
+      for (const k of row.keys) {
+        const chip = el("button", {className: "small keychip", textContent: k.shown, title: "Press another key in its place"});
+        chip.onclick = () => press(chip, row, k.binding);
+        const clear = el("button", {className: "small keyclear", textContent: "×", title: `Clear ${k.shown}`});
+        clear.onclick = () => edit("clear", {action: row.id, binding: k.binding});
+        span.append(el("span", {className: "keychipbox"}, chip, clear));
+      }
+      if (!row.keys.length) span.append(el("span", {className: "dim", textContent: "none (off) "}));
+      const add = el("button", {className: "small keyadd", textContent: "+", title: "Add a key: press it"});
+      add.onclick = () => press(add, row, null);
+      span.append(add);
+      return span;
+    }
+    function modifier(row) {                  // a family: its modifier, then any digit 1-9
+      const sel = el("select", {title: "The modifier held with a digit 1 – 9"});
+      for (const m of model.family_modifiers) sel.append(new Option(m.shown, m.value));
+      sel.append(new Option("none (off)", "off"));
+      sel.value = row.modifier === null ? "off" : row.modifier;
+      sel.onchange = () => edit("family", {action: row.id,
+        binding: sel.value === "off" ? null : (sel.value ? sel.value + "+" : "") + "1-9"});
+      return sel;
+    }
+    draw();
+    if (!d.open) d.showModal();
+    search.focus();
   }
   // Whether two folder paths name one folder, as far as their text says: Windows' ignore case, and
   // a trailing separator or quotes around one change nothing.
@@ -3271,7 +3414,7 @@ const menubar = (() => {
         }
         tr.insertCell().textContent = row[0]; tr.insertCell().textContent = row[1];
       }
-      dialog("Keyboard shortcuts", t);
+      dialog("Keyboard shortcuts", t, [["Change…", () => keysPage()], ["Close", null]]);
     },
     settings: () => settingsDialog(),
     add_shader: () => shaderDialog(),
