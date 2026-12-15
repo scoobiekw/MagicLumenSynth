@@ -60,8 +60,8 @@
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
   #clock .big { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; }
   #bpm { font-size: 26px; font-variant-numeric: tabular-nums; }
-  #clock .beat-label { color: var(--dim); white-space: nowrap; }      /* "beat 12.3": not a second tempo (#406) */
-  #beat { font-size: 18px; font-variant-numeric: tabular-nums; color: var(--accent); }
+  #clock .beat-label { color: var(--dim); white-space: nowrap; }      /* "bar 12 beat 3": not a second tempo (#406) */
+  #clockBar, #beat { font-size: 18px; font-variant-numeric: tabular-nums; color: var(--accent); }
   #pulse { width: 12px; height: 12px; border-radius: 50%; background: var(--line); display: inline-block; }
   #pulse.on { background: var(--accent); }
   .sources { list-style: none; margin: 8px 0; padding: 0; }
@@ -233,8 +233,8 @@
   .tile-bar { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line);
               font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); cursor: grab; }
   .tile-bar .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* a Viewer's: what it shows (#406), after its name, or on a line of its own in a narrow pane */
-  .tile-bar .caption { order: 1; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* a Viewer's: what it shows (#406), on a line of its own under its name and buttons */
+  .tile-bar .caption { order: 1; flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
                        text-transform: none; letter-spacing: normal; }
   .tile-bar select { font-size: 11px; padding: 0 2px; width: 1.9em; }      /* its arrow: the list says where */
   .tile-body { flex: 1; min-height: 0; overflow: auto; }
@@ -422,7 +422,7 @@
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
     <div class="box" id="clock">
       <h2>Master clock</h2>
-      <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span class="beat-label" title="The master clock's bar, and the beat in it">beat <span id="beat">-</span></span><span id="pulse"></span></div>
+      <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span class="beat-label" title="The master clock's bar, and the beat in it">bar <span id="clockBar">-</span> beat <span id="beat">-</span></span><span id="pulse"></span></div>
       <div class="clock-source" title="The source leading the master clock. Which leads when several are there: File > Settings > Clock sources">
         Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
@@ -932,7 +932,7 @@ let midiButtons = [];
 // is CSS zoom on the root: getBoundingClientRect and pointer events are in the window's px, a
 // style's px in the page's own, so code that places an element at the pointer, or moves something
 // by the pointer's travel, divides by uiZoom() (unzoom).
-let uiSize = 100;
+let uiSize = 100, uiHeld = 0;              // uiHeld: till then a state from before a change doesn't undo it
 const uiZoom = () => uiSize / 100;
 const unzoom = v => v / uiZoom();
 function interfaceSize(doc) {
@@ -1979,7 +1979,7 @@ function updateGroupPanels(s) {
 function renderClock(c) {
   $("bpm").textContent = c.bpm.toFixed(1);
   const bar = Math.floor(c.beat / c.beats_per_bar) + 1, beat = Math.floor(c.beat % c.beats_per_bar) + 1;
-  $("beat").textContent = `${bar}.${beat}`;
+  $("clockBar").textContent = bar; $("beat").textContent = beat;
   $("pulse").classList.toggle("on", c.beat % 1 < 0.25);
   const lead = c.sources.find(x => x.id === c.leader);       // only the source that leads: their order is in Settings
   $("leader").textContent = lead ? clockName(lead) : c.leader;
@@ -2075,7 +2075,7 @@ function showTally(u, inst) {
 
 function render(s) {
   STATE = s;
-  interfaceSize(s.interface);
+  if (performance.now() > uiHeld) interfaceSize(s.interface);
   $("hostError").textContent = s.host_error || "";
   if (s.host_error) return tiles.update(s);
   blackoutBadge(s.blackout);
@@ -2874,7 +2874,7 @@ const menubar = (() => {
     midi_learn: () => showMidiLearn(!midiLearnShown()),
     interface_size: async a => {
       const r = await done(await api("/api/settings", {interface: {size: a.size}}));
-      if (r && r.ok) interfaceSize(r.interface);
+      if (r && r.ok) { interfaceSize(r.interface); uiHeld = performance.now() + 1000; }
       refresh();
     },
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
