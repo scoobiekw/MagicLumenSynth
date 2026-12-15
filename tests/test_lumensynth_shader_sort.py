@@ -77,7 +77,7 @@ def test_an_isf_shader_moves_with_its_vertex_shader_and_images_into_a_new_folder
     write(where["ISF"] / "Glow.fs", FLAT % "0.5")
     shader_sort.new_folder(tmp_path, "ISF", ["Logos"])
     out = shader_sort.move(tmp_path, [where["ISF"] / "Logo.fs"], "ISF", ["Logos"])
-    assert files(where["ISF"]) == ["Glow.fs", "Logos/Logo.fs", "Logos/img/red.png", "Logos/Logo.vs"]
+    assert files(where["ISF"]) == ["Glow.fs", "Logos/Logo.fs", "Logos/Logo.vs", "Logos/img/red.png"]
     assert not (where["ISF"] / "img").exists()                             # the images' folder it left empty
     assert out["moved"][str(where["ISF"] / "Logo.fs")] == str(where["ISF"] / "Logos" / "Logo.fs")
     reg = registry(tmp_path)
