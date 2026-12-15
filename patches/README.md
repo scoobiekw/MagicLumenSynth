@@ -237,6 +237,80 @@ With no source the Viewers stay black until one appears. To send the result back
 after Mirror, and first type the other app's sender into Texture In's `source`: on "any" it could
 take the Video Out's own picture, a feedback loop.
 
+## `dmx_pixel_map.json`: DMX In: a console's pixel map as light
+
+A lighting console's pixel map as a picture (scoobiekw/MagicLumenSynth#122): **DMX In** reads
+Art-Net universe 0 from channel 1 as an 8 × 8 RGB map, rows from the top (192 channels).
+**Pixels on the rings** (a Mixer in intersect, at the middle) gives a Pattern's rings the map's
+colour where they are; **Through a strained disc** (a Polarizer, the stress reading, parallel
+polarizers) takes the map as its **Light**, so the console's colours shine through the disc's
+stress colours. An 8-bar LFO crossfades the two into **Video Out**. The universes DMX In reads are
+the DMX pane's (host-wide settings; the patch opens with the pane shown below the Master clock):
+watch universe 0 there. With no console the map is black, and so is the disc. `python tools/dmx_send.py map --size 8` stands in for a console (pass `--port`
+for a copy on ports of its own). `tests/test_lumensynth_patch_tours.py` sends dmx_send's map as
+Art-Net over loopback to a real `dmx.DmxIn` and checks each map pixel, the rings' colour and the
+disc going from black to lit.
+
+## `outputs_side_by_side.json`: Outputs: Full Screen and Video Out side by side
+
+One **Matrix** feeding two kinds of Output at once: output 1 to **Projector (Full Screen)**, a
+window on a display (`display` none until you choose one, so the patch opens anywhere), and output 2
+to **To other apps (Video Out)**, a Spout sender on Windows or a Syphon server on macOS ("Magic
+LumenSynth"). The two Viewers follow the two Outputs (`follows` output), so each shows what that
+Output sends. The Full Screen shares its own frame too, as "Magic LumenSynth Full Screen
+projector". For NDI, add an **NDI Out** on output 2 beside the Video Out.
+`/lumensynth/matrix/output1 2` puts the Spiral on the projector on the next beat.
+`tests/test_lumensynth_patch_tours.py` checks the two senders send different pictures, and the
+same one once both crosspoints name input 2.
+
+## `midi_osc_tour.json`: MIDI and OSC: the TouchOSC layout's tour
+
+The starter rig's ids (`routera`, `routerb`, `mixer`, `output1`), which the shipped TouchOSC layout
+(`lumensynth/touchosc/MagicLumenSynth.tosc`) addresses, with three Looks (built-in Groups of the
+Group library) on each Router: Fringes, Rings and Grid on Router A (Quantize next beat), Spirals,
+Grid and Rings on Router B (next bar); the Mixer's Auto over 8 beats. The layout's input rows grow
+to three. What each control does:
+
+| Control | Address | In this patch |
+|---|---|---|
+| Router A / B Program, Preview | `/lumensynth/routera/program 2`, `/preview 3` | which Look is on air, which is lined up |
+| Take | `/lumensynth/routera/take` | swaps them at the Router's Quantize (A: the beat, B: the bar); lit while armed |
+| Quantize | `/lumensynth/routera/quantize next_bar` | Now, Beat, Bar |
+| Mixer crossfade, Auto, length, Mode | `/lumensynth/mixer/crossfade`, `/auto`, `/auto_length 8`, `/mode` | A to B; Auto fades it over the length in beats |
+| Tap, clock source | `/lumensynth/tap`, `/lumensynth/clock_priority` | the master clock |
+| FPS | `/lumensynth/frame_rate` | the frame rate, and what the app runs at |
+| Blackout | `/lumensynth/blackout` | every Output to black over File > Settings' beats (4), and back; the patch and Viewers play on |
+
+Presets and Swaps aren't on the layout; any OSC sender (or a MIDI control learned with MIDI Learn)
+reaches them: `/lumensynth/mixer/preset/save Wide`, `/lumensynth/mixer/preset/recall Wide` (Default
+is each module's defaults), `/lumensynth/group1/swap Spirals`. `tests/test_lumensynth_patch_tours.py`
+plays every control of the layout against the patch, checks every control that follows the host
+gets feedback, Router B's Take landing on the bar, the Blackout fading `output1` to black and back,
+and a Mixer Preset saved and recalled over OSC.
+
+## `clock_show.json`: Clock: a show synced to the beat
+
+Every plain division of the master clock drives one synced LFO, so the whole show repeats every 16
+bars: 1/16 (Rings' weight), 1/8 (Rings' zoom), 1/4 (Spiral's angle, a saw), 1/2 (Spiral's
+weight), 1 beat (Grid's angle), 2 beats (Grid's zoom), 1 bar (Colour's hue, a saw), 2 bars
+(Colour's saturation), 4 bars (the Kaleidoscope's rotation, a saw), 8 bars (its scale) and 16
+bars (the laser Fringes' path offset). **Deck A** (Rings, Spiral) and **Deck B** (Grid, Fringes)
+are Bus Routers whose Takes land on the next bar; the **Mixer** (add) has Auto's Quantize next bar
+(scoobiekw/MagicLumenSynth#167 added it to the Mixer, immediate by default) and a 4-beat length: a
+press waits for the bar, then fades over it. Nothing runs free (no Spin, Flow or Drift), so tap the
+tempo and it all follows. `tests/test_lumensynth_patch_tours.py` checks one LFO per division, the
+output the same 16 bars on, and the Takes and Auto landing on the bar.
+
+## `laser_speckle.json`: Laser speckle: a rough surface in a laser's light
+
+**Rough surface** is an ISF shader the patch carries (`shaders`): a random height (grey, 0 to 1) per
+grain of **Grain** canvas heights, blending to a new surface once a second as far as **Boil**
+says. Into Interference's **Path** (Path scale 2000 nm, Path offset 3000 nm: 3 to 5 µm of path), it
+gives a 532 nm **Laser** speckle, each grain bright or dark by its own path, twinkling as a 4-bar
+LFO nudges the offset; in **White light** the same surface is an even grey, its path far past white
+light's coherence length. `tests/test_lumensynth_patch_tours.py` checks the laser's speckle
+contrast, the white light's evenness, and that Boil 0 holds the surface still.
+
 ## `magic_moire_studio.json`: Magic Moire Studio 1.6 as a patch
 
 Magic Moire Studio's default screen, built from MagicLumenSynth modules: two Patterns (**Layer A**

@@ -139,7 +139,9 @@ app opens first, and File > Open patch > Starter rig). One landscape page has:
 
 - **Router A** and **Router B**: Program and Preview buttons for inputs 1 and 2 (the rig's
   Groups), **Take**, and Quantize (Now, Beat, Bar).
-- **Mixer**: the A–B crossfade, **Auto** with its length in beats, and the blend Mode.
+- **Mixer**: the A–B crossfade, **Auto** with its length in beats, and the blend Mode. (Auto's
+  Quantize, on the Mixer's Parameters, can hold it for the next beat or bar.)
+- **Blackout**: fades every Output to black over File > Settings' beats, and back.
 - **Clock**: **Tap** (tap tempo) and the clock source (Link, Pulse, Resolume, rtpMIDI, USB MIDI): the
   one picked leads the master clock when it is there. Tap tempo always comes last, so it isn't one
   to pick.
@@ -148,6 +150,9 @@ app opens first, and File > Open patch > Starter rig). One landscape page has:
 
 Buttons and faders follow MagicLumenSynth through OSC feedback, so a Take made on the page, a
 quantized cut landing or an Auto fading shows on the tablet too.
+
+**A tour.** File > Open patch > **MIDI and OSC: the TouchOSC layout's tour** is the rig with three
+Looks on each Router: its guide (`docs/patches/midi_osc_tour.md`) says what each control does.
 
 **Getting the layout.** While MagicLumenSynth runs, open
 `http://127.0.0.1:8775/touchosc/MagicLumenSynth.tosc` in a browser on the same computer to

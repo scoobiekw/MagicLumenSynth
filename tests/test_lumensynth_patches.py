@@ -436,14 +436,17 @@ def test_the_bundled_patches_are_the_rig_then_the_named_files():
     assert bundled.names() == ["Starter rig", "Audio In: sound into light", "Bus Router: Program, Preview and Take",
                               "Camera: a colour key", "Camera: clean plate, walk in to cut",
                               "Camera: motion and flow", "Camera: the camera as the light",
-                              "Camera: your hand as a controller",
-                              "Color: six grades of one picture", "Effect chain: moire from a turned copy",
+                              "Camera: your hand as a controller", "Clock: a show synced to the beat",
+                              "Color: six grades of one picture", "DMX In: a console's pixel map as light",
+                              "Effect chain: moire from a turned copy",
                               "Fields: wires into parameters", "Geometry: mirrors, tiles and edges",
                               "Interference and polarization", "Kaleidoscope",
+                              "Laser speckle: a rough surface in a laser's light",
                               "Light: thin film, beats and stacked retarders", "Magic Moire Studio",
                               "Mapping: three projectors through a 4K quad splitter", "Mapping: three projectors, edge-blended",
                               "Mapping: two projectors, edge-blended",
-                              "Matrix router: sources to screens", "Modulation: LFOs and a Tracker",
+                              "Matrix router: sources to screens", "MIDI and OSC: the TouchOSC layout's tour",
+                              "Modulation: LFOs and a Tracker", "Outputs: Full Screen and Video Out side by side",
                               "Video effects rack: another app's picture"]
     with pytest.raises(KeyError):
         bundled.read("nobody")

@@ -174,6 +174,21 @@ def test_auto_fades_to_the_other_end_over_its_length_in_beats(host):
     assert crossfade(host) == pytest.approx(1.0)        # and stays there
 
 
+def test_a_quantized_auto_waits_for_the_next_bar_then_fades_over_its_length(host):
+    """Quantize next_bar (4 beats a bar): Auto pressed at beat 1 starts its fade at beat 4. The
+    default, immediate, is as Auto always was (the test above)."""
+    host.load_patch(mixer_patch("alpha", 0.0, auto_length="4", quantize="next_bar"))
+    mixed(host, 1.0)
+    assert host.apply_control_message("/lumensynth/mixer/auto", [])
+    mixed(host, 3.0)
+    assert crossfade(host) == pytest.approx(0.0)        # waiting for the bar
+    mixed(host, 4.0)
+    mixed(host, 6.0)
+    assert crossfade(host) == pytest.approx(0.5)
+    mixed(host, 8.0)
+    assert crossfade(host) == pytest.approx(1.0)
+
+
 def test_auto_from_the_b_end_fades_back_to_a(host):
     host.load_patch(mixer_patch("alpha", 1.0, auto_length="2"))
     host.apply_control_message("/lumensynth/mixer/auto", [])
