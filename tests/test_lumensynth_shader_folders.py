@@ -259,3 +259,14 @@ def test_zips_in_downloads_are_looked_into_after_a_reality_check(tmp_path, monke
         "Logo.fs", "Logo.vs", os.path.join("img", "red.png")]
     assert (isf / "Logo.fs").read_text() == logo
     assert not list(settings.rglob("Evil.fs"))
+
+
+def test_import_wont_look_in_the_shaders_folder_or_one_holding_it(ctx, places, tmp_path):
+    """scoobiekw/MagicLumenSynth#263: its copies would be found again by the next look."""
+    settings = tmp_path / "settings"
+    with make_host(ctx, settings) as host:
+        for inside in (settings / "Shaders" / "ISF", settings / "Shaders", settings):
+            inside.mkdir(parents=True, exist_ok=True)
+            with pytest.raises(ValueError, match="where the shaders are kept"):
+                host.import_folder(str(inside))
+        assert host.import_folders() == []

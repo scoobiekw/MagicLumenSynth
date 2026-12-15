@@ -54,6 +54,8 @@ SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "
              "graph_redo": ("Ctrl+Y", "Redo a node graph edit (also Ctrl+Shift+Z)")}
 OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node graph (Ctrl+A: every box)"),
               ("Double-click / Tab, Esc", "Open the node graph's Group, and go back out of it"),
+              ("Tab, then type", "Add a module, shader or Group at the pointer: the node graph's add menu, typing "
+                                 "searches it, Enter adds the best match (with the graph focused and no Group selected)"),
               ("B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"),
               ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"),
               ("Ctrl+Shift+B", "Blackout: every Output fades to black over File > Settings' beats, and back "
@@ -172,9 +174,9 @@ def _file(ctx):
             _item("Add shader…", "add_shader",
                   title="An ISF, Shadertoy or MilkDrop shader file, picked or by its path, with the files it links to, as a module"),
             _item("Paste Shadertoy shader…", "paste_shader", title="Shadertoy code pasted tab by tab, as a module"),
-            _item("FFGL plugins…", "ffgl_plugins", title="The FFGL plugins found, and a plugin file from anywhere"),
+            _item("FFGL plugins…", "ffgl_plugins", title="The FFGL plugins found, a plugin file from anywhere, and folders of plugins to scan too"),
             _item("Import shaders…", "import_shaders",
-                  title="Bring shaders and plugins in from the usual places (ISF, Resolume, Downloads)"),
+                  title="Bring shaders and plugins in from the usual places (ISF, Resolume, Downloads) and folders you add"),
             SEPARATOR,
             _item("Settings…", "settings"),
             SEPARATOR,

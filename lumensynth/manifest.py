@@ -89,6 +89,10 @@ the host reads the manifest and runs the passes. A manifest says:
                     {"parameter": "<choice id>", "in": [choices]}: only while that choice is
                     one of these (the Feedback's Auto gain, in Trails). Parameter.shown_by is
                     the toggle's id, or (choice id, (choices, ...)).
+                    "renamed_choices": {"<old choice>": "<its choice now>"} on a choice: a
+                    choice that was renamed in place (same index) still answers to its old name,
+                    in patches, Presets, Looks and OSC (the Viewer's last_preview became
+                    selected, MagicLumenSynth#405). Parameter.renamed_choices is ((old, now), ...).
   mix               true on an Effect (its main input and main output both pictures): the host
                     adds the Mix parameter (MIX, "mix", 0..1, default 1) and blends the pass's
                     main output over its main input by it, in linear light (graph.py). 0 passes
@@ -276,6 +280,7 @@ class Parameter:
     name: str = ""              # its label, where it isn't its id (a shader's INPUT's LABEL)
     shown_by: object = None     # a toggle's id, or (a choice's id, (its choices)): the page shows it only then
     hidden: bool = False        # the page doesn't show it (an FFGL plugin hid it); still saved and controlled
+    renamed_choices: tuple = () # a choice's ((old choice, its choice now), ...) ("renamed_choices")
 
 
 MIX = Parameter("mix", "float", 1.0, range=(0.0, 1.0), group="Mix", glide=DEFAULT_GLIDE,
@@ -523,6 +528,11 @@ def _parameter(raw, where):
             raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {MAX_TEXT} characters")
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
+    renamed_choices = raw.get("renamed_choices", {})        # old names: none a choice it has, in any case
+    if "renamed_choices" in raw and (ptype != "choice" or not isinstance(renamed_choices, dict) or any(
+            not isinstance(old, str) or old.lower() in {c.lower() for c in choices} or new not in choices
+            for old, new in renamed_choices.items())):
+        raise ManifestError(f"{where}: renamed_choices maps old names to choices {pid} has, not {renamed_choices!r}")
     quantize = raw.get("quantize")
     if quantize is not None and ptype == "text":
         raise ManifestError(f"{where}: a text parameter isn't quantized ({pid})")
@@ -571,7 +581,8 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
-                     absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")))
+                     absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
+                     renamed_choices=tuple(sorted(renamed_choices.items())))
 
 
 def _beats(choice):

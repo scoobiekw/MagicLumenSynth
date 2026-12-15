@@ -13,7 +13,8 @@ Each subfolder of a kind's folder is a submenu (place). A folder named after the
 plugin it holds is that shader, not a submenu: File > Add shader keeps an ISF shader with images
 in a folder of its own, and plugins often come in one.
 
-The host reads nothing elsewhere: shader_import.py moves its old folders in and copies in what
+The host reads nothing elsewhere but the folders of FFGL plugins added by hand in File > FFGL
+plugins (ffgl_sources.Plugins.dirs, scoobiekw/MagicLumenSynth#263): shader_import.py moves its old folders in and copies in what
 the user picks from the usual other places (File > Import shaders).
 """
 import sys

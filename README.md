@@ -96,7 +96,9 @@ parameters become ports and parameters like a shader's, and they follow the mast
 tempo. They live in the settings folder's `Shaders\FFGL` (subfolders are submenus of
 **Shaders > FFGL**); **File > Import shaders…** copies them in from Resolume's Extra Effects folders
 (`Documents\Resolume Arena\Extra Effects`, `...\Resolume Avenue\...`), and **File > FFGL plugins…**
-lists what was found, why a plugin didn't load, and copies one in from a file. A patch keeps a plugin by its id: on a machine without it, a placeholder keeps its
+lists what was found, why a plugin didn't load, copies one in from a file, and adds a folder of
+plugins to scan where it is (kept until you remove it). Each field there that takes a path has a
+**Browse…** button in the app's window, as Add shader's and Import shaders' do (in a browser, type or paste it). A patch keeps a plugin by its id: on a machine without it, a placeholder keeps its
 wires and values and passes its input through until the plugin is there. A plugin that fails is
 switched off on its own (its module's **Reload** tries it again), and one that crashes while
 loading is skipped on the next start. The host never checks a plugin's licence.

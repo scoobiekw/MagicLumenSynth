@@ -3,10 +3,12 @@
 A Viewer (lumensynth/modules/viewer) has one picture input and no outputs: it shows a picture
 in a pane on screen and sends it nowhere. Its `follows` parameter picks what it shows:
   its_wire       what is wired to its input (nothing when unwired)
-  last_preview   the last Preview chosen: the Preview bus of the Bus router whose Preview changed
-                 last (a preview message, a Take, a MIDI button...), or the instance clicked in
-                 the page last (Host.choose_preview), whichever came later. Until either
-                 happens, the first Bus router's Preview bus.
+  selected       Selected (MagicLumenSynth#405; "last_preview" before, which still loads: the
+                 manifest's renamed_choices): the instance clicked in the page last
+                 (Host.choose_preview), or the Preview bus of the Bus router whose Preview
+                 changed last (a preview message, a Take, a MIDI button...), whichever came
+                 later. Until either happens, the first Bus router's Preview bus. Inside the
+                 host it is still the "last Preview" (LastPreview, /api/last_preview).
   output         what is wired into the Output (Video Out, NDI Out, a Full Screen, any Output with
                  a projector window: an instance with a send) its `output` parameter names by
                  instance id (#401), so it shows what leaves that Output when an effect is put before
@@ -27,8 +29,9 @@ VIEWER = "viewer"           # the Viewer module's id (and its host service's nam
 INPUT = "picture"           # its input
 OUTPUT = "output"           # the parameter naming the Output a Viewer following one follows
 NONE = "none"               # its default: no Output
-FOLLOWS = ("its_wire", "last_preview", "output")
-FOLLOWS_LABELS = {"its_wire": "its wire", "last_preview": "last preview"}    # (an Output's: its name)
+SELECTED = "selected"       # the choice that follows the last Preview (what the performer calls Selected)
+FOLLOWS = ("its_wire", SELECTED, "output")
+FOLLOWS_LABELS = {"its_wire": "its wire", SELECTED: "Selected"}    # (an Output's: its name)
 
 
 def is_viewer(inst):
@@ -63,7 +66,7 @@ def shows(inst, chosen, instances):
     `chosen` is the last Preview (LastPreview.source); `instances` the graph's, for an Output it
     follows (what is wired into the Output's main input, its first)."""
     follows = inst.values.targets.get("follows")
-    if follows == "last_preview":
+    if follows == SELECTED:
         return chosen
     out = followed(inst, instances)
     if out is not None:

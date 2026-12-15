@@ -5,7 +5,9 @@ in the middle changes what every later index means. So a choice list may only gr
 
 `choice_order.json` holds every bundled module's choice lists as they are. A new choice goes on
 the end of its list, here and in the manifest; a change to this file other than an appended
-choice, or a new module or parameter, is the thing a reviewer should question."""
+choice, or a new module or parameter, is the thing a reviewer should question. A choice renamed in
+place keeps its index, and its manifest's "renamed_choices" keeps its old name loading (the
+Viewer's last_preview, now selected: MagicLumenSynth#405)."""
 import glob
 import json
 import os

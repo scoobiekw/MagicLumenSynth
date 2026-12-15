@@ -169,8 +169,10 @@ def test_a_group_is_renamed_and_placed_as_a_box_is():
 
 
 def test_a_box_added_inside_an_opened_group_joins_it():
-    patch = edits.apply(grouped(), [{"op": "add_instance", "group": "group1", "instance": {"module": "pattern"}}])
+    patch = edits.apply(grouped(), [{"op": "add_instance", "group": "group1",
+                                     "instance": {"module": "pattern", "position": [-130, 45]}}])
     assert groups.find(patch, "group1")["members"] == [*THREE, "pattern1"]
+    assert patch["instances"][-1]["position"] == [-130, 45]     # where the click put it (#436)
     patch = edits.apply(patch, [{"op": "insert_instance", "group": "group1", "instance": {"module": "color"},
                                  "on": ["color1", "picture"]}], lambda inst: ("picture", "picture"))
     assert "color2" in groups.find(patch, "group1")["members"]

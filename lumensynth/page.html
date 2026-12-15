@@ -34,6 +34,9 @@
   .menu li.active .key { color: #000; }
   .menu li.sub::after { content: "\25B8"; }
   .menu li[role=separator] { border-top: 1px solid var(--line); margin: 4px 0; }
+  .menu[data-search]::before { content: attr(data-search); display: block; padding: 2px 12px 5px 26px; margin-bottom: 4px;
+                               border-bottom: 1px solid var(--line); color: var(--dim); font-style: italic; }
+  .menu[data-search].typed::before { color: var(--text); font-style: normal; }
   .popover { position: fixed; z-index: 40; top: 34px; left: 120px; background: var(--panel); border: 1px solid var(--line);
              border-radius: 6px; padding: 10px; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 24px #000a; }
   .popover[hidden] { display: none; }
@@ -132,6 +135,7 @@
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
   .param.learnable { grid-template-columns: 92px 1fr minmax(88px, max-content) auto; }
   .midi { display: inline-flex; gap: 2px; }
+  .pad-axis { display: inline-flex; gap: 2px; align-items: center; }
   /* armed MIDI learn (#408): filled amber, and the status line names what it waits for */
   button.learning { background: var(--warn); border-color: var(--warn); color: #1f1300; font-weight: 600; }
   #learning { color: var(--warn); font-weight: 600; } #learning:not(:empty)::after { content: "  ·  "; color: var(--dim); font-weight: normal; }
@@ -926,24 +930,62 @@ function showMidiLearn(on) {
   document.body.classList.toggle("no-midi-learn", !midiLearnShown());
 }
 addEventListener("storage", e => { if (e.key === MIDI_LEARN_KEY) showMidiLearn(); });
+// A mapping's control as the learn buttons show it: "CC 7", "Note 36", or a game controller's
+// (#275) "Pad 1 A", "Pad 1 left x"; and in full, for their titles.
+function controlName(m) {
+  if (m.port !== "xinput") return (m.message === "cc" ? "CC " : "Note ") + m.number;
+  const face = ["a", "b", "x", "y", "lb", "rb", "ls", "rs"].includes(m.control);
+  return `Pad ${m.pad} ${face ? m.control.toUpperCase() : m.control.replace(/_/g, " ")}`;
+}
+function controlTitle(m) {
+  if (m.port !== "xinput") return `${controlName(m)}, channel ${m.channel}, ${m.port}`;
+  return controlName(m) + (m.message === "axis" ? `, ${m.mode}${m.invert ? ", inverted" : ""}, deadzone ${m.deadzone}` : "");
+}
+// A game controller axis's settings (#275): position or speed, invert, deadzone.
+function padAxisSettings(addr, value) {
+  const box = Object.assign(document.createElement("span"), {className: "pad-axis", hidden: true});
+  const mode = document.createElement("select");
+  mode.append(new Option("position", "position"), new Option("speed", "speed"));
+  mode.title = "Position: the stick is the value. Speed: the stick moves the value, and centred holds it";
+  const invert = Object.assign(document.createElement("input"), {type: "checkbox", title: "Invert"});
+  const dz = Object.assign(document.createElement("input"), {type: "number", min: 0, max: 0.95, step: 0.05, title: "Deadzone (0..0.95)"});
+  dz.style.width = "4em";
+  const set = settings => api("/api/midi/pad", {address: addr, value, ...settings});
+  mode.onchange = () => set({mode: mode.value});
+  invert.onchange = () => set({invert: invert.checked});
+  dz.onchange = () => { const v = Number(dz.value); if (dz.value !== "" && v >= 0 && v < 1) set({deadzone: v}); };
+  const inv = Object.assign(document.createElement("label"), {title: "Invert"});
+  inv.append(invert, "inv");
+  box.append(mode, inv, dz);
+  box.show = m => {
+    box.hidden = !(m && m.message === "axis");
+    if (box.hidden) return;
+    mode.value = m.mode;
+    invert.checked = m.invert;
+    if (document.activeElement !== dz) dz.value = m.deadzone;
+  };
+  return box;
+}
 function midiLearn(addr, value = null, label = "MIDI") {
   const key = addr.toLowerCase();
   const wrap = Object.assign(document.createElement("span"), {className: "midi"});
   const learn = Object.assign(document.createElement("button"), {className: "small", textContent: label});
   const clear = Object.assign(document.createElement("button"), {className: "small", textContent: "×", title: "Clear its MIDI mapping"});
+  const pad = padAxisSettings(addr, value);
   let learning = false;
   learn.onclick = () => api("/api/midi/learn", {address: learning ? null : addr, value});
   clear.onclick = () => api("/api/midi/clear", {address: addr, value});
-  wrap.append(learn, clear);
+  wrap.append(learn, clear, pad);
   midiButtons.push({wrap, update: midi => {
     const m = (midi.mappings || []).find(m => m.target === key && (m.value ?? null) == value);
     learning = midi.learning === key && (midi.learning_value ?? null) == value;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
-    learn.title = learning ? "Move a control on your MIDI controller (click or Esc to stop)"
-      : (m ? `${m.message === "cc" ? "CC" : "Note"} ${m.number}, channel ${m.channel}, ${m.port}: click to learn another`
-           : "MIDI learn: click, then move a control");
+    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + controlName(m) : label;
+    learn.title = learning ? "Move a control on your MIDI controller or game controller (click or Esc to stop)"
+      : (m ? `${controlTitle(m)}: click to learn another`
+           : "MIDI learn: click, then move a control (MIDI or a game controller)");
     clear.hidden = !m;
+    pad.show(m);
   }});
   return wrap;
 }
@@ -2182,7 +2224,10 @@ function render(s) {
   const rtp = s.midi.rtpmidi ? (s.midi.rtpmidi.running ? `rtpMIDI on ${s.midi.rtpmidi.port}` : s.midi.rtpmidi.error) : "";
   const usb = s.midi.usb_midi ? (s.midi.usb_midi.port ? `USB MIDI: ${s.midi.usb_midi.port}` : (s.midi.usb_midi.error || "USB MIDI: no port"))
                               : "USB MIDI needs python-rtmidi";
-  $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, s.history_memory && s.history_memory.text,
+  const pads = !s.midi.pads || !s.midi.pads.pads.length ? "" : "Game controllers: " + s.midi.pads.pads.map(p => p.name).join(", ");
+  const padMapped = (s.midi.mappings || []).some(m => m.port === "xinput");
+  $("status").title = padMapped && s.midi.pads && !s.midi.pads.available ? `No game controllers: ${s.midi.pads.error}` : "";
+  $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, pads, s.history_memory && s.history_memory.text,
                               `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi, s.instances);
   groupLibraryPanel.update(s);
@@ -2334,10 +2379,34 @@ boot();
 // window has View and Window. Alt (or F10) opens it; arrows move, Enter or Space chooses, Esc
 // closes. Items marked app_window need the app window (pywebview): a plain browser hides them.
 // window.menuReport() is what the self-test reads.
+// A searchable menu's type-to-search (#435): every item that does something (fn), at any depth, whose
+// label has each word typed, flat, best match first: the label itself, then one starting with it,
+// then one with a word starting with it, then the rest; shorter, then A-Z, among equals. Each
+// keeps its own; shortcut (the dim text on its right) says where it lives ("Shaders › Shadertoy").
+function menuSearch(items, query) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const q = words.join(" "), found = [];
+  (function walk(list, path) {
+    for (const it of list || []) {
+      if (it.items) { if (it.enabled !== false) walk(it.items, path.concat(it.label)); }
+      else if (it.fn && it.enabled !== false && it.label) {
+        const l = it.label.toLowerCase();
+        if (!words.every(w => l.includes(w))) continue;
+        const rank = l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(words[0])) ? 2 : 3;
+        found.push({rank, it: {...it, shortcut: path.join(" › ")}});
+      }
+    }
+  })(items, []);
+  found.sort((a, b) => a.rank - b.rank || a.it.label.length - b.it.label.length || a.it.label.localeCompare(b.it.label));
+  return found.map(f => f.it);
+}
 const menubar = (() => {
   const inApp = () => !!(window.pywebview && window.pywebview.api);
   const bar = () => $("menubar");
   let model = null, open = [], tops = [];       // open: the menus shown, outermost first: {ul, items, index}
+  let search = null;                        // a searchable popup's (#435): {all: its items, query, x, y}
+  const MAX_FOUND = 30;
   const load = async () => { model = await api(`/api/menu?window=${encodeURIComponent(WINDOW)}`); return model; };
   const shown = items => (items || []).filter(i => !i.app_window || inApp());
   const moved = e => e.movementX || e.movementY;      // a real move, not the page changing under a still mouse
@@ -2365,6 +2434,10 @@ const menubar = (() => {
     items = shown(items);
     const ul = document.createElement("ul");
     ul.className = "menu"; ul.setAttribute("role", "menu");
+    if (search && !open.length) {           // what was typed, above its items (CSS ::before: they keep their indexes)
+      ul.dataset.search = search.query || "Type to search…";
+      ul.classList.toggle("typed", !!search.query);
+    }
     const level = {ul, items, index: -1, top};
     items.forEach((it, n) => {
       const li = document.createElement("li");
@@ -2406,7 +2479,16 @@ const menubar = (() => {
       if (!level.items[i].separator) return highlight(level, i, false);
     }
   }
-  function closeMenus() { while (open.length) open.pop().ul.remove(); tops.forEach(t => t.classList.remove("open")); }
+  function closeMenus() { while (open.length) open.pop().ul.remove(); tops.forEach(t => t.classList.remove("open")); search = null; }
+  function searchFor(query) {               // the searchable popup again, its items those that match, the best one highlighted
+    const s = search;
+    closeMenus();
+    search = {...s, query};
+    const all = query ? menuSearch(s.all, query) : s.all, found = all.slice(0, MAX_FOUND);   // one screen's worth
+    const more = all.length > found.length ? [{label: `${all.length - found.length} more: type more of the name`, enabled: false}] : [];
+    const level = show(found.length || !query ? found.concat(more) : [{label: "No match", enabled: false}], s.x, s.y, null);
+    if (query && found.length) highlight(level, 0, false);
+  }
   function closeAll() { closeMenus(); if (document.activeElement && bar().contains(document.activeElement)) document.activeElement.blur(); }
   function choose(level, n) {
     const it = level.items[n];
@@ -2441,6 +2523,15 @@ const menubar = (() => {
       return;
     }
     const level = open[open.length - 1], top = open[0].top;
+    if (search && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.stopPropagation();                  // its keys aren't the page's too (the node graph's B, F, Del, Esc)
+      if (key === "Backspace" || (key.length === 1 && (key !== " " || search.query))) {
+        e.preventDefault();
+        if (key === "Backspace" && !search.query) return;       // nothing typed: keep its place in it
+        return searchFor(key === "Backspace" ? search.query.slice(0, -1) : search.query + key);
+      }
+      if (key === "Tab") { e.preventDefault(); return closeAll(); }   // Tab again closes it, the focus kept where it was
+    }
     if (key === "Escape") { e.preventDefault(); open.length > 1 ? open.pop().ul.remove() : closeAll(); }
     else if (key === "ArrowDown") { e.preventDefault(); step(level, 1); }
     else if (key === "ArrowUp") { e.preventDefault(); step(level, -1); }
@@ -2479,6 +2570,38 @@ const menubar = (() => {
       a.append(btn);
     }
     d.showModal();
+  }
+  // A dialog's field that takes a path (scoobiekw/MagicLumenSynth#263): the field, for typing or
+  // pasting, and beside it Browse…, which opens the system's dialog through the app window's
+  // `pick` (window.py: pick_plugin, pick_shader, pick_folder) and puts what was chosen in the
+  // field. A browser has no such dialog: Browse… is hidden there and the field stays as it is.
+  // Every one is made here, so a test can find them all (test_every_dialog_path_field_has_a_picker).
+  function pathField(id, pick, placeholder, value = "") {
+    const input = Object.assign(document.createElement("input"), {type: "text", size: 60, id, placeholder, value});
+    const api = winApi();
+    const browse = Object.assign(document.createElement("button"), {className: "small", textContent: "Browse…",
+      title: pick === "pick_folder" ? "Choose a folder" : "Choose a file", hidden: !(api && api[pick])});
+    browse.onclick = async () => {
+      const chosen = await winApi()[pick]();
+      if (chosen) { input.value = chosen; input.dispatchEvent(new Event("input")); }
+    };
+    const span = document.createElement("span");
+    span.append(input, " ", browse);
+    return {input, browse, span};
+  }
+  // The folders added by hand to a list (File > FFGL plugins', File > Import shaders'), each with
+  // Remove, which calls remove(folder).
+  function addedFolders(folders, remove) {
+    const t = document.createElement("table");
+    for (const f of folders || []) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = f;
+      const off = Object.assign(document.createElement("button"), {className: "small", textContent: "Remove",
+        title: "Stop looking in this folder (nothing in it is changed)"});
+      off.onclick = () => { $("dialog").close(); remove(f); };
+      tr.insertCell().append(off);
+    }
+    return t;
   }
   // Edit > Canvas size > Custom… (scoobiekw/MagicLumenSynth#353): any width and height, 1 to
   // CFG.max_canvas px a side, as a projection rig's screen needs (5184 × 1080 for three projectors).
@@ -2534,10 +2657,18 @@ const menubar = (() => {
     }
     if (!(r.found || []).length) box.append(Object.assign(document.createElement("p"), {textContent: "No plugins found."}));
     box.append(t);
-    const path = Object.assign(document.createElement("input"), {type: "text", size: 60, id: "ffglPath",
-      placeholder: "A plugin file's path (C:\\...\\Plugin.dll)"});
-    const add = document.createElement("p"); add.append("Copy in a plugin from anywhere: ", path);
-    box.append(add, Object.assign(document.createElement("p"), {textContent:
+    const path = pathField("ffglPath", "pick_plugin", "A plugin file's path (C:\\...\\Plugin.dll)").input;
+    const add = document.createElement("p"); add.append("Copy in a plugin from anywhere: ", path.parentNode);
+    // a folder of plugins scanned where it is (kept in settings, removable: scoobiekw/MagicLumenSynth#263)
+    const folder = pathField("ffglFolder", "pick_folder", "A folder of plugins (C:\\...\\Plugins)");
+    const addFolder = Object.assign(document.createElement("button"), {className: "small", textContent: "Add folder",
+      title: "Scan this folder for plugins too, where it is (nothing is copied)"});
+    addFolder.onclick = async () => { $("dialog").close(); pluginsDialog(await api("/api/ffgl", {action: "add_folder", path: folder.input.value})); };
+    const scan = document.createElement("p"); scan.append("Or scan a folder of plugins too: ", folder.span, " ", addFolder);
+    box.append(add, scan);
+    if ((r.added || []).length) box.append(addedFolders(r.added, async f =>
+      pluginsDialog(await api("/api/ffgl", {action: "remove_folder", path: f}))));
+    box.append(Object.assign(document.createElement("p"), {textContent:
       "The host doesn't check a plugin's licence: using it within its licence is up to you."}));
     dialog("FFGL plugins", box, [
       ["Add", async () => pluginsDialog(await api("/api/ffgl", {action: "pick", path: path.value}))],
@@ -2558,7 +2689,8 @@ const menubar = (() => {
       `Copied ${r.copied} file${r.copied === 1 ? "" : "s"} in: they are in the node graph's add menu, under Shaders.`}));
     const places = r.places || [];
     if (!places.length) box.append(Object.assign(document.createElement("p"), {textContent:
-      "No shaders or plugins found in the usual places (the ISF folders, Resolume's Extra Effects, Downloads)."}));
+      "No shaders or plugins found in the usual places (the ISF folders, Resolume's Extra Effects, Downloads)" +
+      ((r.added || []).length ? " or the folders added below." : ".")}));
     const t = document.createElement("table"), ticks = [];
     for (const pl of places) {
       const tr = t.insertRow();
@@ -2572,6 +2704,20 @@ const menubar = (() => {
     box.append(t, Object.assign(document.createElement("p"), {textContent:
       "Ticked places are copied into the settings folder's Shaders, each into a folder named after where it came from; " +
       "nothing is moved or changed where it is. The host doesn't check a shader's or plugin's licence."}));
+    // another folder to look in (an ISF folder, say), kept in settings, removable (scoobiekw/MagicLumenSynth#263)
+    const folder = pathField("importFolder", "pick_folder", "Another folder to look in (C:\\...\\Shaders)");
+    const look = Object.assign(document.createElement("button"), {className: "small", textContent: "Look here too",
+      title: "Look in this folder too, now and each time (nothing in it is changed)"});
+    const again = async body => {
+      dialog("Import shaders", "Looking…");
+      const done = await api("/api/import_shaders", body);
+      $("dialog").close();
+      importDialog(done);
+    };
+    look.onclick = () => { $("dialog").close(); again({add_folder: folder.input.value}); };
+    const more = document.createElement("p"); more.append("Look in another folder too: ", folder.span, " ", look);
+    box.append(more);
+    if ((r.added || []).length) box.append(addedFolders(r.added, f => again({remove_folder: f})));
     dialog("Import shaders", box, places.length ? [
       ["Import", async () => {
         const picked = ticks.filter(c => c.checked).map(c => c.dataset.place);
@@ -2595,16 +2741,9 @@ const menubar = (() => {
     const from = document.createElement("p");
     from.append("A file (an ISF .fs, with its .vs and IMPORTED images if it has them; a Shadertoy JSON export; "
       + "or a MilkDrop .milk preset, with the images its shaders read): ", file);
-    const path = Object.assign(document.createElement("input"), {type: "text", size: 60, id: "shaderPath",
-      placeholder: "C:\\...\\Preset.milk", value: kept.path || ""});
-    const browse = Object.assign(document.createElement("button"), {className: "small", textContent: "Browse…",
-      hidden: !(window.pywebview && window.pywebview.api && window.pywebview.api.pick_shader)});
-    browse.onclick = async () => {
-      const chosen = await window.pywebview.api.pick_shader();
-      if (chosen) path.value = chosen;
-    };
+    const {input: path, span: pathSpan} = pathField("shaderPath", "pick_shader", "C:\\...\\Preset.milk", kept.path || "");
     const fromPath = document.createElement("p");
-    fromPath.append("Or its path on this computer, which brings the files it links to along: ", path, " ", browse);
+    fromPath.append("Or its path on this computer, which brings the files it links to along: ", pathSpan);
     const bad = Object.assign(document.createElement("p"), {className: "bad", textContent: error || ""});
     box.append(from, fromPath, Object.assign(document.createElement("p"), {textContent:
       "To paste Shadertoy code instead: File > Paste Shadertoy shader. " + LICENCE}), bad);
@@ -2969,8 +3108,13 @@ const menubar = (() => {
   window.menuReport = () => tops.map(t => t.textContent);
   const refresh = () => { if (model && !open.length) load().then(drawTops).catch(() => {}); };   // the layout changed
   // A menu at (x, y) that isn't the menu bar's (the node graph's right-click): items as the
-  // menu bar's, {label, items} for a submenu, {label, fn} for one that runs fn.
-  function popup(items, x, y) { closeMenus(); show(items, x, y, null); }
+  // menu bar's, {label, items} for a submenu, {label, fn} for one that runs fn. opts.search:
+  // typing filters every item at any depth (menuSearch), Enter chooses the best match.
+  function popup(items, x, y, opts) {
+    closeMenus();
+    if (opts && opts.search) search = {all: items, query: "", x, y};
+    show(items, x, y, null);
+  }
   return {start, refresh, popup, dialog, editShaderCode};
 })();
 // ---------------------------------------------------------------- updates
@@ -3314,7 +3458,7 @@ const groupLibraryPanel = (() => {
     const m = key && (midi.mappings || []).find(m => m.target === key && JSON.stringify(m.args || []) === args);
     learn.disabled = swap.disabled && !learning;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
+    learn.textContent = learning ? "…" : m ? controlName(m) : "MIDI";
     learn.title = learning ? "Press a note or button on your MIDI controller (click or Esc to stop)"
                            : "MIDI learn: a note or button that swaps this library Group onto this Group";
   }
@@ -5192,8 +5336,10 @@ const graphPane = (() => {
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   // selected: the selected boxes' ids, or the selected wire's "instance/input" (wire); pending: the
   // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
-  let selected = new Set(), wire = null, pending = null, pointer = null, pasteInputs = false;
+  let selected = new Set(), wire = null, pending = null, pointer = null, pointerAt = null, pasteInputs = false;
   let busy = false, clicked = null;
+  // added: the box just added from the add menu, chosen (Parameters shows it) once it is drawn (#436)
+  let added = null;
   // opened: the Group shown opened, or null (the top level); shown: what is drawn (scene());
   // grouping: the ids just grouped, whose Group is selected once the graph shows it
   let opened = null, shown = {boxes: [], wires: []}, grouping = null, crumb;
@@ -5236,6 +5382,16 @@ const graphPane = (() => {
   function zoomAt(e, factor) {              // zoom about the pointer: what is under it stays there
     const at = point(e), on = point(e, svg), k = Math.min(ZOOM[1], Math.max(ZOOM[0], cam.k * factor));
     look(k, on.x - at.x * k, on.y - at.y * k);
+  }
+  // where a new box of height h goes so its centre is at p (#436): its top-left, in graph units
+  const centredAt = (p, h) => [Math.round(p.x - W / 2), Math.round(p.y - h / 2)];
+  // whether any of the boxes ([{x, y, h}], graph units) shows in a vw × vh view at cam
+  const anyInView = (list, vw, vh) => list.some(b => b.x * cam.k + cam.tx < vw && (b.x + W) * cam.k + cam.tx > 0
+                                                  && b.y * cam.k + cam.ty < vh && (b.y + b.h) * cam.k + cam.ty > 0);
+  function fitIfLost() {                    // no box in view (a layout change, a resize, #436): Fit
+    const vw = view.clientWidth, vh = view.clientHeight;
+    if (!graph || !shown.boxes.length || !vw || !vh) return;      // hidden, or nothing to show
+    if (!anyInView(shown.boxes.map(b => ({...places[b.id], h: height(b)})), vw, vh)) fitAll();
   }
   function fitAll() {                       // every box in view (no closer than 1:1)
     if (!graph || !shown.boxes.length) return look(1, 0, 0);
@@ -5333,7 +5489,7 @@ const graphPane = (() => {
     msg = el("span", {className: "msg"});
     const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); drag the background to pan, the wheel zooms"});
     fitBtn.onclick = fitAll;
-    const hint = el("span", {className: "legend", textContent: "Right-click to add a module"});
+    const hint = el("span", {className: "legend", textContent: "Right-click or Tab to add a module"});
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
     tidyBtn.onclick = tidy;
     crumb = el("span", {className: "crumb breadcrumb", hidden: true});
@@ -5345,12 +5501,16 @@ const graphPane = (() => {
     world.append(wiresG, boxesG);
     svg.append(world);
     view.append(svg);
+    new ResizeObserver(fitIfLost).observe(view);    // moved to another tile or window, or resized
     view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
-    view.addEventListener("keydown", e => {   // Tab opens the selected Group, Esc goes back out of one
+    // Tab opens the selected Group, else the add menu at the pointer, ready to type (#435); Esc goes back out of a Group
+    view.addEventListener("keydown", e => {
       if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Tab" && !e.shiftKey && selected.size === 1 && groupById([...selected][0])) {
         e.preventDefault(); e.stopPropagation(); openGroup([...selected][0]);
+      } else if (e.key === "Tab" && !e.shiftKey && graph) {
+        e.preventDefault(); e.stopPropagation(); addMenuAtPointer();
       } else if (e.key === "Escape" && opened) { e.preventDefault(); e.stopPropagation(); openGroup(null); }
     });
     view.addEventListener("keydown", e => {
@@ -5392,8 +5552,11 @@ const graphPane = (() => {
     svg.addEventListener("mousedown", e => {
       if (e.target === svg && e.button === 0) { e.preventDefault(); (e.shiftKey ? marquee : pan)(e); }
     });
-    view.addEventListener("mousemove", e => { pointer = point(e); });
-    view.addEventListener("mouseleave", () => { pointer = null; });
+    view.addEventListener("mousemove", e => { pointer = point(e); pointerAt = {clientX: e.clientX, clientY: e.clientY}; });
+    view.addEventListener("mouseleave", e => {     // not onto the add menu shown over it: Tab opens the next one there too
+      if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".menu")) return;
+      pointer = null; pointerAt = null;
+    });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
           && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
@@ -5423,21 +5586,33 @@ const graphPane = (() => {
   }
   // Right-click on the canvas: the modules by group (node_graph.add_menu: Shaders by kind, their
   // folders nested), then the Group library's Groups; the one picked is added where the click was,
-  // or onto the wire clicked (main input to main output; a Group's first input and output port).
+  // or onto the wire clicked (main input to main output; a Group's first input and output port),
+  // its box centred on the click and selected, Parameters showing it (#436).
   function addMenu(e) {
     const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
     const add = module => {
-      const instance = {module, position: [Math.round(p.x), Math.round(p.y)]};
+      const m = (graph.modules || []).find(m => m.id === module);
+      const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
       const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
-      edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}]);
+      const was = [...selected].join("\n");            // a box clicked meanwhile keeps the selection
+      edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
+        .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); });
     };
     const at = [Math.round(p.x), Math.round(p.y)];
     const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
                                          : it.library_group ? {label: it.label, title: it.title,     // a library Group
                                                                fn: () => placeGroup(it.library_group, at, wire ? {on: wire} : {})}
                                          : it.items ? {...it, items: items(it.items)} : it);
-    menubar.popup(items(graph.menu || []), e.clientX, e.clientY);
+    menubar.popup(items(graph.menu || []), e.clientX, e.clientY, {search: true});
+  }
+  // Tab's add menu (#435): where the pointer is over the view, else its middle; onto the wire under
+  // it, as a right-click there would
+  function addMenuAtPointer() {
+    const r = view.getBoundingClientRect();
+    const at = pointerAt || {clientX: r.left + r.width / 2, clientY: r.top + r.height / 2};
+    const under = document.elementFromPoint(at.clientX, at.clientY);
+    addMenu({...at, target: under && under.classList.contains("hit") ? under : svg});
   }
   function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;
@@ -5624,7 +5799,7 @@ const graphPane = (() => {
   }
   function openGroup(id) {                  // a Group's inside, or (null) the top level, fitted
     opened = id && groupById(id) ? id : null;
-    selected = new Set(); wire = null; sig = "";
+    selected = new Set(); wire = null; sig = ""; added = null;
     if (state) update(state);
     fitAll();
     view.focus({preventScroll: true});
@@ -5712,6 +5887,8 @@ const graphPane = (() => {
     selected = new Set([...selected].filter(id => places[id]));
     if (wire && !graph.wires.some(w => w.to.join("/") === wire)) wire = null;
     select(selected.size ? {boxes: [...selected]} : wire ? {wire} : null);
+    if (added && places[added]) { const id = added; added = null; choose(id); }
+    else if (added && graph.instances.some(b => b.id === added)) added = null;    // not in this view
   }
   function select(what) {                   // {box}, {boxes: [ids]}, {wire} or null
     selected = new Set(what && (what.boxes || (what.box ? [what.box] : [])));
@@ -5721,6 +5898,10 @@ const graphPane = (() => {
     removeBtn.disabled = !(selected.size || wire);
   }
   const selectBoxes = ids => select(ids.length ? {boxes: ids} : null);
+  function chooseAdded(id) {                // a box just added: chosen now if drawn, else when it is (build)
+    added = null;
+    if (places[id]) choose(id); else added = id;
+  }
   function choose(id) {                     // a clicked box: the last Preview, its parameters brought into view
     select({box: id});
     clicked = id;
@@ -5867,6 +6048,7 @@ const graphPane = (() => {
     if (now !== sig && !busy) {
       sig = now; build();
       if (fitNext) { fitNext = false; fitAll(); }
+      else fitIfLost();                     // another patch, an undo: what it shows, in view
     }
     removeBtn.disabled = !(selected.size || wire);
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
