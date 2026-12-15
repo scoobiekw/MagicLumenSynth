@@ -802,6 +802,55 @@ def test_learned_ends_say_which_axes_are_signed():
     assert signed == {"pan", "focus"}
 
 
+def sweep_until(sweep, readback_at, start, stop, dt=0.05):
+    """Steps `sweep` from `start` to `stop` on a clock of its own (no wall clock): readback_at(now)
+    gives (readback, read_at). Returns the commands sent."""
+    sent, n = [], 0
+    while start + n * dt <= stop and not sweep.done:
+        now = start + n * dt
+        sent += sweep.step(*readback_at(now), now)
+        n += 1
+    return sent
+
+
+def test_a_sweep_started_on_a_readback_older_than_lost_still_runs():
+    # Learn may start on a camera answering within visca.ANSWERING but read back 1.5 s ago (#426)
+    assert ptz_learn.LOST < 1.5 < visca.ANSWERING
+    here = {"pan": 1000, "tilt": 500, "zoom": 100}
+    sweep = ptz_learn.Sweep(here, now=10.0)
+
+    def readback_at(now):           # the next read comes 0.3 s in, then every 0.2 s (visca.POLL)
+        return (here, 8.5) if now < 10.3 else (here, 10.3 + (now - 10.3) // 0.2 * 0.2)
+
+    sent = sweep_until(sweep, readback_at, 10.0, 11.0)
+    assert not sweep.returning and sweep.error is None, sweep.status()
+    assert sent[0] == ptz_learn.Sweep(here, 0.0)._drive()                  # it drove to the left end
+
+
+def test_a_camera_that_goes_silent_mid_sweep_ends_it_after_lost():
+    here = {"pan": 1000, "tilt": 500, "zoom": 100}
+    sweep = ptz_learn.Sweep(here, now=0.0)
+    silent = 2.0                    # the last readback there will be
+
+    def readback_at(now):           # driving left until it goes silent: no end found yet
+        heard = min(now, silent)
+        return {**here, "pan": 1000 - round(heard * 100)}, heard
+
+    sweep_until(sweep, readback_at, 0.0, silent + ptz_learn.LOST - 0.05)
+    assert not sweep.returning, sweep.status()                             # not yet
+    sweep_until(sweep, readback_at, silent + ptz_learn.LOST + 0.05, silent + ptz_learn.LOST + 0.05)
+    assert sweep.returning and sweep.error == "the camera stopped answering"
+
+
+def test_a_sweep_with_no_fresh_readback_since_it_started_ends_after_lost():
+    here = {"pan": 1000, "tilt": 500, "zoom": 100}
+    sweep = ptz_learn.Sweep(here, now=10.0)
+    sweep_until(sweep, lambda now: (here, 8.5), 10.0, 10.0 + ptz_learn.LOST - 0.05)
+    assert not sweep.returning
+    sweep_until(sweep, lambda now: (here, 8.5), 10.0 + ptz_learn.LOST + 0.05, 10.0 + ptz_learn.LOST + 0.05)
+    assert sweep.error == "the camera stopped answering"
+
+
 def test_profiles_are_kept_in_settings_over_the_built_in_ones(tmp_path):
     store = ptz.ProfileStore(str(tmp_path))
     assert store.get("tongveo") == TONGVEO and "Sony" in store.names()
