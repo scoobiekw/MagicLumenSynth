@@ -1,0 +1,249 @@
+{
+  "format": 5,
+  "name": "Outputs: Full Screen and Video Out side by side",
+  "description": "One Matrix sends two pictures out at once: output 1 to a projector (Full Screen; choose its display) and output 2 to another app over Spout or Syphon (Video Out). Each Viewer follows one Output, so you see what each sends.",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "children": [
+            {
+              "split": "row",
+              "children": [
+                {
+                  "pane": "viewer:view_projector"
+                },
+                {
+                  "pane": "viewer:view_apps"
+                }
+              ],
+              "sizes": [
+                0.5,
+                0.5
+              ]
+            },
+            {
+              "split": "row",
+              "children": [
+                {
+                  "split": "row",
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "split": "column",
+                      "children": [
+                        {
+                          "pane": "parameters"
+                        },
+                        {
+                          "pane": "matrix"
+                        }
+                      ],
+                      "sizes": [
+                        0.5,
+                        0.5
+                      ]
+                    }
+                  ],
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ]
+                },
+                {
+                  "split": "column",
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "groups"
+                    }
+                  ],
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ]
+                }
+              ],
+              "sizes": [
+                0.8,
+                0.2
+              ]
+            }
+          ],
+          "sizes": [
+            0.4,
+            0.6
+          ]
+        }
+      }
+    ],
+    "hidden": [
+      {
+        "pane": "dmx",
+        "window": "main",
+        "near": "clock",
+        "side": "bottom"
+      },
+      {
+        "pane": "audio",
+        "window": "main",
+        "near": "clock",
+        "side": "bottom"
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "fringes",
+      "name": "Fringes",
+      "module": "interference",
+      "seed": 11,
+      "params": {
+        "light": "white",
+        "fringe_spacing": 8,
+        "tilt_angle": 20
+      }
+    },
+    {
+      "id": "spiral",
+      "name": "Spiral",
+      "module": "pattern",
+      "seed": 12,
+      "params": {
+        "pattern": "spiral",
+        "spacing": 0.04,
+        "count": 5,
+        "spin": 12,
+        "color": "#66ccff"
+      }
+    },
+    {
+      "id": "wedge",
+      "name": "Wedge",
+      "module": "polarizer",
+      "seed": 13,
+      "params": {
+        "light": "white",
+        "wedge": 1600,
+        "analyser_angle": 90
+      },
+      "mods": {
+        "analyser_angle": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "4 bars",
+          "phase": 0.0,
+          "depth": 0.5
+        }
+      }
+    },
+    {
+      "id": "matrix",
+      "name": "Matrix",
+      "module": "matrix",
+      "seed": 20,
+      "params": {
+        "output1": 1,
+        "output2": 2,
+        "quantize": "next_beat"
+      }
+    },
+    {
+      "id": "projector",
+      "name": "Projector (Full Screen)",
+      "module": "fullscreen_out",
+      "seed": 21,
+      "params": {
+        "on": true,
+        "display": "none",
+        "scaling": "fit"
+      }
+    },
+    {
+      "id": "to_apps",
+      "name": "To other apps (Video Out)",
+      "module": "video_out",
+      "seed": 22,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_projector",
+      "name": "Projector",
+      "module": "viewer",
+      "params": {
+        "follows": "output",
+        "output": "projector"
+      }
+    },
+    {
+      "id": "view_apps",
+      "name": "Other apps",
+      "module": "viewer",
+      "params": {
+        "follows": "output",
+        "output": "to_apps"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "matrix",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "spiral",
+        "picture"
+      ],
+      "to": [
+        "matrix",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "wedge",
+        "picture"
+      ],
+      "to": [
+        "matrix",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "matrix",
+        "output1"
+      ],
+      "to": [
+        "projector",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "matrix",
+        "output2"
+      ],
+      "to": [
+        "to_apps",
+        "picture"
+      ]
+    }
+  ]
+}

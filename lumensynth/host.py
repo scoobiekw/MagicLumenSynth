@@ -233,6 +233,7 @@ import secrets
 import threading
 import time
 import zlib
+from pathlib import Path
 
 import moderngl
 import numpy as np
@@ -262,6 +263,8 @@ from . import routers
 from . import scan as scan_module
 from . import scanner as scanner_module
 from . import settings as settings_module
+from . import shader_folders
+from . import shader_host
 from . import shader_import
 from . import shader_sources
 from . import swap as swap_module
@@ -516,10 +519,11 @@ def _wired(wires):
 
 
 def armable(inst, p):
-    """Whether Trigger p of inst is a Take, which a page or controller shows armed while it waits for
-    its quantize point (scoobiekw/MagicLumenSynth#395): a Bus router's (it swaps two parameters) or a
-    Matrix router's."""
-    return bool(p.swaps) or (p.id == matrix_module.TAKE and matrix_module.is_matrix(inst))
+    """Whether Trigger p of inst is one a page or controller shows armed while it waits for its
+    quantize point (scoobiekw/MagicLumenSynth#395): a Take, a Bus router's (it swaps two parameters)
+    or a Matrix router's, or an Auto (a Trigger with a fade: the Mixer's, whose Quantize can hold it
+    for the beat or bar, #167)."""
+    return bool(p.swaps) or (p.id == matrix_module.TAKE and matrix_module.is_matrix(inst)) or p.fade is not None
 
 
 def _compared(patch):
@@ -559,9 +563,10 @@ class Host:
         link_session(): opens Ableton Link's session the first time Link is switched on
         (link_clock.open_session by default; the App gives its clock; tests give a fake).
         shader_dirs: where ISF and Shadertoy shaders are found (shader_sources.py); by default the
-        settings folder's Shaders/ISF and Shaders/Shadertoy, none without a settings folder.
-        plugin_dirs: where FFGL plugins are found (ffgl_sources.py); by default the settings
-        folder's Shaders/FFGL, none without a settings folder. With a settings folder, its
+        Shaders folder's ISF, Shadertoy and MilkDrop (shader_folders.root), following it when it
+        moves (set_shaders_folder); none without a settings folder.
+        plugin_dirs: where FFGL plugins are found (ffgl_sources.py); by default the Shaders
+        folder's FFGL, none without a settings folder. With a settings folder, its
         Shaders folder is set up first (shader_import.prepare: the old layout moved in).
         projectors: the Mappings' projector windows (projectors.Projectors); by default none
         open (headless) until the app enables them; tests give one with a stand-in for GLFW."""
@@ -570,6 +575,7 @@ class Host:
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
         if folder is not None:
             shader_import.prepare(folder)
+        self._own_shader_dirs = shader_dirs is None      # the Shaders folder's: they follow it (set_shaders_folder)
         if shader_dirs is None:
             shader_dirs = shader_sources.shader_dirs(folder) if folder is not None else ()
         if plugin_dirs is None and folder is None:
@@ -881,6 +887,9 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
+        if isinstance(patch.get("instances"), list):        # Mappings from before colours (#461)
+            patch = {**patch, "instances": copy.deepcopy(patch["instances"])}
+            mapping_module.with_colours(patch["instances"])
         carried = self.unreadable, self.unread_text     # the running patch's, back if this one fails
         self.unreadable, self.unread_text = {}, {}      # this patch's carried shaders that can't be read (#430)
         try:
@@ -1041,6 +1050,66 @@ class Host:
         info = self.plugins.read(kept)
         return ffgl_sources.module_id(info.unique_id)
 
+    def plugin_folder(self, path, add=True):
+        """File > FFGL plugins: scan a folder of plugins too (add), or stop scanning one added
+        (Plugins.add_folder, remove_folder), and rescan. Raises ffgl.PluginError (it can't be added)."""
+        if add:
+            self.plugins.add_folder(path)
+        else:
+            self.plugins.remove_folder(path)
+        self.rescan_plugins()
+
+    def import_folder(self, path, add=True):
+        """File > Import shaders: look in a folder too (add), or stop looking in one added
+        (settings.add_folder, remove_folder "import"). Raises ManifestError without a settings
+        folder, ValueError for a path that isn't a folder, or one in the Shaders folder or holding
+        it (whose copies would be found again by the next look)."""
+        if self.folder is None:
+            raise ManifestError("there is no settings folder to keep the folder in")
+        if not add:
+            settings_module.remove_folder(self.folder, "import", path)
+            return
+        where = Path(os.path.abspath(str(path).strip().strip('"') or "."))
+        shaders = Path(os.path.abspath(shader_folders.root(self.folder)))
+        if where == shaders or shaders in where.parents or where in shaders.parents:
+            raise ManifestError(f"{where} is where the shaders are kept, or holds it: pick a folder outside it")
+        settings_module.add_folder(self.folder, "import", path)
+
+    def shaders_folder(self):
+        """The Shaders folder (shader_folders.root): {"path", "default", "set": whether one is set
+        in File > Settings}, or None without a settings folder."""
+        if self.folder is None:
+            return None
+        return {"path": os.path.abspath(shader_folders.root(self.folder)),
+                "default": os.path.abspath(shader_folders.default_root(self.folder)),
+                "set": settings_module.read_shaders_folder(self.folder) is not None}
+
+    def set_shaders_folder(self, path, move=True):
+        """File > Settings' Shaders folder (scoobiekw/MagicLumenSynth#266): keep shaders and plugins
+        in `path` ("": the default), moving what the old one holds there (move) or not
+        (shader_import.relocate), then look for them again there. Patches name shaders by module id,
+        so they find them where they are now. Returns {"root", "moved": how many files, "left":
+        [those that weren't]}. Raises ManifestError without a settings folder, ValueError for a
+        folder that won't do, OSError for one that can't be made."""
+        if self.folder is None:
+            raise ManifestError("there is no settings folder to keep the Shaders folder in")
+        out = shader_import.relocate(self.folder, path, move)
+        self.plugins.moved(out["moved"])        # what the FFGL cache knows of each plugin goes with it
+        with self.lock:
+            if self._own_shader_dirs:
+                self.registry.shader_dirs = tuple(shader_sources.shader_dirs(self.folder))
+            self.registry.rescan(fresh=True)    # the files the modules were read from moved
+        if out["moved"] and self.graph is not None and any(i.manifest.hosted for i in self.graph.instances.values()):
+            self.apply_edits([])                # its shaders and plugins read their files (images, textures) where they are now
+        else:
+            self._replace_placeholders()
+        self._changed()
+        return {"root": out["root"], "moved": len(out["moved"]), "left": out["left"]}
+
+    def import_folders(self):
+        """The folders added by hand for File > Import shaders to look in: [str]."""
+        return settings_module.read_folders(self.folder, "import")
+
     def retry_plugin(self, path):
         """Try a plugin file again that was marked bad (it stopped the host as it loaded), or
         that failed to load: a rescan loads it again."""
@@ -1077,16 +1146,17 @@ class Host:
         self.rescan_plugins()
         return {"copied": copied}
 
-    def add_shader(self, filename, text, extra=None, missing=None):
+    def add_shader(self, filename, text, extra=None, missing=None, replace=False):
         """Keep a shader (an ISF `.fs`, a Shadertoy `.json`: its export, or shader_sources.pasted
-        tabs, or a MilkDrop `.milk` / `.milk2` preset) in the settings folder's Shaders/<kind> and offer it as a module; returns its module id.
+        tabs, or a MilkDrop `.milk` / `.milk2` preset) in the Shaders folder's <kind> (shader_folders.folders) and offer it as a module; returns its module id.
         extra: {file name: bytes}, an ISF shader's .vs and IMPORTED images, or the images a preset's
         shaders read (shader_sources.add). The names of images a preset reads that couldn't be kept
-        are added to the list `missing`, if given.
+        are added to the list `missing`, if given. replace: a different shader kept under its
+        name is replaced (Edit code; the boxes of it move to it: repin), not refused.
         Raises ManifestError (a ValueError) for one that can't be read, OSError if it can't be kept."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep shaders in")
-        m, lost = shader_sources.add(self.folder, filename, text, extra)
+        m, lost = shader_sources.add(self.folder, filename, text, extra, replace)
         if missing is not None:
             missing.extend(lost)
         with self.lock:
@@ -1094,6 +1164,33 @@ class Host:
         self._replace_placeholders()            # an instance waiting for it becomes it (#430)
         self._changed()
         return m.id
+
+    def shader_errors(self, m):
+        """[(pass target, the GL compiler's log)] for the passes of a shader's module `m` that don't
+        compile here (shader_host.compile_errors): [] when all do. Run it on the frame thread."""
+        with self.lock:
+            return shader_host.compile_errors(self.ctx, m.shader)
+
+    def repin(self, module_id, label=None):
+        """Move the running patch's boxes of a shader's module to its version now (its file's, as
+        Edit code kept it): one step of the node graph's Undo, named `label`. Run it on the frame
+        thread, which compiles it. Raises ManifestError (the patch keeps running as it was)."""
+        with self.lock:
+            if self.graph is None:
+                return
+            version = self.registry.get(module_id).version
+            before = self.patch()
+            edited = copy.deepcopy(before)
+            moved = [raw for raw in edited["instances"] if raw.get("module") == module_id and raw.get("version") != version]
+            if not moved:
+                return
+            for raw in moved:
+                raw["version"] = version
+            if not self._apply_edited(before, edited, [], label, in_place=False):
+                return
+            after = self.patch()
+            self._graph_history.record(label or f"Edit the code of {module_id}", before, after)
+        self._changed()
 
     def new_patch(self):
         """Start a new patch: an empty one, at the host's canvas size (the starter rig is a
@@ -1291,11 +1388,11 @@ class Host:
             elif suffix == "range":
                 ok = inst.values.set_range(p.id, args)
                 if ok:
-                    self.fades.stop(inst, p.id)         # an Auto running stops inside the new Range
+                    self._stop_fade(inst, p.id)         # an Auto running stops inside the new Range
             elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
                 ok = inst.values.scale(p.id, SCALES[suffix])
                 if ok:
-                    self.fades.stop(inst, p.id)
+                    self._stop_fade(inst, p.id)
             elif suffix.startswith("mod/"):
                 setting = suffix.split("/")[1]
                 ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
@@ -1308,7 +1405,7 @@ class Host:
             else:
                 ok = inst.values.set(p.id, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
                 if ok:
-                    self.fades.stop(inst, p.id)         # a hand on it stops an Auto
+                    self._stop_fade(inst, p.id)         # a hand on it stops an Auto
                 if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
                     self._release_held(set(map(id, self.graph.instances.values())))
             why = NOT_A_VALUE
@@ -1583,8 +1680,10 @@ class Host:
         """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point. A
         Take (a Bus router's or a Matrix's: armable) fired again while it waits is called off
         instead, unless it asks for now ("immediate"): two swaps would cancel out anyway, and the
-        page and a controller then stop showing it armed at once (scoobiekw/MagicLumenSynth#395)."""
-        if value is None and armable(inst, p) and quantize != "immediate":
+        page and a controller then stop showing it armed at once (scoobiekw/MagicLumenSynth#395). So
+        is an Auto waiting for its beat or bar (#167); one that lands at once just fires again."""
+        if (value is None and armable(inst, p) and quantize != "immediate"
+                and (p.fade is None or self._quantize(inst, p) != "immediate")):
             mine = [q for q in self._queued if q[1] is inst and q[2] == p.id and q[3] is None]
             if mine:
                 self._queued = [q for q in self._queued if q is not mine[-1]]
@@ -1595,6 +1694,15 @@ class Host:
                  "next_bar": (math.floor(beat / bar) + 1) * bar}[quantize]
         self._queued.append((point, inst, p.id, value))
         return True
+
+    def _stop_fade(self, inst, pid=None):
+        """A hand set the instance's parameter pid (None: all of them, as a Preset recall does): its
+        Auto stops where it is, and an Auto still waiting for its beat or bar is called off, so it
+        can't land later and override the hand (host locked)."""
+        self.fades.stop(inst, pid)
+        fading = lambda tid: getattr(inst.manifest.parameter(tid), "fade", None)    # noqa: E731
+        self._queued = [q for q in self._queued if not (q[1] is inst and q[3] is None and fading(q[2])
+                                                         and pid in (None, fading(q[2])[0]))]
 
     def _queue_value(self, inst, p, args, norm=False):
         """A change to a quantized parameter (manifest "quantize"): checked now, and set when
@@ -1820,7 +1928,7 @@ class Host:
         with self.lock:
             inst = self._known_instance(instance_id)
             self.presets.recall(inst, name)
-            self.fades.stop(inst)                       # as a hand on its values would
+            self._stop_fade(inst)                       # as a hand on its values would
         if notify:
             self._changed()
 
@@ -2001,7 +2109,8 @@ class Host:
     def mapping(self, instance_id):
         """A Mapping's surfaces as the page draws them: {"mapping" (mapping.py's form, normalized:
         the default where the patch has none), "size": [width, height] (its output, px),
-        "input_size": [width, height] (its input pictures': the canvas, px), "selected": the
+        "input_size": [width, height] (its input pictures': the canvas, px), "colour": its
+        Mapping colour (#461), "selected": the
         surface its editor has selected (map_select), None for none}. Raises ValueError for an
         instance that isn't a Mapping."""
         with self.lock:
@@ -2010,6 +2119,7 @@ class Host:
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
             selected = self._map_selected.get(inst.id)
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
+                    "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
@@ -2365,8 +2475,18 @@ class Host:
                              label="Clear blend map")
         return {"mappings": list(mappings)}
 
-    COLOURS = ((255, 120, 90), (90, 170, 255), (130, 220, 110), (240, 200, 70), (200, 120, 240),
-               (80, 220, 210), (255, 150, 200), (180, 180, 180))      # a projector's in the coverage view
+    def _scan_colours(self, scans):
+        """Each scanned projector's colour in the coverage view, "#rrggbb", each its own: a whole
+        Mapping's is its Mapping colour (#461) unless an earlier one in the set has it; a surface's
+        part (a tile), or one whose colour is taken, gets the first palette colour the set hasn't."""
+        out = []
+        for key, _, _ in scans:
+            inst = None if "/" in key else self.graph.instances.get(key)
+            own = mapping_module.colour_or_none(inst.extra.get(mapping_module.COLOUR)) if inst is not None else None
+            free = [c for c in mapping_module.PALETTE if c not in out]
+            out.append(own if own and own not in out else
+                       free[0] if free else mapping_module.PALETTE[len(out) % len(mapping_module.PALETTE)])
+        return out
 
     def scan_coverage(self, projectors):
         """Where several projectors' kept scans (one camera picture) light, and overlap (#363):
@@ -2384,19 +2504,20 @@ class Host:
                 count, _ = scan_module.coverage([r.corr for _, _, r in scans])
             except scan_module.ScanError as e:
                 raise ValueError(str(e)) from None
+            colours = self._scan_colours(scans)
             return {"camera_size": list(scans[0][2].corr.camera_size),
-                    "projectors": [{"key": k, "name": n, "coverage": round(r.corr.coverage(), 4),
-                                    "colour": "#%02x%02x%02x" % self.COLOURS[i % len(self.COLOURS)]}
-                                   for i, (k, n, r) in enumerate(scans)],
+                    "projectors": [{"key": k, "name": n, "coverage": round(r.corr.coverage(), 4), "colour": c}
+                                   for (k, n, r), c in zip(scans, colours)],
                     "overlap": round(float((count >= 2).mean()), 4), "lit": round(float((count >= 1).mean()), 4),
                     "missing": missing}
 
     def coverage_view(self, projectors):
         """The coverage view's picture (RGB uint8): the camera under white (the brightest of the
-        scans), each projector's part tinted its colour, overlaps striped white over the mix.
+        scans), each projector's part tinted its colour (_scan_colours), overlaps striped white over the mix.
         Raises ValueError with no scans, or scans of different camera pictures."""
         with self.lock:
             scans = self._set_scans(projectors)
+            colours = self._scan_colours(scans)
         if not scans:
             raise ValueError("no scans of these projectors yet")
         try:
@@ -2408,7 +2529,7 @@ class Host:
         tint = np.zeros_like(rgb)
         for i in range(len(scans)):
             on = (which >> np.uint32(i)) & 1 == 1
-            tint[on] += np.array(self.COLOURS[i % len(self.COLOURS)], np.float32)
+            tint[on] += np.array(mapping_module.rgb(colours[i]), np.float32)
         lit = count >= 1
         tint[lit] /= count[lit][:, None]
         rgb[lit] = rgb[lit] * 0.35 + tint[lit] * 0.65
@@ -2741,7 +2862,7 @@ class Host:
             edits, undoing = self._map_history_edits(before, edits)
             if edits is None:               # only a gesture's start or end: nothing to apply
                 return False
-            edited = edits_module.apply(before, edits, self._main_ports)
+            edited = edits_module.apply(before, edits, self._main_ports, self._base_name)
             self._check_controls(edited)
             self._record_mappings(before, edited, edits, undoing)
         except Exception:                   # nothing applied: the undo history as it was
@@ -2832,6 +2953,8 @@ class Host:
                         inst.extra[key] = list(raw[key])
                     else:
                         inst.extra.pop(key, None)
+                if mapping_module.COLOUR in raw:        # a Mapping's colour (#461)
+                    inst.extra[mapping_module.COLOUR] = raw[mapping_module.COLOUR]
                 if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
                 if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame
@@ -3137,6 +3260,15 @@ class Host:
         if inst is not None and inst.manifest.missing:      # a stand-in: its ports are its wires' (#430)
             return node_graph.main_ports(inst.manifest)
         return node_graph.main_ports(self.module_of(raw))
+
+    def _base_name(self, raw):
+        """What a new box of a patch instance's module is called before its number
+        (edits.apply's base_name): a pasted shader's, the name it was pasted with; None for others."""
+        try:
+            m = self.module_of(raw)
+        except ManifestError:
+            return None
+        return shader_sources.pasted_tabs(m) and m.name
 
     def add_instance(self, instance):
         """Add an instance (a patch's instance dict; without an id it gets one) to the running

@@ -34,6 +34,9 @@
   .menu li.active .key { color: #000; }
   .menu li.sub::after { content: "\25B8"; }
   .menu li[role=separator] { border-top: 1px solid var(--line); margin: 4px 0; }
+  .menu[data-search]::before { content: attr(data-search); display: block; padding: 2px 12px 5px 26px; margin-bottom: 4px;
+                               border-bottom: 1px solid var(--line); color: var(--dim); font-style: italic; }
+  .menu[data-search].typed::before { color: var(--text); font-style: normal; }
   .popover { position: fixed; z-index: 40; top: 34px; left: 120px; background: var(--panel); border: 1px solid var(--line);
              border-radius: 6px; padding: 10px; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 24px #000a; }
   .popover[hidden] { display: none; }
@@ -54,13 +57,15 @@
   .banner:empty { display: none; }
   #updateBanner button, #firstRun button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
+  dialog .paste-error { font-family: monospace; white-space: pre-wrap; }
   dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
   dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
-  #clock .big { display: flex; gap: 14px; align-items: baseline; }
+  #clock .big { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; }
   #bpm { font-size: 26px; font-variant-numeric: tabular-nums; }
-  #beat { font-size: 18px; font-variant-numeric: tabular-nums; color: var(--accent); }
+  #clock .beat-label { color: var(--dim); white-space: nowrap; }      /* "bar 12 beat 3": not a second tempo (#406) */
+  #clockBar, #beat { font-size: 18px; font-variant-numeric: tabular-nums; color: var(--accent); }
   #pulse { width: 12px; height: 12px; border-radius: 50%; background: var(--line); display: inline-block; }
   #pulse.on { background: var(--accent); }
   .sources { list-style: none; margin: 8px 0; padding: 0; }
@@ -107,7 +112,7 @@
   .instance .thumb:not([src]) { display: none; }   /* none yet, or never (a Viewer has no picture out) */
   .instance .title { font-weight: 600; cursor: text; }
   .instance .rename { font: inherit; font-weight: 600; width: 100%; box-sizing: border-box; border-color: var(--accent); } .instance .module { color: var(--dim); font-size: 12px; }
-  .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; }
+  .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; white-space: pre-wrap; }   /* a compiler's log keeps its lines */
   .instance .error:empty { display: none; }
   .group { margin-top: 6px; } .group h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 2px; font-weight: 600; }
   /* label | slider | value (number, unit, ~) [| MIDI]: the value column grows to hold what's in it, so a
@@ -126,11 +131,12 @@
   /* a rate's ÷2 and ×2 (#279): a line of its own under the slider; its modulator's panel goes below that */
   .param .rates { grid-column: 2 / -1; grid-row: 2; display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
   .param .rates ~ .modpanel { grid-row: 3; }
-  .presets { display: flex; gap: 4px; align-items: center; margin: 4px 0; }
+  .presets { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0; }
   select.pick { width: 1.9em; padding: 2px 0; }      /* every source or display found, beside its text field */
-  .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
+  .presets select { flex: 1 1 6em; min-width: 0; } .presets input[type=text] { width: 90px; }
   .param.learnable { grid-template-columns: 92px 1fr minmax(88px, max-content) auto; }
   .midi { display: inline-flex; gap: 2px; }
+  .pad-axis { display: inline-flex; gap: 2px; align-items: center; }
   /* armed MIDI learn (#408): filled amber, and the status line names what it waits for */
   button.learning { background: var(--warn); border-color: var(--warn); color: #1f1300; font-weight: 600; }
   #learning { color: var(--warn); font-weight: 600; } #learning:not(:empty)::after { content: "  ·  "; color: var(--dim); font-weight: normal; }
@@ -199,8 +205,6 @@
   .viewer { position: relative; background: #000; height: 100%; overflow: hidden; }
   .viewer canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
   .viewer canvas.picks { cursor: crosshair; }
-  .viewer .label { position: absolute; left: 6px; top: 4px; background: #000a; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
-  .viewer .label .unit { margin-left: 6px; }
   .instance .head { cursor: pointer; }
   .instance .title[data-group]::before { content: attr(data-group) " · "; color: var(--dim); font-weight: normal; }
   .params-bar { display: block; margin: 0 0 6px; color: var(--dim); font-size: 12px; }
@@ -212,6 +216,7 @@
   #instances, #perform { container-type: inline-size; }
   @container (max-width: 420px) {         /* label | slider, then the value (and MIDI) on a line of their own */
     :is(#instances, #perform) .param, :is(#instances, #perform) .param.learnable { grid-template-columns: 80px 1fr auto; }
+    :is(#instances, #perform) .param > .label { white-space: normal; overflow-wrap: anywhere; }     /* never cut short (#406) */
     :is(#instances, #perform) .param .val { grid-column: 2; grid-row: 2; }
     :is(#instances, #perform) .param .midi { grid-column: 3; grid-row: 2; }
     :is(#instances, #perform) .param .rates, :is(#instances, #perform) .param .modpanel { grid-row: 3; }
@@ -230,10 +235,13 @@
   .gutter:hover, .gutter.dragging { background: var(--accent); opacity: .5; }
   .tile { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0;
           background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-  .tile-bar { display: flex; gap: 6px; align-items: center; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line);
+  .tile-bar { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line);
               font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); cursor: grab; }
-  .tile-bar .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tile-bar select { font-size: 11px; padding: 0 2px; }
+  .tile-bar .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* a Viewer's: what it shows (#406), on a line of its own under its name and buttons */
+  .tile-bar .caption { order: 1; flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                       text-transform: none; letter-spacing: normal; }
+  .tile-bar select { font-size: 11px; padding: 0 2px; width: 1.9em; }      /* its arrow: the list says where */
   .tile-body { flex: 1; min-height: 0; overflow: auto; }
   .tile-body > .box { border: 0; border-radius: 0; background: none; }
   .tile-body > .box > h2 { display: none; }
@@ -295,6 +303,12 @@
   #graph .node .head { cursor: move; }
   #graph .node text { fill: var(--text); font-size: 11px; pointer-events: none; }
   #graph .node text.module, #graph .node text.port-name { fill: var(--dim); font-size: 10px; }
+  /* a box's name: never smaller on screen than NAME_PX (#406), so zoomed out (Fit) it grows past
+     its head, over the picture and on into the gap beside the box, and the module and port names,
+     too small to read, make way */
+  #graph .node text.name { font-size: var(--name-size, 11px); dominant-baseline: text-before-edge; }
+  #graph svg.far .node text.name { paint-order: stroke; stroke: #000d; stroke-width: calc(var(--name-size) * .25); stroke-linejoin: round; }
+  #graph svg.far .node text.module, #graph svg.far .node text.port-name { display: none; }
   #graph .node.idle image { opacity: .35; }
   #graph .node.bypassed .frame { stroke-dasharray: 5 3; stroke: var(--warn); }
   #graph .node.bypassed text.module { text-decoration: line-through; }
@@ -319,6 +333,7 @@
   #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
   #mapping .map-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   #mapping .map-head .name { font-weight: 600; }
+  #mapping .map-head .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }   /* its Mapping colour (#461) */
   #mapping .map-head button.on { border-color: var(--accent); color: var(--accent); }
   #mapping .dim, #mapping .hint { color: var(--dim); font-size: 11px; }
   #mapping .map-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
@@ -413,7 +428,7 @@
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
     <div class="box" id="clock">
       <h2>Master clock</h2>
-      <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span id="beat">-</span><span id="pulse"></span></div>
+      <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span class="beat-label" title="The master clock's bar, and the beat in it">bar <span id="clockBar">-</span> beat <span id="beat">-</span></span><span id="pulse"></span></div>
       <div class="clock-source" title="The source leading the master clock. Which leads when several are there: File > Settings > Clock sources">
         Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
@@ -918,6 +933,27 @@ function presetRow(inst) {
 let midiButtons = [];
 // View > MIDI Learn buttons: shown or not, kept in this browser's storage (the app window keeps it
 // between runs) and the same in every window, which follow each other through the storage event.
+// View > Interface size (#406): the whole page, text and controls, at 100, 125 or 150 %, as the
+// host keeps it (settings.py's interface.json; state's "interface"), so every window follows it. It
+// is CSS zoom on the root: getBoundingClientRect and pointer events are in the window's px, a
+// style's px in the page's own, so code that places an element at the pointer, or moves something
+// by the pointer's travel, divides by uiZoom() (unzoom).
+let uiSize = 100, uiHeld = 0;              // uiHeld: till then a state from before a change doesn't undo it
+const uiZoom = () => uiSize / 100;
+const unzoom = v => v / uiZoom();
+function interfaceSize(doc) {
+  const n = (doc && doc.size) || 100;
+  if (n === uiSize) return;
+  uiSize = n;
+  document.documentElement.style.zoom = n === 100 ? "" : String(n / 100);
+  dispatchEvent(new Event("resize"));       // the panes that fit themselves to the window
+}
+// View > Background drag (#260): what a plain drag on the node graph's background does, "select"
+// (draw the selection box) or "pan", as the host keeps it (settings.py's mouse.json; state's
+// "mouse"), so every window follows it.
+let bgDrag = "select", bgDragHeld = 0;     // bgDragHeld: as uiHeld
+function backgroundDrag(doc) { bgDrag = doc && doc.background_drag === "pan" ? "pan" : "select"; }
+window.interfaceReport = () => ({size: uiSize, zoom: document.documentElement.style.zoom || "1"});
 const MIDI_LEARN_KEY = "lumensynth.midi_learn";
 const midiLearnShown = () => localStorage.getItem(MIDI_LEARN_KEY) !== "off";
 function showMidiLearn(on) {
@@ -925,24 +961,62 @@ function showMidiLearn(on) {
   document.body.classList.toggle("no-midi-learn", !midiLearnShown());
 }
 addEventListener("storage", e => { if (e.key === MIDI_LEARN_KEY) showMidiLearn(); });
+// A mapping's control as the learn buttons show it: "CC 7", "Note 36", or a game controller's
+// (#275) "Pad 1 A", "Pad 1 left x"; and in full, for their titles.
+function controlName(m) {
+  if (m.port !== "xinput") return (m.message === "cc" ? "CC " : "Note ") + m.number;
+  const face = ["a", "b", "x", "y", "lb", "rb", "ls", "rs"].includes(m.control);
+  return `Pad ${m.pad} ${face ? m.control.toUpperCase() : m.control.replace(/_/g, " ")}`;
+}
+function controlTitle(m) {
+  if (m.port !== "xinput") return `${controlName(m)}, channel ${m.channel}, ${m.port}`;
+  return controlName(m) + (m.message === "axis" ? `, ${m.mode}${m.invert ? ", inverted" : ""}, deadzone ${m.deadzone}` : "");
+}
+// A game controller axis's settings (#275): position or speed, invert, deadzone.
+function padAxisSettings(addr, value) {
+  const box = Object.assign(document.createElement("span"), {className: "pad-axis", hidden: true});
+  const mode = document.createElement("select");
+  mode.append(new Option("position", "position"), new Option("speed", "speed"));
+  mode.title = "Position: the stick is the value. Speed: the stick moves the value, and centred holds it";
+  const invert = Object.assign(document.createElement("input"), {type: "checkbox", title: "Invert"});
+  const dz = Object.assign(document.createElement("input"), {type: "number", min: 0, max: 0.95, step: 0.05, title: "Deadzone (0..0.95)"});
+  dz.style.width = "4em";
+  const set = settings => api("/api/midi/pad", {address: addr, value, ...settings});
+  mode.onchange = () => set({mode: mode.value});
+  invert.onchange = () => set({invert: invert.checked});
+  dz.onchange = () => { const v = Number(dz.value); if (dz.value !== "" && v >= 0 && v < 1) set({deadzone: v}); };
+  const inv = Object.assign(document.createElement("label"), {title: "Invert"});
+  inv.append(invert, "inv");
+  box.append(mode, inv, dz);
+  box.show = m => {
+    box.hidden = !(m && m.message === "axis");
+    if (box.hidden) return;
+    mode.value = m.mode;
+    invert.checked = m.invert;
+    if (document.activeElement !== dz) dz.value = m.deadzone;
+  };
+  return box;
+}
 function midiLearn(addr, value = null, label = "MIDI") {
   const key = addr.toLowerCase();
   const wrap = Object.assign(document.createElement("span"), {className: "midi"});
   const learn = Object.assign(document.createElement("button"), {className: "small", textContent: label});
   const clear = Object.assign(document.createElement("button"), {className: "small", textContent: "×", title: "Clear its MIDI mapping"});
+  const pad = padAxisSettings(addr, value);
   let learning = false;
   learn.onclick = () => api("/api/midi/learn", {address: learning ? null : addr, value});
   clear.onclick = () => api("/api/midi/clear", {address: addr, value});
-  wrap.append(learn, clear);
+  wrap.append(learn, clear, pad);
   midiButtons.push({wrap, update: midi => {
     const m = (midi.mappings || []).find(m => m.target === key && (m.value ?? null) == value);
     learning = midi.learning === key && (midi.learning_value ?? null) == value;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
-    learn.title = learning ? "Move a control on your MIDI controller (click or Esc to stop)"
-      : (m ? `${m.message === "cc" ? "CC" : "Note"} ${m.number}, channel ${m.channel}, ${m.port}: click to learn another`
-           : "MIDI learn: click, then move a control");
+    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + controlName(m) : label;
+    learn.title = learning ? "Move a control on your MIDI controller or game controller (click or Esc to stop)"
+      : (m ? `${controlTitle(m)}: click to learn another`
+           : "MIDI learn: click, then move a control (MIDI or a game controller)");
     clear.hidden = !m;
+    pad.show(m);
   }});
   return wrap;
 }
@@ -1635,6 +1709,12 @@ function buildInstances(state) {
       };
       names.append(reload);
     }
+    if (inst.pasted) {                    // a pasted Shadertoy shader (#404): its code, in the dialog it was pasted in
+      const edit = Object.assign(document.createElement("button"), {className: "small", textContent: "Edit code…",
+        title: "Open its code in the Paste Shadertoy shader dialog: Save compiles it and its boxes run it"});
+      edit.onclick = () => menubar.editShaderCode(inst.id);
+      names.append(edit);
+    }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
     if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz) names.append(sends);
     let fitBtn = null;                  // a projector window scaling the Mapping to its screen (#346)
@@ -1954,7 +2034,7 @@ function updateGroupPanels(s) {
 function renderClock(c) {
   $("bpm").textContent = c.bpm.toFixed(1);
   const bar = Math.floor(c.beat / c.beats_per_bar) + 1, beat = Math.floor(c.beat % c.beats_per_bar) + 1;
-  $("beat").textContent = `${bar}.${beat}`;
+  $("clockBar").textContent = bar; $("beat").textContent = beat;
   $("pulse").classList.toggle("on", c.beat % 1 < 0.25);
   const lead = c.sources.find(x => x.id === c.leader);       // only the source that leads: their order is in Settings
   $("leader").textContent = lead ? clockName(lead) : c.leader;
@@ -2050,6 +2130,8 @@ function showTally(u, inst) {
 
 function render(s) {
   STATE = s;
+  if (performance.now() > uiHeld) interfaceSize(s.interface);
+  if (performance.now() > bgDragHeld) backgroundDrag(s.mouse);
   $("hostError").textContent = s.host_error || "";
   if (s.host_error) return tiles.update(s);
   blackoutBadge(s.blackout);
@@ -2175,7 +2257,10 @@ function render(s) {
   const rtp = s.midi.rtpmidi ? (s.midi.rtpmidi.running ? `rtpMIDI on ${s.midi.rtpmidi.port}` : s.midi.rtpmidi.error) : "";
   const usb = s.midi.usb_midi ? (s.midi.usb_midi.port ? `USB MIDI: ${s.midi.usb_midi.port}` : (s.midi.usb_midi.error || "USB MIDI: no port"))
                               : "USB MIDI needs python-rtmidi";
-  $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, s.history_memory && s.history_memory.text,
+  const pads = !s.midi.pads || !s.midi.pads.pads.length ? "" : "Game controllers: " + s.midi.pads.pads.map(p => p.name).join(", ");
+  const padMapped = (s.midi.mappings || []).some(m => m.port === "xinput");
+  $("status").title = padMapped && s.midi.pads && !s.midi.pads.available ? `No game controllers: ${s.midi.pads.error}` : "";
+  $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, pads, s.history_memory && s.history_memory.text,
                               `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi, s.instances);
   groupLibraryPanel.update(s);
@@ -2288,6 +2373,8 @@ function firstRunNote(note) {
 
 async function boot() {
   CFG = await api("/api/config");
+  interfaceSize(CFG.interface);
+  backgroundDrag(CFG.mouse);
   document.title = WINDOW === "main" ? CFG.title : `${CFG.title} - ${WINDOW.replace("window", "window ")}`;
   document.body.classList.toggle("pane-window", WINDOW !== "main");
   Object.assign($("stageWhite"), {min: CFG.stage_white_range[0], max: CFG.stage_white_range[1]});
@@ -2327,10 +2414,34 @@ boot();
 // window has View and Window. Alt (or F10) opens it; arrows move, Enter or Space chooses, Esc
 // closes. Items marked app_window need the app window (pywebview): a plain browser hides them.
 // window.menuReport() is what the self-test reads.
+// A searchable menu's type-to-search (#435): every item that does something (fn), at any depth, whose
+// label has each word typed, flat, best match first: the label itself, then one starting with it,
+// then one with a word starting with it, then the rest; shorter, then A-Z, among equals. Each
+// keeps its own; shortcut (the dim text on its right) says where it lives ("Shaders › Shadertoy").
+function menuSearch(items, query) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const q = words.join(" "), found = [];
+  (function walk(list, path) {
+    for (const it of list || []) {
+      if (it.items) { if (it.enabled !== false) walk(it.items, path.concat(it.label)); }
+      else if (it.fn && it.enabled !== false && it.label) {
+        const l = it.label.toLowerCase();
+        if (!words.every(w => l.includes(w))) continue;
+        const rank = l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(words[0])) ? 2 : 3;
+        found.push({rank, it: {...it, shortcut: path.join(" › ")}});
+      }
+    }
+  })(items, []);
+  found.sort((a, b) => a.rank - b.rank || a.it.label.length - b.it.label.length || a.it.label.localeCompare(b.it.label));
+  return found.map(f => f.it);
+}
 const menubar = (() => {
   const inApp = () => !!(window.pywebview && window.pywebview.api);
   const bar = () => $("menubar");
   let model = null, open = [], tops = [];       // open: the menus shown, outermost first: {ul, items, index}
+  let search = null;                        // a searchable popup's (#435): {all: its items, query, x, y}
+  const MAX_FOUND = 30;
   const load = async () => { model = await api(`/api/menu?window=${encodeURIComponent(WINDOW)}`); return model; };
   const shown = items => (items || []).filter(i => !i.app_window || inApp());
   const moved = e => e.movementX || e.movementY;      // a real move, not the page changing under a still mouse
@@ -2358,6 +2469,10 @@ const menubar = (() => {
     items = shown(items);
     const ul = document.createElement("ul");
     ul.className = "menu"; ul.setAttribute("role", "menu");
+    if (search && !open.length) {           // what was typed, above its items (CSS ::before: they keep their indexes)
+      ul.dataset.search = search.query || "Type to search…";
+      ul.classList.toggle("typed", !!search.query);
+    }
     const level = {ul, items, index: -1, top};
     items.forEach((it, n) => {
       const li = document.createElement("li");
@@ -2375,9 +2490,9 @@ const menubar = (() => {
       ul.append(li);
     });
     document.body.append(ul);
-    const w = ul.offsetWidth, h = ul.offsetHeight;
-    ul.style.left = Math.max(0, Math.min(x, innerWidth - w)) + "px";
-    ul.style.top = Math.max(0, Math.min(y, innerHeight - h)) + "px";
+    const z = uiZoom(), w = ul.offsetWidth * z, h = ul.offsetHeight * z;     // x, y and innerWidth: the window's px
+    ul.style.left = unzoom(Math.max(0, Math.min(x, innerWidth - w))) + "px";
+    ul.style.top = unzoom(Math.max(0, Math.min(y, innerHeight - h))) + "px";
     open.push(level);
     return level;
   }
@@ -2399,7 +2514,16 @@ const menubar = (() => {
       if (!level.items[i].separator) return highlight(level, i, false);
     }
   }
-  function closeMenus() { while (open.length) open.pop().ul.remove(); tops.forEach(t => t.classList.remove("open")); }
+  function closeMenus() { while (open.length) open.pop().ul.remove(); tops.forEach(t => t.classList.remove("open")); search = null; }
+  function searchFor(query) {               // the searchable popup again, its items those that match, the best one highlighted
+    const s = search;
+    closeMenus();
+    search = {...s, query};
+    const all = query ? menuSearch(s.all, query) : s.all, found = all.slice(0, MAX_FOUND);   // one screen's worth
+    const more = all.length > found.length ? [{label: `${all.length - found.length} more: type more of the name`, enabled: false}] : [];
+    const level = show(found.length || !query ? found.concat(more) : [{label: "No match", enabled: false}], s.x, s.y, null);
+    if (query && found.length) highlight(level, 0, false);
+  }
   function closeAll() { closeMenus(); if (document.activeElement && bar().contains(document.activeElement)) document.activeElement.blur(); }
   function choose(level, n) {
     const it = level.items[n];
@@ -2434,6 +2558,15 @@ const menubar = (() => {
       return;
     }
     const level = open[open.length - 1], top = open[0].top;
+    if (search && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.stopPropagation();                  // its keys aren't the page's too (the node graph's B, F, Del, Esc)
+      if (key === "Backspace" || (key.length === 1 && (key !== " " || search.query))) {
+        e.preventDefault();
+        if (key === "Backspace" && !search.query) return;       // nothing typed: keep its place in it
+        return searchFor(key === "Backspace" ? search.query.slice(0, -1) : search.query + key);
+      }
+      if (key === "Tab") { e.preventDefault(); return closeAll(); }   // Tab again closes it, the focus kept where it was
+    }
     if (key === "Escape") { e.preventDefault(); open.length > 1 ? open.pop().ul.remove() : closeAll(); }
     else if (key === "ArrowDown") { e.preventDefault(); step(level, 1); }
     else if (key === "ArrowUp") { e.preventDefault(); step(level, -1); }
@@ -2472,6 +2605,38 @@ const menubar = (() => {
       a.append(btn);
     }
     d.showModal();
+  }
+  // A dialog's field that takes a path (scoobiekw/MagicLumenSynth#263): the field, for typing or
+  // pasting, and beside it Browse…, which opens the system's dialog through the app window's
+  // `pick` (window.py: pick_plugin, pick_shader, pick_folder) and puts what was chosen in the
+  // field. A browser has no such dialog: Browse… is hidden there and the field stays as it is.
+  // Every one is made here, so a test can find them all (test_every_dialog_path_field_has_a_picker).
+  function pathField(id, pick, placeholder, value = "") {
+    const input = Object.assign(document.createElement("input"), {type: "text", size: 60, id, placeholder, value});
+    const api = winApi();
+    const browse = Object.assign(document.createElement("button"), {className: "small", textContent: "Browse…",
+      title: pick === "pick_folder" ? "Choose a folder" : "Choose a file", hidden: !(api && api[pick])});
+    browse.onclick = async () => {
+      const chosen = await winApi()[pick]();
+      if (chosen) { input.value = chosen; input.dispatchEvent(new Event("input")); }
+    };
+    const span = document.createElement("span");
+    span.append(input, " ", browse);
+    return {input, browse, span};
+  }
+  // The folders added by hand to a list (File > FFGL plugins', File > Import shaders'), each with
+  // Remove, which calls remove(folder).
+  function addedFolders(folders, remove) {
+    const t = document.createElement("table");
+    for (const f of folders || []) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = f;
+      const off = Object.assign(document.createElement("button"), {className: "small", textContent: "Remove",
+        title: "Stop looking in this folder (nothing in it is changed)"});
+      off.onclick = () => { $("dialog").close(); remove(f); };
+      tr.insertCell().append(off);
+    }
+    return t;
   }
   // Edit > Canvas size > Custom… (scoobiekw/MagicLumenSynth#353): any width and height, 1 to
   // CFG.max_canvas px a side, as a projection rig's screen needs (5184 × 1080 for three projectors).
@@ -2527,10 +2692,18 @@ const menubar = (() => {
     }
     if (!(r.found || []).length) box.append(Object.assign(document.createElement("p"), {textContent: "No plugins found."}));
     box.append(t);
-    const path = Object.assign(document.createElement("input"), {type: "text", size: 60, id: "ffglPath",
-      placeholder: "A plugin file's path (C:\\...\\Plugin.dll)"});
-    const add = document.createElement("p"); add.append("Copy in a plugin from anywhere: ", path);
-    box.append(add, Object.assign(document.createElement("p"), {textContent:
+    const path = pathField("ffglPath", "pick_plugin", "A plugin file's path (C:\\...\\Plugin.dll)").input;
+    const add = document.createElement("p"); add.append("Copy in a plugin from anywhere: ", path.parentNode);
+    // a folder of plugins scanned where it is (kept in settings, removable: scoobiekw/MagicLumenSynth#263)
+    const folder = pathField("ffglFolder", "pick_folder", "A folder of plugins (C:\\...\\Plugins)");
+    const addFolder = Object.assign(document.createElement("button"), {className: "small", textContent: "Add folder",
+      title: "Scan this folder for plugins too, where it is (nothing is copied)"});
+    addFolder.onclick = async () => { $("dialog").close(); pluginsDialog(await api("/api/ffgl", {action: "add_folder", path: folder.input.value})); };
+    const scan = document.createElement("p"); scan.append("Or scan a folder of plugins too: ", folder.span, " ", addFolder);
+    box.append(add, scan);
+    if ((r.added || []).length) box.append(addedFolders(r.added, async f =>
+      pluginsDialog(await api("/api/ffgl", {action: "remove_folder", path: f}))));
+    box.append(Object.assign(document.createElement("p"), {textContent:
       "The host doesn't check a plugin's licence: using it within its licence is up to you."}));
     dialog("FFGL plugins", box, [
       ["Add", async () => pluginsDialog(await api("/api/ffgl", {action: "pick", path: path.value}))],
@@ -2538,7 +2711,7 @@ const menubar = (() => {
   }
   // File > Import shaders (shader_folders.py): the usual other places that hold shaders or plugins
   // (the standard ISF folders, Resolume's Extra Effects, Downloads and the zips in it), each with what it has and how
-  // much of it isn't in yet; those ticked are copied into the settings folder's Shaders.
+  // much of it isn't in yet; those ticked are copied into the Shaders folder.
   async function importDialog(r) {
     if (!r) {
       dialog("Import shaders", "Looking in the usual places…");
@@ -2551,7 +2724,8 @@ const menubar = (() => {
       `Copied ${r.copied} file${r.copied === 1 ? "" : "s"} in: they are in the node graph's add menu, under Shaders.`}));
     const places = r.places || [];
     if (!places.length) box.append(Object.assign(document.createElement("p"), {textContent:
-      "No shaders or plugins found in the usual places (the ISF folders, Resolume's Extra Effects, Downloads)."}));
+      "No shaders or plugins found in the usual places (the ISF folders, Resolume's Extra Effects, Downloads)" +
+      ((r.added || []).length ? " or the folders added below." : ".")}));
     const t = document.createElement("table"), ticks = [];
     for (const pl of places) {
       const tr = t.insertRow();
@@ -2563,8 +2737,22 @@ const menubar = (() => {
       tr.title = `${pl.folder}\ninto ${pl.into}\n\n${pl.files.slice(0, 30).join("\n")}${pl.files.length > 30 ? "\n…" : ""}`;
     }
     box.append(t, Object.assign(document.createElement("p"), {textContent:
-      "Ticked places are copied into the settings folder's Shaders, each into a folder named after where it came from; " +
+      "Ticked places are copied into the Shaders folder, each into a folder named after where it came from; " +
       "nothing is moved or changed where it is. The host doesn't check a shader's or plugin's licence."}));
+    // another folder to look in (an ISF folder, say), kept in settings, removable (scoobiekw/MagicLumenSynth#263)
+    const folder = pathField("importFolder", "pick_folder", "Another folder to look in (C:\\...\\Shaders)");
+    const look = Object.assign(document.createElement("button"), {className: "small", textContent: "Look here too",
+      title: "Look in this folder too, now and each time (nothing in it is changed)"});
+    const again = async body => {
+      dialog("Import shaders", "Looking…");
+      const done = await api("/api/import_shaders", body);
+      $("dialog").close();
+      importDialog(done);
+    };
+    look.onclick = () => { $("dialog").close(); again({add_folder: folder.input.value}); };
+    const more = document.createElement("p"); more.append("Look in another folder too: ", folder.span, " ", look);
+    box.append(more);
+    if ((r.added || []).length) box.append(addedFolders(r.added, f => again({remove_folder: f})));
     dialog("Import shaders", box, places.length ? [
       ["Import", async () => {
         const picked = ticks.filter(c => c.checked).map(c => c.dataset.place);
@@ -2576,10 +2764,10 @@ const menubar = (() => {
   }
   // File > Add shader (shader_sources.py): an ISF .fs, a Shadertoy .json export or a MilkDrop .milk
   // preset, picked with its other files or given by its path (which brings the files it links to
-  // along). It is kept in the settings folder's Shaders and offered as a module (the node graph's add
+  // along). It is kept in the Shaders folder and offered as a module (the node graph's add
   // menu); its text is never changed. An error opens it again with the path typed (`kept`: {path}).
   const LICENCE = "The host doesn't check a shader's licence: using it within its licence is up to you. Its credit shows on the module.";
-  const shaderAdded = r => dialog("Add shader", `Added: ${r.module}. It is in the node graph's add menu.`
+  const shaderAdded = r => dialog("Add shader", `Added: ${r.name || r.module}. It is in the node graph's add menu.`
     + ((r.missing || []).length ? ` These images it reads weren't found, so they read black: ${r.missing.join(", ")}.` : ""));
   function shaderDialog(error, kept = {}) {
     const box = document.createElement("div");
@@ -2588,16 +2776,9 @@ const menubar = (() => {
     const from = document.createElement("p");
     from.append("A file (an ISF .fs, with its .vs and IMPORTED images if it has them; a Shadertoy JSON export; "
       + "or a MilkDrop .milk preset, with the images its shaders read): ", file);
-    const path = Object.assign(document.createElement("input"), {type: "text", size: 60, id: "shaderPath",
-      placeholder: "C:\\...\\Preset.milk", value: kept.path || ""});
-    const browse = Object.assign(document.createElement("button"), {className: "small", textContent: "Browse…",
-      hidden: !(window.pywebview && window.pywebview.api && window.pywebview.api.pick_shader)});
-    browse.onclick = async () => {
-      const chosen = await window.pywebview.api.pick_shader();
-      if (chosen) path.value = chosen;
-    };
+    const {input: path, span: pathSpan} = pathField("shaderPath", "pick_shader", "C:\\...\\Preset.milk", kept.path || "");
     const fromPath = document.createElement("p");
-    fromPath.append("Or its path on this computer, which brings the files it links to along: ", path, " ", browse);
+    fromPath.append("Or its path on this computer, which brings the files it links to along: ", pathSpan);
     const bad = Object.assign(document.createElement("p"), {className: "bad", textContent: error || ""});
     box.append(from, fromPath, Object.assign(document.createElement("p"), {textContent:
       "To paste Shadertoy code instead: File > Paste Shadertoy shader. " + LICENCE}), bad);
@@ -2627,34 +2808,80 @@ const menubar = (() => {
     dialog("Add shader", box, [["Add", add], ["Cancel", null]]);
   }
   // File > Paste Shadertoy shader (shader_sources.pasted): Shadertoy code pasted tab by tab, kept and
-  // offered as Add shader keeps a file. An error opens it again with what was pasted (`kept`: {name, tabs}).
-  function pasteShaderDialog(error, kept = {}) {
+  // offered as Add shader keeps a file, under the name typed (the add menu's, the box's and this
+  // dialog's). Add compiles it first (POST /api/shader, App._add_pasted): while it doesn't compile
+  // the dialog stays open with the code, each error on a line of its own at the pasted tab's line,
+  // and nothing is kept. Add and place also puts a box of it in the node graph: onto the selected
+  // wire, else at the middle of the view. Edit code (a pasted shader's box) opens it again with the
+  // box's code (`kept`: {name, tabs, edit: its module id}); Save replaces the shader, and its boxes run it.
+  function pasteShaderDialog(kept = {}) {
     const box = document.createElement("div");
     const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "Name", id: "shaderName",
-      value: kept.name || ""});
+      value: kept.name || "", readOnly: !!kept.edit, title: kept.edit ? "Edit code keeps its name" : ""});
     const tabs = {};
     box.append(Object.assign(document.createElement("p"), {textContent:
       "Paste Shadertoy code, tab by tab (Image is needed; leave the tabs it doesn't have empty):"}), name);
     for (const t of ["Image", "Buffer A", "Buffer B", "Buffer C", "Buffer D", "Common"]) {
-      tabs[t] = Object.assign(document.createElement("textarea"), {rows: t === "Image" ? 6 : 2, cols: 70,
-        placeholder: t, spellcheck: false, value: (kept.tabs || {})[t] || ""});
+      const code = (kept.tabs || {})[t] || "";
+      tabs[t] = Object.assign(document.createElement("textarea"), {rows: t === "Image" || code ? 6 : 2, cols: 70,
+        placeholder: t, spellcheck: false, value: code});
+      tabs[t].dataset.tab = t;
       box.append(Object.assign(document.createElement("div"), {textContent: t}), tabs[t]);
     }
-    const bad = Object.assign(document.createElement("p"), {className: "bad", textContent: error || ""});
+    const bad = Object.assign(document.createElement("div"), {className: "bad paste-errors", id: "pasteErrors"});
     box.append(Object.assign(document.createElement("p"), {textContent: LICENCE}), bad);
-    const add = async () => {
-      const pastedTabs = Object.fromEntries(Object.entries(tabs).map(([k, el]) => [k, el.value]));
-      const r = await api("/api/shader", {name: name.value, tabs: pastedTabs});
-      if (r.ok) return shaderAdded(r);
-      pasteShaderDialog(r.error, {name: name.value, tabs: pastedTabs});
+    const showErrors = r => {               // each error on a line of its own, at the pasted tab's line
+      bad.textContent = "";
+      const errors = r.errors && r.errors.length ? r.errors : [{text: r.error || "it couldn't be kept"}];
+      if (r.errors && r.errors.length) bad.append(Object.assign(document.createElement("p"),
+        {textContent: `${name.value.trim() || "pasted"} doesn't compile:`}));
+      for (const e of errors) bad.append(Object.assign(document.createElement("div"), {className: "paste-error",
+        textContent: (e.tab ? e.tab + (e.line ? ` line ${e.line}` : "") + ": " : "") + e.text}));
     };
-    dialog("Paste Shadertoy shader", box, [["Add", add], ["Cancel", null]]);
+    const add = async place => {
+      const buttons = [...$("dialogActions").children];
+      buttons.forEach(b => { b.disabled = true; });
+      bad.textContent = "Compiling…";
+      let r;
+      try {
+        r = await api("/api/shader", {name: name.value, tabs: Object.fromEntries(
+          Object.entries(tabs).map(([k, el]) => [k, el.value])), ...(kept.edit ? {edit: kept.edit} : {})});
+      } catch (err) {
+        r = {ok: false, error: `the app didn't answer (${err.message || err})`};
+      } finally {
+        buttons.forEach(b => { b.disabled = false; });
+      }
+      if (!r.ok) return showErrors(r);
+      $("dialog").close();
+      if (r.warning) return dialog(kept.edit ? "Edit code" : "Paste Shadertoy shader", r.warning);
+      if (place) {
+        const placed = window.graphPlaceModule ? await window.graphPlaceModule(r.module)
+          : await api("/api/edit", {edits: [{op: "add_instance", instance: {module: r.module}}]});
+        if (!placed.ok) return dialog("Paste Shadertoy shader", `Added ${r.name}, but couldn't place it: ${placed.error || "that edit can't apply"}`);
+        return;
+      }
+      if (!kept.edit) shaderAdded(r);
+    };
+    const actions = kept.edit ? [["Save", () => add(false)], ["Cancel", null]]
+      : [["Add", () => add(false)], ["Add and place", () => add(true)], ["Cancel", null]];
+    dialog(kept.edit ? `Edit code: ${kept.name}` : "Paste Shadertoy shader", box, actions);
+    [...$("dialogActions").children].forEach((b, i) => {      // Add stays in the dialog until it compiles
+      if (actions[i][1]) b.onclick = actions[i][1];
+    });
+  }
+  // Edit code… on a pasted shader's box (its card's button, or the node graph's box menu)
+  async function editShaderCode(iid) {
+    const r = await api("/api/shader", {code: iid});
+    if (!r.ok) return dialog("Edit code", r.error || "That box's code can't be read");
+    pasteShaderDialog({name: r.name, tabs: r.tabs, edit: r.module});
   }
   // File > Settings: the ports (settings.read_ports), kept for the next start. A port the command
   // line gave this run says so: it wins over the one kept here while it is given. Then the frame
   // rate and its headroom (settings.read_frame_rate), and the GPU memory the modules' histories
   // may take (settings.read_history), the Quality (settings.read_quality) and the beats the Blackout
-  // fades over (settings.read_blackout), which take effect at once.
+  // fades over (settings.read_blackout), which take effect at once. Last, the Shaders folder
+  // (Host.shaders_folder, scoobiekw/MagicLumenSynth#266): a new one asks whether to move what the
+  // old one holds there (shaderFolderDialog).
   async function settingsDialog() {
     const st = await api("/api/settings");
     const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI",
@@ -2747,14 +2974,26 @@ const menubar = (() => {
     tr.insertCell().append(budget, " GB");
     tr.insertCell().textContent = "of GPU memory the modules' past frames may take between them";
     box.append(ht, Object.assign(document.createElement("p"), {textContent:
-      `A module whose history would go over it passes its input through until it fits. Default: ${st.history_defaults.budget_gb} GB.`}), error);
+      `A module whose history would go over it passes its input through until it fits. Default: ${st.history_defaults.budget_gb} GB.`}));
+    const sf = st.shaders_folder;
+    const shaders = sf ? pathField("shadersFolder", "pick_folder", sf.default, sf.path) : null;
+    if (sf) {
+      box.append(Object.assign(document.createElement("h3"), {textContent: "Shaders folder"}), shaders.span,
+        Object.assign(document.createElement("p"), {textContent:
+          "Where shaders and plugins are kept, a folder per kind in it (ISF, Shadertoy, FFGL, MilkDrop): File > Import shaders "
+          + `and File > Add shader copy into it. Changing it offers to move what is in the old one. Default: ${sf.default}.`}));
+    }
+    box.append(error);
     const save = async () => {
       const ports = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
       const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100};
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value}});   // "" is refused, not 0
-      if (r.ok) return dialog("Settings", "Saved. The frame rate, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.");
+      const saved = "Saved. The frame rate, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.";
+      if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
+        return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
+      if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
       show();
     };
@@ -2767,10 +3006,32 @@ const menubar = (() => {
       blackoutBeats.value = st.blackout_default.beats;
       quality.value = st.quality_default.level;
       sayQuality();
+      if (sf) shaders.input.value = sf.default;
       show();
     };
     const show = () => dialog("Settings", box, [["Save", save], ["Reset to defaults", defaults], ["Cancel", null]]);
     show();
+  }
+  // Whether two folder paths name one folder, as far as their text says: Windows' ignore case, and
+  // a trailing separator or quotes around one change nothing.
+  function samePath(a, b) {
+    const windows = /^[A-Za-z]:|^\\\\/.test(b);       // a drive letter or a share: Windows' path
+    const norm = p => { p = p.replace(/^"|"$/g, "").replace(/[\\/]+$/, ""); return windows ? p.toLowerCase().replace(/\//g, "\\") : p; };
+    return norm(a) === norm(b);
+  }
+  // A new Shaders folder (settingsDialog): move what the old one holds into it, or leave that
+  // where it is and start with what the new one holds; then the shaders are looked for there.
+  function shaderFolderDialog(sf, path, saved) {
+    const to = path || sf.default;
+    const go = async move => {
+      const r = await api("/api/shaders_folder", {path, move});
+      if (!r.ok) return dialog("Shaders folder", `${saved} The Shaders folder wasn't changed: ${r.error}`);
+      const left = r.left.length ? ` ${r.left.length} file(s) couldn't be moved (one already there, or in use) and stay in ${sf.path}.` : "";
+      dialog("Shaders folder", `${saved} Shaders and plugins are kept in ${r.root} now`
+        + (move ? `: ${r.moved} file(s) moved there.${left}` : "."));
+    };
+    dialog("Shaders folder", `Keep shaders and plugins in ${to} from now on. Move what is in ${sf.path} there, or leave it where it is and start with what ${to} holds? Patches name their shaders, not where they are, so they find the ones moved.`,
+      [["Move them", () => go(true)], ["Leave them", () => go(false)], ["Cancel", () => dialog("Settings", `${saved} The Shaders folder is still ${sf.path}.`)]]);
   }
   async function done(r) {
     if (r && r.ok === false) dialog("That didn't work", r.error || "It didn't work.");
@@ -2845,6 +3106,16 @@ const menubar = (() => {
     graph_undo: () => { if (window.graphUndo) window.graphUndo(); },
     graph_redo: () => { if (window.graphRedo) window.graphRedo(); },
     midi_learn: () => showMidiLearn(!midiLearnShown()),
+    interface_size: async a => {
+      const r = await done(await api("/api/settings", {interface: {size: a.size}}));
+      if (r && r.ok) { interfaceSize(r.interface); uiHeld = performance.now() + 1000; }
+      refresh();
+    },
+    background_drag: async a => {
+      const r = await done(await api("/api/settings", {mouse: {background_drag: a.drag}}));
+      if (r && r.ok) { backgroundDrag(r.mouse); bgDragHeld = performance.now() + 1000; }
+      refresh();
+    },
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
     canvas_custom: a => canvasDialog(a.width, a.height),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
@@ -2912,15 +3183,21 @@ const menubar = (() => {
     setInterval(() => { if (!open.length) load().then(drawTops).catch(() => {}); }, 1000);
     addEventListener("keydown", onKey, true);
     addEventListener("keyup", onKeyUp, true);
+    addEventListener("mousedown", () => { altAlone = false; }, true);     // Alt+drag pans the node graph (#260)
     addEventListener("mousedown", e => { if (open.length && !e.target.closest(".menu") && !bar().contains(e.target)) closeAll(); });
     addEventListener("blur", closeAll);
   }
   window.menuReport = () => tops.map(t => t.textContent);
   const refresh = () => { if (model && !open.length) load().then(drawTops).catch(() => {}); };   // the layout changed
   // A menu at (x, y) that isn't the menu bar's (the node graph's right-click): items as the
-  // menu bar's, {label, items} for a submenu, {label, fn} for one that runs fn.
-  function popup(items, x, y) { closeMenus(); show(items, x, y, null); }
-  return {start, refresh, popup, dialog};
+  // menu bar's, {label, items} for a submenu, {label, fn} for one that runs fn. opts.search:
+  // typing filters every item at any depth (menuSearch), Enter chooses the best match.
+  function popup(items, x, y, opts) {
+    closeMenus();
+    if (opts && opts.search) search = {all: items, query: "", x, y};
+    show(items, x, y, null);
+  }
+  return {start, refresh, popup, dialog, editShaderCode};
 })();
 // ---------------------------------------------------------------- updates
 // The update check (updater.py) runs in the host when the app starts, on its own thread; the main
@@ -3263,7 +3540,7 @@ const groupLibraryPanel = (() => {
     const m = key && (midi.mappings || []).find(m => m.target === key && JSON.stringify(m.args || []) === args);
     learn.disabled = swap.disabled && !learning;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
+    learn.textContent = learning ? "…" : m ? controlName(m) : "MIDI";
     learn.title = learning ? "Press a note or button on your MIDI controller (click or Esc to stop)"
                            : "MIDI learn: a note or button that swaps this library Group onto this Group";
   }
@@ -3370,8 +3647,8 @@ const viewerPanes = (() => {
       const box = Object.assign(document.createElement("div"), {className: "viewer"});
       box.dataset.id = v.id;
       const canvas = document.createElement("canvas");
-      const label = Object.assign(document.createElement("div"), {className: "label"});
-      box.append(canvas, label);
+      const label = Object.assign(document.createElement("span"), {className: "caption"});     // in its pane's bar (tiles)
+      box.append(canvas);
       root.append(box);
       panes[v.id] = {box, canvas, gl: glFor(canvas), label, draws: [], count: 0, cap: v.refresh_cap, tracker: null};
       canvas.addEventListener("click", e => pick(panes[v.id], e));
@@ -3399,9 +3676,8 @@ const viewerPanes = (() => {
       p.canvas.title = !p.tracker ? "" : v.picks === "colour" ? "Click the screen to set this Key's key colour"
                                                              : "Click the dye to set this Tracker's hue";
       const what = v.follows_label || choiceLabel(v.follows);     // an Output's name, when it follows one (#401)
-      p.label.textContent = v.name;
-      p.label.append(Object.assign(document.createElement("span"), {className: "unit",
-        textContent: `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`}));
+      p.label.textContent = `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`;
+      p.label.title = p.label.textContent;
     }
     document.querySelectorAll(".instance").forEach(el => el.classList.toggle("last-preview", el.dataset.id === s.last_preview));
     tell(false);
@@ -3414,7 +3690,7 @@ const viewerPanes = (() => {
     return {id, cap: p.cap, frames: p.count, seconds: span / 1000,
             fps: span >= 1000 ? recent.length / (span / 1000) : 0};
   });
-  return {update, box: id => panes[id] ? panes[id].box : null};
+  return {update, box: id => panes[id] ? panes[id].box : null, caption: id => panes[id] ? panes[id].label : null};
 })();
 // ---------------------------------------------------------------- Mapping editor (#66)
 // The Mapping pane (mapping.py; MagicLumenSynth#64, "The editor pane") edits one Mapping's
@@ -3462,7 +3738,7 @@ const mappingPane = (() => {
   };
   const SNAP_PX = 10;                       // on screen: how near a dragged corner snaps
   const MESH_HANDLES_MOST = 33 * 33;        // a denser mesh shows its lines, without handles
-  let box = null, nameEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
+  let box = null, nameEl, swatchEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
   let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
   let blendPlan = null, blendAsked = "", blendTimer = 0, blendView, blendSays;  // its plan (#303), preview
   let mid = null, seen = null, view = "to", local = null, info = null, current = null, state = null;
@@ -3584,12 +3860,13 @@ const mappingPane = (() => {
     box.append(el("h2", {textContent: "Mapping"}));
     const head = el("div", {className: "map-head"});
     nameEl = el("span", {className: "name"});
+    swatchEl = el("span", {className: "swatch", title: "This Mapping's colour, as the Canvas view draws it"});
     sizeEl = el("span", {className: "dim"});
     viewBtns = {to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
                 from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
                 camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
                                + "on the camera's picture and Apply: its corner pin and mesh follow the wall", () => setView("camera"))};
-    head.append(nameEl, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
+    head.append(swatchEl, nameEl, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
                 button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
@@ -4115,8 +4392,10 @@ const mappingPane = (() => {
     if (!box) build();
     state = s;
     const inst = follow(s);
-    if (!inst) { nameEl.textContent = "No Mapping in this patch"; return; }
+    if (!inst) { nameEl.textContent = "No Mapping in this patch"; swatchEl.hidden = true; return; }
     info = inst.mapping;
+    swatchEl.hidden = false;
+    swatchEl.style.background = info.colour || "transparent";
     const keying = drag && drag.kind === "keystone";     // the host moves the points: show them as it does
     if (keying || (!drag && !inflight && !pending)) { local = JSON.parse(JSON.stringify(info.mapping)); override = {}; }   // OSC, another window
     if (!keying) kframe = (info.keystone || [[0, 0], [1, 0], [1, 1], [0, 1]]).map(p => p.slice());
@@ -4958,6 +5237,8 @@ const tiles = (() => {
       }
       bar.append(tabs);
     } else bar.append(Object.assign(el("span", "name"), {textContent: name(id, s)}));
+    const caption = id.startsWith(L().viewer_prefix) && viewerPanes.caption(id.slice(L().viewer_prefix.length));
+    if (caption) bar.append(caption);       // what a Viewer shows, in its bar, off the picture (#406)
     const to = el("select");
     to.title = "Move this pane to another window";
     to.append(new Option("Move to…", ""));
@@ -5006,7 +5287,7 @@ const tiles = (() => {
     const params = shownWith.parameters, body = params && params.closest(".tile-body");
     const box = body && params.querySelector(`.instance[data-id="${CSS.escape(instance)}"]`);
     if (!box) return false;
-    const top = box.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 6;
+    const top = unzoom(box.getBoundingClientRect().top - body.getBoundingClientRect().top) + body.scrollTop - 6;
     body.scrollTo({top: Math.max(0, top), behavior: "smooth"});
     return true;
   }
@@ -5016,11 +5297,11 @@ const tiles = (() => {
       e.preventDefault();
       const row = node.split === "row", slots = [...split.children].filter(c => c.classList.contains("slot"));
       const a = slots[i], b = slots[i + 1], sizes = node.sizes.slice();
-      const span = (row ? split.clientWidth : split.clientHeight) - (slots.length - 1) * 6;
+      const span = unzoom(row ? split.getBoundingClientRect().width : split.getBoundingClientRect().height) - (slots.length - 1) * 6;
       const start = row ? e.clientX : e.clientY, pair = sizes[i] + sizes[i + 1];
       dragging = true; g.classList.add("dragging");
       const move = m => {
-        const d = ((row ? m.clientX : m.clientY) - start) / span;
+        const d = unzoom((row ? m.clientX : m.clientY) - start) / span;
         sizes[i] = Math.min(Math.max(node.sizes[i] + d, 0.03), pair - 0.03);
         sizes[i + 1] = pair - sizes[i];
         a.style.flexGrow = sizes[i]; b.style.flexGrow = sizes[i + 1];
@@ -5109,16 +5390,18 @@ const tiles = (() => {
 // input to main output) or anywhere else to add it unwired (click it: added unwired, placed for
 // you). Drag from an output onto an input to wire them; drag a wired input off into space to
 // unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
-// head to move it, anywhere (above or left of the others too). Shift-click boxes, or Shift-drag a
-// box round them, to select several (Ctrl+A: every box): they move together, and Delete removes
-// them as one edit. Ctrl+C copies them to the clipboard as text (POST /api/graph/copy: JSON, see
+// head to move it, anywhere (above or left of the others too). Drag the background to draw a box:
+// the boxes it touches are selected (Shift+drag adds them, Ctrl+drag takes them out; #260), a click
+// there selects none; Shift-click a box to add it or take it out (Ctrl+A: every box). Selected boxes
+// move together, as one edit, and Delete removes them as one edit. Ctrl+C copies them to the clipboard as text (POST /api/graph/copy: JSON, see
 // looks.cut); Ctrl+V pastes such text at the pointer, from this patch or another, Ctrl+Shift+V with
 // the wires into them from outside too (POST /api/graph/paste), Ctrl+D duplicates them beside
 // themselves (POST /api/graph/duplicate): each is one live edit, and the copies are selected.
 // Every change is a live edit (POST /api/edit). Clicking a box makes its instance
 // the last Preview and brings its parameters into view (POST /api/select). Double-click a box's
 // title (or Edit > Rename selected) to name it: Enter keeps the name, Esc doesn't; its id stays its
-// address. Drag the background to pan, the wheel zooms about the pointer, Fit (F) shows every box;
+// address. Middle-drag or Alt+drag pans (View > Background drag > Pan: a plain drag on the
+// background too, as before #260), the wheel zooms about the pointer, Fit (F) shows every box;
 // that view is this window's own. Boxes are drawn where node_graph.places puts them (a box without
 // a position: the layout's place, below the placed ones). Tidy (View > Tidy node graph) lays out
 // every box (POST /api/graph/tidy) and fits the view. Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), while the
@@ -5132,17 +5415,47 @@ const tiles = (() => {
 // deletes (its members) as a box does; wires drawn to its ports are the patch's own wires into and
 // out of the members inside. Each is one live edit, one undo step.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
+// What a mousedown in the node graph starts (#260): "pan", a selection box that "select"s, "add"s
+// or "remove"s, or null (the box, port or wire under it has it). Middle-drag and Alt+drag pan
+// anywhere in the graph; the others start only on its background, a plain drag as View >
+// Background drag (drag: bgDrag) says.
+function graphDrag(e, onBackground, drag) {
+  if (e.button === 1 || (e.button === 0 && e.altKey)) return "pan";
+  if (e.button !== 0 || !onBackground) return null;
+  if (e.shiftKey) return "add";
+  if (e.ctrlKey || e.metaKey) return "remove";
+  return drag === "pan" ? "pan" : "select";
+}
+// the node graph's hint (#260): how to add, select and pan, as View > Background drag says
+function graphHint(drag) {
+  return drag === "pan" ? ["Right-click or Tab to add a module; drag to pan, Shift+drag adds to the selection",
+                           "Drag the background to pan (View > Background drag); Shift+drag selects the boxes it touches, "
+                           + "Ctrl+drag takes them out; middle-drag or Alt+drag pans too; the wheel zooms"]
+    : ["Right-click or Tab to add a module; drag to select, Alt+drag to pan",
+       "Drag the background to select the boxes it touches (a click there selects none); Shift+drag adds them, "
+       + "Ctrl+drag takes them out; drag a selected box to move them all; middle-drag or Alt+drag pans "
+       + "(View > Background drag > Pan: a plain drag too); the wheel zooms"];
+}
+// the boxes a selection box of `mode` leaves selected: those it touches (hit), or was with them
+// added or taken out
+function marqueePick(mode, was, hit) {
+  if (mode === "add") return [...new Set([...was, ...hit])];
+  if (mode === "remove") return [...was].filter(id => !hit.includes(id));
+  return [...hit];
+}
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
   let W, HEAD, THUMB_H, PORTS, ROW, PAD;     // the boxes' geometry: CFG.graph_box (node_graph.BOX)
-  let root = null, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
+  let root = null, hint, fitBtn, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
   let fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   // selected: the selected boxes' ids, or the selected wire's "instance/input" (wire); pending: the
   // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
-  let selected = new Set(), wire = null, pending = null, pointer = null, pasteInputs = false;
-  let busy = false, clicked = null;
+  let selected = new Set(), wire = null, pending = null, pointer = null, pointerAt = null, pasteInputs = false;
+  let busy = false, clicked = null, panned = false;
+  // added: the box just added from the add menu, chosen (Parameters shows it) once it is drawn (#436)
+  let added = null;
   // opened: the Group shown opened, or null (the top level); shown: what is drawn (scene());
   // grouping: the ids just grouped, whose Group is selected once the graph shows it
   let opened = null, shown = {boxes: [], wires: []}, grouping = null, crumb;
@@ -5158,6 +5471,9 @@ const graphPane = (() => {
   }
   // the view (this window's own, not saved): the graph's coordinates shown at zoom k, shifted by (tx, ty)
   const ZOOM = [0.25, 3];
+  // a box's name: NAME_SIZE graph units, and never under NAME_PX on screen (#406; times the
+  // Interface size, as the whole page is)
+  const NAME_SIZE = 11, NAME_PX = 10;
   let world, cam = {k: 1, tx: 0, ty: 0}, renaming = null;
   function point(e, of) {                   // a mouse event in the graph's coordinates (of: the svg's own)
     const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
@@ -5179,12 +5495,25 @@ const graphPane = (() => {
     const was = cam.k;
     cam = {k: Math.min(ZOOM[1], Math.max(ZOOM[0], k)), tx, ty};
     world.setAttribute("transform", `translate(${cam.tx},${cam.ty}) scale(${cam.k})`);
+    const name = Math.max(NAME_SIZE, NAME_PX / cam.k);       // graph units
+    svg.style.setProperty("--name-size", name + "px");
+    svg.classList.toggle("far", name > NAME_SIZE);
     if (cam.k !== was && boxesG) for (const h of boxesG.querySelectorAll(".port-hit")) h.setAttribute("r", hitRadius());
     if (renaming) renaming.place();
   }
   function zoomAt(e, factor) {              // zoom about the pointer: what is under it stays there
     const at = point(e), on = point(e, svg), k = Math.min(ZOOM[1], Math.max(ZOOM[0], cam.k * factor));
     look(k, on.x - at.x * k, on.y - at.y * k);
+  }
+  // where a new box of height h goes so its centre is at p (#436): its top-left, in graph units
+  const centredAt = (p, h) => [Math.round(p.x - W / 2), Math.round(p.y - h / 2)];
+  // whether any of the boxes ([{x, y, h}], graph units) shows in a vw × vh view at cam
+  const anyInView = (list, vw, vh) => list.some(b => b.x * cam.k + cam.tx < vw && (b.x + W) * cam.k + cam.tx > 0
+                                                  && b.y * cam.k + cam.ty < vh && (b.y + b.h) * cam.k + cam.ty > 0);
+  function fitIfLost() {                    // no box in view (a layout change, a resize, #436): Fit
+    const vw = view.clientWidth, vh = view.clientHeight;
+    if (!graph || !shown.boxes.length || !vw || !vh) return;      // hidden, or nothing to show
+    if (!anyInView(shown.boxes.map(b => ({...places[b.id], h: height(b)})), vw, vh)) fitAll();
   }
   function fitAll() {                       // every box in view (no closer than 1:1)
     if (!graph || !shown.boxes.length) return look(1, 0, 0);
@@ -5198,38 +5527,48 @@ const graphPane = (() => {
     const kk = Math.min(ZOOM[1], Math.max(ZOOM[0], k));
     look(kk, (vw - (x1 - x0) * kk) / 2 - x0 * kk, (vh - (y1 - y0) * kk) / 2 - y0 * kk);
   }
-  function pan(e) {                         // a drag on the background pans; a click there selects nothing
+  function pan(e) {                         // a drag pans; a left click on the background selects nothing
     const start = {x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty};
     let moved = false;
     const move = m => {
       const dx = m.clientX - start.x, dy = m.clientY - start.y;
       if (!moved && Math.hypot(dx, dy) < 3) return;
       moved = true; view.classList.add("panning");
-      look(cam.k, start.tx + dx, start.ty + dy);
+      look(cam.k, start.tx + unzoom(dx), start.ty + unzoom(dy));
     };
     const up = () => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up);
       view.classList.remove("panning");
-      if (!moved) select(null);
+      if (!moved && e.button === 0 && e.target === svg) select(null);
+      if (moved || e.target !== svg) {      // an Alt+drag or Alt+click on a box: its click doesn't choose it
+        panned = true; setTimeout(() => { panned = false; });
+      }
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
-  function marquee(e) {                     // Shift-drag on the background: select the boxes it touches
+  function marquee(e, mode) {               // a drag on the background: select the boxes it touches (marqueePick)
     const start = point(e), was = new Set(selected);
+    let moved = false;
     const rect = node("rect", {class: "marquee", fill: "rgba(127,127,127,0.15)", stroke: "currentColor",
                                "stroke-dasharray": "4 3", "vector-effect": "non-scaling-stroke"});
     world.append(rect);
     const move = m => {
-      const p = point(m), x0 = Math.min(start.x, p.x), y0 = Math.min(start.y, p.y);
+      const p = point(m);
+      if (!moved && Math.hypot(p.x - start.x, p.y - start.y) * cam.k < 3) return;
+      moved = true;
+      const x0 = Math.min(start.x, p.x), y0 = Math.min(start.y, p.y);
       const x1 = Math.max(start.x, p.x), y1 = Math.max(start.y, p.y);
       Object.entries({x: x0, y: y0, width: x1 - x0, height: y1 - y0}).forEach(([k, v]) => rect.setAttribute(k, v));
       const hit = shown.boxes.filter(b => b.id !== IN && b.id !== OUT).filter(b => {
         const q = places[b.id];
         return q.x < x1 && q.x + W > x0 && q.y < y1 && q.y + height(b) > y0;
       }).map(b => b.id);
-      selectBoxes([...new Set([...was, ...hit])]);
+      selectBoxes(marqueePick(mode, was, hit));
     };
-    const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); rect.remove(); };
+    const up = () => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up); rect.remove();
+      if (!moved && mode === "select") select(null);       // a click on the background
+    };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
   function rename(id) {                     // edit a box's name over its title: Enter keeps it, Esc doesn't
@@ -5240,7 +5579,8 @@ const graphPane = (() => {
     const input = el("input", {type: "text", className: "rename", value: b.name, title: `Its id, ${id}, stays its OSC address`});
     const place = () => {
       const r = g.querySelector(".head").getBoundingClientRect(), v = view.getBoundingClientRect();
-      Object.assign(input.style, {left: r.left - v.left + "px", top: r.top - v.top + "px", width: r.width + "px", height: r.height + "px"});
+      Object.assign(input.style, {left: unzoom(r.left - v.left) + "px", top: unzoom(r.top - v.top) + "px",
+                                  width: unzoom(r.width) + "px", height: unzoom(r.height) + "px"});
     };
     // once only: removing the focused input fires its blur, which closes too
     let closed = false;
@@ -5280,9 +5620,9 @@ const graphPane = (() => {
       legend.append(dot, kind[0].toUpperCase() + kind.slice(1));
     }
     msg = el("span", {className: "msg"});
-    const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); drag the background to pan, the wheel zooms"});
+    fitBtn = el("button", {className: "small", textContent: "Fit"});
     fitBtn.onclick = fitAll;
-    const hint = el("span", {className: "legend", textContent: "Right-click to add a module"});
+    hint = el("span", {className: "legend hint"});
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
     tidyBtn.onclick = tidy;
     crumb = el("span", {className: "crumb breadcrumb", hidden: true});
@@ -5294,12 +5634,16 @@ const graphPane = (() => {
     world.append(wiresG, boxesG);
     svg.append(world);
     view.append(svg);
+    new ResizeObserver(fitIfLost).observe(view);    // moved to another tile or window, or resized
     view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
-    view.addEventListener("keydown", e => {   // Tab opens the selected Group, Esc goes back out of one
+    // Tab opens the selected Group, else the add menu at the pointer, ready to type (#435); Esc goes back out of a Group
+    view.addEventListener("keydown", e => {
       if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Tab" && !e.shiftKey && selected.size === 1 && groupById([...selected][0])) {
         e.preventDefault(); e.stopPropagation(); openGroup([...selected][0]);
+      } else if (e.key === "Tab" && !e.shiftKey && graph) {
+        e.preventDefault(); e.stopPropagation(); addMenuAtPointer();
       } else if (e.key === "Escape" && opened) { e.preventDefault(); e.stopPropagation(); openGroup(null); }
     });
     view.addEventListener("keydown", e => {
@@ -5315,6 +5659,7 @@ const graphPane = (() => {
     });
     root.append(bar, view);
     view.addEventListener("contextmenu", e => {
+      if (e.button === 0 && e.ctrlKey) return e.preventDefault();      // a Mac's Ctrl+click: Ctrl+drag takes out (#260)
       if (!graph || !(e.target === svg || e.target.classList.contains("hit"))) return;
       e.preventDefault();
       addMenu(e);
@@ -5338,11 +5683,21 @@ const graphPane = (() => {
       if (target.swap) return swapGroup(target.swap, name).then(r => say(r.ok ? "" : r.error));
       placeGroup(name, [Math.round(p.x), Math.round(p.y)], target);
     });
-    svg.addEventListener("mousedown", e => {
-      if (e.target === svg && e.button === 0) { e.preventDefault(); (e.shiftKey ? marquee : pan)(e); }
+    // a drag (#260): middle or Alt pans anywhere, so it's caught before the box, port or wire under
+    // it, which leave a press this took (defaultPrevented); it goes on up, so an open menu closes
+    view.addEventListener("mousedown", e => {
+      if (e.target === view.querySelector(".rename")) return;
+      const how = graphDrag(e, e.target === svg, bgDrag);
+      if (!how) return;
+      e.preventDefault();
+      if (how === "pan") pan(e); else marquee(e, how);
+    }, true);
+    view.addEventListener("click", e => { if (panned) { panned = false; e.stopPropagation(); } }, true);
+    view.addEventListener("mousemove", e => { pointer = point(e); pointerAt = {clientX: e.clientX, clientY: e.clientY}; });
+    view.addEventListener("mouseleave", e => {     // not onto the add menu shown over it: Tab opens the next one there too
+      if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".menu")) return;
+      pointer = null; pointerAt = null;
     });
-    view.addEventListener("mousemove", e => { pointer = point(e); });
-    view.addEventListener("mouseleave", () => { pointer = null; });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
           && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
@@ -5372,21 +5727,33 @@ const graphPane = (() => {
   }
   // Right-click on the canvas: the modules by group (node_graph.add_menu: Shaders by kind, their
   // folders nested), then the Group library's Groups; the one picked is added where the click was,
-  // or onto the wire clicked (main input to main output; a Group's first input and output port).
+  // or onto the wire clicked (main input to main output; a Group's first input and output port),
+  // its box centred on the click and selected, Parameters showing it (#436).
   function addMenu(e) {
     const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
     const add = module => {
-      const instance = {module, position: [Math.round(p.x), Math.round(p.y)]};
+      const m = (graph.modules || []).find(m => m.id === module);
+      const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
       const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
-      edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}]);
+      const was = [...selected].join("\n");            // a box clicked meanwhile keeps the selection
+      edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
+        .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); });
     };
     const at = [Math.round(p.x), Math.round(p.y)];
     const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
                                          : it.library_group ? {label: it.label, title: it.title,     // a library Group
                                                                fn: () => placeGroup(it.library_group, at, wire ? {on: wire} : {})}
                                          : it.items ? {...it, items: items(it.items)} : it);
-    menubar.popup(items(graph.menu || []), e.clientX, e.clientY);
+    menubar.popup(items(graph.menu || []), e.clientX, e.clientY, {search: true});
+  }
+  // Tab's add menu (#435): where the pointer is over the view, else its middle; onto the wire under
+  // it, as a right-click there would
+  function addMenuAtPointer() {
+    const r = view.getBoundingClientRect();
+    const at = pointerAt || {clientX: r.left + r.width / 2, clientY: r.top + r.height / 2};
+    const under = document.elementFromPoint(at.clientX, at.clientY);
+    addMenu({...at, target: under && under.classList.contains("hit") ? under : svg});
   }
   function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;
@@ -5408,7 +5775,7 @@ const graphPane = (() => {
       if (wire === to) path.classList.add("selected");
       const hit = node("path", {d, class: "hit"});
       hit.dataset.to = to;
-      hit.onmousedown = e => { e.stopPropagation(); select({wire: to}); };
+      hit.onmousedown = e => { if (e.defaultPrevented) return; e.stopPropagation(); select({wire: to}); };
       wiresG.append(path, hit);
     }
     const fields = new Set(shown.wires.map(w => key(w.to[0], w.to[1], "in")));
@@ -5433,7 +5800,7 @@ const graphPane = (() => {
                                 "text-anchor": dir === "in" ? "start" : "end"});
     label.textContent = (p.name || p.id).replace(/_/g, " ");
     hit.onmousedown = e => {                // targets overlap when zoomed out: the box's port nearest the pointer
-      if (e.button !== 0 || b.id === IN || b.id === OUT) return;
+      if (e.button !== 0 || e.defaultPrevented || b.id === IN || b.id === OUT) return;
       const own = Object.keys(ports).filter(q => ports[q].id === b.id && q.endsWith(`/${dir}`));
       const near = nearestPort(own.map(spot), point(e), hitRadius()), from = near ? near.key : k;
       if (dir === "in" && !shown.wires.some(w => key(w.to[0], w.to[1], "in") === from)) return;  // no wire to pick up: the box's press
@@ -5462,7 +5829,10 @@ const graphPane = (() => {
     g.append(node("rect", {class: "frame", width: W, height: h, rx: 5}));
     g.append(node("rect", {class: "tally", x: 3, y: 1, width: W - 6, height: 4, rx: 2}));    // on air / previewed (#396)
     const head = node("rect", {class: "head", width: W, height: HEAD, fill: "transparent"});
-    const title = node("text", {x: b.members ? 20 : 7, y: 14}); title.textContent = b.name;
+    const title = node("text", {x: b.members ? 20 : 7, y: 2, class: "name"}); title.textContent = b.name;
+    // a grown name may run on into the gap beside its box, no further
+    const clip = node("svg", {width: W + (CFG.graph_box.gap_x || 0) - 10, height: h, overflow: "hidden"});
+    clip.append(title);
     if (b.members) {                        // the Group badge: two stacked boxes
       g.append(node("rect", {class: "badge", x: 6, y: 5, width: 8, height: 7, rx: 1, opacity: 0.5}),
                node("rect", {class: "badge", x: 8, y: 8, width: 8, height: 7, rx: 1}));
@@ -5479,13 +5849,20 @@ const graphPane = (() => {
     if (!edge) head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
     if (b.members) g.addEventListener("dblclick", e => { if (!e.target.classList.contains("port-hit")) openGroup(b.id); });
     if (b.members) g.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); groupMenu(e, b); });
-    g.append(head, title, module, img, badge);
+    else if (!edge) g.addEventListener("contextmenu", e => {      // a pasted shader's box: Edit code… (#404)
+      const inst = (state && state.instances || []).find(i => i.id === b.id);
+      if (!inst || !inst.pasted) return;
+      e.preventDefault(); e.stopPropagation();
+      menubar.popup([{label: "Edit code…", title: "Open its code in the Paste Shadertoy shader dialog",
+                      fn: () => menubar.editShaderCode(b.id)}], e.clientX, e.clientY);
+    });
+    g.append(head, module, img, badge, clip);
     let y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
     for (const port of b.fields) { addPort(g, b, "in", port, 0, y, true); y += ROW; }
     y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.outputs) { addPort(g, b, "out", port, W, y, false); y += ROW; }
-    g.onmousedown = e => { if (e.button === 0 && !edge) moveBox(e, b, g); };
+    g.onmousedown = e => { if (e.button === 0 && !e.defaultPrevented && !edge) moveBox(e, b, g); };
     g.addEventListener("click", e => {
       if (edge) return;
       if (g.dataset.moved) { delete g.dataset.moved; return; }
@@ -5566,7 +5943,7 @@ const graphPane = (() => {
   }
   function openGroup(id) {                  // a Group's inside, or (null) the top level, fitted
     opened = id && groupById(id) ? id : null;
-    selected = new Set(); wire = null; sig = "";
+    selected = new Set(); wire = null; sig = ""; added = null;
     if (state) update(state);
     fitAll();
     view.focus({preventScroll: true});
@@ -5654,6 +6031,8 @@ const graphPane = (() => {
     selected = new Set([...selected].filter(id => places[id]));
     if (wire && !graph.wires.some(w => w.to.join("/") === wire)) wire = null;
     select(selected.size ? {boxes: [...selected]} : wire ? {wire} : null);
+    if (added && places[added]) { const id = added; added = null; choose(id); }
+    else if (added && graph.instances.some(b => b.id === added)) added = null;    // not in this view
   }
   function select(what) {                   // {box}, {boxes: [ids]}, {wire} or null
     selected = new Set(what && (what.boxes || (what.box ? [what.box] : [])));
@@ -5663,6 +6042,10 @@ const graphPane = (() => {
     removeBtn.disabled = !(selected.size || wire);
   }
   const selectBoxes = ids => select(ids.length ? {boxes: ids} : null);
+  function chooseAdded(id) {                // a box just added: chosen now if drawn, else when it is (build)
+    added = null;
+    if (places[id]) choose(id); else added = id;
+  }
   function choose(id) {                     // a clicked box: the last Preview, its parameters brought into view
     select({box: id});
     clicked = id;
@@ -5809,8 +6192,11 @@ const graphPane = (() => {
     if (now !== sig && !busy) {
       sig = now; build();
       if (fitNext) { fitNext = false; fitAll(); }
+      else fitIfLost();                     // another patch, an undo: what it shows, in view
     }
     removeBtn.disabled = !(selected.size || wire);
+    [hint.textContent, hint.title] = graphHint(bgDrag);
+    fitBtn.title = `Every box in view (F); middle-drag or Alt+drag pans, the wheel zooms, a drag on the background ${bgDrag === "pan" ? "pans" : "selects"}`;
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {
       const id = g.dataset.thumb, inst = byId[id];     // a Group's: its first output's instance
@@ -5862,6 +6248,15 @@ const graphPane = (() => {
   window.graphGroup = () => groupSelected();
   window.graphUngroup = () => ungroupSelected();
   window.graphPlaceGroup = name => placeGroup(name, pasteAt(), {});     // the Group library pane's Add
+  window.graphPlaceModule = async module => {   // Paste Shadertoy shader's Add and place: onto the selected
+    const middle = [Math.round((view.clientWidth / 2 - cam.tx) / cam.k), Math.round((view.clientHeight / 2 - cam.ty) / cam.k)];
+    const instance = {module, position: middle}, inside = opened ? {group: opened} : {};
+    if (wire) {                               // wire, else (one with no input can't go on a wire) the middle of the view
+      const r = await api("/api/edit", {edits: [{op: "insert_instance", instance, on: wire.split("/"), ...inside}]});
+      if (r.ok) return r;
+    }
+    return edit([{op: "add_instance", instance, ...inside}]);
+  };
   window.graphSaveGroup = id => saveGroup(id || [...selected].find(groupById));
   window.graphOpen = id => openGroup(id || null);   // a Group's id; null: back to the top level
   window.graphRedo = () => redo();

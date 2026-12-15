@@ -166,6 +166,17 @@ def test_the_modules_offered_for_a_new_box_say_their_main_ports(ctx):
     assert offered["interference"]["version"] == "0.2.0"            # the newest, not the frozen 0.1.0
 
 
+def test_each_module_offered_says_its_new_boxs_height_as_drawn(ctx):
+    """The page centres a box added from the add menu on the click (#436): it needs its height first."""
+    with make_host(ctx) as h:
+        h.load_patch(FRINGES)
+        shown = node_graph.describe(h)
+        offered = {m["id"]: m["height"] for m in shown["modules"]}
+    for b in shown["instances"]:
+        assert offered[b["module"]] == node_graph.box_height(b), b["id"]
+    assert len(set(offered.values())) > 1                   # not one height for every module
+
+
 def test_the_modules_offered_come_in_categories_for_the_add_menu(ctx):
     with make_host(ctx) as h:
         offered = {m["id"]: m["category"] for m in node_graph.describe(h)["modules"]}

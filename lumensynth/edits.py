@@ -29,6 +29,10 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
     {"op": "map", "id": "mapping1", "mapping": {...}}, and map_points, map_add, map_remove,
     map_order, map_surface, map_cycle, map_mask: a Mapping's surfaces and masks (mapping.py has their forms), kept
     in its "mapping" field. Compile nothing.
+    {"op": "colour", "id": "mapping1", "colour": "#5aaaff"}: a Mapping's colour (mapping.py,
+        #461), kept in its "colour" field. Compiles nothing; a step of the node graph's Undo, as a
+        rename is. Every batch ends with mapping.with_colours, so a Mapping added (or pasted, or
+        a Group's) without a colour gets the first one free.
     {"op": "combine", "id": "combine1", "combine": {"tiles": [[x, y, w, h], ...]}}: a Combine's
         custom tiles (combine.py), kept in its "combine" field, as is its projector window's
         screen, which map_screen sets on a Combine as on a Mapping. Compile nothing.
@@ -65,7 +69,7 @@ ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = 
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
     "view", "order")                            # edit ops
 MARK = "mark_library"                           # where a Group came from (group_library.py)
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS)   # edits that compile nothing (an
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, mapping.COLOUR_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS)   # edits that compile nothing (an
                                                 # order only rebinds; a Mapping's surfaces: its
                                                 # service draws the new ones on the next frame; a
                                                 # Group is a view)
@@ -134,25 +138,34 @@ def _position(value):
     return [float(v) for v in value]
 
 
-def _add(patch, inst):
+def _add(patch, inst, base_name=None):
     inst = copy.deepcopy(inst)
     if not isinstance(inst, dict) or not isinstance(inst.get("module"), str):
         raise ManifestError(f"{ADD} needs an instance with a module")
     inst.setdefault("id", free_id(patch, inst["module"]))
-    inst.setdefault("name", readable(str(inst["id"])))
+    if "name" not in inst:                      # its module's own name, numbered as its id, else from its id
+        base = base_name(inst) if base_name else None
+        iid, module = str(inst["id"]), inst["module"]
+        number = iid[len(module):] if iid.lower().startswith(module.lower()) else re.match(r"^.*?(\d*)$", iid).group(1)
+        inst["name"] = f"{base} {number}".strip() if base else readable(str(inst["id"]))
     if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
     if groups.find(patch, str(inst["id"])) is not None:
         raise ManifestError(f"there is already a Group {inst['id']!r}")
+    if inst["module"] == mapping.MODULE and mapping.colour_or_none(inst.get(mapping.COLOUR)) in {
+            mapping.colour_or_none(i.get(mapping.COLOUR)) for i in patch["instances"]
+            if i.get("module") == mapping.MODULE} - {None}:
+        inst.pop(mapping.COLOUR, None)          # a copy of a Mapping: with_colours gives it one free
     patch["instances"].append(inst)
     return inst
 
 
-def apply(patch, edits, main_ports=None):
+def apply(patch, edits, main_ports=None, base_name=None):
     """`patch` (a dict, as Host.patch() gives) with `edits` applied in order, as a new dict.
     Raises ManifestError for an edit that can't apply to it; the Host checks modules and ports.
     main_ports(instance dict) gives its module's (main input, main output) port ids, None where
-    it has none: insert_instance needs it."""
+    it has none: insert_instance needs it. base_name(instance dict): what a box added without a name
+    is called before its number (a pasted shader's: the name it was pasted with), or None: from its id."""
     original = patch
     patch = copy.deepcopy(patch)
     patch.setdefault("instances", [])
@@ -162,14 +175,14 @@ def apply(patch, edits, main_ports=None):
     for edit in edits:
         op = edit.get("op") if isinstance(edit, dict) else None
         if op == ADD:
-            groups.join(patch, edit.get("group"), _add(patch, edit.get("instance"))["id"])
+            groups.join(patch, edit.get("group"), _add(patch, edit.get("instance"), base_name)["id"])
         elif op == INSERT:
             dst, inp = _port(edit.get("on"), "on")
             dst = _find(patch, dst)
             wire = next((w for w in patch["wires"] if list(w["to"]) == [dst, inp]), None)
             if wire is None:
                 raise ManifestError(f"no wire into {dst}/{inp}")
-            inst = _add(patch, edit.get("instance"))
+            inst = _add(patch, edit.get("instance"), base_name)
             groups.join(patch, edit.get("group"), inst["id"])
             main_in, main_out = main_ports(inst) if main_ports else (None, None)
             if main_in is None:
@@ -194,6 +207,14 @@ def apply(patch, edits, main_ports=None):
                 inst.pop("position", None)
             else:
                 inst["position"] = _position(edit.get("position"))
+        elif op == mapping.COLOUR_OP:
+            inst = instance(patch, edit.get("id"))
+            if inst.get("module") != mapping.MODULE:
+                raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a colour")
+            try:
+                inst[mapping.COLOUR] = mapping.colour(edit.get("colour"))
+            except mapping.MappingError as e:
+                raise ManifestError(f"{inst['id']}: {e}") from None
         elif op == NAME:
             iid = _find(patch, edit.get("id"))
             name = edit.get("name")
@@ -271,6 +292,7 @@ def apply(patch, edits, main_ports=None):
             raise ManifestError(f"not an edit: {edit!r}")
     groups.prune(patch)
     perform.prune(patch)
+    mapping.with_colours(patch["instances"])    # a Mapping added without a colour gets one (#461)
     if groups.FIELD in patch:
         groups.check(original, patch)       # e.g. a grouped Bus router wired from outside: refused
     return patch

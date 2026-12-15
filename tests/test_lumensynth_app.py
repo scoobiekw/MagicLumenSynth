@@ -234,7 +234,7 @@ def test_the_app_serves_its_page_and_the_starter_patch(app):
     state = app.json("/api/state")
     ids = [i["id"] for i in state["instances"]]                     # the rig (rig.py)
     assert ids[:8] == ["routera", "routerb", "mixer", "output1", "viewer_a", "viewer_b", "composition",
-                       "last_preview"]
+                       "selected"]
     assert {"interference1", "pattern1", "pattern2"} <= set(ids)    # the old starter chain, on Router A
     pattern = instance(state, "pattern1")
     assert pattern["name"] == "Pattern A" and pattern["error"] is None
@@ -351,6 +351,31 @@ def test_file_settings_sets_the_blackouts_fade_and_the_page_toggles_it_and_shows
     finally:
         app.control(control, 0)
         app.post("/api/settings", {"blackout": got["blackout_default"]})
+
+
+def test_file_settings_moves_the_shaders_folder_and_the_add_menu_follows(app, tmp_path):
+    # scoobiekw/MagicLumenSynth#266: where shaders are kept is a setting; a move takes them along
+    got = app.json("/api/settings")["shaders_folder"]
+    assert got["path"] == got["default"] and got["set"] is False
+    isf = os.path.join(got["path"], "ISF", "Moved here")
+    os.makedirs(isf, exist_ok=True)
+    with open(os.path.join(isf, "Trek.fs"), "w", encoding="utf-8") as f:
+        f.write('/*{"INPUTS": []}*/\nvoid main() { gl_FragColor = vec4(1.0); }\n')
+    new = str(tmp_path / "Shaders")
+    try:
+        r = app.post("/api/shaders_folder", {"path": new, "move": True})
+        assert r["ok"] and r["root"] == new and r["moved"] == 1 and r["left"] == []
+        assert r["shaders_folder"] == {"path": new, "default": got["default"], "set": True}
+        assert os.path.isfile(os.path.join(new, "ISF", "Moved here", "Trek.fs"))
+        assert app.json("/api/settings")["shaders_folder"]["path"] == new
+        refused = app.post("/api/shaders_folder", {"path": os.path.join(new, "ISF", "x"), "move": True})
+        assert refused["ok"] is False and "inside the Shaders folder" in refused["error"]
+    finally:
+        back = app.post("/api/shaders_folder", {"path": "", "move": True})
+    assert back["ok"] and back["shaders_folder"]["set"] is False
+    assert os.path.isfile(os.path.join(isf, "Trek.fs"))
+    os.remove(os.path.join(isf, "Trek.fs"))
+    app.post("/api/ffgl", {"action": "rescan"})
 
 
 def test_file_settings_sets_the_history_budget_at_once_and_the_state_shows_it(app):
@@ -688,9 +713,9 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     assert config["router"]["buses"] == ["program", "preview"]
     assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}
     labels = config["choice_labels"]
-    assert {"immediate", "next_beat", "next_bar", "its_wire", "last_preview"} <= set(labels)
+    assert {"immediate", "next_beat", "next_bar", "its_wire", "selected"} <= set(labels)
     page, _ = app.get("/")
-    for copy in (b'"viewer:"', b'"next_bar"', b'"next_beat"', b'"immediate"', b'=== "last_preview"',
+    for copy in (b'"viewer:"', b'"next_bar"', b'"next_beat"', b'"immediate"', b'=== "selected"',
                  b'["program", "preview"]', b'pane: "clock"'):
         assert copy not in page, copy
 
@@ -870,7 +895,7 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
         done = a.post("/api/edit", {"edits": [
             {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern9"}},
             {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["interference1", "beam_b"]}]})
-        assert done["ok"], done
+        assert done["ok"] and done["added"] == ["pattern9"], done     # the page selects it (#436)
         state = a.json("/api/state")
         assert [i["id"] for i in state["instances"]] == ids + ["pattern9"]
         preview(a, "pattern9", after=done["frame"])
@@ -880,6 +905,39 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
         assert a.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "pattern9"}]})["ok"]
         assert a.post("/api/edit", {"edits": "not a list"})["ok"] is False
         assert [i["id"] for i in a.json("/api/state")["instances"]] == ids
+    finally:
+        a.close()
+
+
+def test_a_box_added_or_moved_to_a_position_leaves_the_boxes_without_one_where_they_are(tmp_path):
+    # #436: places() lays out the boxes without a position below every box with one, so the first
+    # box added at a click (or moved) pushed the starter patch's boxes down, out of view. /api/edit
+    # pins them where they are drawn in the same batch: one undo step, named for what it did
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        needs_real_time(a)
+        def drawn():
+            return {b["id"]: b["place"] for b in a.json("/api/state")["graph"]["instances"]}
+        def unplaced():
+            return [b["id"] for b in a.json("/api/state")["graph"]["instances"] if b["position"] is None]
+        assert unplaced(), "the starter patch's boxes have no position"
+        was = drawn()
+        done = a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern", "position": [300, 900]}}]})
+        assert done["ok"], done
+        now = drawn()
+        (new,) = done["added"]
+        assert now[new] == [300, 900]
+        def near(a, b):                                         # pins round to whole units
+            return a.keys() == b.keys() and all(abs(a[i][0] - b[i][0]) <= 0.5 and abs(a[i][1] - b[i][1]) <= 0.5 for i in a)
+        assert near({i: now[i] for i in was}, was)              # nothing else moved
+        assert a.json("/api/state")["history"]["undo"].startswith("Add ")
+        assert a.post("/api/edit", {"edits": [{"op": "undo"}]})["ok"]
+        assert drawn() == was and len(unplaced()) == len(was)   # as it was: positions taken away again
+        moved = unplaced()[0]
+        assert a.post("/api/edit", {"edits": [{"op": "place", "id": moved, "position": [0, 2000]}]})["ok"]
+        assert near({i: p for i, p in drawn().items() if i != moved}, {i: p for i, p in was.items() if i != moved})
+        assert a.json("/api/state")["history"]["undo"].startswith("Move ")
     finally:
         a.close()
 
@@ -1223,7 +1281,7 @@ def test_the_graph_panes_edits_are_saved_as_the_graph_shows_them(tmp_path):
     assert {i["id"]: i["module"] for i in shown["instances"]} == {i["id"]: i["module"] for i in saved["instances"]}
     assert {i["id"]: i["position"] for i in shown["instances"]} == {
         i["id"]: i.get("position") for i in saved["instances"]} == {
-        "router1": [400, 40], "pattern2": [20, 260], "mixer1": None}
+        "router1": [400, 40], "pattern2": [20, 260], "mixer1": [20, 411]}    # pinned where drawn by the move (#436)
 
 
 def test_each_instance_says_which_frame_its_static_thumbnail_is_from(tmp_path):

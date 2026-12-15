@@ -1,7 +1,7 @@
 """The node graph's Undo and Redo (scoobiekw/MagicLumenSynth#247): a history of live-edit batches.
 
 Each batch Host.apply_edits applies that changes the graph's structure or layout (see structure:
-which instances there are, their wires, each box's name, position, a Matrix's hidden points
+which instances there are, their wires, each box's name, position, a Mapping's colour, a Matrix's hidden points
 and a Compositor's order, and the patch's Groups, groups.py) is one step, kept as the patch just before it and just after it. A
 batch that changes none of that (a Mapping's surfaces, an empty batch, a Tidy of a tidy graph) is
 no step.
@@ -20,13 +20,14 @@ import copy
 
 from . import compositor
 from . import groups
+from . import mapping
 from . import perform
 from .edits import readable
 from .manifest import ManifestError
 
 UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
 LIMIT = 200                                 # steps kept
-LAYOUT = ("name", "position", "hidden", compositor.ORDER)   # a box's fields that are the graph's
+LAYOUT = ("name", "position", "hidden", compositor.ORDER, mapping.COLOUR)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
 
 
@@ -92,6 +93,7 @@ def label(before, edits, after=None):
     Pattern 3 to Mix", "Move 2 boxes". `before`: the patch as it was before it; `after`, if given,
     as it is after (so an instance added without an id is named as it was numbered)."""
     edits = [e for e in edits if isinstance(e, dict)]
+    edits = [e for e in edits if not e.get("pin")] or edits     # node_graph.pins: not what it did
     grouped = groups.label(before, edits)
     if grouped is not None:
         return grouped

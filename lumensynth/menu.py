@@ -22,6 +22,8 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "group_library": [names] (the Group library's, for Export Group),
           "layout": layout.py's layout, "pane_names": {pane id: name},
           "check_updates_on_start": bool,
+          "interface_size": View > Interface size's percentage (settings.INTERFACE_SIZES),
+          "background_drag": View > Background drag's choice (settings.BACKGROUND_DRAGS),
           "unsaved": bool, the running patch has changed since it was opened or saved (Host.unsaved):
           opening another asks first (OPEN_PATCH_CONFIRM),
           "history": {"undo", "redo"}: the labels of the node graph's next Undo and Redo steps, or
@@ -32,13 +34,15 @@ from .node_graph import TIDY_TIP
 from .projectors import Monitor
 from .projectors import place
 from .projectors import wanted
+from .settings import BACKGROUND_DRAGS
+from .settings import INTERFACE_SIZES
 
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
            "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
-           "pane_to_window", "layout_reset",
+           "pane_to_window", "layout_reset", "interface_size", "background_drag",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "log_folder", "about")
 SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
@@ -52,8 +56,15 @@ SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "
              "graph_fit": ("F", "Fit the node graph (while it has the focus)"),
              "graph_undo": ("Ctrl+Z", "Undo a node graph edit (while it has the focus)"),
              "graph_redo": ("Ctrl+Y", "Redo a node graph edit (also Ctrl+Shift+Z)")}
-OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node graph (Ctrl+A: every box)"),
+OTHER_KEYS = [("Drag the background", "Draw a box in the node graph: the boxes it touches are selected; a click "
+                                     "there selects none (View > Background drag > Pan: drag to pan instead)"),
+              ("Shift+drag / Ctrl+drag", "Add the boxes it touches to the node graph's selection / take them out"),
+              ("Shift+click", "Add a box to the node graph's selection, or take it out (Ctrl+A: every box)"),
+              ("Drag a selected box", "Move every selected box with it (one undo step)"),
+              ("Middle-drag / Alt+drag", "Pan the node graph (the wheel zooms, F fits every box)"),
               ("Double-click / Tab, Esc", "Open the node graph's Group, and go back out of it"),
+              ("Tab, then type", "Add a module, shader or Group at the pointer: the node graph's add menu, typing "
+                                 "searches it, Enter adds the best match (with the graph focused and no Group selected)"),
               ("B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"),
               ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"),
               ("Ctrl+Shift+B", "Blackout: every Output fades to black over File > Settings' beats, and back "
@@ -172,9 +183,9 @@ def _file(ctx):
             _item("Add shader…", "add_shader",
                   title="An ISF, Shadertoy or MilkDrop shader file, picked or by its path, with the files it links to, as a module"),
             _item("Paste Shadertoy shader…", "paste_shader", title="Shadertoy code pasted tab by tab, as a module"),
-            _item("FFGL plugins…", "ffgl_plugins", title="The FFGL plugins found, and a plugin file from anywhere"),
+            _item("FFGL plugins…", "ffgl_plugins", title="The FFGL plugins found, a plugin file from anywhere, and folders of plugins to scan too"),
             _item("Import shaders…", "import_shaders",
-                  title="Bring shaders and plugins in from the usual places (ISF, Resolume, Downloads)"),
+                  title="Bring shaders and plugins in from the usual places (ISF, Resolume, Downloads) and folders you add"),
             SEPARATOR,
             _item("Settings…", "settings"),
             SEPARATOR,
@@ -238,11 +249,31 @@ def _view(window, ctx):
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),
             _item("Tidy node graph", "graph_tidy", title=TIDY_TIP),     # no key: T is kept for the Mapping's test card (#68)
+            _item("Background drag", items=background_drag_items(ctx.get("background_drag", BACKGROUND_DRAGS[0])),
+                  title="What a drag on the node graph's background does: draw the selection box, or pan "
+                        "(middle-drag and Alt+drag always pan)"),
             # checked: the page's own setting (each window's page sets the check as it shows the menu)
             _item("MIDI Learn buttons", "midi_learn", checked=True,
                   title="Show the MIDI Learn buttons beside parameters, the clock and the Routers"),
             _item("Panes", items=panes),
-            _item("Reset layout", "layout_reset")]
+            _item("Reset layout", "layout_reset"),
+            SEPARATOR,
+            _item("Interface size", items=interface_items(ctx.get("interface_size", INTERFACE_SIZES[0])),
+                  title="The text and controls of every window, bigger for a dark stage at arm's length")]
+
+
+BACKGROUND_DRAG_LABELS = {"select": "Select boxes", "pan": "Pan"}
+
+
+def background_drag_items(drag):
+    """View > Background drag's submenu (#260): select or pan, the one in use checked."""
+    return [_item(BACKGROUND_DRAG_LABELS[d], "background_drag", {"drag": d}, checked=d == drag)
+            for d in BACKGROUND_DRAGS]
+
+
+def interface_items(size):
+    """View > Interface size's submenu (#406): each percentage, the one in use checked."""
+    return [_item(f"{n} %", "interface_size", {"size": n}, checked=n == size) for n in INTERFACE_SIZES]
 
 
 def _window(window, ctx):

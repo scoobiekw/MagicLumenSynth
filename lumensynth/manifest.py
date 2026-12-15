@@ -37,6 +37,9 @@ the host reads the manifest and runs the passes. A manifest says:
                     an Auto: as it lands, the host fades that float to the other end of its range
                     (the end it is further from) over as many beats of the master clock as the
                     choice says (its choices are numbers of beats). Setting the float stops it.
+                    An Auto with a quantize waits for its point as a Take does: shown armed
+                    (Host.pending, /pending), called off by a second press or by setting the
+                    float (the Mixer's quantize choice, immediate by default, #167).
                     curve: linear or log, how a 0..1 control maps onto the range.
                     "glide": seconds a float takes to reach a new value (the suggested time; a
                     patch can override it per instance); DEFAULT_GLIDE when absent.
@@ -89,6 +92,10 @@ the host reads the manifest and runs the passes. A manifest says:
                     {"parameter": "<choice id>", "in": [choices]}: only while that choice is
                     one of these (the Feedback's Auto gain, in Trails). Parameter.shown_by is
                     the toggle's id, or (choice id, (choices, ...)).
+                    "renamed_choices": {"<old choice>": "<its choice now>"} on a choice: a
+                    choice that was renamed in place (same index) still answers to its old name,
+                    in patches, Presets, Looks and OSC (the Viewer's last_preview became
+                    selected, MagicLumenSynth#405). Parameter.renamed_choices is ((old, now), ...).
   mix               true on an Effect (its main input and main output both pictures): the host
                     adds the Mix parameter (MIX, "mix", 0..1, default 1) and blends the pass's
                     main output over its main input by it, in linear light (graph.py). 0 passes
@@ -276,6 +283,7 @@ class Parameter:
     name: str = ""              # its label, where it isn't its id (a shader's INPUT's LABEL)
     shown_by: object = None     # a toggle's id, or (a choice's id, (its choices)): the page shows it only then
     hidden: bool = False        # the page doesn't show it (an FFGL plugin hid it); still saved and controlled
+    renamed_choices: tuple = () # a choice's ((old choice, its choice now), ...) ("renamed_choices")
 
 
 MIX = Parameter("mix", "float", 1.0, range=(0.0, 1.0), group="Mix", glide=DEFAULT_GLIDE,
@@ -523,6 +531,11 @@ def _parameter(raw, where):
             raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {MAX_TEXT} characters")
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
+    renamed_choices = raw.get("renamed_choices", {})        # old names: none a choice it has, in any case
+    if "renamed_choices" in raw and (ptype != "choice" or not isinstance(renamed_choices, dict) or any(
+            not isinstance(old, str) or old.lower() in {c.lower() for c in choices} or new not in choices
+            for old, new in renamed_choices.items())):
+        raise ManifestError(f"{where}: renamed_choices maps old names to choices {pid} has, not {renamed_choices!r}")
     quantize = raw.get("quantize")
     if quantize is not None and ptype == "text":
         raise ManifestError(f"{where}: a text parameter isn't quantized ({pid})")
@@ -571,7 +584,8 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
-                     absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")))
+                     absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
+                     renamed_choices=tuple(sorted(renamed_choices.items())))
 
 
 def _beats(choice):
@@ -909,23 +923,29 @@ class Registry:
         self.shader_dirs, self._find = tuple(shader_dirs), find
         self.rescan()
 
-    def rescan(self):
+    def rescan(self, fresh=False):
         """Find the shaders in shader_dirs again (one was added or changed): new ones join, and
-        what a new instance of each gets is its file as it is now. Those a patch carries stay."""
+        what a new instance of each gets is its file as it is now. Those a patch carries stay.
+        fresh: what is found replaces what was had of the same id and version, as after the
+        Shaders folder moved (shader_import.relocate), when the files it read are elsewhere."""
         self._current, self._folder = {}, {}
         for m in (self._find(self.shader_dirs) if self._find else ()):
             try:
-                self.add(m)
+                self.add(m, replace=fresh)
                 self._folder.setdefault(m.id, m.folder)
             except ManifestError as e:          # a shader or plugin can't take a module's id: passed over
                 log.warning("passed over a shader or plugin: %s", e)
 
-    def add(self, m):
+    def add(self, m, replace=False):
         """Add a module (a shader's, shader_sources.py, or an FFGL plugin's, ffgl_sources.py); the
-        first of an id becomes its current."""
+        first of an id becomes its current. replace: it takes the place of one of its id and
+        version already had (rescan's fresh)."""
         if not m.hosted or any(not v.hosted for v in self._modules.get(m.id, {}).values()):
             raise ManifestError(f"a shader or plugin can't take the id of the module {m.id!r}")
-        self._modules.setdefault(m.id, {}).setdefault(m.version, m)
+        versions = self._modules.setdefault(m.id, {})
+        if replace and m.id not in self._current:       # the first found of its id, as rescan goes
+            versions[m.version] = m
+        versions.setdefault(m.version, m)
         if m.hosted:
             self._current.setdefault(m.id, m.version)
         return self._modules[m.id][m.version]

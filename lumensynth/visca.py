@@ -38,7 +38,9 @@ COMMAND, INQUIRY, REPLY, CONTROL, CONTROL_REPLY = 0x0100, 0x0110, 0x0111, 0x0200
 RATE = 20.0             # commands a second, at most, per camera (the module's command_rate)
 POLL = 0.2              # seconds between readbacks: 5 a second
 ACK_TIMEOUT = 0.3       # seconds: a command whose acknowledgement hasn't come by then is let go
-ANSWERING = 2.0         # seconds: a camera that has replied within this is answering
+ANSWERING = 2.0         # seconds: a camera that has replied within this is answering: longer than
+                        # ptz_learn.LOST, so a slow reply or a busy PC doesn't flicker the status;
+                        # the sweep counts LOST from its start, so it never gives up at once (#426)
 SYNTAX_ERROR = 0x02
 RETRY = 2.0             # seconds between tries to reach a camera that couldn't be found
 

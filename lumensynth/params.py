@@ -312,8 +312,10 @@ class Values:
             v = from_norm(p, v, (lo, hi)) if norm else min(max(v, lo), hi)
             return float(round(v)) if p.whole else v
         if p.type == "choice":
-            if isinstance(arg, str):
-                return next((c for c in p.choices if c.lower() == arg.lower()), None)
+            if isinstance(arg, str):                                    # or an old name: its choice now
+                a = arg.lower()
+                return next((c for c in p.choices if c.lower() == a), None) \
+                    or next((now for old, now in p.renamed_choices if old.lower() == a), None)
             v = number(arg)
             if v is None:
                 return None

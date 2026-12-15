@@ -109,8 +109,24 @@ A module the host builds from an ISF or Shadertoy shader, used unchanged: its in
 _Avoid_: plugin, effect (an Effect is any module with a picture main input and output)
 
 **Shaders folder**:
-The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
+By default the settings folder's `Shaders`, or another folder set in File > Settings, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005). The Shader manager curates it.
 _Avoid_: plugins folder, shader library (for other apps' folders)
+
+**Shader manager**:
+The pane (File > Shader manager…) for browsing and culling what the Shaders folder holds: by kind and folder, with search, a thumbnail for each, what's broken, and which patches, Groups and Presets use each one. From it you add one to the graph, hide it, mark it a favourite, move it between folders or delete it (docs/adr/0012).
+_Avoid_: shader browser, shader library, plugin manager
+
+**Hidden** (a shader, plugin or preset):
+Left out of the add menu and its search, but kept on disk: a patch that uses it still opens and runs it. Hidden, and shown again, in the Shader manager.
+_Avoid_: culled, disabled, deleted (Delete sends the file to the recycle bin)
+
+**Favourite** (a shader, plugin or preset):
+One marked in the Shader manager to be offered first: the add menu's Shaders heading has a ★ Favourites submenu, and the add menu's search lists favourites first.
+_Avoid_: starred, pinned; favourites for the Perform view (that is the Perform view)
+
+**Shadowed** (a shader, plugin or preset):
+A file in the Shaders folder whose module id another file already has: the first one found is the module, and the shadowed one is offered nowhere but the Shader manager's Broken list.
+_Avoid_: duplicate (two copies of one file aren't always shadowed: different names give different ids), conflict
 
 **Group**:
 Several instances shown as one box in the node graph (Ctrl+G), with the Group ports and Controls chosen for it; double-click it (or Tab) to open it and edit inside, Ctrl+Shift+G to ungroup. A Group is a view: its instances keep their ids, wires, OSC addresses and MIDI maps, so the patch runs the same. Its id comes from the instances' pool (`group1`), and its Controls answer at `/lumensynth/<group>/<control>` too. The add menu's headings (Sources, Process...) are its **categories**, not groups.
@@ -304,6 +320,22 @@ _Avoid_: blend mask, alpha map, weight map
 The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape. Unmatched projectors (Mappings of different sizes) in a row or column each get a part sized by their own px, or by their picture's size on the wall when you give it (**On the wall**, in cm say), so every one keeps square pixels (#352).
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
 
+**Canvas view**:
+The pane that shows one input picture (the one most surfaces take, unless another is picked) with every Mapping's input regions drawn over it, each Mapping outlined in its own **Mapping colour**, its **Overlaps** shaded and its gaps left dim, beside a list of the patch's Mappings (#290). It reads and edits the Mapping instances themselves: there is no module behind it, and each projector keeps its own Mapping (docs/adr/0011). The Mapping pane stays the place to edit one Mapping closely, and the two follow the same selection.
+_Avoid_: combined mapper, stage view, advanced output
+
+**Mapping colour**:
+A Mapping's own colour (`colour`, an instance field kept in the patch, like a box's `position`), which the **Canvas view** and the coverage view of a **Scan set** draw it in. A new Mapping gets the first colour of the palette no other Mapping has. Mapping files don't carry it: it is the patch's, not the calibration's.
+_Avoid_: tint, label colour
+
+**Overlap**:
+Part of an input picture that surfaces of two or more Mappings both show, where their **Soft edges** should meet so the projectors' light adds up to even. The **Canvas view** shades each one; where no Mapping shows the picture is a gap.
+_Avoid_: blend zone, blend area, coverage (a field's, see **Coverage**)
+
+**Overlap picture**:
+The host's picture of an input picture, at reduced size, saying per pixel how many Mappings show it and which: what the **Canvas view** shades **Overlaps** and gaps from. It is worked out per pixel, not by intersecting rectangles, so any region shape (later, a 3D model's UV outline) and, later, masks can count in it.
+_Avoid_: coverage map, coverage (a field's)
+
 **Scan**:
 Projecting calibration patterns (white, black, Gray code and its inverses) from one Mapping and capturing them from one camera view, to find which projector pixel lights each camera pixel (#309, #341). Its result is a **Correspondence map**.
 _Avoid_: calibration (that is the whole process), capture (a single frame)
@@ -373,6 +405,10 @@ _Avoid_: active, live, enabled
 **Quality**:
 File > Settings' level, Low, Medium or High: how exactly frames are drawn against how fast. It sets how picture wires are kept (16- or 32-bit) and, at Low, how often previews run.
 _Avoid_: performance mode, LOD, resolution, Draft/Show, preset (one module's settings); a module has no quality of its own
+
+**Interface size**:
+View > Interface size, 100, 125 or 150 %: the page's text and controls in every window, bigger for a dark stage at arm's length. Kept in the settings folder, never in the patch. It doesn't change the pictures the Outputs send.
+_Avoid_: zoom (the node graph's own view), scale, UI scale, font size
 
 **Mix**:
 An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Delay, Edges, Feedback, Geometry, Key).
@@ -463,8 +499,12 @@ A module that combines two pictures, A and B, by a blend mode and a crossfade.
 _Avoid_: crossfader (the Mixer's control), A/B sides
 
 **Viewer**:
-A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire, the last chosen Preview, or an Output (what is wired into that Output).
+A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire, Selected, or an Output (what is wired into that Output).
 _Avoid_: monitor, preview (a Bus router's bus)
+
+**Selected**:
+What a Viewer following Selected shows: the box last clicked in the node graph, or the Preview bus of the Bus router whose Preview changed last, whichever came later (before either, the first Bus router's Preview). It was called "last preview" before scoobiekw/MagicLumenSynth#405; patches that say so still open following Selected, and OSC still takes `last_preview`.
+_Avoid_: last preview (it clashes with a Bus router's Preview bus)
 
 ## Keys and mouse
 

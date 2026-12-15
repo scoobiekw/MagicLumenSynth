@@ -67,7 +67,8 @@
   },
   "mixer": {
     "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"],
-    "auto_length": ["1", "2", "4", "8", "16"]
+    "auto_length": ["1", "2", "4", "8", "16"],
+    "quantize": ["immediate", "next_beat", "next_bar"]
   },
   "ndi_in": {
     "bandwidth": ["highest", "lowest"],
@@ -112,6 +113,6 @@
     "highlights": ["clip", "roll_off"]
   },
   "viewer": {
-    "follows": ["its_wire", "last_preview", "output"]
+    "follows": ["its_wire", "selected", "output"]
   }
 }

@@ -1,14 +1,17 @@
 """Viewers (MagicLumenSynth, #75): a module that shows a picture in a pane and sends it nowhere.
 
-Through the headless Host: what a Viewer shows (its wire, or the last Preview chosen: the last
-Router Preview change or the last instance clicked), and that a shown Viewer is a reader for what
+Through the headless Host: what a Viewer shows (its wire, or Selected, the last Preview chosen:
+the last Router Preview change or the last instance clicked; called "last preview" before #405), and that a shown Viewer is a reader for what
 runs (Host.watch takes Viewers' ids) while an unshown one keeps nothing running.
 
 The rig: router1 with flat1 and flat2 on inputs 1 and 2 (Program 1, Preview 2) into Video Out,
 router2 with flat5 and flat6, and flat3, idle, wired to viewer1, which follows its wire;
-viewer2 follows the last Preview. Time is the Host's own (set_time); the master clock runs at
+viewer2 follows Selected. Time is the Host's own (set_time); the master clock runs at
 tap tempo's default 120 BPM, so beat b falls at b / 2 seconds."""
+import glob
+import json
 import os
+import re
 import sys
 
 import pytest
@@ -21,9 +24,13 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import looks  # noqa: E402
+from lumensynth import rig  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.manifest import Registry  # noqa: E402
+from lumensynth.manifest import load_manifest  # noqa: E402
+from lumensynth.params import Values  # noqa: E402
+from lumensynth.viewers import FOLLOWS_LABELS  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
@@ -57,7 +64,7 @@ RIG = {"format": 2,
                      {"id": "out1", "module": "video_out"},
                      flat(1), flat(2), flat(3), flat(5), flat(6),
                      {"id": "viewer1", "module": "viewer", "params": {"follows": "its_wire", "refresh_cap": 15}},
-                     {"id": "viewer2", "module": "viewer", "params": {"follows": "last_preview"}}],
+                     {"id": "viewer2", "module": "viewer", "params": {"follows": "selected"}}],
        "wires": [{"from": ["router1", "program"], "to": ["out1", "picture"]},
                  {"from": ["flat1", "picture"], "to": ["router1", "input1"]},
                  {"from": ["flat2", "picture"], "to": ["router1", "input2"]},
@@ -80,7 +87,7 @@ def test_the_viewer_module_has_one_picture_input_no_outputs_and_follows_and_refr
     m = Registry([MODULES_DIR]).get("viewer")
     assert [(p.id, p.kind) for p in m.inputs] == [("picture", "picture")]
     assert m.outputs == ()
-    assert m.parameter("follows").choices == ("its_wire", "last_preview", "output")
+    assert m.parameter("follows").choices == ("its_wire", "selected", "output")
     assert m.parameter("follows").default == "its_wire"
     assert m.parameter("output").type == "text" and m.parameter("output").default == "none"
     cap = m.parameter("refresh_cap")
@@ -100,7 +107,67 @@ def test_a_viewer_following_its_wire_shows_what_is_wired_to_it(ctx):
         frame(host, 0.1)
         assert shows(host, "viewer1") == ("flat3", "picture")
         assert host.viewers()["viewer1"]["refresh_cap"] == 15
-        assert host.viewers()["viewer2"]["follows"] == "last_preview"
+        assert host.viewers()["viewer2"]["follows"] == "selected"
+
+
+# --- "last preview" became Selected (MagicLumenSynth#405): the old name still loads and answers
+
+def test_the_old_last_preview_choice_maps_to_selected():
+    p = Registry([MODULES_DIR]).get("viewer").parameter("follows")
+    assert p.renamed_choices == (("last_preview", "selected"),)
+    values = Values(Registry([MODULES_DIR]).get("viewer"), {"follows": "last_preview"})
+    assert values.targets["follows"] == "selected"
+    assert values.coerce(p, ["Last_Preview"]) == "selected"         # control names ignore case
+    assert values.coerce(p, [1]) == "selected"                      # its index is the same
+    assert values.coerce(p, ["previewed"]) is None
+
+
+@pytest.mark.parametrize("renamed", [{"last_preview": "nowhere"}, {"selected": "its_wire"},
+                                     {"Output": "selected"}, ["last_preview"], [], None])
+def test_renamed_choices_maps_an_old_name_it_hasnt_to_a_choice_it_has(tmp_path, renamed):
+    with open(os.path.join(MODULES_DIR, "viewer", "manifest.json"), encoding="utf-8") as f:
+        raw = json.load(f)
+    raw["parameters"][0]["renamed_choices"] = renamed
+    (tmp_path / "manifest.json").write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ManifestError, match="renamed_choices"):
+        load_manifest(str(tmp_path))
+
+
+def test_an_old_patch_opens_with_its_viewer_following_selected(ctx, tmp_path):
+    old = {**RIG, "instances": [i if i["id"] != "viewer2" else
+                                {"id": "viewer2", "module": "viewer", "params": {"follows": "last_preview"}}
+                                for i in RIG["instances"]]}
+    with make_host(ctx) as host:
+        host.load_patch(old)
+        frame(host, 0.1)
+        assert host.viewers()["viewer2"]["follows"] == "selected"
+        assert shows(host, "viewer2") == ("flat2", "picture")           # router1's Preview, as before
+        host.choose_preview("flat3")
+        assert shows(host, "viewer2") == ("flat3", "picture")           # and the box clicked
+        saved = next(i for i in host.patch()["instances"] if i["id"] == "viewer2")
+        assert saved["params"]["follows"] == "selected"                 # saved under its name now
+
+
+def test_no_performer_facing_text_says_last_preview():
+    said = re.compile(r"last[ _]preview", re.I)
+    assert not [v for v in FOLLOWS_LABELS.values() if said.search(v)]
+    assert not [i["name"] for i in rig.starter()["instances"] if said.search(i.get("name", ""))]
+    for path in glob.glob(os.path.join(MODULES_DIR, "*", "manifest.json")):     # choices, names, tips
+        with open(path, encoding="utf-8") as f:
+            for p in json.load(f).get("parameters", []):
+                assert not said.search(json.dumps({k: v for k, v in p.items() if k != "renamed_choices"})), path
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    quoted = re.findall(r"\"[^\"\n]*\"|'[^'\n]*'|`[^`]*`", page)            # what the page can put on screen
+    assert not [q for q in quoted if said.search(q) and "/api/last_preview" not in q]
+
+
+def test_osc_still_takes_the_old_name(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(RIG)
+        assert host.apply_control_message("/lumensynth/viewer1/follows", ["last_preview"])
+        frame(host, 0.1)
+        assert host.viewers()["viewer1"]["follows"] == "selected"
 
 
 def test_a_shown_viewer_is_a_reader_and_an_unshown_one_keeps_nothing_running(ctx):

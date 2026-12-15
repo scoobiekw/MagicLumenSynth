@@ -15,7 +15,14 @@ what was offered changed with what other apps installed.
 ## Decision
 
 - One folder per kind, under the settings folder: `Shaders/ISF`, `Shaders/Shadertoy` and
-  `Shaders/FFGL` (`shader_folders.py`). A later kind (NestDrop) gets `Shaders/NestDrop` when it
+  `Shaders/FFGL` (`shader_folders.py`). (Amended by scoobiekw/MagicLumenSynth#266: where the
+  Shaders folder is is a setting, **Shaders folder** in **File > Settings**, kept in the settings
+  folder's `folders.json`; the settings folder's `Shaders` is only its default, so nothing moves
+  for a performer who leaves it. The kinds' folders stay under it. Changing it offers to move
+  what the old one's kinds' folders hold into the new one's, or to leave it there and start with
+  what the new one holds, then looks for shaders there; what the FFGL cache knows of a moved
+  plugin goes with it. Loose files are sorted into the kinds' folders only in the default one:
+  a folder set elsewhere is the performer's to keep as they like.) A later kind (NestDrop) gets `Shaders/NestDrop` when it
   exists; until then the menu shows it greyed out. (Superseded for that kind by docs/adr/0006:
   NestDrop's presets are MilkDrop presets, in `Shaders/MilkDrop`.)
 - The add menu's **Shaders** heading has a submenu per kind, and each subfolder of a kind's
@@ -23,13 +30,16 @@ what was offered changed with what other apps installed.
   **File > Add shader** keeps an ISF shader with its images, and as plugins often come) is that
   shader, not a submenu.
 - The host reads only these folders. It no longer reads the standard ISF folders, Resolume's
-  Extra Effects, or picked files where they are.
+  Extra Effects, or picked files where they are. (Amended by scoobiekw/MagicLumenSynth#263: a
+  folder of FFGL plugins the performer adds in **File > FFGL plugins** is scanned where it is too,
+  kept in the settings folder's `folders.json` until removed; its plugins are not copied in.)
 - On the first start with this layout the host moves its own old folders in: `Shaders/*.fs` (and
   their folders) to `Shaders/ISF`, `Shaders/*.json` to `Shaders/Shadertoy`, `FFGL Plugins` to
   `Shaders/FFGL` (keeping what the FFGL cache knows of each file, so a plugin marked bad stays
   bad). Plugin files once picked by hand are copied into `Shaders/FFGL`.
 - The other places are offered, not read: **File > Import shaders** scans the standard ISF
-  folders, Resolume's Extra Effects and the Downloads folder (three folders deep), lists what each
+  folders, Resolume's Extra Effects and the Downloads folder (three folders deep), and any folder
+  the performer adds there (read as Downloads is: scoobiekw/MagicLumenSynth#263), lists what each
   holds and how much is new, and copies the ones ticked into a subfolder of the kind's folder
   named after the place (`Shaders/FFGL/Resolume Arena`, `Shaders/ISF/Downloads`). A folder made
   for shaders is copied whole; from Downloads only the files that are shaders or plugins (an ISF
@@ -45,8 +55,11 @@ what was offered changed with what other apps installed.
 ## Consequences
 
 - Module ids don't change (`isf_<name>`, `shadertoy_<name>`, `ffgl_<unique id>`), so patches
-  saved before open unchanged; a shader carried by a patch, not on disk, is offered at the top
+  saved before open unchanged, and a patch names its shaders by module id, never by path, so it
+  finds them after the Shaders folder moves; a shader carried by a patch, not on disk, is offered at the top
   of its kind's submenu.
 - A plugin copied alone may miss a file it loads from beside it; copying its folder in keeps them
   together.
 - Two shaders of one name in different folders are still one module id: the first found wins.
+- Culling what the folder holds (hiding, favourites, deleting, moving between folders) is the
+  Shader manager's: docs/adr/0012. Its marks are kept in the Shaders folder by module id.
