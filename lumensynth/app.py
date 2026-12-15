@@ -1053,7 +1053,7 @@ class App:
 
     def viewer_state(self, host):
         """The patch's Viewers as the page shows them: [{"id", "name", "follows", "follows_label"
-        (what its pane says it follows: "its wire", "last preview", the name of the Output it
+        (what its pane says it follows: "its wire", "Selected", the name of the Output it
         follows, or that the Output it followed is gone, #401), "refresh_cap"
         (fps, capped at the Output rate), "shows" (an instance id or None), "picks" ("hue" when it
         shows a Tracker's picture, "colour" a Key's, else False: a click on its pane picks the

@@ -463,5 +463,9 @@ A module that combines two pictures, A and B, by a blend mode and a crossfade.
 _Avoid_: crossfader (the Mixer's control), A/B sides
 
 **Viewer**:
-A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire, the last chosen Preview, or an Output (what is wired into that Output).
+A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire, Selected, or an Output (what is wired into that Output).
 _Avoid_: monitor, preview (a Bus router's bus)
+
+**Selected**:
+What a Viewer following Selected shows: the box last clicked in the node graph, or the Preview bus of the Bus router whose Preview changed last, whichever came later (before either, the first Bus router's Preview). It was called "last preview" before scoobiekw/MagicLumenSynth#405; patches that say so still open following Selected, and OSC still takes `last_preview`.
+_Avoid_: last preview (it clashes with a Bus router's Preview bus)

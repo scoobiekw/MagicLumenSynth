@@ -157,7 +157,7 @@ def test_self_test_opens_the_window_and_the_host_draws(tmp_path):
     assert report["title"] == "Magic LumenSynth"
     assert report["version"] == APP_VERSION              # release.ps1 checks the built exe's version
     if expected == 0:                                   # the rig (rig.py): four Viewers, the Composition sent
-        assert sorted(v["id"] for v in report["viewers"]) == ["composition", "last_preview", "viewer_a", "viewer_b"]
+        assert sorted(v["id"] for v in report["viewers"]) == ["composition", "selected", "viewer_a", "viewer_b"]
         assert all(window.viewer_ok(v, report.get("host_fps")) for v in report["viewers"]), report["viewers"]
         assert report["outputs"]["output1"]["sender"] == "Magic LumenSynth"
         assert window.graph_ok(report["graph"]) and report["graph"]["boxes"] == report["graph"]["instances"] > 0, report["graph"]
@@ -192,7 +192,7 @@ VIEWER_PATCH = {"format": 2, "canvas": [320, 180],
                               {"id": "router1", "module": "router"},
                               {"id": "viewer1", "module": "viewer", "params": {"refresh_cap": 10}},
                               {"id": "viewer2", "module": "viewer",
-                               "params": {"follows": "last_preview", "refresh_cap": 5}}],
+                               "params": {"follows": "selected", "refresh_cap": 5}}],
                 "wires": [{"from": ["pattern1", "phase"], "to": ["viewer1", "picture"]},
                           {"from": ["pattern2", "phase"], "to": ["router1", "input2"]}]}   # on its Preview
 

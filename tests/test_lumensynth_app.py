@@ -234,7 +234,7 @@ def test_the_app_serves_its_page_and_the_starter_patch(app):
     state = app.json("/api/state")
     ids = [i["id"] for i in state["instances"]]                     # the rig (rig.py)
     assert ids[:8] == ["routera", "routerb", "mixer", "output1", "viewer_a", "viewer_b", "composition",
-                       "last_preview"]
+                       "selected"]
     assert {"interference1", "pattern1", "pattern2"} <= set(ids)    # the old starter chain, on Router A
     pattern = instance(state, "pattern1")
     assert pattern["name"] == "Pattern A" and pattern["error"] is None
@@ -688,9 +688,9 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     assert config["router"]["buses"] == ["program", "preview"]
     assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}
     labels = config["choice_labels"]
-    assert {"immediate", "next_beat", "next_bar", "its_wire", "last_preview"} <= set(labels)
+    assert {"immediate", "next_beat", "next_bar", "its_wire", "selected"} <= set(labels)
     page, _ = app.get("/")
-    for copy in (b'"viewer:"', b'"next_bar"', b'"next_beat"', b'"immediate"', b'=== "last_preview"',
+    for copy in (b'"viewer:"', b'"next_bar"', b'"next_beat"', b'"immediate"', b'=== "selected"',
                  b'["program", "preview"]', b'pane: "clock"'):
         assert copy not in page, copy
 

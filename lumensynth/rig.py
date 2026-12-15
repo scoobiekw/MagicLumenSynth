@@ -8,7 +8,7 @@ bundled.py), and the Looks that ship in the library.
     routera program -> mixer A, routerb program -> mixer B, mixer -> output1 (Video Out)
     Viewers: viewer_a (Mixer input A), viewer_b (input B), composition (following Video Out: what
     is wired into it, so an effect put before it shows, #401; wired to the Mixer, which it shows
-    if Video Out is removed) and last_preview (following the last Preview chosen)
+    if Video Out is removed) and selected (following Selected: the box last clicked, #405)
 
 Each Router's Program is its input 1 and its Preview its input 2, so a Take brings the second
 Look on air; the Mixer starts on A. The chains are copies of the built-in Looks, numbered by
@@ -48,7 +48,7 @@ LOOKS = {
 
 ROUTERS = {"routera": ("Router A", ["Fringes", "Rings"]), "routerb": ("Router B", ["Spirals", "Grid"])}
 VIEWERS = [("viewer_a", "Viewer A", ["routera", "program"]), ("viewer_b", "Viewer B", ["routerb", "program"]),
-           ("composition", "Composition", ["mixer", "picture"]), ("last_preview", "Last preview", None)]
+           ("composition", "Composition", ["mixer", "picture"]), ("selected", "Selected", None)]
 FOLLOWING = {"composition": {"follows": "output", "output": "output1"}}       # Viewers following an Output
 
 # The layout a patch opens with when it has none (layout.default: the Viewers along the top, the node
@@ -88,7 +88,7 @@ def starter():
                       "params": {"sender": "Magic LumenSynth"}})
     for iid, name, source in VIEWERS:
         instances.append({"id": iid, "module": "viewer", "name": name,
-                          "params": FOLLOWING.get(iid, {"follows": "its_wire" if source else "last_preview"})})
+                          "params": FOLLOWING.get(iid, {"follows": "its_wire" if source else "selected"})})
         if source:
             wires.append({"from": source, "to": [iid, "picture"]})
     wires += [{"from": ["routera", "program"], "to": ["mixer", "a"]},
