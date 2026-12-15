@@ -104,11 +104,11 @@ def test_the_host_compiles_a_paste_and_maps_its_errors(tmp_path):
             tabs = {"Common": COMMON, "Image": BROKEN}
             m = shader_sources.load_shadertoy(shader_sources.pasted(tabs, "Broken test"), "Broken test")
             errors = shader_sources.pasted_errors(tabs, host.shader_errors(m))
-            assert [(e["tab"], e["line"]) for e in errors] == [("Image", 4)], errors
+            assert {(e["tab"], e["line"]) for e in errors} == {("Image", 4)}, errors     # Mesa may say more of the line
             tabs = {"Common": BROKEN_COMMON, "Image": GOOD}
             m = shader_sources.load_shadertoy(shader_sources.pasted(tabs, "Broken test"), "Broken test")
             errors = shader_sources.pasted_errors(tabs, host.shader_errors(m))
-            assert [(e["tab"], e["line"]) for e in errors] == [("Common", 3)], errors
+            assert {(e["tab"], e["line"]) for e in errors} == {("Common", 3)}, errors
             tabs = {"Common": COMMON, "Image": GOOD}
             m = shader_sources.load_shadertoy(shader_sources.pasted(tabs, "Good"), "Good")
             assert host.shader_errors(m) == []
