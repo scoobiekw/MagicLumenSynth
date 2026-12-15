@@ -15,11 +15,20 @@ Each subfolder of a kind's folder is a submenu (place). A folder named after the
 plugin it holds is that shader, not a submenu: File > Add shader keeps an ISF shader with images
 in a folder of its own, and plugins often come in one.
 
+Hidden and Favourite (scoobiekw/MagicLumenSynth#473, docs/adr/0012) are kept in the Shaders folder's
+library.json, {"hidden": [module ids], "favourites": [module ids]}, by module id: they go with the
+folder when it moves (shader_import.relocate) and stay with a file moved within it, and a mark
+for an id no file has is kept. Hidden modules are left out of the add menu (menu) and nothing
+else: a patch still runs them. Favourites also get a ★ Favourites submenu first.
+
 The host reads nothing elsewhere but the folders of FFGL plugins added by hand in File > FFGL
 plugins (ffgl_sources.Plugins.dirs, scoobiekw/MagicLumenSynth#263): shader_import.py moves its old folders in and copies in what
 the user picks from the usual other places (File > Import shaders).
 """
+import json
+import os
 import sys
+import threading
 from pathlib import Path
 
 from .settings import read_shaders_folder
@@ -32,6 +41,8 @@ OLD_NAMES = ("NestDrop",)           # folders once kept for a planned kind: left
 EXTENSIONS = {"ISF": (".fs",), "Shadertoy": (".json",), "FFGL": (".dll",) if sys.platform == "win32" else (".bundle",),
               "MilkDrop": (".milk", ".milk2")}
 WHAT = {"ISF": "ISF shaders", "Shadertoy": "Shadertoy shaders", "FFGL": "FFGL plugins", "MilkDrop": "MilkDrop presets"}
+MARKS = "library.json"              # in the Shaders folder: Hidden and Favourite, by module id
+FAVOURITES = "★ Favourites"
 RESCAN = {"label": "Rescan the Shaders folder", "action": "rescan_shaders",
           "title": "Look again for shaders and plugins added to the Shaders folder or moved within it"}
 
@@ -77,6 +88,90 @@ def place(path, root):
     return tuple(parts)
 
 
+# --------------------------------------------------------------------------------- the marks
+NO_MARKS = {"hidden": frozenset(), "favourites": frozenset()}
+_marks_lock = threading.Lock()
+WRITING = threading.RLock()         # held through a change of a library.json: read, change, write (set_marks, relocate)
+_marks_read = {}                    # {library.json's path: ((its mtime, size), its marks)}: read again when it changes
+
+
+def _ids(value):
+    return frozenset(i for i in value if isinstance(i, str)) if isinstance(value, list) else frozenset()
+
+
+def _raw(path, damaged=None):
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return damaged if path.exists() else {}
+    return raw if isinstance(raw, dict) else damaged
+
+
+def marks(root):
+    """The marks kept in the Shaders folder `root` (its library.json): {"hidden": frozenset of module
+    ids, "favourites": the same}; none for no file, a damaged one, or root None."""
+    if root is None:
+        return NO_MARKS
+    path = Path(root) / MARKS
+    try:
+        st = path.stat()
+    except OSError:
+        return NO_MARKS
+    stamp = (st.st_mtime_ns, st.st_size)
+    with _marks_lock:
+        got = _marks_read.get(str(path))
+        if got and got[0] == stamp:
+            return got[1]
+    raw = _raw(path, {})
+    out = {"hidden": _ids(raw.get("hidden")), "favourites": _ids(raw.get("favourites"))}
+    with _marks_lock:
+        _marks_read[str(path)] = (stamp, out)
+    return out
+
+
+def set_marks(root, ids, hidden=None, favourite=None):
+    """Mark the module ids `ids` in the Shaders folder `root`: hidden True hides them, False shows
+    them; favourite the same for Favourite (None: that mark is left as it is). Marks of other ids,
+    and anything else library.json holds, are kept. Returns the marks now (marks). Raises
+    ValueError for a damaged library.json (left as it is), OSError if it can't be written."""
+    with WRITING:
+        return _set_marks(Path(root) / MARKS, root, {str(i) for i in ids}, hidden, favourite)
+
+
+def _set_marks(path, root, ids, hidden, favourite):
+    raw = _raw(path, None)
+    if raw is None:
+        raise ValueError(f"{path} can't be read: mend it or delete it, then mark them again")
+    for key, on in (("hidden", hidden), ("favourites", favourite)):
+        if on is None:
+            continue
+        now = set(_ids(raw.get(key)))
+        raw[key] = sorted(now | ids if on else now - ids)
+    raw.setdefault("hidden", [])
+    raw.setdefault("favourites", [])
+    write_marks(root, raw)
+    return marks(root)
+
+
+def write_marks(root, raw):
+    """Keep `raw` ({"hidden": [...], "favourites": [...], ...}) as the Shaders folder `root`'s
+    library.json, whole or not at all."""
+    path = Path(root) / MARKS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(MARKS + ".part")
+    with WRITING:
+        part.write_text(json.dumps(raw, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(part, path)
+    with _marks_lock:
+        _marks_read.pop(str(path), None)    # read again: a write within the clock's tick looks unchanged
+
+
+def read_marks_file(root):
+    """library.json of the Shaders folder `root` as it is: {} for none, None for a damaged one
+    (what shader_import.relocate carries to a new folder; a damaged one is left where it is)."""
+    return _raw(Path(root) / MARKS)
+
+
 # --------------------------------------------------------------------------------- the menu
 def _tree(entries):
     subs, leaves = {}, []
@@ -86,20 +181,39 @@ def _tree(entries):
         else:
             leaves.append(e)
     out = [{"label": label, "items": _tree(sub)} for _, (label, sub) in sorted(subs.items())]
-    out += [{"label": e["name"], "title": f"{e['name']} ({e['id']} {e['version']})", "module": e["id"]}
-            for e in sorted(leaves, key=lambda e: (e["name"].lower(), e["id"]))]
+    out += [_item(e) for e in sorted(leaves, key=lambda e: (e["name"].lower(), e["id"]))]
     return out
 
 
-def menu(entries, where=None):
+def _item(e):
+    item = {"label": e["name"], "title": f"{e['name']} ({e['id']} {e['version']})", "module": e["id"]}
+    if e.get("favourite"):
+        item["favourite"] = True
+    return item
+
+
+def menu(entries, where=None, marks=None):
     """The add menu's Shaders submenu: a submenu per kind (KINDS) holding its modules as their
     folders nest (place), any kind still to come (PLANNED) greyed out, then Rescan. entries: node_graph.modules' entries
     of shader and plugin modules ({"id", "name", "version", "kind", "folder"}); where: {kind:
-    its folder} (folders), to say where to put them when a kind has none."""
+    its folder} (folders), to say where to put them when a kind has none; marks: the Shaders
+    folder's (marks): hidden ones are left out, and favourites are listed in a ★ Favourites
+    submenu first ({"favourites": True}: the page's search doesn't list them twice), each one
+    {"favourite": True} there and where it lives (the search lists them first)."""
+    marks = marks or NO_MARKS
+    hidden, favourites = marks["hidden"], marks["favourites"]
+    offered = [{**e, "favourite": True} if e["id"] in favourites else e for e in entries if e["id"] not in hidden]
     items = []
+    starred = sorted((e for e in offered if e.get("favourite")), key=lambda e: (e["name"].lower(), e["id"]))
+    if starred:
+        items.append({"label": FAVOURITES, "favourites": True, "items": [_item(e) for e in starred],
+                      "title": "The ones marked Favourite in the Shader manager"})
     for k in KINDS:
-        sub = _tree([e for e in entries if e["kind"] == k])
-        if not sub:
+        sub = _tree([e for e in offered if e["kind"] == k])
+        if not sub and any(e["kind"] == k for e in entries):
+            sub = [{"label": "All hidden", "enabled": False,
+                    "title": f"Every one of the {WHAT[k]} is hidden: the Shader manager's Show hidden lists them"}]
+        elif not sub:
             put = f"put them in {where[k]}, or use File > Import shaders" if where else "none found"
             sub = [{"label": f"No {WHAT[k]} yet", "enabled": False, "title": f"No {WHAT[k]}: {put}"}]
         items.append({"label": k, "items": sub})

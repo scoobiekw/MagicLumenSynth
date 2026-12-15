@@ -173,8 +173,12 @@ HTTP API (JSON in and out):
                               "rate", "quiet"}]} (dmx.DmxIn.monitor), or None}
   POST /api/dmx               {"settings"}: keep the DMX settings (settings.write_dmx) and listen as
                               they say; {"ok", "settings"} or {"ok": false, "error"}
-  GET  /api/shaders[?q=]      the Shader manager pane (shader_manager.py, #472): {"ok", "shaders":
-                              the entries the words of q are found in, "total": how many there are}
+  GET  /api/shaders[?q=&hidden=1]  the Shader manager pane (shader_manager.py, #472): {"ok", "shaders":
+                              the entries the words of q are found in, each with "hidden" and
+                              "favourite" (#473; hidden ones only with hidden=1), "total": how
+                              many are listed, "hidden": how many are hidden}
+  POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
+                              those modules (the Shaders folder's library.json, #473); {"ok"}
   GET  /api/audio[?devices=1] the Audio pane: {"settings" (settings.read_audio), "defaults",
                               "devices" (audio.devices: inputs, then output devices, kind
                               "output"; only with devices=1, else None), "status": {"capturing",
@@ -1204,16 +1208,39 @@ class App:
         return {"ok": True, "module": inst.manifest.id, "name": pasted[0], "tabs": pasted[1]}
 
     @needs_host
-    def shaders(self, host, text=""):
+    def shaders(self, host, text="", hidden=False):
         """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
-        for `text`, "total": every one's count}."""
+        for `text`, each marked (shader_manager.marked: hidden ones only if `hidden`), "total":
+        the count of those listed with no search, "hidden": how many are hidden}."""
         with host.lock:                     # built again only after a rescan or an add (Registry.revision)
             key = (id(host.registry), host.registry.revision, host.folder)
             if self._shaders is None or self._shaders[0] != key:
                 where = shader_folders.folders(host.folder) if host.folder is not None else None
                 self._shaders = (key, shader_manager.entries(host.registry, where))
             found = self._shaders[1]
-        return {"ok": True, "shaders": shader_manager.search(found, text), "total": len(found)}
+        marks = shader_folders.marks(shader_folders.root(host.folder)) if host.folder is not None else shader_folders.NO_MARKS
+        listed = shader_manager.marked(found, marks, hidden)
+        return {"ok": True, "shaders": shader_manager.search(listed, text), "total": len(listed),
+                "hidden": sum(e["id"] in marks["hidden"] for e in found)}
+
+    @needs_host
+    def shader_marks(self, host, body):
+        """The Shader manager's Hide / Show and Favourite / Unfavourite (POST /api/shader_marks, #473):
+        {"ids": [module ids], "hidden"?: bool, "favourite"?: bool} kept in the Shaders folder's
+        library.json (shader_folders.set_marks); the add menu follows at the next state."""
+        body = body if isinstance(body, dict) else {}
+        ids, hidden, favourite = body.get("ids"), body.get("hidden"), body.get("favourite")
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            return {"ok": False, "error": "ids: a list of module ids"}
+        if hidden is None and favourite is None or any(v is not None and not isinstance(v, bool) for v in (hidden, favourite)):
+            return {"ok": False, "error": "say hidden or favourite: true or false"}
+        if host.folder is None:
+            return {"ok": False, "error": "no Shaders folder to keep marks in"}
+        try:
+            shader_folders.set_marks(shader_folders.root(host.folder), ids, hidden=hidden, favourite=favourite)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": f"Couldn't keep the marks: {e}"}
+        return {"ok": True}
 
     @needs_host
     def import_shaders(self, host, body=None):
@@ -1875,7 +1902,8 @@ def _handler(app):
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
             if path == "/api/shaders":
-                return self._json(app.shaders(urllib.parse.parse_qs(query).get("q", [""])[0]))
+                q = urllib.parse.parse_qs(query)
+                return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1"))
             if path == "/api/audio":
                 return self._json(app.audio_get(urllib.parse.parse_qs(query).get("devices", [""])[0] == "1"))
             if path == "/api/scan/view.png":
@@ -1937,6 +1965,8 @@ def _handler(app):
                 return self._json(app.add_shader(body))
             if path == "/api/import_shaders":
                 return self._json(app.import_shaders(body))
+            if path == "/api/shader_marks":
+                return self._json(app.shader_marks(body))
             if path == "/api/shaders_folder":
                 return self._json(app.shaders_folder(body))
             if path == "/api/ffgl":
