@@ -70,9 +70,10 @@ lines are the same share of the picture at any canvas size.
 - Set the Background's **Opacity** to 1 and its **color** to a deep blue: the lines now sit on
   blue, and the Video Out sends an opaque picture. Change the Blend's mode to difference: the
   background stays put under every mode, as in the Studio.
-- Set Layer B's **pattern** to radial, its colour and Layer A's to `#000000`, and the Background
-  to `#ffffff` at Opacity 1: that is the Studio's own default look (the Studio's canvas is 2160 × 2160: start the app with
-  `--size 2160x2160`, or set the patch file's `canvas`).
+- Set Layer B's **pattern** to radial, and its colour and Layer A's to `#000000`: that is the
+  Studio's own default look, on its transparent background (the Studio's canvas is 2160 × 2160:
+  start the app with `--size 2160x2160`, or set the patch file's `canvas`). For it on white, as the
+  Studio's White background, set the Background's color to `#ffffff` and its Opacity to 1.
 
 ## With what's new
 
