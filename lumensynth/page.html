@@ -3819,7 +3819,6 @@ const shaderManagerPanel = (() => {
   }
   function fill() {                         // rows: a heading per kind and folder, then its entries
     rows = [];
-    thumbs = {};                            // a rescan may have changed a file: ask again
     let kind = null, folder = null;
     for (const e of shown) {
       const f = e.folder.join(" / ");
@@ -3840,6 +3839,7 @@ const shaderManagerPanel = (() => {
     inner.textContent = "";
     const top = Math.floor(list.scrollTop / ROW), bottom = Math.ceil((list.scrollTop + list.clientHeight) / ROW);
     inView = rows.slice(top, bottom).filter(r => r.entry).map(r => r.entry.id);
+    if (chosen && !inView.includes(chosen) && rows.some(r => r.entry && r.entry.id === chosen)) inView.push(chosen);   // described
     for (let n = first; n < last; n++) {
       const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && picked.has(r.entry.id) ? " on" : "")
                                                      + (r.entry && r.entry.hidden ? " hidden" : "")});
@@ -3933,6 +3933,7 @@ const shaderManagerPanel = (() => {
     if (mods && mods !== seen) {            // what is offered changed (a rescan, an import): ask again
       seen = mods;
       sig = mods.filter(m => m.kind).map(m => `${m.id} ${m.version} ${m.folder.join("/")}`).join("|");
+      thumbs = {};                          // a rescan may have changed a file: ask again
     }
     if (!busy && (shown === null || wanted() !== asked)) look();
     else askThumbs();                       // keeps asking while thumbnails in view are on their way

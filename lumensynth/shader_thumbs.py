@@ -14,8 +14,10 @@ its picture frame on frame. An FFGL plugin renders with its file, module and THU
 written down (ffgl_sources.Plugins.loading) throughout, so one that kills the host is marked bad
 on the next start, as one that does so as it loads.
 
-Rendering is the compile check: a module whose pass doesn't compile or run (or a plugin that
-fails) gets no thumbnail, and its error is kept under its key for the Broken filter (#475).
+Rendering is the compile check: a shader whose pass doesn't compile or run gets no thumbnail, and
+its error is kept under its key for the Broken filter (#475). What may clear up without the file
+changing (a plugin that fails or is marked bad: Reload tries it again; a module gone in a rescan)
+is kept for this run only, not in the cache.
 
 The cache: CACHE in the settings folder, <key>.png or <key>.error (the error's text). The key
 (content_key) is a hash of the file's content with its companions (an ISF shader's .vs and
@@ -35,6 +37,7 @@ from PIL import Image
 from . import shader_folders
 from . import shader_sources
 from . import testcard
+from .ffgl import Missing
 from .ffgl_host import Pool
 from .graph import Graph
 from .graph import Instance
@@ -57,7 +60,12 @@ _THUMB, _CARD = "thumb", "card"     # the stand-alone graph's instance ids
 
 
 class ThumbFailed(Exception):
-    """A module that doesn't compile or run: no thumbnail; str(e) is why (kept for #475)."""
+    """A module that doesn't compile or run: no thumbnail; str(e) is why. kept: whether it is
+    the file's for good (kept in the cache for #475), else for this run only."""
+
+    def __init__(self, why, kept=True):
+        super().__init__(why)
+        self.kept = kept
 
 
 # ------------------------------------------------------------------------------ the key
@@ -153,17 +161,19 @@ class ShaderThumbs:
         self.cache = Cache(Path(folder) / CACHE)
         self.render = render if render is not None else render_thumbnail
         self.now, self.hold = now, hold
-        self._keys = {}         # (path, size, mtime_ns) -> key
+        self._keys = {}         # (kind, (path, size, mtime_ns) of the file and each companion) -> key
+        self._passing = {}      # key -> an error kept for this run only (ThumbFailed.kept False)
         self._asked = []        # [(module id, file, kind, key)] without a thumbnail or error yet, in the rows' order
         self._until = 0.0       # when the last ask lapses
         self.paused = False     # an Output was on air at the last step: none rendered
         self.rendered = 0       # thumbnails (and errors) made
 
     def key(self, file, kind):
-        """content_key, worked out again only when the file changes; None for one that can't be read."""
+        """content_key, worked out again only when the file or a companion changes; None for one
+        that can't be read."""
         try:
-            st = os.stat(file)
-            stamp = (os.path.normcase(os.path.abspath(file)), st.st_size, st.st_mtime_ns)
+            stamp = (kind, *((os.path.normcase(os.path.abspath(f)), st.st_size, st.st_mtime_ns)
+                             for f in [file, *companions(file, kind)] for st in [os.stat(f)]))
             if stamp not in self._keys:
                 self._keys[stamp] = content_key(file, kind)
             return self._keys[stamp]
@@ -181,7 +191,7 @@ class ShaderThumbs:
             if key is None:
                 out[e["id"]] = {"none": True}
                 continue
-            error = self.cache.error(key)
+            error = self._passing.get(key) or self.cache.error(key)
             if error is not None:
                 out[e["id"]] = {"error": error}
             elif self.cache.has(key):
@@ -202,17 +212,20 @@ class ShaderThumbs:
             return None
         while self._asked:
             mid, file, kind, key = self._asked.pop(0)
-            if not self.cache.has(key):
+            if not self.cache.has(key) and key not in self._passing:
                 break
         else:
             return None
         try:
             pixels = self.render(host, mid, file, kind)
         except ThumbFailed as e:
-            self._keep(key, mid, error=str(e))
-        except Exception as e:          # not to be tried again every frame
+            if e.kept:
+                self._keep(key, mid, error=str(e))
+            else:
+                self._passing[key] = str(e)
+        except Exception as e:          # not to be tried again every frame, nor kept
             log.exception("the thumbnail of %s couldn't be rendered", mid)
-            self._keep(key, mid, error=f"couldn't render it: {e}")
+            self._passing[key] = f"couldn't render it: {e}"
         else:
             self._keep(key, mid, pixels=pixels)
         self.rendered += 1
@@ -235,7 +248,9 @@ def render_thumbnail(host, module_id, file, kind):
     with host.lock:
         m = host.registry.get(module_id)
     if shader_folders.kind(m) != kind:
-        raise ThumbFailed(f"{module_id} isn't the {kind} module of {file}")
+        raise ThumbFailed(f"{module_id} isn't the {kind} module of {file}", kept=False)
+    if m.missing or isinstance(m.plugin, Missing):      # a stand-in, a plugin marked bad or gone
+        raise ThumbFailed(m.missing or f"{module_id} can't be loaded now", kept=False)
     if m.plugin is not None:
         with host.plugins.loading(file, module=module_id, instance=THUMB_INSTANCE):
             return draw(host.ctx, m)
@@ -283,8 +298,8 @@ def draw(ctx, m, size=SIZE, at=AT):
                 card.use(CARD_UNIT)
             graph.run(t)
             failed = graph.errors.get(_THUMB) or graph.ffgl.failures().get(_THUMB)
-            if failed:
-                raise ThumbFailed(failed)
+            if failed:                  # a plugin's failure may be its state's: Reload tries it again
+                raise ThumbFailed(failed, kept=m.plugin is None)
         previews = Previews(ctx)
         previews.request(graph, {_THUMB: (_THUMB, None)}, 0)
         return previews.collect()[_THUMB][0]

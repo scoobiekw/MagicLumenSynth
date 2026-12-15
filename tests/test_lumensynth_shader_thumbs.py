@@ -247,3 +247,31 @@ def test_the_pane_asks_for_the_rows_in_view_and_shows_a_placeholder_meanwhile():
     pane = page[page.index("const shaderManagerPanel"):]
     assert 'api("/api/shader_thumbs", {ids})' in pane and "inView = rows.slice(top, bottom)" in pane
     assert "/api/shader_thumb/${t.key}.png" in pane and "Thumbnails wait while an Output is on air" in pane
+
+
+def test_a_failure_that_may_clear_up_is_kept_for_this_run_only(tmp_path):
+    entries = shaders(tmp_path, 2)
+
+    def flaky(host, mid, file, kind):
+        if mid == "isf_s0":
+            raise ThumbFailed("the plugin failed: FF_FAIL", kept=False)
+        raise RuntimeError("gone in a rescan")
+
+    thumbs = ShaderThumbs(tmp_path, flaky)
+    thumbs.ask(entries)
+    for _ in range(3):
+        thumbs.step(off_air())
+    answer = thumbs.ask(entries)
+    assert answer["isf_s0"] == {"error": "the plugin failed: FF_FAIL"} and "gone" in answer["isf_s1"]["error"]
+    assert thumbs.rendered == 2                                         # not tried again every frame
+    assert ShaderThumbs(tmp_path, Stub()).ask(entries) == {e["id"]: {} for e in entries}    # the next run tries again
+
+
+def test_a_changed_companion_changes_the_key_without_the_file_changing(tmp_path):
+    fs = write(tmp_path / "A.fs", ISF % "0.5")
+    vs = write(tmp_path / "A.vs", "void main() { isf_vertShaderInit(); }\n")
+    thumbs = ShaderThumbs(tmp_path / "settings", Stub())
+    before = thumbs.key(str(fs), "ISF")
+    vs.write_text("void main() { isf_vertShaderInit(); /* fixed */ }\n", encoding="utf-8")
+    os.utime(vs, ns=(1, 1))
+    assert thumbs.key(str(fs), "ISF") != before
