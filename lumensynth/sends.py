@@ -209,7 +209,10 @@ class NdiSender:
     again, and never one the thread is reading.
     The stream says its size, colour form and frame rate, which can't change while it is open,
     so a frame of another size, or a new `frame_rate`, reopens it under the same name
-    (receivers reconnect by themselves). Unclocked: the host paces its frames."""
+    (receivers reconnect by themselves). Unclocked: the host paces its frames.
+    While the open stream has no receiver, send() packs and reads nothing back and passes nothing
+    on (#510): the stream stays announced, so receivers still find it, and `waiting` says so.
+    Asked every frame, a receiver that connects is passed its first frame on the frame after."""
 
     def __init__(self, name, frame_rate=FPS):
         try:
@@ -231,6 +234,7 @@ class NdiSender:
         self._cond = threading.Condition()
         # the frame waiting for the thread (buffer, data, w, h, rate), the buffer the thread is reading
         self._job, self._reading, self._stopped = None, None, False
+        self.waiting = False                            # True: the stream is open and nobody receives it
         self._thread = threading.Thread(target=self._run, name=f"NDI Out {name}", daemon=True)
         self._thread.start()
 
@@ -239,6 +243,11 @@ class NdiSender:
         if self._size != (w, h):
             self._release_buffers()
             self._make(texture.ctx, w, h)
+        self.waiting = self._unreceived(w, h)
+        if self.waiting:                                # nothing to read back, nobody to pass it to
+            self._pending = None                        # (stale by the time someone connects)
+            self._unmap_sent()
+            return                                      # (and no send to fail: an old error is past)
         if self._pending is not None:                   # read last frame: done on the GPU by now
             pending, self._pending = self._pending, None        # if it won't map, the next frame goes on
             self._pass_on(pending, w, h)
@@ -261,6 +270,18 @@ class NdiSender:
         self._pack = (program, ctx.vertex_array(program, []), target, ctx.framebuffer([target]))
         self._buffers = [ctx.buffer(reserve=packed[0] * packed[1] * 4) for _ in range(3)]
         self._size = (w, h)
+
+    def _unreceived(self, w, h):
+        """Whether the stream frames of (w, h) at frame_rate go out on is open and nobody
+        receives it. A stream not yet open (or to be opened again for another size or rate) is
+        sent frames, so the NDI thread opens it."""
+        sender = self.sender
+        if sender is None or self._shape != (w, h, self.frame_rate):
+            return False
+        try:
+            return sender.get_num_connections(0) == 0       # no wait: what NDI knows now
+        except Exception:
+            return False                                # can't tell: send, as before
 
     def _draw_packed(self, texture):
         program, vao, _, fbo = self._pack
@@ -373,7 +394,9 @@ class Sends:
     """The host's senders, by (system, name), opened with `open_sender(system, name)` when an
     Output first asks for one. `system` is the video system the Outputs send over, for
     `platform` (video_system). Within a frame a name is one Output's: another Output asking for
-    it sends nothing and says why. end_frame() releases the senders no Output used that frame.
+    it sends nothing and says why. An Output's status: {system, sender, sending, error, waiting}:
+    waiting, when it sends nothing until there is something to send, is what for ("a receiver",
+    "a picture"), else None. end_frame() releases the senders no Output used that frame.
     frame_rate is the rate the host runs at (the app keeps it up to date), which an NDI stream
     declares."""
 
@@ -391,7 +414,8 @@ class Sends:
 
     def _sender(self, system, name, owner):
         key = (system, name)
-        self.status[owner] = {"system": system, "sender": name, "sending": False, "error": None}
+        self.status[owner] = {"system": system, "sender": name, "sending": False, "error": None,
+                              "waiting": None}
         if key in self._used and self._used[key] != owner:
             self.status[owner]["error"] = (f"{self._used[key]} already sends as {SYSTEMS.get(system, system)} "
                                            f"{name!r}: give this Output another sender name")
@@ -411,9 +435,11 @@ class Sends:
                 return None
         return self.senders[key]
 
-    def open(self, system, name, owner):
-        """Open (or keep) `owner`'s sender without sending: warm-up, off air."""
-        self._sender(system, name, owner)
+    def open(self, system, name, owner, waiting=None):
+        """Open (or keep) `owner`'s sender without sending: warm-up, off air, or `waiting` for
+        what its status says (an Output with nothing wired in: "a picture")."""
+        if self._sender(system, name, owner) is not None:
+            self.status[owner]["waiting"] = waiting
 
     def send(self, system, name, texture, owner):
         """Send `texture` (RGBA8, sRGB, straight alpha, bottom-up) as `owner`'s frame."""
@@ -424,7 +450,10 @@ class Sends:
             sender.frame_rate = self.frame_rate
         try:
             sender.send(texture)
-            self.status[owner]["sending"] = True
+            if getattr(sender, "waiting", False):      # an NDI stream nobody receives: nothing sent
+                self.status[owner]["waiting"] = "a receiver"
+            else:
+                self.status[owner]["sending"] = True
         except Exception as e:
             self.status[owner]["error"] = f"{SYSTEMS.get(system, system)} send failed: {e}"
 

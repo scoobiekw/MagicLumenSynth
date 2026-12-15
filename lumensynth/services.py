@@ -405,7 +405,12 @@ class SendService(Service):
     frame of its own (a Mapping's or a Combine's: full_frame_into): then that frame, at its own
     size (#427). frame: {"size": [w, h], "from": that module's id or None, "note": why the frame
     is only the canvas size when a module upstream has one of another size, or None}, as of the last
-    frame (Host.status's outputs)."""
+    frame (Host.status's outputs).
+    With nothing coming into its picture (nothing wired in, or a wire that shows nothing: from a
+    bypassed source, a Router cut to no input; graph.through), a Video Out sends its clear frame
+    once and then nothing, its sender kept open (Spout and Syphon receivers keep the last frame),
+    until a picture comes in (#510). An NDI Out goes on sending it: its stream sends nothing
+    while nobody receives it, and a receiver that connects later must be sent a frame (NdiSender)."""
     system = None
 
     def __init__(self, graph):
@@ -413,6 +418,7 @@ class SendService(Service):
         ctx = graph.ctx
         self.texture = self.fbo = None
         self.frame = None
+        self._cleared = None        # what its clear frame went out for (_clear_frame), while nothing comes in
         self.resize(graph.size)
         # the graph's kept programs' (programs.py): _draw_encoded sets every uniform before each draw
         self.program = graph.program(vertex_shader=VERTEX, fragment_shader=ENCODE)
@@ -467,13 +473,36 @@ class SendService(Service):
                 f"{src.name} to send its full size")
 
     def after(self, inst, params, on_air):
-        self._encode(inst, params)
         sends = self.graph.sends
         system = sends.system if self.system is None else self.system
+        name = params["sender"]
+        empty = on_air and system != "ndi" and self._nothing_in(inst)
+        if empty and self._cleared == self._clear_frame(sends, system, name):
+            sends.open(system, name, inst.id, waiting="a picture")     # its receivers have the clear frame
+            return
+        self._encode(inst, params)
         if on_air:
-            sends.send(system, params["sender"], self.texture, inst.id)
+            sends.send(system, name, self.texture, inst.id)
         else:
-            sends.open(system, params["sender"], inst.id)
+            sends.open(system, name, inst.id)
+        sent = empty and sends.status.get(inst.id, {}).get("sending")
+        self._cleared = self._clear_frame(sends, system, name) if sent else None
+
+    def _clear_frame(self, sends, system, name):
+        """What the clear frame is sent for: the sender, the size, and the Blackout level, which
+        makes clear black (its receivers keep the frame: the sender, held here, is the one they
+        have it from)."""
+        return sends.senders.get((system, name)), tuple(self.graph.size), float(self.graph.blackout)
+
+    def _nothing_in(self, inst):
+        """Whether nothing comes into inst's picture this frame: no wire, or one that shows
+        nothing (graph.through; a feedback wire shows last frame's)."""
+        port = inst.manifest.inputs[0].id
+        wired = inst.wires.get(port)
+        return wired is None or ((inst.id, port) not in self.graph.feedback and self.graph.through(wired) is None)
+
+    def idle(self, inst):
+        self._cleared = None        # its sender may close meanwhile: send the clear frame again
 
     def projector_screen(self, inst):
         """The screen this Output's projector window is on (projectors.py's stored form), or

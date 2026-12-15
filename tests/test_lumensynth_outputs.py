@@ -156,7 +156,7 @@ def test_an_output_sends_over_the_platforms_system_whatever_it_was_saved_as(ctx,
         status = host.status()["outputs"]["out1"]
     assert [(s.system, s.name, len(s.frames)) for s in senders.opened] == [(system, "Stage", 1)]
     assert (senders.opened[0].frames[0] == [124, 124, 124, 255]).all()
-    assert status == {"system": system, "sender": "Stage", "sending": True, "error": None,
+    assert status == {"system": system, "sender": "Stage", "sending": True, "error": None, "waiting": None,
                       "frame": {"size": [W, H], "from": None, "note": None}}
 
 
@@ -189,9 +189,9 @@ def test_a_patch_with_two_outputs_sends_two_named_senders(ctx):
         lines = live["Lines"].frames[-1]
         assert lines[..., 3].min() == 0 and lines[..., 3].max() == 255      # lines on transparent
         assert host.status()["outputs"] == {
-            "lines": {"system": "spout", "sender": "Lines", "sending": True, "error": None,
+            "lines": {"system": "spout", "sender": "Lines", "sending": True, "error": None, "waiting": None,
                      "frame": {"size": [W, H], "from": None, "note": None}},
-            "grey": {"system": "spout", "sender": "Grey", "sending": True, "error": None,
+            "grey": {"system": "spout", "sender": "Grey", "sending": True, "error": None, "waiting": None,
                      "frame": {"size": [W, H], "from": None, "note": None}}}
 
 
@@ -286,7 +286,7 @@ def test_ndi_out_sends_the_frame_video_out_sends_over_ndi_on_every_platform(ctx,
         status = host.status()["outputs"]["out1"]
     assert [(s.system, s.name, len(s.frames)) for s in senders.opened] == [("ndi", "Stage", 1)]
     assert (senders.opened[0].frames[0] == [124, 124, 124, 64]).all()
-    assert status == {"system": "ndi", "sender": "Stage", "sending": True, "error": None,
+    assert status == {"system": "ndi", "sender": "Stage", "sending": True, "error": None, "waiting": None,
                       "frame": {"size": [W, H], "from": None, "note": None}}
 
 
@@ -347,10 +347,11 @@ def uyva(picture):
 class FakeNdi:
     """Stands in for cyndilib's Sender and VideoSendFrame: records each stream opened (its name,
     size, rate, whether it is clocked, its colour form) and the frames written to it, as a
-    receiver sees them (ndi_picture)."""
+    receiver sees them (ndi_picture); `connections` receivers are connected to each."""
 
     def __init__(self):
         self.streams = []
+        self.connections = 1            # receivers connected to each stream
         fake = self
 
         class VideoSendFrame:
@@ -377,6 +378,9 @@ class FakeNdi:
             def write_video_async(self, data):
                 self.raw.append(np.array(data, np.uint8))
                 self.frames.append(ndi_picture(data, self.frame.fourcc, *self.frame.size))
+
+            def get_num_connections(self, timeout):
+                return fake.connections
 
             def close(self):
                 self.closed = True
@@ -560,6 +564,143 @@ def test_ndi_out_sends_a_source_ndi_in_receives_on_this_computer(ctx):
         pytest.skip(f"NDI Out sent, but no NDI source showed up on this computer's network: {status['error']}")
     assert status["source"].endswith(f"({name})") and status["size"] == [W, H]
     assert np.allclose(out[H // 2, W // 2], (0.2, 0.2, 0.2, 1), atol=0.03)       # back to linear light
+
+
+# --- Sending nothing while there is nothing to send (#510)
+
+def no_send_calls(host, monkeypatch):
+    """Fail the test on any send through host.sends."""
+    def refuse(*args, **kwargs):
+        raise AssertionError(f"sent {args}")
+    monkeypatch.setattr(host.sends, "send", refuse)
+
+
+def test_a_patch_with_no_output_opens_no_sender_and_sends_nothing(ctx, monkeypatch):
+    senders = Senders()
+    patch = {"format": 1, "wires": [{"from": ["flat1", "picture"], "to": ["view", "picture"]}],
+             "instances": [{"id": "flat1", "module": "flat", "params": {"level": 0.2}},
+                           {"id": "view", "module": "viewer"}]}
+    with make_host(ctx, senders) as host:
+        host.load_patch(patch)
+        no_send_calls(host, monkeypatch)
+        for _ in range(3):
+            host.run_frame()
+        assert host.status()["outputs"] == {} and host.sends.senders == {}
+    assert senders.opened == []
+
+
+def test_an_output_behind_a_bypassed_source_sends_its_clear_frame_once_then_waits(ctx):
+    senders = Senders()
+    patch = flat_into_output(0.2, sender="Stage")
+    patch["instances"][0]["params"]["bypass"] = True        # a source gives nothing
+    with make_host(ctx, senders) as host:
+        host.load_patch(patch)
+        for _ in range(3):
+            host.run_frame()
+        status = host.status()["outputs"]["out1"]
+        assert host.apply_control_message("/lumensynth/flat1/bypass", [0.0])
+        host.run_frame()
+    assert [s.name for s in senders.opened] == ["Stage"]
+    frames = senders.opened[0].frames
+    assert (status["sending"], status["waiting"]) == (False, "a picture")
+    assert len(frames) == 2 and (frames[0] == 0).all() and (frames[1] == [124, 124, 124, 255]).all()
+
+
+def test_a_video_out_with_nothing_wired_in_sends_its_clear_frame_once_then_waits(ctx):
+    senders = Senders()
+    unwired = flat_into_output(0.2, sender="Stage")
+    unwired["wires"] = []
+    with make_host(ctx, senders) as host:
+        host.load_patch(unwired)
+        for _ in range(4):
+            host.run_frame()
+        stage = senders.live()["Stage"]
+        assert len(stage.frames) == 1 and (stage.frames[0] == 0).all()     # what it sent before: clear
+        assert host.sent_frame("out1").shape == (H, W, 4)
+        status = host.status()["outputs"]["out1"]
+        assert (status["sending"], status["waiting"], status["error"]) == (False, "a picture", None)
+        host.load_patch({**unwired, "canvas": [W * 2, H]})         # a new size: its clear frame again
+        host.run_frame()
+        host.run_frame()
+        assert [f.shape for f in stage.frames] == [(H, W, 4), (H, W * 2, 4)]
+        host.load_patch(flat_into_output(0.2, sender="Stage"))      # wired: it sends every frame
+        host.run_frame()
+        host.run_frame()
+        assert host.status()["outputs"]["out1"]["sending"] and len(stage.frames) == 4
+        assert (stage.frames[-1] == [124, 124, 124, 255]).all()
+    assert senders.opened == [stage]                                # one sender all along
+
+
+def test_a_video_out_with_nothing_wired_in_follows_the_blackout(ctx):
+    senders = Senders()
+    unwired = flat_into_output(0.2, sender="Stage")
+    unwired["wires"] = []
+    with make_host(ctx, senders) as host:
+        host.load_patch(unwired)
+        host.blackout.beats = 0                                 # a cut
+        host.run_frame()
+        assert host.apply_control_message("/lumensynth/blackout", [1])
+        for _ in range(3):
+            host.run_frame()
+        assert host.apply_control_message("/lumensynth/blackout", [0])
+        for _ in range(3):
+            host.run_frame()
+        frames = senders.live()["Stage"].frames
+    assert len(frames) == 3                                     # clear, black, clear: each once
+    assert (frames[0] == 0).all() and (frames[1] == [0, 0, 0, 255]).all() and (frames[2] == 0).all()
+
+
+def counting_reads(monkeypatch, sender):
+    """Count the frames `sender` (an NdiSender) packs and reads back: a list, one entry a read."""
+    reads, draw = [], sender._draw_packed
+
+    def counted(texture):
+        reads.append(1)
+        draw(texture)
+    monkeypatch.setattr(sender, "_draw_packed", counted)
+    return reads
+
+
+def test_an_ndi_stream_nobody_receives_reads_nothing_back_until_a_receiver_connects(ctx, monkeypatch):
+    fake = fake_cyndilib(monkeypatch)
+    fake.connections = 0
+    texture, sender = ctx.texture((W, H), 4), open_sender("ndi", "Stage")
+    reads = counting_reads(monkeypatch, sender)
+    try:
+        for _ in range(2):              # the first frame read, then passed on: the stream opens
+            sender.send(texture)
+        sender.flush()
+        assert [len(s.frames) for s in fake.streams] == [1] and len(reads) == 2
+        for _ in range(10):             # announced, nobody receives: nothing read, nothing sent
+            sender.send(texture)
+            assert sender.waiting
+        sender.flush()
+        assert [len(s.frames) for s in fake.streams] == [1] and len(reads) == 2
+        fake.connections = 1            # a receiver connects: it is sent the frame after next
+        sender.send(texture)
+        sender.send(texture)
+        sender.flush()
+        assert not sender.waiting and len(reads) == 4
+        assert [len(s.frames) for s in fake.streams] == [2]         # the same stream, still open
+    finally:
+        sender.release()
+        texture.release()
+
+
+def test_an_ndi_out_nobody_receives_says_it_is_waiting_for_a_receiver(ctx, monkeypatch):
+    fake = fake_cyndilib(monkeypatch)
+    fake.connections = 0
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(flat_into_output(0.2, module="ndi_out", sender="Stage"))
+        for _ in range(3):
+            host.run_frame()
+            host.sends.senders[("ndi", "Stage")].flush()
+        status = host.status()["outputs"]["out1"]
+        assert (status["sending"], status["waiting"], status["error"]) == (False, "a receiver", None)
+        fake.connections = 1
+        host.run_frame()
+        status = host.status()["outputs"]["out1"]
+        assert (status["sending"], status["waiting"]) == (True, None)
 
 
 # --- Running live
