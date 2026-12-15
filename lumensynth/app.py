@@ -1113,7 +1113,7 @@ class App:
         except (ValueError, TypeError) as e:                 # ManifestError is a ValueError
             return {"ok": False, "error": str(e), "added": host.import_folders()}
         except OSError as e:
-            return {"ok": False, "error": f"couldn't copy them in: {e}"}
+            return {"ok": False, "error": f"couldn't copy them in: {e}", "added": host.import_folders()}
 
     @needs_host
     def ffgl(self, host, body=None):

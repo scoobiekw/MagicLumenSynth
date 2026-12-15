@@ -111,3 +111,25 @@ def test_import_shaders_looks_in_a_folder_added_and_copies_from_it(monkeypatch, 
     assert (shader_folders.folders(keep)["ISF"] / "My ISF" / "deep" / "Glow.fs").is_file()
     settings.remove_folder(keep, "import", str(mine))
     assert shader_import.scan(keep) == []
+
+
+def test_a_folder_added_to_import_from_is_copied_into_a_folder_of_its_own(monkeypatch, tmp_path):
+    """Two added folders of one name, and one named as a usual place, each get a name of their own."""
+    down = tmp_path / "Downloads"
+    monkeypatch.setattr(shader_import, "places", lambda: [("ISF", "Downloads", down, False)])
+    keep = tmp_path / "settings"
+    for f in (tmp_path / "a" / "Shaders", tmp_path / "b" / "Shaders", tmp_path / "c" / "Downloads"):
+        f.mkdir(parents=True)
+        (f / "Glow.fs").write_text('/*{"INPUTS": []}*/\nvoid main() {}', encoding="utf-8")
+        settings.add_folder(keep, "import", str(f))
+    names = {(p["name"], p["folder"]) for p in shader_import.scan(keep)}
+    assert names == {("Shaders", str(tmp_path / "a" / "Shaders")), ("Shaders 2", str(tmp_path / "b" / "Shaders")),
+                     ("Downloads 2", str(tmp_path / "c" / "Downloads"))}
+
+
+def test_a_relative_folder_is_kept_as_where_it_was_when_added(tmp_path, monkeypatch):
+    (tmp_path / "plugins").mkdir()
+    monkeypatch.chdir(tmp_path)
+    keep = tmp_path / "settings"
+    assert settings.add_folder(keep, "ffgl", "plugins") == [str(tmp_path / "plugins")]
+    assert settings.remove_folder(keep, "ffgl", str(tmp_path / "plugins")) == []

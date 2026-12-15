@@ -989,6 +989,7 @@ def test_the_plugins_dialog_browses_to_a_plugin_and_adds_a_folder_that_is_then_s
     elsewhere = tmp_path / "My plugins"
     elsewhere.mkdir()
     shutil.copy(plugins / "MoirePattern.dll", elsewhere / "MoirePattern.dll")
+    (elsewhere / "Other.dll").write_bytes(b"MZ not a plugin")        # another app's DLL: never loaded
     with Host(SIZE, ctx=ctx, folder=folder) as h:
         dialog = functools.partial(App.ffgl, SimpleNamespace(host=h))
         r = dialog({"action": "pick", "path": str(plugins / "LumenTest.dll")})      # a path Browse… gave
@@ -1000,6 +1001,9 @@ def test_the_plugins_dialog_browses_to_a_plugin_and_adds_a_folder_that_is_then_s
         assert not (shader_folders.folders(folder)["FFGL"] / "MoirePattern.dll").exists()   # read where it is
         bad = dialog({"action": "add_folder", "path": str(tmp_path / "nowhere")})
         assert not bad["ok"] and "isn't a folder" in bad["error"] and bad["added"] == [str(elsewhere)]
+        drive = dialog({"action": "add_folder", "path": Path(tmp_path).anchor})
+        assert not drive["ok"] and "whole drive" in drive["error"]
+        assert str(elsewhere / "Other.dll") not in h.plugins.cache                 # not loaded
     with Host(SIZE, ctx=ctx, folder=folder) as h:                                   # kept for the next start
         dialog = functools.partial(App.ffgl, SimpleNamespace(host=h))
         assert MOIRE_PATTERN in h.registry.ids()

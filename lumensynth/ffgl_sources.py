@@ -336,6 +336,29 @@ def placeholder(mid, ver, hint_, crash=None):
 
 
 # ---------------------------------------------------------------------------- the scan
+def holds(path, needle, chunk=1 << 20):
+    """Whether the file at `path` holds the bytes `needle`, read a chunk at a time."""
+    with open(path, "rb") as f:
+        tail = b""
+        while block := f.read(chunk):
+            if needle in tail + block:
+                return True
+            tail = block[-len(needle):]
+    return False
+
+
+def _a_plugin(path):
+    """Whether a file found in a folder added by hand looks like a plugin, read without loading
+    it: a DLL exporting plugMain (a .bundle, a folder, is taken as one). So adding a folder that
+    holds other DLLs never loads them."""
+    if os.path.isdir(path):
+        return True
+    try:
+        return holds(path, b"plugMain")
+    except OSError:
+        return False
+
+
 class Plugins:
     """The plugins the host knows: those in its folder, scanned as the module docstring says.
     `folder` is the settings folder (None: no cache and no own folder; tests). `dirs` replaces
@@ -375,6 +398,9 @@ class Plugins:
         Raises PluginError without a settings folder or for a path that isn't a folder."""
         if self.folder is None:
             raise ffgl.PluginError("there is no settings folder to keep the folder in")
+        where = Path(os.path.abspath(str(path).strip().strip('"'))) if str(path).strip() else None
+        if where is not None and where.parent == where:
+            raise ffgl.PluginError(f"{where} is a whole drive: add the folder that holds the plugins")
         try:
             settings.add_folder(self.folder, "ffgl", path)
         except (ValueError, OSError) as e:
@@ -477,24 +503,28 @@ class Plugins:
         except OSError:
             return {"size": None, "mtime": None}
 
-    def files(self):
-        """Every plugin file in the folders, each once."""
+    def files(self, dirs=None):
+        """Every plugin file in the folders (`dirs`, default self.dirs), each once. In a folder
+        added by hand, only those that look like plugins (_a_plugin) unless the cache knows them."""
         out, seen = [], set()
-        for d in self.dirs:
+        dirs = self.dirs if dirs is None else dirs
+        own = set(self._own())
+        for d in dirs:
             if not d.is_dir():
                 continue
             for p in sorted(d.rglob("*"), key=lambda q: str(q).lower()):
                 if p.suffix.lower() in EXTENSIONS and (p.is_file() or p.suffix.lower() == ".bundle"):
                     key = str(p.resolve()).lower()
-                    if key not in seen:
+                    if key not in seen and (d in own or str(p) in self.cache or _a_plugin(p)):
                         seen.add(key)
                         out.append(str(p))
         return out
 
-    def _place(self, path):
+    def _place(self, path, dirs=None):
         """Where a plugin file sits in the menu's tree (shader_folders.place), from its root folder."""
         path = Path(path)
-        return next((shader_folders.place(path, d) for d in self.dirs if d in path.parents), ())
+        return next((shader_folders.place(path, d) for d in (self.dirs if dirs is None else dirs)
+                     if d in path.parents), ())
 
     def read(self, path):
         """What the file at `path` reports, from the cache while it is unchanged; loads it otherwise
@@ -531,14 +561,14 @@ class Plugins:
     def modules(self):
         """A module for each plugin found that can be used (the first of each id and version);
         `found` says what became of every file."""
-        out, found, ids = [], [], set()
-        for path in self.files():
+        out, found, ids, dirs = [], [], set(), self.dirs     # the folders read once for the whole scan
+        for path in self.files(dirs):
             entry = {"path": path, "name": Path(path).stem, "module": None, "error": None}
             try:
                 with ffgl.LOADING:      # what is cached of it as it's read (a retry may be clearing it)
                     entry["bad"] = "bad" in self.cache.get(path, {})
                     info = self.read(path)
-                m = replace(manifest(info), folder=self._place(path))
+                m = replace(manifest(info), folder=self._place(path, dirs))
                 entry["name"] = m.name
                 if (m.id, m.version) in ids:
                     entry["error"] = f"another plugin file has its id ({m.id} {m.version})"

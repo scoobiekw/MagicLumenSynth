@@ -165,14 +165,26 @@ def places():
     return out
 
 
-def added_places(settings):
+def added_places(settings, usual=()):
     """The places (as places gives them) of the folders added by hand to look in (settings.read_folders
-    "import"): each read as Downloads is, its shaders and plugins only, and named after the folder."""
-    out = []
+    "import"): each read as Downloads is, its shaders and plugins only, and named after the folder,
+    with a number after it where another place (of `usual`, or added before it) has that name, so
+    each is copied into a folder of its own."""
+    out, taken = [], {name.lower() for _, name, _, _ in usual}
     for f in read_folders(settings, "import"):
-        name = Path(f).name or str(f).strip("\\/:") or "Folder"       # a drive's root: its letter
+        base = Path(f).name or str(f).strip("\\/:") or "Folder"       # a drive's root: its letter
+        name, n = base, 1
+        while name.lower() in taken:
+            n += 1
+            name = f"{base} {n}"
+        taken.add(name.lower())
         out += [(k, name, Path(f), False) for k in shader_folders.KINDS]
     return out
+
+
+def _all_places(settings):
+    usual = places()
+    return usual + added_places(settings, usual)
 
 
 def place_id(k, name, folder):
@@ -206,23 +218,12 @@ def _is_shader(path, k):
     """Whether a file in Downloads is a shader or plugin of kind `k` (_looks_like)."""
     try:
         if k == "FFGL":
-            return _holds(path, b"plugMain")                                 # read a chunk at a time
+            return ffgl_sources.holds(path, b"plugMain")                     # read a chunk at a time
         if path.stat().st_size > LARGEST:
             return False
         return _looks_like(k, path.read_bytes())
     except OSError:
         return False
-
-
-def _holds(path, needle, chunk=1 << 20):
-    """Whether the file at `path` holds the bytes `needle`, read a chunk at a time."""
-    with open(path, "rb") as f:
-        tail = b""
-        while block := f.read(chunk):
-            if needle in tail + block:
-                return True
-            tail = block[-len(needle):]
-    return False
 
 
 def _walk(folder, depth):
@@ -343,7 +344,7 @@ def scan(settings):
     """File > Import shaders: what each place (places) has to bring in, for those that hold any:
     [{"id", "kind", "name", "folder", "files": [names], "new": how many aren't in yet, "into"}]."""
     where, out, walked = shader_folders.folders(settings), [], {}
-    for k, name, folder, everything in places() + added_places(settings):
+    for k, name, folder, everything in _all_places(settings):
         if folder is None or not Path(folder).is_dir():
             continue
         files = _files(k, Path(folder), everything, walked)
@@ -362,7 +363,7 @@ def bring_in(settings, ids):
     in it; from Downloads, each shader with its .vs and images). A file already there is left as
     it is. Returns how many files were copied."""
     where, copied, walked = shader_folders.folders(settings), 0, {}
-    for k, name, folder, everything in places() + added_places(settings):
+    for k, name, folder, everything in _all_places(settings):
         if place_id(k, name, folder) not in ids or folder is None or not Path(folder).is_dir():
             continue
         folder, into = Path(folder), where[k] / name

@@ -2591,7 +2591,8 @@ const menubar = (() => {
       `Copied ${r.copied} file${r.copied === 1 ? "" : "s"} in: they are in the node graph's add menu, under Shaders.`}));
     const places = r.places || [];
     if (!places.length) box.append(Object.assign(document.createElement("p"), {textContent:
-      "No shaders or plugins found in the usual places (the ISF folders, Resolume's Extra Effects, Downloads)."}));
+      "No shaders or plugins found in the usual places (the ISF folders, Resolume's Extra Effects, Downloads)" +
+      ((r.added || []).length ? " or the folders added below." : ".")}));
     const t = document.createElement("table"), ticks = [];
     for (const pl of places) {
       const tr = t.insertRow();

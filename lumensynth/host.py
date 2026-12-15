@@ -233,6 +233,7 @@ import secrets
 import threading
 import time
 import zlib
+from pathlib import Path
 
 import moderngl
 import numpy as np
@@ -262,6 +263,7 @@ from . import routers
 from . import scan as scan_module
 from . import scanner as scanner_module
 from . import settings as settings_module
+from . import shader_folders
 from . import shader_import
 from . import shader_sources
 from . import swap as swap_module
@@ -1053,10 +1055,18 @@ class Host:
     def import_folder(self, path, add=True):
         """File > Import shaders: look in a folder too (add), or stop looking in one added
         (settings.add_folder, remove_folder "import"). Raises ManifestError without a settings
-        folder, ValueError for a path that isn't a folder."""
+        folder, ValueError for a path that isn't a folder, or one in the Shaders folder or holding
+        it (whose copies would be found again by the next look)."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep the folder in")
-        (settings_module.add_folder if add else settings_module.remove_folder)(self.folder, "import", path)
+        if not add:
+            settings_module.remove_folder(self.folder, "import", path)
+            return
+        where = Path(os.path.abspath(str(path).strip().strip('"') or "."))
+        shaders = Path(os.path.abspath(self.folder)) / shader_folders.ROOT
+        if where == shaders or shaders in where.parents or where in shaders.parents:
+            raise ManifestError(f"{where} is where the shaders are kept, or holds it: pick a folder outside it")
+        settings_module.add_folder(self.folder, "import", path)
 
     def import_folders(self):
         """The folders added by hand for File > Import shaders to look in: [str]."""

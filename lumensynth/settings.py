@@ -409,7 +409,7 @@ def write_folders(folder, kind, folders):
         doc = {}
     out, seen = [], set()
     for f in folders:
-        key = os.path.normcase(os.path.normpath(str(f)))
+        key = os.path.normcase(os.path.abspath(str(f)))
         if key not in seen:
             seen.add(key)
             out.append(str(f))
@@ -423,14 +423,14 @@ def add_folder(folder, kind, path):
     path = str(path).strip().strip('"')
     if not path or not os.path.isdir(path):
         raise ValueError(f"{path or 'that'} isn't a folder")
-    return write_folders(folder, kind, read_folders(folder, kind) + [os.path.normpath(path)])
+    return write_folders(folder, kind, read_folders(folder, kind) + [os.path.abspath(path)])
 
 
 def remove_folder(folder, kind, path):
     """Take a folder of `kind` off its list (matched ignoring case): the list kept."""
-    key = os.path.normcase(os.path.normpath(str(path)))
+    key = os.path.normcase(os.path.abspath(str(path).strip().strip('"')))
     return write_folders(folder, kind, [f for f in read_folders(folder, kind)
-                                        if os.path.normcase(os.path.normpath(f)) != key])
+                                        if os.path.normcase(os.path.abspath(f)) != key])
 
 
 class Session:
