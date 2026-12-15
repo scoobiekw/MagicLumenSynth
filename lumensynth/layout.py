@@ -408,6 +408,7 @@ def _join_beside(layout, pane, to, side):
         branch = path[r]                                     # branch is as wide as it
         spare = [0.0 if k == branch else _spare(c, wk) for k, (c, wk) in enumerate(zip(row["children"], was))]
     short = max(0.0, min_width(pane) + max(min_width(p) for p in _panes(node)) - here)
+    short = 0.0 if short < 1e-6 else short                  # not a rounding error's worth
     if short > (sum(spare) if rows else 0.0):
         _join_tabs(layout, pane, to)
         return
