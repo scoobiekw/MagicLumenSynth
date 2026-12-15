@@ -431,20 +431,44 @@ def test_a_new_mapping_pane_opens_at_its_minimum_width_and_leaves_the_parameters
                                                         "wires": []})
         host.add_instance({"module": "mapping"})
         found = host.layout()
+    assert_beside_the_parameters_and_wide_enough(found)
+
+
+def assert_beside_the_parameters_and_wide_enough(found):
     width = layout.widths(found["windows"][0]["root"], layout.WINDOW_WIDTH)
     assert width["mapping"] >= layout.MIN_WIDTH["mapping"]
     assert width["parameters"] >= layout.MIN_WIDTH["parameters"]
+    assert all(w >= layout.min_width(p) - 1e-6 for p, w in width.items()), width        # nothing squeezed
     row = next(n for n in all_nodes(found["windows"][0]["root"]) if {"pane": "mapping"} in n.get("children", []))
     i = row["children"].index({"pane": "mapping"})
     assert row["split"] == "row" and row["children"][i - 1] == {"pane": "parameters"}     # still beside them
 
 
+def test_a_new_mapping_pane_beside_parameters_stacked_over_a_matrix_takes_its_room_from_the_graph():
+    viewers = [v[0] for v in rig.VIEWERS]
+    with_matrix = layout.normalize(rig.LAYOUT, layout.panes_for(viewers, matrix=True))
+    column = next(n for n in all_nodes(with_matrix["windows"][0]["root"]) if {"pane": "matrix"} in n.get("children", []))
+    assert column["split"] == "column" and column["children"][0] == {"pane": "parameters"}
+    found = layout.normalize(with_matrix, layout.panes_for(viewers, mapping=True, matrix=True))
+    assert_beside_the_parameters_and_wide_enough(found)
+    column = next(n for n in all_nodes(found["windows"][0]["root"]) if {"pane": "matrix"} in n.get("children", []))
+    assert column["split"] == "column"                                   # the Matrix still below them
+
+
+def test_a_hidden_mapping_pane_shown_again_keeps_its_minimum_width(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(rig.starter())
+        host.add_instance({"module": "mapping"})
+        host.edit_layout({"op": "hide", "pane": "mapping"})
+        host.edit_layout({"op": "show", "pane": "mapping"})
+        found = host.layout()
+    assert_beside_the_parameters_and_wide_enough(found)
+
+
 def test_a_mapping_pane_with_no_room_beside_the_parameters_opens_as_their_tab():
-    cramped = {"windows": [{"id": "main", "root": {"split": "row", "sizes": [0.8, 0.2], "children": [
-        {"pane": "graph"}, {"split": "column", "sizes": [0.5, 0.5], "children": [{"pane": "parameters"},
-                                                                                   {"pane": "clock"}]}]}}],
-               "hidden": [{"pane": "groups", "window": "main"}]}
-    found = layout.normalize(cramped, layout.panes_for([], mapping=True))
-    tabs = next(n for n in all_nodes(found["windows"][0]["root"]) if "tabs" in n)
-    assert tabs["tabs"] == ["parameters", "mapping"]
-    assert layout.widths(found["windows"][0]["root"], layout.WINDOW_WIDTH)["graph"] == pytest.approx(0.8 * 1400)
+    narrow = layout.normalize(rig.LAYOUT, layout.panes_for([]))
+    narrow = layout.apply(narrow, {"op": "window", "pane": "parameters", "window": None}, layout.panes_for([]))
+    narrow = layout.apply(narrow, {"op": "bounds", "window": "window2", "bounds": [0, 0, 500, 700]}, layout.panes_for([]))
+    found = layout.normalize(narrow, layout.panes_for([], mapping=True))
+    assert found["windows"][1]["root"] == {"tabs": ["parameters", "mapping"], "active": "mapping"}
+    assert found["windows"][0] == narrow["windows"][0]                  # the main window as it was

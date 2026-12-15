@@ -354,15 +354,6 @@ def min_width(pane):
     return MIN_WIDTH.get(pane, DEFAULT_MIN_WIDTH)
 
 
-def _min_width_of(node):
-    """The narrowest a node is usable at: a row needs its children's minimums side by side, a
-    column or a tab group its widest one's."""
-    if "pane" in node or "tabs" in node:
-        return max(min_width(p) for p in _panes(node))
-    each = [_min_width_of(c) for c in node["children"]]
-    return sum(each) if node["split"] == "row" else max(each)
-
-
 def widths(node, width):
     """{pane: its width in pixels} for a window's root `width` pixels wide (gutters not counted):
     a row shares its width among its children, a column gives each all of it."""
@@ -386,11 +377,19 @@ def _width_at(root, path, width):
     return width
 
 
+def _spare(node, width):
+    """How much narrower than `width` a node can get, all its panes shrinking with it, before
+    one of them is narrower than its minimum."""
+    found = widths(node, width)
+    return max(0.0, width * (1 - max(min_width(p) / w if w > 0 else math.inf for p, w in found.items())))
+
+
 def _join_beside(layout, pane, to, side):
-    """A pane joining the layout beside another (JOINS_BESIDE). Left or right of it, the two share
-    its space, but each keeps at least its minimum width (min_width), the room coming from the
-    other children of their row as far as those keep theirs (MagicLumenSynth#409); with no such
-    room it joins the other's tab group instead, showing it."""
+    """A pane joining the layout beside another (JOINS_BESIDE, or shown again beside it). Left or
+    right of it, the two share its space, but each keeps at least its minimum width (min_width):
+    the room comes from the other children of the nearest row it is in, as far as their panes
+    keep theirs (MagicLumenSynth#409); with no such room it joins the other's tab group instead,
+    showing it. Above or below it, they share its space (_beside)."""
     direction, after = SIDES[side]
     if direction != "row":
         _beside(layout, pane, to, side)
@@ -398,30 +397,36 @@ def _join_beside(layout, pane, to, side):
     w = _find_any(layout, to)
     path = list(_find(w["root"], to))
     width = w["bounds"][2] if "bounds" in w else WINDOW_WIDTH
-    parent = _at(w["root"], path[:-1]) if path else None
-    if parent is not None and parent["split"] == "row":      # its row's children: their widths, and to's place
-        row = _width_at(w["root"], path[:-1], width)
-        was, i = [row * s for s in parent["sizes"]], path[-1]
-    else:                                                    # a row of its own, as wide as it is
-        parent, was, i = None, [_width_at(w["root"], path, width)], 0
-    spare = [0.0 if k == i else max(0.0, wk - _min_width_of(parent["children"][k]))
-             for k, wk in enumerate(was)]
-    short = max(0.0, min_width(pane) + min_width(to) - was[i])
-    if short > sum(spare):
+    node = _at(w["root"], path)
+    here = _width_at(w["root"], path, width)
+    rows = [n for n in range(len(path)) if _at(w["root"], path[:n])["split"] == "row"]
+    if rows:                                                 # the nearest row it is in, and its branch of it
+        r = rows[-1]
+        row = _at(w["root"], path[:r])
+        row_width = _width_at(w["root"], path[:r], width)
+        was = [row_width * share for share in row["sizes"]]  # between that row and it, columns only: the
+        branch = path[r]                                     # branch is as wide as it
+        spare = [0.0 if k == branch else _spare(c, wk) for k, (c, wk) in enumerate(zip(row["children"], was))]
+    short = max(0.0, min_width(pane) + max(min_width(p) for p in _panes(node)) - here)
+    if short > (sum(spare) if rows else 0.0):
         _join_tabs(layout, pane, to)
         return
-    room = was[i] + short
-    new = room / 2 if room / 2 >= max(min_width(pane), min_width(to)) else min_width(pane)
-    sizes = [wk - (short * sk / sum(spare) if short else 0.0) for wk, sk in zip(was, spare)]
-    sizes[i:i + 1] = [room - new, new] if after else [new, room - new]
-    sizes = [s / sum(sizes) for s in sizes]
-    node = copy.deepcopy(_at(w["root"], path))
-    if parent is None:
-        pair = [node, _pane(pane)] if after else [_pane(pane), node]
-        w["root"] = _replace(w["root"], path, _split("row", pair, sizes))
-    else:
-        parent["children"].insert(i + after, _pane(pane))
-        parent["sizes"] = sizes
+    room = here + short
+    new = room / 2 if room / 2 >= max(min_width(pane), *(min_width(p) for p in _panes(node))) else min_width(pane)
+    pair = [room - new, new] if after else [new, room - new]
+    if rows:
+        sizes = [wk - (short * sk / sum(spare) if short else 0.0) for wk, sk in zip(was, spare)]
+        sizes[branch] += short
+        row["sizes"] = [x / sum(sizes) for x in sizes]
+    if rows and r == len(path) - 1:                          # it is a child of that row: a new child beside it
+        i = path[-1]
+        row["children"].insert(i + after, _pane(pane))
+        sizes = [x * row_width for x in row["sizes"]]
+        sizes[i:i + 1] = pair
+        row["sizes"] = [x / sum(sizes) for x in sizes]
+        return
+    children = [copy.deepcopy(node), _pane(pane)] if after else [_pane(pane), copy.deepcopy(node)]
+    w["root"] = _replace(w["root"], path, _split("row", children, [x / room for x in pair]))
 
 
 def _tab(layout, pane, to):
@@ -502,7 +507,7 @@ def _show(layout, pane):
     if rec.get("tab") and _find_any(layout, rec["tab"]) is not None:
         _join_tabs(layout, pane, rec["tab"])
     elif rec.get("near") and w is not None and _find(w["root"], rec["near"]) is not None:
-        _beside(layout, pane, rec["near"], rec["side"])
+        _join_beside(layout, pane, rec["near"], rec["side"])
     elif w is not None:
         w["root"] = _add(w["root"], _pane(pane), "row")
     elif rec["window"] != MAIN:
