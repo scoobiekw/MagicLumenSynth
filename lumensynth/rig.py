@@ -21,8 +21,8 @@ its Look's instances. Fringes is the starter patch before the rig, without its O
 """
 import copy
 
+from . import layout
 from .edits import renumber
-from .layout import VIEWER_PANE_PREFIX
 from .patch import PATCH_FORMAT
 
 
@@ -49,14 +49,10 @@ ROUTERS = {"routera": ("Router A", ["Fringes", "Rings"]), "routerb": ("Router B"
 VIEWERS = [("viewer_a", "Viewer A", ["routera", "program"]), ("viewer_b", "Viewer B", ["routerb", "program"]),
            ("composition", "Composition", ["mixer", "picture"]), ("last_preview", "Last preview", None)]
 
-# The Viewers along the top, then the node graph beside the parameters (#77), and the clock over the Group
-# library.
-LAYOUT = {"windows": [{"id": "main", "root": {
-    "split": "column", "sizes": [0.4, 0.6], "children": [
-        {"split": "row", "sizes": [0.25] * 4, "children": [{"pane": VIEWER_PANE_PREFIX + v[0]} for v in VIEWERS]},
-        {"split": "row", "sizes": [0.8, 0.2], "children": [
-            {"split": "row", "sizes": [0.55, 0.45], "children": [{"pane": "graph"}, {"pane": "parameters"}]},
-            {"split": "column", "sizes": [0.4, 0.6], "children": [{"pane": "clock"}, {"pane": "groups"}]}]}]}}]}
+# The layout a patch opens with when it has none (layout.default: the Viewers along the top, the node
+# graph beside the parameters, the clock over the Group library), so Reset layout gives the rig's own
+# (MagicLumenSynth#409).
+LAYOUT = layout.default(layout.panes_for([v[0] for v in VIEWERS]))
 
 
 def looks():

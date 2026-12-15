@@ -26,6 +26,7 @@ import threading
 import time
 import urllib.parse
 
+from . import layout
 from . import logfile
 
 TITLE = "Magic LumenSynth"
@@ -474,7 +475,7 @@ def run(url, stopped, stop, storage, report=None, closed=None, patches=None, pag
         print(f"App window unavailable ({e}); opening the browser instead.", flush=True)
         return False
     api = WindowApi(url, closed, stopped, patches, log_folder=logfile.folder(storage))
-    window = webview.create_window(TITLE, url, width=1400, height=900, min_size=(720, 480),
+    window = webview.create_window(TITLE, url, width=layout.WINDOW_WIDTH, height=900, min_size=(720, 480),
                                    background_color="#0b0c0e", js_api=api)
     api._window = window
 

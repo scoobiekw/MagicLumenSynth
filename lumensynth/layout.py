@@ -17,7 +17,8 @@ node graph ("graph", #77:
 node_graph.py), DMX in's settings and monitor ("dmx", #121: a layout without it gains it hidden,
 for the Window menu to show), audio in's settings and meters ("audio", MagicLumenSynth#123: the
 same), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
-the parameters), the Matrix router's grid ("matrix": only in a patch with a Matrix; it joins below
+the parameters, both kept at least their minimum width (MIN_WIDTH, at the window's WINDOW_WIDTH) by
+taking room from the rest of their row, or as their tab with no room there: MagicLumenSynth#409), the Matrix router's grid ("matrix": only in a patch with a Matrix; it joins below
 the parameters, and follows the selected Matrix as the Mapping pane follows the selected Mapping),
 the Perform view ("perform", MagicLumenSynth#403: perform.py; only once a parameter is picked for
 it, joining left of the parameters) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
@@ -54,6 +55,10 @@ VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
 MIN_SHARE = 0.02                    # a pane keeps at least this share of its split
+WINDOW_WIDTH = 1400                 # the main window's width as it opens (window.py), in pixels: what a pane
+                                    # joining beside another is fitted to (MagicLumenSynth#409)
+MIN_WIDTH = {"parameters": 300, "mapping": 320}     # a pane narrower than this (pixels) is too narrow to use
+DEFAULT_MIN_WIDTH = 160                             # ... for one not named there
 OPS = ("move", "tab", "untab", "activate", "hide", "show", "hide_window", "show_window", "window", "close_window",
        "resize", "bounds", "reset")
 
@@ -90,17 +95,14 @@ def _split(direction, children, sizes=None):
 
 
 def default(panes):
-    """The layout a patch without one opens with: a row of Viewers beside the clock over the
-    Group library, and the node graph beside the parameters at the bottom, all in the main window."""
+    """The layout a patch opens with when it has none, the starter rig's (rig.py) and what Reset
+    layout gives (MagicLumenSynth#409): a row of Viewers along the top, and below them the node
+    graph beside the parameters, with the clock over the Group library at the right, all in the
+    main window."""
     viewers = [p for p in panes if p.startswith(VIEWER_PANE_PREFIX)]
-    bottom = _split("row", [_pane("graph"), _pane("parameters")], [0.55, 0.45])
-    if viewers:
-        side = _split("column", [_pane("clock"), _pane("groups")])
-        top = _split("row", [_split("row", [_pane(v) for v in viewers]), side], [0.78, 0.22])
-        root = _split("column", [top, bottom], [0.45, 0.55])
-    else:
-        top = _split("row", [_pane("clock"), _pane("groups")], [0.4, 0.6])
-        root = _split("column", [top, bottom], [0.3, 0.7])
+    bottom = _split("row", [_split("row", [_pane("graph"), _pane("parameters")], [0.55, 0.45]),
+                            _split("column", [_pane("clock"), _pane("groups")], [0.4, 0.6])], [0.8, 0.2])
+    root = _split("column", [_split("row", [_pane(v) for v in viewers]), bottom], [0.4, 0.6]) if viewers else bottom
     return normalize({"windows": [{"id": MAIN, "root": root}]}, panes)
 
 
@@ -236,7 +238,7 @@ def normalize(layout, panes):
             hidden.append({"pane": p, "window": MAIN, "near": near, "side": side})
             placed.add(p)
         elif p not in placed and p in JOINS_BESIDE and _find_any({"windows": windows}, JOINS_BESIDE[p][0]):
-            _beside({"windows": windows}, p, *JOINS_BESIDE[p])
+            _join_beside({"windows": windows}, p, *JOINS_BESIDE[p])
             placed.add(p)
         elif p not in placed:
             windows[0]["root"] = _join(windows[0]["root"], p)
@@ -347,6 +349,87 @@ def _beside(layout, pane, to, side):
         return
 
 
+def min_width(pane):
+    """The narrowest a pane is usable at, in pixels."""
+    return MIN_WIDTH.get(pane, DEFAULT_MIN_WIDTH)
+
+
+def widths(node, width):
+    """{pane: its width in pixels} for a window's root `width` pixels wide (gutters not counted):
+    a row shares its width among its children, a column gives each all of it."""
+    if node is None:
+        return {}
+    if "pane" in node or "tabs" in node:
+        return {p: width for p in _panes(node)}
+    out = {}
+    for child, share in zip(node["children"], node["sizes"]):
+        out.update(widths(child, width * share if node["split"] == "row" else width))
+    return out
+
+
+def _width_at(root, path, width):
+    """The width in pixels of the node at path, root being `width` wide."""
+    node = root
+    for i in path:
+        if node["split"] == "row":
+            width *= node["sizes"][i]
+        node = node["children"][i]
+    return width
+
+
+def _spare(node, width):
+    """How much narrower than `width` a node can get, all its panes shrinking with it, before
+    one of them is narrower than its minimum."""
+    found = widths(node, width)
+    return max(0.0, width * (1 - max(min_width(p) / w if w > 0 else math.inf for p, w in found.items())))
+
+
+def _join_beside(layout, pane, to, side):
+    """A pane joining the layout beside another (JOINS_BESIDE, or shown again beside it). Left or
+    right of it, the two share its space, but each keeps at least its minimum width (min_width):
+    the room comes from the other children of the nearest row it is in, as far as their panes
+    keep theirs (MagicLumenSynth#409); with no such room it joins the other's tab group instead,
+    showing it. Above or below it, they share its space (_beside)."""
+    direction, after = SIDES[side]
+    if direction != "row":
+        _beside(layout, pane, to, side)
+        return
+    w = _find_any(layout, to)
+    path = list(_find(w["root"], to))
+    width = w["bounds"][2] if "bounds" in w else WINDOW_WIDTH
+    node = _at(w["root"], path)
+    here = _width_at(w["root"], path, width)
+    rows = [n for n in range(len(path)) if _at(w["root"], path[:n])["split"] == "row"]
+    if rows:                                                 # the nearest row it is in, and its branch of it
+        r = rows[-1]
+        row = _at(w["root"], path[:r])
+        row_width = _width_at(w["root"], path[:r], width)
+        was = [row_width * share for share in row["sizes"]]  # between that row and it, columns only: the
+        branch = path[r]                                     # branch is as wide as it
+        spare = [0.0 if k == branch else _spare(c, wk) for k, (c, wk) in enumerate(zip(row["children"], was))]
+    short = max(0.0, min_width(pane) + max(min_width(p) for p in _panes(node)) - here)
+    short = 0.0 if short < 1e-6 else short                  # not a rounding error's worth
+    if short > (sum(spare) if rows else 0.0):
+        _join_tabs(layout, pane, to)
+        return
+    room = here + short
+    new = room / 2 if room / 2 >= max(min_width(pane), *(min_width(p) for p in _panes(node))) else min_width(pane)
+    pair = [room - new, new] if after else [new, room - new]
+    if rows:
+        sizes = [wk - (short * sk / sum(spare) if short else 0.0) for wk, sk in zip(was, spare)]
+        sizes[branch] += short
+        row["sizes"] = [x / sum(sizes) for x in sizes]
+    if rows and r == len(path) - 1:                          # it is a child of that row: a new child beside it
+        i = path[-1]
+        row["children"].insert(i + after, _pane(pane))
+        sizes = [x * row_width for x in row["sizes"]]
+        sizes[i:i + 1] = pair
+        row["sizes"] = [x / sum(sizes) for x in sizes]
+        return
+    children = [copy.deepcopy(node), _pane(pane)] if after else [_pane(pane), copy.deepcopy(node)]
+    w["root"] = _replace(w["root"], path, _split("row", children, [x / room for x in pair]))
+
+
 def _tab(layout, pane, to):
     """Put a pane into another's tab group (making one if it has none), showing it."""
     for p in (pane, to):
@@ -425,7 +508,7 @@ def _show(layout, pane):
     if rec.get("tab") and _find_any(layout, rec["tab"]) is not None:
         _join_tabs(layout, pane, rec["tab"])
     elif rec.get("near") and w is not None and _find(w["root"], rec["near"]) is not None:
-        _beside(layout, pane, rec["near"], rec["side"])
+        _join_beside(layout, pane, rec["near"], rec["side"])
     elif w is not None:
         w["root"] = _add(w["root"], _pane(pane), "row")
     elif rec["window"] != MAIN:
