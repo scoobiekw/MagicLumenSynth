@@ -1,0 +1,148 @@
+"""File > Settings in tabs (scoobiekw/MagicLumenSynth#494): each section in exactly one tab
+(settingsTabs), the tab opened last kept in this browser, a section's name opening its tab
+(File > Settings > Clock sources), and the tabs buttons, so the keyboard reaches and opens them.
+
+The page's own settingsDialog runs here under Node (skipped where there is none), on a few DOM
+stand-ins, with the host's own /api/settings."""
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from key_dispatch import node  # noqa: E402
+from key_dispatch import page  # noqa: E402
+from key_dispatch import page_code  # noqa: E402
+from lumensynth.app import App as InProcess  # noqa: E402
+
+SECTIONS = ["Ports", "OSC feedback goes to", "Clock sources", "Frame rate", "Quality", "Blackout", "Keys",
+            "History memory", "Shaders folder"]
+# every field the dialog had before its tabs, by id
+FIELDS = ["port_http", "port_osc", "port_feedback", "port_rtpmidi", "port_oscquery", "feedbackTargets", "sources",
+          "frameRate", "headroom", "quality", "blackoutBeats", "settingsKeys", "historyBudget", "shadersFolder"]
+
+DOM = """
+class ClassList { constructor() { this.s = new Set(); } add(c) { this.s.add(c); } remove(c) { this.s.delete(c); }
+  toggle(c, on) { (on === undefined ? !this.s.has(c) : on) ? this.s.add(c) : this.s.delete(c); } contains(c) { return this.s.has(c); } }
+class El {
+  constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.dataset = {};
+                     this.style = {}; this.classList = new ClassList(); this.textContent = ""; this.hidden = false; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  append(...kids) { for (const k of kids) this.children.push(typeof k === "string" ? {text: k} : k); }
+  insertRow() { const r = new El("tr"); this.append(r); return r; }
+  insertCell() { const c = new El("td"); this.append(c); return c; }
+  all() { return [this].concat(...this.children.filter(c => c instanceof El).map(c => c.all())); }
+}
+class Option extends El { constructor(text, value) { super("option"); this.textContent = text; this.value = value; } }
+const document = {createElement: t => new El(t)};
+const store = {};
+const localStorage = {getItem: k => k in store ? store[k] : null, setItem: (k, v) => { store[k] = String(v); }};
+let STATE = null, shown = null, posted = null;
+const api = async (url, body) => { if (body) { posted = body; return {ok: true}; } return ST; };
+const dialog = (title, body, actions) => { shown = {title, body, actions}; };
+const clockSources = () => Object.assign(new El("ul"), {id: "sources"});
+const pathField = (id, pick, placeholder, value) => {
+  const input = Object.assign(new El("input"), {id, value}), span = new El("span");
+  span.append(input); return {input, span};
+};
+const samePath = (a, b) => a === b, keysPage = () => {}, shaderFolderDialog = () => {};
+const $ = () => ({close() {}});
+"""
+
+# what the tests ask of a dialog shown: its tabs, the open one, and each panel's sections and fields
+REPORT = """
+const report = () => {
+  const box = shown.body, bar = box.children[0], panels = box.children.filter(c => c.className === "settings-panel");
+  return {
+    title: shown.title, tablist: bar.attrs.role,
+    tabs: bar.children.map(b => ({name: b.textContent, tag: b.tagName, role: b.attrs.role, selected: b.attrs["aria-selected"],
+                                  active: b.classList.contains("active")})),
+    panels: panels.map(p => ({tab: p.dataset.tab, role: p.attrs.role, hidden: p.hidden,
+      sections: p.all().filter(e => e.tagName === "H3").map(e => e.textContent),
+      fields: p.all().map(e => e.id).filter(Boolean)})),
+    outside: box.children.filter(c => !panels.includes(c) && c !== bar).map(c => c.id),
+    kept: store["lumensynth.settings.tab"] || null,
+  };
+};
+const click = name => shown.body.children[0].children.find(b => b.textContent === name).onclick();
+const out = [];
+"""
+
+
+def settings_state(tmp_path):
+    st = InProcess(str(tmp_path), None, draw=False, advertise=False).settings_state()
+    st["shaders_folder"] = {"default": "C:/Shaders", "path": "C:/Shaders"}      # a host's: the section shows
+    return st
+
+
+def run(tmp_path, steps):
+    """Runs the page's settingsDialog under Node; `steps` is JS (async) that pushes onto `out`."""
+    text = page()
+    dialog_code = text[text.index("  async function settingsDialog("):text.index("  // File > Settings > Keys (#454")]
+    script = (DOM + f"const ST = {json.dumps(settings_state(tmp_path))};\n" + page_code("settingsTabs", "settingsTabAt")
+              + "\n" + dialog_code + REPORT + "(async () => {\n" + steps + "\nconsole.log(JSON.stringify(out));\n})();")
+    return node(script)
+
+
+def test_every_section_and_field_is_in_exactly_one_tab(tmp_path):
+    [r] = run(tmp_path, "await settingsDialog(); out.push(report());")
+    assert [t["name"] for t in r["tabs"]] == ["Connections", "Rendering", "Performing", "Files and memory"]
+    assert [p["tab"] for p in r["panels"]] == [t["name"] for t in r["tabs"]]
+    found = [s for p in r["panels"] for s in p["sections"]]
+    assert sorted(found) == sorted(SECTIONS)                    # each once: none lost, none twice
+    assert {p["tab"]: p["sections"] for p in r["panels"]} == {
+        "Connections": ["Ports", "OSC feedback goes to", "Clock sources"], "Rendering": ["Frame rate", "Quality"],
+        "Performing": ["Blackout", "Keys"], "Files and memory": ["History memory", "Shaders folder"]}
+    fields = [f for p in r["panels"] for f in p["fields"]]
+    for f in FIELDS:
+        assert fields.count(f) == 1, f
+    assert r["outside"] == ["settingsError"]                    # the error is under the tabs, seen from each
+
+
+def test_the_first_tab_opens_first_and_a_tab_clicked_is_kept_for_next_time(tmp_path):
+    first, clicked, again = run(tmp_path, """
+await settingsDialog(); out.push(report());
+click("Rendering"); out.push(report());
+await settingsDialog(); out.push(report());""")
+    shown = lambda r: [p["tab"] for p in r["panels"] if not p["hidden"]]       # noqa: E731
+    assert shown(first) == ["Connections"] and first["tabs"][0]["active"] and first["tabs"][0]["selected"] == "true"
+    assert shown(clicked) == ["Rendering"] and clicked["kept"] == "Rendering"
+    assert [t["selected"] for t in clicked["tabs"]] == ["false", "true", "false", "false"]
+    assert shown(again) == ["Rendering"]
+
+
+def test_opening_at_a_section_opens_its_tab(tmp_path):
+    clock, keys_, stale = run(tmp_path, """
+await settingsDialog(); click("Files and memory");
+await settingsDialog("Clock sources"); out.push(report());
+await settingsDialog("Keys"); out.push(report());
+localStorage.setItem("lumensynth.settings.tab", "Gone"); await settingsDialog(); out.push(report());""")
+    shown = lambda r: [p["tab"] for p in r["panels"] if not p["hidden"]]       # noqa: E731
+    assert shown(clock) == ["Connections"] and clock["kept"] == "Connections"
+    assert shown(keys_) == ["Performing"]
+    assert shown(stale) == ["Connections"]                     # a tab no longer there: the first
+
+
+def test_the_tabs_are_buttons_the_keyboard_reaches(tmp_path):
+    # a <button> takes Tab's focus and Enter or Space clicks it: no key handling of the page's own
+    [r] = run(tmp_path, "await settingsDialog(); out.push(report());")
+    assert r["tablist"] == "tablist"
+    assert all(t["tag"] == "BUTTON" and t["role"] == "tab" for t in r["tabs"])
+    assert all(p["role"] == "tabpanel" for p in r["panels"])
+    text = page()
+    code = text[text.index("  async function settingsDialog("):text.index("  // File > Settings > Keys (#454")]
+    assert "keydown" not in code and "tabIndex" not in code
+
+
+def test_save_sends_every_setting_whichever_tab_is_open(tmp_path):
+    [sent] = run(tmp_path, """
+await settingsDialog(); click("Performing");
+await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted);""")
+    assert set(sent) == {"ports", "frame_rate", "history", "quality", "blackout"}
+    assert set(sent["ports"]) == {"http", "osc", "feedback", "rtpmidi", "oscquery"}
+
+
+def test_the_master_clocks_source_line_leads_to_clock_sources():
+    text = page()
+    assert 'document.querySelector(".clock-source").onclick = () => settingsDialog("Clock sources")' in text
