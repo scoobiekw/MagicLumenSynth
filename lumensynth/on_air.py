@@ -41,10 +41,10 @@ def reads(graph, inst):
 def _reads(graph, inst):
     """The instance ids inst reads this frame: every wire in, except a Router's unselected inputs and
     the inputs its parameters leave out of the picture (manifest "unread": a Mixer's other side);
-    a Viewer reads what it shows (viewers.py: its wire or the last Preview), and a bypassed
+    a Viewer reads what it shows (viewers.py: its wire, the last Preview or what feeds an Output), and a bypassed
     instance (Graph.bypassed) only the wire into its main input, which it passes on."""
     if viewers.is_viewer(inst):
-        shown = viewers.shows(inst, graph.chosen)
+        shown = viewers.shows(inst, graph.chosen, graph.instances)
         return {shown[0]} if shown else set()
     if graph.bypassed(inst):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None

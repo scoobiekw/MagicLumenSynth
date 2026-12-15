@@ -459,5 +459,5 @@ A module that combines two pictures, A and B, by a blend mode and a crossfade.
 _Avoid_: crossfader (the Mixer's control), A/B sides
 
 **Viewer**:
-A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire or the last chosen Preview.
+A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire, the last chosen Preview, or an Output (what is wired into that Output).
 _Avoid_: monitor, preview (a Bus router's bus)

@@ -1097,6 +1097,29 @@ def test_a_viewer_showing_a_keys_picture_picks_its_key_colour(tmp_path):
         a.close()
 
 
+def test_a_viewer_following_an_output_names_it_and_says_when_it_is_gone(tmp_path):
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        done = a.post("/api/edit", {"edits": [
+            {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern9"}},
+            {"op": "add_instance", "instance": {"module": "video_out", "id": "out9", "name": "Stage"}},
+            {"op": "add_instance", "instance": {"module": "viewer", "id": "viewer9",
+                                                "params": {"follows": "output", "output": "out9"}}},
+            {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["out9", "picture"]}]})
+        assert done["ok"], done
+        state = a.json("/api/state")
+        v = next(v for v in state["viewers"] if v["id"] == "viewer9")
+        assert (v["follows_label"], v["shows"]) == ("Stage", "pattern9")
+        offered = instance(state, "viewer9")["outputs"]
+        assert {"name": "out9", "label": "Stage"} in offered
+        assert a.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "out9"}]})["ok"]
+        v = next(v for v in a.json("/api/state")["viewers"] if v["id"] == "viewer9")
+        assert (v["follows_label"], v["shows"]) == ("its wire (no Output out9)", None)
+    finally:
+        a.close()
+
+
 def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it_shows(tmp_path):
     needs_gl()
     a = App(tmp_path)
@@ -1108,8 +1131,8 @@ def test_a_shown_viewer_pane_gets_raw_frames_at_its_refresh_cap_and_runs_what_it
             {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["viewer1", "picture"]}]})
         assert done["ok"], done
         state = a.json("/api/state")
-        assert [v for v in state["viewers"] if v["id"] == "viewer1"] == [{"id": "viewer1", "name": "Viewer 1", "follows": "its_wire", "refresh_cap": 10.0,
-                                     "shows": "pattern9", "picks": False, "offered": 0, "sent": 0, "dropped": 0}]
+        assert [v for v in state["viewers"] if v["id"] == "viewer1"] == [{"id": "viewer1", "name": "Viewer 1", "follows": "its_wire", "follows_label": "its wire",
+                                     "refresh_cap": 10.0, "shows": "pattern9", "picks": False, "offered": 0, "sent": 0, "dropped": 0}]
         assert instance(state, "pattern9")["idle"]                  # no page shows viewer1 yet
         sock = viewer_socket(a)
         ws_text(sock, {"show": {"viewer1": [64, 64]}})

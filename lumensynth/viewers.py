@@ -7,6 +7,12 @@ in a pane on screen and sends it nowhere. Its `follows` parameter picks what it 
                  last (a preview message, a Take, a MIDI button...), or the instance clicked in
                  the page last (Host.choose_preview), whichever came later. Until either
                  happens, the first Bus router's Preview bus.
+  output         what is wired into the Output (Video Out, NDI Out, a Full Screen, any Output with
+                 a projector window: an instance with a send) its `output` parameter names by
+                 instance id (#401), so it shows what leaves that Output when an effect is put before
+                 it. When that Output is gone (removed, or `output` names none or no Output), it
+                 shows its wire, and lost() names the instance it can't follow. An Output's id
+                 change carries its followers with it (follow_rename).
 Its `refresh_cap` (fps, at most the Output rate) caps how often its pane is sent a frame
 (viewer_feed.py).
 
@@ -19,20 +25,61 @@ from . import routers
 
 VIEWER = "viewer"           # the Viewer module's id (and its host service's name)
 INPUT = "picture"           # its input
-FOLLOWS = ("its_wire", "last_preview")
-FOLLOWS_LABELS = {"its_wire": "its wire", "last_preview": "last preview"}
+OUTPUT = "output"           # the parameter naming the Output a Viewer following one follows
+NONE = "none"               # its default: no Output
+FOLLOWS = ("its_wire", "last_preview", "output")
+FOLLOWS_LABELS = {"its_wire": "its wire", "last_preview": "last preview"}    # (an Output's: its name)
 
 
 def is_viewer(inst):
     return VIEWER in inst.manifest.services
 
 
-def shows(inst, chosen):
+def is_output(inst):
+    return inst.send is not None
+
+
+def followed(inst, instances):
+    """The Output instance a Viewer following one follows, in `instances` ({id: graph.Instance}),
+    or None: it follows its wire, or the Output it names is gone."""
+    if inst.values.targets.get("follows") != "output":
+        return None
+    out = instances.get(inst.values.targets.get(OUTPUT))
+    return out if out is not None and is_output(out) else None
+
+
+def lost(inst, instances):
+    """The id a Viewer following an Output names but can't follow (no Output by that id: removed,
+    or another kind of instance),
+    or None (it follows one, names none, or doesn't follow an Output)."""
+    if inst.values.targets.get("follows") != "output" or followed(inst, instances) is not None:
+        return None
+    name = inst.values.targets.get(OUTPUT)
+    return None if name == NONE else name
+
+
+def shows(inst, chosen, instances):
     """(instance id, output port) a Viewer instance (graph.Instance) shows, or None:
-    `chosen` is the last Preview (LastPreview.source)."""
-    if inst.values.targets.get("follows") == "last_preview":
+    `chosen` is the last Preview (LastPreview.source); `instances` the graph's, for an Output it
+    follows (what is wired into the Output's main input, its first)."""
+    follows = inst.values.targets.get("follows")
+    if follows == "last_preview":
         return chosen
+    out = followed(inst, instances)
+    if out is not None:
+        main = out.manifest.inputs[0].id if out.manifest.inputs else None
+        return out.wires.get(main)
     return inst.wires.get(INPUT)
+
+
+def follow_rename(instances, old, new):
+    """Viewers naming Output `old` follow it under its new id `new` (another instance's id
+    change leaves them alone)."""
+    if old not in instances or not is_output(instances[old]):
+        return
+    for inst in instances.values():
+        if is_viewer(inst) and inst.values.targets.get(OUTPUT) == old:
+            inst.values.set(OUTPUT, [new])
 
 
 class LastPreview:

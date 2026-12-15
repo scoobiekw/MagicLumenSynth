@@ -29,6 +29,8 @@ from .edits import renumber
 from .manifest import ManifestError
 from .on_air import reach
 from .store import Library
+from .viewers import OUTPUT
+from .viewers import VIEWER
 
 LOOKS = "looks"                 # the folder in the settings folder
 LOOK_FORMAT = 1
@@ -128,8 +130,8 @@ def _fresh_name(inst, new_id, taken):
 def _add_edits(patch, instances, wires, fresh_names=False, offset=(0, 0)):
     """The add_instance and add_wire edits that add copies of `instances` and the `wires` between
     them to `patch` with new ids (renumber), and {old id: new id}. fresh_names: new display names
-    too (_fresh_name), and Followers of a copied instance's Measurements follow the copy; offset:
-    added to each position. Raises ManifestError for instances or wires that can't be added."""
+    too (_fresh_name), and Followers of a copied instance's Measurements follow the copy; a copied
+    Viewer following a copied Output follows the copy (#401); offset: added to each position. Raises ManifestError for instances or wires that can't be added."""
     if not (isinstance(instances, list) and instances and isinstance(wires, list)
             and all(isinstance(i, dict) and isinstance(i.get("id"), str) and isinstance(i.get("module"), str)
                     and isinstance(i.get("mods", {}), dict) for i in instances)):
@@ -140,6 +142,10 @@ def _add_edits(patch, instances, wires, fresh_names=False, offset=(0, 0)):
     if len(names) != len(instances):
         raise ManifestError("two of the boxes to add have the same id")
     copies = [{**copy.deepcopy(i), "id": names[i.get("id")]} for i in instances]
+    for new in copies:                                   # a Viewer copied with the Output it follows
+        params = new.get("params")
+        if new["module"] == VIEWER and isinstance(params, dict) and params.get(OUTPUT) in names:
+            params[OUTPUT] = names[params[OUTPUT]]
     if fresh_names:
         taken = {str(i.get("name", i.get("id"))).lower() for i in patch["instances"]}
         shown = {}                                       # {old display name: new}

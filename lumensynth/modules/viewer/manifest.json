@@ -7,7 +7,9 @@
   ],
   "outputs": [],
   "parameters": [
-    {"id": "follows", "type": "choice", "choices": ["its_wire", "last_preview"], "default": "its_wire", "group": "Viewer"},
+    {"id": "follows", "type": "choice", "choices": ["its_wire", "last_preview", "output"], "default": "its_wire", "group": "Viewer"},
+    {"id": "output", "type": "text", "default": "none", "group": "Viewer",
+     "shown_by": {"parameter": "follows", "in": ["output"]}, "tip": "The Output it follows: what is wired into it"},
     {"id": "refresh_cap", "type": "float", "unit": "fps", "whole": true, "range": [1, 60], "default": 30, "group": "Viewer"}
   ],
   "passes": [],

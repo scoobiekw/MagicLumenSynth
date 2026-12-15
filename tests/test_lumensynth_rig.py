@@ -121,10 +121,19 @@ def test_viewers_show_mixer_inputs_a_and_b_the_composition_and_the_last_preview(
     shows = {v["follows"] + ":" + "/".join(v["shows"]): v for v in viewers.values()}
     patch = host.patch()
     assert len(viewers) == 4
-    assert set(shows) == {"its_wire:routera/program", "its_wire:routerb/program", "its_wire:mixer/picture",
+    assert set(shows) == {"its_wire:routera/program", "its_wire:routerb/program", "output:mixer/picture",
                           "last_preview:" + chain_on(patch, "routera", 2) + "/picture"}   # Router A's Preview
     panes = [p for w in host.layout()["windows"] for p in json.dumps(w["root"]).split('"') if p.startswith("viewer:")]
     assert sorted(panes) == sorted("viewer:" + v for v in viewers)
+    assert viewers["composition"]["output"] == {"id": "output1", "name": "Video Out"}     # what leaves Video Out (#401)
+
+
+def test_an_effect_before_video_out_shows_in_the_composition_viewer(host):
+    frame(host, 0)
+    host.apply_edits([{"op": "insert_instance", "instance": {"module": "color", "id": "color1"},
+                       "on": ["output1", "picture"]}])
+    frame(host, 1)
+    assert host.viewers()["composition"]["shows"] == ("color1", "picture")
 
 
 def test_the_rigs_instances_have_names_a_performer_reads(host):
