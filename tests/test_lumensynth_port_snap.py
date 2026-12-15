@@ -86,7 +86,8 @@ def test_the_nearest_of_two_inputs_in_reach_wins():
 
 @pytest.mark.parametrize("k", [0.25, 0.5, 1, 2, 3])
 def test_every_port_has_a_target_at_least_16_screen_px_across(k):
-    assert run_js(DROP.format(row=ROW, k=k, dx=0, dy=0))["hit_px"] >= 16
+    # and never wider than the snap: a drop on a target is a drop it would snap from
+    assert 16 <= run_js(DROP.format(row=ROW, k=k, dx=0, dy=0))["hit_px"] <= 2 * 20
 
 
 def test_the_graph_draws_a_target_round_each_dot_and_drops_on_the_snapped_input():
@@ -101,6 +102,15 @@ def test_the_graph_draws_a_target_round_each_dot_and_drops_on_the_snapped_input(
     drag = pane[pane.index("function dragWire("):pane.index("function update(s)")]
     # compatible: what a drop accepted before (#434): any drawn input with a port of its own in the patch
     assert 'q.endsWith("/in") && real(' in drag
-    assert "nearestPort(inputs, p, SNAP / world.getScreenCTM().a)" in drag         # screen px, at any zoom
+    assert "nearestPort(inputs, p, SNAP / cam.k)" in drag                         # screen px, at any zoom
     assert 'classList.add("snap")' in drag and 'classList.remove("snap")' in drag
     assert "snap ? snap.key :" in drag                                            # the drop goes where it snapped
+    assert 'if (!moved && dir === "in") return select({wire: target.join("/")})' in drag   # a click picks its wire
+    # an unwired input has nothing to pick up: the press is the box's (moving it), not swallowed
+    assert re.search(r'if \(dir === "in" && !shown\.wires\.some\(.*\) return;', add_port)
+    # what the pointer lands on now is the target, not the dot: a library Group dropped on a port, a
+    # Group's port double-clicked
+    drop = pane[pane.index("function groupDrop("):]
+    drop = drop[:drop.index("\n  }\n")]
+    assert drop.count('t.classList.contains("port-hit")') == 2 and 'contains("port")' not in drop
+    assert 'if (!e.target.classList.contains("port-hit")) openGroup(b.id)' in pane

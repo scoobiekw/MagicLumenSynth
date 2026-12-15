@@ -5064,7 +5064,8 @@ const graphPane = (() => {
   }
   // a port's target and a dragged wire's snap (#434), in screen px, so they work at any zoom
   const HIT = 8, SNAP = 20;
-  const hitRadius = () => Math.max(HIT, HIT / cam.k);     // graph units: a 16 px circle or more
+  // graph units: a 16 px circle, or the dot's own when zoomed in further (never past SNAP)
+  const hitRadius = () => Math.max(5, HIT / cam.k);
   function nearestPort(list, p, radius) {   // of list ([{key, x, y}]) the one nearest p within radius, or null
     let best = null, d = radius;
     for (const q of list) {
@@ -5074,9 +5075,10 @@ const graphPane = (() => {
     return best;
   }
   function look(k, tx, ty) {
+    const was = cam.k;
     cam = {k: Math.min(ZOOM[1], Math.max(ZOOM[0], k)), tx, ty};
     world.setAttribute("transform", `translate(${cam.tx},${cam.ty}) scale(${cam.k})`);
-    if (boxesG) for (const h of boxesG.querySelectorAll(".port-hit")) h.setAttribute("r", hitRadius());
+    if (cam.k !== was && boxesG) for (const h of boxesG.querySelectorAll(".port-hit")) h.setAttribute("r", hitRadius());
     if (renaming) renaming.place();
   }
   function zoomAt(e, factor) {              // zoom about the pointer: what is under it stays there
@@ -5330,11 +5332,12 @@ const graphPane = (() => {
                                 "text-anchor": dir === "in" ? "start" : "end"});
     label.textContent = (p.name || p.id).replace(/_/g, " ");
     hit.onmousedown = e => {                // targets overlap when zoomed out: the box's port nearest the pointer
-      e.stopPropagation(); e.preventDefault();
-      if (b.id === IN || b.id === OUT) return;
+      if (e.button !== 0 || b.id === IN || b.id === OUT) return;
       const own = Object.keys(ports).filter(q => ports[q].id === b.id && q.endsWith(`/${dir}`));
-      const near = nearestPort(own.map(spot), point(e), hitRadius());
-      dragWire(near ? near.key : k, dir);
+      const near = nearestPort(own.map(spot), point(e), hitRadius()), from = near ? near.key : k;
+      if (dir === "in" && !shown.wires.some(w => key(w.to[0], w.to[1], "in") === from)) return;  // no wire to pick up: the box's press
+      e.stopPropagation(); e.preventDefault();
+      dragWire(from, dir, e);
     };
     const router = dir === "in" && !b.members && (STATE.instances || []).find(i => i.id === b.id && i.inputs);
     if (router && router.inputs.includes(p.id)) hit.addEventListener("contextmenu", e => {   // a Bus router input
@@ -5373,7 +5376,7 @@ const graphPane = (() => {
       : `${b.name} (id ${b.id}): double-click to rename` + (b.members ? "; double-click the box to open it" : "");
     head.append(tip);
     if (!edge) head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
-    if (b.members) g.addEventListener("dblclick", e => { if (!e.target.classList.contains("port")) openGroup(b.id); });
+    if (b.members) g.addEventListener("dblclick", e => { if (!e.target.classList.contains("port-hit")) openGroup(b.id); });
     if (b.members) g.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); groupMenu(e, b); });
     g.append(head, title, module, img, badge);
     let y = HEAD + THUMB_H + PORTS + ROW / 2;
@@ -5525,8 +5528,8 @@ const graphPane = (() => {
   function groupDrop(t) {                   // where a dragged library Group lands: {} the canvas, {on}, {into}, {swap}, or null
     if (t.classList.contains("hit")) return {on: t.dataset.to.split("/")};
     const box = t.closest && t.closest(".node.group-box");
-    if (box && !t.classList.contains("port")) return {swap: box.dataset.id};   // onto a Group: Swap
-    if (!(t.classList.contains("port") && t.dataset.dir === "in")) return {};
+    if (box && !t.classList.contains("port-hit")) return {swap: box.dataset.id};   // onto a Group: Swap
+    if (!(t.classList.contains("port-hit") && t.dataset.dir === "in")) return {};
     const [id, port] = t.dataset.key.split("/");
     if (id === IN || id === OUT) return null;
     const g = groupById(id);
@@ -5646,7 +5649,7 @@ const graphPane = (() => {
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
   const dotOf = k => boxesG.querySelector(`.port[data-key="${CSS.escape(k)}"]`);
-  function dragWire(k, dir) {               // from an output: wire it; from a wired input: rewire or unwire
+  function dragWire(k, dir, e) {            // from an output: wire it; from a wired input: rewire or unwire
     const [id, port] = k.split("/");
     let source = dir === "out" ? real(id, port, "out") : null, drawn = [id, port], target = null;
     if (dir === "in") {
@@ -5665,7 +5668,7 @@ const graphPane = (() => {
     const inputs = Object.keys(ports).filter(q => q.endsWith("/in") && real(...q.split("/", 2), "in")).map(spot);
     let snap = null;
     const pick = m => {
-      const p = point(m), q = nearestPort(inputs, p, SNAP / world.getScreenCTM().a);
+      const p = point(m), q = nearestPort(inputs, p, SNAP / cam.k);
       if ((q && q.key) !== (snap && snap.key)) {
         if (snap) dotOf(snap.key).classList.remove("snap");
         if (q) dotOf(q.key).classList.add("snap");
@@ -5673,7 +5676,11 @@ const graphPane = (() => {
       }
       return q || p;
     };
-    const move = m => line.setAttribute("d", curve(a, pick(m)));
+    let moved = false;
+    const move = m => {
+      moved = moved || Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) >= 3;
+      line.setAttribute("d", curve(a, pick(m)));
+    };
     const up = m => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up);
       pick(m);
@@ -5684,6 +5691,7 @@ const graphPane = (() => {
       const over_ = (snap ? snap.key : over || "").split("/");
       const into = over_.length > 2 ? real(over_[0], over_[1], "in") : null;      // a Group port: its member's
       const same = into && target && into[0] === target[0] && into[1] === target[1];
+      if (!moved && dir === "in") return select({wire: target.join("/")});     // a click: its wire, as on the wire
       const edits = [];
       if (dir === "in" && !same) edits.push({op: "remove_wire", to: target});
       if (into && !same) edits.push({op: "add_wire", from: source, to: into});
