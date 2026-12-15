@@ -92,6 +92,7 @@ def label(before, edits, after=None):
     Pattern 3 to Mix", "Move 2 boxes". `before`: the patch as it was before it; `after`, if given,
     as it is after (so an instance added without an id is named as it was numbered)."""
     edits = [e for e in edits if isinstance(e, dict)]
+    edits = [e for e in edits if not e.get("pin")] or edits     # node_graph.pins: not what it did
     grouped = groups.label(before, edits)
     if grouped is not None:
         return grouped

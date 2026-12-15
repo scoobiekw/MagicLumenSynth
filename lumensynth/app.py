@@ -106,7 +106,9 @@ HTTP API (JSON in and out):
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame", "added":
                               the ids of the instances it added} (the frame: in every frame after
-                              it) or {"ok": false, "error"}: nothing changed.
+                              it) or {"ok": false, "error"}: nothing changed. A batch that gives
+                              a box a position pins the boxes without one where they are drawn
+                              (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
   POST /api/scan              a camera-mapping scan (#342, scanner.py): {"action": "start", "mapping",
@@ -1420,7 +1422,9 @@ class App:
 
         def apply():
             before = set(ids())
-            self.host.apply_edits(edits)
+            with self.host.lock:            # a box given a position: the boxes without one stay put (#436)
+                pinned = node_graph.pins(self.host) + edits if node_graph.positions(edits) else edits
+                self.host.apply_edits(pinned)
             return self.frame, [i for i in ids() if i not in before]
         ok, result = self.on_frame_thread(apply)
         if not ok:
