@@ -572,9 +572,9 @@ class MilkService:
         self.black = ctx.texture((1, 1), 4, dtype="f1", data=bytes(4))
         self.black3d = ctx.texture3d((1, 1, 1), 4, dtype="f1", data=bytes(4))
         p = self.programs
-        p["draw"] = ctx.program(vertex_shader=STORED_VERTEX, fragment_shader=DRAW_FRAGMENT)
-        p["blur"] = ctx.program(vertex_shader=FULL_VERTEX, fragment_shader=BLUR_FRAGMENT)
-        p["convert"] = ctx.program(vertex_shader=CONVERT_VERTEX, fragment_shader=CONVERT)
+        p["draw"] = self.graph.program(vertex_shader=STORED_VERTEX, fragment_shader=DRAW_FRAGMENT)
+        p["blur"] = self.graph.program(vertex_shader=FULL_VERTEX, fragment_shader=BLUR_FRAGMENT)
+        p["convert"] = self.graph.program(vertex_shader=CONVERT_VERTEX, fragment_shader=CONVERT)
         self.draw_vbo = ctx.buffer(reserve=8 * 4 * 4096, dynamic=True)
         self.draw_vao = ctx.vertex_array(p["draw"], [(self.draw_vbo, "2f 4f 2f", "in_pos", "in_color", "in_uv")])
         self.empty_vaos = {k: ctx.vertex_array(p[k], []) for k in ("blur", "convert")}
@@ -593,7 +593,6 @@ class MilkService:
         self.mesh_vao = ctx.vertex_array(p["warp"], [(self.mesh_vbo, "2f", "in_pos")], self.mesh_ibo)
         self.comp_vao = ctx.vertex_array(p["comp"], [])
         self.uses_blur = any("GetBlur" in c or "sampler_blur" in c for c in (self.warp_code, self.comp_code))
-        self.graph.compiles += len(p)
         self.ready = True
 
     def _program(self, key, hlsl, default, main, vertex):
@@ -602,7 +601,7 @@ class MilkService:
         if hlsl:
             try:
                 code = milkdrop_hlsl.translate(hlsl)
-                self.programs[key] = self.ctx.program(vertex_shader=vertex, fragment_shader=fragment(code, main))
+                self.programs[key] = self.graph.program(vertex_shader=vertex, fragment_shader=fragment(code, main))
                 return code
             except (milkdrop_hlsl.HlslError, moderngl.Error) as e:
                 why = str(e).strip().splitlines()
@@ -610,7 +609,7 @@ class MilkService:
                 log.warning("%s: its %s shader didn't translate, MilkDrop's fixed one runs instead: %s",
                             self.instance.manifest.name if self.instance else "a preset", key, e)
         try:
-            self.programs[key] = self.ctx.program(vertex_shader=vertex, fragment_shader=fragment(default, main))
+            self.programs[key] = self.graph.program(vertex_shader=vertex, fragment_shader=fragment(default, main))
         except moderngl.Error as e:
             raise moderngl.Error(f"the {'per-pixel code' if key == 'warp' else key} didn't compile: {e}") from None
         return default
@@ -1076,7 +1075,8 @@ class MilkService:
                 self.frame_vars = None                              # another preset's code: init again
 
     def release(self):
-        objs = [*self.programs.values(), *self.samplers.values(), *self.textures.values()]
+        self.graph.give_back(*self.programs.values())
+        objs = [*self.samplers.values(), *self.textures.values()]
         for tex, fbo in self.frames:
             objs += [fbo, tex]
         for b in self.blurs:

@@ -209,15 +209,15 @@ void main()
 class Writer:
     """The pass that writes a frame into a ring's layer: one per graph, compiled when first used."""
 
-    def __init__(self, ctx):
-        self.program = ctx.program(vertex_shader=WRITE_VERTEX, geometry_shader=WRITE_GEOMETRY,
-                                   fragment_shader=WRITE_FRAGMENT)
-        self.vao = ctx.vertex_array(self.program, [])
-        self.program["source"].value = 0
+    def __init__(self, graph):
+        self.graph = graph
+        self.program = graph.program(vertex_shader=WRITE_VERTEX, geometry_shader=WRITE_GEOMETRY,
+                                     fragment_shader=WRITE_FRAGMENT)
+        self.vao = graph.ctx.vertex_array(self.program, [])
 
     def release(self):
         self.vao.release()
-        self.program.release()
+        self.graph.give_back(self.program)
 
 
 class Ring:
@@ -259,6 +259,7 @@ class Ring:
         """Write the texture `source` (a wire's; None: unplugged) as this frame's."""
         p = writer.program
         p["layer"].value = self.now
+        p["source"].value = 0
         p["plugged"].value = int(source is not None)
         p["halved"].value = int(half(self.precision))
         p["encoded"].value = int(srgb(self.precision))

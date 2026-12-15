@@ -260,16 +260,15 @@ class ShaderService:
         self.programs, self.vaos = [], []
         for n, p in enumerate(shader.passes):
             try:
-                prog = ctx.program(vertex_shader=p.vertex, fragment_shader=p.fragment)
+                prog = self.graph.program(vertex_shader=p.vertex, fragment_shader=p.fragment)
             except moderngl.Error as e:
                 which = f"pass {n + 1} ({p.target})" if len(shader.passes) > 1 else "the shader"
                 raise moderngl.Error(f"{which} didn't compile: {e}") from None
             self.programs.append(prog)
             self.vaos.append(ctx.vertex_array(prog, []))
-        self.graph.compiles += len(self.programs)
-        self.convert = ctx.program(vertex_shader=FULL_SCREEN, fragment_shader=CONVERT)
+        self.convert = self.graph.program(vertex_shader=FULL_SCREEN, fragment_shader=CONVERT)
         self.convert_vao = ctx.vertex_array(self.convert, [])
-        self.audio_convert = ctx.program(vertex_shader=FULL_SCREEN, fragment_shader=AUDIO_CONVERT)
+        self.audio_convert = self.graph.program(vertex_shader=FULL_SCREEN, fragment_shader=AUDIO_CONVERT)
         self.audio_convert_vao = ctx.vertex_array(self.audio_convert, [])
         self.black = ctx.texture((1, 1), 4, dtype="f1", data=bytes(4))
         for name, path in shader.imported:
@@ -542,15 +541,17 @@ class ShaderService:
         self.frames, self.last_time, self.origin, self.fired, self.times = 0, None, None, {}, []
 
     def release(self):
-        for objs in (self.programs or [], self.vaos, self.converted.values(), self.resampled.values(),
+        for objs in (self.vaos, self.converted.values(), self.resampled.values(),
                      self.images.values(), self.samplers.values()):
             for obj in objs:
                 obj.release()
         for buf in self.buffers.values():
             buf.release()
-        for obj in (self.convert, self.convert_vao, self.audio_convert, self.audio_convert_vao, self.black):
+        for obj in (self.convert_vao, self.audio_convert_vao, self.black):
             if obj is not None:
                 obj.release()
+        self.graph.give_back(*(self.programs or []), self.convert, self.audio_convert)
+        self.convert = self.audio_convert = self.convert_vao = self.audio_convert_vao = self.black = None
         self.programs, self.vaos, self.buffers, self.converted, self.images, self.samplers = None, [], {}, {}, {}, {}
         self.resampled, self.audio = {}, {}
 

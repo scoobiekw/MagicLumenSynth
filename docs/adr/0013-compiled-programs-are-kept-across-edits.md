@@ -16,9 +16,12 @@ sets over a thousand). Two users of one program object would each find the other
 
 ## Decision
 
-- The Host has one `Programs` (`lumensynth/programs.py`) for the life of its GL context. A
-  program is kept under its whole source: every argument given to `Context.program` (the vertex
-  and fragment text with the prelude, the includes and the output variant already in it).
+- The Host has one `Programs` (`lumensynth/programs.py`) for the life of its GL context, shared
+  by everything a graph draws with: its instances' passes and the programs its services compile
+  for themselves (an imported shader's passes, a MilkDrop preset's, a Mapping's, a Combine's, a
+  Key's, an Output's encode pass, the history writer). A program is kept under its whole source:
+  every argument given to `Context.program` (the vertex and fragment text with the prelude, the
+  includes and the output variant already in it).
 - **Within a graph, each instance has a program object of its own**, as before. Two instances
   of one module never share uniform state, and the per-frame saving of `_set` stays. The second
   instance of a module costs one compile (the driver's own cache makes it a cheap one).
@@ -26,13 +29,14 @@ sets over a thousand). Two users of one program object would each find the other
   graph's program objects (`Programs.take`: one another holder has and this holder hasn't), so
   it compiles only what is new: a new instance's pass, or a pass for a set of outputs not drawn
   before.
-- For the moment both graphs hold an object, its uniforms go by claim: an instance claims its
-  programs before it sets uniforms and draws (`Graph._claim`), and when another instance has
-  drawn with one since, it sets every uniform again: the values it has sent, and the rest as the
-  program was compiled. So the new graph's warm-up starts from a program as a new one, and if
-  the new graph is given up (its warm-up failed) the running graph's next frame puts its own
-  values back. A holder that doesn't claim (an Output's encode pass) sets every uniform before
-  each draw.
+- A program handed on is as compiled: `take` sets its uniforms back to their defaults. While
+  both graphs hold an object, an instance's pass goes by claim: it claims its programs before it
+  sets uniforms and draws (`Graph._claim`), and when another has drawn with one since, it sets
+  every uniform again: the values it has sent, and the rest as compiled. So if the new graph is
+  given up (its warm-up failed), the running graph's next frame puts its own values back.
+- **A service sets every uniform its shader reads before each draw**, skipping none because it
+  was sent before and setting none anywhere else, so it needs no claim. This is the rule a new
+  service's pass must keep (`Graph.program`).
 - **Lifetime**: a program no graph holds is a spare for `programs.KEEP` (4) edits, then
   released. Undo, or wiring an output back up, within those edits compiles nothing; a removed
   module's program does not outlive four more edits. The Host releases every spare when it ends.
@@ -50,7 +54,7 @@ sets over a thousand). Two users of one program object would each find the other
 
 ## Not covered
 
-Programs the services compile for themselves (an imported shader's passes, a MilkDrop preset's,
-a Mapping's, a Key's) are still compiled in each new graph; they can take theirs from `Programs`
-the same way. Program binaries on disk, and the slow first frame after a patch loads, are other
-tickets.
+Programs that don't belong to a graph are compiled where they are used, once: the Viewers'
+downscale pass, the receivers' YUV pass, the projector and Full Screen windows' (contexts of
+their own), and File > Paste Shadertoy shader's compile check, which must compile to report.
+Program binaries on disk, and the slow first frame after a patch loads, are other tickets.

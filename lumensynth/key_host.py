@@ -138,7 +138,7 @@ class KeyService:
     def __init__(self, graph):
         self.graph = graph
         ctx = graph.ctx
-        self.readback = Readback(ctx, graph.size)
+        self.readback = Readback(graph)
         self.mattes = [ctx.texture(graph.size, 1, dtype="f2") for _ in range(2)]
         for t in self.mattes:
             t.filter = (moderngl.NEAREST, moderngl.NEAREST)
@@ -147,8 +147,8 @@ class KeyService:
         self.plate_fbo = ctx.framebuffer(color_attachments=[self.plate_texture])
         self.plated = False
         lumen_key = shared_shader(LUMEN_KEY)
-        self.matte_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + lumen_key + MATTE)
-        self.spread_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + SPREAD)
+        self.matte_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + lumen_key + MATTE)
+        self.spread_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + SPREAD)
         self.matte_vao = ctx.vertex_array(self.matte_program, [])
         self.spread_vao = ctx.vertex_array(self.spread_program, [])
         self._fired = None                  # the plate Triggers' counts, as last seen
@@ -254,6 +254,6 @@ class KeyService:
 
     def release(self):
         self.readback.release()
-        for obj in (self.matte_vao, self.spread_vao, self.matte_program, self.spread_program,
-                    *self.matte_fbos, *self.mattes, self.plate_fbo, self.plate_texture):
+        for obj in (self.matte_vao, self.spread_vao, *self.matte_fbos, *self.mattes, self.plate_fbo, self.plate_texture):
             obj.release()
+        self.graph.give_back(self.matte_program, self.spread_program)

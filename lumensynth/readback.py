@@ -33,13 +33,14 @@ void main() {
 
 
 class Readback:
-    def __init__(self, ctx, size):
-        w, h = size
+    def __init__(self, graph):
+        ctx, (w, h) = graph.ctx, graph.size
+        self.graph = graph
         self.step = max(1, -(-w // tracking.WORK_WIDTH))     # tracking.shrink's whole steps
         self.small_size = (max(1, w // self.step), max(1, h // self.step))
         self.texture = ctx.texture(self.small_size, 4, dtype="f1")
         self.fbo = ctx.framebuffer(color_attachments=[self.texture])
-        self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + SHRINK)
+        self.program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + SHRINK)   # (programs.py)
         self.vao = ctx.vertex_array(self.program, [])
         reserve = self.small_size[0] * self.small_size[1] * 4
         self.buffers = [ctx.buffer(reserve=reserve) for _ in range(2)]
@@ -74,5 +75,6 @@ class Readback:
         return frame
 
     def release(self):
-        for obj in (self.vao, self.program, self.fbo, self.texture, *self.buffers):
+        for obj in (self.vao, self.fbo, self.texture, *self.buffers):
             obj.release()
+        self.graph.give_back(self.program)

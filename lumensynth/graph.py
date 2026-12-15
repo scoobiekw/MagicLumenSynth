@@ -440,22 +440,32 @@ class Graph:
         """The sampler uniforms of a module in texture-unit order, with the port they read."""
         return {**{"in_" + p.id: p.id for p in m.inputs}, **{"field_" + p.id: p.id for p in m.parameters if p.field}}
 
-    def _program(self, fragment):
-        """A program of a pass with `fragment` (its whole text), from the kept programs
-        (programs.py): another graph's if one has it, else compiled now (raises moderngl.Error)."""
+    def program(self, **source):
+        """A program of `source` (Context.program's arguments) from the kept programs
+        (programs.py): another graph's if one has it, else compiled now (raises moderngl.Error).
+        For this graph's passes and its services': a service sets every uniform its shader reads
+        before each draw, and gives the program back (give_back) when it is done with it."""
         compiled = self.programs.compiled
         try:
-            return self.programs.take(self, vertex_shader=VERTEX, fragment_shader=fragment)
+            return self.programs.take(self, **source)
         finally:
             self.compiles += self.programs.compiled - compiled
+
+    def give_back(self, *programs):
+        """This graph is done with `programs` (from program(); a None is passed over)."""
+        for program in programs:
+            if program is not None:
+                self.programs.give_back(self, program)
+
+    def _program(self, fragment):
+        """A program of a pass with `fragment` (its whole text)."""
+        return self.program(vertex_shader=VERTEX, fragment_shader=fragment)
 
     def _release_pass(self, inst):
         for obj in (inst.fbo, inst.vao, *inst.port_fbos.values(), *(vao for _, vao in inst.prepasses)):
             if obj is not None:
                 obj.release()
-        for program in (inst.program, *(program for program, _ in inst.prepasses)):
-            if program is not None:
-                self.programs.give_back(self, program)
+        self.give_back(inst.program, *(program for program, _ in inst.prepasses))
         inst.fbo = inst.vao = inst.program = None
         inst.port_fbos, inst.prepasses, inst.uniforms, inst.sent = {}, [], None, None
 
@@ -653,7 +663,7 @@ class Graph:
             if ring is None or (h.of == "output") != output:
                 continue
             if self._writer is None:
-                self._writer = history.Writer(self.ctx)
+                self._writer = history.Writer(self)
             if output:
                 source = inst.outputs[h.port or inst.manifest.outputs[0].id].texture
             else:
