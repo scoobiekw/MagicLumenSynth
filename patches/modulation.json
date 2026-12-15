@@ -2,6 +2,7 @@
   "format": 4,
   "name": "Modulation: LFOs and a Tracker",
   "description": "Modulators without a camera: two LFOs a quarter cycle apart move a spot, a Tracker measures where it is, and Followers of its x and y steer the fringes and the wedge. Swap the spot for a camera to play it by hand.",
+  "category": "Control and timing",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

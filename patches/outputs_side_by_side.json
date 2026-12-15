@@ -2,6 +2,7 @@
   "format": 5,
   "name": "Outputs: Full Screen and Video Out side by side",
   "description": "One Matrix sends two pictures out at once: output 1 to a projector (Full Screen; choose its display) and output 2 to another app over Spout or Syphon (Video Out). Each Viewer follows one Output, so you see what each sends.",
+  "category": "Routing and outputs",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

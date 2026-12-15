@@ -8,8 +8,10 @@ patch** starts an empty one.
 These are notes for developers. The guides for users, one per patch (what each teaches, how and
 why it's built, and what to try, in a suggested order), are in [`docs/patches/`](../docs/patches/README.md).
 Each patch file's `"description"` is what the app shows of it: File > Open patch's tooltip, and a
-dialog when it opens, whose **Read the guide** opens its guide on GitHub.
-`tests/test_lumensynth_patch_guides.py` checks every patch here has both.
+dialog when it opens, whose **Read the guide** opens its guide on GitHub. Its `"category"` is the
+submenu of **File > Open patch** it is listed in: one of `bundled.CATEGORIES` (Pictures and
+effects, Live input, Control and timing, Routing and outputs, Projection mapping).
+`tests/test_lumensynth_patch_guides.py` checks every patch here has all three.
 
 ## `interference_and_polarization.json`: Interference and polarization
 

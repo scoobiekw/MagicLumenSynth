@@ -2,6 +2,7 @@
   "format": 4,
   "name": "Video effects rack: another app's picture",
   "description": "Another app's video through MagicLumenSynth's effects: Texture In (Spout or Syphon) or NDI In, picked by a Bus Router, then graded and mirrored. Viewers stay black until a source appears.",
+  "category": "Live input",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

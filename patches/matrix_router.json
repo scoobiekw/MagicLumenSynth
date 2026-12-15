@@ -2,6 +2,7 @@
   "format": 4,
   "name": "Matrix router: sources to screens",
   "description": "A Matrix router: four sources, three outputs standing for three screens. One input can feed several outputs, and an LFO steps the centre screen's crosspoint through inputs 1, 2 and 3 on the beat.",
+  "category": "Routing and outputs",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

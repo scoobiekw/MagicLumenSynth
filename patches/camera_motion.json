@@ -2,6 +2,7 @@
   "format": 4,
   "name": "Camera: motion and flow",
   "description": "Motion and optical flow: the Tracker keys what changed since the last frame and measures which way it moved. Wave across to grow or shrink the rings, up and down to shift their colours, circle your hand to stir the kaleidoscope.",
+  "category": "Live input",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

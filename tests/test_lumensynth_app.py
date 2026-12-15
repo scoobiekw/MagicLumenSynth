@@ -1345,6 +1345,7 @@ def test_the_page_saves_lists_and_opens_patches_and_starts_a_new_one(tmp_path):
         assert a.post("/api/patch/open", {"name": "Gig one", "bundled": True})["ok"] is False   # not a bundled one
         menu_file = next(m for m in a.json("/api/menu?window=main")["menus"] if m["id"] == "file")
         opens = next(i for i in menu_file["items"] if i.get("label") == "Open patch")["items"]
+        opens = [i for o in opens for i in o.get("items", [o])]                   # the bundled ones' submenus
         assert {"label": "Starter rig", "action": "patch_open", "args": {"name": "Starter rig", "bundled": True}}.items() \
             <= next(i for i in opens if i.get("label") == "Starter rig").items()
         mms = next(i for i in opens if i.get("label") == "Magic Moire Studio")

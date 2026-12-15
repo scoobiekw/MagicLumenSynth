@@ -2,6 +2,7 @@
   "format": 4,
   "name": "Light: thin film, beats and stacked retarders",
   "description": "More light physics: a draining soap film's colours, two spectral lines beating, a quartz wedge, and three retarders stacked so two wedges cancel. Watch the stack's bands sweep as an LFO pulls the wedges out of step.",
+  "category": "Pictures and effects",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

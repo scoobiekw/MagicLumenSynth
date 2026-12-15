@@ -2,6 +2,7 @@
   "format": 5,
   "name": "Clock: a show synced to the beat",
   "description": "An LFO on every division of the master clock, from 1/16 of a beat to 16 bars, so the whole show loops every 16 bars; two Bus Routers whose Takes land on the next bar, and a Mixer whose Auto waits for the bar and fades over one. Tap the tempo.",
+  "category": "Control and timing",
   "stage_white": 5200.0,
   "layout": {
     "windows": [
