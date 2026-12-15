@@ -250,6 +250,7 @@ from . import combine as combine_module
 from . import first_run
 from . import groups
 from . import history as history_module
+from . import keys
 from . import layout
 from . import logfile
 from . import mapping as mapping_module
@@ -836,6 +837,7 @@ class App:
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
+                "keys": keys.table(),       # the Global keys work before the menu loads (the menu keeps it fresh)
                 "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),

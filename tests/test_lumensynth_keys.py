@@ -57,7 +57,7 @@ def test_inside_one_scope_a_key_does_one_thing():
 def test_the_global_scope_holds_the_keys_that_act_whatever_has_the_focus():
     globals_ = {a.id: a.keys for a in keys.ACTIONS if a.scope == keys.GLOBAL}
     assert globals_ == {"patch_new": ("Mod+N",), "save": ("Mod+S",), "save_as": ("Mod+Shift+S",),
-                        "fullscreen": ("F11",), "outputs_toggle": ("Mod+Shift+D",), "blackout": ("Mod+Shift+B",)}
+                        "fullscreen": ("F11",), "outputs_toggle": ("Ctrl+Shift+D",), "blackout": ("Ctrl+Shift+B",)}
 
 
 def test_every_global_action_has_a_handler_in_the_page():
@@ -131,6 +131,9 @@ def test_a_full_screen_window_takes_its_keys_from_the_table(monkeypatch):
     assert calls == ["d"]
     assert keys.glfw_binding("Mod+Shift+B", Glfw, mac=True) == (Glfw.KEY_B, Glfw.MOD_SUPER | Glfw.MOD_SHIFT)
     assert keys.glfw_binding("F11", Glfw, mac=False) == (Glfw.KEY_F11, 0)
+    monkeypatch.setattr(sys, "platform", "darwin")                              # Ctrl+Shift+D on a Mac too
+    on_key(None, Glfw.KEY_D, 0, Glfw.PRESS, ctrl_shift)
+    assert calls == ["d", "d"]
 
 
 # --- The page's matching, under Node
@@ -164,6 +167,8 @@ def test_the_page_matches_keys_as_the_table_says():
         {"e": {"key": "B", "code": "KeyB", "ctrlKey": True, "shiftKey": True, "repeat": True}},  # held: once
         {"e": {"key": "F11", "code": "F11"}},                                                   # fullscreen
         {"e": {"key": "n", "code": "KeySemicolon", "ctrlKey": True}},                           # by character
+        {"e": {"key": "ы", "code": "KeyS", "ctrlKey": True}},                                   # Russian: by place
+        {"e": {"key": "B", "code": "KeyB", "ctrlKey": True, "shiftKey": True}, "mac": True},    # Ctrl, on a Mac too
         {"e": {"key": "d", "code": "KeyD", "ctrlKey": True}},                                   # graph's, not global
         {"e": {"key": "d", "code": "KeyD", "ctrlKey": True}, "scopes": ["node_graph"]},
         {"e": {"key": "Backspace", "code": "Backspace"}, "scopes": ["node_graph"]},
@@ -171,7 +176,7 @@ def test_the_page_matches_keys_as_the_table_says():
         {"typing": {"tagName": "DIV", "isContentEditable": False}},
     ]
     assert run_js(cases) == ["save", "save_as", None, None, "save", None, "blackout", None, "fullscreen",
-                             "patch_new", None, "graph_duplicate", "delete_selected", True, True, False]
+                             "patch_new", "save", "blackout", None, "graph_duplicate", "delete_selected", True, True, False]
 
 
 def test_digits_match_by_the_key_not_the_character():

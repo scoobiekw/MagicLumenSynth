@@ -86,7 +86,7 @@ def test_the_fade_is_a_setting_kept_in_the_settings_folder(tmp_path):
 # --- Help lists it
 
 def test_help_lists_the_key_and_the_osc_address():
-    assert keys.keys_of("blackout") == ["Mod+Shift+B"] and keys.BY_ID["blackout"].scope == keys.GLOBAL
+    assert keys.keys_of("blackout") == ["Ctrl+Shift+B"] and keys.BY_ID["blackout"].scope == keys.GLOBAL
     assert any(k == "Ctrl+Shift+B" and "Blackout" in says for k, says in menu.shortcuts())
     assert any(line.startswith("/lumensynth/blackout") for line in osc.ADDRESS_HELP)
 

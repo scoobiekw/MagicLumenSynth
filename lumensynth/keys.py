@@ -47,10 +47,12 @@ ACTIONS = (
     Action("save", "Save", GLOBAL, ("Mod+S",)),
     Action("save_as", "Save as", GLOBAL, ("Mod+Shift+S",)),
     Action("fullscreen", "Fullscreen", GLOBAL, ("F11",)),
+    # Ctrl, not Mod, on a Mac too: the way back from a Full Screen over the app's own display, as
+    # every message about it says (screens.py, the page's coverOk)
     Action("outputs_toggle", "Full Screen outputs off, and on again (also on a Full Screen window)", GLOBAL,
-           ("Mod+Shift+D",)),
+           ("Ctrl+Shift+D",)),
     Action("blackout", "Blackout: every Output fades to black over File > Settings' beats, and back "
-                       "(whatever has the focus; also on a Full Screen window)", GLOBAL, ("Mod+Shift+B",)),
+                       "(whatever has the focus; also on a Full Screen window)", GLOBAL, ("Ctrl+Shift+B",)),
     Action("delete_selected", "Delete the selected boxes or wire", NODE_GRAPH, ("Delete", "Backspace")),
     Action("graph_copy", "Copy the node graph's selected boxes (while it has the focus)", NODE_GRAPH, ("Mod+C",)),
     Action("graph_paste", "Paste boxes into the node graph, at the pointer", NODE_GRAPH, ("Mod+V",)),
@@ -106,13 +108,20 @@ def shortcut(action):
     return display(a.keys[0]) if a and a.keys else None
 
 
+GLFW_NAMES = {"ArrowUp": "UP", "ArrowDown": "DOWN", "ArrowLeft": "LEFT", "ArrowRight": "RIGHT", "PageUp": "PAGE_UP",
+              "PageDown": "PAGE_DOWN", "Quote": "APOSTROPHE", "Backquote": "GRAVE_ACCENT", "BracketLeft": "LEFT_BRACKET",
+              "BracketRight": "RIGHT_BRACKET"}
+
+
 def glfw_binding(binding, glfw, mac=None):
-    """(key, mods) as a GLFW key callback gets them, for a binding of a letter, digit or F-key."""
+    """(key, mods) as a GLFW key callback gets them. GLFW names a key by its place on a US keyboard,
+    so on a Full Screen window a letter goes by where it is, not what is printed on it; a digit is
+    the top row's."""
     mac = on_mac() if mac is None else mac
     *mods, key = binding.split("+")
     bits = {"Mod": glfw.MOD_SUPER if mac else glfw.MOD_CONTROL, "Ctrl": glfw.MOD_CONTROL,
             "Alt": glfw.MOD_ALT, "Shift": glfw.MOD_SHIFT, "Meta": glfw.MOD_SUPER}
-    code = getattr(glfw, "KEY_" + {"Space": "SPACE", "Delete": "DELETE", "Escape": "ESCAPE"}.get(key, key.upper()))
+    code = getattr(glfw, "KEY_" + GLFW_NAMES.get(key, key.upper()))
     out = 0
     for m in mods:
         out |= bits[m]

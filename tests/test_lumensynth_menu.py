@@ -4,10 +4,18 @@ by the page, which keeps no copy of them. The App serves it at GET /api/menu (te
 import os
 import sys
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from lumensynth import menu  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def not_a_mac(monkeypatch):
+    """The shortcut labels name Ctrl as Windows and Linux do (on a Mac, Cmd: keys.display)."""
+    monkeypatch.setattr(sys, "platform", "win32")
 
 LAYOUT = {"windows": [{"id": "main", "root": {"split": "row", "sizes": [0.5, 0.5],
                                               "children": [{"pane": "clock"}, {"pane": "viewer:viewer1"}]}},

@@ -2254,17 +2254,20 @@ function renderFps(f) {
 // too); the panes' keys join it in #452 and #453. An Action with no handler of its own runs the
 // menu item of that action, if this window's menu has it, enabled.
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
-function isTyping(t) {      // a field the key types into: there only the Global scope's keys act
+function isTyping(t) {      // a field the key types into: no pane's or Performing key acts there
   return !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
 }
 // Whether a keydown is `binding` (keys.py: "Mod+Shift+S"): exactly its modifiers held (Mod: Cmd
 // on a Mac, else Ctrl); a letter by the character, a digit by the key (top row or number pad),
-// a named key by e.code.
+// a named key by e.code. A letter goes by its place (e.code) only on a layout whose key isn't a
+// Latin letter (Russian, Greek), as the browsers' own Ctrl+C does.
 function keyMatches(binding, e, mac) {
   const parts = binding.split("+"), key = parts.pop(), has = m => parts.includes(m);
   const ctrl = has("Ctrl") || (has("Mod") && !mac), meta = has("Meta") || (has("Mod") && mac);
   if (!!e.ctrlKey !== ctrl || !!e.metaKey !== meta || !!e.altKey !== has("Alt") || !!e.shiftKey !== has("Shift")) return false;
-  if (/^[A-Z]$/.test(key)) return (e.key || "").toUpperCase() === key;
+  if (/^[A-Z]$/.test(key)) {                // a layout without Latin letters: by the key's place
+    return /^[a-z]$/i.test(e.key || "") ? e.key.toUpperCase() === key : e.code === "Key" + key;
+  }
   if (/^[0-9]$/.test(key)) return e.code === "Digit" + key || e.code === "Numpad" + key;
   return e.code === key;
 }
@@ -2307,7 +2310,7 @@ let lastBusRouter = null;       // the Bus router selected or used last (perform
 function performKey(e, router) {           // router: the Bus router's instance (state's), or null
   const t = e.target;
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return null;
-  if (/INPUT|SELECT|TEXTAREA/.test(t.tagName) || t.isContentEditable || (t.closest && t.closest("dialog"))) return null;
+  if (isTyping(t) || (t.closest && t.closest("dialog"))) return null;
   if (e.code === "KeyT" && !e.shiftKey) return t.closest && t.closest(".map-stage") ? null : [CFG.control.tap];
   if (!router) return null;
   if (e.code === "Space" && !e.shiftKey) return [paramAddress(router.id, "take"), 1];
@@ -2389,6 +2392,7 @@ async function boot() {
   $("tap").onclick = () => send(CFG.control.tap);
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
+  keyBindings.set(CFG.keys);                          // until the menu brings it, kept fresh
   keyBindings.on("outputs_toggle", () => send(CFG.control.fullscreen_toggle));     // Resolume's key
   keyBindings.on("blackout", () => send(CFG.control.blackout));
   keyBindings.start();
@@ -5491,7 +5495,7 @@ const graphPane = (() => {
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
     // Tab opens the selected Group, else the add menu at the pointer, ready to type (#435); Esc goes back out of a Group
     view.addEventListener("keydown", e => {
-      if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Tab" && !e.shiftKey && selected.size === 1 && groupById([...selected][0])) {
         e.preventDefault(); e.stopPropagation(); openGroup([...selected][0]);
       } else if (e.key === "Tab" && !e.shiftKey && graph) {
@@ -5499,13 +5503,13 @@ const graphPane = (() => {
       } else if (e.key === "Escape" && opened) { e.preventDefault(); e.stopPropagation(); openGroup(null); }
     });
     view.addEventListener("keydown", e => {
-      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !isTyping(e.target)) {
         e.preventDefault(); e.stopPropagation(); fitAll();
       }
     });
     root.addEventListener("keydown", e => {   // the pane's own Undo and Redo (a Mapping's are its pane's)
       const k = e.key.toLowerCase();
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTyping(e.target)) return;
       if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
       else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
     });
@@ -5544,15 +5548,15 @@ const graphPane = (() => {
     });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
-          && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
+          && !isTyping(e.target)) { e.preventDefault(); removeSelected(); }
       else if (e.key.toLowerCase() === "b" && !e.ctrlKey && !e.metaKey && !e.altKey && selected.size
-               && root.closest("#tiles") && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+               && root.closest("#tiles") && !isTyping(e.target)) {
         e.preventDefault(); bypassSelected();         // #397: in and out with one key
       }
     });
     // Copy, Paste and Duplicate while the graph has the focus (elsewhere the keys are the page's)
     view.addEventListener("keydown", e => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTyping(e.target)) return;
       const k = e.key.toLowerCase();
       if (k === "c" && !e.shiftKey) { e.preventDefault(); copySelected(); }
       else if (k === "d" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); duplicateSelected(); }
