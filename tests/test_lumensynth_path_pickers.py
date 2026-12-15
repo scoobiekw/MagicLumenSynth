@@ -26,6 +26,7 @@ PATH_FIELDS = {
     "ffglFolder": ("pick_folder", True),        # File > FFGL plugins: a folder of plugins to scan too
     "shaderPath": ("pick_shader", False),       # File > Add shader: a shader file by its path
     "importFolder": ("pick_folder", True),      # File > Import shaders: another folder to look in
+    "shadersFolder": ("pick_folder", True),     # File > Settings: the Shaders folder (#266)
 }
 
 

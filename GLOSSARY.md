@@ -109,7 +109,7 @@ A module the host builds from an ISF or Shadertoy shader, used unchanged: its in
 _Avoid_: plugin, effect (an Effect is any module with a picture main input and output)
 
 **Shaders folder**:
-The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
+By default the settings folder's `Shaders`, or another folder set in File > Settings, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
 _Avoid_: plugins folder, shader library (for other apps' folders)
 
 **Group**:
@@ -303,6 +303,22 @@ _Avoid_: blend mask, alpha map, weight map
 **Blend helper**:
 The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape. Unmatched projectors (Mappings of different sizes) in a row or column each get a part sized by their own px, or by their picture's size on the wall when you give it (**On the wall**, in cm say), so every one keeps square pixels (#352).
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
+
+**Canvas view**:
+The pane that shows one input picture (the one most surfaces take, unless another is picked) with every Mapping's input regions drawn over it, each Mapping outlined in its own **Mapping colour**, its **Overlaps** shaded and its gaps left dim, beside a list of the patch's Mappings (#290). It reads and edits the Mapping instances themselves: there is no module behind it, and each projector keeps its own Mapping (docs/adr/0011). The Mapping pane stays the place to edit one Mapping closely, and the two follow the same selection.
+_Avoid_: combined mapper, stage view, advanced output
+
+**Mapping colour**:
+A Mapping's own colour (`colour`, an instance field kept in the patch, like a box's `position`), which the **Canvas view** and the coverage view of a **Scan set** draw it in. A new Mapping gets the first colour of the palette no other Mapping has. Mapping files don't carry it: it is the patch's, not the calibration's.
+_Avoid_: tint, label colour
+
+**Overlap**:
+Part of an input picture that surfaces of two or more Mappings both show, where their **Soft edges** should meet so the projectors' light adds up to even. The **Canvas view** shades each one; where no Mapping shows the picture is a gap.
+_Avoid_: blend zone, blend area, coverage (a field's, see **Coverage**)
+
+**Overlap picture**:
+The host's picture of an input picture, at reduced size, saying per pixel how many Mappings show it and which: what the **Canvas view** shades **Overlaps** and gaps from. It is worked out per pixel, not by intersecting rectangles, so any region shape (later, a 3D model's UV outline) and, later, masks can count in it.
+_Avoid_: coverage map, coverage (a field's)
 
 **Scan**:
 Projecting calibration patterns (white, black, Gray code and its inverses) from one Mapping and capturing them from one camera view, to find which projector pixel lights each camera pixel (#309, #341). Its result is a **Correspondence map**.

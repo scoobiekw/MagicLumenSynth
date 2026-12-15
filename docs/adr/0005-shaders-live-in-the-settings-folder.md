@@ -15,7 +15,14 @@ what was offered changed with what other apps installed.
 ## Decision
 
 - One folder per kind, under the settings folder: `Shaders/ISF`, `Shaders/Shadertoy` and
-  `Shaders/FFGL` (`shader_folders.py`). A later kind (NestDrop) gets `Shaders/NestDrop` when it
+  `Shaders/FFGL` (`shader_folders.py`). (Amended by scoobiekw/MagicLumenSynth#266: where the
+  Shaders folder is is a setting, **Shaders folder** in **File > Settings**, kept in the settings
+  folder's `folders.json`; the settings folder's `Shaders` is only its default, so nothing moves
+  for a performer who leaves it. The kinds' folders stay under it. Changing it offers to move
+  what the old one's kinds' folders hold into the new one's, or to leave it there and start with
+  what the new one holds, then looks for shaders there; what the FFGL cache knows of a moved
+  plugin goes with it. Loose files are sorted into the kinds' folders only in the default one:
+  a folder set elsewhere is the performer's to keep as they like.) A later kind (NestDrop) gets `Shaders/NestDrop` when it
   exists; until then the menu shows it greyed out. (Superseded for that kind by docs/adr/0006:
   NestDrop's presets are MilkDrop presets, in `Shaders/MilkDrop`.)
 - The add menu's **Shaders** heading has a submenu per kind, and each subfolder of a kind's
@@ -48,7 +55,8 @@ what was offered changed with what other apps installed.
 ## Consequences
 
 - Module ids don't change (`isf_<name>`, `shadertoy_<name>`, `ffgl_<unique id>`), so patches
-  saved before open unchanged; a shader carried by a patch, not on disk, is offered at the top
+  saved before open unchanged, and a patch names its shaders by module id, never by path, so it
+  finds them after the Shaders folder moves; a shader carried by a patch, not on disk, is offered at the top
   of its kind's submenu.
 - A plugin copied alone may miss a file it loads from beside it; copying its folder in keeps them
   together.

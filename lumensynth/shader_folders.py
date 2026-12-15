@@ -1,5 +1,7 @@
 """The Shaders folder (docs/adr/0005): where the host keeps the shaders and plugins it offers, one
-folder per kind under the settings folder, and the add menu's Shaders tree built from them.
+folder per kind under it, and the add menu's Shaders tree built from them. It is the settings
+folder's Shaders unless another is set in File > Settings (root; settings.read_shaders_folder,
+scoobiekw/MagicLumenSynth#266: shader_import.relocate moves it):
 
     <settings>/Shaders/ISF          ISF shaders (.fs, with a .vs and IMPORTED images beside them)
     <settings>/Shaders/Shadertoy    Shadertoy shaders (.json)
@@ -20,7 +22,9 @@ the user picks from the usual other places (File > Import shaders).
 import sys
 from pathlib import Path
 
-ROOT = "Shaders"                    # in the settings folder
+from .settings import read_shaders_folder
+
+ROOT = "Shaders"                    # in the settings folder, unless another is set (root)
 KINDS = ("ISF", "Shadertoy", "FFGL", "MilkDrop")
 PLANNED = ()                        # kinds to come: shown greyed out in the menu, no folder yet
 PLANNED_TIP = "coming later"
@@ -32,9 +36,22 @@ RESCAN = {"label": "Rescan the Shaders folder", "action": "rescan_shaders",
           "title": "Look again for shaders and plugins added to the Shaders folder or moved within it"}
 
 
+def default_root(settings):
+    """The Shaders folder when none is set: the settings folder `settings`'s Shaders."""
+    return Path(settings) / ROOT
+
+
+def root(settings):
+    """The Shaders folder of the settings folder `settings`: the one set in File > Settings
+    (settings.read_shaders_folder), else default_root."""
+    set_to = read_shaders_folder(settings)
+    return Path(set_to) if set_to else default_root(settings)
+
+
 def folders(settings):
-    """{kind: its folder} under the settings folder `settings`."""
-    return {k: Path(settings) / ROOT / k for k in KINDS}
+    """{kind: its folder} under the Shaders folder (root) of the settings folder `settings`."""
+    where = root(settings)
+    return {k: where / k for k in KINDS}
 
 
 def kind(m):

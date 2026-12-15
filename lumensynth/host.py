@@ -564,9 +564,10 @@ class Host:
         link_session(): opens Ableton Link's session the first time Link is switched on
         (link_clock.open_session by default; the App gives its clock; tests give a fake).
         shader_dirs: where ISF and Shadertoy shaders are found (shader_sources.py); by default the
-        settings folder's Shaders/ISF and Shaders/Shadertoy, none without a settings folder.
-        plugin_dirs: where FFGL plugins are found (ffgl_sources.py); by default the settings
-        folder's Shaders/FFGL, none without a settings folder. With a settings folder, its
+        Shaders folder's ISF, Shadertoy and MilkDrop (shader_folders.root), following it when it
+        moves (set_shaders_folder); none without a settings folder.
+        plugin_dirs: where FFGL plugins are found (ffgl_sources.py); by default the Shaders
+        folder's FFGL, none without a settings folder. With a settings folder, its
         Shaders folder is set up first (shader_import.prepare: the old layout moved in).
         projectors: the Mappings' projector windows (projectors.Projectors); by default none
         open (headless) until the app enables them; tests give one with a stand-in for GLFW."""
@@ -575,6 +576,7 @@ class Host:
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
         if folder is not None:
             shader_import.prepare(folder)
+        self._own_shader_dirs = shader_dirs is None      # the Shaders folder's: they follow it (set_shaders_folder)
         if shader_dirs is None:
             shader_dirs = shader_sources.shader_dirs(folder) if folder is not None else ()
         if plugin_dirs is None and folder is None:
@@ -886,6 +888,9 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
+        if isinstance(patch.get("instances"), list):        # Mappings from before colours (#461)
+            patch = {**patch, "instances": copy.deepcopy(patch["instances"])}
+            mapping_module.with_colours(patch["instances"])
         carried = self.unreadable, self.unread_text     # the running patch's, back if this one fails
         self.unreadable, self.unread_text = {}, {}      # this patch's carried shaders that can't be read (#430)
         try:
@@ -1066,10 +1071,41 @@ class Host:
             settings_module.remove_folder(self.folder, "import", path)
             return
         where = Path(os.path.abspath(str(path).strip().strip('"') or "."))
-        shaders = Path(os.path.abspath(self.folder)) / shader_folders.ROOT
+        shaders = Path(os.path.abspath(shader_folders.root(self.folder)))
         if where == shaders or shaders in where.parents or where in shaders.parents:
             raise ManifestError(f"{where} is where the shaders are kept, or holds it: pick a folder outside it")
         settings_module.add_folder(self.folder, "import", path)
+
+    def shaders_folder(self):
+        """The Shaders folder (shader_folders.root): {"path", "default", "set": whether one is set
+        in File > Settings}, or None without a settings folder."""
+        if self.folder is None:
+            return None
+        return {"path": os.path.abspath(shader_folders.root(self.folder)),
+                "default": os.path.abspath(shader_folders.default_root(self.folder)),
+                "set": settings_module.read_shaders_folder(self.folder) is not None}
+
+    def set_shaders_folder(self, path, move=True):
+        """File > Settings' Shaders folder (scoobiekw/MagicLumenSynth#266): keep shaders and plugins
+        in `path` ("": the default), moving what the old one holds there (move) or not
+        (shader_import.relocate), then look for them again there. Patches name shaders by module id,
+        so they find them where they are now. Returns {"root", "moved": how many files, "left":
+        [those that weren't]}. Raises ManifestError without a settings folder, ValueError for a
+        folder that won't do, OSError for one that can't be made."""
+        if self.folder is None:
+            raise ManifestError("there is no settings folder to keep the Shaders folder in")
+        out = shader_import.relocate(self.folder, path, move)
+        self.plugins.moved(out["moved"])        # what the FFGL cache knows of each plugin goes with it
+        with self.lock:
+            if self._own_shader_dirs:
+                self.registry.shader_dirs = tuple(shader_sources.shader_dirs(self.folder))
+            self.registry.rescan(fresh=True)    # the files the modules were read from moved
+        if out["moved"] and self.graph is not None and any(i.manifest.hosted for i in self.graph.instances.values()):
+            self.apply_edits([])                # its shaders and plugins read their files (images, textures) where they are now
+        else:
+            self._replace_placeholders()
+        self._changed()
+        return {"root": out["root"], "moved": len(out["moved"]), "left": out["left"]}
 
     def import_folders(self):
         """The folders added by hand for File > Import shaders to look in: [str]."""
@@ -1113,7 +1149,7 @@ class Host:
 
     def add_shader(self, filename, text, extra=None, missing=None, replace=False):
         """Keep a shader (an ISF `.fs`, a Shadertoy `.json`: its export, or shader_sources.pasted
-        tabs, or a MilkDrop `.milk` / `.milk2` preset) in the settings folder's Shaders/<kind> and offer it as a module; returns its module id.
+        tabs, or a MilkDrop `.milk` / `.milk2` preset) in the Shaders folder's <kind> (shader_folders.folders) and offer it as a module; returns its module id.
         extra: {file name: bytes}, an ISF shader's .vs and IMPORTED images, or the images a preset's
         shaders read (shader_sources.add). The names of images a preset reads that couldn't be kept
         are added to the list `missing`, if given. replace: a different shader kept under its
@@ -2074,7 +2110,8 @@ class Host:
     def mapping(self, instance_id):
         """A Mapping's surfaces as the page draws them: {"mapping" (mapping.py's form, normalized:
         the default where the patch has none), "size": [width, height] (its output, px),
-        "input_size": [width, height] (its input pictures': the canvas, px), "selected": the
+        "input_size": [width, height] (its input pictures': the canvas, px), "colour": its
+        Mapping colour (#461), "selected": the
         surface its editor has selected (map_select), None for none}. Raises ValueError for an
         instance that isn't a Mapping."""
         with self.lock:
@@ -2083,6 +2120,7 @@ class Host:
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
             selected = self._map_selected.get(inst.id)
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
+                    "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
@@ -2438,8 +2476,18 @@ class Host:
                              label="Clear blend map")
         return {"mappings": list(mappings)}
 
-    COLOURS = ((255, 120, 90), (90, 170, 255), (130, 220, 110), (240, 200, 70), (200, 120, 240),
-               (80, 220, 210), (255, 150, 200), (180, 180, 180))      # a projector's in the coverage view
+    def _scan_colours(self, scans):
+        """Each scanned projector's colour in the coverage view, "#rrggbb", each its own: a whole
+        Mapping's is its Mapping colour (#461) unless an earlier one in the set has it; a surface's
+        part (a tile), or one whose colour is taken, gets the first palette colour the set hasn't."""
+        out = []
+        for key, _, _ in scans:
+            inst = None if "/" in key else self.graph.instances.get(key)
+            own = mapping_module.colour_or_none(inst.extra.get(mapping_module.COLOUR)) if inst is not None else None
+            free = [c for c in mapping_module.PALETTE if c not in out]
+            out.append(own if own and own not in out else
+                       free[0] if free else mapping_module.PALETTE[len(out) % len(mapping_module.PALETTE)])
+        return out
 
     def scan_coverage(self, projectors):
         """Where several projectors' kept scans (one camera picture) light, and overlap (#363):
@@ -2457,19 +2505,20 @@ class Host:
                 count, _ = scan_module.coverage([r.corr for _, _, r in scans])
             except scan_module.ScanError as e:
                 raise ValueError(str(e)) from None
+            colours = self._scan_colours(scans)
             return {"camera_size": list(scans[0][2].corr.camera_size),
-                    "projectors": [{"key": k, "name": n, "coverage": round(r.corr.coverage(), 4),
-                                    "colour": "#%02x%02x%02x" % self.COLOURS[i % len(self.COLOURS)]}
-                                   for i, (k, n, r) in enumerate(scans)],
+                    "projectors": [{"key": k, "name": n, "coverage": round(r.corr.coverage(), 4), "colour": c}
+                                   for (k, n, r), c in zip(scans, colours)],
                     "overlap": round(float((count >= 2).mean()), 4), "lit": round(float((count >= 1).mean()), 4),
                     "missing": missing}
 
     def coverage_view(self, projectors):
         """The coverage view's picture (RGB uint8): the camera under white (the brightest of the
-        scans), each projector's part tinted its colour, overlaps striped white over the mix.
+        scans), each projector's part tinted its colour (_scan_colours), overlaps striped white over the mix.
         Raises ValueError with no scans, or scans of different camera pictures."""
         with self.lock:
             scans = self._set_scans(projectors)
+            colours = self._scan_colours(scans)
         if not scans:
             raise ValueError("no scans of these projectors yet")
         try:
@@ -2481,7 +2530,7 @@ class Host:
         tint = np.zeros_like(rgb)
         for i in range(len(scans)):
             on = (which >> np.uint32(i)) & 1 == 1
-            tint[on] += np.array(self.COLOURS[i % len(self.COLOURS)], np.float32)
+            tint[on] += np.array(mapping_module.rgb(colours[i]), np.float32)
         lit = count >= 1
         tint[lit] /= count[lit][:, None]
         rgb[lit] = rgb[lit] * 0.35 + tint[lit] * 0.65
@@ -2905,6 +2954,8 @@ class Host:
                         inst.extra[key] = list(raw[key])
                     else:
                         inst.extra.pop(key, None)
+                if mapping_module.COLOUR in raw:        # a Mapping's colour (#461)
+                    inst.extra[mapping_module.COLOUR] = raw[mapping_module.COLOUR]
                 if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
                 if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame
