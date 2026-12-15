@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import time
 
 import pytest
 
@@ -309,7 +310,11 @@ def test_opening_another_patch_changes_no_key(tmp_path):
         fit = next(k for k in a.json("/api/menu?window=main")["keys"] if k["id"] == "graph_fit")
         assert fit["keys"] == ["F", "F6"] and fit["changed"]
         assert settings.read_keys(str(tmp_path))["changes"] == {"graph_fit": ["F", "F6"]}
-        with open(os.path.join(str(tmp_path), settings.LAST_PATCH), encoding="utf-8") as f:
+        kept = os.path.join(str(tmp_path), settings.LAST_PATCH)          # written a moment after a change
+        end = time.monotonic() + 30
+        while not os.path.exists(kept) and time.monotonic() < end:
+            time.sleep(0.1)
+        with open(kept, encoding="utf-8") as f:
             assert "F6" not in f.read()                                 # the patch has no keys
     finally:
         a.close()
