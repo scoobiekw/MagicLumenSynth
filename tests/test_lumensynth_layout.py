@@ -39,7 +39,7 @@ def make_host(ctx):
 OLD = {"format": 2,
        "instances": [{"id": "flat1", "module": "flat"},
                      {"id": "viewer1", "module": "viewer"},
-                     {"id": "viewer2", "module": "viewer", "params": {"follows": "selected"}}],
+                     {"id": "viewer2", "module": "viewer", "params": {"follows": "last_preview"}}],
        "wires": [{"from": ["flat1", "picture"], "to": ["viewer1", "picture"]}]}
 FIXED = ["clock", "groups", "parameters", "graph"]
 

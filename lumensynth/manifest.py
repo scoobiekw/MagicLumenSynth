@@ -528,9 +528,10 @@ def _parameter(raw, where):
             raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {MAX_TEXT} characters")
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
-    renamed_choices = raw.get("renamed_choices", {})
-    if renamed_choices and (ptype != "choice" or not isinstance(renamed_choices, dict) or any(
-            not isinstance(old, str) or old in choices or new not in choices for old, new in renamed_choices.items())):
+    renamed_choices = raw.get("renamed_choices", {})        # old names: none a choice it has, in any case
+    if "renamed_choices" in raw and (ptype != "choice" or not isinstance(renamed_choices, dict) or any(
+            not isinstance(old, str) or old.lower() in {c.lower() for c in choices} or new not in choices
+            for old, new in renamed_choices.items())):
         raise ManifestError(f"{where}: renamed_choices maps old names to choices {pid} has, not {renamed_choices!r}")
     quantize = raw.get("quantize")
     if quantize is not None and ptype == "text":

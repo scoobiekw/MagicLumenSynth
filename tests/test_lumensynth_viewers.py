@@ -122,7 +122,8 @@ def test_the_old_last_preview_choice_maps_to_selected():
     assert values.coerce(p, ["previewed"]) is None
 
 
-@pytest.mark.parametrize("renamed", [{"last_preview": "nowhere"}, {"selected": "its_wire"}, ["last_preview"]])
+@pytest.mark.parametrize("renamed", [{"last_preview": "nowhere"}, {"selected": "its_wire"},
+                                     {"Output": "selected"}, ["last_preview"], [], None])
 def test_renamed_choices_maps_an_old_name_it_hasnt_to_a_choice_it_has(tmp_path, renamed):
     with open(os.path.join(MODULES_DIR, "viewer", "manifest.json"), encoding="utf-8") as f:
         raw = json.load(f)
