@@ -484,7 +484,9 @@ def pasted_errors(tabs, failed):
             out.append({"tab": tab, "line": None, "text": "\n".join(lines)})
             continue
         for m, line in found:
-            if m is None:
+            if m is None:                           # an error that names no line (a linker's) too
+                if re.search(r"\berror\b", line, re.IGNORECASE):
+                    out.append({"tab": tab, "line": None, "text": line.strip()})
                 continue
             where = _source_line(tabs, tab, int(m.group(1)))
             out.append({"tab": where[0] if where else tab, "line": where[1] if where else None,
@@ -579,7 +581,8 @@ def add(folder, filename, text, extra=None, replace=False):
     reads that it couldn't keep]: a preset's, which then read black). `extra` ({file name: bytes}): an ISF shader's vertex
     shader (.vs) and IMPORTED images, picked with it; such a shader is kept in a folder of its own,
     so its images sit beside it. A different shader already kept under its name isn't replaced,
-    unless `replace` (Edit code of a pasted one).
+    unless `replace` (Edit code of a pasted one): then the file of its module id is written,
+    wherever under the kind's folder it is, so one file holds that id.
     Raises ManifestError or OSError."""
     extra = extra or {}
     stem, suffix = Path(filename).stem, Path(filename).suffix.lower()
@@ -610,6 +613,8 @@ def add(folder, filename, text, extra=None, replace=False):
     else:
         m = load_shadertoy(text, safe)
     path = target / (safe + suffix)
+    if replace:
+        path = next((p for p in sorted(target.rglob("*" + suffix)) if _file_module_id(p) == m.id), path)
     if not replace and path.exists() and path.read_text(encoding="utf-8", errors="replace") != text:
         raise ManifestError(f"there is a different shader called {safe} already: give this one another name")
     target.mkdir(parents=True, exist_ok=True)
@@ -618,6 +623,14 @@ def add(folder, filename, text, extra=None, replace=False):
         (target / rel).write_bytes(data)
     path.write_text(text, encoding="utf-8")
     return m, []
+
+
+def _file_module_id(path):
+    """The module id of a shader file, or None for one that can't be read."""
+    try:
+        return load_file(path).id
+    except (ManifestError, OSError):
+        return None
 
 
 def from_path(path):

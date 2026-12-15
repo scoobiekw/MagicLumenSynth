@@ -2643,7 +2643,7 @@ const menubar = (() => {
   function pasteShaderDialog(kept = {}) {
     const box = document.createElement("div");
     const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "Name", id: "shaderName",
-      value: kept.name || ""});
+      value: kept.name || "", readOnly: !!kept.edit, title: kept.edit ? "Edit code keeps its name" : ""});
     const tabs = {};
     box.append(Object.assign(document.createElement("p"), {textContent:
       "Paste Shadertoy code, tab by tab (Image is needed; leave the tabs it doesn't have empty):"}), name);
@@ -2668,11 +2668,18 @@ const menubar = (() => {
       const buttons = [...$("dialogActions").children];
       buttons.forEach(b => { b.disabled = true; });
       bad.textContent = "Compiling…";
-      const r = await api("/api/shader", {name: name.value, tabs: Object.fromEntries(
-        Object.entries(tabs).map(([k, el]) => [k, el.value])), ...(kept.edit ? {edit: kept.edit} : {})});
-      buttons.forEach(b => { b.disabled = false; });
+      let r;
+      try {
+        r = await api("/api/shader", {name: name.value, tabs: Object.fromEntries(
+          Object.entries(tabs).map(([k, el]) => [k, el.value])), ...(kept.edit ? {edit: kept.edit} : {})});
+      } catch (err) {
+        r = {ok: false, error: `the app didn't answer (${err.message || err})`};
+      } finally {
+        buttons.forEach(b => { b.disabled = false; });
+      }
       if (!r.ok) return showErrors(r);
       $("dialog").close();
+      if (r.warning) return dialog(kept.edit ? "Edit code" : "Paste Shadertoy shader", r.warning);
       if (place) {
         const placed = window.graphPlaceModule ? await window.graphPlaceModule(r.module)
           : await api("/api/edit", {edits: [{op: "add_instance", instance: {module: r.module}}]});

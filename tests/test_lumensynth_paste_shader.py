@@ -19,6 +19,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import edits  # noqa: E402
 from lumensynth import shader_sources  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
 from test_lumensynth_app import needs_gl  # noqa: E402
 from test_lumensynth_shaders import make_host  # noqa: E402
@@ -60,6 +61,10 @@ def test_errors_are_one_each_and_common_ones_once_and_a_log_without_lines_is_kep
     assert [(e["tab"], e["line"]) for e in errors] == [("Common", 3), ("Image", 4)]
     [e] = shader_sources.pasted_errors(tabs, [("lumen_image", "Linker failed\nsomething else\n")])
     assert e == {"tab": "Image", "line": None, "text": "Linker failed\nsomething else"}
+    log = (f"0:{fragment_line(tabs, 'Image', 4)}(9): error: `nope' undeclared\n"
+           "error: linking with uncompiled/unspecialized shader\n")         # one with no line is kept too
+    assert [(e["line"], e["text"]) for e in shader_sources.pasted_errors(tabs, [("lumen_image", log)])] == [
+        (4, "error: `nope' undeclared"), (None, "error: linking with uncompiled/unspecialized shader")]
 
 
 def test_a_pasted_shaders_boxes_are_called_by_the_name_it_was_pasted_with():
@@ -69,6 +74,25 @@ def test_a_pasted_shaders_boxes_are_called_by_the_name_it_was_pasted_with():
     base = {"shadertoy_broken_test": "Broken test"}.get
     out = edits.apply(patch, add, base_name=lambda raw: base(raw["module"]))
     assert [i["name"] for i in out["instances"][1:]] == ["Broken test 2", "Testcard 1"]
+    patch = {"instances": [], "wires": []}                     # a name ending in a number keeps it apart
+    out = edits.apply(patch, [{"op": "add_instance", "instance": {"module": "shadertoy_plasma_2"}}],
+                      base_name=lambda raw: "Plasma 2")
+    assert out["instances"][0]["name"] == "Plasma 2 1"
+
+
+def test_edit_code_writes_the_file_its_module_came_from(tmp_path):
+    first = shader_sources.pasted({"Image": GOOD}, "Plasma")
+    shader_sources.add(str(tmp_path), "Plasma.json", first)
+    second = shader_sources.pasted({"Image": GOOD.replace("0.25", "0.5")}, "Plasma!")      # the same id
+    with pytest.raises(ManifestError, match="different shader called Plasma"):
+        shader_sources.add(str(tmp_path), "Plasma.json", second)
+    moved = tmp_path / "Shaders" / "Shadertoy" / "Mine"
+    moved.mkdir()
+    (tmp_path / "Shaders" / "Shadertoy" / "Plasma.json").rename(moved / "Plasma.json")    # filed in a folder
+    m, _ = shader_sources.add(str(tmp_path), "Plasma!.json", second, replace=True)
+    assert m.id == "shadertoy_plasma"
+    assert sorted(p.name for p in (tmp_path / "Shaders" / "Shadertoy").rglob("*.json")) == ["Plasma.json"]
+    assert "0.5" in (moved / "Plasma.json").read_text(encoding="utf-8")
 
 
 # --- The real compiler, through the Host
@@ -145,6 +169,8 @@ def test_a_good_paste_has_one_name_and_edit_code_round_trips(app):
     assert app.post("/api/shader", {"code": box["id"]})["tabs"] == changed             # the box runs it now
     again = next(i for i in app.json("/api/state")["instances"] if i["id"] == box["id"])
     assert again["name"] == "Glow test 1" and not again["error"]
+    renamed = app.post("/api/shader", {"name": "Glow test 2", "tabs": changed, "edit": code["module"]})
+    assert renamed["ok"] is False and "keeps the shader's name" in renamed["error"]
     other = app.post("/api/shader", {"name": "Glow test", "tabs": tabs})          # not an edit: refused
     assert other["ok"] is False and "different shader called Glow test" in other["error"]
     assert app.post("/api/shader", {"code": "nothing1"})["ok"] is False
@@ -156,6 +182,7 @@ def test_the_page_keeps_the_dialog_open_until_it_compiles_and_offers_edit_code()
     dialog = page[page.index("  function pasteShaderDialog("):page.index("  // File > Settings: the ports")]
     assert '["Add and place", () => add(true)]' in dialog and "window.graphPlaceModule" in dialog
     assert "if (!r.ok) return showErrors(r);" in dialog                     # before the dialog closes
+    assert "} finally {\n        buttons.forEach(b => { b.disabled = false; });" in dialog   # never stuck
     assert dialog.index("if (!r.ok) return showErrors(r);") < dialog.index('$("dialog").close();')
     assert "if (actions[i][1]) b.onclick = actions[i][1];" in dialog      # its buttons don't close it first
     assert page.count("menubar.editShaderCode(") == 2                     # the card's button, the box's menu

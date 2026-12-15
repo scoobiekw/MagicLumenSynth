@@ -226,6 +226,7 @@ import json
 import logging
 import os
 import queue
+import re
 import socket
 import socketserver
 import threading
@@ -358,6 +359,7 @@ NO_GL_ERROR = "MagicLumenSynth isn't drawing: it was started with --no-gl"   # A
 PORT_TRIES = 20
 PREVIEW_FPS = 15
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
+PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a paste to compile (a big one, a slow driver)
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
 FULL_KEY = "full:"              # the previews' key of an Output's full preview: "full:<id>"
 CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]   # Edit > Canvas size; any
@@ -1099,30 +1101,36 @@ class App:
         pasted shader whose code this is (Edit code): kept under the same name it replaces it, and
         its boxes run it. {"ok", "module", "name", "missing": []}, or {"ok": false, "error",
         "errors": [{"tab", "line", "text"}]} (shader_sources.pasted_errors) when it doesn't
-        compile: nothing is kept."""
+        compile: nothing is kept. "warning": kept, but its boxes couldn't move to it (Edit code)."""
         name = " ".join(str(body.get("name") or "").split()) or "pasted"
+        stem = re.sub(r"[\\/]+", "_", name)               # a name, not a path
         tabs = {str(k): str(v) for k, v in body["tabs"].items() if str(v).strip()}
         text = shader_sources.pasted(tabs, name)
         editing = str(body.get("edit") or "")
 
         def check():
             try:
-                m = shader_sources.load_shadertoy(text, name)
+                m = shader_sources.load_shadertoy(text, stem)
+                if editing and m.id != editing:
+                    return {"ok": False, "error": f"Edit code keeps the shader's name: {m.id} isn't {editing}"}
                 failed = host.shader_errors(m)
                 if failed:
                     errors = shader_sources.pasted_errors(tabs, failed)
                     return {"ok": False, "errors": errors, "error": f"{name} doesn't compile: " + "; ".join(
                         f"{e['tab']}" + (f" line {e['line']}" if e["line"] else "") + f": {e['text']}" for e in errors)}
-                replace = editing == m.id
-                module = host.add_shader(name + ".json", text, replace=replace)
-                if replace:
-                    host.repin(module, f"Edit the code of {name}")
-                return {"ok": True, "module": module, "name": m.name, "missing": []}
+                module = host.add_shader(stem + ".json", text, replace=bool(editing))
             except ValueError as e:                         # ManifestError is a ValueError
                 return {"ok": False, "error": str(e)}
             except OSError as e:
                 return {"ok": False, "error": f"couldn't keep the shader: {e}"}
-        ok, result = self.on_frame_thread(check)
+            out = {"ok": True, "module": module, "name": m.name, "missing": []}
+            try:
+                if editing:                                 # kept: now its boxes run it
+                    host.repin(module, f"Edit the code of {name}")
+            except Exception as e:                          # kept, but the boxes run what they ran
+                out["warning"] = f"{name} is saved, but its boxes couldn't move to it: {e}"
+            return out
+        ok, result = self.on_frame_thread(check, timeout=PASTE_COMPILE_WAIT)
         return result if ok else {"ok": False, "error": result}
 
     @staticmethod

@@ -141,7 +141,8 @@ def _add(patch, inst, base_name=None):
     inst.setdefault("id", free_id(patch, inst["module"]))
     if "name" not in inst:                      # its module's own name, numbered as its id, else from its id
         base = base_name(inst) if base_name else None
-        number = re.match(r"^.*?(\d*)$", str(inst["id"])).group(1)
+        iid, module = str(inst["id"]), inst["module"]
+        number = iid[len(module):] if iid.lower().startswith(module.lower()) else re.match(r"^.*?(\d*)$", iid).group(1)
         inst["name"] = f"{base} {number}".strip() if base else readable(str(inst["id"]))
     if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
