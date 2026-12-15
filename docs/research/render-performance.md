@@ -69,7 +69,8 @@ measured* says what to run on it; issue #503 holds that job.
   Frame-thread times repeat within about 10 %. **GPU times do not**: they vary by up to half
   between runs, so read them as "about".
 - **Patches**: the starter rig; `mapping_two_projector_blend` (3000×1080, two Outputs) and
-  `mapping_three_projector_blend` (5184×1080, three); and a heavy patch made for this (two
+  `mapping_three_projector_blend` (5184×1080, three); and a heavy patch made for this,
+  `tools/profile_patches/heavy.json` (two
   Patterns, Interference, two Geometry, two Feedback, Edges, Delay, two Color: 12 passes),
   since every bundled patch that needs no device came in under 2.9 ms of work and 5 ms of GPU
   at both sizes.
@@ -456,15 +457,24 @@ Not filed. Each is a title and two lines.
   runner out of the picture and the app's own copy closed:
 
   ```powershell
-  python tools/frame_profile.py --json starter-1080.json
-  python tools/frame_profile.py --size 3840x2160 --json starter-4k.json
+  python tools/frame_profile.py --viewers 640x360 --fps 30 --seconds 20 --json show-1080p30.json
+  python tools/frame_profile.py --patch tools/profile_patches/chain4.json --seconds 20 --json chain4-1080p60.json
+  python tools/frame_profile.py --patch tools/profile_patches/one.json --size 3840x2160 --seconds 20 --json one-4k60.json
+  python tools/frame_profile.py --patch tools/profile_patches/heavy.json --seconds 20 --json heavy-1080p60.json
+  python tools/frame_profile.py --patch tools/profile_patches/heavy.json --size 3840x2160 --seconds 20 --json heavy-4k60.json
+  python tools/frame_profile.py --patch patches/mapping_two_projector_blend.json --seconds 20 --json mapping2.json
+  python tools/frame_profile.py --patch patches/mapping_two_projector_blend.json --projector-windows --passes paced,stages --json projectors.json
   python tools/frame_profile.py --viewers 640x360 --passes paced,stages,gl --json viewers.json
   python tools/frame_profile.py --viewers 640x360 --viewers-early --passes paced,stages,gl --json viewers-early.json
-  python tools/frame_profile.py --patch patches/mapping_two_projector_blend.json --projector-windows --passes paced,stages --json projectors.json
   python tools/frame_profile.py --ndi --size 3840x2160 --passes paced,stages,gl --json ndi-4k.json
   python tools/frame_profile.py --scan --json scan.json
   python tools/frame_profile.py --app --seconds 20 --json app.json
+  python tools/frame_profile.py --viewers 640x360 --fps 30 --seconds 1200 --passes paced --json thermals.json
   ```
+
+  Each results file names the GL renderer (`machine.renderer`), and the tool prints it on its
+  last line: check it says NVIDIA before trusting a run. `chain4.json` (Pattern, Geometry,
+  Feedback, Color) and `one.json` (a Pattern) are issue #503's two targets.
 
 - **Hybrid graphics**: which GPU the build gets, the cost of the copy to the integrated GPU's
   panel, Spout between two GPUs, and which outputs are wired to the NVIDIA GPU.
