@@ -285,6 +285,8 @@ class OscServer:
             except Exception as e:  # a bug in the host's control path mustn't stop OSC
                 log.exception("OSC batch")
                 self._note(f"error: {e}", messages[0][2], False)
+                for addr, args, ip in messages:
+                    self.host.monitor.record(MONITOR_SOURCE, addr, args, False, f"error: {e}", ip)
                 continue
             for (addr, args, ip), ok in zip(messages, oks):
                 self._note(addr, ip, ok, args)

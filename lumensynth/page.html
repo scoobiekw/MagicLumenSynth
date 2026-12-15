@@ -3641,8 +3641,9 @@ const dmxPanel = (() => {
 // messages.ControlMonitor), newest first, each marked applied or ignored with the host's reason. A
 // stream to one address is one line, with its latest value and how many came. The page's own edits
 // aren't listed. It asks only while it's on screen, and the host keeps nothing once it stops asking.
+// The list holds still while the pointer is over it, so a line can be read, hovered or selected.
 const oscMonitorPanel = (() => {
-  let box = null, list, count, ignoredOnly, rev = null, entries = [], busy = false, asked = 0;
+  let box = null, list, count, ignoredOnly, rev = null, entries = [], busy = false, asked = 0, held = false;
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const shown = a => a.map(v => typeof v === "number" && !Number.isInteger(v) ? v.toFixed(3) : String(v)).join(" ");
   const clock = t => new Date(t * 1000).toLocaleTimeString([], {hour12: false});
@@ -3655,10 +3656,15 @@ const oscMonitorPanel = (() => {
     ignoredOnly.onchange = draw;
     only.append(ignoredOnly, " Ignored only");
     const clear = el("button", {textContent: "Clear", title: "Empty the list"});
-    clear.onclick = async () => { await api("/api/monitor", {clear: true}); rev = null; asked = 0; };
+    clear.onclick = async () => {
+      try { await api("/api/monitor", {clear: true}); } catch (e) { return; }    /* the app is stopping */
+      rev = null; entries = []; draw();
+    };
     count = el("span", {className: "unit"});
     bar.append(only, clear, count);
-    list = el("div", {className: "monitor-list"});
+    list = el("div", {className: "monitor-list", title: "Newest first; it holds still while the pointer is over it"});
+    list.onmouseenter = () => { held = true; };
+    list.onmouseleave = () => { held = false; draw(); };
     box.append(bar, list);
     $("parked").append(box);                // a pane: tiles places it
   }
@@ -3686,7 +3692,7 @@ const oscMonitorPanel = (() => {
     busy = true;
     try {
       const r = await api("/api/monitor" + (rev === null ? "" : "?rev=" + rev));
-      if (r.ok && !r.same) { rev = r.rev; entries = r.entries; draw(); }
+      if (r.ok && !r.same) { rev = r.rev; entries = r.entries; if (!held) draw(); }
     } catch (e) { /* the app is stopping */ }
     busy = false;
   }

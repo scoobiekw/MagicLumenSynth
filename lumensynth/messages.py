@@ -59,6 +59,21 @@ class IgnoredLog:
         self.logger.warning("ignored control message %s %s: %s%s", address, list(args), why, more)
 
 
+ARG_TEXT = 80                # characters of a string argument the OSC monitor shows
+
+
+def _shown(arg):
+    """`arg` as the OSC monitor sends it to the page: JSON's, and short (a blob as its size, a long
+    string cut), so a stream of large ones can't make every read megabytes."""
+    if isinstance(arg, (bytes, bytearray)):
+        return f"<blob {len(arg)} bytes>"
+    if isinstance(arg, str):
+        return arg if len(arg) <= ARG_TEXT else arg[:ARG_TEXT] + "…"
+    if arg is None or isinstance(arg, bool) or number(arg) is not None:
+        return arg
+    return _shown(repr(arg))            # NaN, a timetag, ...
+
+
 class ControlMonitor:
     """The latest control messages from outside the page (OSC, and MIDI and game controller
     controls through their mappings), each with whether the host applied it and, if not, why: the
@@ -111,8 +126,8 @@ class ControlMonitor:
             lines = [dict(line) for line in reversed(self._lines.values())]
             rev = self._rev
         for line in lines:
-            line["args"] = [a if a is None or isinstance(a, (bool, str)) or number(a) is not None else repr(a)
-                            for a in line["args"]]      # JSON's: a blob, NaN, ... as text
+            line["args"] = [_shown(a) for a in line["args"]]
+
         return {"rev": rev, "entries": lines}
 
     def clear(self):

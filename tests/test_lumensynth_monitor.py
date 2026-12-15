@@ -113,11 +113,13 @@ def test_clear_empties_it():
     assert m.read()["entries"] == []
 
 
-def test_arguments_that_are_not_json_are_shown_as_text():
+def test_arguments_are_sent_short_and_as_json():
     m = ControlMonitor(now=Clock())
     m.read()
-    m.record("OSC", "/lumensynth/x/y", [b"\x01\x02", 3, "a", True], False, "unknown address")
-    assert m.read()["entries"][0]["args"] == ["b'\\x01\\x02'", 3, "a", True]
+    m.record("OSC", "/lumensynth/x/y", [b"\x01" * 60000, 3, "a", True, "z" * 500, float("nan")], False, "unknown address")
+    blob, n, a, yes, long, nan = m.read()["entries"][0]["args"]
+    assert (blob, n, a, yes, nan) == ("<blob 60000 bytes>", 3, "a", True, "nan")
+    assert len(long) == 81 and long.endswith("…")
 
 
 # ------------------------------------------------------------ the pane and its menu item
@@ -167,6 +169,31 @@ def test_a_value_the_parameter_cant_take_is_ignored_with_the_hosts_reason(host):
     OscServer(host).handle(LEVEL, ["loud"], "10.0.0.2")
     (e,) = host.monitor.read()["entries"]
     assert e["ok"] is False and e["why"] and e["why"] != "unknown address"
+
+
+def test_a_batch_the_host_failed_on_is_listed_as_ignored_with_the_error(host, monkeypatch):
+    def broken(messages, *via):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(host, "apply_control_messages", broken)
+    server = OscServer(host)
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.bind(("127.0.0.1", 0))
+    port = rx.getsockname()[1]
+    rx.close()
+    assert server.start(port), server.error
+    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        tx.sendto(build_message(LEVEL, 3.0), ("127.0.0.1", port))
+        deadline, entries = time.monotonic() + 5, []
+        while not entries and time.monotonic() < deadline:
+            time.sleep(0.02)
+            entries = host.monitor.read()["entries"]
+    finally:
+        tx.close()
+        server.stop()
+    (e,) = entries
+    assert (e["address"], e["ok"], e["why"]) == (LEVEL, False, "error: a bug")
 
 
 def test_a_mapped_midi_control_is_listed(host):
