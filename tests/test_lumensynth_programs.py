@@ -23,6 +23,7 @@ from lumensynth.programs import Programs  # noqa: E402
 from test_lumensynth_patches import assert_same_render  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
+ISF = os.path.join(ROOT, "tests", "shaders", "isf")
 W, H = 96, 64
 
 VERTEX = """#version 330 core
@@ -82,7 +83,8 @@ class Sender:
 
 
 def make_host(ctx):
-    return Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=lambda system, name: Sender())
+    return Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], shader_dirs=[ISF],
+                senders=lambda system, name: Sender())
 
 
 def render(host, t, iid="fringes"):
@@ -142,6 +144,8 @@ def test_a_holder_that_drops_its_programs_leaves_them_spare(ctx):
     b = programs.take(first, vertex_shader=VERTEX, fragment_shader=GREY)
     assert programs.take(second, vertex_shader=VERTEX, fragment_shader=GREY) is a
     programs.drop(first)
+    programs.give_back(first, b)                                # it has none now: nothing happens
+    assert programs
     programs.release()
     assert len(programs) == 1 and a["level"].value == 0.25      # second's still
     assert isinstance(b.mglo, moderngl.InvalidObject)
@@ -183,6 +187,9 @@ def test_a_program_taken_over_from_another_user_goes_back_to_its_defaults(ctx):
     a["level"].value = 0.75
     assert programs.claim(a, mine)                              # still as `mine` left it
     assert programs.take(second, vertex_shader=VERTEX, fragment_shader=GREY) is a
+    assert a["level"].value == 0.25                             # handed on as compiled
+    assert not programs.claim(a, mine)                          # so its values are gone from it
+    a["level"].value = 0.75
     assert not programs.claim(a, yours)                         # another's values are in it
     programs.reset(a)
     assert a["level"].value == 0.25
@@ -200,6 +207,38 @@ def test_adding_a_module_to_a_playing_patch_compiles_only_its_program(ctx, compi
         assert len(compiled) == 1 and "spacing" in compiled[0]          # the new Pattern's, nothing else
         assert h.status()["compiles"] == before + 1
         assert_same_render(render(h, 0.5), whole(ctx, patch([FRINGES, LEFT, OUT, RIGHT], [LEFT_TO_A, FRINGES_TO_OUT]), 0.5))
+
+
+def test_an_edit_compiles_none_of_the_programs_the_services_drew_with(ctx, compiled):
+    """A Mapping's and a Key's passes, an imported shader's, an Output's encode pass, a history's
+    writer: all from the kept programs, as the instances' own passes."""
+    instances = [LEFT, FRINGES, OUT,
+                 {"id": "map1", "module": "mapping", "params": {"sender": "programs map"}},
+                 {"id": "key1", "module": "key"}, {"id": "paper", "module": "isf_graph_paper"},
+                 {"id": "delay1", "module": "delay"}]
+    wires = [LEFT_TO_A, FRINGES_TO_OUT, {"from": ["fringes", "picture"], "to": ["map1", "picture1"]},
+             {"from": ["paper", "picture"], "to": ["key1", "picture"]},
+             {"from": ["key1", "picture"], "to": ["delay1", "picture"]}]
+    with make_host(ctx) as h:
+        h.load_patch(patch(instances, wires))
+        assert h.status()["errors"] == {}
+        render(h, 0.0)
+        render(h, 0.1)
+        want = {i: h.read_output(i) for i in ("map1", "delay1")}
+        loaded = len(compiled)
+        assert loaded > len(instances)          # the services compiled theirs
+        del compiled[:]
+        before = h.status()["compiles"]
+        h.add_instance(RIGHT)
+        h.remove_instance("right")
+        assert len(compiled) == 1 and "spacing" in compiled[0]
+        assert h.status()["compiles"] == before + 1
+        h.run_frame()                           # the same time again: the same pictures
+        for iid, picture in want.items():
+            if iid != "delay1":                 # (a Delay's picture depends on the frames before)
+                assert_same_render(h.read_output(iid), picture)
+        assert h.status()["errors"] == {}
+    assert len(h.programs) == 0
 
 
 def test_rewiring_compiles_only_a_pass_for_outputs_not_drawn_before_and_removing_nothing(ctx, compiled):

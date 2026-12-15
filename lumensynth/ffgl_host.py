@@ -230,13 +230,12 @@ class FfglService:
         if self.convert is not None:
             return
         ctx = self.ctx
-        self.convert = ctx.program(vertex_shader=FULL_SCREEN, fragment_shader=CONVERT)
+        self.convert = self.graph.program(vertex_shader=FULL_SCREEN, fragment_shader=CONVERT)
         self.convert_vao = ctx.vertex_array(self.convert, [])
-        self.audio_convert = ctx.program(vertex_shader=FULL_SCREEN, fragment_shader=AUDIO_CONVERT)
+        self.audio_convert = self.graph.program(vertex_shader=FULL_SCREEN, fragment_shader=AUDIO_CONVERT)
         self.audio_convert_vao = ctx.vertex_array(self.audio_convert, [])
         self.black = ctx.texture((1, 1), 4, dtype="f1", data=bytes(4))
         self.sampler = ctx.sampler(filter=(moderngl.NEAREST, moderngl.NEAREST), repeat_x=False, repeat_y=False)
-        self.graph.compiles += 1
 
     def _convert_inputs(self, inst, unit):
         """Each wired picture input as sRGB straight alpha, 8 bits (CONVERT)."""
@@ -531,10 +530,11 @@ class FfglService:
     def release(self):
         if self.instance is not None and self.running is not None:
             self.pool.drop(self.instance.id, self.running, self)
-        for obj in (*self.converted.values(), *self.read_across.values(), self.output, self.black, self.convert,
-                    self.convert_vao, self.audio_convert, self.audio_convert_vao, self.sampler):
+        for obj in (*self.converted.values(), *self.read_across.values(), self.output, self.black,
+                    self.convert_vao, self.audio_convert_vao, self.sampler):
             if obj is not None:
                 obj.release()
+        self.graph.give_back(self.convert, self.audio_convert)
         self.converted, self.read_across, self.output, self.black, self.sampler = {}, {}, None, None, None
         self.convert = self.convert_vao = self.audio_convert = self.audio_convert_vao = None
 

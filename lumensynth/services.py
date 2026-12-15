@@ -415,7 +415,7 @@ class SendService(Service):
         self.frame = None
         self.resize(graph.size)
         # the graph's kept programs' (programs.py): _draw_encoded sets every uniform before each draw
-        self.program = graph.programs.take(graph, vertex_shader=VERTEX, fragment_shader=ENCODE)
+        self.program = graph.program(vertex_shader=VERTEX, fragment_shader=ENCODE)
         self.vao = ctx.vertex_array(self.program, [])
 
     def resize(self, size):
@@ -490,7 +490,7 @@ class SendService(Service):
     def release(self):
         for obj in (self.vao, self.fbo, self.texture):
             obj.release()
-        self.graph.programs.give_back(self.graph, self.program)
+        self.graph.give_back(self.program)
 
 
 class NdiSendService(SendService):
@@ -724,29 +724,29 @@ class MappingService(SendService):
         super().__init__(graph)
         ctx = graph.ctx
         self.output = self.output_fbo = self.zone = self.picture_fbo = None
-        self.surface_program = ctx.program(vertex_shader=SURFACE_VERTEX, fragment_shader=PRELUDE + SURFACE)
-        self.black_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + BLACK_LEVEL)
+        self.surface_program = graph.program(vertex_shader=SURFACE_VERTEX, fragment_shader=PRELUDE + SURFACE)
+        self.black_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + BLACK_LEVEL)
         self.black_vao = ctx.vertex_array(self.black_program, [])
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self.blank = ctx.texture((1, 1), 4)     # bound for a blend check on a surface with no wire
         self._raw, self._surfaces = None, None  # the mapping as last drawn, and its surfaces' geometry
         self._meshes = []                       # the mesh vertex buffers and arrays it made
-        self.mask_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + MASK)
-        self.apply_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + APPLY_MASK)
+        self.mask_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + MASK)
+        self.apply_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + APPLY_MASK)
         self.mask_vao = ctx.vertex_array(self.mask_program, [])
         self.apply_vao = ctx.vertex_array(self.apply_program, [])
         self.coverage = self.coverage_fbo = None
         self._mask_key = None                   # the enabled masks and size the coverage was drawn for
         self.coverage_draws = 0                 # how many times the coverage has been drawn (tests)
-        self.overlay_program = ctx.program(vertex_shader=VERTEX, fragment_shader=OVERLAY)
+        self.overlay_program = graph.program(vertex_shader=VERTEX, fragment_shader=OVERLAY)
         self.overlay_vao = ctx.vertex_array(self.overlay_program, [])
-        self.cross_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CROSSHAIR)
+        self.cross_program = graph.program(vertex_shader=VERTEX, fragment_shader=CROSSHAIR)
         self.cross_vao = ctx.vertex_array(self.cross_program, [])
         self.card = self._card_key = None       # the test card, as last drawn
         self.pattern = self._pattern_key = None     # a scan's pattern, as last drawn (#342)
         self.blend = self._blend_key = None     # the blend map's texture, and the field it is of (#365)
-        self.card_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CARD)
+        self.card_program = graph.program(vertex_shader=VERTEX, fragment_shader=CARD)
         self.card_vao = ctx.vertex_array(self.card_program, [])
 
     def _owner(self):
@@ -1063,12 +1063,14 @@ class MappingService(SendService):
         return self.output, self.graph.values(inst).get("highlights") == "roll_off"
 
     def release(self):
-        for obj in (*self._meshes, self.surface_vao, self.surface_program, self.black_vao, self.black_program, self.sampler, self.blank,
-                    self.overlay_vao, self.overlay_program, self.cross_vao, self.cross_program, self.card_vao, self.card_program, self.card, self.pattern, self.blend,
-                    self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao, self.mask_program,
-                    self.apply_vao, self.apply_program, self.coverage_fbo, self.coverage):
+        for obj in (*self._meshes, self.surface_vao, self.black_vao, self.sampler, self.blank,
+                    self.overlay_vao, self.cross_vao, self.card_vao, self.card, self.pattern, self.blend,
+                    self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao,
+                    self.apply_vao, self.coverage_fbo, self.coverage):
             if obj is not None:
                 obj.release()
+        self.graph.give_back(self.surface_program, self.black_program, self.overlay_program, self.cross_program,
+                             self.card_program, self.mask_program, self.apply_program)
         super().release()
 
 
@@ -1113,9 +1115,9 @@ class CombineService(SendService):
         super().__init__(graph)
         ctx = graph.ctx
         self.output = self.output_fbo = None
-        self.tile_program = ctx.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + TILE)
+        self.tile_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + TILE)
         self.tile_vao = ctx.vertex_array(self.tile_program, [])
-        self.label_program = ctx.program(vertex_shader=VERTEX, fragment_shader=CARD)
+        self.label_program = graph.program(vertex_shader=VERTEX, fragment_shader=CARD)
         self.label_vao = ctx.vertex_array(self.label_program, [])
         self.labels = self._labels_key = None
         self._fit = None                        # the fit_mappings Trigger's count, as last seen
@@ -1291,10 +1293,10 @@ class CombineService(SendService):
         return None if self.output is None else (self.output, False)     # its Mappings' highlights are done
 
     def release(self):
-        for obj in (self.tile_vao, self.tile_program, self.label_vao, self.label_program, self.labels,
-                    self.output_fbo, self.output):
+        for obj in (self.tile_vao, self.label_vao, self.labels, self.output_fbo, self.output):
             if obj is not None:
                 obj.release()
+        self.graph.give_back(self.tile_program, self.label_program)
         super().release()
 
 
@@ -1456,7 +1458,7 @@ class TrackerService(Service):
     def __init__(self, graph):
         self.graph = graph
         ctx = graph.ctx
-        self.readback = Readback(ctx, graph.size)   # its picture, small (readback.py)
+        self.readback = Readback(graph)   # its picture, small (readback.py)
         self.plate_texture = ctx.texture(graph.size, 4, dtype="f1")
         self.plate_fbo = ctx.framebuffer(color_attachments=[self.plate_texture])
         self.plated = False                     # the GPU's plate is kept
@@ -1637,7 +1639,7 @@ class FeedbackService(Service):
             self.small_fbo = ctx.framebuffer(color_attachments=[self.small])
             small = (max(w >> self.level, 1), max(h >> self.level, 1))
             self.buffer = ctx.buffer(reserve=small[0] * small[1] * 4 * 2)
-            program = ctx.program(vertex_shader=VERTEX, fragment_shader=HALVE)
+            program = g.program(vertex_shader=VERTEX, fragment_shader=HALVE)
             self.copy = (program, ctx.vertex_array(program, []))
         program, vao = self.copy                # drawn, not copied: a copy clamps to 0 .. 1
         inst.outputs["loop"].texture.use(0)
@@ -1650,9 +1652,10 @@ class FeedbackService(Service):
 
     def release(self):
         """Free what Auto gain measures with (made again when it next measures)."""
-        for obj in (self.small_fbo, self.small, self.buffer, *(self.copy or ())):
+        for obj in (self.small_fbo, self.small, self.buffer, *(self.copy or ())[1:]):
             if obj is not None:
                 obj.release()
+        self.graph.give_back(*(self.copy or ())[:1])
         self.small = self.small_fbo = self.buffer = self.copy = None
         self.pending = False
 

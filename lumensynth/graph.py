@@ -440,22 +440,32 @@ class Graph:
         """The sampler uniforms of a module in texture-unit order, with the port they read."""
         return {**{"in_" + p.id: p.id for p in m.inputs}, **{"field_" + p.id: p.id for p in m.parameters if p.field}}
 
-    def _program(self, fragment):
-        """A program of a pass with `fragment` (its whole text), from the kept programs
-        (programs.py): another graph's if one has it, else compiled now (raises moderngl.Error)."""
+    def program(self, **source):
+        """A program of `source` (Context.program's arguments) from the kept programs
+        (programs.py): another graph's if one has it, else compiled now (raises moderngl.Error).
+        For this graph's passes and its services': a service sets every uniform its shader reads
+        before each draw, and gives the program back (give_back) when it is done with it."""
         compiled = self.programs.compiled
         try:
-            return self.programs.take(self, vertex_shader=VERTEX, fragment_shader=fragment)
+            return self.programs.take(self, **source)
         finally:
             self.compiles += self.programs.compiled - compiled
+
+    def give_back(self, *programs):
+        """This graph is done with `programs` (from program(); a None is passed over)."""
+        for program in programs:
+            if program is not None:
+                self.programs.give_back(self, program)
+
+    def _program(self, fragment):
+        """A program of a pass with `fragment` (its whole text)."""
+        return self.program(vertex_shader=VERTEX, fragment_shader=fragment)
 
     def _release_pass(self, inst):
         for obj in (inst.fbo, inst.vao, *inst.port_fbos.values(), *(vao for _, vao in inst.prepasses)):
             if obj is not None:
                 obj.release()
-        for program in (inst.program, *(program for program, _ in inst.prepasses)):
-            if program is not None:
-                self.programs.give_back(self, program)
+        self.give_back(inst.program, *(program for program, _ in inst.prepasses))
         inst.fbo = inst.vao = inst.program = None
         inst.port_fbos, inst.prepasses, inst.uniforms, inst.sent = {}, [], None, None
 
@@ -498,8 +508,8 @@ class Graph:
         plain = type(value) in _PLAIN
         for _, members, last in inst.uniforms:
             uniform = members.get(name)
-            if uniform is None or (plain and name in last and last[name] == value
-                                   and type(last[name]) is type(value)):
+            if uniform is None or (plain and name in last and type(last[name]) is type(value)
+                                   and last[name] == value):
                 continue
             uniform.value = value
             last[name] = value
@@ -653,7 +663,7 @@ class Graph:
             if ring is None or (h.of == "output") != output:
                 continue
             if self._writer is None:
-                self._writer = history.Writer(self.ctx)
+                self._writer = history.Writer(self)
             if output:
                 source = inst.outputs[h.port or inst.manifest.outputs[0].id].texture
             else:
@@ -1012,24 +1022,26 @@ class Graph:
         return data[::-1].astype(np.float32)
 
     def release(self):
-        for objs in self.previous.values():
-            for obj in objs:
-                obj.release()
-        for inst in self.instances.values():
-            self._release_pass(inst)
-            self._drop_history(inst)
-            for t in inst.targets.values():
-                t.release()
-            for w in inst.outputs.values():
-                w.texture.release()
-            for service in inst.services:
-                service.release()
-        for fbo in self._read_fbos.values():
-            fbo.release()
-        self.empty.release()
-        self.no_history.release()
-        if self._writer is not None:
-            self._writer.release()
-        self.programs.drop(self)        # any a failed build took and never gave back
-        if self._own_programs:
-            self.programs.release()
+        try:
+            for objs in self.previous.values():
+                for obj in objs:
+                    obj.release()
+            for inst in self.instances.values():
+                self._release_pass(inst)
+                self._drop_history(inst)
+                for t in inst.targets.values():
+                    t.release()
+                for w in inst.outputs.values():
+                    w.texture.release()
+                for service in inst.services:
+                    service.release()
+            for fbo in self._read_fbos.values():
+                fbo.release()
+            self.empty.release()
+            self.no_history.release()
+            if self._writer is not None:
+                self._writer.release()
+        finally:
+            self.programs.drop(self)    # any still held: a failed build's, or a release that raised
+            if self._own_programs:
+                self.programs.release()
