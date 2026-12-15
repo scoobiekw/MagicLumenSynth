@@ -117,7 +117,7 @@ def test_the_graphs_hint_says_how_to_select_and_pan():
                   "View > Background drag", "move them all"):
         assert words in tip
     text, tip = got["pan"]
-    assert "drag to pan" in text and "Shift+drag to select" in text
+    assert "drag to pan" in text and "Shift+drag adds to the selection" in text
     assert "middle-drag or Alt+drag pans" in tip
 
 
@@ -126,8 +126,11 @@ def test_the_graph_wires_the_drag_up():
     pane = text[text.index("const graphPane = (() => {"):]
     # caught before the box or port under it (capture), so middle and Alt+drag pan over boxes too
     assert re.search(r'view\.addEventListener\("mousedown", e => \{.*?graphDrag\(e, e\.target === svg, bgDrag\).*?'
-                     r'if \(how === "pan"\) \{ e\.stopPropagation\(\);.*?pan\(e\); \} else marquee\(e, how\);\s*\}, true\);',
-                     pane, re.S)
+                     r'if \(how === "pan"\) pan\(e\); else marquee\(e, how\);\s*\}, true\);', pane, re.S)
+    # ...which the box, port and wire under it leave alone, and an open menu still closes
+    assert "e.stopPropagation(); view.focus" not in pane
+    assert pane.count("e.defaultPrevented") >= 3
+    assert "if (e.button === 0 && e.ctrlKey) return e.preventDefault();" in pane      # a Mac's Ctrl+drag
     assert "selectBoxes(marqueePick(mode, was, hit))" in pane
     assert 'if (!moved && mode === "select") select(null);' in pane           # a click on the background
     assert "e.shiftKey ? marquee : pan" not in pane

@@ -5335,11 +5335,9 @@ function graphDrag(e, onBackground, drag) {
   if (e.ctrlKey || e.metaKey) return "remove";
   return drag === "pan" ? "pan" : "select";
 }
-// the boxes a selection box of `mode` leaves selected: those it touches (hit), or was with them
-// added or taken out
 // the node graph's hint (#260): how to add, select and pan, as View > Background drag says
 function graphHint(drag) {
-  return drag === "pan" ? ["Right-click or Tab to add a module; drag to pan, Shift+drag to select",
+  return drag === "pan" ? ["Right-click or Tab to add a module; drag to pan, Shift+drag adds to the selection",
                            "Drag the background to pan (View > Background drag); Shift+drag selects the boxes it touches, "
                            + "Ctrl+drag takes them out; middle-drag or Alt+drag pans too; the wheel zooms"]
     : ["Right-click or Tab to add a module; drag to select, Alt+drag to pan",
@@ -5347,6 +5345,8 @@ function graphHint(drag) {
        + "Ctrl+drag takes them out; drag a selected box to move them all; middle-drag or Alt+drag pans "
        + "(View > Background drag > Pan: a plain drag too); the wheel zooms"];
 }
+// the boxes a selection box of `mode` leaves selected: those it touches (hit), or was with them
+// added or taken out
 function marqueePick(mode, was, hit) {
   if (mode === "add") return [...new Set([...was, ...hit])];
   if (mode === "remove") return [...was].filter(id => !hit.includes(id));
@@ -5356,7 +5356,7 @@ const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
   let W, HEAD, THUMB_H, PORTS, ROW, PAD;     // the boxes' geometry: CFG.graph_box (node_graph.BOX)
-  let root = null, hint, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
+  let root = null, hint, fitBtn, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
   let fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   // selected: the selected boxes' ids, or the selected wire's "instance/input" (wire); pending: the
@@ -5449,7 +5449,7 @@ const graphPane = (() => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up);
       view.classList.remove("panning");
       if (!moved && e.button === 0 && e.target === svg) select(null);
-      if (moved) {                          // an Alt+drag begun on a box: its click doesn't choose it
+      if (moved || e.target !== svg) {      // an Alt+drag or Alt+click on a box: its click doesn't choose it
         panned = true; setTimeout(() => { panned = false; });
       }
     };
@@ -5529,7 +5529,7 @@ const graphPane = (() => {
       legend.append(dot, kind[0].toUpperCase() + kind.slice(1));
     }
     msg = el("span", {className: "msg"});
-    const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); middle-drag or Alt+drag pans, the wheel zooms, a drag on the background selects"});
+    fitBtn = el("button", {className: "small", textContent: "Fit"});
     fitBtn.onclick = fitAll;
     hint = el("span", {className: "legend hint"});
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
@@ -5568,6 +5568,7 @@ const graphPane = (() => {
     });
     root.append(bar, view);
     view.addEventListener("contextmenu", e => {
+      if (e.button === 0 && e.ctrlKey) return e.preventDefault();      // a Mac's Ctrl+click: Ctrl+drag takes out (#260)
       if (!graph || !(e.target === svg || e.target.classList.contains("hit"))) return;
       e.preventDefault();
       addMenu(e);
@@ -5591,13 +5592,14 @@ const graphPane = (() => {
       if (target.swap) return swapGroup(target.swap, name).then(r => say(r.ok ? "" : r.error));
       placeGroup(name, [Math.round(p.x), Math.round(p.y)], target);
     });
-    // a drag (#260): middle or Alt pans anywhere, so it's caught before the box or port under it
+    // a drag (#260): middle or Alt pans anywhere, so it's caught before the box, port or wire under
+    // it, which leave a press this took (defaultPrevented); it goes on up, so an open menu closes
     view.addEventListener("mousedown", e => {
       if (e.target === view.querySelector(".rename")) return;
       const how = graphDrag(e, e.target === svg, bgDrag);
       if (!how) return;
       e.preventDefault();
-      if (how === "pan") { e.stopPropagation(); view.focus({preventScroll: true}); pan(e); } else marquee(e, how);
+      if (how === "pan") pan(e); else marquee(e, how);
     }, true);
     view.addEventListener("click", e => { if (panned) { panned = false; e.stopPropagation(); } }, true);
     view.addEventListener("mousemove", e => { pointer = point(e); pointerAt = {clientX: e.clientX, clientY: e.clientY}; });
@@ -5682,7 +5684,7 @@ const graphPane = (() => {
       if (wire === to) path.classList.add("selected");
       const hit = node("path", {d, class: "hit"});
       hit.dataset.to = to;
-      hit.onmousedown = e => { e.stopPropagation(); select({wire: to}); };
+      hit.onmousedown = e => { if (e.defaultPrevented) return; e.stopPropagation(); select({wire: to}); };
       wiresG.append(path, hit);
     }
     const fields = new Set(shown.wires.map(w => key(w.to[0], w.to[1], "in")));
@@ -5707,7 +5709,7 @@ const graphPane = (() => {
                                 "text-anchor": dir === "in" ? "start" : "end"});
     label.textContent = (p.name || p.id).replace(/_/g, " ");
     hit.onmousedown = e => {                // targets overlap when zoomed out: the box's port nearest the pointer
-      if (e.button !== 0 || b.id === IN || b.id === OUT) return;
+      if (e.button !== 0 || e.defaultPrevented || b.id === IN || b.id === OUT) return;
       const own = Object.keys(ports).filter(q => ports[q].id === b.id && q.endsWith(`/${dir}`));
       const near = nearestPort(own.map(spot), point(e), hitRadius()), from = near ? near.key : k;
       if (dir === "in" && !shown.wires.some(w => key(w.to[0], w.to[1], "in") === from)) return;  // no wire to pick up: the box's press
@@ -5762,7 +5764,7 @@ const graphPane = (() => {
     for (const port of b.fields) { addPort(g, b, "in", port, 0, y, true); y += ROW; }
     y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.outputs) { addPort(g, b, "out", port, W, y, false); y += ROW; }
-    g.onmousedown = e => { if (e.button === 0 && !edge) moveBox(e, b, g); };
+    g.onmousedown = e => { if (e.button === 0 && !e.defaultPrevented && !edge) moveBox(e, b, g); };
     g.addEventListener("click", e => {
       if (edge) return;
       if (g.dataset.moved) { delete g.dataset.moved; return; }
@@ -6096,6 +6098,7 @@ const graphPane = (() => {
     }
     removeBtn.disabled = !(selected.size || wire);
     [hint.textContent, hint.title] = graphHint(bgDrag);
+    fitBtn.title = `Every box in view (F); middle-drag or Alt+drag pans, the wheel zooms, a drag on the background ${bgDrag === "pan" ? "pans" : "selects"}`;
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {
       const id = g.dataset.thumb, inst = byId[id];     // a Group's: its first output's instance
