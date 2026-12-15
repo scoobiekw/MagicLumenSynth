@@ -227,6 +227,22 @@ def test_an_arrow_with_nothing_to_nudge_isnt_taken(app):
     assert got == {"none": False, "calls": []}
 
 
+def test_editing_acts_only_on_the_picked_pictures_drawn_regions(app):
+    state = app.json("/api/state")
+    for w in state["graph"]["wires"]:                                   # right takes Source A, left Fringes
+        if w["to"] == ["right", "picture1"]:
+            w["from"] = ["source_a", "picture"]
+    got = run_js(app, SETTLE + """
+      const r = [0.01, 0.01], on = pick => canvasScene(STATE, "right", null, pick);
+      const off = canvasEdit.down(on("fringes"), [0.9, 0.5], r); canvasEdit.up();
+      const corner = canvasEdit.down(on("fringes"), [0.995, 0.005], r); canvasEdit.up();
+      const nudge = canvasEdit.nudge(on("fringes"), STATE, [1, 0], 1);
+      const shown = canvasEdit.down(on("source_a"), [0.9, 0.5], r); canvasEdit.up();
+      await settle();
+      return {off, corner, nudge, shown: shown && shown.mapping, calls};""", state)
+    assert got == {"off": None, "corner": None, "nudge": False, "shown": "right", "calls": []}
+
+
 def test_handles_are_drawn_on_the_selected_unlocked_regions_corners(app):
     state = app.json("/api/state")
     svg = run_js(app, "return canvasSvg(canvasScene(STATE, 'right'), 300, 108);", state)

@@ -295,6 +295,7 @@ def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_com
         assert app.json("/api/settings")["ports"] == wanted
         refused = app.post("/api/settings", {"ports": {**wanted, "feedback": 9100}})
         assert refused["ok"] is False and "different ports" in refused["error"]
+        assert refused["field"] == "ports"                       # File > Settings opens its tab (#494)
         assert app.json("/api/settings")["ports"] == wanted                         # nothing changed
         assert app.json("/api/settings")["running"]["osc"] == app.osc_port           # until the next start
     finally:
@@ -320,6 +321,7 @@ def test_file_settings_sets_the_frame_rate_and_headroom_at_once(app):
         assert app.json("/api/settings")["frame_rate"] == wanted                    # kept
         refused = app.post("/api/settings", {"frame_rate": {"rate": 48}})
         assert refused["ok"] is False and "60, 50, 30, 25" in refused["error"]
+        assert refused["field"] == "frame_rate"
         refused = app.post("/api/settings", {"frame_rate": {"rate": 25, "headroom": 0.9},
                                              "ports": {**got["ports"], "feedback": got["ports"]["osc"]}})
         assert refused["ok"] is False                                               # bad ports: neither kept
@@ -706,7 +708,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     # (layout.py), the Router's buses and the labels of quantize and follows choices
     config = app.json("/api/config")
     panes = config["layout"]
-    assert panes["fixed"] == ["clock", "groups", "parameters", "graph", "dmx", "audio", "shaders"]   # no main view: Viewers
+    assert panes["fixed"] == ["clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
     assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Mapping pane (#66)
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]

@@ -324,7 +324,7 @@ def test_opening_another_patch_changes_no_key(tmp_path):
 
 def test_settings_and_the_cheat_sheet_open_the_keys_page():
     text = page()
-    settings_dialog = text[text.index("  async function settingsDialog() {"):text.index("  function samePath(")]
+    settings_dialog = text[text.index("  async function settingsDialog("):text.index("  function samePath(")]
     assert "keysPage()" in settings_dialog
     shortcuts = re.search(r"    shortcuts: \(\) => \{.*?\n    \},", text, re.S).group(0)
     assert '["Change…", () => keysPage()]' in shortcuts

@@ -271,7 +271,7 @@ class ResolumePoll:
                         self._stop.wait(1.0)
                         continue
                 try:
-                    data, _ = sock.recvfrom(65536)
+                    data, sender = sock.recvfrom(65536)
                 except socket.timeout:
                     continue
                 except OSError:
@@ -282,7 +282,7 @@ class ResolumePoll:
                     continue
                 for address, args in messages:
                     if address_key(address) == RESOLUME_TEMPO and first_number(args) is not None:
-                        self.host.apply_control_message(address, args)
+                        self.host.apply_control_message(address, args, "OSC", sender[0])   # the OSC monitor's (#145)
         finally:
             if sock is not None:
                 sock.close()
