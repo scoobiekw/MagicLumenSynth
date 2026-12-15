@@ -102,7 +102,7 @@ def test_a_click_on_the_right_region_selects_that_mapping_and_its_surface_leavin
       const hit = canvasHit(scene, [0.9, 0.5]);
       await mappingList.select(hit.mapping, hit.surface, false);
       return calls;""", state)
-    assert asks[0] == ["/api/edit", {"edits": [{"op": "map_select", "id": "right", "surface": "surface1"}]}]
+    assert asks[0] == ["/api/edit", {"edits": [{"op": "map_select", "id": "right", "surface": "surface1", "points": []}]}]
     assert asks[1] == ["/api/select", {"instance": "right", "show": False}]
     for path, body in asks:
         assert app.post(path, body)["ok"]
@@ -166,3 +166,26 @@ def test_a_label_is_escaped():
     svg = run_js("return canvasSvg(canvasScene(STATE, null), 10, 10);", state)
     assert "&lt;b&gt;&amp; / &quot;s&quot;" in svg and "<b>" not in svg
     assert 'stroke="red;x"' not in svg                                  # not a colour: grey
+
+
+def test_an_unwired_picture_wins_only_when_no_surface_has_one(app):
+    state = app.json("/api/state")
+    left = instance(state, "left")["mapping"]["mapping"]
+    left["surfaces"] += [dict(left["surfaces"][0], id=f"surface{n}", input=2) for n in (2, 3, 4)]   # picture2: no wire
+    got = run_js("const s = canvasScene(STATE, null); return [s.picture, s.regions.length];", state)
+    assert got == ["fringes", 2]
+    state["graph"]["wires"] = []
+    got = run_js("const s = canvasScene(STATE, null); return [s.picture, s.regions.length];", state)
+    assert got == [None, 5]
+
+
+def test_labels_move_down_only_where_they_would_cover_another():
+    square = [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]]
+    def region(i, x):
+        return {"id": f"surface{i}", "name": f"s{i}", "input": 1, "from": [[px + x, py] for px, py in square]}
+    state = {"canvas": [100, 100], "graph": {"wires": []}, "selection": None,
+             "instances": [{"id": "m", "name": "M", "params": [], "mapping": {"colour": "#ff0000", "size": [10, 10],
+                            "mapping": {"surfaces": [region(1, 0), region(2, 0), region(3, 0.7)]}}}]}
+    ys = run_js("return [...canvasSvg(canvasScene(STATE, null), 1000, 1000).matchAll(/<text [^>]*y=\"([\\d.]+)\"/g)].map(m => +m[1]);",
+                state)
+    assert ys == [100, 114, 100]           # the second covers the first; the third is far from both

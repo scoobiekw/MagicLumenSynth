@@ -529,3 +529,14 @@ def test_a_hidden_mapping_pane_keeps_the_new_canvas_with_it():
     back = layout.apply(back, {"op": "show", "pane": "canvas"}, layout.panes_for(viewers, mapping=True))
     assert {"tabs": ["mapping", "canvas"], "active": "canvas"} in list(all_nodes(back["windows"][0]["root"]))
     assert MAPPING_TABS in list(all_nodes(shown["windows"][0]["root"]))
+
+
+def test_a_canvas_gained_hidden_and_shown_first_goes_where_the_mapping_pane_was():
+    viewers = [v[0] for v in rig.VIEWERS]
+    no_canvas = [p for p in layout.panes_for(viewers, mapping=True) if p != "canvas"]
+    hidden = layout.apply(layout.normalize(rig.LAYOUT, no_canvas), {"op": "hide", "pane": "mapping"}, no_canvas)
+    panes = layout.panes_for(viewers, mapping=True)
+    shown = layout.apply(layout.normalize(hidden, panes), {"op": "show", "pane": "canvas"}, panes)
+    row = next(n for n in all_nodes(shown["windows"][0]["root"]) if {"pane": "canvas"} in n.get("children", []))
+    i = row["children"].index({"pane": "canvas"})
+    assert row["split"] == "row" and row["children"][i - 1] == {"pane": "parameters"}     # beside them, as it was

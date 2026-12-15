@@ -3746,14 +3746,16 @@ const mappingList = (() => {
   };
   async function select(id, surface, front) {
     picked = id;
-    if (surface) await api("/api/edit", {edits: [{op: "map_select", id, surface}]});
+    if (surface) await api("/api/edit", {edits: [{op: "map_select", id, surface, points: []}]});
     await api("/api/select", {instance: id, show: !!front});
   }
-  return {follow, rows, select, colour};
+  const keep = id => { picked = id; };      // a pane that can't follow the pick now (mid-drag) keeps its own
+  return {follow, rows, select, keep, colour};
 })();
 
 // The Canvas view's picture and regions (#463): the input picture most of the patch's surfaces
-// take (the instance wired into their Mapping's picture<n>; on a tie the first found, patch order)
+// take (the instance wired into their Mapping's picture<n>; on a tie the first found, patch order;
+// none wired: the surfaces taking nothing)
 // and, over it, every visible surface's input region ("from") of every Mapping that takes that
 // picture: {picture: instance id or null, size: the canvas [w, h] px, regions: [{mapping,
 // surface, points: [[x, y] 0..1, ...], colour, label, selected}]}, drawn in that order (the
@@ -3768,7 +3770,7 @@ function canvasScene(s, selected) {
     for (const x of inst.mapping.mapping.surfaces)
       if (shown(inst, x)) all.push({inst, x, from: source(inst.id, x.input)});
   const counts = new Map();
-  for (const r of all) counts.set(r.from, (counts.get(r.from) || 0) + 1);
+  for (const r of all) if (r.from) counts.set(r.from, (counts.get(r.from) || 0) + 1);
   let picture = null, most = 0;
   for (const [src, n] of counts) if (n > most) { picture = src; most = n; }
   const regions = all.filter(r => r.from === picture).map(({inst, x}) => ({
@@ -3790,16 +3792,18 @@ function canvasHit(scene, p) {
   return null;
 }
 // the regions as SVG markup for a picture drawn w x h px: each polygon outlined in its Mapping
-// colour, its label at its middle, one line below the one before (so overlapping regions'
-// labels don't cover each other)
+// colour, its label at its middle, or lines below that where it would cover a label before it
 function canvasSvg(scene, w, h) {
-  const line = 14, n = scene.regions.length;
+  const line = 14, wide = t => t.length * 6.5, placed = [];      // a label's height and (about) width, px
   const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
   const num = v => String(Math.round(v * 10) / 10);
-  return scene.regions.map((r, i) => {
+  return scene.regions.map(r => {
     const pts = r.points.map(([x, y]) => [x * w, y * h]);
     const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
-    const cy = pts.reduce((a, p) => a + p[1], 0) / pts.length + (i - (n - 1) / 2) * line;
+    let cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    const covers = q => Math.abs(q.x - cx) < (q.w + wide(r.label)) / 2 && Math.abs(q.y - cy) < line;
+    while (placed.some(covers)) cy += line;
+    placed.push({x: cx, y: cy, w: wide(r.label)});
     const ids = `data-mapping="${esc(r.mapping)}" data-surface="${esc(r.surface)}"`;
     return `<polygon class="region${r.selected ? " selected" : ""}" ${ids} points="${pts.map(p => p.map(num).join(",")).join(" ")}" `
       + `stroke="${r.colour}" fill="${r.colour}"><title>${esc(r.label)}</title></polygon>`
@@ -3839,7 +3843,7 @@ const canvasPane = (() => {
       const r = frame.getBoundingClientRect();
       return scene && canvasHit(scene, [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
     };
-    svg.onclick = e => { const r = at(e); if (r) pick(r.mapping, r.surface, false); };
+    svg.onclick = e => { const r = e.detail < 2 && at(e); if (r) pick(r.mapping, r.surface, false); };   // a double-click's second: its own
     svg.ondblclick = e => { const r = at(e); if (r) pick(r.mapping, r.surface, true); };
     new ResizeObserver(() => {
       body.classList.toggle("narrow", body.clientWidth < NARROW);
@@ -3866,7 +3870,7 @@ const canvasPane = (() => {
       const sw = el("span", {className: "swatch"});
       sw.style.background = r.colour;
       li.append(sw, el("span", {className: "name", textContent: r.name}), el("span", {className: "dim", textContent: r.size}));
-      li.onclick = () => pick(r.id, null, false);
+      li.onclick = e => { if (e.detail < 2) pick(r.id, null, false); };
       li.ondblclick = () => pick(r.id, null, true);
       return li;
     }));
@@ -4585,8 +4589,9 @@ const mappingPane = (() => {
     if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1}; heard = undefined;
   }
-  function follow(s) {                      // the Mapping picked (mappingList: the Canvas view's too)
-    setMapping(mappingList.follow(s));
+  function follow(s) {                      // the Mapping picked (mappingList: the Canvas view's too), unless
+    setMapping(mappingList.follow(s));      // mid-drag: then this one stays, and stays picked (the pick is dropped)
+    if (mid) mappingList.keep(mid);
     return s.instances.find(i => i.mapping && i.id === mid) || null;
   }
   function update(s) {
@@ -4604,7 +4609,10 @@ const mappingPane = (() => {
     if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
     const said = info.selected || null;     // picked elsewhere (the Canvas view, another window): this pane follows
     if (!telling && said !== heard) {
-      if (said && said !== current && surface(said) && !drag) { current = said; sel = new Set(); }
+      if (said && said !== current && surface(said) && !drag) {
+        current = said; sel = new Set();
+        told = tellWhat()[0];               // following: nothing to tell (the window that picked it has its marks)
+      }
       heard = said;
     }
     if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
@@ -4754,14 +4762,17 @@ const mappingPane = (() => {
     flipped[pid] = {value: !was, at: Date.now()};       // a second press before the state comes flips it back
     send(CFG.control.param.replace("{instance}", mid).replace("{param}", pid), was ? 0 : 1);
   }
-  async function tell() {                   // the host highlights the current surface in edit mode,
-    if (!mid) return;                       // with a crosshair on each point selected on the output
+  function tellWhat() {                    // what tell() sends: [its key, points, keystone]
     const points = view !== "to" || (keyOn && kSel) ? [] : [...sel].map(k => {
       const [sid, n] = parse(k);
       return Array.isArray(n) ? [sid, ...n] : [sid, n];
     });
     const keystone = keyOn && kSel ? kSel : null;
-    const now = JSON.stringify([mid, current, points, keystone]);
+    return [JSON.stringify([mid, current, points, keystone]), points, keystone];
+  }
+  async function tell() {                   // the host highlights the current surface in edit mode,
+    if (!mid) return;                       // with a crosshair on each point selected on the output
+    const [now, points, keystone] = tellWhat();
     if (now === told) return;
     told = now; telling = true;
     try { await api("/api/edit", {edits: [{op: "map_select", id: mid, surface: current, points, keystone}]}); } catch (err) { /* stopping */ }

@@ -247,8 +247,8 @@ def normalize(layout, panes):
             placed.add(p)
         elif p not in placed and p in JOINS_BEHIND and any(h["pane"] == JOINS_BEHIND[p] for h in hidden):
             near = next(h for h in hidden if h["pane"] == JOINS_BEHIND[p])
-            hidden.append({"pane": p, "window": near["window"], "tab": near["pane"],
-                           **({"bounds": near["bounds"]} if "bounds" in near else {})})
+            hidden.append({"pane": p, "tab": near["pane"],      # shown before it: where it was
+                           **{k: near[k] for k in ("window", "near", "side", "bounds") if k in near}})
             placed.add(p)
         elif p not in placed and p in JOINS_BESIDE and _find_any({"windows": windows}, JOINS_BESIDE[p][0]):
             _join_beside({"windows": windows}, p, *JOINS_BESIDE[p])
