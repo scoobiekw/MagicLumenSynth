@@ -918,6 +918,7 @@ class Registry:
         self._current = {}          # a shader module's id -> the version a new instance gets
         self._folder = {}           # a shader module's id -> its submenus, from its file now (Manifest.folder)
         self._file = {}             # a shader module's id -> its file now (Manifest.file)
+        self.revision = 0           # counts the changes to what it has: rescans and adds
         for root in folders:
             for path in sorted(Path(root).glob("*/manifest.json")):
                 m = load_manifest(path.parent)
@@ -929,6 +930,7 @@ class Registry:
         """Find the shaders in shader_dirs again (one was added or changed): new ones join, and
         what a new instance of each gets is its file as it is now. Those a patch carries stay."""
         self._current, self._folder, self._file = {}, {}, {}
+        self.revision += 1
         for m in (self._find(self.shader_dirs) if self._find else ()):
             try:
                 self.add(m)
@@ -944,6 +946,7 @@ class Registry:
         if not m.hosted or any(not v.hosted for v in self._modules.get(m.id, {}).values()):
             raise ManifestError(f"a shader or plugin can't take the id of the module {m.id!r}")
         self._modules.setdefault(m.id, {}).setdefault(m.version, m)
+        self.revision += 1
         if m.hosted:
             self._current.setdefault(m.id, m.version)
         return self._modules[m.id][m.version]

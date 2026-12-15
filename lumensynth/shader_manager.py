@@ -12,10 +12,11 @@ host offers from the Shaders folder (shader_folders.py), and from the FFGL folde
                              categories, ignoring case); all of them for no words
 
 The list is built from the registry's own scan (manifest.Registry: what the add menu offers), not
-from a second walk of the folder. Placing one is the page's: an add_instance edit, as the add menu
-makes (page.html, shaderManagerPanel).
+from a second walk of the folder, and kept until the registry changes (Registry.revision: the
+App's cache); a search only filters it. Placing one is the page's: an add_instance edit, as the
+add menu makes (page.html, shaderManagerPanel).
 """
-from pathlib import Path
+import os
 
 from . import shader_folders
 
@@ -24,19 +25,19 @@ def _about(m, what):
     return next((str(text) for w, text in m.about if w == what), "")
 
 
-def _inside(path, root):
-    try:
-        Path(path).resolve().relative_to(Path(root).resolve())
-        return True
-    except (ValueError, OSError):
-        return False
+def _key(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _inside(key, roots):
+    return any(key == r or key.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
 
 
 def entries(registry, where=None):
     """Every shader, plugin and MilkDrop preset module the registry offers (its newest of each id),
     in the pane's order. where: {kind: its folder in the Shaders folder} (shader_folders.folders),
-    to say which are read from elsewhere (added); None: none is."""
-    out = []
+    to say which are read from elsewhere (added: not under any kind's folder); None: none is."""
+    out, roots = [], [_key(f) for f in (where or {}).values()]
     for mid in registry.ids():
         m = registry.get(mid)
         kind = shader_folders.kind(m)
@@ -45,7 +46,7 @@ def entries(registry, where=None):
         file = registry.file(mid)
         out.append({"id": m.id, "name": m.name, "version": m.version, "kind": kind,
                     "folder": list(registry.folder(mid)), "file": file,
-                    "added": bool(file and where and not _inside(file, where[kind])),
+                    "added": bool(file and roots and not _inside(_key(file), roots)),
                     "credit": _about(m, "credit"), "categories": _about(m, "categories"),
                     "description": _about(m, "description")})
     order = {k: n for n, k in enumerate(shader_folders.KINDS)}

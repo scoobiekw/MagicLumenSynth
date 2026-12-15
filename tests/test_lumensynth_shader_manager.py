@@ -107,3 +107,30 @@ def test_the_page_adds_from_the_pane_and_takes_its_drop():
     page = open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8").read()
     assert "shaderManagerPanel.update(s)" in page and 'id: "shaders"' in page
     assert "window.graphAddModule" in page and "getData(MODULE_DRAG)" in page
+
+
+def test_a_shader_in_another_kinds_folder_is_still_in_the_shaders_folder(tmp_path):
+    where = shader_folders.folders(tmp_path)
+    write(where["ISF"] / "Toy.json", json.dumps(TOY))            # a Shadertoy export kept with the ISF shaders
+    [toy] = shader_manager.entries(registry(tmp_path), where)
+    assert toy["kind"] == "Shadertoy" and not toy["added"]
+
+
+def test_the_registry_counts_its_changes_so_the_list_is_built_again_only_then(tmp_path):
+    reg = registry(tmp_path)
+    before = reg.revision
+    assert reg.revision == before                                # nothing changed: the App's cache holds
+    reg.add(shader_sources.load_isf(ISF % ("Fy", ""), "Added"))
+    assert reg.revision > before
+    after = reg.revision
+    reg.rescan()
+    assert reg.revision > after
+
+
+def test_showing_a_pane_already_shown_brings_its_tab_forward():
+    panes = layout.panes_for([])
+    start = layout.apply(layout.default(panes), {"op": "show", "pane": "shaders"}, panes)
+    tabbed = layout.apply(start, {"op": "tab", "pane": "shaders", "to": "graph"}, panes)
+    behind = layout.apply(tabbed, {"op": "activate", "pane": "graph"}, panes)
+    front = layout.apply(behind, {"op": "show", "pane": "shaders"}, panes)
+    assert json.dumps(front).count('"active": "shaders"') == 1

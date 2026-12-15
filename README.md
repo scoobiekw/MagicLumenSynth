@@ -122,7 +122,7 @@ says how a preset maps onto the graph, and the ADR what the renderer can't do ye
 
 **File > Shader manager…** shows a pane listing every shader, plugin and preset the Shaders folder
 holds (and the FFGL folders you added), by kind and folder, searched by name, credit and category.
-Double-click one or press **Add** to put it in the node graph at the pointer, or drag it onto the
+Double-click one or press **Add** to put it in the middle of the node graph, or drag it onto the
 graph or onto a wire.
 
 **Tests:**

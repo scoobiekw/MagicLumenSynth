@@ -3535,12 +3535,13 @@ const groupLibraryPanel = (() => {
 // A pane (layout "shaders", hidden until File > Shader manager… shows it) listing what the Shaders
 // folder holds, and the FFGL folders added by hand, by kind and folder (GET /api/shaders:
 // shader_manager.py), searched by name, credit and category. Only the rows in view are drawn,
-// so thousands stay quick. Add (or a double-click) places the chosen one in the node graph at the
-// pointer; dragging a row onto the graph places it there, or onto the wire it is dropped on.
+// so thousands stay quick. Add (or a double-click, or Enter) places the chosen one in the middle
+// of the node graph's view; dragging a row onto the graph places it there, or onto the wire it
+// is dropped on.
 const shaderManagerPanel = (() => {
   const ROW = 22;                           // px a row of the list
   let box = null, find, count, list, inner, details, add, msg, rows = [], chosen = null;
-  let shown = null, sig = "", asked = "", timer = null, busy = false;
+  let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false;
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   function build() {
     box = el("div", {className: "box", id: "shaders"});
@@ -3567,7 +3568,7 @@ const shaderManagerPanel = (() => {
     };
     details = el("div", {className: "shader-details"});
     body.append(list, details);
-    add = el("button", {textContent: "Add", title: "Add the chosen one to the node graph, at the pointer"});
+    add = el("button", {textContent: "Add", title: "Add the chosen one to the middle of the node graph's view"});
     add.onclick = () => { if (chosen) place(chosen); };
     msg = el("div", {className: "msg"});
     const bar = el("div", {className: "presets"});
@@ -3587,9 +3588,12 @@ const shaderManagerPanel = (() => {
     if (busy) return;
     busy = true;
     try {
-      const r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q))).json();
-      asked = want;
+      let r;
+      try { r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q))).json(); }
+      catch (err) { r = {ok: false, error: "Couldn't list them: " + err.message}; }
+      asked = want;                         // a failure isn't asked again until the search or the shaders change
       if (!r.ok) { msg.textContent = r.error || ""; return; }
+      msg.textContent = "";
       shown = r.shaders;
       count.textContent = q ? `${shown.length} of ${r.total}` : `${r.total}`;
       fill();
@@ -3628,8 +3632,7 @@ const shaderManagerPanel = (() => {
         row.title = `${e.name} (${e.id} ${e.version})${e.file ? "\n" + e.file : ""}`;
         row.draggable = true;
         row.dataset.id = e.id;
-        row.onclick = () => choose(e.id);
-        row.ondblclick = () => place(e.id);
+        row.onclick = ev => (ev.detail === 2 ? place(e.id) : choose(e.id));     // a double-click adds it
         row.ondragstart = ev => { ev.dataTransfer.setData(MODULE_DRAG, e.id); ev.dataTransfer.effectAllowed = "copy"; };
       }
       inner.append(row);
@@ -3643,9 +3646,10 @@ const shaderManagerPanel = (() => {
       const n = rows.findIndex(r => r.entry && r.entry.id === id);
       if (n * ROW < list.scrollTop) list.scrollTop = n * ROW;
       else if ((n + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (n + 1) * ROW - list.clientHeight;
+      draw();
     }
-    draw();
-    describe();
+    for (const row of inner.children) row.classList.toggle("on", row.dataset.id === id);    // no redraw: a
+    describe();                             // double-click's second click lands on the same row
   }
   function describe() {
     const e = (shown || []).find(e => e.id === chosen);
@@ -3664,9 +3668,12 @@ const shaderManagerPanel = (() => {
   }
   function update(s) {
     if (!box) build();
-    const mods = ((s.graph || {}).modules || null);
-    if (mods) sig = mods.filter(m => m.kind).map(m => `${m.id} ${m.version} ${m.folder.join("/")}`).join("|");
     if (box.offsetParent === null) return;  // not on screen: nothing to ask
+    const mods = (s.graph || {}).modules;
+    if (mods && mods !== seen) {            // what is offered changed (a rescan, an import): ask again
+      seen = mods;
+      sig = mods.filter(m => m.kind).map(m => `${m.id} ${m.version} ${m.folder.join("/")}`).join("|");
+    }
     if (!busy && (shown === null || find.value.trim() + "\n" + sig !== asked)) look();
   }
   return {update};
@@ -6312,10 +6319,12 @@ const graphPane = (() => {
   window.graphGroup = () => groupSelected();
   window.graphUngroup = () => ungroupSelected();
   window.graphPlaceGroup = name => placeGroup(name, pasteAt(), {});     // the Group library pane's Add
-  window.graphAddModule = module => {        // the Shader manager's Add: at the pointer, else the view's middle
-    if (!graph) return Promise.resolve({ok: false, error: "No patch is running"});
-    const [x, y] = pasteAt();
-    return addModule(module, {x, y}, null);
+  let lastAdd = null;                       // where the Shader manager's Add last put one, and how many there
+  window.graphAddModule = module => {        // the Shader manager's Add: the view's middle (or the pointer, still
+    if (!graph) return Promise.resolve({ok: false, error: "No patch is running"});    // over the graph), each
+    const [x, y] = pasteAt();                // Add in a row a step down and right of the last, not on top of it
+    lastAdd = lastAdd && lastAdd.x === x && lastAdd.y === y ? {x, y, n: lastAdd.n + 1} : {x, y, n: 0};
+    return addModule(module, {x: x + lastAdd.n * 30, y: y + lastAdd.n * 30}, null);
   };
   window.graphPlaceModule = async module => {   // Paste Shadertoy shader's Add and place: onto the selected
     const middle = [Math.round((view.clientWidth / 2 - cam.tx) / cam.k), Math.round((view.clientHeight / 2 - cam.ty) / cam.k)];

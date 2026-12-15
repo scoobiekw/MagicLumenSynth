@@ -498,10 +498,12 @@ def _hide(layout, pane):
 
 def _show(layout, pane):
     """A hidden pane back where it was: in its tab group, beside the pane it was beside, in its
-    window (reopened where it was, if it closed with it), or else the main window."""
+    window (reopened where it was, if it closed with it), or else the main window. One shown
+    already comes to the front of its tab group (File > Shader manager…, MagicLumenSynth#472)."""
     rec = next((h for h in layout.get("hidden", []) if h["pane"] == pane), None)
     if rec is None:
         if _find_any(layout, pane) is not None:
+            _activate(layout, pane)
             return
         raise LayoutError(f"no pane {pane!r}")
     layout["hidden"].remove(rec)
@@ -587,7 +589,8 @@ def apply(layout, op, panes):
                                                showing it
         {"op": "untab", "pane"}                a pane out of its tab group, to its right
         {"op": "activate", "pane"}             the tab its group shows
-        {"op": "hide", "pane"} / {"op": "show", "pane"}    hide a pane / show it where it was
+        {"op": "hide", "pane"} / {"op": "show", "pane"}    hide a pane / show it where it was (one
+                                               shown: to the front of its tab group)
         {"op": "hide_window", "window"} / {"op": "show_window", "window"}   a pane window's panes
         {"op": "window", "pane", "window"}     move a pane into a window (null: a new one)
         {"op": "close_window", "window"}       its panes go back to the main window (an unknown

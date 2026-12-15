@@ -579,6 +579,7 @@ class App:
         self._ready = threading.Event()
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
+        self._shaders = None                    # the Shader manager's list: ((the registry, its revision, folder), entries)
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.gamepad = None
         self.oscquery = None
@@ -1180,9 +1181,12 @@ class App:
     def shaders(self, host, text=""):
         """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
         for `text`, "total": every one's count}."""
-        with host.lock:
-            where = shader_folders.folders(host.folder) if host.folder is not None else None
-            found = shader_manager.entries(host.registry, where)
+        with host.lock:                     # built again only after a rescan or an add (Registry.revision)
+            key = (id(host.registry), host.registry.revision, host.folder)
+            if self._shaders is None or self._shaders[0] != key:
+                where = shader_folders.folders(host.folder) if host.folder is not None else None
+                self._shaders = (key, shader_manager.entries(host.registry, where))
+            found = self._shaders[1]
         return {"ok": True, "shaders": shader_manager.search(found, text), "total": len(found)}
 
     @needs_host
