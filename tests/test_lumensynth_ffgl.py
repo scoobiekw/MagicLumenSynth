@@ -42,6 +42,7 @@ from lumensynth import ffgl_host  # noqa: E402
 from lumensynth import ffgl_sources  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import shader_folders  # noqa: E402
+from lumensynth import shader_thumbs  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
 from lumensynth.audio_host import AudioInService  # noqa: E402
@@ -877,6 +878,36 @@ def test_a_plugin_that_stops_the_host_as_it_starts_is_skipped_next_time(ctx, plu
         assert isinstance(h.graph.instances["t"].manifest.plugin, ffgl.Missing)
         [entry] = h.plugins_found()
         assert entry["bad"] and "starting" in entry["error"]
+
+
+def test_a_plugin_that_stops_the_host_as_its_thumbnail_renders_is_skipped_next_time(ctx, plugins, tmp_path, monkeypatch):
+    """#474: a Shader manager thumbnail renders a plugin with its file, module and the thumbnail
+    instance written down throughout, so a host that dies there marks it bad on its next start,
+    as one that dies as it loads."""
+    folder = tmp_path / "settings"
+    own = shader_folders.folders(folder)["FFGL"]
+    own.mkdir(parents=True)
+    dll = own / "LumenTest.dll"
+    shutil.copy(plugins / "LumenTest.dll", dll)
+    note = folder / ffgl_sources.LOADING_FILE
+    seen, process = [], ffgl.PluginInstance.process
+
+    def noting_process(self, *a, **k):
+        seen.append(note.read_text(encoding="utf-8") if note.exists() else None)
+        process(self, *a, **k)
+
+    monkeypatch.setattr(ffgl.PluginInstance, "process", noting_process)
+    with make_host(ctx, [own], folder=folder) as h:
+        pixels = shader_thumbs.render_thumbnail(h, LUMEN_TEST, str(dll), "FFGL")
+        assert not h.ffgl.running                                   # the patch's plugins untouched
+    monkeypatch.undo()
+    noted = "\n".join((str(dll), LUMEN_TEST, shader_thumbs.THUMB_INSTANCE))
+    assert pixels.shape == (*reversed(shader_thumbs.SIZE), 3)
+    assert seen and all(n == noted for n in seen) and not note.exists()     # every draw written down
+
+    note.write_text(noted, encoding="utf-8")                        # a host that died as it rendered
+    with make_host(ctx, [own], folder=folder) as h:
+        assert h.plugins.crash(LUMEN_TEST) == {"path": str(dll), "instance": shader_thumbs.THUMB_INSTANCE}
 
 
 CRASH_RUN = r"""

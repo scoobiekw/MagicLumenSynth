@@ -183,6 +183,11 @@ HTTP API (JSON in and out):
                               with no search (0: no filter)}
   POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
                               those modules (the Shaders folder's library.json, #473); {"ok"}
+  POST /api/shader_thumbs     {"ids"}: the Shader manager's rows shown now, whose thumbnails to render
+                              (shader_thumbs.py, #474): {"ok", "thumbs": {id: {"key"} | {"error"} |
+                              {} (not yet) | {"none": true}}, "paused": an Output is on air, so
+                              none renders}; ask again while some aren't yet (an ask lapses)
+  GET  /api/shader_thumb/<key>.png   a thumbnail by its key (404: none)
   GET  /api/used_by?id=       Used by (used_by.py, #476): what uses that module, {"ok", "patches",
                               "groups", "presets" (names), "running" (the running patch has it),
                               "text": the details' line, "warning": Delete's (#477), "" if unused}
@@ -306,6 +311,7 @@ from . import settings
 from . import shader_folders
 from . import shader_manager
 from . import shader_sources
+from . import shader_thumbs as shader_thumbs_module
 from . import stall
 from . import store
 from . import touchosc_export
@@ -395,6 +401,7 @@ from .sends import SYSTEMS
 from .services import FullScreenService
 from .services import NdiService
 from .services import SourceService
+from .shader_thumbs import ShaderThumbs
 from .thumbs import Thumbnails
 from .updater import Updater
 from .version import APP_VERSION
@@ -636,6 +643,7 @@ class App:
         self._png = {}                          # preview key -> (frame, PNG bytes)
         self._full_until = {}                   # Output id -> until when its full preview is read
         self.thumbs = Thumbnails()              # which thumbnails to read back (they are static)
+        self.shader_thumbs = ShaderThumbs(folder)   # the Shader manager's (#474), one a frame at most
         self.patches = store.Library(os.path.join(folder, PATCHES))
         self.patch_name = None                  # the running patch's name in the library, if it has one
         self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
@@ -740,6 +748,7 @@ class App:
                 self.frame = n
                 self.watchdog.beat()
                 self._run_jobs()
+                self.shader_thumbs.step(host)   # none while an Output is on air
                 if self.feedback is not None:
                     self.feedback.tick()        # modulated values move every frame
                 if self.oscquery is not None:
@@ -1257,6 +1266,15 @@ class App:
             return {"ok": False, "error": f"{iid} isn't a box of a pasted Shadertoy shader"}
         return {"ok": True, "module": inst.manifest.id, "name": pasted[0], "tabs": pasted[1]}
 
+    def _shader_entries(self, host):
+        """shader_manager.entries, built again only after a rescan or an add (Registry.revision)."""
+        with host.lock:
+            key = (id(host.registry), host.registry.revision, host.folder)
+            if self._shaders is None or self._shaders[0] != key:
+                where = shader_folders.folders(host.folder) if host.folder is not None else None
+                self._shaders = (key, shader_manager.entries(host.registry, where))
+            return self._shaders[1]
+
     @needs_host
     def shaders(self, host, text="", hidden=False, last=False):
         """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
@@ -1264,17 +1282,24 @@ class App:
         import's if `last`), "total": the count of those listed with no search, "hidden": how many
         are hidden, "last_import": how many of those the last import brought in are listed with no
         search (#479: hidden ones only if `hidden`)}."""
-        with host.lock:                     # built again only after a rescan or an add (Registry.revision)
-            key = (id(host.registry), host.registry.revision, host.folder)
-            if self._shaders is None or self._shaders[0] != key:
-                where = shader_folders.folders(host.folder) if host.folder is not None else None
-                self._shaders = (key, shader_manager.entries(host.registry, where))
-            found = self._shaders[1]
+        found = self._shader_entries(host)
         marks = shader_folders.marks(shader_folders.root(host.folder)) if host.folder is not None else shader_folders.NO_MARKS
         listed = shader_manager.marked(found, marks, hidden, last)
         return {"ok": True, "shaders": shader_manager.search(listed, text), "total": len(listed),
                 "hidden": sum(e["id"] in marks["hidden"] for e in found),
                 "last_import": sum(e["id"] in marks["last_import"] and (hidden or e["id"] not in marks["hidden"]) for e in found)}
+
+    @needs_host
+    def shader_thumbnails(self, host, body):
+        """The Shader manager's thumbnails (POST /api/shader_thumbs, #474): {"ids": the module ids
+        of the rows it shows} -> {"ok", "thumbs": ShaderThumbs.ask's, "paused": whether an Output
+        is on air, so none renders now}. The frame thread renders those not yet, one a frame."""
+        ids = (body if isinstance(body, dict) else {}).get("ids")
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            return {"ok": False, "error": "ids: a list of module ids"}
+        by_id = {e["id"]: e for e in self._shader_entries(host)}
+        thumbs = self.shader_thumbs.ask([by_id[i] for i in dict.fromkeys(ids) if i in by_id])
+        return {"ok": True, "thumbs": thumbs, "paused": shader_thumbs_module.on_air(host)}
 
     @needs_host
     def used_by(self, host, module_id):
@@ -1918,7 +1943,8 @@ def _handler(app):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            if "Cache-Control" not in (headers or {}):
+                self.send_header("Cache-Control", "no-store")
             for k, v in (headers or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -2008,6 +2034,12 @@ def _handler(app):
             if path == "/api/scan/markers.png":
                 return self._send(200, app.markers_png(), "image/png",
                                   {"Content-Disposition": 'inline; filename="corner-markers.png"'})
+            if path.startswith("/api/shader_thumb/") and path.endswith(".png"):
+                key = path[len("/api/shader_thumb/"):-4]
+                found = app.shader_thumbs.cache.png(key) if re.fullmatch(r"[0-9a-f]{1,64}", key) else None
+                if found is None:
+                    return self._json({"error": "no thumbnail"}, 404)
+                return self._send(200, found, "image/png", {"Cache-Control": "max-age=31536000, immutable"})
             if path.startswith("/api/preview/") and path.endswith(".png"):
                 output = urllib.parse.parse_qs(query).get("output", [None])[0]
                 found = app.preview_png(urllib.parse.unquote(path[len("/api/preview/"):-4]), output)
@@ -2048,6 +2080,8 @@ def _handler(app):
                 return self._json(app.add_shader(body))
             if path == "/api/import_shaders":
                 return self._json(app.import_shaders(body))
+            if path == "/api/shader_thumbs":
+                return self._json(app.shader_thumbnails(body))
             if path == "/api/shader_marks":
                 return self._json(app.shader_marks(body))
             if path == "/api/shaders_folder":
