@@ -109,8 +109,24 @@ A module the host builds from an ISF or Shadertoy shader, used unchanged: its in
 _Avoid_: plugin, effect (an Effect is any module with a picture main input and output)
 
 **Shaders folder**:
-The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005).
+The settings folder's `Shaders`, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005). The Shader manager curates it.
 _Avoid_: plugins folder, shader library (for other apps' folders)
+
+**Shader manager**:
+The pane (File > Shader manager…) for browsing and culling what the Shaders folder holds: by kind and folder, with search, a thumbnail for each, what's broken, and which patches, Groups and Presets use each one. From it you add one to the graph, hide it, mark it a favourite, move it between folders or delete it (docs/adr/0012).
+_Avoid_: shader browser, shader library, plugin manager
+
+**Hidden** (a shader, plugin or preset):
+Left out of the add menu and its search, but kept on disk: a patch that uses it still opens and runs it. Hidden, and shown again, in the Shader manager.
+_Avoid_: culled, disabled, deleted (Delete sends the file to the recycle bin)
+
+**Favourite** (a shader, plugin or preset):
+One marked in the Shader manager to be offered first: the add menu's Shaders heading has a ★ Favourites submenu, and the add menu's search lists favourites first.
+_Avoid_: starred, pinned; favourites for the Perform view (that is the Perform view)
+
+**Shadowed** (a shader, plugin or preset):
+A file in the Shaders folder whose module id another file already has: the first one found is the module, and the shadowed one is offered nowhere but the Shader manager's Broken list.
+_Avoid_: duplicate (two copies of one file aren't always shadowed: different names give different ids), conflict
 
 **Group**:
 Several instances shown as one box in the node graph (Ctrl+G), with the Group ports and Controls chosen for it; double-click it (or Tab) to open it and edit inside, Ctrl+Shift+G to ungroup. A Group is a view: its instances keep their ids, wires, OSC addresses and MIDI maps, so the patch runs the same. Its id comes from the instances' pool (`group1`), and its Controls answer at `/lumensynth/<group>/<control>` too. The add menu's headings (Sources, Process...) are its **categories**, not groups.
