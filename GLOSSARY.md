@@ -248,6 +248,10 @@ _Avoid_: audio buffer, recording
 One of the host's modules that sends a picture from a patch to other visual software; a patch can have several. Video Out sends over the platform's video system (Spout on Windows, Syphon on macOS), NDI Out sends it as an NDI source on either, and Full Screen shows it on a display. It sends the canvas size, except when wired straight from a Mapping or a Combine: then that module's own size. An Output's sender name is what receivers list it as (NDI shows it as "COMPUTER (name)"); two Outputs can share a name only over different systems.
 _Avoid_: sender, sink, destination
 
+**Blackout**:
+The host's master switch that fades every Output's picture to opaque black over a number of beats of the master clock (File > Settings; 0 cuts), and back on a second press (scoobiekw/MagicLumenSynth#433). It acts where the Outputs encode their frames, so the patch, its previews and the Viewers keep running. Ctrl+Shift+B, `/lumensynth/blackout` and the TouchOSC layout's button toggle it; the header shows a badge while it is on or fading. It is never kept in the patch. A Mapping's or a Combine's own `blackout` parameter is that Output's alone, and is kept.
+_Avoid_: kill, master fade
+
 **Mapping**:
 An Output that places parts of its input pictures onto a projector's output, at the projector's own resolution (#64). One Mapping drives one projector.
 _Avoid_: mapper, warp output

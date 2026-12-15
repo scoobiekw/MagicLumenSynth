@@ -331,6 +331,28 @@ def test_file_settings_sets_the_frame_rate_and_headroom_at_once(app):
     assert wait_for_target(app, 60)["target"] == 60
 
 
+def test_file_settings_sets_the_blackouts_fade_and_the_page_toggles_it_and_shows_its_badge(app):
+    # scoobiekw/MagicLumenSynth#433: the beats it fades over are a setting; the page's Ctrl+Shift+B
+    # sends CFG.control.blackout; the state carries what the header's badge shows
+    got = app.json("/api/settings")
+    assert got["blackout"] == got["blackout_default"] == {"beats": 4.0} and got["blackout_range"] == [0.0, 64.0]
+    control = app.json("/api/config")["control"]["blackout"]
+    try:
+        assert app.post("/api/settings", {"blackout": {"beats": 0}}) == {"ok": True, "blackout": {"beats": 0.0}}
+        refused = app.post("/api/settings", {"blackout": {"beats": 65}})
+        assert refused["ok"] is False and "0 to 64 beats" in refused["error"]
+        assert app.post("/api/settings", {"blackout": {"beats": ""}})["ok"] is False      # an empty field
+        assert app.json("/api/settings")["blackout"] == {"beats": 0.0}
+        assert app.control(control)["ok"]
+        deadline = time.monotonic() + 10
+        while (b := app.json("/api/state")["blackout"])["level"] != 0.0 and time.monotonic() < deadline:
+            time.sleep(0.05)                                # a cut: at the next frame
+        assert b == {"on": True, "level": 0.0, "fading": False, "beats": 0.0}
+    finally:
+        app.control(control, 0)
+        app.post("/api/settings", {"blackout": got["blackout_default"]})
+
+
 def test_file_settings_sets_the_history_budget_at_once_and_the_state_shows_it(app):
     got = app.json("/api/settings")
     assert got["history"] == got["history_defaults"] == {"budget_gb": 2.0}

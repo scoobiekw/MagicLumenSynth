@@ -18,7 +18,8 @@ or text, and "I" for a Trigger (write only). Verbs with names are choice nodes, 
 <instance>/preset/recall (the module's Preset names) and <group>/swap (the Group library's
 names). A Router's outputs (a Bus router's program and preview) are choices of its input numbers,
 "1" up to the highest wired one. A Group's Controls are nodes at the Group's address, as their
-inner parameters. The host's tap, link, beats_per_bar and stage_white are nodes too.
+inner parameters. The host's tap, link, beats_per_bar, stage_white and blackout (a toggle: every
+Output to black and back, blackout.py) are nodes too.
 An instance's floats' glide times are nodes under <instance>/glide/<param> (seconds, 0 to
 params.GLIDE_MAX; #328): an OSCQuery client can set them, as /lumensynth/<instance>/<param>/glide,
 but not nest them under the parameter, since Chataigne makes a node with CONTENTS a container and
@@ -162,6 +163,9 @@ def namespace(host, libs):
                                         "CLIPMODE": ["both"], "DESCRIPTION": "Beats in the master clock's bar"}
         flat[top + "/link"] = {"FULL_PATH": top + "/link", "TYPE": "T", "ACCESS": READ_WRITE,
                                "VALUE": [bool(host.link.enabled)], "DESCRIPTION": "Ableton Link"}
+        flat[top + "/blackout"] = {"FULL_PATH": top + "/blackout", "TYPE": "T", "ACCESS": READ_WRITE,
+                                   "VALUE": [bool(host.blackout.on)],
+                                   "DESCRIPTION": "Blackout: every Output fades to black, and back"}
         flat[top + "/stage_white"] = {"FULL_PATH": top + "/stage_white", "TYPE": "f", "ACCESS": READ_WRITE,
                                       "VALUE": [float(host.stage_white)], "RANGE": [{"MIN": 1800.0, "MAX": 10000.0}],
                                       "UNIT": ["K"], "CLIPMODE": ["both"],

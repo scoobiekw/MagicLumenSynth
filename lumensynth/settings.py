@@ -10,7 +10,8 @@ host reopens where the performer left off; presets/<module>/<name>.json, the Pre
 (presets.py); ports.json, the ports set in File > Settings (read_ports, write_ports); and
 frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate); history.json,
 the GPU memory the modules' histories may take (read_history, write_history); quality.json, the
-Quality level (read_quality, write_quality: quality.py); dmx.json and
+Quality level (read_quality, write_quality: quality.py); blackout.json, the beats the master
+Blackout fades over (read_blackout, write_blackout: blackout.py); dmx.json and
 audio.json, DMX in's and audio in's settings (read_dmx, read_audio). store.py reads
 and writes what else is kept here.
 """
@@ -19,6 +20,7 @@ import os
 import sys
 import threading
 
+from . import blackout
 from . import live
 from . import patch as patch_file
 from . import quality
@@ -53,6 +55,8 @@ DEFAULT_HISTORY = {"budget_gb": 2.0}
 HISTORY_BUDGET_RANGE = (0.25, 64.0)
 QUALITY = "quality.json"
 DEFAULT_QUALITY = {"level": quality.DEFAULT}        # one of quality.LEVELS
+BLACKOUT = "blackout.json"
+DEFAULT_BLACKOUT = {"beats": blackout.DEFAULT_BEATS}  # beats of the master clock; 0: a cut
 # Audio in (audio.py's AudioIn): the device by name and PortAudio host API ("" device: none,
 # nothing captures) and its kind, an input or an output device (what it plays: audio.KINDS), the
 # input trim in dB, and the four band edges in Hz (low, mid and high lie between them).
@@ -323,6 +327,41 @@ def write_quality(folder, doc):
     """Keep the Quality setting (check_quality's; raises ValueError for one that won't do)."""
     doc = check_quality(doc)
     write_json(os.path.join(folder, QUALITY), doc)
+    return doc
+
+
+def check_blackout(doc):
+    """The Blackout setting as it will be kept: {"beats": how many beats of the master clock it
+    fades over, blackout.BEATS_RANGE, 0 a cut}; left out, the default. Raises ValueError saying
+    what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_BLACKOUT):
+        raise ValueError(f"the blackout setting must have {sorted(DEFAULT_BLACKOUT)}")
+    beats = {**DEFAULT_BLACKOUT, **doc}["beats"]
+    if isinstance(beats, bool) or not isinstance(beats, (int, float, str)):
+        raise ValueError("the blackout's fade must be a number of beats")
+    try:
+        beats = float(str(beats).strip())
+    except ValueError:
+        raise ValueError(f"the blackout's fade must be a number of beats, not {doc['beats']!r}") from None
+    low, high = blackout.BEATS_RANGE
+    if not low <= beats <= high:            # NaN fails it too
+        raise ValueError(f"the blackout's fade must be from {low:g} to {high:g} beats, not {beats:g}")
+    return {"beats": beats}
+
+
+def read_blackout(folder):
+    """The Blackout setting kept in the settings folder (blackout.json), else DEFAULT_BLACKOUT
+    (also for a file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_blackout(read_json(os.path.join(folder, BLACKOUT), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_BLACKOUT)
+
+
+def write_blackout(folder, doc):
+    """Keep the Blackout setting (check_blackout's; raises ValueError for one that won't do)."""
+    doc = check_blackout(doc)
+    write_json(os.path.join(folder, BLACKOUT), doc)
     return doc
 
 

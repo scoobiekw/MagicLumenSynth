@@ -183,6 +183,21 @@ def prop(key, kind, value):
 def value(key, default):
     return (f"<value><key>{cdata(key)}</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent>"
             f"<default>{cdata(str(default))}</default><defaultPull>0</defaultPull></value>")
+LIT_SCRIPT = """\
+-- MagicLumenSynth's Blackout: red while the host says it is on (feedback 1), its own colour at 0.
+local base = nil
+
+function init()
+  base = self.color
+end
+
+function onReceiveOSC(message)
+  local path, args = message[1], message[2]
+  if path ~= "/lumensynth/blackout" then return end
+  if args[1] ~= nil and tonumber(args[1].value) == 1 then self.color = Color(0.85, 0.12, 0.12) else self.color = base end
+  return true
+end
+"""
 
 
 def partial(type_, conversion, v, lo=0, hi=1):
@@ -212,14 +227,18 @@ def label(name, text, frame, size=18, visible=True):
                                        prop("color", "c", COLOURS["text"])], values=value("text", text))
 
 
-def button(name, text, address, frame, colour, pending=None):
+def button(name, text, address, frame, colour, pending=None, lit=False):
     """A momentary button that sends `address` (no arguments) when pressed. `pending`: a Take's
-    /pending address, whose feedback makes it blink amber while the Take waits (ARMED_SCRIPT)."""
+    /pending address, whose feedback makes it blink amber while the Take waits (ARMED_SCRIPT).
+    `lit`: the host's feedback on `address` turns it red while 1 (LIT_SCRIPT: the Blackout's)."""
     props = [prop("color", "c", colour), prop("buttonType", "i", 0)]
     messages = osc(address, "RISE")
     if pending is not None:
         props.append(prop("script", "s", ARMED_SCRIPT))
         messages += osc(pending, "RISE", receive=True, send=False)    # receive only: the script reads it
+    elif lit:
+        props.append(prop("script", "s", LIT_SCRIPT))
+        messages += osc(address, "RISE", receive=True, send=False)
     return [node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=messages),
             label(name + "_label", text, frame, 22)]
 

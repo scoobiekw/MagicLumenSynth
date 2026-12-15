@@ -83,11 +83,13 @@ def clock(top):
 
 
 def frame_rate(top):
-    """The frame rate (File > Settings) and what the host says it runs at."""
+    """The frame rate (File > Settings), what the host says it runs at, and the Blackout (#433):
+    each press toggles it, and it is red while on."""
     c = COLOURS["clock"]
     return [label("frame_rate_label", "FPS", (10, top, 90, 56)),
             *row("frame_rate", "names", "/lumensynth/frame_rate", FRAME_RATES, (100, top, 500, 56), c),
-            readout("fps_readout", "/lumensynth/fps", (610, top, 404, 56), "fps")]
+            readout("fps_readout", "/lumensynth/fps", (610, top, 214, 56), "fps"),
+            *button("blackout", "Blackout", "/lumensynth/blackout", (834, top, 180, 56), c, lit=True)]
 
 
 def layout():

@@ -46,6 +46,9 @@ the same path the rest of the host uses:
     /lumensynth/resolume_port <n>          ... and its port (7000)
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, its answers (3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/blackout [<1|0>]           Blackout: every Output fades to black over File > Settings'
+                                           beats, or back; no argument toggles (Ctrl+Shift+B)
+    /lumensynth/fullscreen/toggle          every Full Screen off; again: back on (Ctrl+Shift+D)
     /lumensynth/canvas <w> <h>             run the patch at that canvas (host.canvas_size)
     /lumensynth/patch/load <path>          open a patch file (on this computer), at the next frame
     /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its module
