@@ -55,7 +55,8 @@ what runs is the same; each Group's Controls also answer at /lumensynth/<group>/
 sends them there too. A Group naming an instance the patch hasn't loses it (groups.prune).
 `canvas` (absent: the host's size) sets the canvas the patch runs at. `layout` is where
 the window's panes are, in which windows (layout.py; format 3: older patches open with the
-default layout; layout() and edit_layout()). Any other
+default layout; layout() and edit_layout()). `venue` is reserved for 3D mapping (#290, "Ready
+for 3D"; docs/adr/0011): the patch's model of the room, in metres, which nothing reads yet. Any other
 field the host keeps as it was and writes back on save (patch()), as it does
 fields it doesn't know on instances and wires. A patch loaded with the clock at t runs as if it
 had been running since 0 s, so the same patch and clock give the same frames.
