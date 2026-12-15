@@ -422,9 +422,13 @@ Not filed. Each is a title and two lines.
 11. **Find the quarter-second first frame after a patch loads.**
     The first frame after `load_patch` takes 250–320 ms even when every program came from the
     driver's cache. Time its parts; warm up off-screen if it is first use.
-12. **Hold instances whose inputs have not changed.**
+12. **Hold instances whose inputs have not changed, and draw identical sources once.**
     All 14 passes of the starter rig as opened redraw an identical picture. Keep the texture
     when uniforms, inputs and size are unchanged and the module has no history or clock.
+    The same test across instances: two source modules (Camera In, NDI In, Texture In) on the
+    same receiver with the same parameter values draw the same picture, so the second can use
+    the first's texture and skip its pass. The receiver is shared already; this saves only the
+    pass that fits it to the canvas, which was not timed here (no device patches were run).
 13. **Half-size option for costly modules.**
     Feedback and Edges were 8.3 of 11.7 GPU ms at 4K. Draw a chosen instance at half width and
     height and let the next module's sampler scale it up.
