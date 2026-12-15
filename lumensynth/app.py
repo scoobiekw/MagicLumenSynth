@@ -180,9 +180,13 @@ HTTP API (JSON in and out):
                               and "last_import" (#479; only those with last=1: Last import),
                               "total": how many are listed, "hidden": how many are hidden,
                               "last_import": how many the last import brought in are listed
-                              with no search (0: no filter)}
+                              with no search (0: no filter), "folders": {kind: [[folder names],
+                              ...]} (shader_sort.folders: empty ones too, #478)}
   POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
                               those modules (the Shaders folder's library.json, #473); {"ok"}
+  POST /api/shader_sort       Sort into folders (shader_sort.py, #478): {"op": "move", "ids", "kind",
+                              "to": [folder names]} or {"op": "new" | "rename" | "remove", "kind",
+                              "folder": [names], "name"? (rename's)}; {"ok"} or {"ok": false, "error"}
   POST /api/shader_thumbs     {"ids"}: the Shader manager's rows shown now, whose thumbnails to render
                               (shader_thumbs.py, #474): {"ok", "thumbs": {id: {"key"} | {"error"} |
                               {} (not yet) | {"none": true}}, "paused": an Output is on air, so
@@ -310,6 +314,7 @@ from . import scan as scan_module
 from . import settings
 from . import shader_folders
 from . import shader_manager
+from . import shader_sort
 from . import shader_sources
 from . import shader_thumbs as shader_thumbs_module
 from . import stall
@@ -628,6 +633,8 @@ class App:
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self._shaders = None                    # the Shader manager's list: ((the registry, its revision, folder), entries)
+        self._shader_folders = None             # and its folders (#478): ((the registry, its revision, folder, _sorted), folders)
+        self._sorted = 0                        # counts the Shader manager's sorts (#478): its folders are listed again
         self._used_by = None                    # the Shader manager's Used by index (used_by.Index), made when first asked
         self._used_by_lock = threading.Lock()   # one made at a time, whichever page asks
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
@@ -1283,11 +1290,13 @@ class App:
         are hidden, "last_import": how many of those the last import brought in are listed with no
         search (#479: hidden ones only if `hidden`)}."""
         found = self._shader_entries(host)
+        folders = self._sorted_folders(host)
         marks = shader_folders.marks(shader_folders.root(host.folder)) if host.folder is not None else shader_folders.NO_MARKS
         listed = shader_manager.marked(found, marks, hidden, last)
         return {"ok": True, "shaders": shader_manager.search(listed, text), "total": len(listed),
                 "hidden": sum(e["id"] in marks["hidden"] for e in found),
-                "last_import": sum(e["id"] in marks["last_import"] and (hidden or e["id"] not in marks["hidden"]) for e in found)}
+                "last_import": sum(e["id"] in marks["last_import"] and (hidden or e["id"] not in marks["hidden"]) for e in found),
+                "folders": folders}
 
     @needs_host
     def shader_thumbnails(self, host, body):
@@ -1300,6 +1309,44 @@ class App:
         by_id = {e["id"]: e for e in self._shader_entries(host)}
         thumbs = self.shader_thumbs.ask([by_id[i] for i in dict.fromkeys(ids) if i in by_id])
         return {"ok": True, "thumbs": thumbs, "paused": shader_thumbs_module.on_air(host)}
+
+    def _sorted_folders(self, host):
+        """shader_sort.folders (#478), walked again only after a rescan, an add or a sort, and not
+        under the host's lock (a walk of the disk)."""
+        if host.folder is None:
+            return {}
+        key = (id(host.registry), host.registry.revision, host.folder, self._sorted)
+        cached = self._shader_folders
+        if cached is None or cached[0] != key:
+            cached = self._shader_folders = (key, shader_sort.folders(host.folder))
+        return cached[1]
+
+    @needs_host
+    def shader_sort(self, host, body):
+        """The Shader manager's sorting (POST /api/shader_sort, #478): {"op": "move", "ids", "kind",
+        "to": [folder names]} moves those modules' files (Host.move_shaders); {"op": "new" |
+        "rename" | "remove", "kind", "folder": [names], "name"?} makes, renames or removes (an
+        empty) folder (Host.shader_folder). {"ok"} or {"ok": false, "error"}."""
+        body = body if isinstance(body, dict) else {}
+        op, kind = body.get("op"), body.get("kind")
+        names = body.get("to") if op == "move" else body.get("folder")
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            return {"ok": False, "error": ("to" if op == "move" else "folder") + ": a list of folder names"}
+        try:
+            if op == "move":
+                ids = body.get("ids")
+                if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not ids:
+                    return {"ok": False, "error": "ids: a list of module ids"}
+                host.move_shaders(ids, kind, names)
+            else:
+                host.shader_folder(op, kind, names, body.get("name"))
+        except ValueError as e:                             # SortError
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            return {"ok": False, "error": f"Couldn't: {e}"}
+        finally:
+            self._sorted += 1                               # the folders are listed again
+        return {"ok": True}
 
     @needs_host
     def used_by(self, host, module_id):
@@ -2084,6 +2131,8 @@ def _handler(app):
                 return self._json(app.shader_thumbnails(body))
             if path == "/api/shader_marks":
                 return self._json(app.shader_marks(body))
+            if path == "/api/shader_sort":
+                return self._json(app.shader_sort(body))
             if path == "/api/shaders_folder":
                 return self._json(app.shaders_folder(body))
             if path == "/api/ffgl":

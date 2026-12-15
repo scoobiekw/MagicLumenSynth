@@ -128,6 +128,12 @@ graph or onto a wire. Pick several with Ctrl or Shift, then **Hide** them (left 
 menu and its search; a patch that uses one still runs it; **Show hidden** lists them, dimmed) or make
 them **Favourite** (a ★, a **★ Favourites** submenu first under Shaders, and first in the add menu's
 search). The marks are kept in the Shaders folder's `library.json`, so they go with it.
+To sort them into folders (the add menu's submenus), drag the rows picked onto a folder's heading
+of their kind, or use **Move to…**: each goes with its `.vs`, its images, or the folder named after
+it, and a plugin keeps what the FFGL cache knows of it (so it isn't loaded again, and one marked bad
+stays bad). Click a heading for **New folder**, **Rename folder** and **Remove folder** (empty ones
+only). Shaders themselves can't be renamed, as a module's id comes from its name. A loaded plugin,
+and anything in a folder added in File > FFGL plugins, stays where it is.
 
 **Tests:**
 

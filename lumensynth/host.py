@@ -267,6 +267,7 @@ from . import settings as settings_module
 from . import shader_folders
 from . import shader_host
 from . import shader_import
+from . import shader_sort
 from . import shader_sources
 from . import swap as swap_module
 from . import transport as transport_module
@@ -1097,17 +1098,61 @@ class Host:
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep the Shaders folder in")
         out = shader_import.relocate(self.folder, path, move)
-        self.plugins.moved(out["moved"])        # what the FFGL cache knows of each plugin goes with it
+        self._files_moved(out["moved"], dirs=True)
+        return {"root": out["root"], "moved": len(out["moved"]), "left": out["left"]}
+
+    def _files_moved(self, moved, dirs=False):
+        """Shaders and plugins moved ({old path: new path}): what the FFGL cache knows of each plugin
+        goes with it, the registry finds them where they are now (module ids are unchanged), and a
+        patch using them reads their files (images, textures) there. dirs: the Shaders folder moved."""
+        self.plugins.moved(moved)               # so a plugin isn't loaded again, and one marked bad stays bad
         with self.lock:
-            if self._own_shader_dirs:
+            if dirs and self._own_shader_dirs:
                 self.registry.shader_dirs = tuple(shader_sources.shader_dirs(self.folder))
             self.registry.rescan(fresh=True)    # the files the modules were read from moved
-        if out["moved"] and self.graph is not None and any(i.manifest.hosted for i in self.graph.instances.values()):
+        if moved and self.graph is not None and any(i.manifest.hosted for i in self.graph.instances.values()):
             self.apply_edits([])                # its shaders and plugins read their files (images, textures) where they are now
         else:
             self._replace_placeholders()
         self._changed()
-        return {"root": out["root"], "moved": len(out["moved"]), "left": out["left"]}
+
+    def move_shaders(self, ids, kind, to):
+        """The Shader manager's Move to… and drag (scoobiekw/MagicLumenSynth#478): move the files of
+        the modules `ids` (each of kind `kind`, shader_folders.KINDS) into the folder `to` ([names]
+        below kind's folder in the Shaders folder), each with its companions (shader_sort.move),
+        then rescan. Returns how many files moved. Raises shader_sort.SortError (nothing moved: one
+        not on disk, outside the Shaders folder, of another kind, a loaded plugin, a clash) or
+        OSError."""
+        if self.folder is None:
+            raise shader_sort.SortError("there is no Shaders folder to sort")
+        paths = []
+        with self.lock:
+            for mid in ids:
+                file = self.registry.file(str(mid))
+                if not file:
+                    raise shader_sort.SortError(f"{mid} has no file: it is carried by a patch, not on disk")
+                paths.append(file)
+        out = shader_sort.move(self.folder, paths, kind, list(to), loaded=ffgl.loaded)
+        if out["moved"]:                        # (dropped where they are: nothing to look for again)
+            self._files_moved(out["moved"])
+        return len(out["moved"])
+
+    def shader_folder(self, op, kind, parts, name=None):
+        """The Shader manager's New folder ("new"), Rename folder ("rename", to `name`) and Remove
+        folder ("remove": empty ones only) for the folder `parts` ([names]) in kind's folder of the
+        Shaders folder (shader_sort); a rename rescans, as its shaders moved. Raises
+        shader_sort.SortError or OSError."""
+        if self.folder is None:
+            raise shader_sort.SortError("there is no Shaders folder to sort")
+        parts = [str(p) for p in parts]
+        if op == "new":
+            shader_sort.new_folder(self.folder, kind, parts)
+        elif op == "rename":
+            self._files_moved(shader_sort.rename_folder(self.folder, kind, parts, name, loaded=ffgl.loaded)["moved"])
+        elif op == "remove":
+            shader_sort.remove_folder(self.folder, kind, parts)
+        else:
+            raise shader_sort.SortError(f"no folder change {op!r}: new, rename or remove")
 
     def import_folders(self):
         """The folders added by hand for File > Import shaders to look in: [str]."""
