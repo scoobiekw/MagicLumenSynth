@@ -135,6 +135,12 @@ stays bad). Click a heading for **New folder**, **Rename folder** and **Remove f
 only). Shaders themselves can't be renamed, as a module's id comes from its name. A loaded plugin,
 and anything in a folder added in File > FFGL plugins, stays where it is.
 
+**View > OSC monitor** shows a pane listing the latest OSC messages and the MIDI and game
+controller controls you mapped with Learn, newest first, each marked **applied** or **ignored**
+with the reason (an unknown address, a value the parameter can't take...). A stream to one address
+is one line with its latest value and a count. The page's own edits aren't listed, and nothing is
+kept while the pane is closed.
+
 **Tests:**
 
 ```bash

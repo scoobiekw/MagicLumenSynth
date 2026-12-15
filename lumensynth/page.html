@@ -281,6 +281,18 @@
   #dmx .dmx-grid span { height: 10px; background: #000; outline: 1px solid #333; }
   #dmx .senders { margin: 4px 0; color: var(--dim); }
   #dmx .bad { color: #e66; }
+  #monitor { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }   /* #145 */
+  #monitor .monitor-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+  #monitor .monitor-bar > * { white-space: nowrap; }
+  #monitor .monitor-bar .unit { margin-left: auto; color: var(--dim); }
+  #monitor .monitor-list { flex: 1; min-height: 54px; overflow: auto; font: 12px/18px ui-monospace, Consolas, monospace; }
+  #monitor .monitor-list > div { display: flex; gap: 8px; white-space: nowrap; }
+  #monitor .monitor-list span { flex: none; }
+  #monitor .monitor-list .when, #monitor .monitor-list .from, #monitor .monitor-list .count { color: var(--dim); }
+  #monitor .monitor-list .msg { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #monitor .monitor-list .ok { color: var(--good); }
+  #monitor .monitor-list .no { color: var(--bad); }
+  #monitor .monitor-empty { color: var(--dim); font-style: italic; }
   #audio label { display: block; margin: 3px 0; }
   #audio .edges input { width: 5.5em; }
   #audio select { max-width: 100%; }
@@ -2353,6 +2365,7 @@ function render(s) {
   groupLibraryPanel.update(s);
   shaderManagerPanel.update(s);
   dmxPanel.update(s);
+  oscMonitorPanel.update();
   audioPanel.update();
   mappingPane.update(s);
   canvasPane.update(s);
@@ -3666,6 +3679,73 @@ const dmxPanel = (() => {
       pick.replaceChildren(...list.map(u => new Option(u.group, `${u.protocol}/${u.universe}`)));
       if (list.some(u => `${u.protocol}/${u.universe}` === was)) pick.value = was;
     }
+    if (box.offsetParent !== null && !busy && Date.now() - asked > 250) { asked = Date.now(); look(); }
+  }
+  return {update};
+})();
+
+// The OSC monitor pane (layout "monitor", MagicLumenSynth#145; View > OSC monitor shows it): the
+// latest OSC messages and mapped MIDI and controller controls (GET /api/monitor:
+// messages.ControlMonitor), newest first, each marked applied or ignored with the host's reason. A
+// stream to one address is one line, with its latest value and how many came. The page's own edits
+// aren't listed. It asks only while it's on screen, and the host keeps nothing once it stops asking.
+// The list holds still while the pointer is over it, so a line can be read, hovered or selected.
+const oscMonitorPanel = (() => {
+  let box = null, list, count, ignoredOnly, rev = null, entries = [], busy = false, asked = 0, held = false;
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const shown = a => a.map(v => typeof v === "number" && !Number.isInteger(v) ? v.toFixed(3) : String(v)).join(" ");
+  const clock = t => new Date(t * 1000).toLocaleTimeString([], {hour12: false});
+  function build() {
+    box = el("div", {className: "box", id: "monitor"});
+    box.append(el("h2", {textContent: "OSC monitor"}));
+    const bar = el("div", {className: "monitor-bar"});
+    const only = el("label", {title: "List only the messages the host ignored"});
+    ignoredOnly = el("input", {type: "checkbox"});
+    ignoredOnly.onchange = draw;
+    only.append(ignoredOnly, " Ignored only");
+    const clear = el("button", {textContent: "Clear", title: "Empty the list"});
+    clear.onclick = async () => {
+      try { await api("/api/monitor", {clear: true}); } catch (e) { return; }    /* the app is stopping */
+      rev = null; entries = []; draw();
+    };
+    count = el("span", {className: "unit"});
+    bar.append(only, clear, count);
+    list = el("div", {className: "monitor-list", title: "Newest first; it holds still while the pointer is over it"});
+    list.onmouseenter = () => { held = true; };
+    list.onmouseleave = () => { held = false; draw(); };
+    box.append(bar, list);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  function draw() {
+    const rows = ignoredOnly.checked ? entries.filter(e => !e.ok) : entries;
+    const ignored = entries.filter(e => !e.ok).length;
+    count.textContent = entries.length ? `${entries.length} listed, ${ignored} ignored` : "";
+    if (!rows.length) {
+      list.replaceChildren(el("div", {className: "monitor-empty", textContent: entries.length ? "Nothing ignored"
+        : "Nothing yet: OSC messages, and MIDI and controller controls mapped by Learn, show here as they arrive"}));
+      return;
+    }
+    list.replaceChildren(...rows.map(e => {
+      const row = el("div");
+      const msg = `${e.address || "(no address)"} ${shown(e.args)}`.trim();
+      row.append(el("span", {className: "when", textContent: clock(e.t)}),
+                 el("span", {className: "from", textContent: e.from ? `${e.source} ${e.from}` : e.source}),
+                 el("span", {className: "msg", textContent: msg, title: msg}),
+                 el("span", {className: "count", textContent: e.count > 1 ? `×${e.count}` : ""}),
+                 el("span", {className: e.ok ? "ok" : "no", textContent: e.ok ? "applied" : `ignored: ${e.why}`}));
+      return row;
+    }));
+  }
+  async function look() {
+    busy = true;
+    try {
+      const r = await api("/api/monitor" + (rev === null ? "" : "?rev=" + rev));
+      if (r.ok && !r.same) { rev = r.rev; entries = r.entries; if (!held) draw(); }
+    } catch (e) { /* the app is stopping */ }
+    busy = false;
+  }
+  function update() {
+    if (!box) { build(); draw(); }
     if (box.offsetParent !== null && !busy && Date.now() - asked > 250) { asked = Date.now(); look(); }
   }
   return {update};
