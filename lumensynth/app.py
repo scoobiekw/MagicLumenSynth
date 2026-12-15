@@ -758,6 +758,9 @@ class App:
             readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
             self._ready.set()
 
+            def before_frame(n):                # nothing of frame n is drawn yet (#505)
+                self.viewer_feed.collect(readback, n)
+
             def each_frame(n):
                 self.frame = n
                 self.watchdog.beat()
@@ -773,7 +776,7 @@ class App:
                     previews.request(host.graph, self._preview_sizes(host), n)
 
             run_live(host, fps=self._rate, stop=self.stopped, clock=self.now, each_frame=each_frame,
-                     meter=self.meter)
+                     meter=self.meter, before_frame=before_frame)
         except Exception:
             log.exception("the frames stopped")
             raise
@@ -896,9 +899,10 @@ class App:
 
     def _viewers(self, host, readback, n):
         """Every frame: what the window shows runs (Host.watch: the Viewer panes a page shows and
-        the Outputs in a full preview), and the Viewer feed sends what is due."""
+        the Outputs in a full preview), and the Viewer feed asks for the pictures that are due
+        (it sends them before the next frame is drawn: before_frame)."""
         host.watch(list(self.viewer_feed.shown()) + self._full_shown())
-        self.viewer_feed.frame(readback, host.graph, host.viewers(), n)
+        self.viewer_feed.request(readback, host.graph, host.viewers(), n)
 
     def _preview_sizes(self, host):
         due = self.thumbs.due(host)
