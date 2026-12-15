@@ -1,0 +1,16 @@
+{
+  "id": "solid",
+  "version": "0.1.0",
+  "name": "Solid",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "color", "type": "color", "default": "#000000", "group": "Colour"},
+    {"id": "opacity", "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Colour"}
+  ],
+  "passes": [
+    {"fragment": "solid.frag"}
+  ]
+}
