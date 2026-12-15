@@ -466,6 +466,9 @@ class FakeHost:
         self.starts.append(self.clock.now)
         self.clock.now += self.cost(len(self.starts))
 
+    def present(self):
+        pass
+
     def status(self):
         return {"errors": {}, "outputs": {}}
 
@@ -478,6 +481,61 @@ def test_the_live_run_paces_frames_at_60_a_second(monkeypatch):
     gaps = np.diff(host.starts)
     assert np.allclose(gaps, 1 / 60, atol=1e-3)
     assert host.time == pytest.approx(host.starts[-1], abs=1e-3)       # the clock follows the wall clock
+
+
+def test_the_live_run_calls_before_frame_then_the_frame_then_each_frame_inside_the_meter(monkeypatch):
+    clock = FakeTime()
+    monkeypatch.setattr(live, "time", clock)
+    calls = []
+
+    class Host(FakeHost):
+        def set_time(self, t):
+            super().set_time(t)
+            calls.append("time")
+
+        def run_frame(self):
+            super().run_frame()
+            calls.append("frame")
+
+    class Meter:
+        def __init__(self):
+            self.took = []
+
+        def add(self, began, ended):
+            self.took.append(ended - began)
+
+    def before(n):
+        calls.append(("before", n))
+        clock.now += 0.001
+
+    meter = Meter()
+    live.run_live(Host(clock, lambda n: 0.002), seconds=1.5 / 60, before_frame=before,
+                  each_frame=lambda n: calls.append(("each", n)), meter=meter)
+    assert calls == [("before", 1), "time", "frame", ("each", 1), ("before", 2), "time", "frame", ("each", 2)]
+    assert meter.took == pytest.approx([0.003, 0.003], abs=1e-4)      # before_frame's time is the frame's work too
+
+
+def test_the_live_run_presents_each_frame_with_the_lock_free_and_outside_the_meter(monkeypatch):
+    """The projector windows' swaps wait for a screen's refresh (#506): run_live presents a frame
+    after it lets Host.lock go, so the page and OSC never wait for a screen, and after the meter
+    has the frame's work, so the wait isn't counted as render time."""
+    clock = FakeTime()
+    monkeypatch.setattr(live, "time", clock)
+    host = FakeHost(clock, lambda n: 0.002)
+    meter = live.FrameMeter(60)
+    seen = []
+
+    def present():
+        free = host.lock.acquire(blocking=False)        # a plain Lock: held, this thread can't take it
+        if free:
+            host.lock.release()
+        seen.append((free, len(meter._frames), len(host.starts)))
+        clock.now += 0.010                              # the wait for the screen
+    host.present = present
+    frames, late = live.run_live(host, seconds=0.1, meter=meter)
+    assert seen[:3] == [(True, 1, 1), (True, 2, 2), (True, 3, 3)] and len(seen) == frames
+    assert meter.status()["render_ms"] == pytest.approx(2.0, abs=0.1)        # not 12
+    assert late == 0 and np.allclose(np.diff(host.starts), 1 / 60, atol=1e-3)     # the pace holds
 
 
 def test_after_a_slow_frame_the_live_run_keeps_its_pace_rather_than_rushing(monkeypatch):

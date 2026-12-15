@@ -113,7 +113,8 @@ def run(monkeypatch, feed, reader, clock, seconds=1.0, fps=60, cost=0.002):
 
     def go():
         result["run"] = live.run_live(host, seconds=seconds, fps=fps,
-                                      each_frame=lambda n: feed.frame(reader, None, VIEWERS, n))
+                                      before_frame=lambda n: feed.collect(reader, n),
+                                      each_frame=lambda n: feed.request(reader, None, VIEWERS, n))
     t = threading.Thread(target=go, daemon=True)
     t.start()
     t.join(10)
@@ -163,6 +164,43 @@ def test_the_frame_thread_never_waits_on_a_viewers_readback_or_send(monkeypatch)
         feed.close()
 
 
+def test_readbacks_are_collected_before_the_next_frame_is_drawn(monkeypatch):
+    """Mapping a pixel buffer after a frame's passes are queued waits for the driver to finish
+    them (#505): each frame's readbacks are collected at the start of the next frame, before its
+    draws, and asked for after them."""
+    clock = FakeTime()
+    monkeypatch.setattr(live, "time", clock)
+    events = []
+
+    class Host(FakeHost):
+        def run_frame(self):
+            super().run_frame()
+            events.append(("draw", len(self.starts)))
+
+    class Reader(FakeReadback):
+        def ready(self, frame):
+            out = super().ready(frame)
+            events.extend(("collect", asked, "before", frame) for _, _, _, asked in out)
+            return out
+
+        def request(self, graph, sizes, frame):
+            super().request(graph, sizes, frame)
+            events.append(("ask", frame))
+
+    reader = Reader()
+    feed = ViewerFeed(fps=60, now=lambda: clock.now)
+    feed.attach(Socket()).show({"viewer3": (16, 9)})
+    live.run_live(Host(clock, lambda n: 0.002), seconds=3.5 / 60,
+                  before_frame=lambda n: feed.collect(reader, n),
+                  each_frame=lambda n: feed.request(reader, None, VIEWERS, n))
+    feed.close()
+    assert events == [("draw", 1), ("ask", 1),
+                      ("collect", 1, "before", 2), ("draw", 2), ("ask", 2),
+                      ("collect", 2, "before", 3), ("draw", 3), ("ask", 3),
+                      ("collect", 3, "before", 4), ("draw", 4), ("ask", 4)]
+    assert offered(feed, "viewer3") == 3
+
+
 def test_a_page_says_what_it_shows_over_a_websocket_and_gets_raw_frames_bottom_row_first():
     feed, reader = ViewerFeed(fps=60, now=lambda: 0.0), FakeReadback()
     page, server = socket.socketpair()
@@ -177,8 +215,8 @@ def test_a_page_says_what_it_shows_over_a_websocket_and_gets_raw_frames_bottom_r
                 break
             threading.Event().wait(0.01)
         assert feed.shown() == {"viewer2": (32, 18)}
-        feed.frame(reader, None, VIEWERS, 1)        # asks for the readback
-        feed.frame(reader, None, VIEWERS, 2)        # sends it
+        feed.request(reader, None, VIEWERS, 1)      # after frame 1: asks for the readback
+        feed.collect(reader, 2)                     # before frame 2: sends it
         page.settimeout(5)
         data = b""
         while len(data) < 4 + 16 + 7 + 32 * 18 * 3:

@@ -280,7 +280,11 @@ class Sends:
         self._used = {}
         self.status = {k: v for k, v in self.status.items() if k in owners}
         self.screens.end_frame(owners)
-        self.projectors.end_frame(owners)       # after every send: the projector windows draw and swap
+        self.projectors.end_frame(owners)       # after every send: the projector windows draw
+
+    def present(self):
+        """Swap the projector windows the frame drew: after the frame, with Host.lock free (#506)."""
+        self.projectors.present()
 
     def _release(self, key):
         sender = self.senders.pop(key)
