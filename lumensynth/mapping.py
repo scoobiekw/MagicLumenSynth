@@ -26,7 +26,18 @@ corner pin, kept in the pin's own unit square (mesh.py says how it is kept and d
 lists groups of welded corners, [[surface id, n], ...]: corners of different surfaces that move
 together (map_weld). `keystone` is the Mapping's keystone frame (#305, #314): four corners on the
 output, as a pin's, that the last map_keystone left; absent, the output's corners (frame()).
-Fields this build doesn't read are kept as they are.
+Fields this build doesn't read are kept as they are. Two of those names are reserved for 3D
+mapping (#290, "Ready for 3D"; docs/adr/0011), kept as they are and not read yet: a mapping's
+`projector`, its projector pose (position, orientation and lens), which mapping files carry, as it
+is calibration; and a surface's `model`, {"model", "part"}, the part of a venue model it is cut
+from, with which `from` will be that part's UV outline and `to` a correction on top of the
+projection. tests/test_lumensynth_reserved_3d.py proves every path keeps them.
+
+Beside `mapping`, a Mapping instance has its **Mapping colour** (#461, docs/adr/0011): `colour`,
+"#rrggbb", the colour the Canvas view and the scan coverage view draw it in. It is the patch's,
+not the calibration's, so mapping files don't carry it. Every Mapping has one: a patch's Mappings
+without one get the first PALETTE colour no other Mapping has (with_colours(), on load and after
+every edit batch), and `{"op": "colour", "id", "colour": "#rrggbb"}` (edits.py) changes it.
 
 `masks` (#71) are shapes in the output, after the warp (_mask() has their form): each blacks out
 its inside, or with `invert` keeps only its inside, ramping over its `feather`; enabled masks
@@ -171,6 +182,12 @@ OVERLAP = 0.15                  # the blend helper's overlap, as a share of each
 BLEND_PARAMETERS = ("blend_power", "blend_luminance", "blend_gamma", "blend_gamma_r", "blend_gamma_g",
                     "blend_gamma_b", "black_level")
 _SURFACE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
+COLOUR = "colour"               # a Mapping instance's field: its Mapping colour, "#rrggbb" (#461)
+COLOUR_OP = "colour"            # the edit that sets it: {"op": "colour", "id", "colour"}
+PALETTE = ("#ff785a", "#5aaaff", "#82dc6e", "#f0c846", "#c878f0", "#50dcd2", "#ff96c8", "#b4b4b4")
+                                # the colours a new Mapping takes, in order (the scan coverage
+                                # view's, #363): clear of each other and of the page's greys
+_COLOUR = re.compile(r"^#[0-9a-f]{6}$")
 
 
 class MappingError(ValueError):
@@ -180,6 +197,50 @@ class MappingError(ValueError):
 def is_mapping(inst):
     """Whether a graph Instance is a Mapping."""
     return MODULE in inst.manifest.services
+
+
+def colour(value):
+    """A Mapping colour, checked: "#rrggbb", lowercase. Raises MappingError."""
+    if not isinstance(value, str) or not _COLOUR.match(value.strip().lower()):
+        raise MappingError(f"a Mapping's colour is #rrggbb, not {value!r}")
+    return value.strip().lower()
+
+
+def colour_or_none(value):
+    """A Mapping colour as colour() reads it, or None where it isn't one."""
+    try:
+        return colour(value)
+    except MappingError:
+        return None
+
+
+def rgb(value):
+    """A Mapping colour as (r, g, b), 0-255."""
+    return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def with_colours(instances):
+    """Give each Mapping among `instances` (a patch's instance dicts, in order) that has no
+    colour, or one that isn't #rrggbb, the first PALETTE colour no other Mapping has; once all are
+    taken, the palette again from its start (in place). Returns whether any changed."""
+    mappings = [i for i in instances if isinstance(i, dict) and i.get("module") == MODULE]
+    changed = False
+    for i in mappings:                  # "#FF785A " reads as "#ff785a"
+        try:
+            c = colour(i.get(COLOUR))
+        except MappingError:
+            continue
+        changed |= c != i[COLOUR]
+        i[COLOUR] = c
+    taken = [i[COLOUR] for i in mappings if isinstance(i.get(COLOUR), str) and _COLOUR.match(i[COLOUR])]
+    for i in mappings:
+        if isinstance(i.get(COLOUR), str) and _COLOUR.match(i[COLOUR]):
+            continue
+        free = [c for c in PALETTE if c not in taken]
+        i[COLOUR] = free[0] if free else PALETTE[len(taken) % len(PALETTE)]
+        taken.append(i[COLOUR])
+        changed = True
+    return changed
 
 
 def surface(sid, name=None, **fields):

@@ -3,6 +3,7 @@ settings folder, its subfolders nested submenus of the add menu's Shaders, the o
 in, and File > Import shaders copying in from the usual other places."""
 import json
 import os
+import shutil
 import sys
 import zipfile
 
@@ -18,6 +19,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import ffgl_sources  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
+from lumensynth import settings as settings_module  # noqa: E402
 from lumensynth import shader_folders  # noqa: E402
 from lumensynth import shader_import  # noqa: E402
 
@@ -270,3 +272,126 @@ def test_import_wont_look_in_the_shaders_folder_or_one_holding_it(ctx, places, t
             with pytest.raises(ValueError, match="where the shaders are kept"):
                 host.import_folder(str(inside))
         assert host.import_folders() == []
+
+
+# ---------------------------------------------------------------------------- where it is (#266)
+def test_the_shaders_folder_is_the_settings_folders_until_another_is_set(tmp_path):
+    settings = tmp_path / "settings"
+    assert shader_folders.root(settings) == settings / "Shaders"           # nothing moves for anyone who leaves it
+    assert shader_folders.folders(settings)["ISF"] == settings / "Shaders" / "ISF"
+    big = tmp_path / "Big drive" / "Visuals"
+    out = shader_import.relocate(settings, str(big))
+    assert out == {"root": str(big), "moved": {}, "left": []}
+    assert shader_folders.root(settings) == big
+    assert {k: p for k, p in shader_folders.folders(settings).items()} == {k: big / k for k in shader_folders.KINDS}
+    assert all((big / k).is_dir() for k in shader_folders.KINDS)
+    shader_import.relocate(settings, "")                                     # back to the default: the setting goes
+    assert shader_folders.root(settings) == settings / "Shaders"
+    assert "shaders" not in json.loads((settings / "folders.json").read_text())
+
+
+def test_a_shaders_folder_wont_be_a_file_or_inside_the_one_it_moves_from(tmp_path):
+    settings = tmp_path / "settings"
+    write(tmp_path / "a file", "x")
+    with pytest.raises(ValueError, match="is a file"):
+        shader_import.relocate(settings, str(tmp_path / "a file"))
+    with pytest.raises(ValueError, match="inside the Shaders folder"):
+        shader_import.relocate(settings, str(settings / "Shaders" / "ISF" / "deeper"))
+    assert shader_folders.root(settings) == settings / "Shaders"
+
+
+def test_a_shaders_folder_wont_overlap_a_folder_import_shaders_looks_in(places, tmp_path):
+    settings = tmp_path / "settings"
+    added = tmp_path / "Packs"
+    added.mkdir()
+    settings_module.add_folder(settings, "import", str(added))
+    for clash in (added, added / "Shaders", tmp_path / "Downloads" / "Shaders", tmp_path):
+        with pytest.raises(ValueError, match="Import shaders looks in"):
+            shader_import.relocate(settings, str(clash))
+    assert shader_folders.root(settings) == settings / "Shaders"
+
+
+def test_a_file_that_wont_move_stays_only_where_it_was(tmp_path, monkeypatch):
+    """Moved to another drive, a plugin in use is copied, then can't be deleted: the copy goes."""
+    settings, other = tmp_path / "settings", tmp_path / "Other"
+    busy = shader_folders.folders(settings)["FFGL"] / ("Busy" + PLUGIN)
+    write(busy, "MZ plugMain")
+    write(shader_folders.folders(settings)["ISF"] / "Glow.fs", FLAT % "0.5")
+    real = shutil.move
+
+    def move(src, dst):
+        if src.endswith("Busy" + PLUGIN):
+            shutil.copy2(src, dst)
+            raise PermissionError("in use")
+        return real(src, dst)
+    monkeypatch.setattr(shutil, "move", move)
+    out = shader_import.relocate(settings, str(other))
+    assert out["left"] == [str(busy)] and busy.is_file() and not (other / "FFGL" / busy.name).exists()
+    assert list(out["moved"].values()) == [str(other / "ISF" / "Glow.fs")]
+    assert shader_folders.root(settings) == other
+
+
+def test_loose_files_are_sorted_only_in_the_default_shaders_folder(tmp_path):
+    settings, mine = tmp_path / "settings", tmp_path / "Mine"
+    write(mine / "notes.fs", FLAT % "0.5")                                   # the performer's, as they keep it
+    shader_import.relocate(settings, str(mine))
+    shader_import.prepare(settings)
+    assert (mine / "notes.fs").is_file() and not (mine / "ISF" / "notes.fs").exists()
+
+
+def test_a_moved_plugin_keeps_what_the_cache_knows_of_it(tmp_path):
+    settings = tmp_path / "settings"
+    old = shader_folders.folders(settings)["FFGL"] / ("Fx" + PLUGIN)
+    write(old, "MZ plugMain")
+    plugins = ffgl_sources.Plugins(settings)
+    plugins.cache[str(old)] = {"size": 11, "mtime": 0, "bad": True}
+    out = shader_import.relocate(settings, str(tmp_path / "Other"))
+    new = tmp_path / "Other" / "FFGL" / ("Fx" + PLUGIN)
+    assert out["moved"] == {str(old): str(new)} and new.is_file() and not old.exists()
+    plugins.moved(out["moved"])
+    assert plugins.cache == {str(new): {"size": 11, "mtime": 0, "bad": True}}
+    assert ffgl_sources.Plugins(settings).cache == plugins.cache            # kept
+    assert plugins.dirs[0] == tmp_path / "Other" / "FFGL"
+
+
+def test_shaders_imported_into_a_shaders_folder_set_are_found_after_it_moves(ctx, places, tmp_path):
+    """The Done when of scoobiekw/MagicLumenSynth#266: set the folder, import into it, move it; the add
+    menu and a saved patch still find every shader, where it is now."""
+    settings, first, second = tmp_path / "settings", tmp_path / "First", tmp_path / "Second" / "Shaders"
+    with make_host(ctx, settings) as host:
+        assert host.shaders_folder() == {"path": os.path.abspath(settings / "Shaders"),
+                                         "default": os.path.abspath(settings / "Shaders"), "set": False}
+        assert host.set_shaders_folder(str(first)) == {"root": str(first), "moved": 0, "left": []}
+        assert host.shaders_folder()["set"] is True
+        offered = {(p["kind"], p["name"]): p["id"] for p in host.import_shaders()}
+        picked = [offered[("ISF", "ISF")], offered[("ISF", "Downloads")], offered[("Shadertoy", "Downloads")]]
+        assert host.import_shaders(picked) == {"copied": 7}
+        assert host.add_shader("Wave.milk", PRESET) == "milkdrop_wave"
+        assert (first / "ISF" / "ISF" / "Stock" / "Blur.fs").is_file()
+        assert (first / "Shadertoy" / "Downloads" / "a" / "Toy.json").is_file()
+        assert (first / "MilkDrop" / "Wave.milk").is_file()
+        assert not (settings / "Shaders" / "ISF" / "ISF").exists()
+        ids = ["isf_blur", "isf_glow", "shadertoy_toy", "milkdrop_wave"]
+        host.load_patch({"instances": [], "wires": []})
+        host.apply_edits([{"op": "add_instance", "instance": {"module": m, "position": [10, 10 * n]}}
+                          for n, m in enumerate(ids)])
+        saved = json.loads(json.dumps(host.patch()))
+        out = host.set_shaders_folder(str(second), move=True)
+        assert out == {"root": str(second), "moved": 8, "left": []}
+        assert not any(p.is_file() for p in first.rglob("*"))
+        assert (second / "ISF" / "ISF" / "Stock" / "Blur.fs").is_file()
+        shaders = submenu(node_graph.describe(host)["menu"], "Shaders")
+        assert [i["module"] for i in submenu(shaders, "ISF", "ISF", "Stock")] == ["isf_blur"]
+        assert [i["module"] for i in submenu(shaders, "Shadertoy", "Downloads", "a")] == ["shadertoy_toy"]
+        assert [i["module"] for i in submenu(shaders, "MilkDrop")] == ["milkdrop_wave"]
+        [(_, image)] = host.registry.get("isf_glow").shader.imported         # read where it is now
+        assert image == str(second / "ISF" / "Downloads" / "red.png")
+        [glow] = [i for i in host.graph.instances.values() if i.manifest.id == "isf_glow"]
+        assert glow.manifest.shader.imported[0][1] == image                   # the running one too
+    with make_host(ctx, settings) as host:                                  # the next start: the patch, from the new folder
+        host.load_patch(saved)
+        assert sorted(i.manifest.id for i in host.graph.instances.values()) == sorted(ids)
+        assert all(host.registry.folder(m) for m in ("isf_blur", "isf_glow", "shadertoy_toy"))   # found on disk, not only carried
+        assert host.registry.folder("milkdrop_wave") == ()                    # loose in its kind's folder
+        assert any(i.get("module") == "milkdrop_wave"
+                   for i in submenu(node_graph.describe(host)["menu"], "Shaders", "MilkDrop"))
