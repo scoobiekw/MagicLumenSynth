@@ -168,6 +168,8 @@ HTTP API (JSON in and out):
                               "rate", "quiet"}]} (dmx.DmxIn.monitor), or None}
   POST /api/dmx               {"settings"}: keep the DMX settings (settings.write_dmx) and listen as
                               they say; {"ok", "settings"} or {"ok": false, "error"}
+  GET  /api/shaders[?q=]      the Shader manager pane (shader_manager.py, #472): {"ok", "shaders":
+                              the entries the words of q are found in, "total": how many there are}
   GET  /api/audio[?devices=1] the Audio pane: {"settings" (settings.read_audio), "defaults",
                               "devices" (audio.devices: inputs, then output devices, kind
                               "output"; only with devices=1, else None), "status": {"capturing",
@@ -265,6 +267,8 @@ from . import node_graph
 from . import quality
 from . import scan as scan_module
 from . import settings
+from . import shader_folders
+from . import shader_manager
 from . import shader_sources
 from . import stall
 from . import store
@@ -1173,6 +1177,15 @@ class App:
         return {"ok": True, "module": inst.manifest.id, "name": pasted[0], "tabs": pasted[1]}
 
     @needs_host
+    def shaders(self, host, text=""):
+        """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
+        for `text`, "total": every one's count}."""
+        with host.lock:
+            where = shader_folders.folders(host.folder) if host.folder is not None else None
+            found = shader_manager.entries(host.registry, where)
+        return {"ok": True, "shaders": shader_manager.search(found, text), "total": len(found)}
+
+    @needs_host
     def import_shaders(self, host, body=None):
         """File > Import shaders (POST /api/import_shaders): {} lists what the usual other places
         hold ({"ok", "places": shader_import.scan's, "added": the folders added to look in});
@@ -1801,6 +1814,8 @@ def _handler(app):
             if path == "/api/dmx":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
+            if path == "/api/shaders":
+                return self._json(app.shaders(urllib.parse.parse_qs(query).get("q", [""])[0]))
             if path == "/api/audio":
                 return self._json(app.audio_get(urllib.parse.parse_qs(query).get("devices", [""])[0] == "1"))
             if path == "/api/scan/view.png":

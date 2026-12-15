@@ -521,7 +521,7 @@ def find(dirs):
             continue
         for path in sorted(p for p in d.rglob("*") if p.suffix.lower() in (".fs", ".json") and p.is_file()):
             try:
-                found.append(replace(load_file(path), folder=shader_folders.place(path, d)))
+                found.append(replace(load_file(path), folder=shader_folders.place(path, d), file=str(path)))
             except (ManifestError, OSError, ValueError) as e:
                 log.info("passed over %s: %s", path, e)
         if d.name.lower() not in ("isf", "shadertoy"):            # not another kind's folder

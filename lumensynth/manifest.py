@@ -319,6 +319,7 @@ class Manifest:
     about: tuple = ()           # ((what, text), ...): what a shader or plugin says of itself
     plugin: object = field(default=None, compare=False)     # an FFGL plugin's (ffgl_sources.Plugin or Missing)
     folder: tuple = field(default=(), compare=False)        # a shader's or plugin's submenus (shader_folders.place)
+    file: str = field(default=None, compare=False)          # the file a shader's or plugin's module was read from
     history: tuple = ()         # (history.History, ...): the past frames its shader reads
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
     missing: str = None         # a stand-in's: what is missing, its error (missing.py, #430)
@@ -916,6 +917,7 @@ class Registry:
         self._modules = {}
         self._current = {}          # a shader module's id -> the version a new instance gets
         self._folder = {}           # a shader module's id -> its submenus, from its file now (Manifest.folder)
+        self._file = {}             # a shader module's id -> its file now (Manifest.file)
         for root in folders:
             for path in sorted(Path(root).glob("*/manifest.json")):
                 m = load_manifest(path.parent)
@@ -926,11 +928,13 @@ class Registry:
     def rescan(self):
         """Find the shaders in shader_dirs again (one was added or changed): new ones join, and
         what a new instance of each gets is its file as it is now. Those a patch carries stay."""
-        self._current, self._folder = {}, {}
+        self._current, self._folder, self._file = {}, {}, {}
         for m in (self._find(self.shader_dirs) if self._find else ()):
             try:
                 self.add(m)
                 self._folder.setdefault(m.id, m.folder)
+                if m.file:
+                    self._file.setdefault(m.id, m.file)
             except ManifestError as e:          # a shader or plugin can't take a module's id: passed over
                 log.warning("passed over a shader or plugin: %s", e)
 
@@ -948,6 +952,11 @@ class Registry:
         """The submenus a shader's or plugin's module is offered in: its file's now (one a patch
         carries, not on disk: none)."""
         return self._folder.get(module_id, ())
+
+    def file(self, module_id):
+        """The file a shader's or plugin's module is read from now, or None (one a patch carries,
+        not on disk, or a module of the host's own)."""
+        return self._file.get(module_id)
 
     def ids(self):
         """The ids of the modules it has, sorted (replaced ones, RENAMED, aren't modules)."""

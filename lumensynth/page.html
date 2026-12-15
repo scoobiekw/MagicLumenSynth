@@ -279,6 +279,19 @@
   #groups .chip { padding: 1px 7px; font-size: 12px; cursor: grab; }
   #groups .chip.on { outline: 1px solid var(--accent); }
   #groups .folder { flex-basis: 100%; color: var(--dim); font-size: 11px; margin-top: 3px; }
+  #shaders { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }   /* #472 */
+  #shaders .shader-find { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+  #shaders .shader-find input { flex: 1; min-width: 0; }
+  #shaders .shader-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
+  #shaders .shader-list { flex: 3 1 0; min-width: 0; overflow: auto; position: relative; border: 1px solid var(--line); border-radius: 4px; }
+  #shaders .shader-rows { position: relative; }
+  #shaders .shader-row { position: absolute; left: 0; right: 0; box-sizing: border-box; line-height: 22px; font-size: 12px;
+                         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; }
+  #shaders .shader-row.head { color: var(--dim); font-size: 11px; cursor: default; }
+  #shaders .shader-row.on { background: rgba(255, 255, 255, .08); outline: 1px solid var(--accent); outline-offset: -1px; }
+  #shaders .shader-details { flex: 2 1 0; min-width: 120px; overflow: auto; font-size: 12px; }
+  #shaders .shader-details .name { font-weight: 600; margin-bottom: 4px; }
+  #shaders .shader-details > div { margin: 2px 0; overflow-wrap: anywhere; }
   #groups .msg { color: var(--dim); font-size: 12px; }
   #graph .node.group-box.swapover .frame { stroke: var(--accent); stroke-width: 2; }   /* a library Group dragged onto it: Swap */
   #graph .graph-bar .legend { display: inline-flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; margin-left: 6px; }
@@ -2257,6 +2270,7 @@ function render(s) {
                               `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi, s.instances);
   groupLibraryPanel.update(s);
+  shaderManagerPanel.update(s);
   dmxPanel.update(s);
   audioPanel.update();
   mappingPane.update(s);
@@ -3374,6 +3388,7 @@ const audioPanel = (() => {
 // canvas, a wire or an input port) or choose one and Add it. File > Import Group… and Export Group
 // read and write a Group file (the app window's file dialogs; a browser's file picker and download).
 const GROUP_DRAG = "text/x-group";
+const MODULE_DRAG = "text/x-module";        // a module's id, dragged from the Shader manager (#472)
 // Swap (swap.py, #246): a Group's inside becomes a library Group's; it keeps its id, name and the
 // wires on its ports, so its Controls' addresses and MIDI maps keep working. One undo step.
 const swapGroup = (gid, name) => send(CFG.control.swap.replace("{instance}", gid), name);
@@ -3513,6 +3528,146 @@ const groupLibraryPanel = (() => {
       if (inPatch.some(([id]) => id === keep)) onto.value = keep;
     }
     buttons(s);
+  }
+  return {update};
+})();
+// ---------------------------------------------------------------- the Shader manager (#472)
+// A pane (layout "shaders", hidden until File > Shader manager… shows it) listing what the Shaders
+// folder holds, and the FFGL folders added by hand, by kind and folder (GET /api/shaders:
+// shader_manager.py), searched by name, credit and category. Only the rows in view are drawn,
+// so thousands stay quick. Add (or a double-click) places the chosen one in the node graph at the
+// pointer; dragging a row onto the graph places it there, or onto the wire it is dropped on.
+const shaderManagerPanel = (() => {
+  const ROW = 22;                           // px a row of the list
+  let box = null, find, count, list, inner, details, add, msg, rows = [], chosen = null;
+  let shown = null, sig = "", asked = "", timer = null, busy = false;
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  function build() {
+    box = el("div", {className: "box", id: "shaders"});
+    box.append(el("h2", {textContent: "Shader manager"}));
+    const top = el("div", {className: "shader-find"});
+    find = el("input", {type: "search", placeholder: "Search name, credit, category",
+                        title: "Every word must be in its name, credit or categories"});
+    find.oninput = () => { clearTimeout(timer); timer = setTimeout(look, 150); };
+    count = el("span", {className: "unit"});
+    top.append(find, count);
+    const body = el("div", {className: "shader-body"});
+    list = el("div", {className: "shader-list", tabIndex: 0,
+                      title: "Double-click (or Add) to add it to the node graph, or drag it onto the graph or a wire"});
+    inner = el("div", {className: "shader-rows"});
+    list.append(inner);
+    list.onscroll = draw;
+    list.onkeydown = e => {
+      const items = rows.filter(r => r.entry), at = items.findIndex(r => r.entry.id === chosen);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const next = items[Math.max(0, Math.min(items.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
+        if (next) choose(next.entry.id, true);
+      } else if (e.key === "Enter" && chosen) { e.preventDefault(); place(chosen); }
+    };
+    details = el("div", {className: "shader-details"});
+    body.append(list, details);
+    add = el("button", {textContent: "Add", title: "Add the chosen one to the node graph, at the pointer"});
+    add.onclick = () => { if (chosen) place(chosen); };
+    msg = el("div", {className: "msg"});
+    const bar = el("div", {className: "presets"});
+    bar.append(add);
+    box.append(top, body, bar, msg);
+    new ResizeObserver(draw).observe(list);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  async function place(id) {
+    msg.textContent = "";
+    if (!window.graphAddModule) return;
+    const r = await window.graphAddModule(id);
+    if (r && r.ok === false) msg.textContent = r.error || "Can't add it";
+  }
+  async function look() {
+    const q = find.value.trim(), want = q + "\n" + sig;
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q))).json();
+      asked = want;
+      if (!r.ok) { msg.textContent = r.error || ""; return; }
+      shown = r.shaders;
+      count.textContent = q ? `${shown.length} of ${r.total}` : `${r.total}`;
+      fill();
+    } finally {
+      busy = false;
+      if (find.value.trim() + "\n" + sig !== asked) look();     // typed (or rescanned) meanwhile
+    }
+  }
+  function fill() {                         // rows: a heading per kind and folder, then its entries
+    rows = [];
+    let kind = null, folder = null;
+    for (const e of shown) {
+      const f = e.folder.join(" / ");
+      if (e.kind !== kind) { rows.push({head: e.kind, level: 0}); kind = e.kind; folder = ""; }
+      if (f !== folder) { if (f) rows.push({head: f, level: 1}); folder = f; }
+      rows.push({entry: e, level: f ? 2 : 1});
+    }
+    if (!shown.some(e => e.id === chosen)) chosen = null;
+    inner.style.height = rows.length * ROW + "px";
+    draw();
+    describe();
+  }
+  function draw() {
+    if (!box || !inner) return;
+    const first = Math.max(0, Math.floor(list.scrollTop / ROW) - 5);
+    const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight) / ROW) + 5);
+    inner.textContent = "";
+    for (let n = first; n < last; n++) {
+      const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && r.entry.id === chosen ? " on" : "")});
+      Object.assign(row.style, {top: n * ROW + "px", height: ROW + "px", paddingLeft: 4 + r.level * 12 + "px"});
+      if (r.head) row.textContent = r.head;
+      else {
+        const e = r.entry;
+        row.textContent = e.name;
+        if (e.credit) row.append(el("span", {className: "unit", textContent: " " + e.credit}));
+        row.title = `${e.name} (${e.id} ${e.version})${e.file ? "\n" + e.file : ""}`;
+        row.draggable = true;
+        row.dataset.id = e.id;
+        row.onclick = () => choose(e.id);
+        row.ondblclick = () => place(e.id);
+        row.ondragstart = ev => { ev.dataTransfer.setData(MODULE_DRAG, e.id); ev.dataTransfer.effectAllowed = "copy"; };
+      }
+      inner.append(row);
+    }
+    if (!rows.length && shown) inner.append(el("div", {className: "msg", textContent: find.value.trim()
+      ? "None found" : "Nothing in the Shaders folder yet: File > Import shaders brings some in"}));
+  }
+  function choose(id, reveal) {
+    chosen = id;
+    if (reveal) {
+      const n = rows.findIndex(r => r.entry && r.entry.id === id);
+      if (n * ROW < list.scrollTop) list.scrollTop = n * ROW;
+      else if ((n + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (n + 1) * ROW - list.clientHeight;
+    }
+    draw();
+    describe();
+  }
+  function describe() {
+    const e = (shown || []).find(e => e.id === chosen);
+    add.disabled = !e;
+    details.textContent = "";
+    if (!e) return details.append(el("div", {className: "unit", textContent: "Choose one to see what it is"}));
+    details.append(el("div", {className: "name", textContent: e.name}));
+    const line = (label, text) => { if (text) { const d = el("div"); d.append(el("span", {className: "unit", textContent: label + " "}), text); details.append(d); } };
+    line("Kind", e.kind + (e.folder.length ? " / " + e.folder.join(" / ") : ""));
+    line("Module", `${e.id} ${e.version}`);
+    line("Credit", e.credit);
+    line("Categories", e.categories);
+    line("On disk", e.file || "no: carried by a patch");
+    if (e.added) line("From", "a folder added in File > FFGL plugins");
+    if (e.description) details.append(el("p", {className: "about", textContent: e.description}));
+  }
+  function update(s) {
+    if (!box) build();
+    const mods = ((s.graph || {}).modules || null);
+    if (mods) sig = mods.filter(m => m.kind).map(m => `${m.id} ${m.version} ${m.folder.join("/")}`).join("|");
+    if (box.offsetParent === null) return;  // not on screen: nothing to ask
+    if (!busy && (shown === null || find.value.trim() + "\n" + sig !== asked)) look();
   }
   return {update};
 })();
@@ -5571,6 +5726,9 @@ const graphPane = (() => {
       addMenu(e);
     });
     view.addEventListener("dragover", e => {
+      if (graph && e.dataTransfer.types.includes(MODULE_DRAG)) {   // a shader from the Shader manager (#472)
+        e.preventDefault(); e.dataTransfer.dropEffect = "copy";
+      }
       if (graph && e.dataTransfer.types.includes(GROUP_DRAG)) {
         e.preventDefault(); e.dataTransfer.dropEffect = "copy";
         const t = groupDrop(e.target);
@@ -5579,6 +5737,12 @@ const graphPane = (() => {
     });
     view.addEventListener("dragleave", e => { if (e.target === view) markSwap(null); });
     document.addEventListener("dragend", () => markSwap(null));
+    view.addEventListener("drop", e => {    // a shader from the Shader manager: its box at the drop, onto a wire dropped on
+      const module = e.dataTransfer.getData(MODULE_DRAG);
+      if (!module || !graph) return;
+      e.preventDefault();
+      addModule(module, point(e), e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null);
+    });
     view.addEventListener("drop", e => {    // a Group from the Group library pane
       const name = e.dataTransfer.getData(GROUP_DRAG);
       if (!name || !graph) return;
@@ -5628,17 +5792,20 @@ const graphPane = (() => {
   // folders nested), then the Group library's Groups; the one picked is added where the click was,
   // or onto the wire clicked (main input to main output; a Group's first input and output port),
   // its box centred on the click and selected, Parameters showing it (#436).
+  // a module's new box centred on p (graph units), onto `wire` ([instance, input]) if given: the
+  // add menu's, the Shader manager's Add and its drop (#472)
+  function addModule(module, p, wire) {
+    const m = (graph.modules || []).find(m => m.id === module);
+    const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
+    const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
+    const was = [...selected].join("\n");            // a box clicked meanwhile keeps the selection
+    return edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
+      .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); return r; });
+  }
   function addMenu(e) {
     const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
-    const add = module => {
-      const m = (graph.modules || []).find(m => m.id === module);
-      const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
-      const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
-      const was = [...selected].join("\n");            // a box clicked meanwhile keeps the selection
-      edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
-        .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); });
-    };
+    const add = module => addModule(module, p, wire);
     const at = [Math.round(p.x), Math.round(p.y)];
     const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
                                          : it.library_group ? {label: it.label, title: it.title,     // a library Group
@@ -6145,6 +6312,11 @@ const graphPane = (() => {
   window.graphGroup = () => groupSelected();
   window.graphUngroup = () => ungroupSelected();
   window.graphPlaceGroup = name => placeGroup(name, pasteAt(), {});     // the Group library pane's Add
+  window.graphAddModule = module => {        // the Shader manager's Add: at the pointer, else the view's middle
+    if (!graph) return Promise.resolve({ok: false, error: "No patch is running"});
+    const [x, y] = pasteAt();
+    return addModule(module, {x, y}, null);
+  };
   window.graphPlaceModule = async module => {   // Paste Shadertoy shader's Add and place: onto the selected
     const middle = [Math.round((view.clientWidth / 2 - cam.tx) / cam.k), Math.round((view.clientHeight / 2 - cam.ty) / cam.k)];
     const instance = {module, position: middle}, inside = opened ? {group: opened} : {};
