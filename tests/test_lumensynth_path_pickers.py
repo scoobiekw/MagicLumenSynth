@@ -88,12 +88,13 @@ def test_folders_added_by_hand_are_kept_once_each_and_can_be_removed(tmp_path):
     assert settings.read_folders(keep, "ffgl") == []
     settings.add_folder(keep, "ffgl", f'"{a}"')                  # pasted with quotes
     settings.add_folder(keep, "ffgl", str(b))
-    settings.add_folder(keep, "ffgl", str(a).upper() + os.sep)   # the same one again
+    again = os.path.normcase(str(a).upper()) if sys.platform == "win32" else str(a)    # case matters elsewhere
+    settings.add_folder(keep, "ffgl", again + os.sep)            # the same one again
     assert settings.read_folders(keep, "ffgl") == [str(a), str(b)]
     assert settings.read_folders(keep, "import") == []           # each list its own
     with pytest.raises(ValueError):
         settings.add_folder(keep, "ffgl", str(tmp_path / "nowhere"))
-    assert settings.remove_folder(keep, "ffgl", str(a).lower()) == [str(b)]
+    assert settings.remove_folder(keep, "ffgl", os.path.normcase(str(a))) == [str(b)]
     assert settings.read_folders(None, "ffgl") == []
 
 
