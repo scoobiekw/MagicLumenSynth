@@ -81,6 +81,14 @@ def test_every_binding_the_page_captures_is_one_the_table_takes():
         assert keys.check(b) == b
 
 
+def test_esc_while_capturing_cancels_it():
+    setup = "const GOT = []; keyBindings.capture(b => GOT.push(b), () => GOT.push('cancelled'));"
+    out = dispatch([{"e": {"key": "Escape", "code": "Escape"}}, {"e": {"key": "s", "code": "KeyS", "ctrlKey": True}}],
+                   extra=page_code("keyBinding"), setup=setup, probe="GOT.slice()")
+    assert out[0]["probe"] == ["cancelled"] and out[0]["prevented"]     # not the dialog's Esc either
+    assert out[1]["ran"] == ["save"]
+
+
 def test_while_capturing_the_dispatcher_runs_nothing_and_the_key_goes_to_the_keys_page():
     setup = "const GOT = []; keyBindings.capture(b => GOT.push(b));"
     out = dispatch([{"e": {"key": "Shift", "code": "ShiftLeft", "shiftKey": True}},  # a modifier alone: wait
@@ -107,7 +115,11 @@ def test_rebind_by_pressing_clear_and_add_a_second_key():
     changes = edit(changes, "clear", action="graph_group", binding="Mod+J")
     assert changes == {"graph_group": []}                                  # none: turned off
     assert keys.Bindings(changes).keys_of("graph_group") == []
-    assert edit({}, "add", action="save", binding="Mod+S") == {}           # one it has already: no change
+    with pytest.raises(ValueError, match="already"):
+        edit({}, "add", action="save", binding="Mod+S")                     # one it has already: says so
+    with pytest.raises(ValueError, match="already"):
+        edit({}, "add", action="graph_redo", binding="Mod+Shift+Z", old="Mod+Y")
+    assert edit({}, "add", action="save", binding="Mod+S", old="Mod+S") == {}     # itself in its place
 
 
 def test_a_key_another_action_of_the_scope_has_asks_to_move_it():
@@ -120,6 +132,12 @@ def test_a_key_another_action_of_the_scope_has_asks_to_move_it():
         "graph_group": ["Mod+G", "Mod+D"], "graph_duplicate": []}
     # Ctrl+Z in the Mapping scope isn't the node graph's: no prompt
     assert edit({}, "add", action="map_row", binding="Mod+D") == {"map_row": ["R", "Mod+D"]}
+    # Global and Performing keys both act page-wide (Global first): one key can't be both
+    with pytest.raises(keys.Taken) as taken:
+        edit({}, "add", action="tap_tempo", binding="Mod+S")
+    assert taken.value.action == "save"
+    with pytest.raises(keys.Taken):
+        edit({}, "add", action="save", binding="F11")                       # Fullscreen's: same Scope still
     # Ctrl is Mod off a Mac, so Ctrl+D is Duplicate's too
     with pytest.raises(keys.Taken):
         edit({}, "add", action="graph_group", binding="Ctrl+D")
@@ -205,7 +223,7 @@ def test_a_pane_key_over_a_global_or_performing_key_is_a_grey_note_not_a_conflic
     r = rows()
     assert "In Mapping, T is" in " ".join(r["tap_tempo"]["notes"])
     assert "over Performing's Tap tempo" in " ".join(r["map_test_card"]["notes"])
-    assert not r["tap_tempo"]["conflicts"] and not r["map_test_card"]["conflicts"]
+    assert not any(row["conflicts"] or row["lost"] for row in r.values())    # the Profile has none
 
 
 def test_a_conflict_inherited_shows_on_both_rows_and_the_change_wins():
@@ -272,6 +290,9 @@ def test_a_change_reaches_a_pane_window_and_a_full_screen_window_without_restart
                                             "label": "New patch"}, "error": "Ctrl+N already does “New patch”. Move it here?"}
     refused = a.keys_edit({"op": "add", "action": "save", "binding": "Mod+V"})
     assert refused["ok"] is False and "taken" not in refused
+    for bad in ({"op": "add", "action": ["save"], "binding": "Mod+K"}, {"op": "add", "action": "save", "binding": 5},
+                {"op": ["add"]}, {}):
+        assert a.keys_edit(bad)["ok"] is False
     # a new start reads them again
     keys.current.set({})
     InProcess(str(tmp_path), None, draw=False, advertise=False)

@@ -38,6 +38,9 @@ GLOBAL, PERFORMING, NODE_GRAPH, MAPPING = "global", "performing", "node_graph", 
 SCOPES = (GLOBAL, PERFORMING, NODE_GRAPH, MAPPING)
 SCOPE_NAMES = {GLOBAL: "Global", PERFORMING: "Performing", NODE_GRAPH: "Node graph", MAPPING: "Mapping"}
 PANES = (NODE_GRAPH, MAPPING)               # a pane's keys win over Global and Performing ones while it has the focus
+# the Scopes whose keys can't share one: Global and Performing both act page-wide (Global first), so
+# a key both had would never reach the Performing one; a pane's own keys shadow those (a note, not this)
+RIVALS = {GLOBAL: (GLOBAL, PERFORMING), PERFORMING: (GLOBAL, PERFORMING), NODE_GRAPH: (NODE_GRAPH,), MAPPING: (MAPPING,)}
 PROFILE = "LumenSynth"                      # the only Profile so far (#456 brings others)
 MODIFIERS = ("Mod", "Ctrl", "Alt", "Shift", "Meta")
 NAMED = {"F" + str(n) for n in range(1, 13)} | {
@@ -316,7 +319,7 @@ class Bindings:
             if a.id in changes:
                 out[a.id] = list(changes[a.id])
                 continue
-            claimed = [b for c in ACTIONS if c.id in changes and c.scope == a.scope for b in changes[c.id]]
+            claimed = [b for c in ACTIONS if c.id in changes and c.scope in RIVALS[a.scope] for b in changes[c.id]]
             out[a.id] = [k for k in a.keys if not any(overlap(k, b, mac) for b in claimed)]
         return out
 
@@ -345,7 +348,7 @@ def edited(changes, op, action=None, binding=None, old=None, move=False, mac=Non
     add: bind `binding` to `action` too, or in `old`'s place (pressed over that chip);
     clear: take `binding` from it; family: bind a family to its modifiers+1-9 (None: off);
     reset: the Profile's keys again; reset_all: every Action's.
-    A key another Action of the Scope has raises Taken, unless `move`, which takes it from that one
+    A key another Action of the Scope has (Global and Performing count as one: RIVALS) raises Taken, unless `move`, which takes it from that one
     (a family's single digit can't be: ValueError); a Fixed key, or what isn't a key, ValueError."""
     mac = on_mac() if mac is None else mac
     if op not in OPS:
@@ -376,7 +379,7 @@ def edited(changes, op, action=None, binding=None, old=None, move=False, mac=Non
             raise ValueError(f"{a.label} is a family: choose only its modifier")
         check(binding)
         if any(overlap(binding, k, mac) for k in mine if k != old):
-            return changes
+            raise ValueError(f"{display(binding, mac)} is already one of its keys")
         if old is not None and old not in mine:
             raise ValueError(f"{action} hasn't {old!r}")
         wanted = [binding]
@@ -387,7 +390,7 @@ def edited(changes, op, action=None, binding=None, old=None, move=False, mac=Non
     out = dict(changes)
     for b in wanted:
         for other in ACTIONS:
-            if other.id == a.id or other.scope != a.scope:
+            if other.id == a.id or other.scope not in RIVALS[a.scope]:
                 continue
             hit = [k for k in in_use[other.id] if overlap(k, b, mac)]
             if not hit:
@@ -427,7 +430,7 @@ def page(bindings=None, mac=None):
                 for other in ACTIONS:
                     if other.id == a.id or not any(overlap(k, o, mac) for o in in_use[other.id]):
                         continue
-                    if other.scope == scope:
+                    if other.scope in RIVALS[scope]:
                         conflicts.append(f"{display(k, mac)} also does \u201c{other.label}\u201d")
                     elif scope in PANES and other.scope in (GLOBAL, PERFORMING):
                         notes.append(f"{display(k, mac)}: over {SCOPE_NAMES[other.scope]}'s {other.label} "

@@ -597,6 +597,7 @@ class App:
         self.interface = settings.read_interface(folder)    # View > Interface size (#406)
         self.mouse = settings.read_mouse(folder)            # View > Background drag (#260)
         keys.current.set(settings.read_keys(folder)["changes"])     # File > Settings > Keys (#454)
+        self._keys_lock = threading.Lock()
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
         self._auto = False                      # whether Automatic chose the last frame's rate
         self.fps = fps or (FPS if kept["rate"] == AUTO else kept["rate"])     # the rate now
@@ -1011,10 +1012,15 @@ class App:
         "table": keys.table()}; a key another Action of the Scope has, {"ok": false, "taken":
         {"binding", "shown", "action", "label"}, "error": the question}, for the page to ask and
         send again with "move"; else {"ok": false, "error"}, changing nothing."""
+        texts = {k: body.get(k) for k in ("op", "action", "binding", "old")}
+        if not all(v is None or isinstance(v, str) for v in texts.values()):
+            return {"ok": False, "error": "op, action, binding and old are text"}
         try:
-            changes = keys.edited(keys.current.changes, str(body.get("op")), action=body.get("action"),
-                                  binding=body.get("binding"), old=body.get("old"), move=bool(body.get("move")))
-            kept = settings.write_keys(self.folder, {"profile": keys.PROFILE, "changes": changes})
+            with self._keys_lock:               # two windows' edits at once: one after the other
+                changes = keys.edited(keys.current.changes, texts["op"], action=texts["action"],
+                                      binding=texts["binding"], old=texts["old"], move=bool(body.get("move")))
+                kept = settings.write_keys(self.folder, {"profile": keys.PROFILE, "changes": changes})
+                keys.current.set(kept["changes"])
         except keys.Taken as e:
             return {"ok": False, "error": str(e), "taken": {"binding": e.binding, "shown": e.shown,
                                                             "action": e.action, "label": keys.BY_ID[e.action].label}}
@@ -1022,7 +1028,6 @@ class App:
             return {"ok": False, "error": str(e)}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the keys: {e}"}
-        keys.current.set(kept["changes"])
         return {"ok": True, "keys": keys.page(), "table": keys.table()}
 
     def menu(self, window):

@@ -2406,12 +2406,12 @@ const keyBindings = (() => {
   const handlers = {}, panes = [];
   const held = new Set();                   // the keys down whose press ran an Action, till their keyup
   let table = [];
-  let capturing = null;                     // File > Settings > Keys waits for a key: it gets the next one
+  let capturing = null;                     // File > Settings > Keys waits for a key: {got, cancel}
   function onKey(e) {
-    if (capturing) {                        // nothing runs: the key is the one being bound
+    if (capturing) {                        // nothing runs: the key is the one being bound (Esc: none)
       e.preventDefault(); e.stopImmediatePropagation();
-      const b = keyBinding(e, MAC), got = capturing;
-      if (b) { capturing = null; got(b); }
+      const b = keyBinding(e, MAC), {got, cancel} = capturing;
+      if (b) { capturing = null; b === "Escape" ? cancel() : got(b); }
       return;
     }
     const pane = panes.find(p => p.el.contains(e.target));
@@ -2439,7 +2439,8 @@ const keyBindings = (() => {
     on(id, fn, {keepDefault = false} = {}) { handlers[id] = {fn, keepDefault}; },
     pane(scope, el) { panes.push({scope, el}); },           // its Scope's keys while the focus is inside el
     set(t) { table = t || []; },
-    capture(fn) { capturing = fn || null; },                // fn(binding) gets the next key pressed; null: stop
+    // got(binding) gets the next key pressed, or cancel() an Esc; null: stop waiting
+    capture(got, cancel = () => {}) { capturing = got ? {got, cancel} : null; },
     start() {
       addEventListener("keydown", onKey, true);               // capture: before any pane's own
       addEventListener("keyup", e => held.delete(e.code), true);
@@ -3202,11 +3203,14 @@ const menubar = (() => {
       draw();
     }
     function press(button, row, old) {           // the next key pressed is bound (in old's place)
-      button.textContent = "Press a key…";
+      const was = button.textContent;
+      const back = () => { stop(); button.textContent = was; button.classList.remove("capturing"); };
+      button.textContent = "Press a key… (Esc: none)";
       button.classList.add("capturing");
       waiting = button;
-      button.onblur = () => { if (waiting === button) { stop(); draw(); } };     // a click elsewhere: no key
-      keyBindings.capture(b => edit("add", {action: row.id, binding: b, ...(old ? {old} : {})}));
+      // a click elsewhere: no key, and that click still does what it does (no redraw under it)
+      button.onblur = () => { if (waiting === button) back(); };
+      keyBindings.capture(b => edit("add", {action: row.id, binding: b, ...(old ? {old} : {})}), back);
       button.focus();
     }
     const found = (row, group) => !query || query.split(/\s+/).every(w =>
@@ -3214,7 +3218,10 @@ const menubar = (() => {
     function draw() {
       $("keysProfile").textContent = `Profile: ${model.profile}. Your changes are kept on top of it; Reset brings an Action's back.`;
       rows.textContent = "";
+      if (said) said.shown = false;
       if (ask && ask.id === "*") rows.append(prompt());
+      const top = el("div", {className: "bad"});        // an error whose row isn't shown (Reset all's, a search's)
+      rows.append(top);
       for (const group of model.groups) {
         const shown = group.actions.filter(r => found(r, group));
         if (!shown.length) continue;
@@ -3230,7 +3237,7 @@ const menubar = (() => {
           for (const n of row.notes) what.append(el("div", {className: "dim", textContent: n}));
           for (const c of row.conflicts.concat(row.lost.map(k => `${k}: taken by a change of yours`)))
             what.append(el("div", {className: "bad", textContent: c}));
-          if (said && said.id === row.id) what.append(el("div", {className: "bad", textContent: said.text}));
+          if (said && said.id === row.id) { what.append(el("div", {className: "bad", textContent: said.text})); said.shown = true; }
           tr.insertCell().append(row.family ? modifier(row) : chips(row));
           const reset = el("button", {className: "small", textContent: "Reset", title: "The Profile's keys for this Action again"});
           reset.style.visibility = row.changed ? "" : "hidden";      // its place kept: the chips don't move
@@ -3239,6 +3246,7 @@ const menubar = (() => {
           if (ask && ask.id === row.id) t.insertRow().insertCell().append(prompt());
         }
       }
+      if (said && !said.shown) top.textContent = said.text;
       rows.append(el("h3", {textContent: "Fixed keys"}));
       const fixed = el("table", {className: "keys-table dim"});
       for (const [k, says] of model.fixed) { const tr = fixed.insertRow(); tr.insertCell().textContent = k; tr.insertCell().textContent = says; }
