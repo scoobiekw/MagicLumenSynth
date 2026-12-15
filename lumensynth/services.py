@@ -414,7 +414,8 @@ class SendService(Service):
         self.texture = self.fbo = None
         self.frame = None
         self.resize(graph.size)
-        self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=ENCODE)
+        # the graph's kept programs' (programs.py): _draw_encoded sets every uniform before each draw
+        self.program = graph.programs.take(graph, vertex_shader=VERTEX, fragment_shader=ENCODE)
         self.vao = ctx.vertex_array(self.program, [])
 
     def resize(self, size):
@@ -487,8 +488,9 @@ class SendService(Service):
             self.graph.sends.projectors.show(inst.id, self.projector_screen(inst), self.texture)
 
     def release(self):
-        for obj in (self.vao, self.program, self.fbo, self.texture):
+        for obj in (self.vao, self.fbo, self.texture):
             obj.release()
+        self.graph.programs.give_back(self.graph, self.program)
 
 
 class NdiSendService(SendService):
