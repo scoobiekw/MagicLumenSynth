@@ -69,7 +69,11 @@ class Programs:
                     del self._by_source[key]
                 raise
             self.compiled += 1
-            kept = _Kept(key, program)
+            try:
+                kept = _Kept(key, program)
+            except BaseException:
+                program.release()
+                raise
             same.append(kept)
             self._by_name[program.glo] = kept
         kept.holders.append(holder)
@@ -80,6 +84,11 @@ class Programs:
         """`holder` is done with `program` (from take): a spare if no other holder has it."""
         kept = self._by_name[program.glo]
         kept.holders.remove(next(h for h in kept.holders if h is holder))
+
+    def drop(self, holder):
+        """`holder` is done with every program it still has (a Graph, as it is released)."""
+        for kept in self._by_name.values():
+            kept.holders = [h for h in kept.holders if h is not holder]
 
     def age(self):
         """An edit (or a patch load) is done: release the spares no holder took in the last KEEP."""

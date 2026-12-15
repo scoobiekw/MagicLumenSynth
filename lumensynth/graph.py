@@ -1030,5 +1030,6 @@ class Graph:
         self.no_history.release()
         if self._writer is not None:
             self._writer.release()
+        self.programs.drop(self)        # any a failed build took and never gave back
         if self._own_programs:
             self.programs.release()

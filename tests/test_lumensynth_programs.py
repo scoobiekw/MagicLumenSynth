@@ -136,6 +136,17 @@ def test_a_program_no_holder_has_is_spare_for_a_few_edits_then_released(ctx, com
     assert len(compiled) == 2                                   # compiled again
 
 
+def test_a_holder_that_drops_its_programs_leaves_them_spare(ctx):
+    programs, first, second = Programs(ctx), object(), object()
+    a = programs.take(first, vertex_shader=VERTEX, fragment_shader=GREY)
+    b = programs.take(first, vertex_shader=VERTEX, fragment_shader=GREY)
+    assert programs.take(second, vertex_shader=VERTEX, fragment_shader=GREY) is a
+    programs.drop(first)
+    programs.release()
+    assert len(programs) == 1 and a["level"].value == 0.25      # second's still
+    assert isinstance(b.mglo, moderngl.InvalidObject)
+
+
 def test_release_releases_the_spares_and_leaves_what_a_holder_has(ctx):
     programs, holder = Programs(ctx), object()
     a = programs.take(holder, vertex_shader=VERTEX, fragment_shader=GREY)
