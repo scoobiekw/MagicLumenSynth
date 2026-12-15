@@ -2377,7 +2377,8 @@ function keyScopes(t, pane, menuOpen) {
 }
 const keyBindings = (() => {
   const handlers = {}, panes = [];
-  let table = [], held = null;              // held: the key whose press ran an Action
+  const held = new Set();                   // the keys down whose press ran an Action, till their keyup
+  let table = [];
   function onKey(e) {
     const pane = panes.find(p => p.el.contains(e.target));
     for (const scope of keyScopes(e.target, pane && pane.scope, !!document.querySelector(".menu"))) {
@@ -2389,12 +2390,14 @@ const keyBindings = (() => {
       const ran = h ? h.fn(e, keyDigit(e)) !== false : menubar.runAction(id);
       if (!ran) continue;
       if (!h || !h.keepDefault) e.preventDefault();
-      e.stopPropagation();                  // not a pane's own key too (the Mapping pane's)
-      if (!e.repeat) held = e.code;
+      // nothing else's, not even the menu bar's listener beside this one (which would close the add
+      // menu Tab just opened): keyBindings starts before it
+      e.stopImmediatePropagation();
+      if (!e.repeat) held.add(e.code);
       return;
     }
-    if (!e.repeat) held = null;
-    else if (e.code === held) { e.preventDefault(); e.stopPropagation(); }   // held: once, and nothing else
+    if (!e.repeat) held.delete(e.code);
+    else if (held.has(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); }   // held: once, and nothing else
   }
   return {
     // fn(e, digit) runs Action `id` (digit: a family's n); it returns false when it doesn't apply
@@ -2402,7 +2405,11 @@ const keyBindings = (() => {
     on(id, fn, {keepDefault = false} = {}) { handlers[id] = {fn, keepDefault}; },
     pane(scope, el) { panes.push({scope, el}); },           // its Scope's keys while the focus is inside el
     set(t) { table = t || []; },
-    start() { addEventListener("keydown", onKey, true); },     // capture: before any pane's own
+    start() {
+      addEventListener("keydown", onKey, true);               // capture: before any pane's own
+      addEventListener("keyup", e => held.delete(e.code), true);
+      addEventListener("blur", () => held.clear());          // its keyup goes to another window
+    },
   };
 })();
 
@@ -2505,7 +2512,7 @@ async function boot() {
   keyBindings.on("outputs_toggle", () => send(CFG.control.fullscreen_toggle));     // Resolume's key
   keyBindings.on("blackout", () => send(CFG.control.blackout));
   performKeys();
-  keyBindings.start();
+  keyBindings.start();                                // before menubar.start(): see its onKey
   $("blackoutBadge").onclick = () => send(CFG.control.blackout);
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };
   showMidiLearn();

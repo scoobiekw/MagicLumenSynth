@@ -54,7 +54,7 @@ const ev = e => Object.assign({ctrlKey: false, metaKey: false, altKey: false, sh
 
 
 def dispatch(cases, extra="", setup="", probe="null"):
-    """Each case is a keydown {e: {...}, menu_open?, decline?: [ids whose handler says no]} run
+    """Each case is a keydown {e: {...}, menu_open?, decline?: [ids whose handler says no], up?: (a keyup)} run
     through keyBindings with a handler for every Action that records it; returns, per case,
     {"ran": [ids whose handler was called, in order], "prevented", "stopped", "probe"}. `extra` is more page
     code; `setup` runs after the handlers are registered (to replace some); `probe`, an expression,
@@ -64,8 +64,11 @@ const MAC = false;
 let MENU_OPEN = false, DECLINE = [], RAN = [];
 const document = {{querySelector: s => s === ".menu" && MENU_OPEN ? {{}} : null}};
 const menubar = {{runAction: () => false}};
-let LISTENER = null;
-const addEventListener = (type, fn, capture) => {{ if (type === "keydown" && capture) LISTENER = fn; }};
+let LISTENER = null, KEYUP = null;
+const addEventListener = (type, fn, capture) => {{
+  if (type === "keydown" && capture) LISTENER = fn;
+  if (type === "keyup") KEYUP = fn;
+}};
 {page_code(*FUNCTIONS, dispatcher=True)}
 {extra}
 {TARGET}
@@ -84,8 +87,9 @@ const out = {json.dumps(cases)}.map(c => {{
   const e = ev(c.e);
   let prevented = false, stopped = false;
   e.preventDefault = () => {{ prevented = true; }};
-  e.stopPropagation = () => {{ stopped = true; }};
-  LISTENER(e);
+  e.stopPropagation = () => {{ stopped = "propagation"; }};
+  e.stopImmediatePropagation = () => {{ stopped = true; }};
+  (c.up ? KEYUP : LISTENER)(e);
   return {{ran: RAN, prevented, stopped, probe: {probe}}};
 }});
 console.log(JSON.stringify(out));

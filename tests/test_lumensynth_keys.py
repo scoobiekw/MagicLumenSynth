@@ -294,6 +294,20 @@ def test_a_held_key_runs_once_unless_its_action_repeats_and_its_repeats_do_nothi
     assert [o["ran"] for o in out] == [["take"], [], ["graph_undo"], ["graph_undo"], [], []]
     assert out[1]["prevented"]                      # held Space: not a click on the focused button either
     assert not out[5]["prevented"]                  # a key that ran nothing: its own
+    # another key pressed while one is held (Shift) doesn't let the held one's repeats through; its keyup ends it
+    out = dispatch([press(" ", "Space"), press("Shift", "ShiftLeft", shiftKey=True),
+                    press(" ", "Space", shiftKey=True, repeat=True), press(" ", "Space") | {"up": True},
+                    press(" ", "Space", repeat=True)])
+    assert out[2]["prevented"] and not out[4]["prevented"]
+
+
+def test_a_key_the_dispatcher_runs_is_nothing_elses_not_even_the_menu_bars():
+    # stopped: stopImmediatePropagation, so the menu bar's keydown listener (on window too, started
+    # after it) doesn't see the Tab that just opened the add menu, and close it
+    out = dispatch([in_graph("Tab", "Tab"), press(" ", "Space"), press(" ", "Space", repeat=True)])
+    assert [o["stopped"] for o in out] == [True, True, True]
+    text = page()
+    assert text.index("  keyBindings.start();") < text.index("  menubar.start();")
 
 
 def test_paste_keeps_the_browsers_paste_which_reads_the_clipboard():
@@ -350,7 +364,9 @@ def key_checks(text):
         spans.append((at, end.search(text, at).start()))
     found = []
     pattern = re.compile(r'\b(?:e|ev|event)\.(?:key|code)(?:\.toLowerCase\(\)|\.toUpperCase\(\))?'
-                         r'\s*[!=]==\s*"([^"]*)"|"([^"]*)"\s*[!=]==\s*(?:e|ev|event)\.(?:key|code)'
+                         r'\s*[!=]==\s*["\']([^"\']*)["\']|["\']([^"\']*)["\']\s*[!=]==\s*(?:e|ev|event)\.(?:key|code)'
+                         r'|switch\s*\((?:e|ev|event)\.(?:key|code)'
+                         r'|\{[^{}=]*\b(?:key|code)\b[^{}=]*\}\s*=\s*(?:e|ev|event)\b'
                          r'|\.(?:test|exec)\((?:e|ev|event)\.(?:key|code)\)'
                          r'|[^=!<>]=\s*(?:e|ev|event)\.(?:key|code)(?:\.to\w+\(\))?\s*[;,]')       # kept to compare later
     for m in pattern.finditer(text):
@@ -372,3 +388,6 @@ def test_the_guard_catches_a_key_check():
     assert key_checks(page() + '\nfoo.onkeydown = e => { if (e.key.toLowerCase() === "b") go(); };\n') != []
     assert key_checks(page() + '\nfoo.onkeydown = e => { if (/^Digit/.test(e.code)) go(); };\n') != []
     assert key_checks(page() + '\nfoo.onkeydown = e => { const k = e.key; if (k === "x") go(); };\n') != []
+    assert key_checks(page() + "\nfoo.onkeydown = e => { if (e.key === 'b') go(); };\n") != []
+    assert key_checks(page() + "\nfoo.onkeydown = e => { switch (e.key) { case 'b': go(); } };\n") != []
+    assert key_checks(page() + "\nfoo.onkeydown = e => { const {key} = e; if (key === 'b') go(); };\n") != []

@@ -985,7 +985,7 @@ def test_the_node_graph_pane_undoes_on_ctrl_z_and_its_tidy_button_always_tidies(
     pane = page[start:page.index("\n})();", start)]
     assert "Undo Tidy" not in page
     assert 'edit([{op: "undo"}])' in pane and 'edit([{op: "redo"}])' in pane
-    assert re.search(r'k === "y"', pane) and re.search(r"e\.shiftKey", pane)
+    assert 'keyBindings.on("graph_undo", () => { undo(); })' in pane and 'keyBindings.on("graph_redo", () => { redo(); })' in pane
     assert 'graph_undo:' in page and 'graph_redo:' in page     # Edit > Undo / Redo
 
 

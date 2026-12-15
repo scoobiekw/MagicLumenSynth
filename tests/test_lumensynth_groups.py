@@ -8,7 +8,6 @@ The edit-level tests need no GL; the Host ones skip without an OpenGL 3.3 contex
 import copy
 import json
 import os
-import re
 import sys
 
 import pytest
