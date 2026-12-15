@@ -56,7 +56,8 @@ HTTP API (JSON in and out):
                               Measurements a Follower can follow ("measures": Host.measures),
                               every Trigger a Measurement can fire ("triggers": Host.triggers),
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
-                              waiting to bind, and why the mappings can't be kept), the frame count,
+                              waiting to bind, and why the mappings can't be kept; "pads": the
+                              game controllers, GamepadInput.status), the frame count,
                               the fps it runs at ("fps": FrameMeter.status, live.py: target, actual,
                               headroom, "setting" (a rate or "auto"),
                               render_ms and the status line's colour, level),
@@ -177,6 +178,9 @@ HTTP API (JSON in and out):
                               page and midimap.LEARN_TIMEOUT seconds unbound; {"ok"} or
                               {"ok": false, "error"}
   POST /api/midi/clear        {"address", "args"?, "value"?}: remove the mapping to it; {"ok"}
+  POST /api/midi/pad          {"address", "args"?, "value"?, "deadzone"?, "invert"?, "mode"?}: change
+                              the game controller axis mapped to it (MidiMap.set_pad, #275); {"ok"}
+                              or {"ok": false, "error"}
   POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
   POST /api/select            {"instance"}: a box selected in a node graph (App.select): the last
@@ -271,6 +275,7 @@ from .dmx import DmxIn
 from .dmx import group_name as dmx_group
 from .feedback import FEEDBACK_PORT
 from .feedback import OscFeedback
+from .gamepad import GamepadInput
 from .graph import STAGE_WHITE
 from .group_library import GroupExists
 from .group_library import parse as parse_group
@@ -559,6 +564,7 @@ class App:
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
+        self.gamepad = None
         self.oscquery = None
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
@@ -729,6 +735,8 @@ class App:
             ports = self.usb_midi.ports()
             if ports:
                 self.usb_midi.open(ports[0])
+        self.gamepad = GamepadInput(host.midi_map)      # game controllers, polled on a thread of their own
+        self.gamepad.start()
         host.resolume_poll.start()      # asks Resolume for its tempo, so a steady one stays fresh
         self.dmx = DmxIn(host.measurements, ports=self.dmx_ports)       # listens once a universe is watched
         self.dmx.configure(settings.read_dmx(self.folder))
@@ -747,6 +755,8 @@ class App:
                 part.stop()
         if self.usb_midi is not None:
             self.usb_midi.close()
+        if self.gamepad is not None:
+            self.gamepad.close()
         if self.dmx is not None:
             if self.host is not None:
                 self.host.dmx = None
@@ -1034,6 +1044,7 @@ class App:
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None,
+                         "pads": self.gamepad.status() if self.gamepad else None,
                          "mappings": host.midi_map.mappings(), **learning_state(host.midi_map),
                          "error": host.midi_map.error}}
 
@@ -1583,6 +1594,15 @@ class App:
     def midi_clear(self, host, address, args=None, value=None):
         return {"ok": host.midi_map.clear(str(address), args if isinstance(args, list) else None, value)}
 
+    @needs_host
+    def midi_pad(self, host, body):
+        try:
+            host.midi_map.set_pad(str(body.get("address", "")), body.get("args") if isinstance(body.get("args"), list) else None,
+                                  body.get("value"), body.get("deadzone"), body.get("invert"), body.get("mode"))
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
     def preview_png(self, key, output=None):
         """(PNG bytes, frame) of a preview, or None: an instance's thumbnail, or for key "full"
         an Output (output: its id; None: the first) at full resolution."""
@@ -1771,6 +1791,8 @@ def _handler(app):
                 return self._json(app.midi_learn(body.get("address"), body.get("args"), body.get("value")))
             if path == "/api/midi/clear":
                 return self._json(app.midi_clear(body.get("address", ""), body.get("args"), body.get("value")))
+            if path == "/api/midi/pad":
+                return self._json(app.midi_pad(body))
             if path == "/api/update/check":
                 app.updater.check_async()
                 return self._json({"ok": True})

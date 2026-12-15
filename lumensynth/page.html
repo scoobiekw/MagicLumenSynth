@@ -131,6 +131,7 @@
   .presets select { flex: 1; min-width: 0; } .presets input[type=text] { width: 90px; }
   .param.learnable { grid-template-columns: 92px 1fr minmax(88px, max-content) auto; }
   .midi { display: inline-flex; gap: 2px; }
+  .pad-axis { display: inline-flex; gap: 2px; align-items: center; }
   /* armed MIDI learn (#408): filled amber, and the status line names what it waits for */
   button.learning { background: var(--warn); border-color: var(--warn); color: #1f1300; font-weight: 600; }
   #learning { color: var(--warn); font-weight: 600; } #learning:not(:empty)::after { content: "  ·  "; color: var(--dim); font-weight: normal; }
@@ -925,24 +926,61 @@ function showMidiLearn(on) {
   document.body.classList.toggle("no-midi-learn", !midiLearnShown());
 }
 addEventListener("storage", e => { if (e.key === MIDI_LEARN_KEY) showMidiLearn(); });
+// A mapping's control as the learn buttons show it: "CC 7", "Note 36", or a game controller's
+// (#275) "Pad 1 A", "Pad 1 left x"; and in full, for their titles.
+function controlName(m) {
+  if (m.port !== "xinput") return (m.message === "cc" ? "CC " : "Note ") + m.number;
+  return `Pad ${m.pad} ${m.message === "button" && m.control.length < 3 ? m.control.toUpperCase() : m.control.replace(/_/g, " ")}`;
+}
+function controlTitle(m) {
+  if (m.port !== "xinput") return `${controlName(m)}, channel ${m.channel}, ${m.port}`;
+  return controlName(m) + (m.message === "axis" ? `, ${m.mode}${m.invert ? ", inverted" : ""}, deadzone ${m.deadzone}` : "");
+}
+// A game controller axis's settings (#275): position or speed, invert, deadzone.
+function padAxisSettings(addr, value) {
+  const box = Object.assign(document.createElement("span"), {className: "pad-axis", hidden: true});
+  const mode = document.createElement("select");
+  mode.append(new Option("position", "position"), new Option("speed", "speed"));
+  mode.title = "Position: the stick is the value. Speed: the stick moves the value, and centred holds it";
+  const invert = Object.assign(document.createElement("input"), {type: "checkbox", title: "Invert"});
+  const dz = Object.assign(document.createElement("input"), {type: "number", min: 0, max: 0.95, step: 0.05, title: "Deadzone (0..0.95)"});
+  dz.style.width = "4em";
+  const set = settings => api("/api/midi/pad", {address: addr, value, ...settings});
+  mode.onchange = () => set({mode: mode.value});
+  invert.onchange = () => set({invert: invert.checked});
+  dz.onchange = () => { const v = Number(dz.value); if (v >= 0 && v < 1) set({deadzone: v}); };
+  const inv = Object.assign(document.createElement("label"), {title: "Invert"});
+  inv.append(invert, "inv");
+  box.append(mode, inv, dz);
+  box.show = m => {
+    box.hidden = !(m && m.message === "axis");
+    if (box.hidden) return;
+    mode.value = m.mode;
+    invert.checked = m.invert;
+    if (document.activeElement !== dz) dz.value = m.deadzone;
+  };
+  return box;
+}
 function midiLearn(addr, value = null, label = "MIDI") {
   const key = addr.toLowerCase();
   const wrap = Object.assign(document.createElement("span"), {className: "midi"});
   const learn = Object.assign(document.createElement("button"), {className: "small", textContent: label});
   const clear = Object.assign(document.createElement("button"), {className: "small", textContent: "×", title: "Clear its MIDI mapping"});
+  const pad = padAxisSettings(addr, value);
   let learning = false;
   learn.onclick = () => api("/api/midi/learn", {address: learning ? null : addr, value});
   clear.onclick = () => api("/api/midi/clear", {address: addr, value});
-  wrap.append(learn, clear);
+  wrap.append(learn, clear, pad);
   midiButtons.push({wrap, update: midi => {
     const m = (midi.mappings || []).find(m => m.target === key && (m.value ?? null) == value);
     learning = midi.learning === key && (midi.learning_value ?? null) == value;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + (m.message === "cc" ? "CC " : "Note ") + m.number : label;
-    learn.title = learning ? "Move a control on your MIDI controller (click or Esc to stop)"
-      : (m ? `${m.message === "cc" ? "CC" : "Note"} ${m.number}, channel ${m.channel}, ${m.port}: click to learn another`
-           : "MIDI learn: click, then move a control");
+    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + controlName(m) : label;
+    learn.title = learning ? "Move a control on your MIDI controller or game controller (click or Esc to stop)"
+      : (m ? `${controlTitle(m)}: click to learn another`
+           : "MIDI learn: click, then move a control (MIDI or a game controller)");
     clear.hidden = !m;
+    pad.show(m);
   }});
   return wrap;
 }
@@ -2175,7 +2213,9 @@ function render(s) {
   const rtp = s.midi.rtpmidi ? (s.midi.rtpmidi.running ? `rtpMIDI on ${s.midi.rtpmidi.port}` : s.midi.rtpmidi.error) : "";
   const usb = s.midi.usb_midi ? (s.midi.usb_midi.port ? `USB MIDI: ${s.midi.usb_midi.port}` : (s.midi.usb_midi.error || "USB MIDI: no port"))
                               : "USB MIDI needs python-rtmidi";
-  $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, s.history_memory && s.history_memory.text,
+  const pads = !s.midi.pads || !s.midi.pads.pads.length ? "" : "Game controllers: " + s.midi.pads.pads.map(p => p.name).join(", ");
+  $("status").title = s.midi.pads && !s.midi.pads.available ? `No game controllers: ${s.midi.pads.error}` : "";
+  $("status").textContent = [s.renderer, osc + listed + fb, rtp, usb, pads, s.history_memory && s.history_memory.text,
                               `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi, s.instances);
   groupLibraryPanel.update(s);
@@ -3263,7 +3303,7 @@ const groupLibraryPanel = (() => {
     const m = key && (midi.mappings || []).find(m => m.target === key && JSON.stringify(m.args || []) === args);
     learn.disabled = swap.disabled && !learning;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (m.message === "cc" ? "CC " : "Note ") + m.number : "MIDI";
+    learn.textContent = learning ? "…" : m ? controlName(m) : "MIDI";
     learn.title = learning ? "Press a note or button on your MIDI controller (click or Esc to stop)"
                            : "MIDI learn: a note or button that swaps this library Group onto this Group";
   }
