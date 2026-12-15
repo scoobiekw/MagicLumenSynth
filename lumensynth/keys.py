@@ -13,12 +13,16 @@ Mod (Ctrl on Windows and Linux, Cmd on a Mac), Ctrl, Alt, Shift and Meta, in tha
 matches only with exactly those held. The key is a letter (by the character printed on it, so
 Ctrl+Z is Z on AZERTY too), a digit (by the physical key: the top row or the number pad, so Shift+1
 is still 1), or a named key by its physical key, as KeyboardEvent.code names it (F11, Space,
-Delete, Backspace, Tab, Escape, Enter, ArrowUp...).
+Delete, Backspace, Tab, Escape, Enter, ArrowUp...). A family (Preview input n, Program input n) is
+bound by its modifiers alone, its key written 1-9: "Shift+1-9" is Shift with any digit 1 to 9, and
+the digit is the n its handler gets.
 
 So far every Action's keys are the LumenSynth Profile's defaults; the performer's changes come with
-the Keys page (#454), other Profiles with #456. The page dispatches the Global scope's Actions and
-the Mapping pane's (#453); the Node graph's still handle their own keys until #452 moves them, and
-are here for their labels.
+the Keys page (#454), other Profiles with #456. The page dispatches every Scope's Actions: Global,
+Performing, Node graph and Mapping.
+
+FIXED and MOUSE are what Help > Keyboard shortcuts lists beside the Actions: the Fixed keys, which
+are not Key bindings, and the node graph's Mouse navigation.
 """
 import sys
 from dataclasses import dataclass
@@ -30,7 +34,8 @@ NAMED = {"F" + str(n) for n in range(1, 13)} | {
     "Space", "Delete", "Backspace", "Tab", "Escape", "Enter", "Insert", "Home", "End", "PageUp", "PageDown",
     "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Minus", "Equal", "Comma", "Period", "Slash",
     "Semicolon", "Quote", "BracketLeft", "BracketRight", "Backslash", "Backquote"}
-SHOWN = {"Delete": "Del", "Escape": "Esc", "ArrowUp": "Up", "ArrowDown": "Down", "ArrowLeft": "Left",
+FAMILY_KEY = "1-9"
+SHOWN = {FAMILY_KEY: "1 – 9", "Delete": "Del", "Escape": "Esc", "ArrowUp": "Up", "ArrowDown": "Down", "ArrowLeft": "Left",
          "ArrowRight": "Right", "PageUp": "PgUp", "PageDown": "PgDn"}
 
 
@@ -41,6 +46,7 @@ class Action:
     scope: str
     keys: tuple             # the LumenSynth Profile's bindings; empty: none (turned off)
     repeats: bool = False   # runs again while the key is held (the arrows' nudges); else once a press
+    family: bool = False    # bound by modifiers alone, any digit 1-9 after them (Preview input n)
 
 
 ACTIONS = (
@@ -54,16 +60,28 @@ ACTIONS = (
            ("Ctrl+Shift+D",)),
     Action("blackout", "Blackout: every Output fades to black over File > Settings' beats, and back "
                        "(whatever has the focus; also on a Full Screen window)", GLOBAL, ("Ctrl+Shift+B",)),
-    Action("delete_selected", "Delete the selected boxes or wire", NODE_GRAPH, ("Delete", "Backspace")),
-    Action("graph_copy", "Copy the node graph's selected boxes (while it has the focus)", NODE_GRAPH, ("Mod+C",)),
+    # Performing (#399): the Bus router they act on is the node graph's selected one, else the last
+    # one used, else the patch's only one (page.html performRouter)
+    Action("take", "Take on the selected Bus router (or the last one used)", PERFORMING, ("Space",)),
+    Action("preview_input", "Put that input on the Bus router's Preview", PERFORMING, ("1-9",), family=True),
+    Action("program_input", "Cut that input to the Bus router's Program", PERFORMING, ("Shift+1-9",), family=True),
+    Action("tap_tempo", "Tap tempo (not while the Mapping view has the focus)", PERFORMING, ("T",)),
+    # Node graph: while the focus is inside its pane
+    Action("graph_open", "Open the selected Group; else the add menu at the pointer: typing searches it, "
+                         "Enter adds the best match", NODE_GRAPH, ("Tab",)),
+    Action("graph_leave", "Go back out of the Group open in the node graph", NODE_GRAPH, ("Escape",)),
+    Action("graph_fit", "Fit the node graph to every box", NODE_GRAPH, ("F",)),
+    Action("graph_undo", "Undo a node graph edit", NODE_GRAPH, ("Mod+Z",), repeats=True),
+    Action("graph_redo", "Redo a node graph edit", NODE_GRAPH, ("Mod+Y", "Mod+Shift+Z"), repeats=True),
+    Action("graph_copy", "Copy the node graph's selected boxes", NODE_GRAPH, ("Mod+C",)),
     Action("graph_paste", "Paste boxes into the node graph, at the pointer", NODE_GRAPH, ("Mod+V",)),
     Action("graph_paste_inputs", "Paste boxes with the wires into them from outside", NODE_GRAPH, ("Mod+Shift+V",)),
-    Action("graph_duplicate", "Duplicate the node graph's selected boxes", NODE_GRAPH, ("Mod+D",)),
+    Action("graph_duplicate", "Duplicate the node graph's selected boxes", NODE_GRAPH, ("Mod+D",), repeats=True),
+    Action("graph_select_all", "Select every box in the node graph", NODE_GRAPH, ("Mod+A",)),
     Action("graph_group", "Group the node graph's selected boxes into one box", NODE_GRAPH, ("Mod+G",)),
     Action("graph_ungroup", "Ungroup the selected Group", NODE_GRAPH, ("Mod+Shift+G",)),
-    Action("graph_fit", "Fit the node graph (while it has the focus)", NODE_GRAPH, ("F",)),
-    Action("graph_undo", "Undo a node graph edit (while it has the focus)", NODE_GRAPH, ("Mod+Z",)),
-    Action("graph_redo", "Redo a node graph edit", NODE_GRAPH, ("Mod+Y", "Mod+Shift+Z")),
+    Action("delete_selected", "Delete the selected boxes or wire", NODE_GRAPH, ("Delete", "Backspace"), repeats=True),
+    Action("graph_bypass", "Bypass the node graph's selected boxes, or bring them back", NODE_GRAPH, ("B",)),
     # the Mapping pane's, while the focus is inside its stage (its view); in the Camera view only
     # undo and redo, and none while drawing a mask (its Enter, Esc and Backspace are Fixed keys)
     Action("map_undo", "Undo the Mapping pane's Mapping (while its view has the focus)", MAPPING, ("Mod+Z",), True),
@@ -85,16 +103,39 @@ ACTIONS = (
 BY_ID = {a.id: a for a in ACTIONS}
 
 
-def check(binding):
-    """`binding` if it is one (see the module docstring), else ValueError."""
+def check(binding, family=False):
+    """`binding` if it is one (see the module docstring; a family's when `family`), else ValueError."""
     if not isinstance(binding, str) or not binding:
         raise ValueError(f"not a key binding: {binding!r}")
     *mods, key = binding.split("+")
     if any(m not in MODIFIERS for m in mods) or mods != sorted(set(mods), key=MODIFIERS.index):
         raise ValueError(f"{binding!r}: the modifiers are {', '.join(MODIFIERS)}, once each, in that order")
+    if family or key == FAMILY_KEY:
+        if not (family and key == FAMILY_KEY):
+            raise ValueError(f"{binding!r}: only a family (Preview input n) is bound as modifiers+{FAMILY_KEY}")
+        return binding
     if not (key in NAMED or (len(key) == 1 and (key.isdigit() or "A" <= key <= "Z"))):
         raise ValueError(f"{binding!r}: the key is a capital letter, a digit or a named key such as F11")
     return binding
+
+
+# Not Key bindings, so not the table's: they can't be changed (GLOSSARY.md, "Fixed key")
+FIXED = [("Alt, F10", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
+         ("Esc", "Cancel a MIDI Learn (and still does what it does where the focus is)"),
+         ("Enter / Esc", "OK / Cancel in a dialog; keep / drop a rename"),
+         ("Enter, Esc, Backspace", "Drawing a mask in the Mapping pane: finish it, drop it, take back its last point"),
+         ("Up, Down, Enter, Ctrl+A", "In the Shader manager's list: the shader before or after, add the chosen one "
+                                     "if it is marked, mark every one"),
+         ("Esc", "Close a projector window")]
+# The node graph's Mouse navigation (#260; a choice on the Keys page with #455)
+MOUSE = [("Drag the background", "Draw a box in the node graph: the boxes it touches are selected; a click "
+                                 "there selects none (View > Background drag > Pan: drag to pan instead)"),
+         ("Shift+drag / Ctrl+drag", "Add the boxes it touches to the node graph's selection / take them out"),
+         ("Shift+click", "Add a box to the node graph's selection, or take it out"),
+         ("Drag a selected box", "Move every selected box with it (one undo step)"),
+         ("Middle-drag / Alt+drag", "Pan the node graph"),
+         ("Wheel", "Zoom the node graph at the pointer"),
+         ("Double-click", "Open the node graph's Group (Tab too)")]
 
 
 def keys_of(action):
@@ -103,8 +144,8 @@ def keys_of(action):
 
 def table():
     """What the page's key dispatcher and Help > Keyboard shortcuts get (menu.build's "keys")."""
-    return [{"id": a.id, "label": a.label, "scope": a.scope, "keys": list(a.keys), "repeats": a.repeats}
-            for a in ACTIONS]
+    return [{"id": a.id, "label": a.label, "scope": a.scope, "keys": list(a.keys), "repeats": a.repeats,
+             "family": a.family} for a in ACTIONS]
 
 
 def on_mac():

@@ -18,6 +18,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from lumensynth import keys as keys_module  # noqa: E402
 from lumensynth import menu  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
@@ -200,7 +201,7 @@ def test_the_app_keeps_it_serves_it_and_reads_it_again_at_the_next_start(tmp_pat
 
 
 def test_keyboard_shortcuts_say_how_to_select_and_pan():
-    keys = dict(menu.OTHER_KEYS)
+    keys = dict(keys_module.MOUSE)
     assert "View > Background drag" in keys["Drag the background"]
     assert "take them out" in keys["Shift+drag / Ctrl+drag"]
     assert "Pan the node graph" in keys["Middle-drag / Alt+drag"]
