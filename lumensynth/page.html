@@ -329,6 +329,29 @@
   #graph .wire.selected { stroke-width: 4; }
   #graph .wire.target { stroke-width: 5; }
   #graph .hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+  /* the Canvas view (#463) */
+  #canvas { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
+  #canvas .hint, #canvas .dim { color: var(--dim); font-size: 11px; }
+  #canvas .canvas-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
+  #canvas .canvas-stage { flex: 1; min-width: 0; min-height: 120px; display: flex; align-items: center; justify-content: center;
+                          background: #0e1013; overflow: hidden; }
+  #canvas .canvas-frame { position: relative; background: #000; outline: 1px solid #343a43; }
+  #canvas .canvas-frame img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #canvas .canvas-frame .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+  #canvas .canvas-frame svg { position: absolute; left: 0; top: 0; overflow: visible; user-select: none; }
+  #canvas .region { fill-opacity: .06; stroke-width: 1.5; cursor: pointer; }
+  #canvas .region.selected { fill-opacity: .2; stroke-width: 3; }
+  #canvas svg text { font-size: 11px; text-anchor: middle; dominant-baseline: central; pointer-events: none;
+                     paint-order: stroke; stroke: #000; stroke-width: 3px; }
+  #canvas svg text.selected { font-weight: 600; }
+  #canvas .canvas-list { list-style: none; margin: 0; padding: 0; width: 180px; flex: none; overflow-y: auto; }
+  #canvas .canvas-body.narrow { flex-direction: column; }
+  #canvas .canvas-body.narrow .canvas-list { width: auto; max-height: 30%; }
+  #canvas .canvas-list li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
+  #canvas .canvas-list li:hover { background: #ffffff0d; }
+  #canvas .canvas-list li.selected { background: #7fb4ff22; box-shadow: inset 2px 0 0 var(--accent); }
+  #canvas .canvas-list .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  #canvas .canvas-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* the Mapping editor (#66) */
   #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
   #mapping .map-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -2267,6 +2290,7 @@ function render(s) {
   dmxPanel.update(s);
   audioPanel.update();
   mappingPane.update(s);
+  canvasPane.update(s);
   matrixPane.update(s);
   performPane.update(s);
   viewerPanes.update(s);
@@ -3692,6 +3716,188 @@ const viewerPanes = (() => {
   });
   return {update, box: id => panes[id] ? panes[id].box : null, caption: id => panes[id] ? panes[id].label : null};
 })();
+// ---------------------------------------------------------------- the Mappings list (#463)
+// The patch's Mappings, their colours and which one is picked: one component (docs/adr/0011), so
+// the Canvas view, the Mapping pane and, later, a venue view (#290) show the same Mappings with
+// the same pick. The pick is the shared selection a node-graph click sets (POST /api/select:
+// state's "selection"): the Mapping selected last anywhere, else the one picked before, else the
+// patch's first. select() picks a Mapping (and its surface, map_select, sent first so the Mapping
+// pane finds it picked when it follows): front true brings the Mapping pane's tab forward as a
+// node-graph click does; false (a click in the Canvas view, which is that pane's tab) leaves
+// every tab as it is.
+const mappingList = (() => {
+  let picked = null, seen = null;           // the Mapping picked; the selection (n) last followed
+  const COLOUR = /^#[0-9a-fA-F]{6}$/;
+  const all = s => (s.instances || []).filter(i => i.mapping);
+  const colour = inst => (COLOUR.test(inst.mapping.colour || "") ? inst.mapping.colour : "#888888");
+  function follow(s) {                      // the Mapping picked now (null: the patch has none)
+    const ids = all(s).map(i => i.id), pick = s.selection;
+    if (pick && pick.n !== seen) {
+      seen = pick.n;
+      if (ids.includes(pick.instance)) picked = pick.instance;
+    }
+    if (!ids.includes(picked)) picked = ids.length ? ids[0] : null;
+    return picked;
+  }
+  // a row per Mapping, in patch order: {id, name, colour, size (its output's, as text), selected}
+  const rows = s => {
+    const now = follow(s);
+    return all(s).map(i => ({id: i.id, name: i.name, colour: colour(i), size: i.mapping.size.join(" × "), selected: i.id === now}));
+  };
+  async function select(id, surface, front) {
+    picked = id;
+    if (surface) await api("/api/edit", {edits: [{op: "map_select", id, surface}]});
+    await api("/api/select", {instance: id, show: !!front});
+  }
+  return {follow, rows, select, colour};
+})();
+
+// The Canvas view's picture and regions (#463): the input picture most of the patch's surfaces
+// take (the instance wired into their Mapping's picture<n>; on a tie the first found, patch order)
+// and, over it, every visible surface's input region ("from") of every Mapping that takes that
+// picture: {picture: instance id or null, size: the canvas [w, h] px, regions: [{mapping,
+// surface, points: [[x, y] 0..1, ...], colour, label, selected}]}, drawn in that order (the
+// selected Mapping's last, on top). A region is a polygon of any number of points (#290, "Ready
+// for 3D"), and canvasHit tests it as one.
+function canvasScene(s, selected) {
+  const wires = (s.graph && s.graph.wires) || [];
+  const source = (mid, n) => { const w = wires.find(w => w.to[0] === mid && w.to[1] === `picture${n}`); return w ? w.from[0] : null; };
+  const shown = (inst, x) => { const p = inst.params.find(p => p.id === `${x.id}_visible`); return !p || !!p.value; };
+  const all = [];
+  for (const inst of (s.instances || []).filter(i => i.mapping))
+    for (const x of inst.mapping.mapping.surfaces)
+      if (shown(inst, x)) all.push({inst, x, from: source(inst.id, x.input)});
+  const counts = new Map();
+  for (const r of all) counts.set(r.from, (counts.get(r.from) || 0) + 1);
+  let picture = null, most = 0;
+  for (const [src, n] of counts) if (n > most) { picture = src; most = n; }
+  const regions = all.filter(r => r.from === picture).map(({inst, x}) => ({
+    mapping: inst.id, surface: x.id, points: x.from.map(p => p.slice()), colour: mappingList.colour(inst),
+    label: `${inst.name} / ${x.name || x.id}`, selected: inst.id === selected}));
+  return {picture, size: s.canvas, regions: regions.filter(r => !r.selected).concat(regions.filter(r => r.selected))};
+}
+function insidePolygon(points, [x, y]) {    // even-odd ray casting, any number of points
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i], [xj, yj] = points[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// the region at a point of the picture (0..1): the one drawn on top there, or null
+function canvasHit(scene, p) {
+  for (let i = scene.regions.length - 1; i >= 0; i--) if (insidePolygon(scene.regions[i].points, p)) return scene.regions[i];
+  return null;
+}
+// the regions as SVG markup for a picture drawn w x h px: each polygon outlined in its Mapping
+// colour, its label at its middle, one line below the one before (so overlapping regions'
+// labels don't cover each other)
+function canvasSvg(scene, w, h) {
+  const line = 14, n = scene.regions.length;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+  const num = v => String(Math.round(v * 10) / 10);
+  return scene.regions.map((r, i) => {
+    const pts = r.points.map(([x, y]) => [x * w, y * h]);
+    const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+    const cy = pts.reduce((a, p) => a + p[1], 0) / pts.length + (i - (n - 1) / 2) * line;
+    const ids = `data-mapping="${esc(r.mapping)}" data-surface="${esc(r.surface)}"`;
+    return `<polygon class="region${r.selected ? " selected" : ""}" ${ids} points="${pts.map(p => p.map(num).join(",")).join(" ")}" `
+      + `stroke="${r.colour}" fill="${r.colour}"><title>${esc(r.label)}</title></polygon>`
+      + `<text class="label${r.selected ? " selected" : ""}" x="${num(cx)}" y="${num(cy)}" fill="${r.colour}">${esc(r.label)}</text>`;
+  }).join("");
+}
+// ---------------------------------------------------------------- Canvas view (#463)
+// The Canvas pane (docs/adr/0011; GLOSSARY "Canvas view"), read-only in this stage: the input
+// picture most surfaces take, live (the /api/preview frames the Mapping pane's Input view shows),
+// fitted to the pane at the canvas's shape, with every Mapping's input regions over it
+// (canvasScene) and the Mappings list beside it (mappingList). A click on a region or a row picks
+// that Mapping and its surface for every pane (the Mapping pane, the Parameters pane, the node
+// graph's Viewers following the last Preview); a double-click brings the Mapping pane forward
+// too. The picked Mapping is drawn on top, highlighted, and so is its row. It follows the host's
+// state, so changes from the Mapping pane, OSC or another window show.
+const canvasPane = (() => {
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  let box, says, stage, frame, img, svg, list, none, state = null, scene = null, listSig = "";
+  let shown = {src: null, frame: -1}, loading = false, fw = 1, fh = 1;
+  const NARROW = 480;                       // px: a pane narrower than this has the list below the picture
+  function build() {
+    box = el("div", {className: "box", id: "canvas"});
+    box.append(el("h2", {textContent: "Canvas"}));
+    says = el("div", {className: "hint"});
+    const body = el("div", {className: "canvas-body"});
+    stage = el("div", {className: "canvas-stage"});
+    frame = el("div", {className: "canvas-frame"});
+    img = el("img", {alt: ""});
+    none = el("div", {className: "none"});
+    svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    frame.append(img, none, svg);
+    stage.append(frame);
+    list = el("ul", {className: "canvas-list", title: "The patch's Mappings: click one to pick it, double-click to edit it in the Mapping pane"});
+    body.append(stage, list);
+    box.append(says, body);
+    const at = e => {                       // the region under the pointer
+      const r = frame.getBoundingClientRect();
+      return scene && canvasHit(scene, [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+    };
+    svg.onclick = e => { const r = at(e); if (r) pick(r.mapping, r.surface, false); };
+    svg.ondblclick = e => { const r = at(e); if (r) pick(r.mapping, r.surface, true); };
+    new ResizeObserver(() => {
+      body.classList.toggle("narrow", body.clientWidth < NARROW);
+      if (state) draw();
+    }).observe(body);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  function pick(mid, surface, front) {
+    mappingList.select(mid, surface, front).catch(() => { /* stopping */ });
+    if (state) draw();
+  }
+  function update(s) {
+    if (!box) build();
+    state = s;
+    if (box.offsetParent === null) return;  // not on screen: nothing to draw
+    draw();
+  }
+  function fill() {                         // the Mappings list, rebuilt when it changes
+    const rows = mappingList.rows(state), sig = JSON.stringify(rows);
+    if (sig === listSig) return;
+    listSig = sig;
+    list.replaceChildren(...rows.map(r => {
+      const li = el("li", {className: r.selected ? "selected" : "", title: `${r.name}: click to pick it, double-click to edit it`});
+      const sw = el("span", {className: "swatch"});
+      sw.style.background = r.colour;
+      li.append(sw, el("span", {className: "name", textContent: r.name}), el("span", {className: "dim", textContent: r.size}));
+      li.onclick = () => pick(r.id, null, false);
+      li.ondblclick = () => pick(r.id, null, true);
+      return li;
+    }));
+  }
+  function draw() {
+    fill();
+    scene = canvasScene(state, mappingList.follow(state));
+    const [w, h] = scene.size, sw = stage.clientWidth, sh = stage.clientHeight;
+    const k = Math.min(sw / w, sh / h) || 1;
+    fw = Math.max(1, Math.round(w * k)); fh = Math.max(1, Math.round(h * k));
+    Object.assign(frame.style, {width: fw + "px", height: fh + "px"});
+    svg.setAttribute("width", fw); svg.setAttribute("height", fh);
+    svg.setAttribute("viewBox", `0 0 ${fw} ${fh}`);
+    svg.innerHTML = canvasSvg(scene, fw, fh);
+    const src = scene.picture, inst = src && state.instances.find(i => i.id === src);
+    const mappings = state.instances.filter(i => i.mapping).length;
+    says.textContent = !mappings ? "" : `${inst ? inst.name : "No picture"} · ${state.canvas.join(" × ")} · `
+      + `${scene.regions.length} input region${scene.regions.length === 1 ? "" : "s"}: click one to pick its Mapping, double-click to edit it`;
+    none.textContent = !mappings ? "No Mapping in this patch" : src ? "" : "Nothing is wired into the Mappings' pictures";
+    img.hidden = !src;
+    if (!src) { shown = {src: null, frame: -1}; return; }
+    const f = inst ? inst.thumb_frame : -1;
+    if (loading || f < 0 || (src === shown.src && f === shown.frame)) return;
+    loading = true;
+    const next = new Image();
+    next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; };
+    next.onerror = () => { loading = false; };
+    next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
+  }
+  return {update};
+})();
 // ---------------------------------------------------------------- Mapping editor (#66)
 // The Mapping pane (mapping.py; MagicLumenSynth#64, "The editor pane") edits one Mapping's
 // surfaces: the one last selected in a node graph, else the one it showed, else the patch's first.
@@ -3741,7 +3947,8 @@ const mappingPane = (() => {
   let box = null, nameEl, swatchEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
   let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
   let blendPlan = null, blendAsked = "", blendTimer = 0, blendView, blendSays;  // its plan (#303), preview
-  let mid = null, seen = null, view = "to", local = null, info = null, current = null, state = null;
+  let mid = null, view = "to", local = null, info = null, current = null, state = null;
+  let heard;                                // the surface the host last said is picked (map_select), for this Mapping
   let sel = new Set();                      // the selected points ("surface id/n") of this view
   let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept}
   let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
@@ -4376,17 +4583,11 @@ const mappingPane = (() => {
   function camUp() { if (camDrag) { camDrag = null; drawCamOverlay(); } }
   function setMapping(id) {
     if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
-    mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1};
+    mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1}; heard = undefined;
   }
-  function follow(s) {
-    const all = s.instances.filter(i => i.mapping);
-    const pick = s.selection;
-    if (pick && pick.n !== seen) {
-      seen = pick.n;
-      if (all.some(i => i.id === pick.instance)) setMapping(pick.instance);
-    }
-    if (!all.some(i => i.id === mid)) setMapping(all.length ? all[0].id : null);
-    return all.find(i => i.id === mid) || null;
+  function follow(s) {                      // the Mapping picked (mappingList: the Canvas view's too)
+    setMapping(mappingList.follow(s));
+    return s.instances.find(i => i.mapping && i.id === mid) || null;
   }
   function update(s) {
     if (!box) build();
@@ -4401,6 +4602,11 @@ const mappingPane = (() => {
     if (!keying) kframe = (info.keystone || [[0, 0], [1, 0], [1, 1], [0, 1]]).map(p => p.slice());
     const added = before && surfaces().find(x => !before.has(x.id));
     if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
+    const said = info.selected || null;     // picked elsewhere (the Canvas view, another window): this pane follows
+    if (!telling && said !== heard) {
+      if (said && said !== current && surface(said) && !drag) { current = said; sel = new Set(); }
+      heard = said;
+    }
     if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
     const addedMask = beforeMasks && masks().find(x => !beforeMasks.has(x.id));
     if (addedMask) { beforeMasks = null; curMask = addedMask.id; focus = "mask"; sel = new Set(maskKeys(addedMask)); }
