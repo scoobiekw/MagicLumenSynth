@@ -57,7 +57,7 @@ measured* says what to run on it; issue #503 holds that job.
   | `paced` | work per frame (`set_time`, `run_frame`, `each_frame`); the frame thread's CPU time in it; late frames | `time.perf_counter`; `QueryThreadCycleTime` |
   | `stages` | the frame's stages, inclusive | `perf_counter` around each function |
   | `gl` | every moderngl call, timed and counted: time in the GL driver | the same, around each method |
-  | `gpu`, `gpu-inst` | the GPU's time for the frame, and per instance | `GL_TIME_ELAPSED` queries, read a frame later |
+  | `gpu`, `gpu-inst` | the GPU's time for the frame, and per instance | `GL_TIME_ELAPSED` queries, read at the end of the frame (work times of these passes are not used) |
   | `finish` | work with `glFinish` after it: CPU and GPU together | `perf_counter` |
   | `cprofile` | Python's own time by file | `cProfile` (inflates Python about 2×: read as shares) |
 
@@ -113,7 +113,9 @@ of 465×307 at the page's 30 fps), 1,200 frames:
 | Page, 1080p | 4.7–5.2 / 6.7–8.3 / 8.4–9.6 / 11.8 | 18.5–23.8 | 8.1 a second, 10.8–11.2 ms each, p99 24–26 |
 | Page, 4K | 7.9 / 10.6 / 11.2 / – | 21.6 | 12.6 ms each, p99 34 |
 
-Wait for the host's lock on the frame thread: 1.9–3.3 ms at worst, negligible on average.
+Wait for the host's lock on the frame thread: 1.5–3.3 ms at worst, under 0.05 ms a frame on
+average. Work figures are from runs with no timers or with the stage timers only, never with
+cProfile.
 
 **GIL time lost to other threads** was measured with a second thread running pure Python for
 a set share of the time beside the frame thread (600 frames each):

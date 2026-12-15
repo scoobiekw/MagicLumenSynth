@@ -22,6 +22,8 @@ in another's numbers:
   gl        the same with every moderngl call timed and counted: the time in the GL driver
   gpu       a GL_TIME_ELAPSED query around each frame's passes: the GPU's time for the frame
   gpu-inst  one query per instance: the GPU's time for each module's passes
+            (both read the query at the end of its frame, which waits for the GPU: their work
+            times are the frame with that wait in it, as the finish pass's are)
   finish    the work per frame with glFinish after it: CPU and GPU together, nothing left queued
   cprofile  cProfile over the frames, its own time summed by where it was spent
 
@@ -36,6 +38,7 @@ import json
 import os
 import platform
 import pstats
+import shutil
 import socket
 import statistics
 import sys
@@ -82,10 +85,21 @@ class ThreadCpu:
             k.GetCurrentThread.restype = ctypes.c_void_p
             k.QueryThreadCycleTime.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
             self._k, self._cycles = k, ctypes.c_uint64()
-            a, t = self._read(), time.perf_counter()
-            while time.perf_counter() - t < 0.25:       # spin: this thread's cycles per second of CPU
-                pass
-            self.per_second = (self._read() - a) / (time.perf_counter() - t)
+            t = self._tick()                            # spin: this thread's cycles per second of its own
+            a = self._read()                            # CPU time, from one step of its coarse clock to
+            end = t                                     # another, so time it was kept off the CPU isn't counted
+            while end - t < 0.25:
+                end = self._tick()
+            self.per_second = (self._read() - a) / (end - t)
+
+    @staticmethod
+    def _tick():
+        """Spin until time.thread_time steps; the new value."""
+        t = time.thread_time()
+        while True:
+            now = time.thread_time()
+            if now != t:
+                return now
 
     def _read(self):
         self._k.QueryThreadCycleTime(self._k.GetCurrentThread(), ctypes.byref(self._cycles))
@@ -101,6 +115,7 @@ class Timers:
 
     def __init__(self):
         self.seconds, self.calls, self.frames = {}, {}, []
+        self.thread = None                      # set: only this thread's calls count (the app has other threads)
         self._undo = []
 
     def wrap(self, owner, attr, name=None):
@@ -115,8 +130,9 @@ class Timers:
             try:
                 return inner(*args, **kwargs)
             finally:
-                seconds[name] = seconds.get(name, 0.0) + clock() - t
-                calls[name] = calls.get(name, 0) + 1
+                if self.thread in (None, threading.get_ident()):
+                    seconds[name] = seconds.get(name, 0.0) + clock() - t
+                    calls[name] = calls.get(name, 0) + 1
         setattr(owner, attr, staticmethod(timed) if static else timed)
         self._undo.append((owner, attr, fn))
 
@@ -129,8 +145,9 @@ class Timers:
             try:
                 fset(obj, value)
             finally:
-                seconds[name] = seconds.get(name, 0.0) + clock() - t
-                calls[name] = calls.get(name, 0) + 1
+                if self.thread in (None, threading.get_ident()):
+                    seconds[name] = seconds.get(name, 0.0) + clock() - t
+                    calls[name] = calls.get(name, 0) + 1
         setattr(cls, attr, property(prop.fget, timed))
         self._undo.append((cls, attr, prop))
 
@@ -233,10 +250,10 @@ def load(path, size, projector_windows=False):
             p["sender"] = f"profile {inst['id']}"
         if module == "fullscreen_out":          # off: its sender's name comes from its id, and can't be changed
             p["display"], p["on"] = "none", False
-        if module == "mapping" and isinstance(inst.get("mapping"), dict):
-            inst["mapping"].pop("screen", None)
+        if module in ("mapping", "combine") and isinstance(inst.get(module), dict):
+            inst[module].pop("screen", None)    # never the performer's projector
             if projector_windows:
-                inst["mapping"]["screen"] = dict(NO_SCREEN)
+                inst[module]["screen"] = dict(NO_SCREEN)
     return patch
 
 
@@ -245,7 +262,7 @@ def add_ndi_out(patch):
     out = next((i for i in patch["instances"] if i.get("module") == "video_out"), None)
     wire = next((w for w in patch.get("wires", []) if out and w["to"][0] == out["id"]), None)
     if wire is None:
-        raise SystemExit("--ndi needs a patch with a wired Video Out")
+        raise ValueError("--ndi needs a patch with a wired Video Out")
     patch["instances"].append({"id": "profile_ndi", "module": "ndi_out", "name": "NDI Out",
                                "params": {"sender": "profile ndi"}})
     patch["wires"].append({"from": list(wire["from"]), "to": ["profile_ndi", "picture"]})
@@ -301,6 +318,11 @@ class Viewers:
         for _, _, data, _ in self.reader.ready(n):
             self.bytes += len(data)
         self._collected = time.perf_counter() - t
+
+    def drain(self):
+        """Collect what the run's last frames asked for: the next run counts its frames from 1 again."""
+        self.reader.ready(float("inf"))
+        self.last = 0
 
     def frame(self, n):
         """After frame n, as the app's each_frame does it: collect, then ask for the next ones.
@@ -382,6 +404,8 @@ def run_pass(name, host, args, cpu, viewers):
 
     try:
         run_live(host, WARM_UP, fps=args.fps, each_frame=each_frame, meter=Meter(cpu))    # dropped
+        if viewers is not None:
+            viewers.drain()
         timers.frames.clear()
         gpu_frames.clear()
         for v in per_inst.values():
@@ -393,6 +417,8 @@ def run_pass(name, host, args, cpu, viewers):
         if profile is not None:
             profile.enable()
         frames, late = run_live(host, args.seconds, fps=args.fps, each_frame=each_frame, meter=meter)
+        if viewers is not None:
+            viewers.drain()
         if profile is not None:
             profile.disable()
     finally:
@@ -563,18 +589,22 @@ class TimedLock:
     """Host.lock, timing how long the frame thread waits to take it."""
 
     def __init__(self, lock):
-        self._lock, self.frames_thread, self.waits = lock, None, []
+        self._lock, self.frames_thread, self.waits, self._depth = lock, None, [], 0
 
     def __enter__(self):
         if threading.get_ident() == self.frames_thread:
             t = time.perf_counter()
             self._lock.acquire()
-            self.waits.append(time.perf_counter() - t)
+            if not self._depth:                 # the lock is re-entrant: only taking it from outside can wait
+                self.waits.append(time.perf_counter() - t)
+            self._depth += 1
         else:
             self._lock.acquire()
         return self
 
     def __exit__(self, *exc):
+        if threading.get_ident() == self.frames_thread:
+            self._depth -= 1
         self._lock.release()
 
     def acquire(self, *a, **k):
@@ -604,7 +634,7 @@ def profile_app(args, patch_path):
     def init(self, *a, **k):
         inner_init(self, *a, **k)
         self.lock = lock_box["lock"] = TimedLock(self.lock)
-        self.lock.frames_thread = threading.get_ident()
+        self.lock.frames_thread = timers.thread = threading.get_ident()
         cpu_box["cpu"] = ThreadCpu()
 
     def set_time(self, seconds):
@@ -681,6 +711,8 @@ def profile_app(args, patch_path):
         Host.__init__, Host.set_time, App.state = inner_init, inner_set_time, inner_state
         app.stop()
         app.join()
+        os.environ.pop("LUMENSYNTH_CONFIG_DIR", None)
+        shutil.rmtree(folder, ignore_errors=True)
     w, c = result["work_ms"], result["cpu_ms"]
     print(f"\n== the app: {result['frames']} frames, {result['late']} late, Viewers shown: {result['shown']}")
     print(f"   work per frame  median {w['median']:.3f}  mean {w['mean']:.3f}  p95 {w['p95']:.3f}  p99 {w['p99']:.3f}  max {w['max']:.3f} ms")
@@ -715,7 +747,8 @@ def main(argv=None):
     ap.add_argument("--size", type=size_of, default=(1920, 1080), help="the canvas, WxH (default 1920x1080); a mapping patch keeps its own")
     ap.add_argument("--fps", type=float, default=60.0)
     ap.add_argument("--seconds", type=float, default=10.0, help="per pass (default 10)")
-    ap.add_argument("--passes", default=",".join(PASSES), help="which passes, comma-separated: " + ", ".join(PASSES))
+    ap.add_argument("--passes", help="which passes, comma-separated: " + ", ".join(PASSES)
+                    + " (default: all; with --app: stages, and only stages, gl and cprofile apply)")
     ap.add_argument("--viewers", type=size_of, help="watch every Viewer and read each back at WxH a frame, as the page's panes make the frame thread do")
     ap.add_argument("--viewers-early", action="store_true",
                     help="an experiment: map the Viewers' pixel buffers before the frame's passes are drawn, not after")
@@ -729,7 +762,12 @@ def main(argv=None):
     ap.add_argument("--port", type=int, help="with --app: the page's port (default: a free one)")
     ap.add_argument("--json", help="write the results to this file")
     args = ap.parse_args(argv)
+    if args.passes is None:                     # the app runs once, with everything asked for at once: keep it light
+        args.passes = "stages" if args.app else ",".join(PASSES)
     args.passes = [p for p in args.passes.split(",") if p]
+    if args.app and (args.viewers or args.viewers_early or args.ndi or args.projector_windows):
+        ap.error("--app measures the page's own Viewers: --viewers, --viewers-early, --ndi and "
+                 "--projector-windows are for a run without it")
     unknown = [p for p in args.passes if p not in PASSES]
     if unknown:
         ap.error(f"unknown pass {unknown[0]!r}")
@@ -740,7 +778,10 @@ def main(argv=None):
     elif args.app:
         result = profile_app(args, args.patch)
     else:
-        result = profile_host(args, args.patch, args.passes)
+        try:
+            result = profile_host(args, args.patch, args.passes)
+        except ValueError as e:
+            ap.error(str(e))
         print(f"\n{result['patch']} at {result['canvas'][0]}x{result['canvas'][1]}, {args.fps:g} fps, "
               f"{len(result['ran'])} of {result['instances']} instances running, on {result['machine']['renderer']}")
     if args.json:
