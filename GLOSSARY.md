@@ -505,3 +505,33 @@ _Avoid_: monitor, preview (a Bus router's bus)
 **Selected**:
 What a Viewer following Selected shows: the box last clicked in the node graph, or the Preview bus of the Bus router whose Preview changed last, whichever came later (before either, the first Bus router's Preview). It was called "last preview" before scoobiekw/MagicLumenSynth#405; patches that say so still open following Selected, and OSC still takes `last_preview`.
 _Avoid_: last preview (it clashes with a Bus router's Preview bus)
+
+## Keys and mouse
+
+**Action**:
+Something the performer can do from the keyboard, such as Save, Take or Duplicate, with one Scope and any number of Key bindings, none included (then it is turned off). Every key the host answers comes from one table of Actions (docs/adr/0010).
+_Avoid_: command, shortcut (a Key binding), hotkey
+
+**Key binding**:
+One key, with its modifiers, that runs an Action, such as Ctrl+S for Save. `Mod` is Ctrl on Windows and Linux and Cmd on a Mac. Preview input n and Program input n are bound as families: the performer picks their modifier, and the digits 1–9 follow.
+_Avoid_: shortcut, accelerator, hotkey, keymap (a Profile)
+
+**Scope**:
+Where an Action's Key bindings work: **Global** (any focus, even while typing), **Performing** (anywhere but while typing, in a dialog or with a menu open), or one pane while the focus is inside it (**Node graph**, **Mapping**). A pane's binding may reuse a Global or Performing key and wins while it has the focus; inside one Scope a key does one thing.
+_Avoid_: context, mode, layer
+
+**Fixed key**:
+A key that is not a Key binding and can't be changed: menu navigation, Esc and Enter in dialogs and renames, Esc to cancel a MIDI Learn, text editing in fields, Esc in a projector window. The Keys page lists them, greyed.
+_Avoid_: reserved key, system shortcut
+
+**Profile**:
+A named, read-only set of Key bindings and Mouse navigation choices that the performer starts from (**LumenSynth**, the default, and **Drag to pan**), so the host works like the other tools they know. Settings keep only the performer's changes on top of it, never a copy, so switching Profile keeps those changes and Reset drops them (docs/adr/0010).
+_Avoid_: preset (one module's settings), keymap, scheme, layout (the patch's panes)
+
+**Mouse navigation**:
+Four choices, each from a short list, for how the node graph answers the mouse: what a drag on the background does (select or pan), which drag pans, what the wheel does, and which modifier adds to a selection and which removes. Part of a Profile, set on the Keys page; gestures are not bound one by one.
+_Avoid_: mouse bindings, gestures (in general)
+
+**Cheat sheet**:
+Help > Keyboard shortcuts: a read-only list of every Action's Key bindings, the Fixed keys and the Mouse navigation, made from the same table as the Keys page, which is where they are changed (File > Settings > Keys).
+_Avoid_: keymap, key reference
