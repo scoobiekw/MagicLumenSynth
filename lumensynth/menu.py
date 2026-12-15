@@ -3,10 +3,12 @@
 the version) and drawn by the page (page.html: GET /api/menu?window=<id>), so the page keeps no
 copy of them. A pane window (?window=<id> other than "main") has only View and Window.
 
-    build(window, context) -> {"menus": [{"id", "label", "items": [item, ...]}, ...]}
+    build(window, context) -> {"menus": [{"id", "label", "items": [item, ...]}, ...],
+                               "keys": keys.table() (the page's key dispatcher runs these),
+                               "shortcuts": [[keys, what they do] or [heading], ...] (Help's)}
 
 An item is {"separator": true} or
-    {"label", "action"?, "args"?, "items"? (a submenu), "shortcut"?, "enabled"? (default true),
+    {"label", "action"?, "args"?, "items"? (a submenu), "shortcut"? (keys.py's), "enabled"? (default true),
      "title"? (a tooltip: why it is disabled), "checked"?, "confirm"? (the page asks this first),
      "app_window"? (only in the app window: pywebview's file dialogs, its windows, Quit)}
 The page carries out the actions (see ACTIONS); the menu only names them.
@@ -27,6 +29,7 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "history": {"undo", "redo"}: the labels of the node graph's next Undo and Redo steps, or
           None (Host.history)}
 """
+from . import keys
 from . import layout as layout_module
 from .node_graph import TIDY_TIP
 from .projectors import Monitor
@@ -41,25 +44,11 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "pane_to_window", "layout_reset",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "log_folder", "about")
-SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "save_as": ("Ctrl+Shift+S", "Save as"),
-             "delete_selected": ("Del", "Delete the selected boxes or wire"),
-             "graph_copy": ("Ctrl+C", "Copy the node graph's selected boxes (while it has the focus)"),
-             "graph_paste": ("Ctrl+V", "Paste boxes into the node graph, at the pointer"),
-             "graph_paste_inputs": ("Ctrl+Shift+V", "Paste boxes with the wires into them from outside"),
-             "graph_duplicate": ("Ctrl+D", "Duplicate the node graph's selected boxes"), "fullscreen": ("F11", "Fullscreen"),
-             "graph_group": ("Ctrl+G", "Group the node graph's selected boxes into one box"),
-             "graph_ungroup": ("Ctrl+Shift+G", "Ungroup the selected Group"),
-             "graph_fit": ("F", "Fit the node graph (while it has the focus)"),
-             "graph_undo": ("Ctrl+Z", "Undo a node graph edit (while it has the focus)"),
-             "graph_redo": ("Ctrl+Y", "Redo a node graph edit (also Ctrl+Shift+Z)")}
 OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node graph (Ctrl+A: every box)"),
               ("Double-click / Tab, Esc", "Open the node graph's Group, and go back out of it"),
               ("Tab, then type", "Add a module, shader or Group at the pointer: the node graph's add menu, typing "
                                  "searches it, Enter adds the best match (with the graph focused and no Group selected)"),
               ("B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"),
-              ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"),
-              ("Ctrl+Shift+B", "Blackout: every Output fades to black over File > Settings' beats, and back "
-                               "(whatever has the focus; also on a Full Screen window)"),
               ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
               ("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
               ("Tab", "The Mapping pane's next corner (Shift+Tab: the one before)"),
@@ -85,8 +74,8 @@ def _item(label, action=None, args=None, **more):
     out = {"label": label}
     if action is not None:
         out["action"] = action
-        if action in SHORTCUTS:
-            out["shortcut"] = SHORTCUTS[action][0]
+        if keys.shortcut(action):
+            out["shortcut"] = keys.shortcut(action)
     if args is not None:
         out["args"] = args
     out.update(more)
@@ -281,11 +270,17 @@ def _help(ctx):
             _item("About MagicLumenSynth", "about")]
 
 
+def shortcuts():
+    """Help > Keyboard shortcuts' rows, [keys, what they do] or [heading]: the table of Actions'
+    (keys.py), then the keys their panes still handle themselves (#452, #453)."""
+    rows = [[", ".join(keys.display(b) for b in a["keys"]), a["label"]] for a in keys.table() if a["keys"]]
+    return rows + [list(k) for k in OTHER_KEYS] + [["Performing"]] + [list(k) for k in PERFORMING_KEYS]
+
+
 def build(window, ctx):
     """The menu bar of the page showing `window` (see the module docstring)."""
     makers = {"file": _file, "edit": _edit, "view": lambda c: _view(window, c),
               "window": lambda c: _window(window, c), "help": _help}
     tops = TOP if window == layout_module.MAIN else [t for t in TOP if t[0] in PANE_WINDOW_MENUS]
     return {"menus": [{"id": mid, "label": label, "items": makers[mid](ctx)} for mid, label in tops],
-            "shortcuts": [list(k) for k in SHORTCUTS.values()] + [list(k) for k in OTHER_KEYS]
-            + [["Performing"]] + [list(k) for k in PERFORMING_KEYS]}     # ["Performing"]: a heading
+            "keys": keys.table(), "shortcuts": shortcuts()}

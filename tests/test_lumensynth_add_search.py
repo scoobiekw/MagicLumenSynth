@@ -27,10 +27,10 @@ def menu_source():
     """The page's menuSearch and menubar, as written there; menubar also hands out its key handler."""
     text = page()
     start = text.index("function menuSearch(")
-    end_mark = "  return {start, refresh, popup, dialog};\n})();"
+    end_mark = "  return {start, refresh, popup, dialog, runAction};\n})();"
     end = text.index(end_mark, start) + len(end_mark)
-    return text[start:end].replace("return {start, refresh, popup, dialog};",
-                                   "return {start, refresh, popup, dialog, onKey};")
+    return text[start:end].replace("return {start, refresh, popup, dialog, runAction};",
+                                   "return {start, refresh, popup, dialog, runAction, onKey};")
 
 
 DOM = """
