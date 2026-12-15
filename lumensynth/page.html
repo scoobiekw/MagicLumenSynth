@@ -302,8 +302,10 @@
   #graph .node.bypassed .bypass-badge { display: inline; }
   @keyframes blink { 50% { opacity: .25; } }
   @media (prefers-reduced-motion: reduce) { #graph .node.armed .tally, button.armed { animation: none; } }
-  #graph .port { cursor: crosshair; stroke: #0e1013; stroke-width: 1.5; }
+  #graph .port { stroke: #0e1013; stroke-width: 1.5; pointer-events: none; }
   #graph .port.field { stroke: var(--dim); }
+  #graph .port.snap { stroke: var(--accent); stroke-width: 3; }      /* the port a dragged wire will go into */
+  #graph .port-hit { fill: transparent; stroke: none; pointer-events: all; cursor: crosshair; }
   #graph .wire { fill: none; stroke-width: 2; pointer-events: none; }
   #graph .wire.selected { stroke-width: 4; }
   #graph .wire.target { stroke-width: 5; }
@@ -5060,9 +5062,21 @@ const graphPane = (() => {
     const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
     return p.matrixTransform((of || world).getScreenCTM().inverse());
   }
+  // a port's target and a dragged wire's snap (#434), in screen px, so they work at any zoom
+  const HIT = 8, SNAP = 20;
+  const hitRadius = () => Math.max(HIT, HIT / cam.k);     // graph units: a 16 px circle or more
+  function nearestPort(list, p, radius) {   // of list ([{key, x, y}]) the one nearest p within radius, or null
+    let best = null, d = radius;
+    for (const q of list) {
+      const e = Math.hypot(q.x - p.x, q.y - p.y);
+      if (e <= d) { best = q; d = e; }
+    }
+    return best;
+  }
   function look(k, tx, ty) {
     cam = {k: Math.min(ZOOM[1], Math.max(ZOOM[0], k)), tx, ty};
     world.setAttribute("transform", `translate(${cam.tx},${cam.ty}) scale(${cam.k})`);
+    if (boxesG) for (const h of boxesG.querySelectorAll(".port-hit")) h.setAttribute("r", hitRadius());
     if (renaming) renaming.place();
   }
   function zoomAt(e, factor) {              // zoom about the pointer: what is under it stays there
@@ -5274,6 +5288,7 @@ const graphPane = (() => {
   function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;
   function at(k) { const p = ports[k]; return p ? {x: places[p.id].x + p.dx, y: places[p.id].y + p.dy} : null; }
+  const spot = k => ({key: k, ...at(k)});
   function curve(a, b) {
     const d = Math.max(40, Math.abs(b.x - a.x) / 2);
     return `M${a.x},${a.y} C${a.x + d},${a.y} ${b.x - d},${b.y} ${b.x},${b.y}`;
@@ -5305,21 +5320,30 @@ const graphPane = (() => {
     const c = node("circle", {cx: x, cy: y, r: field ? 3.5 : 5, class: "port" + (field ? " field" : ""),
                               fill: field ? "none" : colour(p.kind)});
     c.dataset.key = k; c.dataset.dir = dir;
+    // the dot stays small; around it a bigger target (#434), which takes its pointer
+    const hit = node("circle", {cx: x, cy: y, r: hitRadius(), class: "port-hit"});
+    hit.dataset.key = k; hit.dataset.dir = dir;
     const t = node("title", {});
     t.textContent = `${p.name || p.id}${field ? " (field-driven)" : " · " + p.kind}${p.inner ? " (" + p.inner + ")" : ""}`;
-    c.append(t);
+    hit.append(t);
     const label = node("text", {x: dir === "in" ? x + 8 : x - 8, y: y + 3.5, class: "port-name",
                                 "text-anchor": dir === "in" ? "start" : "end"});
     label.textContent = (p.name || p.id).replace(/_/g, " ");
-    c.onmousedown = e => { e.stopPropagation(); e.preventDefault(); if (b.id !== IN && b.id !== OUT) dragWire(k, dir); };
+    hit.onmousedown = e => {                // targets overlap when zoomed out: the box's port nearest the pointer
+      e.stopPropagation(); e.preventDefault();
+      if (b.id === IN || b.id === OUT) return;
+      const own = Object.keys(ports).filter(q => ports[q].id === b.id && q.endsWith(`/${dir}`));
+      const near = nearestPort(own.map(spot), point(e), hitRadius());
+      dragWire(near ? near.key : k, dir);
+    };
     const router = dir === "in" && !b.members && (STATE.instances || []).find(i => i.id === b.id && i.inputs);
-    if (router && router.inputs.includes(p.id)) c.addEventListener("contextmenu", e => {   // a Bus router input
+    if (router && router.inputs.includes(p.id)) hit.addEventListener("contextmenu", e => {   // a Bus router input
       e.preventDefault(); e.stopPropagation();
       menubar.popup([{label: "Save chain to library…", title: "Group the chain wired into this input (unless it is a "
         + "Group) and keep it in the Group library", fn: () => saveChain(b.id, p.id).then(r => r && say(r.ok ? "" : r.error))}],
         e.clientX, e.clientY);
     });
-    g.append(c, label);
+    g.append(c, label, hit);
   }
   function drawBox(b) {
     const p = places[b.id], h = height(b);
@@ -5621,6 +5645,7 @@ const graphPane = (() => {
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
+  const dotOf = k => boxesG.querySelector(`.port[data-key="${CSS.escape(k)}"]`);
   function dragWire(k, dir) {               // from an output: wire it; from a wired input: rewire or unwire
     const [id, port] = k.split("/");
     let source = dir === "out" ? real(id, port, "out") : null, drawn = [id, port], target = null;
@@ -5635,14 +5660,29 @@ const graphPane = (() => {
     const line = node("path", {class: "wire", stroke: colour(s && s.kind), "stroke-dasharray": "3 3"});
     wiresG.append(line);
     busy = true;
-    const move = m => line.setAttribute("d", curve(a, point(m)));
+    // what a drop would wire (#434): any drawn input but the In and Out boxes', the nearest within
+    // SNAP screen px of the pointer; it is highlighted, and the wire drawn to it
+    const inputs = Object.keys(ports).filter(q => q.endsWith("/in") && real(...q.split("/", 2), "in")).map(spot);
+    let snap = null;
+    const pick = m => {
+      const p = point(m), q = nearestPort(inputs, p, SNAP / world.getScreenCTM().a);
+      if ((q && q.key) !== (snap && snap.key)) {
+        if (snap) dotOf(snap.key).classList.remove("snap");
+        if (q) dotOf(q.key).classList.add("snap");
+        snap = q;
+      }
+      return q || p;
+    };
+    const move = m => line.setAttribute("d", curve(a, pick(m)));
     const up = m => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+      pick(m);
       line.remove();
+      if (snap) dotOf(snap.key).classList.remove("snap");
       busy = false;
-      const over = m.target && m.target.dataset ? m.target : null;
-      const over_ = over && over.dataset.dir === "in" ? over.dataset.key.split("/") : null;
-      const into = over_ ? real(over_[0], over_[1], "in") : null;      // a Group port: its member's
+      const over = m.target && m.target.dataset && m.target.dataset.dir === "in" ? m.target.dataset.key : null;
+      const over_ = (snap ? snap.key : over || "").split("/");
+      const into = over_.length > 2 ? real(over_[0], over_[1], "in") : null;      // a Group port: its member's
       const same = into && target && into[0] === target[0] && into[1] === target[1];
       const edits = [];
       if (dir === "in" && !same) edits.push({op: "remove_wire", to: target});
