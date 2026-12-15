@@ -17,6 +17,8 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import layout  # noqa: E402
+from lumensynth import rig  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -87,18 +89,18 @@ def test_a_patch_from_before_layouts_opens_with_every_pane_in_the_main_window(ct
 def test_panes_rearranged_and_moved_to_a_second_window_reopen_where_they_were_left(ctx):
     with make_host(ctx) as host:
         host.load_patch(OLD)
-        host.edit_layout({"op": "move", "pane": "viewer:viewer2", "to": "clock", "side": "left"})
+        host.edit_layout({"op": "move", "pane": "viewer:viewer2", "to": "graph", "side": "top"})
         host.edit_layout({"op": "window", "pane": "viewer:viewer1", "window": None})
         host.edit_layout({"op": "resize", "window": "main", "path": [], "sizes": [3, 1]})
         host.edit_layout({"op": "bounds", "window": "window2", "bounds": [1920, 0, 1280, 720]})
         arranged = host.layout()
         saved = host.patch()
-    assert windows(arranged) == {"main": ["viewer:viewer2", "clock", "groups", "graph", "parameters"],
+    assert windows(arranged) == {"main": ["viewer:viewer2", "graph", "parameters", "clock", "groups"],
                                  "window2": ["viewer:viewer1"]}
     main = arranged["windows"][0]["root"]
-    assert main["split"] == "column" and main["sizes"] == [0.75, 0.25]
-    beside = node_at(arranged, "main", where(main, "clock")[:-1])
-    assert beside["split"] == "row" and panes(beside) == ["viewer:viewer2", "clock"]
+    assert main["split"] == "row" and main["sizes"] == [0.75, 0.25]
+    above = node_at(arranged, "main", where(main, "graph")[:-1])
+    assert above["split"] == "column" and panes(above) == ["viewer:viewer2", "graph"]
     assert arranged["windows"][1]["bounds"] == [1920, 0, 1280, 720]
     assert saved["format"] >= 3 and saved["layout"] == arranged
     with make_host(ctx) as reopened:
@@ -131,10 +133,10 @@ def test_a_removed_viewer_leaves_the_layout_and_an_added_one_joins_the_other_vie
         host.load_patch(OLD)
         host.edit_layout({"op": "window", "pane": "viewer:viewer1", "window": None})
         host.remove_instance("viewer1")
-        assert windows(host.layout()) == {"main": ["viewer:viewer2", "clock", "groups", "graph", "parameters"]}
+        assert windows(host.layout()) == {"main": ["viewer:viewer2", "graph", "parameters", "clock", "groups"]}
         host.add_instance({"id": "viewer3", "module": "viewer"})
-        assert windows(host.layout()) == {"main": ["viewer:viewer2", "clock", "groups", "viewer:viewer3",
-                                                   "graph", "parameters"]}
+        assert windows(host.layout()) == {"main": ["viewer:viewer2", "viewer:viewer3", "graph", "parameters",
+                                                   "clock", "groups"]}
 
 
 def test_a_renamed_viewer_keeps_its_place(ctx):
@@ -176,7 +178,7 @@ def test_reset_brings_back_the_default_layout(ctx):
 def test_the_node_graph_sits_beside_the_parameters_and_joins_a_layout_saved_before_it(ctx):
     with make_host(ctx) as host:
         host.load_patch(OLD)
-        bottom = host.layout()["windows"][0]["root"]["children"][-1]
+        bottom = host.layout()["windows"][0]["root"]["children"][-1]["children"][0]
         assert bottom["split"] == "row" and panes(bottom) == ["graph", "parameters"]
         before = {"windows": [{"id": "main", "root": {"split": "column", "sizes": [0.5, 0.5], "children": [
             {"pane": "groups"}, {"pane": "parameters"}]}}, {"id": "window2", "root": {"pane": "clock"}}]}
@@ -401,3 +403,48 @@ def test_the_matrix_pane_pops_out_and_reopens_where_it_was_at_its_size(ctx):
     back = next(n for n in all_nodes(again["windows"][0]["root"]) if {"pane": "matrix"} in n.get("children", []))
     assert back["split"] == "column" and back["children"][back["children"].index({"pane": "matrix"}) - 1] == {"pane": "parameters"}
     assert again["windows"][0]["root"]["sizes"] == [0.25, 0.75]  # hiding it kept the window's shares
+
+
+# Reset layout and a fresh start agree (MagicLumenSynth#409): both are layout.default()
+def test_reset_gives_the_layout_a_fresh_start_with_the_rig_opens_with(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(rig.starter())
+        fresh = host.layout()
+        host.edit_layout({"op": "move", "pane": "clock", "to": "graph", "side": "left"})
+        host.edit_layout({"op": "window", "pane": "parameters", "window": None})
+        host.edit_layout({"op": "reset"})
+        assert host.layout() == fresh
+    viewers = ["viewer:" + v[0] for v in rig.VIEWERS]
+    assert fresh == layout.default(layout.panes_for([v.split(":")[1] for v in viewers]))
+    assert windows(fresh)["main"] == viewers + ["graph", "parameters", "clock", "groups"]
+
+
+def test_the_starter_rig_saves_the_default_layout():
+    patch = rig.starter()
+    assert patch["layout"] == layout.default(layout.panes_for([v[0] for v in rig.VIEWERS]))
+
+
+@pytest.mark.parametrize("starter", [True, False], ids=["rig", "no-viewers"])
+def test_a_new_mapping_pane_opens_at_its_minimum_width_and_leaves_the_parameters_theirs(ctx, starter):
+    with make_host(ctx) as host:
+        host.load_patch(rig.starter() if starter else {"format": 1, "instances": [{"id": "flat1", "module": "flat"}],
+                                                        "wires": []})
+        host.add_instance({"module": "mapping"})
+        found = host.layout()
+    width = layout.widths(found["windows"][0]["root"], layout.WINDOW_WIDTH)
+    assert width["mapping"] >= layout.MIN_WIDTH["mapping"]
+    assert width["parameters"] >= layout.MIN_WIDTH["parameters"]
+    row = next(n for n in all_nodes(found["windows"][0]["root"]) if {"pane": "mapping"} in n.get("children", []))
+    i = row["children"].index({"pane": "mapping"})
+    assert row["split"] == "row" and row["children"][i - 1] == {"pane": "parameters"}     # still beside them
+
+
+def test_a_mapping_pane_with_no_room_beside_the_parameters_opens_as_their_tab():
+    cramped = {"windows": [{"id": "main", "root": {"split": "row", "sizes": [0.8, 0.2], "children": [
+        {"pane": "graph"}, {"split": "column", "sizes": [0.5, 0.5], "children": [{"pane": "parameters"},
+                                                                                   {"pane": "clock"}]}]}}],
+               "hidden": [{"pane": "groups", "window": "main"}]}
+    found = layout.normalize(cramped, layout.panes_for([], mapping=True))
+    tabs = next(n for n in all_nodes(found["windows"][0]["root"]) if "tabs" in n)
+    assert tabs["tabs"] == ["parameters", "mapping"]
+    assert layout.widths(found["windows"][0]["root"], layout.WINDOW_WIDTH)["graph"] == pytest.approx(0.8 * 1400)
