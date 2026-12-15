@@ -174,6 +174,13 @@ HTTP API (JSON in and out):
                               "rate", "quiet"}]} (dmx.DmxIn.monitor), or None}
   POST /api/dmx               {"settings"}: keep the DMX settings (settings.write_dmx) and listen as
                               they say; {"ok", "settings"} or {"ok": false, "error"}
+  GET  /api/monitor[?rev=]    the OSC monitor pane (#145, messages.ControlMonitor): {"ok", "rev",
+                              "entries": the latest OSC messages and mapped MIDI and controller
+                              controls, newest first, each {"t" (epoch seconds), "source" ("OSC",
+                              "MIDI", "Controller"), "from", "address", "args", "ok", "why",
+                              "count"}}, or {"ok", "rev", "same": true} if rev is still the latest;
+                              asking keeps it recording for messages.ControlMonitor.WATCH_SECONDS
+  POST /api/monitor           {"clear": true}: empty its list; {"ok"}
   GET  /api/shaders[?q=&hidden=1&last=1]  the Shader manager pane (shader_manager.py, #472):
                               {"ok", "shaders": the entries the words of q are found in, each
                               with "hidden", "favourite" (#473; hidden ones only with hidden=1)
@@ -264,8 +271,8 @@ HTTP API (JSON in and out):
                               follows state's "interface") and drag the node graph's background
                               as kept (View > Background drag, #260: settings.write_mouse; state's
                               "mouse"); {"ok", "ports", "frame_rate", "history", "quality",
-                              "blackout", "interface", "mouse"} or {"ok": false, "error"},
-                              keeping nothing
+                              "blackout", "interface", "mouse"} or {"ok": false, "error",
+                              "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
   POST /api/keys              {"op": "add"|"clear"|"family"|"reset"|"reset_all", "action",
@@ -990,15 +997,18 @@ class App:
 
     def save_settings(self, body):
         """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
-        from now on. Nothing is kept unless all of it will do."""
+        from now on. Nothing is kept unless all of it will do; a refusal names the field ("ports",
+        "frame_rate"...) it is about, so File > Settings opens that one's tab (#494)."""
+        field = None
         try:
-            ports = settings.check_ports(body.get("ports")) if "ports" in body else None
-            rate = settings.check_frame_rate(body.get("frame_rate")) if "frame_rate" in body else None
-            kept = settings.check_history(body.get("history")) if "history" in body else None
-            level = settings.check_quality(body.get("quality")) if "quality" in body else None
-            fade = settings.check_blackout(body.get("blackout")) if "blackout" in body else None
-            size = settings.check_interface(body.get("interface")) if "interface" in body else None
-            mouse = settings.check_mouse(body.get("mouse")) if "mouse" in body else None
+            checked = {}
+            for field, check in (("ports", settings.check_ports), ("frame_rate", settings.check_frame_rate),
+                                 ("history", settings.check_history), ("quality", settings.check_quality),
+                                 ("blackout", settings.check_blackout), ("interface", settings.check_interface),
+                                 ("mouse", settings.check_mouse)):
+                checked[field] = check(body.get(field)) if field in body else None
+            field = None
+            ports, rate, kept, level, fade, size, mouse = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1024,7 +1034,7 @@ class App:
                 self.mouse = out["mouse"] = settings.write_mouse(self.folder, mouse)
             return out
         except ValueError as e:
-            return {"ok": False, "error": str(e)}
+            return {"ok": False, "error": str(e), **({"field": field} if field else {})}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the settings: {e}"}
 
@@ -1281,6 +1291,22 @@ class App:
                 where = shader_folders.folders(host.folder) if host.folder is not None else None
                 self._shaders = (key, shader_manager.entries(host.registry, where))
             return self._shaders[1]
+
+    @needs_host
+    def monitor(self, host, rev=None):
+        """The OSC monitor's list (GET /api/monitor, #145): host.monitor.read's, with "ok"."""
+        try:
+            rev = int(rev) if rev not in (None, "") else None
+        except ValueError:
+            rev = None
+        return {"ok": True, **host.monitor.read(rev)}
+
+    @needs_host
+    def monitor_set(self, host, body):
+        """POST /api/monitor: {"clear": true} empties the OSC monitor's list."""
+        if (body or {}).get("clear"):
+            host.monitor.clear()
+        return {"ok": True}
 
     @needs_host
     def shaders(self, host, text="", hidden=False, last=False):
@@ -2053,6 +2079,8 @@ def _handler(app):
             if path == "/api/dmx":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
+            if path == "/api/monitor":
+                return self._json(app.monitor(urllib.parse.parse_qs(query).get("rev", [None])[0]))
             if path == "/api/shaders":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1",
@@ -2157,6 +2185,8 @@ def _handler(app):
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/dmx":
                 return self._json(app.dmx_set(body.get("settings")))
+            if path == "/api/monitor":
+                return self._json(app.monitor_set(body))
             if path == "/api/audio":
                 return self._json(app.audio_set(body.get("settings")))
             if path == "/api/midi/learn":
