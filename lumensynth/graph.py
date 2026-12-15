@@ -508,8 +508,8 @@ class Graph:
         plain = type(value) in _PLAIN
         for _, members, last in inst.uniforms:
             uniform = members.get(name)
-            if uniform is None or (plain and name in last and last[name] == value
-                                   and type(last[name]) is type(value)):
+            if uniform is None or (plain and name in last and type(last[name]) is type(value)
+                                   and last[name] == value):
                 continue
             uniform.value = value
             last[name] = value
@@ -1022,24 +1022,26 @@ class Graph:
         return data[::-1].astype(np.float32)
 
     def release(self):
-        for objs in self.previous.values():
-            for obj in objs:
-                obj.release()
-        for inst in self.instances.values():
-            self._release_pass(inst)
-            self._drop_history(inst)
-            for t in inst.targets.values():
-                t.release()
-            for w in inst.outputs.values():
-                w.texture.release()
-            for service in inst.services:
-                service.release()
-        for fbo in self._read_fbos.values():
-            fbo.release()
-        self.empty.release()
-        self.no_history.release()
-        if self._writer is not None:
-            self._writer.release()
-        self.programs.drop(self)        # any a failed build took and never gave back
-        if self._own_programs:
-            self.programs.release()
+        try:
+            for objs in self.previous.values():
+                for obj in objs:
+                    obj.release()
+            for inst in self.instances.values():
+                self._release_pass(inst)
+                self._drop_history(inst)
+                for t in inst.targets.values():
+                    t.release()
+                for w in inst.outputs.values():
+                    w.texture.release()
+                for service in inst.services:
+                    service.release()
+            for fbo in self._read_fbos.values():
+                fbo.release()
+            self.empty.release()
+            self.no_history.release()
+            if self._writer is not None:
+                self._writer.release()
+        finally:
+            self.programs.drop(self)    # any still held: a failed build's, or a release that raised
+            if self._own_programs:
+                self.programs.release()

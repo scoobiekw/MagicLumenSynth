@@ -144,6 +144,8 @@ def test_a_holder_that_drops_its_programs_leaves_them_spare(ctx):
     b = programs.take(first, vertex_shader=VERTEX, fragment_shader=GREY)
     assert programs.take(second, vertex_shader=VERTEX, fragment_shader=GREY) is a
     programs.drop(first)
+    programs.give_back(first, b)                                # it has none now: nothing happens
+    assert programs
     programs.release()
     assert len(programs) == 1 and a["level"].value == 0.25      # second's still
     assert isinstance(b.mglo, moderngl.InvalidObject)

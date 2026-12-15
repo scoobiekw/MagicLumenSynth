@@ -93,14 +93,19 @@ class Programs:
         return kept.program
 
     def give_back(self, holder, program):
-        """`holder` is done with `program` (from take): a spare if no other holder has it."""
-        kept = self._by_name[program.glo]
-        kept.holders.remove(next(h for h in kept.holders if h is holder))
+        """`holder` is done with `program` (from take): a spare if no other holder has it.
+        Nothing happens if `holder` hasn't it (given back twice, or dropped)."""
+        kept = self._by_name.get(program.glo)
+        if kept is not None and kept.program is program:
+            kept.holders = _without(kept.holders, holder)
 
     def drop(self, holder):
         """`holder` is done with every program it still has (a Graph, as it is released)."""
         for kept in self._by_name.values():
             kept.holders = [h for h in kept.holders if h is not holder]
+
+    def __bool__(self):
+        return True             # (an empty one is still the store)
 
     def age(self):
         """An edit (or a patch load) is done: release the spares no holder took in the last KEEP."""
@@ -135,6 +140,12 @@ class Programs:
         for name, data in self._by_name[program.glo].defaults.items():
             if name not in but:
                 program[name].write(data)
+
+
+def _without(holders, holder):
+    """`holders` less one `holder` (by identity), if it is there."""
+    at = next((n for n, h in enumerate(holders) if h is holder), None)
+    return holders if at is None else holders[:at] + holders[at + 1:]
 
 
 _TAKEN = object()       # a _Kept's user once take() has reset it: no claimer's values are in it
