@@ -18,6 +18,7 @@ keeps the same sender (receivers stay connected) instead of opening a second one
 Adapted from Magic Moire Studio's live_output.py and the host prototype's Spout Out (copied, not
 imported).
 """
+import ctypes
 import sys
 import threading
 from fractions import Fraction
@@ -30,6 +31,7 @@ from .projectors import Projectors
 from .screens import Screens
 
 GL_TEXTURE_2D = 0x0DE1
+GL_COPY_READ_BUFFER, GL_MAP_READ_BIT = 0x8F36, 0x0001
 SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI"}
 
 
@@ -99,21 +101,118 @@ class SyphonSender:
         self.server.stop()
 
 
+# NDI Out's packing pass: the frame, top row first, as the bytes NDI is sent (NdiSender). A
+# fragment is a texel of an RGBA8 texture read back whole. UYVA (an even width): rows 0 to h-1
+# are UYVY, a texel per two pixels (U Y0 V Y1: BT.709, studio range, the chroma of the two
+# averaged; NDI decodes UYVY as BT.709 at every size, SD included), and the rows after them are
+# the alpha plane, four pixels' alpha a texel, w bytes a row. RGBA (an odd width, which UYVY
+# can't carry): a texel per pixel, as it is. Colour stays straight, as the texture's is.
+NDI_PACK_VERTEX = """#version 330 core
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+NDI_PACK_FRAGMENT = """#version 330 core
+uniform sampler2D frame;        // RGBA8, sRGB, straight alpha, GL's bottom-up rows
+uniform int uyva;               // 1: UYVY then the alpha plane; 0: RGBA
+const vec2 k = vec2(0.2126, 0.0722);    // BT.709's Kr, Kb
+out vec4 sent;
+
+vec4 at(int i, int w, int h) {  // pixel i of the frame, counted from the top-left, row by row
+    return texelFetch(frame, ivec2(i % w, h - 1 - i / w), 0);
+}
+
+void main() {
+    ivec2 size = textureSize(frame, 0);
+    int w = size.x, h = size.y;
+    ivec2 p = ivec2(gl_FragCoord.xy);       // readback rows: 0 first
+    if (uyva == 0) {
+        sent = texelFetch(frame, ivec2(p.x, h - 1 - p.y), 0);
+        return;
+    }
+    if (p.y < h) {
+        int row = h - 1 - p.y;
+        vec3 c0 = texelFetch(frame, ivec2(2 * p.x, row), 0).rgb;
+        vec3 c1 = texelFetch(frame, ivec2(2 * p.x + 1, row), 0).rgb;
+        vec3 luma = vec3(k.x, 1.0 - k.x - k.y, k.y);
+        float y0 = dot(c0, luma), y1 = dot(c1, luma);
+        vec3 c = (c0 + c1) * 0.5;
+        float yc = dot(c, luma);
+        float u = (c.b - yc) / (2.0 * (1.0 - k.y)), v = (c.r - yc) / (2.0 * (1.0 - k.x));
+        sent = clamp(floor(vec4(128.0 + 224.0 * u, 16.0 + 219.0 * y0,
+                                  128.0 + 224.0 * v, 16.0 + 219.0 * y1) + 0.5), 0.0, 255.0) / 255.0;
+        return;
+    }
+    int first = (p.y - h) * 2 * w + 4 * p.x;     // a row of texels is 2w bytes of the plane
+    vec4 a = vec4(0.0);
+    for (int j = 0; j < 4; j++)
+        if (first + j < w * h)
+            a[j] = at(first + j, w, h).a;
+    sent = a;
+}
+"""
+
+
+def ndi_layout(w, h):
+    """How NdiSender sends a w x h frame: (fourcc name, bytes a frame, packed texture size)."""
+    if w % 2:
+        return "RGBA", w * h * 4, (w, h)
+    return "UYVA", w * h * 3, (w // 2, h + -(-h // 2))
+
+
+class _MapBuffer:
+    """glMapBufferRange and glUnmapBuffer for moderngl buffers, from the context current when
+    made (glcontext finds them, as moderngl does): moderngl has no map of its own that leaves a
+    buffer mapped. Calls through ctypes let the GIL go."""
+
+    def __init__(self):
+        import glcontext
+        gl = glcontext.default_backend()(mode="detect", glversion=330)
+        kind = ctypes.WINFUNCTYPE if sys.platform == "win32" else ctypes.CFUNCTYPE
+        self._bind = kind(None, ctypes.c_uint, ctypes.c_uint)(gl.load("glBindBuffer"))
+        self._map = kind(ctypes.c_void_p, ctypes.c_uint, ctypes.c_ssize_t, ctypes.c_ssize_t,
+                         ctypes.c_uint)(gl.load("glMapBufferRange"))
+        self._unmap = kind(ctypes.c_ubyte, ctypes.c_uint)(gl.load("glUnmapBuffer"))
+
+    def map(self, buffer, size):
+        """The first `size` bytes of `buffer`, mapped to read: a uint8 array over them, good
+        until unmap(buffer). Waits for the GPU to finish writing it."""
+        self._bind(GL_COPY_READ_BUFFER, buffer.glo)
+        try:
+            address = self._map(GL_COPY_READ_BUFFER, 0, size, GL_MAP_READ_BIT)
+        finally:
+            self._bind(GL_COPY_READ_BUFFER, 0)
+        if not address:
+            raise RuntimeError("couldn't map NDI Out's pixel buffer")
+        return np.frombuffer((ctypes.c_ubyte * size).from_address(address), np.uint8)
+
+    def unmap(self, buffer):
+        self._bind(GL_COPY_READ_BUFFER, buffer.glo)
+        self._unmap(GL_COPY_READ_BUFFER)
+        self._bind(GL_COPY_READ_BUFFER, 0)
+
+
 class NdiSender:
     """Sends the frame as an NDI source named `name` (receivers list it as "COMPUTER (name)"),
-    full NDI, RGBA, a frame late: send() reads the texture into one of two pixel buffers without
-    waiting for the GPU and passes on the one read the frame before, which a thread of its own
-    turns the right way up and hands to NDI, so the frame thread never waits on the GPU or on
-    NDI. While that thread is still busy, a newer frame replaces the one waiting.
-    A frame is passed on in one of two kept bytearrays (a new `bytes` a frame cost three times
-    the copy, #507): the frame thread never writes the one the NDI thread is reading, and
-    takes back the one waiting only when the other is being read.
-    The stream says its size and frame rate, which can't change while it is open, so a frame of
-    another size, or a new `frame_rate`, reopens it under the same name (receivers reconnect by
-    themselves). Unclocked: the host paces its frames.
-    While the open stream has no receiver, send() reads nothing back and passes nothing on (#510):
-    the stream stays announced, so receivers still find it, and `waiting` says so. Asked every
-    frame, a receiver that connects is passed its first frame on the frame after."""
+    full NDI, a frame late: send() packs the texture on the GPU, the right way up, into the
+    bytes NDI is sent (NDI_PACK_FRAGMENT: UYVA, the colour form NDI prefers, keeping the alpha;
+    RGBA at an odd width) and reads them into a pixel buffer without waiting for the GPU. The
+    next send() maps that buffer (the GPU is done with it by then) and leaves it to a thread of
+    its own, which hands NDI the mapped bytes, so the frame thread never copies the frame and
+    never waits on the GPU or on NDI (#517). While that thread is still busy, a newer frame
+    replaces the one waiting.
+    Three pixel buffers: one the thread may be reading, one waiting for it, one the GPU reads
+    into. Only the frame thread, whose GL context it is, maps and unmaps them: it unmaps a buffer
+    once the thread has sent it, or once a newer frame has replaced it, before reading into it
+    again, and never one the thread is reading.
+    The stream says its size, colour form and frame rate, which can't change while it is open,
+    so a frame of another size, or a new `frame_rate`, reopens it under the same name
+    (receivers reconnect by themselves). Unclocked: the host paces its frames.
+    While the open stream has no receiver, send() packs and reads nothing back and passes nothing
+    on (#510): the stream stays announced, so receivers still find it, and `waiting` says so.
+    Asked every frame, a receiver that connects is passed its first frame on the frame after."""
 
     def __init__(self, name, frame_rate=FPS):
         try:
@@ -123,16 +222,18 @@ class NdiSender:
             from cyndilib.wrapper.ndi_structs import FourCC
         except (ImportError, OSError) as e:
             raise Unavailable(ndi_runtime.missing(e, "NDI Out")) from e
-        self._sender_class, self._frame_class, self._rgba = Sender, VideoSendFrame, FourCC.RGBA
+        self._sender_class, self._frame_class, self._fourcc = Sender, VideoSendFrame, FourCC
         self.name, self.frame_rate = name, frame_rate
         self.sender, self._shape = None, None           # the open stream and its (w, h, rate)
         self.error = None                               # why the last frame failed (the thread's)
-        self._buffers, self._size, self._next, self._pending = [], None, 0, None
-        self._frames = []                               # the kept bytearrays frames are passed on in
+        self._pack = None                               # (program, vao, texture, fbo): the packing pass
+        self._buffers, self._size, self._bytes = [], None, 0    # bytes: a frame's, of what is read back
+        self._pending = None                            # the buffer read into last frame
+        self._mapped = set()                            # the buffers mapped (indices)
+        self._gl = None                                 # _MapBuffer, made when first needed
         self._cond = threading.Condition()
-        # the frame waiting for the thread (data, w, h, rate), the data the thread is reading
+        # the frame waiting for the thread (buffer, data, w, h, rate), the buffer the thread is reading
         self._job, self._reading, self._stopped = None, None, False
-        self._upright = None                            # the thread's: the frame top row first, kept too
         self.waiting = False                            # True: the stream is open and nobody receives it
         self._thread = threading.Thread(target=self._run, name=f"NDI Out {name}", daemon=True)
         self._thread.start()
@@ -141,20 +242,34 @@ class NdiSender:
         w, h = texture.size
         if self._size != (w, h):
             self._release_buffers()
-            self._buffers = [texture.ctx.buffer(reserve=w * h * 4) for _ in range(2)]
-            # new ones: the thread may still hold a frame of the old size
-            self._frames = [bytearray(w * h * 4) for _ in range(2)]
-            self._size = (w, h)
+            self._make(texture.ctx, w, h)
         self.waiting = self._unreceived(w, h)
         if self.waiting:                                # nothing to read back, nobody to pass it to
             self._pending = None                        # (stale by the time someone connects)
+            self._unmap_sent()
             return                                      # (and no send to fail: an old error is past)
         if self._pending is not None:                   # read last frame: done on the GPU by now
-            self._pass_on(self._buffers[self._pending], w, h)
-        texture.read_into(self._buffers[self._next], alignment=1)      # no wait
-        self._pending, self._next = self._next, 1 - self._next
+            pending, self._pending = self._pending, None        # if it won't map, the next frame goes on
+            self._pass_on(pending, w, h)
+        self._unmap_sent()              # after: mapped now are at most the one read and the one waiting
+        free = next(i for i in range(len(self._buffers)) if i not in self._mapped)
+        self._draw_packed(texture)
+        self._pack[2].read_into(self._buffers[free], alignment=1)     # no wait
+        self._pending = free
         if self.error is not None:
             raise RuntimeError(self.error)
+
+    def _make(self, ctx, w, h):
+        """The packing pass and pixel buffers for frames of w x h."""
+        if self._gl is None:
+            self._gl = _MapBuffer()
+        fourcc, self._bytes, packed = ndi_layout(w, h)
+        program = ctx.program(vertex_shader=NDI_PACK_VERTEX, fragment_shader=NDI_PACK_FRAGMENT)
+        program["uyva"].value = int(fourcc == "UYVA")
+        target = ctx.texture(packed, 4)
+        self._pack = (program, ctx.vertex_array(program, []), target, ctx.framebuffer([target]))
+        self._buffers = [ctx.buffer(reserve=packed[0] * packed[1] * 4) for _ in range(3)]
+        self._size = (w, h)
 
     def _unreceived(self, w, h):
         """Whether the stream frames of (w, h) at frame_rate go out on is open and nobody
@@ -168,24 +283,33 @@ class NdiSender:
         except Exception:
             return False                                # can't tell: send, as before
 
-    def _pass_on(self, buffer, w, h):
-        """Copy the pixel buffer into a kept frame and leave it for the thread."""
-        data = self._free_frame()
-        buffer.read_into(data)
-        with self._cond:
-            self._job = (data, w, h, self.frame_rate)
-            self._cond.notify_all()
+    def _draw_packed(self, texture):
+        program, vao, _, fbo = self._pack
+        texture.use(0)
+        program["frame"].value = 0
+        fbo.use()
+        vao.render(vertices=3)
 
-    def _free_frame(self):
-        """A kept frame the thread is neither reading nor waited on by; when it is reading one and
-        the other waits for it, that one, no longer waiting: the newer frame replaces it."""
+    def _unmap_sent(self):
+        """Unmap the buffers the thread has sent: mapped, and neither waiting nor being read."""
         with self._cond:
-            waiting = None if self._job is None else self._job[0]
-            for frame in self._frames:
-                if frame is not waiting and frame is not self._reading:
-                    return frame
-            self._job = None
-            return waiting
+            busy = {self._reading, None if self._job is None else self._job[0]}
+        for i in self._mapped - busy:
+            self._unmap(i)
+
+    def _pass_on(self, i, w, h):
+        """Map buffer i and leave it for the thread; unmap the frame it replaces, if one waits."""
+        data = self._gl.map(self._buffers[i], self._bytes)
+        self._mapped.add(i)
+        with self._cond:
+            replaced, self._job = self._job, (i, data, w, h, self.frame_rate)
+            self._cond.notify_all()
+        if replaced is not None:            # the thread never took it: it's the frame thread's
+            self._unmap(replaced[0])
+
+    def _unmap(self, i):
+        self._mapped.discard(i)
+        self._gl.unmap(self._buffers[i])
 
     def flush(self):
         """Wait until the frames passed on have gone to NDI (tests)."""
@@ -198,16 +322,12 @@ class NdiSender:
                 self._cond.wait_for(lambda: self._job is not None or self._stopped)
                 if self._stopped:
                     return
-                (data, w, h, rate), self._job = self._job, None
-                self._reading = data
+                (i, data, w, h, rate), self._job = self._job, None
+                self._reading = i
             try:
                 if self._shape != (w, h, rate):
                     self._open(w, h, rate)
-                rows = np.frombuffer(data, np.uint8).reshape(h, w * 4)[::-1]      # GL's are bottom-up
-                if self._upright is None or self._upright.shape != rows.shape:
-                    self._upright = np.empty(rows.shape, np.uint8)
-                np.copyto(self._upright, rows)
-                self.sender.write_video_async(self._upright.ravel())       # copied: returns at once
+                self.sender.write_video_async(data)         # copied, without the GIL: returns at once
                 self.error = None
             except Exception as e:
                 self.error = str(e)
@@ -221,7 +341,7 @@ class NdiSender:
         frame = self._frame_class()
         frame.set_resolution(w, h)
         frame.set_frame_rate(Fraction(rate))
-        frame.set_fourcc(self._rgba)
+        frame.set_fourcc(getattr(self._fourcc, ndi_layout(w, h)[0]))
         sender = self._sender_class(self.name, clock_video=False)
         sender.set_video_frame(frame)
         sender.open()
@@ -232,10 +352,18 @@ class NdiSender:
             self.sender, self._shape, sender = None, None, self.sender
             sender.close()
 
-    def _release_buffers(self):
-        for buffer in self._buffers:
-            buffer.release()
-        self._buffers, self._frames, self._size, self._pending = [], [], None, None
+    def _release_buffers(self, timeout=5):
+        """Release the pixel buffers and packing pass, once the thread has let go of them: a frame
+        waiting is dropped, one being read is waited for (a send's copy), `timeout` s at most."""
+        with self._cond:
+            self._job = None
+            if not self._cond.wait_for(lambda: self._reading is None, timeout):
+                self._buffers, self._mapped = [], set()     # NDI hangs in a send: leave them to it
+        for i in list(self._mapped):
+            self._unmap(i)
+        for obj in (*self._buffers, *(self._pack or ())):
+            obj.release()
+        self._buffers, self._size, self._pending, self._pack = [], None, None, None
 
     def release(self):
         with self._cond:
@@ -244,7 +372,7 @@ class NdiSender:
         self._thread.join(timeout=5)
         if not self._thread.is_alive():         # else NDI hangs in a send: leave the stream to it
             self._close()
-        self._release_buffers()
+        self._release_buffers(timeout=0)        # joined, or waited for already
 
 
 def open_sender(system, name):
