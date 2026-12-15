@@ -15,7 +15,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from lumensynth import menu  # noqa: E402
+from lumensynth import keys  # noqa: E402
 
 
 def page():
@@ -137,10 +137,10 @@ def test_tab_opens_the_add_menu_at_the_pointer_and_help_lists_it():
     assert "menubar.popup(items(graph.menu || []), e.clientX, e.clientY, {search: true})" in add_menu
     assert "function addMenuAtPointer()" in add_menu and "pointerAt ||" in add_menu
     # Tab: a selected Group first (it opens), else the add menu
-    keys = pane[pane.index("// Tab opens the selected Group, else the add menu"):]
-    keys = keys[:keys.index("\n    });")]
-    assert keys.index("openGroup([...selected][0])") < keys.index("addMenuAtPointer()")
-    assert any(k.startswith("Tab") and "add menu" in says for k, says in menu.OTHER_KEYS)
+    tab = pane[pane.index('keyBindings.on("graph_open",'):]
+    tab = tab[:tab.index("\n    });")]
+    assert tab.index("openGroup([...selected][0])") < tab.index("addMenuAtPointer()")
+    assert keys.keys_of("graph_open") == ["Tab"] and "add menu" in keys.BY_ID["graph_open"].label
 
 
 def test_tab_again_closes_it_and_backspace_with_nothing_typed_keeps_it():

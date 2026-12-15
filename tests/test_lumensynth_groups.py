@@ -475,9 +475,9 @@ def test_the_page_groups_opens_and_shows_controls():
     text = page()
     start = text.index("const graphPane = (() => {")
     graph = text[start:]
-    assert re.search(r'k === "g" && !e\.shiftKey', graph) and re.search(r'k === "g" && e\.shiftKey', graph)
+    assert 'keyBindings.on("graph_group",' in graph and 'keyBindings.on("graph_ungroup",' in graph
     assert '{op: "group", ids' in graph and '{op: "ungroup", id' in graph
-    assert "breadcrumb" in graph and 'e.key === "Escape"' in graph and 'e.key === "Tab"' in graph
+    assert "breadcrumb" in graph and 'keyBindings.on("graph_leave",' in graph and 'keyBindings.on("graph_open",' in graph
     assert "Show on Group" in text and "Remove from Group" in text
     assert '"show_on_group"' in text and '"remove_from_group"' in text and '"rename_control"' in text
     assert "window.graphOpen" in graph and "window.graphGroup" in graph

@@ -2328,9 +2328,9 @@ function renderFps(f) {
 
 // Keys (#204, docs/adr/0010): every bound key comes from the host's table of Actions (keys.py,
 // sent with the menu: menu.py build's "keys"); a handler registers by Action id (keyBindings.on)
-// and one dispatcher runs it. So far the Global scope's (whatever has the focus, a text field
-// too); the panes' keys join it in #452 and #453. An Action with no handler of its own runs the
-// menu item of that action, if this window's menu has it, enabled.
+// and one dispatcher runs it, and no other page code checks a bindable key (a test guards it; the
+// Mapping pane's keys until #453). An Action with no handler of its own runs the menu item of that
+// action, if this window's menu has it, enabled.
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
 function isTyping(t) {      // a field the key types into: no pane's or Performing key acts there
   return !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
@@ -2346,8 +2346,18 @@ function keyMatches(binding, e, mac) {
   if (/^[A-Z]$/.test(key)) {                // a layout without Latin letters: by the key's place
     return /^[a-z]$/i.test(e.key || "") ? e.key.toUpperCase() === key : e.code === "Key" + key;
   }
-  if (/^[0-9]$/.test(key)) return e.code === "Digit" + key || e.code === "Numpad" + key;
+  // a digit by the key, the top row's or the number pad's, but not a number-pad key that isn't a
+  // digit just now (Windows' Shift with NumLock on: PageDown, and no Shift); a family's any of 1-9
+  const digit = key === "1-9" ? "[1-9]" : /^[0-9]$/.test(key) ? key : null;
+  if (digit) {
+    return new RegExp(`^Digit${digit}$`).test(e.code || "")
+      || (new RegExp(`^Numpad${digit}$`).test(e.code || "") && (/^[0-9]$/.test(e.key || "") || !!e.shiftKey));
+  }
   return e.code === key;
+}
+function keyDigit(e) {      // the digit a family's key is (Preview input n's n), or null
+  const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code || "");
+  return m ? Number(m[1]) : null;
 }
 // The id of the Action in `table` (keys.py's) that a keydown runs among `scopes`, or null. A held
 // key's repeats run only an Action that repeats.
@@ -2357,46 +2367,62 @@ function keyAction(table, e, scopes, mac) {
   }
   return null;
 }
+// The Scopes a keydown on `t` may run, first to last (GLOSSARY.md, "Scope"): the pane that has the
+// focus, whose key wins, then Global, then Performing. A text field and an open menu take every key
+// but the Global ones; a dialog every key but those and its own pane's (it has none).
+function keyScopes(t, pane, menuOpen) {
+  if (menuOpen || isTyping(t)) return ["global"];
+  const inDialog = !!(t && t.closest && t.closest("dialog"));
+  return [...(pane ? [pane] : []), "global", ...(inDialog ? [] : ["performing"])];
+}
 const keyBindings = (() => {
-  const handlers = {};
-  let table = [];
+  const handlers = {}, panes = [];
+  let table = [], held = null;              // held: the key whose press ran an Action
   function onKey(e) {
-    const id = keyAction(table, e, ["global"], MAC);
-    if (!id) return;
-    const ran = handlers[id] ? (handlers[id](e), true) : menubar.runAction(id);
-    if (ran === false) return;              // not in this window's menu (a pane window's Ctrl+S)
-    e.preventDefault();
-    e.stopPropagation();                    // not a pane's key too (the node graph's B under Ctrl+Shift+B)
+    const pane = panes.find(p => p.el.contains(e.target));
+    for (const scope of keyScopes(e.target, pane && pane.scope, !!document.querySelector(".menu"))) {
+      const id = keyAction(table, e, [scope], MAC);
+      if (!id) continue;
+      const h = handlers[id];
+      // false: not now (the node graph's Esc outside a Group), and the key goes on to the next Scope
+      // or to the page; a menu item: false when this window's menu hasn't it (a pane window's Ctrl+S)
+      const ran = h ? h.fn(e, keyDigit(e)) !== false : menubar.runAction(id);
+      if (!ran) continue;
+      if (!h || !h.keepDefault) e.preventDefault();
+      e.stopPropagation();                  // not a pane's own key too (the Mapping pane's)
+      if (!e.repeat) held = e.code;
+      return;
+    }
+    if (!e.repeat) held = null;
+    else if (e.code === held) { e.preventDefault(); e.stopPropagation(); }   // held: once, and nothing else
   }
   return {
-    on(id, fn) { handlers[id] = fn; },
+    // fn(e, digit) runs Action `id` (digit: a family's n); it returns false when it doesn't apply
+    // now. keepDefault: the browser's own action follows (Paste's paste event).
+    on(id, fn, {keepDefault = false} = {}) { handlers[id] = {fn, keepDefault}; },
+    pane(scope, el) { panes.push({scope, el}); },           // its Scope's keys while the focus is inside el
     set(t) { table = t || []; },
     start() { addEventListener("keydown", onKey, true); },     // capture: before any pane's own
   };
 })();
 
-// The Performing keys (#399; menu.py PERFORMING_KEYS lists them in Help > Keyboard shortcuts):
-// Space takes on a Bus router, 1-9 put an input on its Preview, Shift+1-9 cut one to its Program
-// (at its quantize point, as its buttons do), T taps the tempo. Each sends what the page's own
-// button (and OSC) sends. None acts in a text field or a dialog, with Ctrl, Alt or Cmd, on a
-// key's repeat, or on a key something else on the page already took (the menu bar's, the node
-// graph's, the Mapping view's); T not while the Mapping view has the focus (there it is its test card).
+// The Performing keys (#399, keys.py's Performing scope): Space takes on a Bus router, 1-9 put an
+// input on its Preview, Shift+1-9 cut one to its Program (at its quantize point, as its buttons
+// do), T taps the tempo. Each sends what the page's own button (and OSC) sends; T not while the
+// Mapping view has the focus (there it is its test card).
 function isBusRouter(inst) {
   return !!(inst.inputs || []).length && CFG.router.buses.every(b => inst.params.some(p => p.id === b));
 }
 let lastBusRouter = null;       // the Bus router selected or used last (performRouter)
-function performKey(e, router) {           // router: the Bus router's instance (state's), or null
-  const t = e.target;
-  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return null;
-  if (isTyping(t) || (t.closest && t.closest("dialog"))) return null;
-  if (e.code === "KeyT" && !e.shiftKey) return t.closest && t.closest(".map-stage") ? null : [CFG.control.tap];
+// What Performing Action `id` sends ([address, value...]) on `router` (its instance, or null), or
+// null when it can't: n is Preview/Program input n's, only an input it has, as its buttons offer
+// (past the last shows black)
+function performSend(id, n, router) {
+  if (id === "tap_tempo") return [CFG.control.tap];
   if (!router) return null;
-  if (e.code === "Space" && !e.shiftKey) return [paramAddress(router.id, "take"), 1];
-  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code), n = digit && Number(digit[1]);
-  // only an input it has, as its buttons offer (past the last shows black); a number-pad key with
-  // Shift (Windows: NumLock off for it, so PageDown and no Shift) isn't one
-  if (!n || n > (router.inputs || []).length || e.key !== digit[1] && !e.shiftKey) return null;
-  return [paramAddress(router.id, CFG.router.buses[e.shiftKey ? 0 : 1]), n];
+  if (id === "take") return [paramAddress(router.id, "take"), 1];
+  if (!n || n > (router.inputs || []).length) return null;
+  return [paramAddress(router.id, CFG.router.buses[id === "program_input" ? 0 : 1]), n];
 }
 // The Bus router the keys act on: the node graph's selected box if it is one, else the one
 // selected or used last while it is still there, else the patch's only one (none with several).
@@ -2407,15 +2433,18 @@ function performRouter(state, last) {
   if (routers.includes(last)) return last;
   return routers.length === 1 ? routers[0] : null;
 }
-addEventListener("keydown", e => {
-  if (!CFG || !STATE || document.querySelector(".menu")) return;    // a menu open: its keys
-  const id = performRouter(STATE, lastBusRouter), router = STATE.instances.find(i => i.id === id) || null;
-  const it = performKey(e, router);
-  if (!it) return;
-  e.preventDefault();                       // Space: not a click on the button that has the focus too
-  if (it[0] !== CFG.control.tap) lastBusRouter = id;
-  send(...it);
-});
+function performKeys() {
+  for (const id of ["take", "preview_input", "program_input", "tap_tempo"]) {
+    keyBindings.on(id, (e, n) => {
+      if (!STATE || (id === "tap_tempo" && e.target.closest && e.target.closest(".map-stage"))) return false;
+      const rid = performRouter(STATE, lastBusRouter), router = STATE.instances.find(i => i.id === rid) || null;
+      const it = performSend(id, n, router);
+      if (!it) return false;
+      if (id !== "tap_tempo") lastBusRouter = rid;
+      send(...it);
+    });
+  }
+}
 
 // A box selected in the node graph (in any window: App.select) scrolls this window's Parameters
 // pane, if it shows it, so that instance's parameters are at the top.
@@ -2475,6 +2504,7 @@ async function boot() {
   keyBindings.set(CFG.keys);                          // until the menu brings it, kept fresh
   keyBindings.on("outputs_toggle", () => send(CFG.control.fullscreen_toggle));     // Resolume's key
   keyBindings.on("blackout", () => send(CFG.control.blackout));
+  performKeys();
   keyBindings.start();
   $("blackoutBadge").onclick = () => send(CFG.control.blackout);
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };
@@ -6056,26 +6086,7 @@ const graphPane = (() => {
     new ResizeObserver(fitIfLost).observe(view);    // moved to another tile or window, or resized
     view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
-    // Tab opens the selected Group, else the add menu at the pointer, ready to type (#435); Esc goes back out of a Group
-    view.addEventListener("keydown", e => {
-      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "Tab" && !e.shiftKey && selected.size === 1 && groupById([...selected][0])) {
-        e.preventDefault(); e.stopPropagation(); openGroup([...selected][0]);
-      } else if (e.key === "Tab" && !e.shiftKey && graph) {
-        e.preventDefault(); e.stopPropagation(); addMenuAtPointer();
-      } else if (e.key === "Escape" && opened) { e.preventDefault(); e.stopPropagation(); openGroup(null); }
-    });
-    view.addEventListener("keydown", e => {
-      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !isTyping(e.target)) {
-        e.preventDefault(); e.stopPropagation(); fitAll();
-      }
-    });
-    root.addEventListener("keydown", e => {   // the pane's own Undo and Redo (a Mapping's are its pane's)
-      const k = e.key.toLowerCase();
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTyping(e.target)) return;
-      if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
-      else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
-    });
+    graphKeys();
     root.append(bar, view);
     view.addEventListener("contextmenu", e => {
       if (e.button === 0 && e.ctrlKey) return e.preventDefault();      // a Mac's Ctrl+click: Ctrl+drag takes out (#260)
@@ -6126,25 +6137,6 @@ const graphPane = (() => {
       if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".menu")) return;
       pointer = null; pointerAt = null;
     });
-    document.addEventListener("keydown", e => {
-      if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
-          && !isTyping(e.target)) { e.preventDefault(); removeSelected(); }
-      else if (e.key.toLowerCase() === "b" && !e.ctrlKey && !e.metaKey && !e.altKey && selected.size
-               && root.closest("#tiles") && !isTyping(e.target)) {
-        e.preventDefault(); bypassSelected();         // #397: in and out with one key
-      }
-    });
-    // Copy, Paste and Duplicate while the graph has the focus (elsewhere the keys are the page's)
-    view.addEventListener("keydown", e => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTyping(e.target)) return;
-      const k = e.key.toLowerCase();
-      if (k === "c" && !e.shiftKey) { e.preventDefault(); copySelected(); }
-      else if (k === "d" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); duplicateSelected(); }
-      else if (k === "a" && !e.shiftKey) { e.preventDefault(); selectBoxes(shown.boxes.filter(b => b.id !== IN && b.id !== OUT).map(b => b.id)); }
-      else if (k === "g" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); groupSelected(); }
-      else if (k === "g" && e.shiftKey) { e.preventDefault(); e.stopPropagation(); ungroupSelected(); }
-      else if (k === "v") pasteInputs = e.shiftKey;       // the paste event that follows reads the clipboard
-    });
     document.addEventListener("paste", e => {
       if (document.activeElement !== view) return;
       e.preventDefault();
@@ -6152,6 +6144,36 @@ const graphPane = (() => {
       pasteInputs = false;
     });
     $("parked").append(root);               // a pane: tiles places it
+  }
+  // The pane's keys (keys.py's Node graph scope): while the focus is inside the pane; the view's
+  // own (Tab, Esc, F, the clipboard's, Select all, Group) while the view itself has it, not a
+  // button of the bar. A handler's false leaves the key alone (Esc outside a Group).
+  function graphKeys() {
+    keyBindings.pane("node_graph", root);
+    const inView = e => view.contains(e.target);
+    keyBindings.on("graph_open", e => {     // the selected Group opens, else the add menu at the pointer, ready to type (#435)
+      if (!inView(e)) return false;
+      if (selected.size === 1 && groupById([...selected][0])) openGroup([...selected][0]);
+      else if (graph) addMenuAtPointer();
+      else return false;
+    });
+    keyBindings.on("graph_leave", e => { if (!inView(e) || !opened) return false; openGroup(null); });
+    keyBindings.on("graph_fit", e => { if (!inView(e)) return false; fitAll(); });
+    keyBindings.on("graph_undo", () => { undo(); });       // the pane's own (a Mapping's are its pane's)
+    keyBindings.on("graph_redo", () => { redo(); });
+    keyBindings.on("delete_selected", () => { if (!selected.size && !wire) return false; removeSelected(); });
+    keyBindings.on("graph_bypass", () => { if (!selected.size) return false; bypassSelected(); });   // #397: in and out with one key
+    keyBindings.on("graph_copy", e => { if (!inView(e)) return false; copySelected(); });
+    keyBindings.on("graph_duplicate", e => { if (!inView(e)) return false; duplicateSelected(); });
+    keyBindings.on("graph_select_all", e => {
+      if (!inView(e)) return false;
+      selectBoxes(shown.boxes.filter(b => b.id !== IN && b.id !== OUT).map(b => b.id));
+    });
+    keyBindings.on("graph_group", e => { if (!inView(e)) return false; groupSelected(); });
+    keyBindings.on("graph_ungroup", e => { if (!inView(e)) return false; ungroupSelected(); });
+    // the paste event that follows reads the clipboard
+    keyBindings.on("graph_paste", e => { if (!inView(e)) return false; pasteInputs = false; }, {keepDefault: true});
+    keyBindings.on("graph_paste_inputs", e => { if (!inView(e)) return false; pasteInputs = true; }, {keepDefault: true});
   }
   // Right-click on the canvas: the modules by group (node_graph.add_menu: Shaders by kind, their
   // folders nested), then the Group library's Groups; the one picked is added where the click was,

@@ -1837,7 +1837,7 @@ def test_the_state_says_what_is_on_air_and_which_take_waits_and_the_page_shows_t
     for hook in ("showTally(u, inst)", "bypass-toggle", "bypass-note", "changes show when it's back on", "bypassSelected()", 'classList.toggle("armed"',
                  'classList.toggle("on-air"'):
         assert hook in page, hook
-    assert ["B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"] \
+    assert ["B", "Bypass the node graph's selected boxes, or bring them back"] \
         in app.json("/api/menu?window=main")["shortcuts"]
 
 

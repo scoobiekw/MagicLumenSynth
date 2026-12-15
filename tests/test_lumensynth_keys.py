@@ -16,6 +16,9 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from key_dispatch import dispatch  # noqa: E402
+from key_dispatch import page_code  # noqa: E402
+from key_dispatch import ran  # noqa: E402
 from lumensynth import keys  # noqa: E402
 from lumensynth import menu  # noqa: E402
 from lumensynth.screens import _toggle_key  # noqa: E402
@@ -36,7 +39,7 @@ def test_every_binding_is_well_formed_and_every_action_has_a_scope():
         assert a.scope in keys.SCOPES, a.id
         assert a.label, a.id
         for b in a.keys:
-            assert keys.check(b) == b
+            assert keys.check(b, family=a.family) == b
     assert len(keys.BY_ID) == len(keys.ACTIONS)                 # ids are unique
 
 
@@ -195,3 +198,177 @@ console.log(JSON.stringify([
     done = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == [True, True, True, False]
+
+
+# --- The Performing and Node graph scopes (#452)
+
+
+def test_the_performing_scope_holds_take_the_input_families_and_tap():
+    performing = {a.id: (a.keys, a.family) for a in keys.ACTIONS if a.scope == keys.PERFORMING}
+    assert performing == {"take": (("Space",), False), "preview_input": (("1-9",), True),
+                          "program_input": (("Shift+1-9",), True), "tap_tempo": (("T",), False)}
+
+
+def test_the_node_graph_scope_holds_every_key_the_graph_answers():
+    graph = {a.id: a.keys for a in keys.ACTIONS if a.scope == keys.NODE_GRAPH}
+    assert graph == {
+        "graph_open": ("Tab",), "graph_leave": ("Escape",), "graph_fit": ("F",),
+        "graph_undo": ("Mod+Z",), "graph_redo": ("Mod+Y", "Mod+Shift+Z"),
+        "graph_copy": ("Mod+C",), "graph_duplicate": ("Mod+D",), "graph_select_all": ("Mod+A",),
+        "graph_group": ("Mod+G",), "graph_ungroup": ("Mod+Shift+G",),
+        "graph_paste": ("Mod+V",), "graph_paste_inputs": ("Mod+Shift+V",),
+        "delete_selected": ("Delete", "Backspace"), "graph_bypass": ("B",)}
+    # held, these run again, as they did before the table
+    assert {a.id for a in keys.ACTIONS if a.repeats} == {"graph_undo", "graph_redo", "graph_duplicate", "delete_selected"}
+
+
+def test_a_family_is_bound_by_its_modifier_and_the_digits_follow():
+    assert keys.check("Shift+1-9", family=True) == "Shift+1-9"
+    with pytest.raises(ValueError):
+        keys.check("Shift+1-9")                     # only a family's binding
+    with pytest.raises(ValueError):
+        keys.check("Shift+1", family=True)          # a family's key is the digits
+    assert keys.display("Shift+1-9", mac=False) == "Shift+1 – 9"
+
+
+def test_every_pane_and_performing_action_has_a_handler_in_the_page():
+    text, perform = page(), page_code("performKeys")
+    for a in keys.ACTIONS:
+        if a.scope == keys.NODE_GRAPH:
+            assert f'keyBindings.on("{a.id}",' in text, a.id
+        elif a.scope == keys.PERFORMING:
+            assert f'"{a.id}"' in perform, a.id
+
+
+def press(key, code, **more):
+    return {"e": {"key": key, "code": code, **more}}
+
+
+def in_graph(key, code, **more):
+    return {"e": {"key": key, "code": code, "target": {"pane": "node_graph"}, **more}}
+
+
+def test_a_pane_key_works_only_while_that_pane_has_the_focus():
+    assert ran([press("Delete", "Delete"), press("b", "KeyB"), press("f", "KeyF"), press("Tab", "Tab"),
+                in_graph("Delete", "Delete"), in_graph("Backspace", "Backspace"), in_graph("b", "KeyB"),
+                in_graph("f", "KeyF"), in_graph("Tab", "Tab"), in_graph("Escape", "Escape"),
+                in_graph("z", "KeyZ", ctrlKey=True), in_graph("Z", "KeyZ", ctrlKey=True, shiftKey=True),
+                in_graph("a", "KeyA", ctrlKey=True)]) == [
+        None, None, None, None,                     # Delete and B no longer act page-wide (#452)
+        "delete_selected", "delete_selected", "graph_bypass", "graph_fit", "graph_open", "graph_leave",
+        "graph_undo", "graph_redo", "graph_select_all"]
+
+
+def test_a_pane_key_wins_over_a_performing_or_global_one_and_a_declined_one_falls_through():
+    # Space: the graph has none, so it takes; T in the graph: Tap; a graph key the pane declines
+    # (Esc outside a Group) leaves the key to the page
+    assert ran([in_graph(" ", "Space"), in_graph("t", "KeyT"), in_graph("s", "KeyS", ctrlKey=True)]) == [
+        "take", "tap_tempo", "save"]
+    out = dispatch([in_graph("Escape", "Escape") | {"decline": ["graph_leave"]}])
+    assert (out[0]["ran"], out[0]["prevented"], out[0]["stopped"]) == (["graph_leave"], False, False)
+
+
+def test_no_pane_or_performing_key_acts_while_typing_in_a_dialog_or_with_a_menu_open():
+    field = {"pane": "node_graph", "tagName": "INPUT"}
+    assert ran([press(" ", "Space", target={"tagName": "INPUT"}), press("1", "Digit1", target={"inside": ["dialog"]}),
+                press(" ", "Space") | {"menu_open": True}, in_graph("f", "KeyF") | {"menu_open": True},
+                press("b", "KeyB", target=field), press("Delete", "Delete", target=field),
+                # Global keys still do
+                press("s", "KeyS", ctrlKey=True, target=field), press("s", "KeyS", ctrlKey=True) | {"menu_open": True}]) == [
+        None, None, None, None, None, None, "save", "save"]
+
+
+def test_the_input_families_pass_the_digit_and_take_the_top_row_or_the_number_pad():
+    assert ran([press("3", "Digit3"), press("#", "Digit3", shiftKey=True), press("9", "Numpad9"),
+                press("&", "Digit1"),                                   # AZERTY's top row
+                press("PageDown", "Numpad3"),                           # Shift+number pad on Windows (NumLock)
+                press("3", "Numpad3", shiftKey=True),                   # elsewhere: Program's 3
+                press("0", "Digit0"), press("1", "Digit1", ctrlKey=True)]) == [
+        "preview_input:3", "program_input:3", "preview_input:9", "preview_input:1", None, "program_input:3", None, None]
+
+
+def test_a_held_key_runs_once_unless_its_action_repeats_and_its_repeats_do_nothing_else():
+    out = dispatch([press(" ", "Space"), press(" ", "Space", repeat=True),
+                    in_graph("z", "KeyZ", ctrlKey=True), in_graph("z", "KeyZ", ctrlKey=True, repeat=True),
+                    press("x", "KeyX"), press("x", "KeyX", repeat=True)])
+    assert [o["ran"] for o in out] == [["take"], [], ["graph_undo"], ["graph_undo"], [], []]
+    assert out[1]["prevented"]                      # held Space: not a click on the focused button either
+    assert not out[5]["prevented"]                  # a key that ran nothing: its own
+
+
+def test_paste_keeps_the_browsers_paste_which_reads_the_clipboard():
+    out = dispatch([in_graph("v", "KeyV", ctrlKey=True), in_graph("V", "KeyV", ctrlKey=True, shiftKey=True)])
+    assert [o["ran"] for o in out] == [["graph_paste"], ["graph_paste_inputs"]]
+    assert not any(o["prevented"] for o in out)
+    text = page()
+    assert re.search(r'keyBindings\.on\("graph_paste", [^\n]*\{keepDefault: true\}\)', text)
+
+
+# --- Help > Keyboard shortcuts: by Scope, from the table, with the Mouse and the Fixed keys
+
+def test_help_lists_every_action_under_its_scope():
+    rows = menu.build("main", {})["shortcuts"]
+    headings = [r[0] for r in rows if len(r) == 1]
+    assert headings[:4] == ["Global", "Performing", "Node graph", "Mapping"]
+    for a in keys.ACTIONS:
+        if not a.keys:
+            continue
+        row = [", ".join(keys.display(b) for b in a.keys), a.label]
+        at = rows.index(row)
+        heading = [r[0] for r in rows[:at] if len(r) == 1][-1]
+        assert heading == menu.SCOPE_NAMES[a.scope], a.id
+    assert not hasattr(menu, "PERFORMING_KEYS")
+
+
+def test_help_fixes_the_drift_wheel_f10_and_esc_cancelling_learn():
+    rows = menu.build("main", {})["shortcuts"]
+    fixed = rows[rows.index(["Fixed keys"]) + 1:]
+    assert any("F10" in k for k, _ in fixed)
+    assert any(k == "Esc" and "MIDI Learn" in says for k, says in fixed)
+    assert any("Wheel" in k and "Zoom" in says for k, says in (r for r in rows if len(r) == 2))
+
+
+# --- The guard: no page code but the dispatcher checks a bindable key
+
+FIXED_LITERALS = {"Enter", "Escape", "Alt", "F10", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"}
+# whole handlers of Fixed keys: the menu bar's (menu navigation, the add menu's typing) and, until
+# #453 moves its keys onto the table, the Mapping pane's
+EXEMPT = ("  function onKey(e) {\n    const key = e.key;",           # menubar
+          "  function onKey(e) {\n    const k = e.key, ctrl")         # the Mapping pane (#453)
+DISPATCHER = ("function keyMatches(", "function keyDigit(", "const keyBindings = (() => {")
+
+
+def key_checks(text):
+    """Every comparison of a key event's key or code with a literal (or a regex), and every copy of
+    one into a variable to compare later, outside the dispatcher and the exempt handlers:
+    [(line, literal or None)]."""
+    spans = []
+    for start in EXEMPT + DISPATCHER:
+        at = text.index(start)
+        indent = start[:len(start) - len(start.lstrip())]
+        end = re.compile("\n" + indent + r"\}(?:\)\(\);)?\n")       # its closing brace (an IIFE's too)
+        spans.append((at, end.search(text, at).start()))
+    found = []
+    pattern = re.compile(r'\b(?:e|ev|event)\.(?:key|code)(?:\.toLowerCase\(\)|\.toUpperCase\(\))?'
+                         r'\s*[!=]==\s*"([^"]*)"|"([^"]*)"\s*[!=]==\s*(?:e|ev|event)\.(?:key|code)'
+                         r'|\.(?:test|exec)\((?:e|ev|event)\.(?:key|code)\)'
+                         r'|[^=!<>]=\s*(?:e|ev|event)\.(?:key|code)(?:\.to\w+\(\))?\s*[;,]')       # kept to compare later
+    for m in pattern.finditer(text):
+        if any(a <= m.start() < b for a, b in spans):
+            continue
+        literal = m.group(1) if m.group(1) is not None else m.group(2)
+        if literal in FIXED_LITERALS:
+            continue
+        found.append((text.count("\n", 0, m.start()) + 1, literal))
+    return found
+
+
+def test_no_page_code_outside_the_dispatcher_checks_a_bindable_key():
+    assert key_checks(page()) == []
+
+
+def test_the_guard_catches_a_key_check():
+    assert key_checks(page() + '\nfoo.onkeydown = e => { if (e.key === "Delete") go(); };\n') != []
+    assert key_checks(page() + '\nfoo.onkeydown = e => { if (e.key.toLowerCase() === "b") go(); };\n') != []
+    assert key_checks(page() + '\nfoo.onkeydown = e => { if (/^Digit/.test(e.code)) go(); };\n') != []
+    assert key_checks(page() + '\nfoo.onkeydown = e => { const k = e.key; if (k === "x") go(); };\n') != []

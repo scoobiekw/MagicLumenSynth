@@ -48,29 +48,15 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "pane_to_window", "layout_reset", "interface_size", "background_drag",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "log_folder", "about")
-OTHER_KEYS = [("Drag the background", "Draw a box in the node graph: the boxes it touches are selected; a click "
-                                     "there selects none (View > Background drag > Pan: drag to pan instead)"),
-              ("Shift+drag / Ctrl+drag", "Add the boxes it touches to the node graph's selection / take them out"),
-              ("Shift+click", "Add a box to the node graph's selection, or take it out (Ctrl+A: every box)"),
-              ("Drag a selected box", "Move every selected box with it (one undo step)"),
-              ("Middle-drag / Alt+drag", "Pan the node graph (the wheel zooms, F fits every box)"),
-              ("Double-click / Tab, Esc", "Open the node graph's Group, and go back out of it"),
-              ("Tab, then type", "Add a module, shader or Group at the pointer: the node graph's add menu, typing "
-                                 "searches it, Enter adds the best match (with the graph focused and no Group selected)"),
-              ("B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"),
-              ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
-              ("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
+# The Mapping pane's keys, which it still handles itself until #453 moves them onto keys.py
+OTHER_KEYS = [("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
               ("Tab", "The Mapping pane's next corner (Shift+Tab: the one before)"),
               ("Ctrl+Z / Ctrl+Y", "Undo / redo the Mapping pane's Mapping"),
               ("Del", "Remove the Mapping pane's current surface (while its view has the focus)"),
               ("E", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)"),
               ("T", "The Mapping pane's Mapping: its test card, on or off (test_card)")]
-# The Performing keys (#399): anywhere but a text field or a dialog (page.html performKey); the Bus
-# router they act on is the node graph's selected one, else the last one used (performRouter).
-PERFORMING_KEYS = [("Space", "Take on the selected Bus router (or the last one used)"),
-                   ("1 – 9", "Put that input on the Bus router's Preview"),
-                   ("Shift+1 – 9", "Cut that input to the Bus router's Program"),
-                   ("T", "Tap tempo (not while the Mapping view has the focus)")]
+SCOPE_NAMES = {keys.GLOBAL: "Global", keys.PERFORMING: "Performing", keys.NODE_GRAPH: "Node graph",
+               keys.MAPPING: "Mapping"}
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
 OPEN_PATCH_CONFIRM = "The patch running now has changes that aren't saved. Open another in its place, losing them?"
 SEPARATOR = {"separator": True}
@@ -302,10 +288,18 @@ def _help(ctx):
 
 
 def shortcuts():
-    """Help > Keyboard shortcuts' rows, [keys, what they do] or [heading]: the table of Actions'
-    (keys.py), then the keys their panes still handle themselves (#452, #453)."""
-    rows = [[", ".join(keys.display(b) for b in a["keys"]), a["label"]] for a in keys.table() if a["keys"]]
-    return rows + [list(k) for k in OTHER_KEYS] + [["Performing"]] + [list(k) for k in PERFORMING_KEYS]
+    """Help > Keyboard shortcuts' rows, [keys, what they do] or [heading]: the table of Actions
+    (keys.py) under their Scopes, the Mapping pane's own keys (until #453), the node graph's mouse
+    and the Fixed keys."""
+    rows = []
+    for scope in keys.SCOPES:
+        rows.append([SCOPE_NAMES[scope]])
+        rows += [[", ".join(keys.display(b) for b in a["keys"]), a["label"]]
+                 for a in keys.table() if a["scope"] == scope and a["keys"]]
+        if scope == keys.MAPPING:
+            rows += [list(k) for k in OTHER_KEYS]
+    return (rows + [["Mouse (node graph)"]] + [list(k) for k in keys.MOUSE]
+            + [["Fixed keys"]] + [list(k) for k in keys.FIXED])
 
 
 def build(window, ctx):
