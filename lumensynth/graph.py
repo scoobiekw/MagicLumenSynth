@@ -784,8 +784,9 @@ class Graph:
         return texture, KINDS.index(self._describe(source)[0])
 
     def bypassed(self, inst):
-        """Whether inst is bypassed now (the host's Bypass, manifest.BYPASS)."""
-        return inst.manifest.bypass and bool(inst.values.current(BYPASS))
+        """Whether inst is bypassed now (the host's Bypass, manifest.BYPASS); a stand-in for a module
+        the host can't supply always is (missing.py)."""
+        return inst.manifest.missing is not None or (inst.manifest.bypass and bool(inst.values.current(BYPASS)))
 
     def through(self, source):
         """The output (instance id, port) whose wire the output `source` shows this frame: itself,

@@ -245,6 +245,7 @@ from . import looks as looks_module
 from . import mapping as mapping_module
 from . import matrix as matrix_module
 from . import measure_triggers as measure_triggers_module
+from . import missing as missing_module
 from . import node_graph
 from . import patch as patch_file
 from . import perform as perform_module
@@ -271,6 +272,7 @@ from .link_clock import open_session
 from .manifest import MODULES_DIR
 from .manifest import QUANTIZE
 from .manifest import ManifestError
+from .manifest import NewerModule
 from .manifest import Registry
 from .measurements import Measurements
 from .messages import PREFIX
@@ -484,6 +486,12 @@ def _seed(seed, iid):
     return seed
 
 
+def _placeholder(m):
+    """Whether module m stands in for one the host can't supply: an FFGL plugin that isn't
+    installed (ffgl_sources.placeholder) or any other (missing.py)."""
+    return isinstance(m.plugin, ffgl.Missing) or m.missing is not None
+
+
 def _wired(wires):
     """({instance id: its input ports wired}, {instance id: its output ports wired}) of a patch's
     wires: what growing rows (a Router's inputs, a Matrix's outputs) grow to (Manifest.grown)."""
@@ -492,7 +500,7 @@ def _wired(wires):
         for end, found in (("to", ins), ("from", outs)):
             port = wire.get(end) if isinstance(wire, dict) else None
             if isinstance(port, (list, tuple)) and len(port) == 2 and isinstance(port[1], str):
-                found.setdefault(port[0], set()).add(port[1])
+                found.setdefault(port[0], {})[port[1]] = None     # in the patch's order
     return ins, outs
 
 
@@ -559,6 +567,8 @@ class Host:
         self.ffgl = ffgl_host.Pool()            # their running instances, kept across live edits
         self.ffgl.guard = self.plugins.loading  # an instance's start is written down, like a scan's load
         self.ffgl_hints = {}                    # FFGL module id -> what a patch keeps of it (hint)
+        self.unreadable = {}                    # shader module id -> why the text a patch carries can't be read
+        self.unread_text = {}                   # and that text, {version: embedded}, which saving keeps
         self.registry = Registry(module_dirs or (MODULES_DIR,), shader_dirs,
                                  lambda dirs: shader_sources.find(dirs) + self.plugins.modules())
         self.graph = None
@@ -765,7 +775,8 @@ class Host:
                                                      ranges=raw.get("range") if isinstance(raw.get("range"), dict) else None),
                                       name=str(raw.get("name", iid)), seed=seed,
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS},
-                                      kept=_kept(raw, m) if m.plugin is not None else {})
+                                      kept=_kept(raw, m) if m.plugin is not None or m.missing else {},
+                                      error=m.missing)     # a stand-in: bypassed, saying what is missing
             if m.id == mapping_module.MODULE and mapping_module.FIELD in raw:
                 instances[iid].extra[mapping_module.FIELD] = mapping_module.of(raw)     # checked by _grown
         for wire in patch.get("wires", []):
@@ -783,7 +794,7 @@ class Host:
         """A patch instance's module as it has it (Manifest.grown): its growing rows as wired
         (wired_in, wired_out: _wired's), and its per-item parameters, one set per item it holds (a
         Mapping's surfaces). Raises ManifestError."""
-        iid, m = raw.get("id"), self.module_of(raw)
+        iid, m = raw.get("id"), self.module_of(raw, wired_in.get(raw.get("id"), ()), wired_out.get(raw.get("id"), ()))
         items = {}
         if m.id == mapping_module.MODULE:
             try:
@@ -792,13 +803,23 @@ class Host:
                 raise ManifestError(f"instance {iid}'s mapping: {e}") from None
         return m.grown(wired_in.get(iid, ()), wired_out.get(iid, ()), items)
 
-    def module_of(self, raw):
+    def module_of(self, raw, inputs=(), outputs=()):
         """The module a patch instance names. An FFGL plugin's (ffgl_...) that isn't installed is a
         placeholder (one that says so if it stopped the host as it started last time); one installed
-        at another version is that version, with a note."""
+        at another version is that version, with a note. Any other the host can't supply (a shader
+        whose file and text are missing, a module it doesn't have; not a newer version of one it
+        has: NewerModule) is a stand-in, which the instance
+        is bypassed as (missing.py, scoobiekw/MagicLumenSynth#430), with the input and output port
+        ids the patch wires (`inputs`, `outputs`, in the patch's order)."""
         mid, version = raw.get("module"), raw.get("version")
         if not (isinstance(mid, str) and mid.startswith(ffgl_sources.PREFIX)):
-            return self.registry.get(mid, version)
+            try:
+                return self.registry.get(mid, version)
+            except ManifestError as e:
+                if not isinstance(mid, str) or not mid or isinstance(e, NewerModule):    # update to open it
+                    raise
+                why = missing_module.why(mid, version, e, self.unreadable.get(mid))
+                return missing_module.placeholder(mid, version, why, inputs, outputs)
         try:
             return self.registry.get(mid, version)
         except ManifestError:
@@ -830,8 +851,10 @@ class Host:
 
     def load_patch(self, patch, opened=True):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
-        can't run: a newer format or module version, an unknown module, a bad wire. The patch
-        that was running keeps running. opened: a patch opened, with nothing unsaved (unsaved());
+        can't run: a newer format or module version, a bad wire. The patch that was running keeps
+        running. An instance whose module the host can't supply (a shader whose file and text are
+        missing, an unknown module) doesn't stop it: it loads bypassed, its error saying what is
+        missing (missing.py, scoobiekw/MagicLumenSynth#430). opened: a patch opened, with nothing unsaved (unsaved());
         False for the running one loaded again (a new canvas size), which keeps what it had."""
         fmt = patch.get("format", PATCH_FORMAT)
         if not isinstance(fmt, int) or fmt > PATCH_FORMAT:
@@ -928,6 +951,8 @@ class Host:
                 m = inst.manifest
                 if m.shader is not None:
                     shaders.setdefault(m.id, {})[m.version] = shader_sources.embedded(m)
+                elif m.missing and m.version in self.unread_text.get(m.id, {}):    # as it came (#430)
+                    shaders.setdefault(m.id, {})[m.version] = copy.deepcopy(self.unread_text[m.id][m.version])
                 if isinstance(m.plugin, ffgl_sources.Plugin):
                     plugins[m.id] = ffgl_sources.hint(m)
                 elif m.plugin is not None:              # a placeholder keeps the hint it was given
@@ -946,15 +971,17 @@ class Host:
     def add_shaders(self, shaders):
         """Register the shaders a patch carries ({module id: {version: embedded}}: shader_sources),
         so it opens as it was made. One that can't be read is logged and left out (an instance
-        of it then can't load: the patch says which)."""
+        of it then loads as a stand-in, bypassed, that says why: missing.py)."""
         if not isinstance(shaders, dict):
             return
-        for versions in shaders.values():
+        for mid, versions in shaders.items():
             for raw in (versions.values() if isinstance(versions, dict) else ()):
                 try:
                     self.registry.add(shader_sources.from_embedded(raw, self.registry.shader_dirs))
                 except ManifestError as e:
                     log.warning("a shader the patch carries can't be read: %s", e)
+                    self.unreadable[mid] = str(e)       # what its instances say is missing (#430),
+                    self.unread_text.setdefault(mid, {}).update(copy.deepcopy(versions))   # saved back
 
     def add_plugin_hints(self, hints):
         """Keep what a patch says of the FFGL plugins it uses ({module id: hint}: ffgl_sources), for
@@ -967,10 +994,14 @@ class Host:
         of a plugin that has turned up stop being placeholders (the patch is rebuilt)."""
         with self.lock:
             self.registry.rescan()
-        if self.graph is not None and any(isinstance(i.manifest.plugin, ffgl.Missing)
-                                          for i in self.graph.instances.values()):
-            self.apply_edits([])
+        self._replace_placeholders()
         self._changed()
+
+    def _replace_placeholders(self):
+        """Rebuild the patch if it has placeholders (an FFGL plugin's, or a stand-in for a missing
+        module: missing.py), so those whose module has turned up become it."""
+        if self.graph is not None and any(_placeholder(i.manifest) for i in self.graph.instances.values()):
+            self.apply_edits([])
 
     def pick_plugin(self, path):
         """Copy an FFGL plugin file picked by hand into the plugins folder, and offer it
@@ -1031,6 +1062,7 @@ class Host:
             missing.extend(lost)
         with self.lock:
             self.registry.rescan()
+        self._replace_placeholders()            # an instance waiting for it becomes it (#430)
         self._changed()
         return m.id
 
@@ -2674,7 +2706,8 @@ class Host:
         raw = {i["id"]: i for i in edited["instances"]}
         picked = [c["param"] for g in groups_module.of(edited) for c in g.get("controls", [])]
         for iid, pid in picked + [e["param"] for e in perform_module.of(edited)]:
-            if self.module_of(raw[iid]).parameter(pid) is None:
+            m = self.module_of(raw[iid])
+            if not m.missing and m.parameter(pid) is None:      # a stand-in keeps the instance's (#430)
                 raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
 
     def undo(self):
@@ -3003,16 +3036,19 @@ class Host:
             if raw["id"] not in had and raw["id"] in HOST_IDS:
                 raise ManifestError(f"{raw['id']!r} is the host's own (its addresses), not an instance id")
         instances = self._instances(edited)
+        for iid, inst in instances.items():         # a stand-in only keeps the place of one a patch had (#430)
+            if iid not in had and inst.manifest.missing:
+                raise ManifestError(inst.manifest.missing)
         if threading.get_ident() != self._gl_thread:
             self._pending_edits.append((list(edits), label))
             return False
         old = self.graph
         for iid, inst in instances.items():
             was = old.instances.get(iid)
-            if was is not None and isinstance(was.manifest.plugin, ffgl.Missing) != isinstance(
-                    inst.manifest.plugin, ffgl.Missing):    # a placeholder became its plugin (or back):
+            if was is not None and _placeholder(was.manifest) != _placeholder(inst.manifest):
+                # a placeholder became its plugin or shader (or back): its values as the patch
                 inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)
-                # its values as the patch kept them (the placeholder had no parameters to carry)
+                # kept them (the placeholder had no parameters to carry)
             elif was is not None:
                 inst.values = old.instances[iid].values     # where it is: glides, rate positions
                 inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters

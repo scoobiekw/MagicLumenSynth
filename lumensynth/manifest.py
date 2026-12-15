@@ -192,6 +192,11 @@ class ManifestError(ValueError):
     """A manifest, or a patch's reference to a module, that the host can't use."""
 
 
+class NewerModule(ManifestError):
+    """A patch's reference to a version of a module newer than this MagicLumenSynth has: the patch
+    doesn't open (an instance of a module that is missing does, bypassed: missing.py)."""
+
+
 def version_key(version):
     return tuple(int(p) for p in version.split("."))
 
@@ -308,6 +313,7 @@ class Manifest:
     folder: tuple = field(default=(), compare=False)        # a shader's or plugin's submenus (shader_folders.place)
     history: tuple = ()         # (history.History, ...): the past frames its shader reads
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
+    missing: str = None         # a stand-in's: what is missing, its error (missing.py, #430)
 
     def __post_init__(self):
         own = any(p is not BYPASS and p.id.lower() == BYPASS.id for p in self.parameters)
@@ -949,7 +955,7 @@ class Registry:
         if version not in versions:
             have = ", ".join(sorted(versions, key=version_key))
             if _VERSION.match(str(version)) and version_key(version) > version_key(max(versions, key=version_key)):
-                raise ManifestError(f"this patch needs {module_id} {version}, newer than this MagicLumenSynth's "
-                                    f"({have}). Update MagicLumenSynth to open it")
+                raise NewerModule(f"this patch needs {module_id} {version}, newer than this MagicLumenSynth's "
+                                  f"({have}). Update MagicLumenSynth to open it")
             raise ManifestError(f"module {module_id!r} has no version {version} (this host has {have})")
         return versions[version]

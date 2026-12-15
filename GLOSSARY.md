@@ -355,7 +355,7 @@ Any module with a Picture input and a Picture output; it can sit anywhere in a c
 _Avoid_: filter, FX
 
 **Bypass**:
-The host's off switch on a module, the parameter `bypass`: while on, the module does no work and its main input goes on to its main output untouched (a source gives nothing). Every module that draws has it except an Output. It is kept in the patch, not in a Preset.
+The host's off switch on a module, the parameter `bypass`: while on, the module does no work and its main input goes on to its main output untouched (a source gives nothing). Every module that draws has it except an Output. It is kept in the patch, not in a Preset. An instance whose module is missing when its patch opens (a shader whose file is gone and whose text the patch doesn't carry, a module this build lacks) opens bypassed, its error saying what is missing, while the rest of the patch runs (scoobiekw/MagicLumenSynth#430).
 _Avoid_: mute, disable, solo; Mix at 0 (the Effect still runs)
 
 **Perform view**:
