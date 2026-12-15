@@ -3724,7 +3724,8 @@ const shaderManagerPanel = (() => {
   let picked = new Set();                   // the ids picked (#473); chosen: the one last clicked, described and added
   let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false, stale = false;   // stale: marked since the last look began
   const USED_AGAIN = 3000;                  // ms between asks of Used by while one is shown
-  let used = null, usedAt = 0, usedAsking = false, running = "";   // used: {id, text, tip} for the one described
+  let used = null, usedAt = 0, usedAsking = false, usedAgain = false;   // used: {id, text, tip} for the one described
+  let running = "", runningNow = "";        // the running patch's modules when Used by was last asked, and now
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   function build() {
     box = el("div", {className: "box", id: "shaders"});
@@ -3902,8 +3903,9 @@ const shaderManagerPanel = (() => {
   // Used by for the one described (#476): asked again only once the last ask has answered
   async function askUsed() {
     const id = chosen;
-    if (usedAsking || id === null) return;
-    usedAsking = true; usedAt = Date.now();
+    if (id === null) return;
+    if (usedAsking) { usedAgain = true; return; }   // asked again once this one answers
+    usedAsking = true; usedAgain = false; usedAt = Date.now(); running = runningNow;
     let r;
     try { r = await (await fetch("/api/used_by?id=" + encodeURIComponent(id))).json(); }
     catch (err) { r = {ok: false, error: err.message}; }
@@ -3914,14 +3916,15 @@ const shaderManagerPanel = (() => {
                       : {id, text: "Used by: " + (r.error || "can't tell"), tip: ""};
     const changed = !used || used.id !== next.id || used.text !== next.text || used.tip !== next.tip;
     used = next;
-    if (id !== chosen) askUsed();           // chosen another meanwhile
+    if (id !== chosen || usedAgain) askUsed();      // chosen another, or the running patch changed, meanwhile
     else if (changed) describe();
   }
   function update(s) {
     if (!box) build();
     if (box.offsetParent === null) { usedAt = 0; return; }  // not on screen: nothing to ask (Used by again as it opens)
-    const modules = (s.instances || []).map(i => i.module_id).sort().join(" ");
-    if (chosen !== null && (modules !== running || Date.now() - usedAt > USED_AGAIN)) { running = modules; askUsed(); }
+    runningNow = (s.instances || []).map(i => i.module_id).sort().join(" ");
+    const described = chosen !== null && picked.has(chosen) && (shown || []).some(e => e.id === chosen);
+    if (described && (runningNow !== running || Date.now() - usedAt > USED_AGAIN)) askUsed();
     const mods = (s.graph || {}).modules;
     if (mods && mods !== seen) {            // what is offered changed (a rescan, an import): ask again
       seen = mods;

@@ -12,9 +12,10 @@ Delete's warning (#477).
                            which needs no save) has it}, names sorted ignoring case
     text(used)             "Used by: 3 patches (Club, Dawn, Eve, …), 1 Group, 2 Presets and the
                            running patch" (NAMED patches named, then "…")
-    warning(used, kind)    Delete's (#477): text(used) and what happens to those patches: an ISF,
-                           Shadertoy or MilkDrop shader is carried in the patch, so they still open;
-                           a plugin (FFGL) isn't, so they open with a placeholder; "" if nothing uses it
+    warning(used, kind)    Delete's (#477): text(used) and what happens to what uses it: an ISF,
+                           Shadertoy or MilkDrop shader is carried in a patch, so patches still open;
+                           a plugin (FFGL) isn't, so patches and Groups open with a placeholder; just
+                           text(used) for a module of any other kind; "" if nothing uses it
 
 A patch or Group uses the modules its instances name (a replaced module counts as what replaced it,
 manifest.RENAMED), each once however many instances it has; a Preset is its module's, by folder.
@@ -33,6 +34,7 @@ from .store import Library
 PATCHES = "patches"                 # the Patches library, in the settings folder
 NAMED = 3                           # patches named in text(); the rest are counted
 PLUGINS = ("FFGL",)                 # kinds (shader_folders.KINDS) a patch doesn't carry
+CARRIED = ("ISF", "Shadertoy", "MilkDrop")  # kinds whose text a patch carries (host.py)
 NONE = {"patches": [], "groups": [], "presets": [], "running": False}
 
 
@@ -84,8 +86,14 @@ class Index:
             ids = [d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d))] if root else []
         except OSError:
             ids = []
-        found = {mid: Library(os.path.join(root, mid)).names() for mid in ids}
-        return {mid: names for mid, names in found.items() if names}
+        found = {}
+        for mid in ids:                     # a replaced module's Presets are what replaced it's
+            names = Library(os.path.join(root, mid)).names()
+            if names:
+                found.setdefault(RENAMED.get(mid, (mid,))[0], []).extend(names)
+        for names in found.values():
+            names.sort(key=str.lower)
+        return found
 
     def build(self):
         """Build the index again, reading only the files that are new or changed."""
@@ -143,8 +151,9 @@ def warning(used, kind):
     `used` uses: "" if nothing does."""
     if not (used["patches"] or used["groups"] or used["presets"] or used["running"]):
         return ""
-    if not used["patches"]:
-        return text(used) + "."
-    then = ("Those patches open with a placeholder for it." if kind in PLUGINS
-            else "Those patches still open: they carry the shader.")
-    return f"{text(used)}. {then}"
+    said = text(used) + "."
+    if kind in PLUGINS and (used["patches"] or used["groups"]):
+        return f"{said} Those patches and Groups open with a placeholder for it."
+    if kind in CARRIED and used["patches"]:
+        return f"{said} Those patches still open: they carry the shader."
+    return said

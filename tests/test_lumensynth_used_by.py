@@ -81,7 +81,10 @@ def test_a_damaged_or_odd_file_is_skipped(tmp_path):
 
 def test_a_replaced_module_counts_as_what_replaced_it(tmp_path):
     write(tmp_path / "patches" / "Old.json", patch("spout_out"))
-    assert used_by.Index(tmp_path).of("video_out")["patches"] == ["Old"]
+    write(tmp_path / "presets" / "spout_out" / "Wide.json", {"format": 1, "module": "spout_out", "params": {}})
+    write(tmp_path / "presets" / "video_out" / "Narrow.json", {"format": 1, "module": "video_out", "params": {}})
+    used = used_by.Index(tmp_path).of("video_out")
+    assert used["patches"] == ["Old"] and used["presets"] == ["Narrow", "Wide"]
 
 
 def test_it_is_built_again_after_saves_reading_only_the_files_that_changed(tmp_path, monkeypatch):
@@ -110,7 +113,11 @@ def test_the_delete_warning_says_what_happens_to_the_patches_by_kind():
         assert used_by.warning(used, kind) == (
             "Used by: 2 patches (Club, Dawn), 1 Group and the running patch. Those patches still open: they carry the shader.")
     assert used_by.warning(used, "FFGL") == (
-        "Used by: 2 patches (Club, Dawn), 1 Group and the running patch. Those patches open with a placeholder for it.")
+        "Used by: 2 patches (Club, Dawn), 1 Group and the running patch. Those patches and Groups open with a placeholder for it.")
+    grouped = {"patches": [], "groups": ["FX"], "presets": [], "running": False}
+    assert used_by.warning(grouped, "FFGL") == "Used by: 1 Group. Those patches and Groups open with a placeholder for it."
+    assert used_by.warning(grouped, "ISF") == "Used by: 1 Group."
+    assert used_by.warning(used, None) == "Used by: 2 patches (Club, Dawn), 1 Group and the running patch."   # not a shader
     assert used_by.warning({"patches": [], "groups": [], "presets": [], "running": False}, "ISF") == ""
 
 

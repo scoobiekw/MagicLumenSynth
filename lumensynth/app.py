@@ -608,6 +608,7 @@ class App:
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self._shaders = None                    # the Shader manager's list: ((the registry, its revision, folder), entries)
         self._used_by = None                    # the Shader manager's Used by index (used_by.Index), made when first asked
+        self._used_by_lock = threading.Lock()   # one made at a time, whichever page asks
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.gamepad = None
         self.oscquery = None
@@ -1235,17 +1236,19 @@ class App:
         is now, saved or not: {"ok", "patches", "groups", "presets", "running", "text", "warning"}."""
         module_id = str(module_id or "")
         folder = None if host.folder is None else str(host.folder)
-        if self._used_by is None or self._used_by.folder != folder:
-            self._used_by = used_by.Index(folder)       # built as it is made
-        else:
-            self._used_by.build()
+        with self._used_by_lock:
+            if self._used_by is None or self._used_by.folder != folder:
+                self._used_by = used_by.Index(folder)   # built as it is made
+            else:
+                self._used_by.build()
+            index = self._used_by
         with host.lock:
             running = {i.manifest.id for i in host.graph.instances.values()} if host.graph is not None else set()
             try:
                 kind = shader_folders.kind(host.registry.get(module_id))
             except ValueError:                          # ManifestError: no such module
                 kind = None
-        used = self._used_by.of(module_id, running)
+        used = index.of(module_id, running)
         return {"ok": True, **used, "text": used_by.text(used), "warning": used_by.warning(used, kind)}
 
     @needs_host
