@@ -561,9 +561,10 @@ class Host:
         link_session(): opens Ableton Link's session the first time Link is switched on
         (link_clock.open_session by default; the App gives its clock; tests give a fake).
         shader_dirs: where ISF and Shadertoy shaders are found (shader_sources.py); by default the
-        settings folder's Shaders/ISF and Shaders/Shadertoy, none without a settings folder.
-        plugin_dirs: where FFGL plugins are found (ffgl_sources.py); by default the settings
-        folder's Shaders/FFGL, none without a settings folder. With a settings folder, its
+        Shaders folder's ISF, Shadertoy and MilkDrop (shader_folders.root), following it when it
+        moves (set_shaders_folder); none without a settings folder.
+        plugin_dirs: where FFGL plugins are found (ffgl_sources.py); by default the Shaders
+        folder's FFGL, none without a settings folder. With a settings folder, its
         Shaders folder is set up first (shader_import.prepare: the old layout moved in).
         projectors: the Mappings' projector windows (projectors.Projectors); by default none
         open (headless) until the app enables them; tests give one with a stand-in for GLFW."""
@@ -572,6 +573,7 @@ class Host:
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
         if folder is not None:
             shader_import.prepare(folder)
+        self._own_shader_dirs = shader_dirs is None      # the Shaders folder's: they follow it (set_shaders_folder)
         if shader_dirs is None:
             shader_dirs = shader_sources.shader_dirs(folder) if folder is not None else ()
         if plugin_dirs is None and folder is None:
@@ -1063,10 +1065,38 @@ class Host:
             settings_module.remove_folder(self.folder, "import", path)
             return
         where = Path(os.path.abspath(str(path).strip().strip('"') or "."))
-        shaders = Path(os.path.abspath(self.folder)) / shader_folders.ROOT
+        shaders = Path(os.path.abspath(shader_folders.root(self.folder)))
         if where == shaders or shaders in where.parents or where in shaders.parents:
             raise ManifestError(f"{where} is where the shaders are kept, or holds it: pick a folder outside it")
         settings_module.add_folder(self.folder, "import", path)
+
+    def shaders_folder(self):
+        """The Shaders folder (shader_folders.root): {"path", "default", "set": whether one is set
+        in File > Settings}, or None without a settings folder."""
+        if self.folder is None:
+            return None
+        return {"path": os.path.abspath(shader_folders.root(self.folder)),
+                "default": os.path.abspath(shader_folders.default_root(self.folder)),
+                "set": settings_module.read_shaders_folder(self.folder) is not None}
+
+    def set_shaders_folder(self, path, move=True):
+        """File > Settings' Shaders folder (scoobiekw/MagicLumenSynth#266): keep shaders and plugins
+        in `path` ("": the default), moving what the old one holds there (move) or not
+        (shader_import.relocate), then look for them again there. Patches name shaders by module id,
+        so they find them where they are now. Returns {"root", "moved": how many files, "left":
+        [those that weren't]}. Raises ManifestError without a settings folder, ValueError for a
+        folder that won't do, OSError for one that can't be made."""
+        if self.folder is None:
+            raise ManifestError("there is no settings folder to keep the Shaders folder in")
+        out = shader_import.relocate(self.folder, path, move)
+        self.plugins.moved(out["moved"])        # what the FFGL cache knows of each plugin goes with it
+        with self.lock:
+            if self._own_shader_dirs:
+                self.registry.shader_dirs = tuple(shader_sources.shader_dirs(self.folder))
+            self.registry.rescan(fresh=True)    # the files the modules were read from moved
+        self._replace_placeholders()
+        self._changed()
+        return {"root": out["root"], "moved": len(out["moved"]), "left": out["left"]}
 
     def import_folders(self):
         """The folders added by hand for File > Import shaders to look in: [str]."""
@@ -1110,7 +1140,7 @@ class Host:
 
     def add_shader(self, filename, text, extra=None, missing=None):
         """Keep a shader (an ISF `.fs`, a Shadertoy `.json`: its export, or shader_sources.pasted
-        tabs, or a MilkDrop `.milk` / `.milk2` preset) in the settings folder's Shaders/<kind> and offer it as a module; returns its module id.
+        tabs, or a MilkDrop `.milk` / `.milk2` preset) in the Shaders folder's <kind> (shader_folders.folders) and offer it as a module; returns its module id.
         extra: {file name: bytes}, an ISF shader's .vs and IMPORTED images, or the images a preset's
         shaders read (shader_sources.add). The names of images a preset reads that couldn't be kept
         are added to the list `missing`, if given.

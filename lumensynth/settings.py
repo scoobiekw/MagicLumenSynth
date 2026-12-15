@@ -15,7 +15,8 @@ Blackout fades over (read_blackout, write_blackout: blackout.py); dmx.json and
 audio.json, DMX in's and audio in's settings (read_dmx, read_audio); folders.json, the folders
 added by hand: "ffgl", those File > FFGL plugins scans beside the Shaders folder's FFGL, and
 "import", those File > Import shaders looks in beside the usual places (read_folders,
-write_folders). store.py reads and writes what else is kept here.
+write_folders), and "shaders", the Shaders folder when one is set in File > Settings
+(read_shaders_folder, write_shaders_folder: shader_folders.root). store.py reads and writes what else is kept here.
 """
 import copy
 import os
@@ -68,6 +69,7 @@ AUDIO_TRIM = (-24.0, 24.0)
 AUDIO_EDGES = (10.0, 24000.0)
 FOLDERS = "folders.json"
 FOLDER_KINDS = ("ffgl", "import")          # the lists of folders added by hand (read_folders)
+SHADERS_FOLDER = "shaders"                  # folders.json's Shaders folder, when set (read_shaders_folder)
 
 
 def config_dir(env=None, platform=None, create=True):
@@ -431,6 +433,34 @@ def remove_folder(folder, kind, path):
     key = os.path.normcase(os.path.abspath(str(path).strip().strip('"')))
     return write_folders(folder, kind, [f for f in read_folders(folder, kind)
                                         if os.path.normcase(os.path.abspath(f)) != key])
+
+
+def read_shaders_folder(folder):
+    """The Shaders folder set in File > Settings (folders.json's "shaders"): str, or None for the
+    default, the settings folder's Shaders (shader_folders.root; a damaged file, or no settings
+    folder: the default too)."""
+    if folder is None:
+        return None
+    try:
+        got = read_json(os.path.join(folder, FOLDERS), {}).get(SHADERS_FOLDER)
+    except (OSError, ValueError, AttributeError):
+        return None
+    return got if isinstance(got, str) and got.strip() else None
+
+
+def write_shaders_folder(folder, path):
+    """Keep the Shaders folder (read_shaders_folder): an absolute path, or None for the default."""
+    file = os.path.join(folder, FOLDERS)
+    try:
+        doc = read_json(file, {})
+    except (OSError, ValueError):
+        doc = {}
+    doc = dict(doc) if isinstance(doc, dict) else {}
+    doc.pop(SHADERS_FOLDER, None)
+    if path:
+        doc[SHADERS_FOLDER] = os.path.abspath(str(path))
+    write_json(file, doc)
+    return doc.get(SHADERS_FOLDER)
 
 
 class Session:

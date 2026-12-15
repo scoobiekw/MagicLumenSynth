@@ -210,7 +210,12 @@ HTTP API (JSON in and out):
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS); "blackout": {"beats"} (settings.read_blackout),
-                              "blackout_default", "blackout_range"}
+                              "blackout_default", "blackout_range"; "shaders_folder": {"path",
+                              "default", "set"} (Host.shaders_folder), or null without one}
+  POST /api/shaders_folder    {"path", "move"}: keep shaders and plugins in that folder ("": the
+                              default), moving what the old one holds there (move) or not, and
+                              look for them there (Host.set_shaders_folder); {"ok", "root", "moved",
+                              "left", "shaders_folder"} or {"ok": false, "error"}
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
@@ -906,7 +911,8 @@ class App:
                 "quality_levels": [{"id": k, "name": q.name, "says": q.says} for k, q in quality.LEVELS.items()],
                 "blackout": (dict(self.host.blackout_setting) if self.host is not None
                              else settings.read_blackout(self.folder)),
-                "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS)}
+                "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS),
+                "shaders_folder": self.host.shaders_folder() if self.host is not None else None}
 
     def save_settings(self, body):
         """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
@@ -1128,6 +1134,18 @@ class App:
             return {"ok": False, "error": str(e), "added": host.import_folders()}
         except OSError as e:
             return {"ok": False, "error": f"couldn't copy them in: {e}", "added": host.import_folders()}
+
+    @needs_host
+    def shaders_folder(self, host, body=None):
+        """File > Settings' Shaders folder (POST /api/shaders_folder: Host.set_shaders_folder)."""
+        body = body or {}
+        try:
+            out = host.set_shaders_folder(str(body.get("path") or ""), bool(body.get("move", True)))
+        except ValueError as e:                             # ManifestError is a ValueError
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            return {"ok": False, "error": f"couldn't use that folder: {e}"}
+        return {"ok": True, **out, "shaders_folder": host.shaders_folder()}
 
     @needs_host
     def ffgl(self, host, body=None):
@@ -1789,6 +1807,8 @@ def _handler(app):
                 return self._json(app.add_shader(body))
             if path == "/api/import_shaders":
                 return self._json(app.import_shaders(body))
+            if path == "/api/shaders_folder":
+                return self._json(app.shaders_folder(body))
             if path == "/api/ffgl":
                 return self._json(app.ffgl(body))
             if path == "/api/graph/tidy":

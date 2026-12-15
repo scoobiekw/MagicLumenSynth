@@ -920,23 +920,29 @@ class Registry:
         self.shader_dirs, self._find = tuple(shader_dirs), find
         self.rescan()
 
-    def rescan(self):
+    def rescan(self, fresh=False):
         """Find the shaders in shader_dirs again (one was added or changed): new ones join, and
-        what a new instance of each gets is its file as it is now. Those a patch carries stay."""
+        what a new instance of each gets is its file as it is now. Those a patch carries stay.
+        fresh: what is found replaces what was had of the same id and version, as after the
+        Shaders folder moved (shader_import.relocate), when the files it read are elsewhere."""
         self._current, self._folder = {}, {}
         for m in (self._find(self.shader_dirs) if self._find else ()):
             try:
-                self.add(m)
+                self.add(m, replace=fresh)
                 self._folder.setdefault(m.id, m.folder)
             except ManifestError as e:          # a shader or plugin can't take a module's id: passed over
                 log.warning("passed over a shader or plugin: %s", e)
 
-    def add(self, m):
+    def add(self, m, replace=False):
         """Add a module (a shader's, shader_sources.py, or an FFGL plugin's, ffgl_sources.py); the
-        first of an id becomes its current."""
+        first of an id becomes its current. replace: it takes the place of one of its id and
+        version already had (rescan's fresh)."""
         if not m.hosted or any(not v.hosted for v in self._modules.get(m.id, {}).values()):
             raise ManifestError(f"a shader or plugin can't take the id of the module {m.id!r}")
-        self._modules.setdefault(m.id, {}).setdefault(m.version, m)
+        versions = self._modules.setdefault(m.id, {})
+        if replace and m.id not in self._current:       # the first found of its id, as rescan goes
+            versions[m.version] = m
+        versions.setdefault(m.version, m)
         if m.hosted:
             self._current.setdefault(m.id, m.version)
         return self._modules[m.id][m.version]
