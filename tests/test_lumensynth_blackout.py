@@ -6,7 +6,6 @@ TouchOSC layout's button; never kept in the patch.
 The fade's level is tested on blackout.Blackout alone; what the Outputs send through the headless
 Host seam (the GL tests skip without an OpenGL 3.3 context; CI runs them on Linux's Mesa llvmpipe)."""
 import os
-import re
 import sys
 
 import pytest
@@ -18,6 +17,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import keys  # noqa: E402
 from lumensynth import menu  # noqa: E402
 from lumensynth import osc  # noqa: E402
 from lumensynth import settings  # noqa: E402
@@ -86,28 +86,28 @@ def test_the_fade_is_a_setting_kept_in_the_settings_folder(tmp_path):
 # --- Help lists it
 
 def test_help_lists_the_key_and_the_osc_address():
-    assert any(k == "Ctrl+Shift+B" and "Blackout" in says for k, says in menu.OTHER_KEYS)
+    assert keys.keys_of("blackout") == ["Ctrl+Shift+B"] and keys.BY_ID["blackout"].scope == keys.GLOBAL
+    assert any(k == "Ctrl+Shift+B" and "Blackout" in says for k, says in menu.shortcuts())
     assert any(line.startswith("/lumensynth/blackout") for line in osc.ADDRESS_HELP)
 
 
-def test_the_page_toggles_it_on_ctrl_shift_b_whatever_has_the_focus():
+def test_the_page_toggles_it_by_the_key_tables_blackout_action():
     with open(PAGE, encoding="utf-8") as f:
         page = f.read()
-    # a capture-phase listener on the document, as Ctrl+Shift+D's: it runs before any pane's own
-    found = re.search(r'document\.addEventListener\("keydown", e => \{[^}]*?e\.key\.toLowerCase\(\) === "b"'
-                      r'[^}]*?e\.shiftKey[^}]*?send\(CFG\.control\.blackout\)', page, re.S)
-    assert found, "no Ctrl+Shift+B handler that sends CFG.control.blackout"
+    # the Global scope's dispatcher (keyBindings: capture phase, before any pane's own) runs it
+    assert 'keyBindings.on("blackout", () => send(CFG.control.blackout));' in page
     assert 'id="blackoutBadge"' in page
 
 
 def test_a_full_screen_windows_key_callback_takes_ctrl_shift_b_and_d():
     class Glfw:
-        MOD_CONTROL, MOD_SHIFT, KEY_D, KEY_B, PRESS = 2, 1, 68, 66, 1
+        MOD_SHIFT, MOD_CONTROL, MOD_ALT, MOD_SUPER, KEY_D, KEY_B, PRESS = 1, 2, 4, 8, 68, 66, 1
     calls = []
     on_key = _toggle_key(Glfw, lambda: calls.append("d"), lambda: calls.append("b"))
     on_key(None, Glfw.KEY_B, 0, Glfw.PRESS, 3)
     on_key(None, Glfw.KEY_D, 0, Glfw.PRESS, 3)
     on_key(None, Glfw.KEY_B, 0, Glfw.PRESS, 2)              # Ctrl+B alone: nothing
+    on_key(None, Glfw.KEY_B, 0, Glfw.PRESS, 7)              # Ctrl+Alt+Shift+B: not it either
     assert calls == ["b", "d"]
 
 

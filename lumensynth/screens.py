@@ -28,6 +28,8 @@ import threading
 import time
 from collections import namedtuple
 
+from . import keys
+
 SCALINGS = ("fit", "fill", "stretch", "one_to_one")
 SENDER = "Magic LumenSynth Full Screen {owner}"     # the Spout name a Full Screen shares its frame as
 LIST_EVERY = 1.0        # s between looks at the displays (plugged in, unplugged, moved)
@@ -394,15 +396,14 @@ class _Window:
 
 
 def _toggle_key(glfw, on_toggle, on_blackout=None):
-    """A GLFW key callback: Ctrl+Shift+D (Resolume's "disable outputs") calls on_toggle,
-    Ctrl+Shift+B (the master Blackout) on_blackout."""
+    """A GLFW key callback for the table's (keys.py) outputs_toggle (Ctrl+Shift+D, Resolume's
+    "disable outputs"), which calls on_toggle, and blackout (Ctrl+Shift+B), on_blackout."""
     def on_key(window, key, scancode, action, mods):
-        wanted = glfw.MOD_CONTROL | glfw.MOD_SHIFT
-        if action != glfw.PRESS or mods & wanted != wanted:
+        if action != glfw.PRESS:
             return
-        if key == glfw.KEY_D:
+        if keys.glfw_matches("outputs_toggle", glfw, key, mods):
             on_toggle()
-        elif key == glfw.KEY_B and on_blackout is not None:
+        elif on_blackout is not None and keys.glfw_matches("blackout", glfw, key, mods):
             on_blackout()
     return on_key
 

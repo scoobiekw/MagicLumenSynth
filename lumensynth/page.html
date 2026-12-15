@@ -2288,6 +2288,55 @@ function renderFps(f) {
     : `  ·  ${f.actual.toFixed(1)} / ${f.target} fps${f.setting === "auto" ? " (auto)" : ""}  ·  render ${f.render_ms.toFixed(1)} / ${(1000 / f.target).toFixed(1)} ms`;
 }
 
+// Keys (#204, docs/adr/0010): every bound key comes from the host's table of Actions (keys.py,
+// sent with the menu: menu.py build's "keys"); a handler registers by Action id (keyBindings.on)
+// and one dispatcher runs it. So far the Global scope's (whatever has the focus, a text field
+// too); the panes' keys join it in #452 and #453. An Action with no handler of its own runs the
+// menu item of that action, if this window's menu has it, enabled.
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
+function isTyping(t) {      // a field the key types into: no pane's or Performing key acts there
+  return !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
+}
+// Whether a keydown is `binding` (keys.py: "Mod+Shift+S"): exactly its modifiers held (Mod: Cmd
+// on a Mac, else Ctrl); a letter by the character, a digit by the key (top row or number pad),
+// a named key by e.code. A letter goes by its place (e.code) only on a layout whose key isn't a
+// Latin letter (Russian, Greek), as the browsers' own Ctrl+C does.
+function keyMatches(binding, e, mac) {
+  const parts = binding.split("+"), key = parts.pop(), has = m => parts.includes(m);
+  const ctrl = has("Ctrl") || (has("Mod") && !mac), meta = has("Meta") || (has("Mod") && mac);
+  if (!!e.ctrlKey !== ctrl || !!e.metaKey !== meta || !!e.altKey !== has("Alt") || !!e.shiftKey !== has("Shift")) return false;
+  if (/^[A-Z]$/.test(key)) {                // a layout without Latin letters: by the key's place
+    return /^[a-z]$/i.test(e.key || "") ? e.key.toUpperCase() === key : e.code === "Key" + key;
+  }
+  if (/^[0-9]$/.test(key)) return e.code === "Digit" + key || e.code === "Numpad" + key;
+  return e.code === key;
+}
+// The id of the Action in `table` (keys.py's) that a keydown runs among `scopes`, or null. A held
+// key's repeats run only an Action that repeats.
+function keyAction(table, e, scopes, mac) {
+  for (const a of table) {
+    if (scopes.includes(a.scope) && (!e.repeat || a.repeats) && a.keys.some(k => keyMatches(k, e, mac))) return a.id;
+  }
+  return null;
+}
+const keyBindings = (() => {
+  const handlers = {};
+  let table = [];
+  function onKey(e) {
+    const id = keyAction(table, e, ["global"], MAC);
+    if (!id) return;
+    const ran = handlers[id] ? (handlers[id](e), true) : menubar.runAction(id);
+    if (ran === false) return;              // not in this window's menu (a pane window's Ctrl+S)
+    e.preventDefault();
+    e.stopPropagation();                    // not a pane's key too (the node graph's B under Ctrl+Shift+B)
+  }
+  return {
+    on(id, fn) { handlers[id] = fn; },
+    set(t) { table = t || []; },
+    start() { addEventListener("keydown", onKey, true); },     // capture: before any pane's own
+  };
+})();
+
 // The Performing keys (#399; menu.py PERFORMING_KEYS lists them in Help > Keyboard shortcuts):
 // Space takes on a Bus router, 1-9 put an input on its Preview, Shift+1-9 cut one to its Program
 // (at its quantize point, as its buttons do), T taps the tempo. Each sends what the page's own
@@ -2301,7 +2350,7 @@ let lastBusRouter = null;       // the Bus router selected or used last (perform
 function performKey(e, router) {           // router: the Bus router's instance (state's), or null
   const t = e.target;
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return null;
-  if (/INPUT|SELECT|TEXTAREA/.test(t.tagName) || t.isContentEditable || (t.closest && t.closest("dialog"))) return null;
+  if (isTyping(t) || (t.closest && t.closest("dialog"))) return null;
   if (e.code === "KeyT" && !e.shiftKey) return t.closest && t.closest(".map-stage") ? null : [CFG.control.tap];
   if (!router) return null;
   if (e.code === "Space" && !e.shiftKey) return [paramAddress(router.id, "take"), 1];
@@ -2385,19 +2434,10 @@ async function boot() {
   $("tap").onclick = () => send(CFG.control.tap);
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
-  document.addEventListener("keydown", e => {         // Full Screen off, and on again (Resolume's key)
-    if (e.key.toLowerCase() === "d" && e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey) {
-      e.preventDefault();
-      send(CFG.control.fullscreen_toggle);
-    }
-  }, true);
-  document.addEventListener("keydown", e => {         // the Blackout (#433), whatever has the focus
-    if (e.key.toLowerCase() === "b" && e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey && !e.repeat) {
-      e.preventDefault();
-      e.stopPropagation();                            // not a pane's B (the node graph's Bypass)
-      send(CFG.control.blackout);
-    }
-  }, true);
+  keyBindings.set(CFG.keys);                          // until the menu brings it, kept fresh
+  keyBindings.on("outputs_toggle", () => send(CFG.control.fullscreen_toggle));     // Resolume's key
+  keyBindings.on("blackout", () => send(CFG.control.blackout));
+  keyBindings.start();
   $("blackoutBadge").onclick = () => send(CFG.control.blackout);
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };
   showMidiLearn();
@@ -2442,7 +2482,7 @@ const menubar = (() => {
   let model = null, open = [], tops = [];       // open: the menus shown, outermost first: {ul, items, index}
   let search = null;                        // a searchable popup's (#435): {all: its items, query, x, y}
   const MAX_FOUND = 30;
-  const load = async () => { model = await api(`/api/menu?window=${encodeURIComponent(WINDOW)}`); return model; };
+  const load = async () => { model = await api(`/api/menu?window=${encodeURIComponent(WINDOW)}`); keyBindings.set(model.keys); return model; };
   const shown = items => (items || []).filter(i => !i.app_window || inApp());
   const moved = e => e.movementX || e.movementY;      // a real move, not the page changing under a still mouse
   function drawTops() {
@@ -2547,14 +2587,7 @@ const menubar = (() => {
     const key = e.key;
     altAlone = key === "Alt" && !e.repeat;
     if (!open.length) {
-      if (key === "F10") { e.preventDefault(); openTop(0); return; }
-      const combo = (e.ctrlKey || e.metaKey ? "Ctrl+" : "") + (e.shiftKey ? "Shift+" : "") +
-                    (key.length === 1 ? key.toUpperCase() : key);
-      const action = SHORTCUT_ACTIONS[combo];
-      const it = action && findAction(action);  // only what this window's menu has
-      if (!it || (it.app_window && !inApp()) || it.enabled === false) return;
-      e.preventDefault();
-      run(it);
+      if (key === "F10") { e.preventDefault(); openTop(0); }
       return;
     }
     const level = open[open.length - 1], top = open[0].top;
@@ -2581,8 +2614,15 @@ const menubar = (() => {
       else if (top != null) openTop((top - 1 + tops.length) % tops.length);
     } else if (key === "Enter" || key === " ") { e.preventDefault(); choose(level, level.index); }
   }
-  // the menu's shortcuts (menu.py shows them); Delete is the node graph pane's own key
-  const SHORTCUT_ACTIONS = {"Ctrl+N": "patch_new", "Ctrl+S": "save", "Ctrl+Shift+S": "save_as", "F11": "fullscreen"};
+  // A key's Action (keyBindings) that is this window's menu item: run it as a click would, if it
+  // has it, enabled; false if not.
+  function runAction(action) {
+    const it = findAction(action);
+    if (!it || (it.app_window && !inApp()) || it.enabled === false) return false;
+    closeAll();
+    run(it);
+    return true;
+  }
   function findAction(action, items) {      // the item an action's shortcut stands for (its confirm, its args)
     for (const it of items || (model ? model.menus.flatMap(m => m.items) : [])) {
       if (it.action === action) return it;
@@ -3197,7 +3237,7 @@ const menubar = (() => {
     if (opts && opts.search) search = {all: items, query: "", x, y};
     show(items, x, y, null);
   }
-  return {start, refresh, popup, dialog, editShaderCode};
+  return {start, refresh, popup, dialog, editShaderCode, runAction};
 })();
 // ---------------------------------------------------------------- updates
 // The update check (updater.py) runs in the host when the app starts, on its own thread; the main
@@ -5639,7 +5679,7 @@ const graphPane = (() => {
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
     // Tab opens the selected Group, else the add menu at the pointer, ready to type (#435); Esc goes back out of a Group
     view.addEventListener("keydown", e => {
-      if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Tab" && !e.shiftKey && selected.size === 1 && groupById([...selected][0])) {
         e.preventDefault(); e.stopPropagation(); openGroup([...selected][0]);
       } else if (e.key === "Tab" && !e.shiftKey && graph) {
@@ -5647,13 +5687,13 @@ const graphPane = (() => {
       } else if (e.key === "Escape" && opened) { e.preventDefault(); e.stopPropagation(); openGroup(null); }
     });
     view.addEventListener("keydown", e => {
-      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+      if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !isTyping(e.target)) {
         e.preventDefault(); e.stopPropagation(); fitAll();
       }
     });
     root.addEventListener("keydown", e => {   // the pane's own Undo and Redo (a Mapping's are its pane's)
       const k = e.key.toLowerCase();
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTyping(e.target)) return;
       if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
       else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
     });
@@ -5700,15 +5740,15 @@ const graphPane = (() => {
     });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
-          && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
+          && !isTyping(e.target)) { e.preventDefault(); removeSelected(); }
       else if (e.key.toLowerCase() === "b" && !e.ctrlKey && !e.metaKey && !e.altKey && selected.size
-               && root.closest("#tiles") && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+               && root.closest("#tiles") && !isTyping(e.target)) {
         e.preventDefault(); bypassSelected();         // #397: in and out with one key
       }
     });
     // Copy, Paste and Duplicate while the graph has the focus (elsewhere the keys are the page's)
     view.addEventListener("keydown", e => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTyping(e.target)) return;
       const k = e.key.toLowerCase();
       if (k === "c" && !e.shiftKey) { e.preventDefault(); copySelected(); }
       else if (k === "d" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); duplicateSelected(); }
