@@ -334,7 +334,8 @@ python -m lumensynth --patch patches/magic_moire_studio.json
 | Spacing (px at the output size) | `spacing`: px ÷ the canvas's long side (84 px at 2160 = 0.0389) |
 | Offset X / Y (px) | `offset_x` / `offset_y`: px ÷ the canvas's long side |
 | Colour `#rrggbbaa` | `color` `#rrggbb` and `opacity` 0..1 |
-| Spiral curl: clockwise / counterclockwise | `curl` -1 / 1. The Studio's default, follow spin, has no equivalent yet: the patch sets each layer's curl to where follow spin settles for its spin (A turns clockwise, so -1) |
+| Spiral curl: follow spin (the default) | `follow_spin` on (both layers), with `curl_ease` (the Studio's 5 s reversal) and `curl_trail` (its 0.5 turns) |
+| Spiral curl: clockwise / counterclockwise | `follow_spin` off, `curl` -1 / 1 |
 | Blend mode | `blend`'s `mode`: the same six modes, the same maths (MoireField.glsl) |
 | Show layer B off | `blend`'s `crossfade` 0 (A alone); 0.5 shows both at full |
 | Sender name | `live`'s `sender` |
