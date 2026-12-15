@@ -57,6 +57,12 @@
   .banner:empty { display: none; }
   #updateBanner button, #firstRun button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
+  /* File > Settings' tabs (#494) */
+  dialog .settings-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  dialog .settings-tab { background: none; color: var(--dim); border: 1px solid transparent; border-bottom: 0;
+                         border-radius: 4px 4px 0 0; padding: 4px 12px; }
+  dialog .settings-tab.active { color: var(--text); background: #22262d; border-color: var(--line); }
+  dialog .settings-panel { min-width: 640px; }
   #keysDialog { max-height: 85vh; overflow: auto; min-width: 620px; }
   #keysDialog .dim { color: var(--dim); font-size: 12px; }
   #keysDialog .keys-table td { vertical-align: top; padding: 2px 6px; }
@@ -495,7 +501,8 @@
       <h2>Master clock</h2>
       <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span class="beat-label" title="The master clock's bar, and the beat in it">bar <span id="clockBar">-</span> beat <span id="beat">-</span></span><span id="pulse"></span></div>
       <div class="clock-source" title="The source leading the master clock. Which leads when several are there: File > Settings > Clock sources">
-        Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span></div>
+        Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span>
+        <button class="small" id="clockOrder" title="Which source leads when several are there: File > Settings > Clock sources">Order…</button></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <button id="tap" title="Tap tempo">Tap</button>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
@@ -2109,6 +2116,21 @@ function renderClock(c) {
 }
 const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");
 
+// File > Settings' tabs (scoobiekw/MagicLumenSynth#494): each section of the dialog is in one of them.
+function settingsTabs() {
+  return [{name: "Connections", sections: ["Ports", "OSC feedback goes to", "Clock sources"]},
+          {name: "Rendering", sections: ["Frame rate", "Quality"]},
+          {name: "Performing", sections: ["Blackout", "Keys"]},
+          {name: "Files and memory", sections: ["Shaders folder", "History memory"]}];
+}
+// The tab File > Settings opens at: the one holding `section` when that names one (a place that
+// points at it: File > Settings > Clock sources), else `kept`, the one opened last, while it is
+// still one, else the first.
+function settingsTabAt(section, kept) {
+  const tabs = settingsTabs();
+  return (tabs.find(t => t.sections.includes(section)) || tabs.find(t => t.name === kept) || tabs[0]).name;
+}
+
 // File > Settings > Clock sources: which leads the master clock when several are there, in order
 // (tap tempo always last). A change applies at once and is kept in the patch, as the clock is.
 function clockSources() {
@@ -2560,6 +2582,7 @@ async function boot() {
   for (let n = 1; n <= CFG.max_beats_per_bar; n++) $("beatsPerBar").append(new Option(n, n));
   $("beatsPerBar").onchange = e => send(CFG.control.beats_per_bar, Number(e.target.value));
   $("tap").onclick = () => send(CFG.control.tap);
+  $("clockOrder").onclick = () => menubar.settings("Clock sources");
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
   keyBindings.set(CFG.keys);                          // until the menu brings it, kept fresh
@@ -3059,15 +3082,41 @@ const menubar = (() => {
   // may take (settings.read_history), the Quality (settings.read_quality) and the beats the Blackout
   // fades over (settings.read_blackout), which take effect at once. Last, the Shaders folder
   // (Host.shaders_folder, scoobiekw/MagicLumenSynth#266): a new one asks whether to move what the
-  // old one holds there (shaderFolderDialog).
-  async function settingsDialog() {
+  // old one holds there (shaderFolderDialog). Each section is in one of the tabs (settingsTabs,
+  // #494): buttons, so Tab reaches them and Enter or Space opens one. `at`, a section's name,
+  // opens its tab; else the tab opened last in this browser (localStorage), else the first.
+  async function settingsDialog(at) {
     const st = await api("/api/settings");
+    const tabs = settingsTabs(), panels = {}, buttons = {}, KEPT = "lumensynth.settings.tab";
+    const bar = Object.assign(document.createElement("div"), {className: "settings-tabs"});
+    const box = document.createElement("div");
+    box.append(bar);
+    const openTab = name => {
+      localStorage.setItem(KEPT, name);
+      for (const t of tabs) {
+        buttons[t.name].classList.toggle("active", t.name === name);
+        buttons[t.name].setAttribute("aria-current", String(t.name === name));
+        panels[t.name].hidden = t.name !== name;
+      }
+    };
+    for (const t of tabs) {
+      buttons[t.name] = Object.assign(document.createElement("button"), {className: "settings-tab", textContent: t.name,
+        title: t.sections.join(", ")});
+      buttons[t.name].onclick = () => openTab(t.name);
+      panels[t.name] = Object.assign(document.createElement("div"), {className: "settings-panel"});
+      panels[t.name].dataset.tab = t.name;
+      bar.append(buttons[t.name]);
+      box.append(panels[t.name]);
+    }
+    const section = (title, ...nodes) => {         // in the tab that lists it; one none lists is a mistake
+      const tab = tabs.find(t => t.sections.includes(title));
+      if (!tab) throw new Error(`settingsTabs() has no tab for "${title}"`);
+      panels[tab.name].append(Object.assign(document.createElement("h3"), {textContent: title}), ...nodes);
+    };
     const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI",
                     oscquery: "OSCQuery (TCP)"};
     const notes = {http: "the next free of 20 if it's taken", rtpmidi: "and the port after it",
                    oscquery: "the parameter tree for Chataigne and other OSCQuery clients"};
-    const box = document.createElement("div");
-    box.append(Object.assign(document.createElement("h3"), {textContent: "Ports"}));
     const t = document.createElement("table"), inputs = {};
     for (const key of Object.keys(labels)) {
       const tr = t.insertRow();
@@ -3080,18 +3129,16 @@ const menubar = (() => {
         : now !== st.ports[key] ? `${now} now` : ""].filter(Boolean).join("; ");
     }
     const error = Object.assign(document.createElement("p"), {className: "bad", id: "settingsError"});
-    box.append(t, Object.assign(document.createElement("p"), {textContent:
+    section("Ports", t, Object.assign(document.createElement("p"), {textContent:
       "Changed ports take effect the next time MagicLumenSynth starts (an update's restart included). "
       + `Default: ${Object.keys(labels).map(k => `${labels[k]} ${st.defaults[k]}`).join(", ")}.`}));
     const fed = (STATE && STATE.osc && STATE.osc.feedback && STATE.osc.feedback.targets) || [];
-    box.append(Object.assign(document.createElement("h3"), {textContent: "OSC feedback goes to"}),
-               Object.assign(document.createElement("p"), {id: "feedbackTargets", textContent: fed.length
+    section("OSC feedback goes to", Object.assign(document.createElement("p"), {id: "feedbackTargets", textContent: fed.length
                  ? fed.join(", ") + ": every controller that sent OSC lately (TouchOSC, Chataigne...), and the feedback host if set"
                  : "No controller yet: each one that sends OSC gets feedback from then on (several at once)"}));
-    box.append(Object.assign(document.createElement("h3"), {textContent: "Clock sources"}), clockSources(),
+    section("Clock sources", clockSources(),
                Object.assign(document.createElement("p"), {textContent:
                  "The first one there leads the master clock; Tap tempo always comes last. A change applies at once and is kept in the patch."}));
-    box.append(Object.assign(document.createElement("h3"), {textContent: "Frame rate"}));
     const ft = document.createElement("table");
     const rate = Object.assign(document.createElement("select"), {id: "frameRate"});
     for (const r of st.rates.concat([st.auto]))
@@ -3113,9 +3160,8 @@ const menubar = (() => {
     tr.insertCell().textContent = "Headroom";
     tr.insertCell().append(headroom, " %");
     tr.insertCell().textContent = "of a frame the render may take; over it the status line's fps turns amber";
-    box.append(ft, Object.assign(document.createElement("p"), {textContent:
+    section("Frame rate", ft, Object.assign(document.createElement("p"), {textContent:
       `The frame rate changes at once. Default: ${st.frame_rate_defaults.rate} fps, ${Math.round(st.frame_rate_defaults.headroom * 100)} % headroom.`}));
-    box.append(Object.assign(document.createElement("h3"), {textContent: "Quality"}));
     const quality = Object.assign(document.createElement("select"), {id: "quality"});
     for (const q of st.quality_levels) quality.append(new Option(q.name, q.id));
     quality.value = st.quality.level;
@@ -3128,10 +3174,9 @@ const menubar = (() => {
     tr.insertCell().append(quality);
     tr.append(says);
     sayQuality();
-    box.append(qt, Object.assign(document.createElement("p"), {textContent:
+    section("Quality", qt, Object.assign(document.createElement("p"), {textContent:
       "Lower is faster. Changing how the wires are kept loads the patch again as it is: its feedback and delays start empty. "
       + `Default: ${st.quality_levels.find(q => q.id === st.quality_default.level).name}.`}));
-    box.append(Object.assign(document.createElement("h3"), {textContent: "Blackout"}));
     const [bklo, bkhi] = st.blackout_range;
     const blackoutBeats = Object.assign(document.createElement("input"), {type: "number", min: bklo, max: bkhi, step: 1,
       value: st.blackout.beats, id: "blackoutBeats"});
@@ -3140,14 +3185,13 @@ const menubar = (() => {
     tr.insertCell().textContent = "Fade";
     tr.insertCell().append(blackoutBeats, " beats");
     tr.insertCell().textContent = "of the master clock every Output takes to fade to black, and back (0: a cut)";
-    box.append(bt, Object.assign(document.createElement("p"), {textContent:
+    section("Blackout", bt, Object.assign(document.createElement("p"), {textContent:
       `Ctrl+Shift+B, its OSC address (Help > OSC addresses) or the TouchOSC layout's Blackout button. Previews and Viewers stay live. Default: ${st.blackout_default.beats} beats.`}));
     const keysButton = Object.assign(document.createElement("button"), {textContent: "Change keys…", id: "settingsKeys"});
     keysButton.onclick = () => keysPage();
-    box.append(Object.assign(document.createElement("h3"), {textContent: "Keys"}), keysButton,
+    section("Keys", keysButton,
                Object.assign(document.createElement("p"), {textContent:
                  "Every Action's keys, under its Scope. A change applies at once in every window and is kept in the settings, not the patch."}));
-    box.append(Object.assign(document.createElement("h3"), {textContent: "History memory"}));
     const [blo, bhi] = st.history_range;
     const budget = Object.assign(document.createElement("input"), {type: "number", min: blo, max: bhi, step: 0.25,
       value: st.history.budget_gb, id: "historyBudget"});
@@ -3156,17 +3200,18 @@ const menubar = (() => {
     tr.insertCell().textContent = "Budget";
     tr.insertCell().append(budget, " GB");
     tr.insertCell().textContent = "of GPU memory the modules' past frames may take between them";
-    box.append(ht, Object.assign(document.createElement("p"), {textContent:
+    section("History memory", ht, Object.assign(document.createElement("p"), {textContent:
       `A module whose history would go over it passes its input through until it fits. Default: ${st.history_defaults.budget_gb} GB.`}));
     const sf = st.shaders_folder;
     const shaders = sf ? pathField("shadersFolder", "pick_folder", sf.default, sf.path) : null;
     if (sf) {
-      box.append(Object.assign(document.createElement("h3"), {textContent: "Shaders folder"}), shaders.span,
+      section("Shaders folder", shaders.span,
         Object.assign(document.createElement("p"), {textContent:
           "Where shaders and plugins are kept, a folder per kind in it (ISF, Shadertoy, FFGL, MilkDrop): File > Import shaders "
           + `and File > Add shader copy into it. Changing it offers to move what is in the old one. Default: ${sf.default}.`}));
     }
-    box.append(error);
+    box.append(error);                              // under the tabs: seen whichever is open
+    openTab(settingsTabAt(at, localStorage.getItem(KEPT)));
     const save = async () => {
       const ports = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
       const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100};
@@ -3178,6 +3223,9 @@ const menubar = (() => {
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
+      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality",
+                  blackout: "Blackout"}[r.field];
+      if (at) openTab(settingsTabAt(at));           // at the tab of the setting at fault
       show();
     };
     const defaults = () => {
@@ -3496,7 +3544,7 @@ const menubar = (() => {
     if (opts && opts.search) search = {all: items, query: "", x, y};
     show(items, x, y, null);
   }
-  return {start, refresh, popup, dialog, editShaderCode, runAction};
+  return {start, refresh, popup, dialog, editShaderCode, runAction, settings: settingsDialog};
 })();
 // ---------------------------------------------------------------- updates
 // The update check (updater.py) runs in the host when the app starts, on its own thread; the main

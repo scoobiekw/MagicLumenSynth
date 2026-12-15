@@ -264,8 +264,8 @@ HTTP API (JSON in and out):
                               follows state's "interface") and drag the node graph's background
                               as kept (View > Background drag, #260: settings.write_mouse; state's
                               "mouse"); {"ok", "ports", "frame_rate", "history", "quality",
-                              "blackout", "interface", "mouse"} or {"ok": false, "error"},
-                              keeping nothing
+                              "blackout", "interface", "mouse"} or {"ok": false, "error",
+                              "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
   POST /api/keys              {"op": "add"|"clear"|"family"|"reset"|"reset_all", "action",
@@ -990,15 +990,18 @@ class App:
 
     def save_settings(self, body):
         """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
-        from now on. Nothing is kept unless all of it will do."""
+        from now on. Nothing is kept unless all of it will do; a refusal names the field ("ports",
+        "frame_rate"...) it is about, so File > Settings opens that one's tab (#494)."""
+        field = None
         try:
-            ports = settings.check_ports(body.get("ports")) if "ports" in body else None
-            rate = settings.check_frame_rate(body.get("frame_rate")) if "frame_rate" in body else None
-            kept = settings.check_history(body.get("history")) if "history" in body else None
-            level = settings.check_quality(body.get("quality")) if "quality" in body else None
-            fade = settings.check_blackout(body.get("blackout")) if "blackout" in body else None
-            size = settings.check_interface(body.get("interface")) if "interface" in body else None
-            mouse = settings.check_mouse(body.get("mouse")) if "mouse" in body else None
+            checked = {}
+            for field, check in (("ports", settings.check_ports), ("frame_rate", settings.check_frame_rate),
+                                 ("history", settings.check_history), ("quality", settings.check_quality),
+                                 ("blackout", settings.check_blackout), ("interface", settings.check_interface),
+                                 ("mouse", settings.check_mouse)):
+                checked[field] = check(body.get(field)) if field in body else None
+            field = None
+            ports, rate, kept, level, fade, size, mouse = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1024,7 +1027,7 @@ class App:
                 self.mouse = out["mouse"] = settings.write_mouse(self.folder, mouse)
             return out
         except ValueError as e:
-            return {"ok": False, "error": str(e)}
+            return {"ok": False, "error": str(e), **({"field": field} if field else {})}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the settings: {e}"}
 
