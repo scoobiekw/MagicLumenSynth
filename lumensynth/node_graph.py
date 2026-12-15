@@ -189,14 +189,17 @@ def main_ports(manifest):
 
 
 def modules(registry):
-    """The modules a new box can be, newest versions, with their main ports."""
+    """The modules a new box can be, newest versions, with their main ports and their box's height
+(box_height: the page centres a new box on the click, #436)."""
     out = []
     for mid in registry.ids():
         m = registry.get(mid)
         main_input, main_output = main_ports(m)
         out.append({"id": m.id, "name": m.name, "version": m.version,
                     "main_input": main_input, "main_output": main_output, "category": category(m),
-                    "kind": shader_folders.kind(m), "folder": list(registry.folder(m.id))})
+                    "kind": shader_folders.kind(m), "folder": list(registry.folder(m.id)),
+                    "height": box_height({"inputs": m.inputs, "outputs": m.outputs,
+                                          "fields": [p for p in m.parameters if p.field]})})
     return sorted(out, key=lambda m: CATEGORIES.index(m["category"]))      # the add menu's order
 
 

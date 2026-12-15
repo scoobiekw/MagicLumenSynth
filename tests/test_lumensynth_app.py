@@ -870,7 +870,7 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
         done = a.post("/api/edit", {"edits": [
             {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern9"}},
             {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["interference1", "beam_b"]}]})
-        assert done["ok"], done
+        assert done["ok"] and done["added"] == ["pattern9"], done     # the page selects it (#436)
         state = a.json("/api/state")
         assert [i["id"] for i in state["instances"]] == ids + ["pattern9"]
         preview(a, "pattern9", after=done["frame"])

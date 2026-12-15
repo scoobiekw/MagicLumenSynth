@@ -1,0 +1,124 @@
+"""A box added from the node graph's right-click menu (#436): its centre lands under the click at any
+pan and zoom, inside an opened Group too, and it is chosen (selected, Parameters showing it); a
+graph whose view has no box in it fits itself.
+
+The page's own addMenu, centredAt and anyInView run here under Node (skipped where there is none),
+with the click turned into graph units as the view's transform does (translate, then scale)."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from lumensynth.node_graph import BOX  # noqa: E402
+
+W = BOX["width"]
+
+
+def graph_pane():
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        text = f.read()
+    return text[text.index("const graphPane = (() => {"):]
+
+
+def between(start, end):
+    pane = graph_pane()
+    i = pane.index(start)
+    return pane[i:pane.index(end, i)]
+
+
+def run_js(body):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no Node.js to run the page's script")
+    source = (between("  const centredAt = ", "  function fitIfLost(")
+              + between("  function addMenu(e) {", "  const key = (id, port, dir)"))
+    geometry = ", ".join(f"{k} = {BOX[v]}" for k, v in
+                         [("W", "width"), ("HEAD", "head"), ("THUMB_H", "thumb"), ("PORTS", "ports"), ("ROW", "row")])
+    script = f"""
+let {geometry};
+let cam = {{k: 1, tx: 0, ty: 0}}, opened = null, graph = null, chosen = null, items = null;
+const sent = [];
+const point = e => ({{x: (e.clientX - cam.tx) / cam.k, y: (e.clientY - cam.ty) / cam.k}});   // the view's inverse
+const edit = edits => {{ sent.push(edits); return Promise.resolve({{ok: true, frame: 1, added: ["pattern2"]}}); }};
+const chooseAdded = id => {{ chosen = id; }};
+const placeGroup = () => {{}};
+const menubar = {{popup: list => {{ items = list; }}}};
+{source}
+(async () => {{ {body} }})().then(r => console.log(JSON.stringify(r)));
+"""
+    done = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+HEIGHT = 137                                # a module's box height, as node_graph.modules gives it
+
+# right-click at screen (sx, sy) with the view at zoom k panned by (tx, ty), pick Pattern; where its
+# box's centre is drawn on screen, what was sent and what was chosen
+ADD = """
+  cam = {{k: {k}, tx: {tx}, ty: {ty}}}; opened = {opened};
+  graph = {{modules: [{{id: "pattern", height: {h}}}],
+           menu: [{{label: "Patterns", items: [{{label: "Pattern", module: "pattern"}}]}}]}};
+  addMenu({{clientX: {sx}, clientY: {sy}, target: {{classList: {{contains: () => false}}}}}});
+  items[0].items[0].fn();
+  await null; await null;
+  const e = sent[0][0], [x, y] = e.instance.position;
+  return {{centre: [(x + W / 2) * cam.k + cam.tx, (y + {h} / 2) * cam.k + cam.ty], edit: e, chosen}};
+"""
+
+VIEWS = [(1, 0, 0), (1, -350, 220), (0.25, 40, -90), (0.5, 0, 0), (2.5, -600, -400), (3, 123, 45)]
+
+
+@pytest.mark.parametrize("k, tx, ty", VIEWS)
+@pytest.mark.parametrize("opened", ["null", '"group1"'])
+def test_a_new_box_is_centred_under_the_click_at_any_pan_and_zoom(k, tx, ty, opened):
+    for sx, sy in ((300, 200), (17, 480)):
+        r = run_js(ADD.format(k=k, tx=tx, ty=ty, opened=opened, h=HEIGHT, sx=sx, sy=sy))
+        # rounding to whole graph units: at most half a unit off, so k / 2 screen px
+        assert abs(r["centre"][0] - sx) <= k / 2 + 1e-9 and abs(r["centre"][1] - sy) <= k / 2 + 1e-9, (k, tx, ty, r)
+        assert r["edit"]["op"] == "add_instance"
+        assert r["edit"].get("group") == (None if opened == "null" else "group1")     # it joins the opened Group
+
+
+def test_the_new_box_is_chosen_so_parameters_shows_it():
+    r = run_js(ADD.format(k=1, tx=0, ty=0, opened="null", h=HEIGHT, sx=100, sy=100))
+    assert r["chosen"] == "pattern2"
+
+
+def test_a_box_is_chosen_once_drawn_and_the_offered_modules_say_their_box_height():
+    pane = graph_pane()
+    assert "if (added && places[added])" in pane            # build: the box the edit added, once drawn
+    with open(os.path.join(ROOT, "lumensynth", "node_graph.py"), encoding="utf-8") as f:
+        assert '"height": box_height(' in f.read()
+
+
+# boxes at graph (0, 0) and (400, 300), HEIGHT tall, in an 800 × 600 view
+IN_VIEW = """
+  cam = {{k: {k}, tx: {tx}, ty: {ty}}};
+  return anyInView([{{x: 0, y: 0, h: {h}}}, {{x: 400, y: 300, h: {h}}}], 800, 600);
+"""
+
+
+@pytest.mark.parametrize("k, tx, ty, shows", [
+    (1, 0, 0, True),
+    (1, -500, -400, True),                  # only the second box, at the view's top-left
+    (1, -570, 0, False),                    # both left of the view
+    (1, 0, 610, False),                     # both below it
+    (0.25, -50, -40, True),                 # zoomed out: only the second, small, near the corner
+    (3, -3000, -3000, False),               # zoomed in on the space between them
+    (1, 800, 0, False),                     # right of the view
+])
+def test_any_in_view_says_whether_a_box_shows(k, tx, ty, shows):
+    assert run_js(IN_VIEW.format(k=k, tx=tx, ty=ty, h=HEIGHT)) is shows
+
+
+def test_the_graph_fits_itself_when_no_box_is_in_view_after_a_resize_or_another_patch():
+    pane = graph_pane()
+    assert "new ResizeObserver(fitIfLost).observe(view)" in pane
+    assert "else if (!shown.boxes.some(b => was.has(b.id))) fitIfLost();" in pane

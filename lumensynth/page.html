@@ -5143,6 +5143,8 @@ const graphPane = (() => {
   // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
   let selected = new Set(), wire = null, pending = null, pointer = null, pasteInputs = false;
   let busy = false, clicked = null;
+  // added: the box just added from the add menu, chosen (Parameters shows it) once it is drawn (#436)
+  let added = null;
   // opened: the Group shown opened, or null (the top level); shown: what is drawn (scene());
   // grouping: the ids just grouped, whose Group is selected once the graph shows it
   let opened = null, shown = {boxes: [], wires: []}, grouping = null, crumb;
@@ -5185,6 +5187,16 @@ const graphPane = (() => {
   function zoomAt(e, factor) {              // zoom about the pointer: what is under it stays there
     const at = point(e), on = point(e, svg), k = Math.min(ZOOM[1], Math.max(ZOOM[0], cam.k * factor));
     look(k, on.x - at.x * k, on.y - at.y * k);
+  }
+  // where a new box of height h goes so its centre is at p (#436): its top-left, in graph units
+  const centredAt = (p, h) => [Math.round(p.x - W / 2), Math.round(p.y - h / 2)];
+  // whether any of the boxes ([{x, y, h}], graph units) shows in a vw × vh view at cam
+  const anyInView = (list, vw, vh) => list.some(b => b.x * cam.k + cam.tx < vw && (b.x + W) * cam.k + cam.tx > 0
+                                                  && b.y * cam.k + cam.ty < vh && (b.y + b.h) * cam.k + cam.ty > 0);
+  function fitIfLost() {                    // no box in view (a layout change, a resize, #436): Fit
+    const vw = view.clientWidth, vh = view.clientHeight;
+    if (!graph || !shown.boxes.length || !vw || !vh) return;      // hidden, or nothing to show
+    if (!anyInView(shown.boxes.map(b => ({...places[b.id], h: height(b)})), vw, vh)) fitAll();
   }
   function fitAll() {                       // every box in view (no closer than 1:1)
     if (!graph || !shown.boxes.length) return look(1, 0, 0);
@@ -5294,6 +5306,7 @@ const graphPane = (() => {
     world.append(wiresG, boxesG);
     svg.append(world);
     view.append(svg);
+    new ResizeObserver(fitIfLost).observe(view);    // moved to another tile or window, or resized
     view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
     view.addEventListener("keydown", e => {   // Tab opens the selected Group, Esc goes back out of one
@@ -5372,14 +5385,17 @@ const graphPane = (() => {
   }
   // Right-click on the canvas: the modules by group (node_graph.add_menu: Shaders by kind, their
   // folders nested), then the Group library's Groups; the one picked is added where the click was,
-  // or onto the wire clicked (main input to main output; a Group's first input and output port).
+  // or onto the wire clicked (main input to main output; a Group's first input and output port),
+  // its box centred on the click and selected, Parameters showing it (#436).
   function addMenu(e) {
     const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
     const add = module => {
-      const instance = {module, position: [Math.round(p.x), Math.round(p.y)]};
+      const m = (graph.modules || []).find(m => m.id === module);
+      const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
       const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
-      edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}]);
+      edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
+        .then(r => { if (r.ok && r.added && r.added.length === 1) chooseAdded(r.added[0]); });
     };
     const at = [Math.round(p.x), Math.round(p.y)];
     const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
@@ -5654,6 +5670,7 @@ const graphPane = (() => {
     selected = new Set([...selected].filter(id => places[id]));
     if (wire && !graph.wires.some(w => w.to.join("/") === wire)) wire = null;
     select(selected.size ? {boxes: [...selected]} : wire ? {wire} : null);
+    if (added && places[added]) { const id = added; added = null; choose(id); }
   }
   function select(what) {                   // {box}, {boxes: [ids]}, {wire} or null
     selected = new Set(what && (what.boxes || (what.box ? [what.box] : [])));
@@ -5663,6 +5680,10 @@ const graphPane = (() => {
     removeBtn.disabled = !(selected.size || wire);
   }
   const selectBoxes = ids => select(ids.length ? {boxes: ids} : null);
+  function chooseAdded(id) {                // a box just added: chosen now if drawn, else when it is (build)
+    added = null;
+    if (places[id]) choose(id); else added = id;
+  }
   function choose(id) {                     // a clicked box: the last Preview, its parameters brought into view
     select({box: id});
     clicked = id;
@@ -5807,8 +5828,10 @@ const graphPane = (() => {
     graph = s.graph;
     const now = JSON.stringify([graph.instances, graph.wires, graph.groups, opened]);
     if (now !== sig && !busy) {
+      const was = new Set(shown.boxes.map(b => b.id));
       sig = now; build();
       if (fitNext) { fitNext = false; fitAll(); }
+      else if (!shown.boxes.some(b => was.has(b.id))) fitIfLost();    // another patch's boxes: in view
     }
     removeBtn.disabled = !(selected.size || wire);
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
