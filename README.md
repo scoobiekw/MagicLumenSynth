@@ -250,7 +250,9 @@ releases. Drafts are never offered. **Help > Check for updates at start** turns 
 settings folder's `updates.json`); **Help > Check for updates…** checks now.
 The app logs to stderr and to `logs\lumensynth.log` in the settings folder (`lumensynth/logfile.py`;
 2 MB, four older files kept), the only log the `--windowed` exe has: **Help > Show the log folder**
-opens it (in the browser it says where it is), and **Help > About** names it.
+opens it (in the browser it says where it is), and **Help > About** names it. When the frame thread
+hasn't finished a frame for 5 s (a freeze), the log gets every thread's stack, once, and a line when
+frames resume (`lumensynth/stall.py`).
 
 ### Files
 
