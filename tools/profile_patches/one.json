@@ -1,0 +1,53 @@
+{
+ "format": 1,
+ "canvas": [
+  1920,
+  1080
+ ],
+ "instances": [
+  {
+   "id": "a",
+   "module": "pattern",
+   "seed": 1,
+   "params": {
+    "flow": 0.5
+   }
+  },
+  {
+   "id": "out",
+   "module": "video_out",
+   "params": {
+    "sender": "profile out"
+   }
+  },
+  {
+   "id": "view0",
+   "module": "viewer",
+   "params": {
+    "follows": "its_wire"
+   }
+  }
+ ],
+ "wires": [
+  {
+   "from": [
+    "a",
+    "picture"
+   ],
+   "to": [
+    "out",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "a",
+    "picture"
+   ],
+   "to": [
+    "view0",
+    "picture"
+   ]
+  }
+ ]
+}

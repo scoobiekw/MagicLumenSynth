@@ -69,6 +69,9 @@ class FakeHost:
         if self.service is not None and self.frames == self.service.at:
             self.service.wait_for_the_projector_window()
 
+    def present(self):
+        pass
+
     def status(self):
         return {"errors": {}, "outputs": {}}
 
