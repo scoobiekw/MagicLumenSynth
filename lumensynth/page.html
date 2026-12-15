@@ -4572,18 +4572,24 @@ function canvasTarget(scene, s) {
   return mine.find(r => r.surface === picked) || mine[0];
 }
 // Editing on the Canvas view (#466; docs/adr/0011): one Mapping per edit, with the edits the
-// Mapping pane sends. down() on a corner (canvasCorner) drags that corner, else on a region
-// (canvasHit) all its corners; move() sends map_points "which": "from" for that Mapping and
+// Mapping pane sends. down() on a corner of the picked Mapping's regions (their handles) drags
+// that corner, else on a region (canvasHit) one of its corners, if near, or all of them, so a
+// corner under the region on top isn't taken from it; move() sends map_points "which": "from" for that Mapping and
 // surface, one in flight and then the latest position, inside one map_gesture, so a drag is one
 // undo step. nudge() moves the selected region (canvasTarget) by map_transform "from", in canvas
-// px. A locked Mapping's regions start neither (canvasCorner and canvasHit skip them). undo() and
-// redo() act on the last Mapping edited here, and are false (not taken) before any.
+// px; false when it sends nothing. A locked Mapping's regions start neither (canvasCorner and
+// canvasHit skip them). undo() and redo() act on the last Mapping edited here: false (not taken)
+// before any, and nothing mid-drag (the drag's next move would undo it). Every edit goes out in
+// order, the gesture's end too, so the next drag's start can't overtake it.
 const canvasEdit = (() => {
   let drag = null;                          // {mapping, surface, ns: corners moved, start: their points, x0, y0}
   let inflight = false, pending = null, gesture = null, last = null;
   const edit = edits => api("/api/edit", {edits});
   function down(scene, p, reach) {
-    const corner = canvasCorner(scene, p, reach), region = corner ? corner.region : canvasHit(scene, p);
+    const hit = canvasHit(scene, p);
+    const corner = canvasCorner({regions: scene.regions.filter(r => r.selected)}, p, reach)
+      || (hit && canvasCorner({regions: [hit]}, p, reach));
+    const region = corner ? corner.region : hit;
     if (!region) return null;
     const ns = corner ? [corner.n] : region.points.map((_, i) => i + 1);
     drag = {mapping: region.mapping, surface: region.surface, ns, start: ns.map(n => region.points[n - 1].slice()),
@@ -4615,20 +4621,23 @@ const canvasEdit = (() => {
     if (pending) pump();
     else if (!drag && gesture) endGesture();
   }
-  function endGesture() {
+  async function endGesture() {               // in the queue: a send after it waits for it
     const id = gesture;
-    gesture = null;
-    return edit([{op: "map_gesture", id, gesture: "end"}]).catch(() => { /* stopping */ });
+    gesture = null; inflight = true;
+    try { await edit([{op: "map_gesture", id, gesture: "end"}]); } catch (err) { /* stopping */ }
+    inflight = false;
+    if (pending) pump();
   }
   function nudge(scene, s, [dx, dy], step) {
     const r = canvasTarget(scene, s);
-    if (!r || r.locked) return;
+    if (!r || r.locked) return false;
     last = r.mapping;
-    return edit([{op: "map_transform", id: r.mapping, which: "from", points: r.points.map((_, i) => [r.surface, i + 1]),
+    edit([{op: "map_transform", id: r.mapping, which: "from", points: r.points.map((_, i) => [r.surface, i + 1]),
                   move: [dx * step, dy * step]}]).catch(() => { /* stopping */ });
   }
   const undoRedo = op => () => {
     if (!last) return false;
+    if (drag || gesture) return;
     edit([{op, id: last}]).catch(() => { /* stopping */ });
   };
   return {down, move, up, nudge, undo: undoRedo("map_undo"), redo: undoRedo("map_redo"),
@@ -4678,7 +4687,15 @@ const canvasPane = (() => {
   let shown = {src: null, frame: -1}, loading = false, fw = 1, fh = 1;
   const NARROW = 480;                       // px: a pane narrower than this has the list below the picture
   const HANDLE_PX = 8, MOVE_PX = 3;         // on screen: how near a corner picks it; how far before a press is a drag
-  let live = null, press = null;            // a drag's points as last sent {mapping, surface, points: [[n, x, y]]}; the press
+  // a drag's points as last sent {mapping, surface, points: [[n, x, y]], until}, drawn till the host
+  // shows them (a state asked for before the last send may come after it) or for a second after it; the press
+  let live = null, press = null;
+  const shows = (s, d) => {
+    const inst = (s.instances || []).find(i => i.id === d.mapping);
+    const x = inst && inst.mapping && inst.mapping.mapping.surfaces.find(x => x.id === d.surface);
+    return !!x && d.points.every(([n, px, py]) => x.from[n - 1] && Math.abs(x.from[n - 1][0] - px) < 1e-6
+                                                   && Math.abs(x.from[n - 1][1] - py) < 1e-6);
+  };
   // its keys (keys.py's Canvas scope), while the focus is inside its picture
   keyBindings.pane("canvas", {contains: t => !!(t && t.closest && t.closest(".canvas-stage"))});
   keyBindings.on("canvas_undo", () => canvasEdit.undo());
@@ -4687,7 +4704,7 @@ const canvasPane = (() => {
     for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {
       keyBindings.on(`canvas_nudge_${way}${size}`, () => {
         if (!scene || !state) return false;
-        canvasEdit.nudge(scene, state, d, CFG.mapping.nudge[step]);
+        return canvasEdit.nudge(scene, state, d, CFG.mapping.nudge[step]);
       });
     }
   }
@@ -4733,6 +4750,7 @@ const canvasPane = (() => {
     svg.onpointerup = svg.onpointercancel = () => {
       if (!press) return;
       press = null;
+      if (live) live.until = Date.now() + 1000;
       canvasEdit.up();
     };
     svg.ondblclick = e => { const r = scene && canvasHit(scene, where(e)); if (r) pick(r.mapping, r.surface, true); };
@@ -4749,7 +4767,7 @@ const canvasPane = (() => {
   function update(s) {
     if (!box) build();
     state = s;
-    if (!press && !canvasEdit.dragging()) live = null;    // the host has the drag's last place now
+    if (live && !press && !canvasEdit.dragging() && (Date.now() > live.until || shows(s, live))) live = null;
     if (box.offsetParent === null) return;  // not on screen: nothing to draw
     draw();
   }

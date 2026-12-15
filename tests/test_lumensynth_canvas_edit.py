@@ -86,7 +86,7 @@ def test_dragging_the_right_mappings_corner_is_one_gesture_on_it_alone_and_ctrl_
         assert after["right"][1] == pytest.approx([0.905, 0.045])
         assert [after["right"][i] for i in (0, 2, 3)] == [start["right"][i] for i in (0, 2, 3)]
         undo = run_js(app, SETTLE + """
-          const scene = canvasScene(STATE, null);
+          const scene = canvasScene(STATE, "right");
           canvasEdit.down(scene, [0.905, 0.045], [0.01, 0.01]); canvasEdit.move([0.9, 0.05]);   // where it is now
           await settle(); canvasEdit.up(); await settle();
           calls.length = 0;
@@ -181,7 +181,7 @@ def test_a_region_of_any_number_of_points_drags_by_its_corner_and_its_inside(app
     instance(state, "right")["mapping"]["mapping"]["surfaces"][0]["from"] = [
         [0.5, 0], [1, 0.5], [0.5, 1], [0.4, 0.5], [0.45, 0.4]]                     # five points
     got = run_js(app, SETTLE + """
-      const scene = canvasScene(STATE, null), out = {};
+      const scene = canvasScene(STATE, "right"), out = {};
       const c = canvasCorner(scene, [0.448, 0.402], [0.01, 0.01]);
       out.corner = c && [c.region.mapping, c.n];
       canvasEdit.down(scene, [0.448, 0.402], [0.01, 0.01]); canvasEdit.move([0.46, 0.41]);
@@ -194,6 +194,37 @@ def test_a_region_of_any_number_of_points_drags_by_its_corner_and_its_inside(app
       return out;
       function edits() { return calls.flatMap(([, b]) => b.edits); }""", state)
     assert got == {"corner": ["right", 5], "one": [[5]], "all": [[1, 2, 3, 4, 5]]}
+
+
+def test_a_press_inside_the_region_on_top_near_a_corner_under_it_moves_the_one_on_top(app):
+    state = app.json("/api/state")
+    got = run_js(app, SETTLE + """
+      const scene = canvasScene(STATE, "right");                        // right on top, over left's corner
+      const hit = canvasEdit.down(scene, [0.635, 0.005], [0.01, 0.01]); canvasEdit.move([0.62, 0.02]);
+      await settle(); canvasEdit.up(); await settle();
+      return {hit: hit.mapping, moved: calls.flatMap(([, b]) => b.edits).filter(e => e.op === "map_points")
+                                           .map(e => [e.id, e.points.map(p => p[0])])};""", state)
+    assert got == {"hit": "right", "moved": [["right", [1, 2, 3, 4]]]}
+
+
+def test_mid_drag_undo_does_nothing_and_the_next_drag_starts_after_the_last_ones_end(app):
+    state = app.json("/api/state")
+    got = run_js(app, SETTLE + """
+      const scene = canvasScene(STATE, null), r = [0.01, 0.01];
+      canvasEdit.down(scene, [0.8, 0.5], r); canvasEdit.move([0.81, 0.5]); await settle();
+      const mid = canvasEdit.undo();
+      canvasEdit.up();                                                  // its end goes out now...
+      canvasEdit.down(scene, [0.8, 0.5], r); canvasEdit.move([0.82, 0.5]);   // ...and this waits for it
+      await settle(); canvasEdit.up(); await settle();
+      return {mid: mid === undefined, ops: calls.map(([, b]) => b.edits.map(e => e.gesture || e.op))};""", state)
+    assert got["mid"]
+    assert got["ops"] == [["start", "map_points"], ["end"], ["start", "map_points"], ["end"]]
+
+
+def test_an_arrow_with_nothing_to_nudge_isnt_taken(app):
+    state = app.json("/api/state")
+    got = run_js(app, "return {none: canvasEdit.nudge(canvasScene(STATE, null), STATE, [1, 0], 1), calls};", state)
+    assert got == {"none": False, "calls": []}
 
 
 def test_handles_are_drawn_on_the_selected_unlocked_regions_corners(app):
