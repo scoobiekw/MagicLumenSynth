@@ -71,19 +71,31 @@ console.log(JSON.stringify(out));
     return json.loads(done.stdout)
 
 
-def key(k, code, **more):
-    return {"key": {"key": k, "code": code, **more}, "router": "router1"}
+ROUTER = {"id": "router1", "inputs": [f"input{n}" for n in range(1, 10)]}
+
+
+def key(k, code, router=ROUTER, **more):
+    return {"key": {"key": k, "code": code, **more}, "router": router}
 
 
 def test_each_performing_key_sends_what_its_button_does():
     assert run_js([key(" ", "Space"), key("3", "Digit3"), key("#", "Digit3", shiftKey=True),
-                   key("9", "Numpad9"), key("t", "KeyT"), key("T", "KeyT", shiftKey=True)]) == [
+                   key("9", "Numpad9"), key("t", "KeyT"), key("T", "KeyT", shiftKey=True),
+                   key("PageDown", "Numpad3")]) == [
         ["/lumensynth/router1/take", 1],          # the Take button's
         ["/lumensynth/router1/preview", 3],       # Preview's input 3 button
         ["/lumensynth/router1/program", 3],       # Program's input 3 button: a cut at the quantize point
         ["/lumensynth/router1/preview", 9],
         ["/lumensynth/tap"],                      # the Tap button's
-        None]                                     # Shift+T: not a Performing key
+        None,                                     # Shift+T: not a Performing key
+        None]                                     # Shift+number pad 3 on Windows: not Program's 3, nor Preview's
+
+
+def test_a_digit_past_the_bus_routers_last_input_does_nothing():
+    three = {"id": "router1", "inputs": ["input1", "input2", "input3"]}
+    got = run_js([key("3", "Digit3", router=three), key("4", "Digit4", router=three),
+                  key("&", "Digit7", router=three, shiftKey=True)])
+    assert got == [["/lumensynth/router1/preview", 3], None, None]     # no cut to black on air
 
 
 def test_no_performing_key_acts_while_typing_in_a_field_or_in_a_dialog():

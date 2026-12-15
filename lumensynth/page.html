@@ -2191,16 +2191,18 @@ function isBusRouter(inst) {
   return !!(inst.inputs || []).length && CFG.router.buses.every(b => inst.params.some(p => p.id === b));
 }
 let lastBusRouter = null;       // the Bus router selected or used last (performRouter)
-function performKey(e, router) {
+function performKey(e, router) {           // router: the Bus router's instance (state's), or null
   const t = e.target;
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return null;
   if (/INPUT|SELECT|TEXTAREA/.test(t.tagName) || t.isContentEditable || (t.closest && t.closest("dialog"))) return null;
   if (e.code === "KeyT" && !e.shiftKey) return t.closest && t.closest(".map-stage") ? null : [CFG.control.tap];
   if (!router) return null;
-  if (e.code === "Space" && !e.shiftKey) return [paramAddress(router, "take"), 1];
-  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-  if (digit) return [paramAddress(router, CFG.router.buses[e.shiftKey ? 0 : 1]), Number(digit[1])];
-  return null;
+  if (e.code === "Space" && !e.shiftKey) return [paramAddress(router.id, "take"), 1];
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code), n = digit && Number(digit[1]);
+  // only an input it has, as its buttons offer (past the last shows black); a number-pad key with
+  // Shift (Windows: NumLock off for it, so PageDown and no Shift) isn't one
+  if (!n || n > (router.inputs || []).length || e.key !== digit[1] && !e.shiftKey) return null;
+  return [paramAddress(router.id, CFG.router.buses[e.shiftKey ? 0 : 1]), n];
 }
 // The Bus router the keys act on: the node graph's selected box if it is one, else the one
 // selected or used last while it is still there, else the patch's only one (none with several).
@@ -2212,11 +2214,12 @@ function performRouter(state, last) {
   return routers.length === 1 ? routers[0] : null;
 }
 addEventListener("keydown", e => {
-  if (!CFG || !STATE) return;
-  const router = performRouter(STATE, lastBusRouter), it = performKey(e, router);
+  if (!CFG || !STATE || document.querySelector(".menu")) return;    // a menu open: its keys
+  const id = performRouter(STATE, lastBusRouter), router = STATE.instances.find(i => i.id === id) || null;
+  const it = performKey(e, router);
   if (!it) return;
   e.preventDefault();                       // Space: not a click on the button that has the focus too
-  if (it[0] !== CFG.control.tap) lastBusRouter = router;
+  if (it[0] !== CFG.control.tap) lastBusRouter = id;
   send(...it);
 });
 
