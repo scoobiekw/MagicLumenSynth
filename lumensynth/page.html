@@ -411,6 +411,9 @@
   #canvas .canvas-list .controls button { min-width: 22px; padding: 0 4px; }
   #canvas .canvas-list .controls button.on { border-color: var(--accent); color: var(--accent); }   /* as the Mapping pane's */
   #canvas .region.locked { stroke-dasharray: 6 4; cursor: default; }
+  #canvas .canvas-list .takes { width: 100%; padding-left: 18px; font-style: italic; }   /* "takes Bus 2" (#467) */
+  #canvas .picture-pick { align-self: flex-start; max-width: 100%; }
+  #canvas .picture-pick[hidden] { display: none; }
   #canvas .canvas-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* the Mapping editor (#66) */
   #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
@@ -4602,33 +4605,56 @@ const mappingList = (() => {
   return {follow, rows, select, keep, colour, drawn, solo, hide, setColour, lock, flip};
 })();
 
-// The Canvas view's picture and regions (#463): the input picture most of the patch's surfaces
-// take (the instance wired into their Mapping's picture<n>; on a tie the first found, patch order;
-// none wired: the surfaces taking nothing)
+// The Canvas view's picture and regions (#463): the input picture picked (#467: the instance id
+// `pick`, the page's own view state), else, as when the pick is no longer wired into any Mapping,
+// the one most of the patch's surfaces take (the instance wired into their Mapping's picture<n>;
+// on a tie the first found, patch order; none wired: the surfaces taking nothing)
 // and, over it, every visible surface's input region ("from") of every Mapping that takes that
 // picture: {picture: instance id or null, size: the canvas [w, h] px, regions: [{mapping,
 // surface, points: [[x, y] 0..1, ...], colour, label, selected, locked}], hidden: [the Mappings
-// left out, sorted]}, drawn in that order (the selected Mapping's last, on top). shown: the ids of
-// the Mappings drawn (mappingList.drawn: solo and hide, #465), null for all. A region is a polygon
-// of any number of points (#290, "Ready for 3D"), and canvasHit tests it as one.
-function canvasScene(s, selected, shown = null) {
+// left out, sorted], pictures: [{id, name, surfaces: how many take it}, every instance wired into
+// a Mapping's picture<n>, patch order], takes: {Mapping id: "takes Bus 2" for a Mapping with
+// surfaces on another (wired) picture, "also takes Bus 2" when some are on this one}}, drawn in that order
+// (the selected Mapping's last, on top). shown: the ids of the Mappings drawn (mappingList.drawn:
+// solo and hide, #465), null for all. A region is a polygon of any number of points (#290, "Ready
+// for 3D"), and canvasHit tests it as one.
+function canvasScene(s, selected, shown = null, pick = null) {
   const wires = (s.graph && s.graph.wires) || [];
   const source = (mid, n) => { const w = wires.find(w => w.to[0] === mid && w.to[1] === `picture${n}`); return w ? w.from[0] : null; };
   const visible = (inst, x) => { const p = inst.params.find(p => p.id === `${x.id}_visible`); return !p || !!p.value; };
-  const mappings = (s.instances || []).filter(i => i.mapping), drawn = mappings.filter(i => !shown || shown.includes(i.id));
+  const instances = s.instances || [], mappings = instances.filter(i => i.mapping);
+  const drawn = mappings.filter(i => !shown || shown.includes(i.id));
   const all = [];
   for (const inst of mappings)
     for (const x of inst.mapping.mapping.surfaces)
       if (visible(inst, x)) all.push({inst, x, from: source(inst.id, x.input), drawn: drawn.includes(inst)});
-  const counts = new Map(), any = all.some(r => r.drawn);   // the picture: the drawn Mappings' (none drawn: all of them)
+  const counts = new Map(), any = all.some(r => r.drawn);   // the default: the drawn Mappings' (none drawn: all of them)
   for (const r of all) if (r.from && (r.drawn || !any)) counts.set(r.from, (counts.get(r.from) || 0) + 1);
   let picture = null, most = 0;
   for (const [src, n] of counts) if (n > most) { picture = src; most = n; }
+  const wired = new Set(all.map(r => r.from));             // by a visible surface: a picture none shows draws nothing
+  const pictures = instances.filter(i => wired.has(i.id))
+    .map(i => ({id: i.id, name: i.name, surfaces: all.filter(r => r.from === i.id).length}));
+  if (pick !== null && pictures.some(p => p.id === pick)) picture = pick;
+  const named = id => (instances.find(i => i.id === id) || {name: id}).name;
+  const takes = {};
+  for (const inst of mappings) {
+    const mine = all.filter(r => r.inst === inst), others = [...new Set(mine.map(r => r.from))].filter(f => f && f !== picture);
+    if (others.length) takes[inst.id] = (mine.some(r => r.from === picture) ? "also takes " : "takes ") + others.map(named).join(", ");
+  }
   const regions = all.filter(r => r.drawn && r.from === picture).map(({inst, x}) => ({
     mapping: inst.id, surface: x.id, points: x.from.map(p => p.slice()), colour: mappingList.colour(inst),
     label: `${inst.name} / ${x.name || x.id}`, selected: inst.id === selected, locked: !!inst.mapping.locked}));
   return {picture, size: s.canvas, regions: regions.filter(r => !r.selected).concat(regions.filter(r => r.selected)),
-          hidden: mappings.filter(i => !drawn.includes(i)).map(i => i.id).sort()};
+          hidden: mappings.filter(i => !drawn.includes(i)).map(i => i.id).sort(), pictures, takes};
+}
+// The picker at the top of the Canvas view (#467): an option per picture wired into a Mapping, by
+// name, the scene's picked; hidden when there is nothing else to pick. Showing none (the Mappings
+// drawn take nothing): a "No picture" option first, picked but not pickable, so each wired one is.
+function canvasPicker(scene) {
+  const options = scene.pictures.map(p => ({value: p.id, label: p.name, selected: p.id === scene.picture, disabled: false}));
+  if (!options.some(o => o.selected)) options.unshift({value: "", label: "No picture", selected: true, disabled: true});
+  return {hidden: options.length < 2, options};
 }
 function insidePolygon(points, [x, y]) {    // even-odd ray casting, any number of points
   let inside = false;
@@ -4697,7 +4723,9 @@ function canvasShade(count, w, h) {
 // picture most surfaces take, live (the /api/preview frames the Mapping pane's Input view shows),
 // fitted to the pane at the canvas's shape, shaded from the host's Overlap picture (gaps dimmed,
 // Overlaps striped: canvasShade, #464), with every Mapping's input regions outlined on top
-// (canvasScene) and the Mappings list beside it (mappingList). A click on a region or a row picks
+// (canvasScene) and the Mappings list beside it (mappingList). With two or more input pictures wired
+// into the Mappings, a picker at the top shows another (#467: the page's own, not saved); the
+// surfaces taking another picture aren't drawn, and their rows say which. A click on a region or a row picks
 // that Mapping and its surface for every pane (the Mapping pane, the Parameters pane, the node
 // graph's Viewers following the last Preview); a double-click brings the Mapping pane forward
 // too. The picked Mapping is drawn on top, highlighted, and so is its row. It follows the host's
@@ -4705,12 +4733,17 @@ function canvasShade(count, w, h) {
 const canvasPane = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   let box, says, stage, frame, img, shade, svg, list, none, state = null, scene = null, listSig = "";
+  let picker, chosen = null, pickerSig = "";   // the picture picker (#467) and its pick: this page's only, not saved
   let shaded = null, shading = false;       // the Overlap picture's URL drawn in shade, and one loading
   let shown = {src: null, frame: -1}, loading = false, fw = 1, fh = 1;
   const NARROW = 480;                       // px: a pane narrower than this has the list below the picture
   function build() {
     box = el("div", {className: "box", id: "canvas"});
     box.append(el("h2", {textContent: "Canvas"}));
+    picker = el("select", {className: "picture-pick", hidden: true,
+                           title: "The input picture shown: the surfaces taking another aren't drawn (this page only: not saved)"});
+    picker.onchange = () => { chosen = picker.value; draw(); };
+    box.append(picker);
     says = el("div", {className: "hint"});
     const body = el("div", {className: "canvas-body"});
     stage = el("div", {className: "canvas-stage"});
@@ -4748,8 +4781,8 @@ const canvasPane = (() => {
   }
   const ask = p => p.catch(() => { /* stopping */ });
   function fill() {                         // the Mappings list, rebuilt when it changes
-    const rows = mappingList.rows(state), drawn = mappingList.drawn(state);
-    const sig = JSON.stringify([rows, drawn]);
+    const rows = mappingList.rows(state), drawn = mappingList.drawn(state), takes = scene.takes;
+    const sig = JSON.stringify([rows, drawn, takes]);
     if (sig === listSig) return;
     listSig = sig;
     list.replaceChildren(...rows.map(r => {
@@ -4789,15 +4822,27 @@ const canvasPane = (() => {
         x.addEventListener("click", e => e.stopPropagation());
         x.ondblclick = e => e.stopPropagation();
       }
-      li.append(sw, el("span", {className: "name", textContent: r.name}), el("span", {className: "dim", textContent: r.size}), palette, controls);
+      li.append(sw, el("span", {className: "name", textContent: r.name}), el("span", {className: "dim", textContent: r.size}));
+      if (takes[r.id]) li.append(el("span", {className: "takes dim", textContent: takes[r.id],
+                                             title: "Its surfaces taking another picture aren't drawn here: pick that picture above to see them"}));
+      li.append(palette, controls);
       li.onclick = e => { if (e.detail < 2) pick(r.id, null, false); };
       li.ondblclick = () => pick(r.id, null, true);
       return li;
     }));
   }
+  function choose() {                       // the picker's options, rebuilt when they change
+    const p = canvasPicker(scene), sig = JSON.stringify(p);
+    if (sig === pickerSig) return;
+    pickerSig = sig;
+    picker.hidden = p.hidden;
+    picker.replaceChildren(...p.options.map(o => el("option", {value: o.value, textContent: o.label, selected: o.selected, disabled: o.disabled})));
+  }
   function draw() {
+    scene = canvasScene(state, mappingList.follow(state), mappingList.drawn(state), chosen);
+    if (scene.picture !== chosen) chosen = null;    // no longer wired into a Mapping: the default, from now on
+    choose();
     fill();
-    scene = canvasScene(state, mappingList.follow(state), mappingList.drawn(state));
     const [w, h] = scene.size, sw = stage.clientWidth, sh = stage.clientHeight;
     const k = Math.min(sw / w, sh / h) || 1;
     fw = Math.max(1, Math.round(w * k)); fh = Math.max(1, Math.round(h * k));
@@ -4814,13 +4859,13 @@ const canvasPane = (() => {
     none.textContent = !mappings ? "No Mapping in this patch" : !src ? "Nothing is wired into the Mappings' pictures"
       : scene.hidden.length === mappings ? "Every Mapping is hidden: H in the list shows one again" : "";
     overlap(mappings > 0);
-    img.hidden = !src;
+    img.hidden = src !== shown.src;         // none, or another just picked: not the last one's frame under its regions
     if (!src) { shown = {src: null, frame: -1}; return; }
     const f = inst ? inst.thumb_frame : -1;
     if (loading || f < 0 || (src === shown.src && f === shown.frame)) return;
     loading = true;
     const next = new Image();
-    next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; };
+    next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; img.hidden = scene.picture !== src; };
     next.onerror = () => { loading = false; };
     next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
   }
