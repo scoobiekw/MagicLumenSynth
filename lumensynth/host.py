@@ -8,6 +8,7 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         host.set_time(1.5)
         host.watch(["pattern1"])                  # run_frame runs only what is on air or watched
         host.run_frame()
+        host.present()                            # the projector windows show it (after Host.lock: live.run_live)
         picture = host.read_output("pattern1")     # float32 (height, width, 4), top row first
         host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
         frame = host.sent_frame("output1")         # what an Output sends: uint8 sRGB RGBA8, at its size
@@ -1332,6 +1333,12 @@ class Host:
             self.time = seconds
         for target, args in crossed:                        # a Measurement crossing its level fires
             self.apply_control_message(target, args)        # its Trigger (measure_triggers.py)
+
+    def present(self):
+        """Show the frame run_frame just drew in the projector windows (their swaps, one of which
+        waits for its screen's refresh). The frame thread calls it after each frame once it has
+        let the lock go (live.run_live), so nothing waits for a screen behind it (#506)."""
+        self.sends.present()
 
     def run_frame(self):
         """Run a frame at the clock's time; work handed to it (at_next_frame), then a patch a control

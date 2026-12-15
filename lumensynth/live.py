@@ -138,7 +138,10 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     rushing to catch up. clock(): the host's time in seconds (default: from where it is now, on
     the wall clock). each_frame(n) runs right after frame n (from 1), still under Host.lock, so
     no control message lands between the two. meter: a FrameMeter told each frame's start and
-    how long its work took (the frame and each_frame). Returns (frames run, frames late)."""
+    how long its work took (the frame and each_frame). After that, with the lock free, the frame
+    is presented (Host.present: the projector windows' swaps, which wait for a screen's refresh),
+    so that wait is neither in the meter's time nor in anyone's wait for the lock (#506).
+    Returns (frames run, frames late)."""
     rate = fps if callable(fps) else (lambda: fps)
     frames, late = 0, 0
     fine_timer = sys.platform == "win32"
@@ -173,6 +176,7 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                     each_frame(frames)
                 if meter is not None:
                     meter.add(began, time.perf_counter())
+            host.present()
             period = 1.0 / rate()
             due += period
             if frames == 1:
