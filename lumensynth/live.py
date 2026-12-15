@@ -127,6 +127,8 @@ def report(host):
     for iid, out in status["outputs"].items():
         if out["sending"]:
             print(f"{iid}: sending over {out['system'].capitalize()} as {out['sender']!r}")
+        elif out.get("waiting"):
+            print(f"{iid}: waiting for {out['waiting']}, over {out['system'].capitalize()} as {out['sender']!r}")
         else:
             print(f"{iid}: not sending: {out['error']}", file=sys.stderr)
 
