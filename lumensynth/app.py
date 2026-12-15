@@ -69,7 +69,8 @@ HTTP API (JSON in and out):
                               the Group library ("group_library": GroupLibrary.listing),
                               the Viewers ("viewers": App.viewer_state) and the instance the last
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
-                              Host.layout), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
+                              Host.layout), the Interface size ("interface": {"size"}, View >
+                              Interface size; also while there is no Host), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be),
                               what its Undo and Redo would take ("history": Host.history), the
                               modules' histories' GPU memory ("history_memory": {"used", "budget"
@@ -203,19 +204,23 @@ HTTP API (JSON in and out):
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS); "blackout": {"beats"} (settings.read_blackout),
-                              "blackout_default", "blackout_range"}
+                              "blackout_default", "blackout_range"; "interface": {"size"}
+                              (settings.read_interface), "interface_sizes"}
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom"}, "history": {"budget_gb"}, "quality": {"level"},
-                              "blackout": {"beats"}} (any of them):
+                              "blackout": {"beats"}, "interface": {"size"}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
                               to the budget (settings.write_history) and draw at the Quality
                               (Host.set_quality) and fade the Blackout over those beats
-                              (Host.set_blackout); {"ok", "ports", "frame_rate",
-                              "history", "quality", "blackout"} or {"ok": false, "error"}, keeping nothing
+                              (Host.set_blackout) and show the page at the Interface size (View >
+                              Interface size, #406: settings.write_interface; every window's page
+                              follows state's "interface"); {"ok", "ports", "frame_rate",
+                              "history", "quality", "blackout", "interface"} or {"ok": false, "error"},
+                              keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
 import base64
@@ -544,6 +549,7 @@ class App:
         first_run.settle(folder)                # before the last patch is kept: a folder from before the note
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
+        self.interface = settings.read_interface(folder)    # View > Interface size (#406)
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
         self._auto = False                      # whether Automatic chose the last frame's rate
         self.fps = fps or (FPS if kept["rate"] == AUTO else kept["rate"])     # the rate now
@@ -841,7 +847,8 @@ class App:
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
-                "first_run": first_run.note(self.folder)}     # the first-run note, None once dismissed
+                "first_run": first_run.note(self.folder),     # the first-run note, None once dismissed
+                "interface": dict(self.interface)}      # View > Interface size, from the first paint (#406)
 
     @property
     def frame_rate(self):
@@ -893,7 +900,8 @@ class App:
                 "quality_levels": [{"id": k, "name": q.name, "says": q.says} for k, q in quality.LEVELS.items()],
                 "blackout": (dict(self.host.blackout_setting) if self.host is not None
                              else settings.read_blackout(self.folder)),
-                "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS)}
+                "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS),
+                "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES)}
 
     def save_settings(self, body):
         """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
@@ -904,6 +912,7 @@ class App:
             kept = settings.check_history(body.get("history")) if "history" in body else None
             level = settings.check_quality(body.get("quality")) if "quality" in body else None
             fade = settings.check_blackout(body.get("blackout")) if "blackout" in body else None
+            size = settings.check_interface(body.get("interface")) if "interface" in body else None
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -923,6 +932,8 @@ class App:
                 host = self.host
                 out["blackout"] = (host.set_blackout(fade) if host is not None
                                    else settings.write_blackout(self.folder, fade))
+            if size is not None:
+                self.interface = out["interface"] = settings.write_interface(self.folder, size)
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -941,6 +952,7 @@ class App:
                "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.names(),
                "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
+               "interface_size": self.interface["size"],
                "group_library": host.group_library.names() if host is not None else [],
                "unsaved": host is not None and host.unsaved()}
         if host is not None and host.graph is not None:
@@ -957,7 +969,8 @@ class App:
     def state(self):
         host = self.host
         if host is None or host.graph is None:          # no GL, or the app is stopping
-            return {"host_error": self.host_error, "instances": [], "frame": self.frame}
+            return {"host_error": self.host_error, "instances": [], "frame": self.frame,
+                    "interface": dict(self.interface)}
         status, patch = host.status(), host.patch()
         instances = []
         for raw in patch["instances"]:
@@ -1025,7 +1038,7 @@ class App:
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "unsaved": host.unsaved(patch),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
-                "layout": host.layout(), "selection": dict(self.selection), "graph": node_graph.describe(host),
+                "layout": host.layout(), "interface": dict(self.interface), "selection": dict(self.selection), "graph": node_graph.describe(host),
                 "history": host.history(), "perform": host.perform(),
                 "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
