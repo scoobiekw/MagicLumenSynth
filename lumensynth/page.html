@@ -4053,19 +4053,20 @@ const shaderManagerPanel = (() => {
     for (const kind of kinds) {
       const these = shown.filter(e => e.kind === kind), at = new Map();
       for (const f of searching ? [] : folders[kind] || []) at.set(key(f), {folder: f, entries: []});
-      for (const e of these) {
-        if (!at.has(key(e.folder))) at.set(key(e.folder), {folder: e.folder, entries: []});
-        at.get(key(e.folder)).entries.push(e);
+      for (const e of these) {              // a folder added in File > FFGL plugins: a heading of its own, not sorted here
+        const k = (e.added ? "\u0002" : "") + key(e.folder);
+        if (!at.has(k)) at.set(k, {folder: e.folder, entries: [], added: e.added});
+        at.get(k).entries.push(e);
       }
       if (!at.size) continue;
       rows.push({head: kind, level: 0, kind, folder: []});
       for (const k of [...at.keys()].sort()) {
-        const {folder, entries} = at.get(k);
-        if (folder.length) rows.push({head: folder.join(" / "), level: 1, kind, folder});
+        const {folder, entries, added} = at.get(k);
+        if (folder.length || added) rows.push({head: folder.join(" / ") || "(a folder added)", level: 1, kind, folder, added});
         for (const e of entries) rows.push({entry: e, level: folder.length ? 2 : 1});
       }
     }
-    if (folderAt && !rows.some(r => r.head && r.kind === folderAt.kind && key(r.folder) === key(folderAt.folder))) folderAt = null;
+    if (folderAt && !rows.some(r => r.head && !r.added && r.kind === folderAt.kind && key(r.folder) === key(folderAt.folder))) folderAt = null;
     if (!shown.some(e => e.id === chosen)) chosen = null;
     picked = new Set(shown.filter(e => picked.has(e.id)).map(e => e.id));
     inner.style.height = rows.length * ROW + "px";
@@ -4081,7 +4082,10 @@ const shaderManagerPanel = (() => {
       const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && picked.has(r.entry.id) ? " on" : "")
                                                      + (r.entry && r.entry.hidden ? " hidden" : "")});
       Object.assign(row.style, {top: n * ROW + "px", height: ROW + "px", paddingLeft: 4 + r.level * 12 + "px"});
-      if (r.head) {
+      if (r.head && r.added) {
+        row.textContent = r.head;
+        row.title = "In a folder added in File > FFGL plugins: read where it is, so it isn't sorted here";
+      } else if (r.head) {
         row.textContent = r.head;
         const here = folderAt && folderAt.kind === r.kind && folderAt.folder.join("/") === r.folder.join("/");
         row.classList.toggle("on", !!here);

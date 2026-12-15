@@ -1133,7 +1133,8 @@ class Host:
                     raise shader_sort.SortError(f"{mid} has no file: it is carried by a patch, not on disk")
                 paths.append(file)
         out = shader_sort.move(self.folder, paths, kind, list(to), loaded=ffgl.loaded)
-        self._files_moved(out["moved"])
+        if out["moved"]:                        # (dropped where they are: nothing to look for again)
+            self._files_moved(out["moved"])
         return len(out["moved"])
 
     def shader_folder(self, op, kind, parts, name=None):

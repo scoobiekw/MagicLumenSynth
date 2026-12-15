@@ -34,6 +34,7 @@ from pathlib import Path
 from . import shader_folders
 from . import shader_sources
 
+JUNK = {".ds_store", "thumbs.db", "desktop.ini"}                 # what a folder holds that the system put there
 RESERVED = {"con", "prn", "aux", "nul", *(f"com{n}" for n in range(1, 10)), *(f"lpt{n}" for n in range(1, 10))}
 BAD_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -60,7 +61,7 @@ def check_name(name):
     """`name` as a folder's name, stripped; SortError for one that won't do on every system (so the
     Shaders folder can be copied to another computer)."""
     name = str(name or "").strip()
-    if not name or name in (".", "..") or BAD_CHARACTERS.search(name) or name.endswith("."):
+    if not name or name.startswith(".") or BAD_CHARACTERS.search(name) or name.endswith("."):
         raise SortError(f"{name!r} won't do as a folder's name" if name else "the folder needs a name")
     if name.split(".")[0].lower() in RESERVED:
         raise SortError(f"{name!r} is a name Windows keeps for itself: pick another")
@@ -187,6 +188,9 @@ def move(settings, paths, kind, to, loaded=_never):
                             "not a submenu: pick another")
         for src, rel, shared in units:
             plan.setdefault(_key(src), [src, dest / rel, "copy" if shared else "move", source])
+    whole = [s for s, *_ in plan.values() if s.is_dir()]
+    plan = {k: v for k, v in plan.items()                              # one inside a folder that moves whole goes with it
+            if not any(_key(d) != k and _within(v[0], d) for d in whole)}
     _check_loaded([s for s, _, how, _ in plan.values() if how == "move"], kind, loaded)
     taken = {}
     for key, (src, dst, how, _) in plan.items():
@@ -199,11 +203,12 @@ def move(settings, paths, kind, to, loaded=_never):
                 plan[key][2] = "keep" if how == "copy" else "drop"     # an image, the same there already
                 continue
             raise SortError(f"there is a {dst.name} in {dst.parent} already: nothing was moved")
-    moved, done = {}, []
+    moved, done, made = {}, [], []
     try:
         for src, dst, how, _ in plan.values():
             if how in ("keep", "drop"):
                 continue
+            made += [d for d in reversed(dst.parents) if not d.exists()]
             dst.parent.mkdir(parents=True, exist_ok=True)
             if how == "copy":
                 shutil.copy2(src, dst)
@@ -220,6 +225,11 @@ def move(settings, paths, kind, to, loaded=_never):
                     os.remove(dst)
                 else:
                     shutil.move(str(dst), str(src))
+            except OSError:
+                pass
+        for d in reversed(made):                                       # and the folders it made
+            try:
+                d.rmdir()
             except OSError:
                 pass
         raise
@@ -276,9 +286,16 @@ def rename_folder(settings, kind, parts, name, loaded=_never):
     _check_loaded([d], kind, loaded)
     moved = {str(q): str(target / q.relative_to(d)) for q in _tree(d)}
     if case_only:                                                      # a case-blind disk: by way of another name
-        step = d.with_name(d.name + ".renaming")
+        step, n = d.with_name(d.name + ".renaming"), 1
+        while step.exists():
+            n += 1
+            step = d.with_name(f"{d.name}.renaming{n}")
         d.rename(step)
-        step.rename(target)
+        try:
+            step.rename(target)
+        except OSError:
+            step.rename(d)
+            raise
     else:
         d.rename(target)
     return {"moved": moved}
@@ -286,10 +303,13 @@ def rename_folder(settings, kind, parts, name, loaded=_never):
 
 def remove_folder(settings, kind, parts):
     """Remove the folder `parts` in kind's folder, and the empty folders in it. SortError for one
-    that holds any file."""
+    that holds any file but what the system puts there (JUNK: those go too)."""
     d = _existing(settings, kind, parts)
-    if any(p.is_file() for p in d.rglob("*")):
+    found = [p for p in d.rglob("*") if p.is_file()]
+    if any(p.name.lower() not in JUNK for p in found):
         raise SortError(f"{' / '.join(parts)} isn't empty: move what is in it out first")
+    for p in found:
+        p.unlink()
     for sub in sorted((p for p in d.rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
         sub.rmdir()
     d.rmdir()
@@ -304,7 +324,7 @@ def _scan(folder, kind, parts, out):
     except OSError:
         return False, True
     for c in children:
-        if c.name.startswith("."):
+        if c.name.lower() in JUNK or c.name.startswith(".") and c.is_dir():
             continue
         if _plugin_like(c, kind):
             shaders = files = True

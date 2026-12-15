@@ -1269,9 +1269,12 @@ class App:
             key = (id(host.registry), host.registry.revision, host.folder, self._sorted)
             if self._shaders is None or self._shaders[0] != key:
                 where = shader_folders.folders(host.folder) if host.folder is not None else None
-                self._shaders = (key, shader_manager.entries(host.registry, where),
-                                 shader_sort.folders(host.folder) if host.folder is not None else {})
-            found, folders = self._shaders[1:]
+                self._shaders = (key, shader_manager.entries(host.registry, where), None)
+            cached = self._shaders
+        found, folders = cached[1:]
+        if folders is None:                 # a walk of the disk: not under the host's lock
+            folders = shader_sort.folders(host.folder) if host.folder is not None else {}
+            self._shaders = cached[:2] + (folders,) if self._shaders is cached else self._shaders
         marks = shader_folders.marks(shader_folders.root(host.folder)) if host.folder is not None else shader_folders.NO_MARKS
         listed = shader_manager.marked(found, marks, hidden)
         return {"ok": True, "shaders": shader_manager.search(listed, text), "total": len(listed),

@@ -4,6 +4,9 @@ its companions, and makes, renames and removes (empty) folders. A plugin's FFGL 
 with it. Shaders are never renamed: a module's id comes from its name."""
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 
 import pytest
@@ -95,6 +98,17 @@ def test_a_shader_in_a_folder_named_after_it_moves_with_the_whole_folder(tmp_pat
     assert files(where["ISF"]) == ["Other/Logo/Logo.fs", "Other/Logo/readme.txt", "Other/Logo/red.png"]
     assert registry(tmp_path).folder("isf_logo") == ("Other",)
     assert (where["ISF"] / "Pack").is_dir()                                # the folder it left stays (an empty submenu)
+
+
+def test_a_shader_picked_with_the_one_whose_folder_it_sits_in_goes_with_that_folder(tmp_path):
+    where = shader_folders.folders(tmp_path)
+    write(where["ISF"] / "Blur" / "Blur.fs", FLAT % "0.1")
+    write(where["ISF"] / "Blur" / "Extra.fs", FLAT % "0.2")
+    for order in ([0, 1], [1, 0]):
+        paths = [where["ISF"] / "Blur" / "Blur.fs", where["ISF"] / "Blur" / "Extra.fs"]
+        out = shader_sort.move(tmp_path, [paths[n] for n in order], "ISF", ["Into"])
+        assert files(where["ISF"]) == ["Into/Blur/Blur.fs", "Into/Blur/Extra.fs"] and out["moved"]
+        shutil.move(str(where["ISF"] / "Into" / "Blur"), str(where["ISF"] / "Blur"))
 
 
 def test_an_image_another_shader_still_reads_is_copied_not_moved(tmp_path):
@@ -228,6 +242,10 @@ def test_new_rename_and_remove_folder(tmp_path):
         shader_sort.rename_folder(tmp_path, "ISF", ["broken"], "Tear")     # it would be Tear's own, not a submenu
     with pytest.raises(shader_sort.SortError, match="own folder|not a submenu"):
         shader_sort.move(tmp_path, [where["ISF"] / "broken" / "Tear.fs"], "ISF", ["Empty", "tear"])
+    (where["ISF"] / "Empty" / "Deeper" / "Thumbs.db").write_bytes(b"x")     # the system's: still empty
+    assert ["Empty", "Deeper"] in shader_sort.folders(tmp_path)["ISF"]
+    with pytest.raises(shader_sort.SortError):
+        shader_sort.new_folder(tmp_path, "ISF", [".old"])                  # it wouldn't be listed
     shader_sort.remove_folder(tmp_path, "ISF", ["Empty"])                  # empty folders inside it go too
     assert not (where["ISF"] / "Empty").exists()
     with pytest.raises(shader_sort.SortError):
@@ -312,3 +330,13 @@ def test_there_is_no_way_in_the_ui_to_rename_a_shader():
     p = pane()
     assert "Rename shader" not in p and "rename_shader" not in p
     assert 'op: "rename"' in p and "folder:" in p                         # the only rename is a folder's
+
+
+def test_the_pages_script_parses(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no Node.js to check the page's script")
+    script = tmp_path / "page.js"
+    script.write_text("\n;\n".join(re.findall(r"<script(?![^>]*src)[^>]*>(.*?)</script>", page(), re.S)), encoding="utf-8")
+    done = subprocess.run([node, "--check", str(script)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr
