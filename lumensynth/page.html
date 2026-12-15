@@ -2323,6 +2323,7 @@ function render(s) {
     if (inst.sends_over) {
       const o = inst.output;
       u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
+        + (o && o.waiting ? ` · waiting for ${o.waiting}: sending nothing` : "")     // nobody receives it, nothing wired in (#510)
         + frameText(o)
         + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
            + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "")

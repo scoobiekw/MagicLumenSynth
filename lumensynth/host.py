@@ -755,10 +755,11 @@ class Host:
                      ("spout", "syphon", "ndi", "camera"), the source found (None before one
                      is), whether frames are coming, the frame's [width, height], and why there
                      is no picture (waiting for the source, no NDI here) or None
-        outputs      {instance id: {system, sender, sending, error}} for the Outputs, as of the
-                     last frame: the system it sends over ("spout" on Windows, "syphon" on
+        outputs      {instance id: {system, sender, sending, error, waiting}} for the Outputs, as
+                     of the last frame: the system it sends over ("spout" on Windows, "syphon" on
                      macOS), the sender name, whether it sent, and why
-                     not (no Spout here, a name another Output has) or None; a Video
+                     not (no Spout here, a name another Output has) or None, and what it waits
+                     for while it sends nothing ("a receiver", "a picture") or None; a Video
                      Out's, NDI Out's or Full Screen's also has "frame": {"size" [w, h],
                      "from" (the Mapping or Combine whose full-size output it is, or None),
                      "note" (why it is only the canvas size, or None)} (SendService.frame)
