@@ -192,7 +192,8 @@ function init()
 end
 
 function onReceiveOSC(message)
-  local args = message[2]
+  local path, args = message[1], message[2]
+  if path ~= "/lumensynth/blackout" then return end
   if args[1] ~= nil and tonumber(args[1].value) == 1 then self.color = Color(0.85, 0.12, 0.12) else self.color = base end
   return true
 end

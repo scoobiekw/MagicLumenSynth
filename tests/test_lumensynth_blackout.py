@@ -213,6 +213,8 @@ def test_the_osc_address_toggles_sets_and_refuses_what_isnt_on_or_off(host):
     assert host.apply_control_message("/lumensynth/blackout", [1]) and host.blackout.on
     assert host.apply_control_message("/lumensynth/blackout", [1.0]) and host.blackout.on   # TouchOSC's
     assert host.apply_control_message("/lumensynth/blackout", [0.0]) and not host.blackout.on
+    assert host.apply_control_message("/lumensynth/blackout", [True]) and host.blackout.on   # OSCQuery's T
+    assert host.apply_control_message("/lumensynth/blackout", [False]) and not host.blackout.on
     for bad in ([2], [0.5], ["on"], [1, 0]):
         assert not host.apply_control_message("/lumensynth/blackout", bad), bad
     assert host.apply_control_messages([("/lumensynth/blackout", [])]) == [True]    # OSC's path
@@ -247,4 +249,5 @@ def test_the_touchosc_layout_has_a_blackout_button():
     # a press toggles it; the host's feedback (1 on) lights it red
     assert [(m["path"], m["send"], m["receive"]) for m in msgs] == [("/lumensynth/blackout", True, False),
                                                                       ("/lumensynth/blackout", False, True)]
-    assert "onReceiveOSC" in prop_of("blackout", "script")
+    script = prop_of("blackout", "script")
+    assert "onReceiveOSC" in script and 'path ~= "/lumensynth/blackout"' in script   # not another's feedback

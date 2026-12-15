@@ -1414,11 +1414,11 @@ class Host:
 
     def _blackout_message(self, args):
         """/lumensynth/blackout [<1|0>]: the master Blackout on or off; no argument toggles
-        (host locked). A controller's toggle sends 1.0 or 0.0."""
+        (host locked). A controller's toggle sends 1.0 or 0.0, an OSCQuery client's T or F."""
         if not args:
             self.blackout.toggle(self.clock.beat)
             return True, ""
-        v = first_number(args)
+        v = int(args[0]) if isinstance(args[0], bool) else first_number(args)
         if v not in (0, 1) or len(args) != 1:
             return False, NOT_A_VALUE
         self.blackout.set(bool(v), self.clock.beat)

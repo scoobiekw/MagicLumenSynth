@@ -393,7 +393,7 @@
   <h1>Magic LumenSynth</h1>
   <nav id="menubar" role="menubar" aria-label="Menu bar"></nav>
   <span id="patchName"></span>
-  <button id="blackoutBadge" hidden title="Every Output is fading to or at black (Ctrl+Shift+B): click to bring them back"></button>
+  <button id="blackoutBadge" hidden></button>
 </header>
 <div class="popover" id="stageWhitePop" hidden>
   <label>Stage white <input id="stageWhite" type="range" step="50"> <span id="stageWhiteVal"></span></label>
@@ -2202,6 +2202,8 @@ function blackoutBadge(b) {
   badge.hidden = !b || !(b.on || b.fading);
   if (badge.hidden) return;
   badge.classList.toggle("fading", b.fading);
+  badge.title = b.on ? "Every Output is fading to or at black (Ctrl+Shift+B): click to bring them back"
+    : "Every Output is fading back from black (Ctrl+Shift+B): click to fade to black again";
   badge.textContent = !b.fading ? "BLACKOUT"
     : `BLACKOUT ${b.on ? "fading out" : "fading back"} ${Math.round((1 - b.level) * 100)}%`;
 }
@@ -2693,7 +2695,7 @@ const menubar = (() => {
       const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100};
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
-                                            blackout: {beats: Number(blackoutBeats.value)}});
+                                            blackout: {beats: blackoutBeats.value}});   // "" is refused, not 0
       if (r.ok) return dialog("Settings", "Saved. The frame rate, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.");
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
       show();

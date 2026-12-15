@@ -341,6 +341,7 @@ def test_file_settings_sets_the_blackouts_fade_and_the_page_toggles_it_and_shows
         assert app.post("/api/settings", {"blackout": {"beats": 0}}) == {"ok": True, "blackout": {"beats": 0.0}}
         refused = app.post("/api/settings", {"blackout": {"beats": 65}})
         assert refused["ok"] is False and "0 to 64 beats" in refused["error"]
+        assert app.post("/api/settings", {"blackout": {"beats": ""}})["ok"] is False      # an empty field
         assert app.json("/api/settings")["blackout"] == {"beats": 0.0}
         assert app.control(control)["ok"]
         deadline = time.monotonic() + 10
