@@ -1,0 +1,517 @@
+# Cutting the time of a frame
+
+Research and recommendation, 2026-12-15. The question:
+
+> Every millisecond counts. At 60fps we only have a 17ms budget. Are there gains in Python
+> itself, or from moving all or part of the host to C or C++? What other techniques can cut
+> render times on current hardware?
+
+## The short answer
+
+**Python is not where the time goes, and a rewrite in C or C++ is not justified.** On the dev
+PC the starter rig's frame costs 1.5 ms of the frame thread at 1080p60 and at 4K60. About
+0.85 ms of that is Python (the graph walk, parameter values, routers), 0.6 ms is Spout's send,
+and all other GL calls together are 0.06 ms. A perfect native frame loop would save under
+0.9 ms of a 16.7 ms budget, at the price of a compiler in every build, a binary per platform
+and a second language to maintain.
+
+**The milliseconds are in five places where the frame thread waits**, none of them a
+language matter:
+
+1. **Reading a Viewer's pixels back waits for the frame just queued.** With four Viewer panes
+   open the frame goes from 1.5 ms to 5.7 ms at 1080p and to 10–12 ms at 4K. Collecting the
+   pixels *before* the frame's draws instead of after brings both to 3.7 ms. A few lines.
+2. **Projector windows swap on the frame thread, under the host's lock, inside the frame
+   meter.** Two windows put 13 ms of vsync wait into a 16.5 ms "frame": the status line goes
+   amber, Automatic rate would fall to 50, and the page waits for the lock.
+3. **NDI Out copies the whole frame on the frame thread**: 1.7 ms at 1080p, 8.6 ms at 4K.
+   Reading into a kept buffer cuts the copy by two thirds; converting to UYVY on the GPU
+   halves the bytes again.
+4. **The page's state poll holds the GIL.** `/api/state` takes 11 ms of pure Python, eight
+   times a second, on another thread. It makes frames start up to 5 ms late and stretches the
+   slowest frames. This is the one real Python cost, and the cure is a cheaper poll, not C.
+5. **Every node-graph edit recompiles every shader**: adding one module while playing stalls
+   the frame thread for 100–320 ms (6 to 19 frames at 60 fps).
+
+Fix 1 to 5 in that order; each is a small change in Python. After them the next gains are
+skipping instances whose picture cannot have changed (all 14 passes of the starter rig as it
+opens) and running costly modules at half size. Uniform buffers, state caching and texture
+formats measured as not worth doing.
+
+**Nothing here was measured on the Zephyrus.** Its GPU is slower, it has hybrid graphics, and
+its screens are wired differently, so the order may change there. *What could not be
+measured* says what to run on it; issue #503 holds that job.
+
+## How it was measured
+
+- **Computer**: the dev PC. Ryzen 7 5800X3D, GeForce RTX 2080 Ti (driver 617.42), one 4K
+  display at 60 Hz, Windows 11, Python 3.12.10, moderngl 5.13.0.
+- **The tool**: [`tools/frame_profile.py`](../../tools/frame_profile.py), new with this
+  report. It runs the host's own `run_live` on a throwaway settings folder, with its Outputs
+  renamed, and wraps the host's functions from outside; no host code is changed. Each kind of
+  measurement is a separate pass over the same frames, so one measurement's cost never lands in
+  another's numbers:
+
+  | Pass | What it measures | With |
+  | --- | --- | --- |
+  | `paced` | work per frame (`set_time`, `run_frame`, `each_frame`); the frame thread's CPU time in it; late frames | `time.perf_counter`; `QueryThreadCycleTime` |
+  | `stages` | the frame's stages, inclusive | `perf_counter` around each function |
+  | `gl` | every moderngl call, timed and counted: time in the GL driver | the same, around each method |
+  | `gpu`, `gpu-inst` | the GPU's time for the frame, and per instance | `GL_TIME_ELAPSED` queries, read at the end of the frame (work times of these passes are not used) |
+  | `finish` | work with `glFinish` after it: CPU and GPU together | `perf_counter` |
+  | `cprofile` | Python's own time by file | `cProfile` (inflates Python about 2×: read as shares) |
+
+- **Frames**: 600 per pass (10 s at 60 fps) after 1 s of warm-up, unless a row says
+  otherwise. The whole-app runs are 1,200 frames.
+- **The CI runner** was idle before and after every run reported here (`busy: false` both
+  times); runs it interrupted were thrown away and repeated.
+- **The performer's own copy was running throughout** and used about a quarter of the GPU.
+  Frame-thread times repeat within about 10 %. **GPU times do not**: they vary by up to half
+  between runs, so read them as "about".
+- **Patches**: the starter rig; `mapping_two_projector_blend` (3000×1080, two Outputs) and
+  `mapping_three_projector_blend` (5184×1080, three); and a heavy patch made for this,
+  `tools/profile_patches/heavy.json` (two
+  Patterns, Interference, two Geometry, two Feedback, Edges, Delay, two Color: 12 passes),
+  since every bundled patch that needs no device came in under 2.9 ms of work and 5 ms of GPU
+  at both sizes.
+
+## The frame, measured
+
+Host only (no page), 60 fps, Quality medium. Milliseconds per frame; work is median / 99th
+percentile.
+
+| Patch | Canvas | Work | Thread CPU | GPU (about) | Of the work |
+| --- | --- | --- | --- | --- | --- |
+| Starter rig | 1920×1080 | 1.48 / 2.06 | 1.48 | 2.4–3.7 | Spout send 0.60; other GL 0.06 (72 calls); Python ≈ 0.85 |
+| Starter rig | 3840×2160 | 1.46 / 1.98 | 1.4 | 4.6–7.2 | the same |
+| Two-projector mapping | 3000×1080 | 1.90 / 2.64 | 1.9 | 2.2 | Spout 0.47 × 2; Mapping uniforms 0.12 × 2; `copy.deepcopy` 0.14 |
+| Three-projector mapping | 5184×1080 | 2.82 / 3.69 | 2.8 | 5.9 | Spout 1.45 for three |
+| Heavy | 1920×1080 | 2.07 / 2.95 | 1.98 | 5.1 | with `glFinish`: 7.2 |
+| Heavy | 3840×2160 | 2.03 / 3.04 | 2.0 | 11.7 | with `glFinish`: 14.3; Feedback 3.6 + 2.8, Edges 1.9 on the GPU |
+
+What the page, the Outputs and the windows add:
+
+| Added | Canvas | Work | The added part |
+| --- | --- | --- | --- |
+| 4 Viewers read back at 640×360 every frame | 1080p | 5.7–6.9 / 8.3–8.7 | Viewers 4.2–5.0, of it `Buffer.read` 3.8–4.4 |
+| … collected before the frame's draws (experiment) | 1080p | 3.78 / 5.99 | Viewers 2.0, `Buffer.read` 1.25 |
+| 4 Viewers | 4K | 10.3–11.8 / 12.2–13.4 | Viewers 8.6–9.8, `Buffer.read` 9.0 |
+| … collected before the frame's draws | 4K | 3.65 / 5.7 | `Buffer.read` 1.3 |
+| 4 Viewers, heavy patch | 1080p | 7.36 / 9.84 → 3.89 / 5.82 early | |
+| 4 Viewers, heavy patch | 4K | 13.3 / 15.1 → no reliable gain early | the GPU is nearly full (12 of 16.7 ms): the wait only moves |
+| 4 Viewers, two-projector mapping | 3000×1080 | 3.7 / 6.4 | |
+| NDI Out | 1080p | 3.46 / 4.36 | `NdiSender.send` 1.7 |
+| NDI Out | 4K | 10.2 / 14.1 | `NdiSender.send` 8.6, of it `Buffer.read` 7.9 |
+| Two projector windows (300 frames; ordinary windows on the one display) | 3000×1080 | 16.5 | 13.2 in the two swaps; thread CPU 3.0 |
+| Starter + 4 Viewers at **30 fps** | 1080p | 10.6 | Viewers 8.6, GPU 6.9: about double the 60 fps times |
+
+The whole app, with its page open in a browser (headless Edge at 1920×1080, four Viewer panes
+of 465×307 at the page's 30 fps), 1,200 frames:
+
+| | Work median / p95 / p99 / max | Frame interval, max | `/api/state` |
+| --- | --- | --- | --- |
+| No page | 1.74 / – / 2.84 / – | 17.0 | – |
+| Page, 1080p | 4.7–5.2 / 6.7–8.3 / 8.4–9.6 / 11.8 | 18.5–23.8 | 8.1 a second, 10.8–11.2 ms each, p99 24–26 |
+| Page, 4K | 7.9 / 10.6 / 11.2 / – | 21.6 | 12.6 ms each, p99 34 |
+
+Wait for the host's lock on the frame thread: 1.5–3.3 ms at worst, under 0.05 ms a frame on
+average. Work figures are from runs with no timers or with the stage timers only, never with
+cProfile.
+
+**GIL time lost to other threads** was measured with a second thread running pure Python for
+a set share of the time beside the frame thread (600 frames each):
+
+| Frame | Other thread | Result |
+| --- | --- | --- |
+| 1.4 ms (starter, 1080p) | busy 10 % | work unchanged; frame interval p99 16.67 → 21.1 ms (frames start up to 4.4 ms late) |
+| 11 ms (4K + Viewers) | busy 10 % | work p95 12.6 → 16.6, p99 13.2 → 18.0 |
+| 11 ms | always busy | median 15.7; 110 of 404 frames late |
+| 1.4 ms | busy 10 %, switch interval 0.5 ms | worse: work p99 8.8 |
+
+**Python by file** (cProfile, starter rig, halved for its overhead, so approximate):
+`graph.py` 0.4 ms, `params.py` 0.25, `routers.py` 0.1, `on_air.py` 0.07, built-ins 0.2. The
+pacing loop spins on `time.perf_counter` for the last 1.5 ms before each frame: 3,600 calls a
+frame, 9 % of a core, outside the frame's work.
+
+**Shader compiles** (runner idle; one run each, repeated once with the same result):
+
+| | Load the patch | Programs | First frame after | Add one Feedback while playing |
+| --- | --- | --- | --- | --- |
+| Starter rig, first time in the process | 153–164 ms | 17 in 85–91 ms (worst one 66–72) | 266–271 ms | 100–107 ms; all 18 programs compiled again |
+| Heavy patch | 285–307 ms | 18 in 209–220 ms | 300–317 ms | 317–336 ms; 20 programs, 235–250 ms |
+| Starter rig again, same process | 66–78 ms | 17 in 18–21 ms | 247–263 ms | 96–101 ms |
+
+The first frame after a load takes about a quarter of a second whatever was compiled; this
+report did not find out why (first use of each program and texture, or the Spout senders
+starting, are the candidates).
+
+## Findings, ranked by milliseconds saved per unit of effort and risk
+
+### 1. Collect readbacks before the frame's draws, not after
+
+`App.each_frame` runs after `run_frame`, so `GpuReadback.ready` maps last frame's pixel
+buffer when this frame's passes have just been queued. Mapping a buffer waits for the GPU to
+reach it, and the driver here finishes the queued work first: `Buffer.read` took 3.8–4.4 ms
+for four small Viewers at 1080p and 9 ms at 4K, though the copy itself is 1.3 ms. The
+extension's own words: "Mapping the buffer waits for outstanding DMA transfers into the buffer
+to finish" [1]; what else the driver flushes on the way is its own business, which is why it
+has to be measured. Collecting at the top of the next frame, before anything is drawn, took
+Viewers from 4.2 to 2.0 ms at 1080p and the whole frame from 10–12 to 3.7 ms at 4K. Issue
+#37's 5.8 ms for Viewers on the laptop's 2070 fits this cause.
+
+The same pattern, **inferred from the code and not measured**: `NdiSender.send` (reads
+mid-frame), `Previews.collect` (thumbnails) and `readback.Readback.take` (Tracker, Key).
+
+When the GPU is nearly full (heavy patch at 4K) the wait just moves to the top of the frame.
+The complete cure is a fence: `glFenceSync` after the readback and `glClientWaitSync` with a
+zero timeout, which "does not block" [2], skipping the Viewer that frame if it is not done.
+moderngl exposes no fence in 5.x or in the 6 betas, so that is a `ctypes` call into
+`opengl32`.
+
+- **Saves**: 2–3 ms a frame at 1080p and 6–8 ms at 4K whenever Viewer panes are open; likely
+  more on a slower GPU.
+- **Confidence**: high for Viewers (measured with the change in place, both sizes, two
+  patches); medium for the others.
+- **Cost**: small. Move one call to the start of the frame. The fence is a second, small step.
+
+### 2. Take the projector windows' swaps out of the locked, metered frame
+
+`Projectors.end_frame` draws and swaps every projector window on the frame thread, each with
+swap interval 1, inside `sends.end_frame`, so inside `run_frame`: under `Host.lock` and
+inside `FrameMeter`'s "work". With two windows, work reads 16.5 ms, 13.2 ms of it waiting in
+the swaps, while the thread's CPU time is 3.0 ms. So the status line shows a full frame,
+Automatic rate would step down to 50, and anything that needs the lock (most of the page's
+API) waits behind a vsync.
+
+On one display the waits do not add: one to four vsynced windows still looped at 60 a second
+(one swap waited about 15.5 ms, the rest 0.3 ms). With **two projectors whose refresh is not
+in phase**, each swap can wait for its own display, and two waits can exceed one frame. That
+case could not be tested here. GLFW's documentation says only that the swap interval belongs
+to a context [3]; "interval 1 on one window, 0 on the rest" is community practice, and the
+Full Screen windows already do it.
+
+- **Saves**: 13 ms of the lock's hold time and of the reported work, every frame with a
+  projector window. Real dropped frames only with displays out of phase (unmeasured).
+- **Confidence**: high on what was measured; the multi-display harm is inferred.
+- **Cost**: medium. Step one: swap after the lock is released and outside the meter, vsync on
+  one window only. Step two if displays of mixed rates need it: a thread per window with a
+  shared context, as Full Screen windows have.
+
+### 3. NDI Out: stop copying the frame on the frame thread
+
+`NdiSender.send` reads the previous frame's buffer with `buf.read()`, which builds a new
+33 MB `bytes` at 4K. In isolation, `read()` took 2.0 ms at 1080p and 9.4 ms at 4K, and
+`read_into` a kept `bytearray` 0.69 and 3.1 ms: most of the time is making the object, not
+the copy. After that, NDI's own guidance applies: "Use UYVY or UYVA color, if possible, as
+this avoids internal color conversions", "have the GPU perform the color conversion before
+downloading it to system memory", and "NDI speed limitations relate more to system memory
+bandwidth than CPU processing performance" [4]. UYVY is half the bytes of RGBA, and the row
+flip the NDI thread does today can go in the same shader. Last, the buffer can be mapped on
+the NDI thread through `ctypes`, which releases the GIL where moderngl does not.
+
+Collecting early (finding 1) did not help NDI at 4K: it is bound by memory, not by the GPU.
+
+- **Saves**: about 1 ms at 1080p and 5–6 ms at 4K from the kept buffer alone; an estimated
+  further 1–2 ms at 4K from UYVY on the GPU (not built, so not measured).
+- **Confidence**: high for the kept buffer (measured in a bench of the same call); medium for
+  the rest.
+- **Cost**: small for the kept buffer; medium for UYVY (a shader, a format flag, a test
+  against the receiver).
+
+### 4. Make the page's state poll cheap
+
+The page asks for `/api/state` again 100 ms after each answer. Building it took 10.8–11.2 ms
+(p99 24–26 ms) of pure Python on an HTTP thread, eight times a second: 9 % of a core that
+holds the GIL. CPython hands the GIL over only when the waiting thread has waited the switch
+interval, 5 ms by default [5], so a frame can start up to 5 ms late, and a long frame gets
+stretched each time it gives the GIL up. The GIL table above shows it: a thread busy 10 % of
+the time moved a 1.4 ms frame's interval p99 from 16.67 to 21.1 ms and an 11 ms frame's p99
+from 13.2 to 18.0 ms. In the whole app the frame interval's worst case was 18.5–23.8 ms with
+the page open against 17.0 without. Shortening the switch interval made it worse.
+
+The cure is less Python per poll: answer "nothing changed" from a version number, build the
+state's slow parts (patch, graph) only when they change, send what changed. Moving the web
+server to a process of its own would remove the contention altogether but is a much larger
+change; see *Python or C* below.
+
+- **Saves**: no median time; up to 5 ms off the slowest frames and off frame-start jitter
+  while the page is open.
+- **Confidence**: medium. The mechanism is measured with a synthetic thread and the poll's
+  cost is measured; the two were not separated inside the app.
+- **Cost**: small to medium, all in `App.state` and the page's `poll()`.
+
+### 5. Keep compiled programs across node-graph edits
+
+Adding one Feedback to a playing patch stalled the frame thread for 100 ms (starter rig) to
+320 ms (heavy patch): the host builds a new graph and compiles every instance's program
+again, 18–20 programs for one new box. Loading a patch costs 150–300 ms the same way, and the
+slowest single program 66–82 ms. The driver's own cache helps a second load in the same
+process (85 ms → 18 ms) but did not help the edit. Keeping programs in a dictionary keyed by
+their source, across rebuilds, makes an edit compile only what is new. `ARB_get_program_binary`
+exists to "cache compiled and linked programs to avoid compiling and linking when used again"
+[6] across runs, but moderngl does not expose it, and NVIDIA's disk cache already covers that
+case.
+
+- **Saves**: about 40–250 ms per edit on this PC: 3 to 15 dropped frames at 60 fps, each time
+  the performer changes the graph on stage.
+- **Confidence**: high that the compiles are the stall (counted and timed); the saving is
+  what was spent in them.
+- **Cost**: small to medium: a cache with a lifetime rule, and care that a program is not
+  shared by two instances that set different uniforms.
+
+### 6. Reuse the Viewers' pixel buffers
+
+`Previews.request` makes a new `ctx.buffer` for every readback. Four 640×360 readbacks a
+frame cost 1.8–2.6 ms with new buffers and 0.65–0.9 ms with reused ones. Usage hints, RGB
+against RGBA, a two-frame delay: no difference beyond noise.
+
+- **Saves**: about 1 ms on a frame that reads four Viewers. **Confidence**: high (bench of
+  the same calls). **Cost**: small.
+
+### 7. Do not draw what cannot have changed
+
+In the starter rig as it opens, all 14 running passes draw the same picture every frame: no
+parameter is moving and the core shaders do not read `time`. In `midi_osc_tour` it is 14 of
+14, in the three-projector mapping patch 8 of 16, in the quad splitter 8 of 9, in the other
+bundled patches 0 to 5 (90 frames each, comparing each instance's uniforms and inputs frame to
+frame). An instance whose uniforms, input textures and size are unchanged, and which holds no
+history, can keep last frame's texture. The saving is the instance's GPU time and its share of
+the 0.85 ms of Python; on this PC that is the GPU's 2–7 ms for a still rig, which matters
+little here and more on a laptop GPU and its fan.
+
+- **Saves**: up to the whole graph's GPU time while nothing moves; nothing while everything
+  does. **Confidence**: medium: the count is measured, the saving is inferred, not built.
+- **Cost**: medium, and risk of stale pictures: Feedback, Delay, receivers, Shaders that read
+  time and Modulators must all count as "changed".
+
+### 8. Half-size and half-rate modules
+
+In the heavy patch at 4K two Feedback passes and Edges took 8.3 of the GPU's 11.7 ms. A module
+drawn at half the width and height shades a quarter of the pixels. Automatic rate already
+trades frame rate for headroom; a per-module "half size" switch, or a canvas scale that
+follows load as in Intel's dynamic resolution work [7], would trade sharpness instead. Not
+built or measured here beyond the per-instance GPU times.
+
+- **Saves**: up to about three quarters of a chosen module's GPU time. **Confidence**: medium.
+- **Cost**: medium for the switch (a size per instance, and the page's control for it); the
+  dynamic version is large.
+
+### 9. The pacing loop's spin
+
+`run_live` sleeps until 1.5 ms before the frame is due, then spins: 9 % of a core for the
+whole show, with the GIL held against the page's threads. Since Python 3.11 `time.sleep` uses
+a high-resolution waitable timer on Windows, so a shorter spin may hold the same accuracy.
+Windows 11 also stops honouring a process's timer resolution when its window is hidden or
+minimised unless the process opts out with `SetProcessInformation` and
+`PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` [8]: worth doing for a show app whose
+window sits behind others. **Not measured**: how late a shorter spin makes frames.
+
+- **Saves**: CPU and heat, perhaps a little jitter; no frame time. **Confidence**: low until
+  measured. **Cost**: small.
+
+### 10. Laptop graphics: ask for the fast GPU, and keep copies off the slow one
+
+Neither `MagicLumenSynth.exe`, `python.exe` nor PyInstaller's bootloaders export
+`NvOptimusEnablement` (searched in the binaries); the app only warns when it lands on a
+renderer that is not discrete. NVIDIA reads that symbol from the EXE, below any driver
+profile, and picks the device "when the application starts" [9]. A stock PyInstaller build
+cannot export it; the choices are a rebuilt bootloader or writing Windows' per-app graphics
+preference at install. On hybrid graphics a frame shown on a panel wired to the integrated
+GPU is copied across [10], and Spout falls back to a CPU copy when its GPU sharing is not
+available, which its author calls acceptable "up to 1920x1080" [11]. Which of the Zephyrus's
+panels and outputs are wired to which GPU is **unverified**.
+
+- **Saves**: unknown here; possibly the largest item on the laptop. **Confidence**: low
+  (documents only). **Cost**: small for the preference; the measuring needs the laptop.
+
+### Measured and not worth doing
+
+- **Uniform buffers, state sorting, more caching of GL state.** All moderngl calls other than
+  Spout's are 72 a frame and 0.06 ms. `Graph._set` already skips unchanged uniforms. NVIDIA's
+  own ranking puts uniform updates as the cheapest state change of all [12].
+- **Texture formats.** Quality high (32-bit float) against medium (16-bit) at 4K: GPU 7.6
+  against 7.2 ms, inside the noise on this card. 8-bit was not measured; it may matter on the
+  laptop, where memory bandwidth is scarcer.
+- **Mipmaps and blits.** Nothing shows in the per-instance GPU times or the GL call times.
+  Spout's send (0.47–0.60 ms per sender) is Spout's own blit under its lock; the only saving
+  is fewer senders.
+- **A shorter GIL switch interval.** Made frames worse.
+- **NVIDIA's "Threaded optimization".** Not tried. The driver's documentation warns it can
+  slow programs that lean on synchronous calls [13], and readbacks are exactly that.
+
+## Python or C?
+
+**Hot Python in the frame.** About 0.85 ms of the starter rig's 1.48 ms: `graph.py` 0.4,
+`params.py` 0.25, `routers.py` 0.1, `on_air.py` 0.07 and built-ins. The two-projector patch
+adds 0.14 ms of `copy.deepcopy` a frame and 0.12 ms per Mapping for its uniforms; both can be
+fixed in Python. Nothing in the frame loop is a tight numeric loop that C would speed up a
+hundredfold; it is a few hundred dictionary lookups and calls per instance.
+
+**What an extension would save.** Moving the graph walk and parameter values to Cython, C++
+or Rust might take 0.85 ms to 0.2–0.3 ms: about 0.6 ms a frame, 4 % of the budget, and less
+than findings 1, 2, 3 and 6 each save. The cost: Cython and pybind11 need MSVC on Windows and
+a compiler on the Mac; without the stable ABI that is one binary per Python version, platform
+and architecture; the Mac build, which only a tester checks today, gains a compile step;
+PyInstaller collects a `.pyd` like any module, so packaging is the easy part. And every
+contributor then needs a toolchain to change the frame loop.
+
+**A full native rewrite.** Not justified by these numbers. It would save the same 0.85 ms
+plus the GIL jitter of finding 4, and cost the whole host, its 2½-minute test suite's
+coverage and its module hosts (Shaders, MilkDrop, FFGL, NDI, Link) again.
+
+**The GIL.** moderngl never releases it, in 5.13 or in the 6 betas (read in its source; the
+binary has no `PyEval_SaveThread`), so no GL call lets another thread run, and no other
+thread can run Python while the frame thread does. That is fine for the frame thread and bad
+only when another thread wants a lot of Python: finding 4.
+
+- **Free-threaded Python.** Supported since 3.14, with "roughly 5-10%" single-thread
+  overhead [14]. Blocked here: cyndilib 0.1.4, python-rtmidi 1.5.8, opencv-python-headless
+  and pythonnet have no free-threaded Windows wheels (PyPI, 2026-12-15), and an extension that
+  does not declare support makes the interpreter "enable the GIL at runtime" [15]; moderngl
+  5.13's module is one of those. python-rtmidi's wheels stop at Python 3.12, which holds the
+  app there whatever else is decided.
+- **A newer Python.** 3.15's Windows binaries use the tail-calling interpreter, 15–20 % on
+  pyperformance [16]: perhaps 0.15 ms of the 0.85. Free once python-rtmidi allows it. The JIT
+  is still experimental.
+- **Subinterpreters.** Each has its own GIL, but "many third-party extension modules on PyPI
+  are not yet compatible" [17] and numpy declares itself unsupported. Not usable.
+- **Processes.** The one that would pay is the web server: the page's HTTP and state-building
+  in a second process, fed changes by the host. It removes finding 4's contention entirely.
+  It is a large change to `App`; do finding 4's cheap version first and measure again.
+
+**Where native calls do belong**: small `ctypes` calls into `opengl32` for what moderngl
+lacks (fence sync; mapping a pixel buffer on another thread with the GIL released). No
+compiler, no new build step.
+
+## Candidate tickets
+
+Not filed. Each is a title and two lines.
+
+1. **Collect Viewer readbacks before the frame's draws.**
+   Move `GpuReadback.ready`'s collect from after `run_frame` to the start of the next frame;
+   measured 5.7 → 3.8 ms at 1080p and 11 → 3.7 ms at 4K with four Viewers. Check with
+   `tools/frame_profile.py --viewers 640x360`, which has the experiment as `--viewers-early`.
+2. **Collect thumbnail, Tracker and Key readbacks the same way.**
+   `Previews.collect` and `readback.Readback.take` map a buffer mid-frame, the pattern that
+   costs Viewers 2–8 ms. Measure each first; move the ones that wait.
+3. **Skip a readback that is not ready (fence sync).**
+   `glFenceSync` and a zero-timeout `glClientWaitSync` through `ctypes`, since moderngl has no
+   fence; a Viewer shows its last picture for one more frame instead of stalling the frame.
+   Needed when the GPU is nearly full, where ticket 1 alone only moves the wait.
+4. **Reuse pixel buffers for Viewer readbacks.**
+   `Previews.request` makes a `ctx.buffer` per readback: 1.8–2.6 ms against 0.65–0.9 ms for
+   four Viewers. Keep a small pool per size.
+5. **Swap projector windows outside the host's lock and the frame meter.**
+   Two windows put 13 ms of vsync wait into the measured frame, so the status goes amber and
+   Automatic rate would drop. Swap after the lock is released, vsync on one window only.
+6. **Projector windows on displays of different rates.**
+   Needs two real displays: measure whether swaps add up when the displays are out of phase,
+   and if so give each window its own thread and shared context, as Full Screen windows have.
+7. **NDI Out: read the frame into a kept buffer.**
+   `buf.read()` builds a new 33 MB `bytes` at 4K: 9.4 ms against 3.1 ms for `read_into` a kept
+   `bytearray`. No change to what is sent.
+8. **NDI Out: convert to UYVY and flip on the GPU.**
+   NDI's documentation prefers UYVY and GPU conversion; it halves the bytes read back and
+   removes the flip on the NDI thread. Compare the picture with the RGBA path in a test.
+9. **Cheaper `/api/state` polling.**
+   11 ms of Python eight times a second delays frame starts by up to 5 ms through the GIL.
+   Version the state, answer "unchanged" cheaply, rebuild the patch and graph parts only on
+   change.
+10. **Keep compiled shader programs across node-graph edits.**
+    Adding one module recompiles all 18–20 programs: a 100–320 ms stall on stage. Cache
+    programs by source for the life of the context.
+11. **Find the quarter-second first frame after a patch loads.**
+    The first frame after `load_patch` takes 250–320 ms even when every program came from the
+    driver's cache. Time its parts; warm up off-screen if it is first use.
+12. **Hold instances whose inputs have not changed, and draw identical sources once.**
+    All 14 passes of the starter rig as opened redraw an identical picture. Keep the texture
+    when uniforms, inputs and size are unchanged and the module has no history or clock.
+    The same test across instances: two source modules (Camera In, NDI In, Texture In) on the
+    same receiver with the same parameter values draw the same picture, so the second can use
+    the first's texture and skip its pass. The receiver is shared already; this saves only the
+    pass that fits it to the canvas, which was not timed here (no device patches were run).
+13. **Half-size option for costly modules.**
+    Feedback and Edges were 8.3 of 11.7 GPU ms at 4K. Draw a chosen instance at half width and
+    height and let the next module's sampler scale it up.
+14. **Replace the pacing spin; opt out of Windows' timer throttling.**
+    `run_live` spins 1.5 ms a frame (9 % of a core). Try a shorter spin, since `time.sleep`
+    is a high-resolution timer now, and measure lateness; opt out of timer-resolution and EcoQoS
+    throttling so a covered window keeps its timing.
+15. **Ask for the discrete GPU on hybrid laptops.**
+    No `NvOptimusEnablement` export exists in the build. Write Windows' per-app graphics
+    preference at install (or rebuild the bootloader with the export), then check on the
+    Zephyrus which renderer the app gets.
+16. **Trim the frame loop's Python.**
+    `copy.deepcopy` every frame in mapping patches (0.14 ms) and `MappingService.uniforms`
+    (0.12 ms each) are the visible ones; `graph.py` and `params.py` next. Worth 0.2–0.4 ms in
+    total; do it after the tickets above.
+17. **Run the frame thread at a raised priority.**
+    The app sets no thread priority and does not register with MMCSS; a "Pro Audio" or "Games"
+    task for the frame thread may cut late frames under load. Measure with a CPU burner first.
+
+## What could not be measured
+
+- **Anything on the Zephyrus.** Every number above is from a desktop RTX 2080 Ti. The
+  laptop's 2070 Super Max-Q is slower and shares its heat budget with the CPU, so GPU time,
+  and every wait on the GPU (findings 1 and 3), should be larger there. Run, with the CI
+  runner out of the picture and the app's own copy closed:
+
+  ```powershell
+  python tools/frame_profile.py --viewers 640x360 --fps 30 --seconds 20 --json show-1080p30.json
+  python tools/frame_profile.py --patch tools/profile_patches/chain4.json --seconds 20 --json chain4-1080p60.json
+  python tools/frame_profile.py --patch tools/profile_patches/one.json --size 3840x2160 --seconds 20 --json one-4k60.json
+  python tools/frame_profile.py --patch tools/profile_patches/heavy.json --seconds 20 --json heavy-1080p60.json
+  python tools/frame_profile.py --patch tools/profile_patches/heavy.json --size 3840x2160 --seconds 20 --json heavy-4k60.json
+  python tools/frame_profile.py --patch patches/mapping_two_projector_blend.json --seconds 20 --json mapping2.json
+  python tools/frame_profile.py --patch patches/mapping_two_projector_blend.json --projector-windows --passes paced,stages --json projectors.json
+  python tools/frame_profile.py --viewers 640x360 --passes paced,stages,gl --json viewers.json
+  python tools/frame_profile.py --viewers 640x360 --viewers-early --passes paced,stages,gl --json viewers-early.json
+  python tools/frame_profile.py --ndi --size 3840x2160 --passes paced,stages,gl --json ndi-4k.json
+  python tools/frame_profile.py --scan --json scan.json
+  python tools/frame_profile.py --app --seconds 20 --json app.json
+  python tools/frame_profile.py --viewers 640x360 --fps 30 --seconds 1200 --passes paced --json thermals.json
+  ```
+
+  Each results file names the GL renderer (`machine.renderer`), and the tool prints it on its
+  last line: check it says NVIDIA before trusting a run. `chain4.json` (Pattern, Geometry,
+  Feedback, Color) and `one.json` (a Pattern) are issue #503's two targets.
+
+- **Hybrid graphics**: which GPU the build gets, the cost of the copy to the integrated GPU's
+  panel, Spout between two GPUs, and which outputs are wired to the NVIDIA GPU.
+- **Several displays**: swaps on projectors of different phase or rate; real projector
+  windows over real screens (here they were ordinary windows on one display); Full Screen
+  windows' threads.
+- **GPU time on a quiet GPU.** The performer's copy was running; GPU numbers are loose.
+- **Tracker, Key and thumbnail readbacks**: inferred from the code to share finding 1's
+  pattern, not timed.
+- **Patches that need devices**: Camera In, NDI In, Audio In, media playback.
+- **Python 3.13 and later, and free-threaded builds**: the dependencies do not install.
+- **macOS.**
+- **A shorter pacing spin, thread priorities, NVIDIA's threaded optimization and its
+  present-method setting**: described from documents, not tried.
+
+## Sources
+
+Fetched 2026-12-15.
+
+1. `ARB_pixel_buffer_object`, Khronos registry: <https://registry.khronos.org/OpenGL/extensions/ARB/ARB_pixel_buffer_object.txt>
+2. `ARB_sync`, Khronos registry: <https://registry.khronos.org/OpenGL/extensions/ARB/ARB_sync.txt>
+3. GLFW, context reference (`glfwSwapInterval`): <https://www.glfw.org/docs/latest/group__context.html>
+4. NDI SDK, "Performance and implementation": <https://docs.ndi.video/all/developing-with-ndi/sdk/performance-and-implementation>
+5. Python, `sys.setswitchinterval`: <https://docs.python.org/3/library/sys.html#sys.setswitchinterval>
+6. `ARB_get_program_binary`, Khronos registry: <https://registry.khronos.org/OpenGL/extensions/ARB/ARB_get_program_binary.txt>
+7. Binks, "Dynamic Resolution Rendering", Intel, 2011: <https://www.intel.com/content/dam/develop/external/us/en/documents/dynamicresolutionrendering-183334.pdf>
+8. Microsoft, `SetProcessInformation`: <https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation>; `timeBeginPeriod`: <https://learn.microsoft.com/en-us/windows/win32/api/timeapi/nf-timeapi-timebeginperiod>
+9. NVIDIA, "Optimus Rendering Policies" (TB-05942-003): <https://developer.download.nvidia.com/devzone/devcenter/gamegraphics/files/OptimusRenderingPolicies.pdf>
+10. NVIDIA, Optimus developer guide: <https://docs.nvidia.com/cuda/archive/8.0/optimus-developer-guide/index.html>
+11. Spout's author on the CPU fallback: <https://spout.discourse.group/t/does-spout-work-with-intel-gpus/337>; source: <https://github.com/leadedge/Spout2>
+12. Everitt and McDonald, "Beyond Porting", Steam Dev Days 2014, slide "Relative costs of state changes": <https://media.steampowered.com/apps/steamdevdays/slides/beyondporting.pdf>
+13. NVIDIA driver README, OpenGL environment variables (threaded optimizations): <https://download.nvidia.com/XFree86/Linux-x86_64/550.54.14/README/openglenvvariables.html>
+14. Python, "What's new in Python 3.14" (free-threaded build, PEP 779): <https://docs.python.org/3/whatsnew/3.14.html>
+15. Python, "C API extension support for free threading": <https://docs.python.org/3/howto/free-threading-extensions.html>
+16. Python, "What's new in Python 3.15": <https://docs.python.org/3/whatsnew/3.15.html>
+17. PEP 734, "Multiple interpreters in the stdlib": <https://peps.python.org/pep-0734/>
+
+Not confirmed against a primary source: that one vsynced window with the rest at interval 0 is
+the right recipe for several windows (community practice); how NVIDIA's driver behaves on a
+program's first draw; the Zephyrus's display wiring.
