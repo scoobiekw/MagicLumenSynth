@@ -54,6 +54,8 @@ SHORTCUTS = {"patch_new": ("Ctrl+N", "New patch"), "save": ("Ctrl+S", "Save"), "
              "graph_redo": ("Ctrl+Y", "Redo a node graph edit (also Ctrl+Shift+Z)")}
 OTHER_KEYS = [("Shift+click / Shift+drag", "Select several boxes in the node graph (Ctrl+A: every box)"),
               ("Double-click / Tab, Esc", "Open the node graph's Group, and go back out of it"),
+              ("Tab, then type", "Add a module, shader or Group at the pointer: the node graph's add menu, typing "
+                                 "searches it, Enter adds the best match (with the graph focused and no Group selected)"),
               ("B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"),
               ("Ctrl+Shift+D", "Full Screen outputs off, and on again (also on a Full Screen window)"),
               ("Ctrl+Shift+B", "Blackout: every Output fades to black over File > Settings' beats, and back "

@@ -34,6 +34,9 @@
   .menu li.active .key { color: #000; }
   .menu li.sub::after { content: "\25B8"; }
   .menu li[role=separator] { border-top: 1px solid var(--line); margin: 4px 0; }
+  .menu[data-search]::before { content: attr(data-search); display: block; padding: 2px 12px 5px 26px; margin-bottom: 4px;
+                               border-bottom: 1px solid var(--line); color: var(--dim); font-style: italic; }
+  .menu[data-search].typed::before { color: var(--text); font-style: normal; }
   .popover { position: fixed; z-index: 40; top: 34px; left: 120px; background: var(--panel); border: 1px solid var(--line);
              border-radius: 6px; padding: 10px; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 24px #000a; }
   .popover[hidden] { display: none; }
@@ -2369,10 +2372,34 @@ boot();
 // window has View and Window. Alt (or F10) opens it; arrows move, Enter or Space chooses, Esc
 // closes. Items marked app_window need the app window (pywebview): a plain browser hides them.
 // window.menuReport() is what the self-test reads.
+// A searchable menu's type-to-search (#435): every item that does something (fn), at any depth, whose
+// label has each word typed, flat, best match first: the label itself, then one starting with it,
+// then one with a word starting with it, then the rest; shorter, then A-Z, among equals. Each
+// keeps its own; shortcut (the dim text on its right) says where it lives ("Shaders › Shadertoy").
+function menuSearch(items, query) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const q = words.join(" "), found = [];
+  (function walk(list, path) {
+    for (const it of list || []) {
+      if (it.items) { if (it.enabled !== false) walk(it.items, path.concat(it.label)); }
+      else if (it.fn && it.enabled !== false && it.label) {
+        const l = it.label.toLowerCase();
+        if (!words.every(w => l.includes(w))) continue;
+        const rank = l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(words[0])) ? 2 : 3;
+        found.push({rank, it: {...it, shortcut: path.join(" › ")}});
+      }
+    }
+  })(items, []);
+  found.sort((a, b) => a.rank - b.rank || a.it.label.length - b.it.label.length || a.it.label.localeCompare(b.it.label));
+  return found.map(f => f.it);
+}
 const menubar = (() => {
   const inApp = () => !!(window.pywebview && window.pywebview.api);
   const bar = () => $("menubar");
   let model = null, open = [], tops = [];       // open: the menus shown, outermost first: {ul, items, index}
+  let search = null;                        // a searchable popup's (#435): {all: its items, query, x, y}
+  const MAX_FOUND = 30;
   const load = async () => { model = await api(`/api/menu?window=${encodeURIComponent(WINDOW)}`); return model; };
   const shown = items => (items || []).filter(i => !i.app_window || inApp());
   const moved = e => e.movementX || e.movementY;      // a real move, not the page changing under a still mouse
@@ -2400,6 +2427,10 @@ const menubar = (() => {
     items = shown(items);
     const ul = document.createElement("ul");
     ul.className = "menu"; ul.setAttribute("role", "menu");
+    if (search && !open.length) {           // what was typed, above its items (CSS ::before: they keep their indexes)
+      ul.dataset.search = search.query || "Type to search…";
+      ul.classList.toggle("typed", !!search.query);
+    }
     const level = {ul, items, index: -1, top};
     items.forEach((it, n) => {
       const li = document.createElement("li");
@@ -2441,7 +2472,16 @@ const menubar = (() => {
       if (!level.items[i].separator) return highlight(level, i, false);
     }
   }
-  function closeMenus() { while (open.length) open.pop().ul.remove(); tops.forEach(t => t.classList.remove("open")); }
+  function closeMenus() { while (open.length) open.pop().ul.remove(); tops.forEach(t => t.classList.remove("open")); search = null; }
+  function searchFor(query) {               // the searchable popup again, its items those that match, the best one highlighted
+    const s = search;
+    closeMenus();
+    search = {...s, query};
+    const all = query ? menuSearch(s.all, query) : s.all, found = all.slice(0, MAX_FOUND);   // one screen's worth
+    const more = all.length > found.length ? [{label: `${all.length - found.length} more: type more of the name`, enabled: false}] : [];
+    const level = show(found.length || !query ? found.concat(more) : [{label: "No match", enabled: false}], s.x, s.y, null);
+    if (query && found.length) highlight(level, 0, false);
+  }
   function closeAll() { closeMenus(); if (document.activeElement && bar().contains(document.activeElement)) document.activeElement.blur(); }
   function choose(level, n) {
     const it = level.items[n];
@@ -2476,6 +2516,15 @@ const menubar = (() => {
       return;
     }
     const level = open[open.length - 1], top = open[0].top;
+    if (search && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.stopPropagation();                  // its keys aren't the page's too (the node graph's B, F, Del, Esc)
+      if (key === "Backspace" || (key.length === 1 && (key !== " " || search.query))) {
+        e.preventDefault();
+        if (key === "Backspace" && !search.query) return;       // nothing typed: keep its place in it
+        return searchFor(key === "Backspace" ? search.query.slice(0, -1) : search.query + key);
+      }
+      if (key === "Tab") { e.preventDefault(); return closeAll(); }   // Tab again closes it, the focus kept where it was
+    }
     if (key === "Escape") { e.preventDefault(); open.length > 1 ? open.pop().ul.remove() : closeAll(); }
     else if (key === "ArrowDown") { e.preventDefault(); step(level, 1); }
     else if (key === "ArrowUp") { e.preventDefault(); step(level, -1); }
@@ -2960,8 +3009,13 @@ const menubar = (() => {
   window.menuReport = () => tops.map(t => t.textContent);
   const refresh = () => { if (model && !open.length) load().then(drawTops).catch(() => {}); };   // the layout changed
   // A menu at (x, y) that isn't the menu bar's (the node graph's right-click): items as the
-  // menu bar's, {label, items} for a submenu, {label, fn} for one that runs fn.
-  function popup(items, x, y) { closeMenus(); show(items, x, y, null); }
+  // menu bar's, {label, items} for a submenu, {label, fn} for one that runs fn. opts.search:
+  // typing filters every item at any depth (menuSearch), Enter chooses the best match.
+  function popup(items, x, y, opts) {
+    closeMenus();
+    if (opts && opts.search) search = {all: items, query: "", x, y};
+    show(items, x, y, null);
+  }
   return {start, refresh, popup, dialog};
 })();
 // ---------------------------------------------------------------- updates
@@ -5183,7 +5237,7 @@ const graphPane = (() => {
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   // selected: the selected boxes' ids, or the selected wire's "instance/input" (wire); pending: the
   // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
-  let selected = new Set(), wire = null, pending = null, pointer = null, pasteInputs = false;
+  let selected = new Set(), wire = null, pending = null, pointer = null, pointerAt = null, pasteInputs = false;
   let busy = false, clicked = null;
   // added: the box just added from the add menu, chosen (Parameters shows it) once it is drawn (#436)
   let added = null;
@@ -5336,7 +5390,7 @@ const graphPane = (() => {
     msg = el("span", {className: "msg"});
     const fitBtn = el("button", {className: "small", textContent: "Fit", title: "Every box in view (F); drag the background to pan, the wheel zooms"});
     fitBtn.onclick = fitAll;
-    const hint = el("span", {className: "legend", textContent: "Right-click to add a module"});
+    const hint = el("span", {className: "legend", textContent: "Right-click or Tab to add a module"});
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
     tidyBtn.onclick = tidy;
     crumb = el("span", {className: "crumb breadcrumb", hidden: true});
@@ -5351,10 +5405,13 @@ const graphPane = (() => {
     new ResizeObserver(fitIfLost).observe(view);    // moved to another tile or window, or resized
     view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
-    view.addEventListener("keydown", e => {   // Tab opens the selected Group, Esc goes back out of one
+    // Tab opens the selected Group, else the add menu at the pointer, ready to type (#435); Esc goes back out of a Group
+    view.addEventListener("keydown", e => {
       if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Tab" && !e.shiftKey && selected.size === 1 && groupById([...selected][0])) {
         e.preventDefault(); e.stopPropagation(); openGroup([...selected][0]);
+      } else if (e.key === "Tab" && !e.shiftKey && graph) {
+        e.preventDefault(); e.stopPropagation(); addMenuAtPointer();
       } else if (e.key === "Escape" && opened) { e.preventDefault(); e.stopPropagation(); openGroup(null); }
     });
     view.addEventListener("keydown", e => {
@@ -5396,8 +5453,11 @@ const graphPane = (() => {
     svg.addEventListener("mousedown", e => {
       if (e.target === svg && e.button === 0) { e.preventDefault(); (e.shiftKey ? marquee : pan)(e); }
     });
-    view.addEventListener("mousemove", e => { pointer = point(e); });
-    view.addEventListener("mouseleave", () => { pointer = null; });
+    view.addEventListener("mousemove", e => { pointer = point(e); pointerAt = {clientX: e.clientX, clientY: e.clientY}; });
+    view.addEventListener("mouseleave", e => {     // not onto the add menu shown over it: Tab opens the next one there too
+      if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".menu")) return;
+      pointer = null; pointerAt = null;
+    });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
           && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
@@ -5445,7 +5505,15 @@ const graphPane = (() => {
                                          : it.library_group ? {label: it.label, title: it.title,     // a library Group
                                                                fn: () => placeGroup(it.library_group, at, wire ? {on: wire} : {})}
                                          : it.items ? {...it, items: items(it.items)} : it);
-    menubar.popup(items(graph.menu || []), e.clientX, e.clientY);
+    menubar.popup(items(graph.menu || []), e.clientX, e.clientY, {search: true});
+  }
+  // Tab's add menu (#435): where the pointer is over the view, else its middle; onto the wire under
+  // it, as a right-click there would
+  function addMenuAtPointer() {
+    const r = view.getBoundingClientRect();
+    const at = pointerAt || {clientX: r.left + r.width / 2, clientY: r.top + r.height / 2};
+    const under = document.elementFromPoint(at.clientX, at.clientY);
+    addMenu({...at, target: under && under.classList.contains("hit") ? under : svg});
   }
   function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;
