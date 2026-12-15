@@ -156,3 +156,31 @@ def test_the_edit_test_card_and_blackout_toggles_flip_their_parameters(app, para
         assert value(app.json("/api/state")) is False
     finally:
         app.post("/api/control", {"address": f"/lumensynth/right/{param}", "args": [0]})
+
+
+def test_hiding_every_mapping_keeps_the_picture_and_solo_wins_over_hide(app):
+    state = app.json("/api/state")
+    got = run_js(app, """
+      mappingList.hide("left"); mappingList.hide("right");
+      const none = canvasScene(STATE, null, mappingList.drawn(STATE));
+      mappingList.solo("right");
+      const solo = mappingList.drawn(STATE);
+      return {picture: none.picture, regions: none.regions.length, hidden: none.hidden, solo};""", state)
+    assert got == {"picture": "fringes", "regions": 0, "hidden": ["left", "right"], "solo": ["right"]}
+
+
+def test_a_removed_mappings_solo_and_hide_are_forgotten(app):
+    state = app.json("/api/state")
+    gone = {**state, "instances": [i for i in state["instances"] if i["id"] != "right"]}
+    got = run_js(app, f"""
+      mappingList.hide("right"); mappingList.solo("right");
+      mappingList.drawn({json.dumps(gone)});          // the patch without it
+      return mappingList.drawn(STATE);""", state)       # one given its id again: drawn
+    assert got == ["left", "right"]
+
+
+def test_two_quick_presses_of_a_toggle_switch_it_on_and_off_again(app):
+    state = app.json("/api/state")
+    calls = run_js(app, "await mappingList.flip(STATE, 'right', 'blackout'); await mappingList.flip(STATE, 'right', 'blackout'); return calls;",
+                   state)
+    assert [c[1]["args"] for c in calls] == [[1], [0]]

@@ -35,7 +35,8 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         a Group's) without a colour gets the first one free.
     {"op": "lock", "id": "mapping1", "locked": true}: a Mapping's Lock (#465, docs/adr/0011), kept
         as "locked": true (false: the field left out). Only the Canvas view respects it. Compiles
-        nothing; a step of the node graph's Undo, as colour is.
+        nothing; a step of the node graph's Undo, as colour is. A Mapping added (a copy, a
+        Group's) starts unlocked.
     {"op": "combine", "id": "combine1", "combine": {"tiles": [[x, y, w, h], ...]}}: a Combine's
         custom tiles (combine.py), kept in its "combine" field, as is its projector window's
         screen, which map_screen sets on a Combine as on a Mapping. Compile nothing.
@@ -159,6 +160,8 @@ def _add(patch, inst, base_name=None):
             mapping.colour_or_none(i.get(mapping.COLOUR)) for i in patch["instances"]
             if i.get("module") == mapping.MODULE} - {None}:
         inst.pop(mapping.COLOUR, None)          # a copy of a Mapping: with_colours gives it one free
+    if inst["module"] == mapping.MODULE:
+        inst.pop(mapping.LOCKED, None)          # a new Mapping (a copy too) starts unlocked (#465)
     patch["instances"].append(inst)
     return inst
 

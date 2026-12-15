@@ -114,3 +114,10 @@ def test_the_overlap_picture_leaves_out_the_mappings_asked(host):
     one = host.overlap("src1", leave_out=["MAP2"])
     assert one["mappings"] == ["map1"] and int(one["count"].max()) == 1
     assert host.overlap("src1")["mappings"] == ["map1", "map2"]
+
+
+def test_a_copy_of_a_locked_mapping_starts_unlocked():
+    p = edits.apply(mappings(None), [{"op": "lock", "id": "map1", "locked": True}])
+    copy = {**next(i for i in p["instances"] if i["id"] == "map1"), "id": "map2"}
+    p = edits.apply(p, [{"op": "add_instance", "instance": copy}])
+    assert {i["id"]: i.get("locked") for i in p["instances"]} == {"src1": None, "map1": True, "map2": None}
