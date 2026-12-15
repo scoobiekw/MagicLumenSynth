@@ -1,0 +1,98 @@
+{
+ "format": 1,
+ "canvas": [
+  1920,
+  1080
+ ],
+ "instances": [
+  {
+   "id": "a",
+   "module": "pattern",
+   "seed": 1,
+   "params": {
+    "flow": 0.5
+   }
+  },
+  {
+   "id": "geometry1",
+   "module": "geometry",
+   "seed": 11
+  },
+  {
+   "id": "feedback2",
+   "module": "feedback",
+   "seed": 12
+  },
+  {
+   "id": "color3",
+   "module": "color",
+   "seed": 13
+  },
+  {
+   "id": "out",
+   "module": "video_out",
+   "params": {
+    "sender": "profile out"
+   }
+  },
+  {
+   "id": "view0",
+   "module": "viewer",
+   "params": {
+    "follows": "its_wire"
+   }
+  }
+ ],
+ "wires": [
+  {
+   "from": [
+    "a",
+    "picture"
+   ],
+   "to": [
+    "geometry1",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "geometry1",
+    "picture"
+   ],
+   "to": [
+    "feedback2",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "feedback2",
+    "picture"
+   ],
+   "to": [
+    "color3",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "color3",
+    "picture"
+   ],
+   "to": [
+    "out",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "color3",
+    "picture"
+   ],
+   "to": [
+    "view0",
+    "picture"
+   ]
+  }
+ ]
+}

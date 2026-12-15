@@ -7,7 +7,8 @@ The page draws them with WebGL.
 
 The frame thread never waits on a Viewer:
   - it asks the GPU for a readback (a downscale and an asynchronous copy into a pixel buffer) and
-    takes the bytes out of the buffer on a later frame, when the GPU is long done with it;
+    takes the bytes out of the buffer at the start of the next frame, before anything of that
+    frame is drawn: the GPU is long done with it, and has nothing newer queued to finish first;
   - each page has its own sender thread. The frame thread leaves a Viewer's newest frame in the
     page's outbox and goes on; one still unsent there is replaced (dropped), so a page that can't
     keep up drops frames rather than delay the frames.
@@ -208,7 +209,7 @@ class Client:
 class ViewerFeed:
     """Sends shown Viewers' pictures to the pages (see the module docstring). `fps` is the
     Output rate, which caps every Viewer; now(): seconds, for the refresh caps. The pages attach
-    from any thread; the frame thread hands each frame() its GPU reader."""
+    from any thread; the frame thread hands collect() and request() its GPU reader."""
 
     def __init__(self, fps, now=time.monotonic):
         self.fps, self.now = fps, now
@@ -253,10 +254,11 @@ class ViewerFeed:
             stats = self._stats.setdefault(vid, {"offered": 0, "sent": 0, "dropped": 0})
             stats[what] += 1
 
-    def frame(self, reader, graph, viewers, n):
-        """After frame n (frame thread): send the readbacks `reader` (GpuReadback, made on the
-        frame thread) has done, and ask it for those that are due. viewers: Host.viewers()."""
-        shown = self.shown()
+    def collect(self, reader, n):
+        """Before frame n is drawn (frame thread): send the pages the readbacks asked for after
+        earlier frames. `reader`: a GpuReadback, made on the frame thread. Done here and not
+        after the frame, where mapping a pixel buffer waits for the driver to finish the passes
+        the frame has just queued (#505: 2 to 8 ms a frame with four Viewers)."""
         with self._lock:
             clients = list(self.clients)
         for vid, (w, h), data, frame in reader.ready(n):
@@ -268,6 +270,11 @@ class ViewerFeed:
                 self.count(vid, "offered")
                 if c.offer(vid, head, data):
                     self.count(vid, "dropped")
+
+    def request(self, reader, graph, viewers, n):
+        """After frame n (frame thread): ask `reader` for the readbacks that are due; collect()
+        sends them before the next frame is drawn. viewers: Host.viewers()."""
+        shown = self.shown()
         now, sizes = self.now(), {}
         for vid, box in shown.items():
             info = viewers.get(vid)
