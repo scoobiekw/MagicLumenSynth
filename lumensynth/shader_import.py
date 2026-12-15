@@ -1,10 +1,11 @@
 """Setting up the Shaders folder (shader_folders.py, docs/adr/0005) and File > Import shaders.
 
 prepare() makes each kind's folder and moves the host's old ones in (Shaders/*.fs and *.json,
-FFGL Plugins, and plugin files picked by hand). The host reads nothing elsewhere: File > Import
-shaders (scan, bring_in) offers what is in the usual other places (the standard ISF folders,
+FFGL Plugins, and plugin files picked by hand). The host reads nothing elsewhere (but the
+folders of FFGL plugins added by hand: ffgl_sources): File > Import shaders (scan, bring_in) offers what is in the usual other places (the standard ISF folders,
 Resolume's Extra Effects, NestDrop's, Winamp's and projectM's MilkDrop presets, with the
-textures folder beside them, and the Downloads folder) and copies what the user picks in, each into a
+textures folder beside them, the Downloads folder, and the folders the user added to look in:
+settings.read_folders "import", scoobiekw/MagicLumenSynth#263) and copies what the user picks in, each into a
 subfolder named after where it came from (Shaders/FFGL/Resolume Arena, Shaders/ISF/Downloads).
 In Downloads, zips are looked into too, if they pass a reality check (not too big, not too many
 files, no zip bomb); what they hold is copied into a folder named after each zip.
@@ -23,6 +24,7 @@ from . import ffgl_sources
 from . import milkdrop_sources
 from . import shader_folders
 from . import shader_sources
+from .settings import read_folders
 
 log = logging.getLogger("lumensynth.shaders")
 
@@ -160,6 +162,16 @@ def places():
     down = downloads_folder()
     if down is not None:
         out += [(k, "Downloads", down, False) for k in shader_folders.KINDS]
+    return out
+
+
+def added_places(settings):
+    """The places (as places gives them) of the folders added by hand to look in (settings.read_folders
+    "import"): each read as Downloads is, its shaders and plugins only, and named after the folder."""
+    out = []
+    for f in read_folders(settings, "import"):
+        name = Path(f).name or str(f).strip("\\/:") or "Folder"       # a drive's root: its letter
+        out += [(k, name, Path(f), False) for k in shader_folders.KINDS]
     return out
 
 
@@ -331,7 +343,7 @@ def scan(settings):
     """File > Import shaders: what each place (places) has to bring in, for those that hold any:
     [{"id", "kind", "name", "folder", "files": [names], "new": how many aren't in yet, "into"}]."""
     where, out, walked = shader_folders.folders(settings), [], {}
-    for k, name, folder, everything in places():
+    for k, name, folder, everything in places() + added_places(settings):
         if folder is None or not Path(folder).is_dir():
             continue
         files = _files(k, Path(folder), everything, walked)
@@ -350,7 +362,7 @@ def bring_in(settings, ids):
     in it; from Downloads, each shader with its .vs and images). A file already there is left as
     it is. Returns how many files were copied."""
     where, copied, walked = shader_folders.folders(settings), 0, {}
-    for k, name, folder, everything in places():
+    for k, name, folder, everything in places() + added_places(settings):
         if place_id(k, name, folder) not in ids or folder is None or not Path(folder).is_dir():
             continue
         folder, into = Path(folder), where[k] / name

@@ -1041,6 +1041,27 @@ class Host:
         info = self.plugins.read(kept)
         return ffgl_sources.module_id(info.unique_id)
 
+    def plugin_folder(self, path, add=True):
+        """File > FFGL plugins: scan a folder of plugins too (add), or stop scanning one added
+        (Plugins.add_folder, remove_folder), and rescan. Raises ffgl.PluginError (it can't be added)."""
+        if add:
+            self.plugins.add_folder(path)
+        else:
+            self.plugins.remove_folder(path)
+        self.rescan_plugins()
+
+    def import_folder(self, path, add=True):
+        """File > Import shaders: look in a folder too (add), or stop looking in one added
+        (settings.add_folder, remove_folder "import"). Raises ManifestError without a settings
+        folder, ValueError for a path that isn't a folder."""
+        if self.folder is None:
+            raise ManifestError("there is no settings folder to keep the folder in")
+        (settings_module.add_folder if add else settings_module.remove_folder)(self.folder, "import", path)
+
+    def import_folders(self):
+        """The folders added by hand for File > Import shaders to look in: [str]."""
+        return settings_module.read_folders(self.folder, "import")
+
     def retry_plugin(self, path):
         """Try a plugin file again that was marked bad (it stopped the host as it loaded), or
         that failed to load: a rescan loads it again."""

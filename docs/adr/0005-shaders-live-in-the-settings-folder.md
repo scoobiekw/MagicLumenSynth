@@ -23,13 +23,16 @@ what was offered changed with what other apps installed.
   **File > Add shader** keeps an ISF shader with its images, and as plugins often come) is that
   shader, not a submenu.
 - The host reads only these folders. It no longer reads the standard ISF folders, Resolume's
-  Extra Effects, or picked files where they are.
+  Extra Effects, or picked files where they are. (Amended by scoobiekw/MagicLumenSynth#263: a
+  folder of FFGL plugins the performer adds in **File > FFGL plugins** is scanned where it is too,
+  kept in the settings folder's `folders.json` until removed; its plugins are not copied in.)
 - On the first start with this layout the host moves its own old folders in: `Shaders/*.fs` (and
   their folders) to `Shaders/ISF`, `Shaders/*.json` to `Shaders/Shadertoy`, `FFGL Plugins` to
   `Shaders/FFGL` (keeping what the FFGL cache knows of each file, so a plugin marked bad stays
   bad). Plugin files once picked by hand are copied into `Shaders/FFGL`.
 - The other places are offered, not read: **File > Import shaders** scans the standard ISF
-  folders, Resolume's Extra Effects and the Downloads folder (three folders deep), lists what each
+  folders, Resolume's Extra Effects and the Downloads folder (three folders deep), and any folder
+  the performer adds there (read as Downloads is: scoobiekw/MagicLumenSynth#263), lists what each
   holds and how much is new, and copies the ones ticked into a subfolder of the kind's folder
   named after the place (`Shaders/FFGL/Resolume Arena`, `Shaders/ISF/Downloads`). A folder made
   for shaders is copied whole; from Downloads only the files that are shaders or plugins (an ISF

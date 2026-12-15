@@ -2,8 +2,10 @@
 built from what each plugin reports (ffgl.py); ffgl_host.py runs them.
 
 Where plugins are found (Plugins.dirs): the settings folder's Shaders/FFGL (shader_folders.py,
-docs/adr/0005), subfolders included: each is a submenu of the add menu's Shaders > FFGL. A
-plugin file picked by hand is copied in. Resolume's Extra Effects folders (for Arena and Avenue,
+docs/adr/0005), subfolders included: each is a submenu of the add menu's Shaders > FFGL, then
+the folders added by hand in File > FFGL plugins (kept in settings: settings.read_folders), read
+where they are, each a root of that tree too (scoobiekw/MagicLumenSynth#263). A plugin file
+picked by hand is copied in. Resolume's Extra Effects folders (for Arena and Avenue,
 under the Documents folder Windows gives: its known folder, as it is often redirected to
 OneDrive) are offered by File > Import shaders, not read where they are.
 
@@ -54,6 +56,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import ffgl
+from . import settings
 from . import shader_folders
 from .declared_inputs import DeclaredInput
 from .declared_inputs import to_graph
@@ -354,9 +357,33 @@ class Plugins:
 
     @property
     def dirs(self):
+        """The folders scanned: the plugins folder (the Shaders folder's FFGL: what pick copies
+        into), then those added by hand in File > FFGL plugins (added), read where they are."""
+        return self._own() + [Path(f) for f in self.added()]
+
+    def _own(self):
         if self._dirs is not None:
             return list(self._dirs)
         return [shader_folders.folders(self.folder)["FFGL"]] if self.folder is not None else []
+
+    def added(self):
+        """The folders added by hand to scan (settings.read_folders "ffgl"): [str]."""
+        return settings.read_folders(self.folder, "ffgl")
+
+    def add_folder(self, path):
+        """Scan a folder of plugins too, kept in the settings folder; the next scan reads it.
+        Raises PluginError without a settings folder or for a path that isn't a folder."""
+        if self.folder is None:
+            raise ffgl.PluginError("there is no settings folder to keep the folder in")
+        try:
+            settings.add_folder(self.folder, "ffgl", path)
+        except (ValueError, OSError) as e:
+            raise ffgl.PluginError(str(e)) from e
+
+    def remove_folder(self, path):
+        """Stop scanning a folder added by hand (add_folder)."""
+        if self.folder is not None:
+            settings.remove_folder(self.folder, "ffgl", path)
 
     def _cache_path(self):
         return self.folder / CACHE_FILE if self.folder is not None else None
@@ -532,13 +559,14 @@ class Plugins:
         there is no plugins folder), OSError if it can't be copied."""
         src = Path(path)
         manifest(self.read(str(src)))
-        if not self.dirs:
+        if not self._own():
             raise ffgl.PluginError("there is no plugins folder to copy it into")
-        dst = self.dirs[0] / src.name
+        own = self._own()[0]
+        dst = own / src.name
         if dst.exists():
             if dst.resolve() == src.resolve():
                 return str(dst)
-            raise ffgl.PluginError(f"there is a {src.name} in {self.dirs[0]} already")
+            raise ffgl.PluginError(f"there is a {src.name} in {own} already")
         dst.parent.mkdir(parents=True, exist_ok=True)
         (shutil.copytree if src.is_dir() else shutil.copy2)(str(src), str(dst))
         with ffgl.LOADING:

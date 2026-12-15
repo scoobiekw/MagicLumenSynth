@@ -9,6 +9,7 @@ tools/build_ffgl.py into build/ffgl (it builds them here if they are missing). W
 Linux and macOS these tests are skipped. The last test loads every plugin in the user's own
 Resolume Extra Effects folder, where there is one."""
 import ctypes
+import functools
 import json
 import os
 import shutil
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -40,6 +42,7 @@ from lumensynth import ffgl_host  # noqa: E402
 from lumensynth import ffgl_sources  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import shader_folders  # noqa: E402
+from lumensynth.app import App  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
 from lumensynth.audio_host import AudioInService  # noqa: E402
 from lumensynth.declared_inputs import DeclaredInput  # noqa: E402
@@ -977,3 +980,29 @@ def test_every_plugin_in_the_users_extra_effects_folder_loads_and_draws_or_is_di
 
 def test_the_service_is_registered():
     assert SERVICES["ffgl"] is FfglService
+
+
+def test_the_plugins_dialog_browses_to_a_plugin_and_adds_a_folder_that_is_then_scanned(ctx, plugins, tmp_path):
+    """scoobiekw/MagicLumenSynth#263: File > FFGL plugins' Browse… gives a plugin file's path (Add
+    copies it in), and a folder added is scanned where it is, kept in settings, until removed."""
+    folder = tmp_path / "settings"
+    elsewhere = tmp_path / "My plugins"
+    elsewhere.mkdir()
+    shutil.copy(plugins / "MoirePattern.dll", elsewhere / "MoirePattern.dll")
+    with Host(SIZE, ctx=ctx, folder=folder) as h:
+        dialog = functools.partial(App.ffgl, SimpleNamespace(host=h))
+        r = dialog({"action": "pick", "path": str(plugins / "LumenTest.dll")})      # a path Browse… gave
+        assert r["ok"] and r["module"] == LUMEN_TEST and r["added"] == []
+        r = dialog({"action": "add_folder", "path": str(elsewhere)})
+        assert r["ok"] and r["added"] == [str(elsewhere)] and str(elsewhere) in r["folders"]
+        assert {e["module"] for e in r["found"]} == {LUMEN_TEST, MOIRE_PATTERN}
+        assert MOIRE_PATTERN in h.registry.ids()                                # in the add menu
+        assert not (shader_folders.folders(folder)["FFGL"] / "MoirePattern.dll").exists()   # read where it is
+        bad = dialog({"action": "add_folder", "path": str(tmp_path / "nowhere")})
+        assert not bad["ok"] and "isn't a folder" in bad["error"] and bad["added"] == [str(elsewhere)]
+    with Host(SIZE, ctx=ctx, folder=folder) as h:                                   # kept for the next start
+        dialog = functools.partial(App.ffgl, SimpleNamespace(host=h))
+        assert MOIRE_PATTERN in h.registry.ids()
+        r = dialog({"action": "remove_folder", "path": str(elsewhere)})
+        assert r["ok"] and r["added"] == [] and {e["module"] for e in r["found"]} == {LUMEN_TEST}
+        assert str(elsewhere) not in r["folders"]
