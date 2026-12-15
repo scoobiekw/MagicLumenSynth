@@ -887,6 +887,9 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
+        if isinstance(patch.get("instances"), list):        # Mappings from before colours (#461)
+            patch = {**patch, "instances": copy.deepcopy(patch["instances"])}
+            mapping_module.with_colours(patch["instances"])
         carried = self.unreadable, self.unread_text     # the running patch's, back if this one fails
         self.unreadable, self.unread_text = {}, {}      # this patch's carried shaders that can't be read (#430)
         try:
@@ -2106,7 +2109,8 @@ class Host:
     def mapping(self, instance_id):
         """A Mapping's surfaces as the page draws them: {"mapping" (mapping.py's form, normalized:
         the default where the patch has none), "size": [width, height] (its output, px),
-        "input_size": [width, height] (its input pictures': the canvas, px), "selected": the
+        "input_size": [width, height] (its input pictures': the canvas, px), "colour": its
+        Mapping colour (#461), "selected": the
         surface its editor has selected (map_select), None for none}. Raises ValueError for an
         instance that isn't a Mapping."""
         with self.lock:
@@ -2115,6 +2119,7 @@ class Host:
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
             selected = self._map_selected.get(inst.id)
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
+                    "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
@@ -2470,8 +2475,18 @@ class Host:
                              label="Clear blend map")
         return {"mappings": list(mappings)}
 
-    COLOURS = ((255, 120, 90), (90, 170, 255), (130, 220, 110), (240, 200, 70), (200, 120, 240),
-               (80, 220, 210), (255, 150, 200), (180, 180, 180))      # a projector's in the coverage view
+    def _scan_colours(self, scans):
+        """Each scanned projector's colour in the coverage view, "#rrggbb", each its own: a whole
+        Mapping's is its Mapping colour (#461) unless an earlier one in the set has it; a surface's
+        part (a tile), or one whose colour is taken, gets the first palette colour the set hasn't."""
+        out = []
+        for key, _, _ in scans:
+            inst = None if "/" in key else self.graph.instances.get(key)
+            own = mapping_module.colour_or_none(inst.extra.get(mapping_module.COLOUR)) if inst is not None else None
+            free = [c for c in mapping_module.PALETTE if c not in out]
+            out.append(own if own and own not in out else
+                       free[0] if free else mapping_module.PALETTE[len(out) % len(mapping_module.PALETTE)])
+        return out
 
     def scan_coverage(self, projectors):
         """Where several projectors' kept scans (one camera picture) light, and overlap (#363):
@@ -2489,19 +2504,20 @@ class Host:
                 count, _ = scan_module.coverage([r.corr for _, _, r in scans])
             except scan_module.ScanError as e:
                 raise ValueError(str(e)) from None
+            colours = self._scan_colours(scans)
             return {"camera_size": list(scans[0][2].corr.camera_size),
-                    "projectors": [{"key": k, "name": n, "coverage": round(r.corr.coverage(), 4),
-                                    "colour": "#%02x%02x%02x" % self.COLOURS[i % len(self.COLOURS)]}
-                                   for i, (k, n, r) in enumerate(scans)],
+                    "projectors": [{"key": k, "name": n, "coverage": round(r.corr.coverage(), 4), "colour": c}
+                                   for (k, n, r), c in zip(scans, colours)],
                     "overlap": round(float((count >= 2).mean()), 4), "lit": round(float((count >= 1).mean()), 4),
                     "missing": missing}
 
     def coverage_view(self, projectors):
         """The coverage view's picture (RGB uint8): the camera under white (the brightest of the
-        scans), each projector's part tinted its colour, overlaps striped white over the mix.
+        scans), each projector's part tinted its colour (_scan_colours), overlaps striped white over the mix.
         Raises ValueError with no scans, or scans of different camera pictures."""
         with self.lock:
             scans = self._set_scans(projectors)
+            colours = self._scan_colours(scans)
         if not scans:
             raise ValueError("no scans of these projectors yet")
         try:
@@ -2513,7 +2529,7 @@ class Host:
         tint = np.zeros_like(rgb)
         for i in range(len(scans)):
             on = (which >> np.uint32(i)) & 1 == 1
-            tint[on] += np.array(self.COLOURS[i % len(self.COLOURS)], np.float32)
+            tint[on] += np.array(mapping_module.rgb(colours[i]), np.float32)
         lit = count >= 1
         tint[lit] /= count[lit][:, None]
         rgb[lit] = rgb[lit] * 0.35 + tint[lit] * 0.65
@@ -2937,6 +2953,8 @@ class Host:
                         inst.extra[key] = list(raw[key])
                     else:
                         inst.extra.pop(key, None)
+                if mapping_module.COLOUR in raw:        # a Mapping's colour (#461)
+                    inst.extra[mapping_module.COLOUR] = raw[mapping_module.COLOUR]
                 if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
                 if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame

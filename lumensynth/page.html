@@ -333,6 +333,7 @@
   #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
   #mapping .map-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   #mapping .map-head .name { font-weight: 600; }
+  #mapping .map-head .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }   /* its Mapping colour (#461) */
   #mapping .map-head button.on { border-color: var(--accent); color: var(--accent); }
   #mapping .dim, #mapping .hint { color: var(--dim); font-size: 11px; }
   #mapping .map-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
@@ -3737,7 +3738,7 @@ const mappingPane = (() => {
   };
   const SNAP_PX = 10;                       // on screen: how near a dragged corner snaps
   const MESH_HANDLES_MOST = 33 * 33;        // a denser mesh shows its lines, without handles
-  let box = null, nameEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
+  let box = null, nameEl, swatchEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
   let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
   let blendPlan = null, blendAsked = "", blendTimer = 0, blendView, blendSays;  // its plan (#303), preview
   let mid = null, seen = null, view = "to", local = null, info = null, current = null, state = null;
@@ -3859,12 +3860,13 @@ const mappingPane = (() => {
     box.append(el("h2", {textContent: "Mapping"}));
     const head = el("div", {className: "map-head"});
     nameEl = el("span", {className: "name"});
+    swatchEl = el("span", {className: "swatch", title: "This Mapping's colour, as the Canvas view draws it"});
     sizeEl = el("span", {className: "dim"});
     viewBtns = {to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
                 from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
                 camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
                                + "on the camera's picture and Apply: its corner pin and mesh follow the wall", () => setView("camera"))};
-    head.append(nameEl, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
+    head.append(swatchEl, nameEl, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
                 button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
@@ -4390,8 +4392,10 @@ const mappingPane = (() => {
     if (!box) build();
     state = s;
     const inst = follow(s);
-    if (!inst) { nameEl.textContent = "No Mapping in this patch"; return; }
+    if (!inst) { nameEl.textContent = "No Mapping in this patch"; swatchEl.hidden = true; return; }
     info = inst.mapping;
+    swatchEl.hidden = false;
+    swatchEl.style.background = info.colour || "transparent";
     const keying = drag && drag.kind === "keystone";     // the host moves the points: show them as it does
     if (keying || (!drag && !inflight && !pending)) { local = JSON.parse(JSON.stringify(info.mapping)); override = {}; }   // OSC, another window
     if (!keying) kframe = (info.keystone || [[0, 0], [1, 0], [1, 1], [0, 1]]).map(p => p.slice());
