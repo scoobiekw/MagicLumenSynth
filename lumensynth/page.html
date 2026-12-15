@@ -3678,7 +3678,7 @@ const shaderManagerPanel = (() => {
   const ROW = 22;                           // px a row of the list
   let box = null, find, count, list, inner, details, add, hide, star, showHidden, msg, rows = [], chosen = null;
   let picked = new Set();                   // the ids picked (#473); chosen: the one last clicked, described and added
-  let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false;
+  let shown = null, sig = "", seen = null, asked = "", timer = null, busy = false, stale = false;   // stale: marked since the last look began
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   function build() {
     box = el("div", {className: "box", id: "shaders"});
@@ -3705,7 +3705,7 @@ const shaderManagerPanel = (() => {
         e.preventDefault();
         const next = items[Math.max(0, Math.min(items.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
         if (next) choose(next.entry.id, true);
-      } else if (e.key === "Enter" && chosen) { e.preventDefault(); place(chosen); }
+      } else if (e.key === "Enter" && chosen && picked.has(chosen)) { e.preventDefault(); place(chosen); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
         e.preventDefault(); picked = new Set(items.map(r => r.entry.id)); marked();
       }
@@ -3713,7 +3713,7 @@ const shaderManagerPanel = (() => {
     details = el("div", {className: "shader-details"});
     body.append(list, details);
     add = el("button", {textContent: "Add", title: "Add the chosen one to the middle of the node graph's view"});
-    add.onclick = () => { if (chosen) place(chosen); };
+    add.onclick = () => { if (chosen && picked.has(chosen)) place(chosen); };
     hide = el("button", {textContent: "Hide"});
     hide.onclick = () => mark("hidden");
     star = el("button", {textContent: "Favourite"});
@@ -3746,10 +3746,10 @@ const shaderManagerPanel = (() => {
   }
   const wanted = () => find.value.trim() + "\n" + showHidden.checked + "\n" + sig;
   async function look(again) {
-    const q = find.value.trim(), want = wanted();
-    if (again) asked = "";                  // marked: the same search, asked again
+    if (again) stale = true;                // marked: the same search, asked again after any look under way
     if (busy) return;
-    busy = true;
+    const q = find.value.trim(), want = wanted();
+    busy = true; stale = false;
     try {
       let r;
       try { r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q) + (showHidden.checked ? "&hidden=1" : ""))).json(); }
@@ -3762,7 +3762,7 @@ const shaderManagerPanel = (() => {
       fill();
     } finally {
       busy = false;
-      if (wanted() !== asked) look();       // typed (or rescanned, or marked) meanwhile
+      if (stale || wanted() !== asked) look();     // typed (or rescanned, or marked) meanwhile
     }
   }
   function fill() {                         // rows: a heading per kind and folder, then its entries

@@ -91,6 +91,7 @@ def place(path, root):
 # --------------------------------------------------------------------------------- the marks
 NO_MARKS = {"hidden": frozenset(), "favourites": frozenset()}
 _marks_lock = threading.Lock()
+WRITING = threading.RLock()         # held through a change of a library.json: read, change, write (set_marks, relocate)
 _marks_read = {}                    # {library.json's path: ((its mtime, size), its marks)}: read again when it changes
 
 
@@ -98,12 +99,12 @@ def _ids(value):
     return frozenset(i for i in value if isinstance(i, str)) if isinstance(value, list) else frozenset()
 
 
-def _raw(path):
+def _raw(path, damaged=None):
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
-    return raw if isinstance(raw, dict) else {}
+        return damaged if path.exists() else {}
+    return raw if isinstance(raw, dict) else damaged
 
 
 def marks(root):
@@ -121,7 +122,7 @@ def marks(root):
         got = _marks_read.get(str(path))
         if got and got[0] == stamp:
             return got[1]
-    raw = _raw(path)
+    raw = _raw(path, {})
     out = {"hidden": _ids(raw.get("hidden")), "favourites": _ids(raw.get("favourites"))}
     with _marks_lock:
         _marks_read[str(path)] = (stamp, out)
@@ -131,10 +132,16 @@ def marks(root):
 def set_marks(root, ids, hidden=None, favourite=None):
     """Mark the module ids `ids` in the Shaders folder `root`: hidden True hides them, False shows
     them; favourite the same for Favourite (None: that mark is left as it is). Marks of other ids,
-    and anything else library.json holds, are kept. Returns the marks now (marks)."""
-    path = Path(root) / MARKS
-    raw = _raw(path) if path.is_file() else {}
-    ids = {str(i) for i in ids}
+    and anything else library.json holds, are kept. Returns the marks now (marks). Raises
+    ValueError for a damaged library.json (left as it is), OSError if it can't be written."""
+    with WRITING:
+        return _set_marks(Path(root) / MARKS, root, {str(i) for i in ids}, hidden, favourite)
+
+
+def _set_marks(path, root, ids, hidden, favourite):
+    raw = _raw(path, None)
+    if raw is None:
+        raise ValueError(f"{path} can't be read: mend it or delete it, then mark them again")
     for key, on in (("hidden", hidden), ("favourites", favourite)):
         if on is None:
             continue
@@ -152,15 +159,16 @@ def write_marks(root, raw):
     path = Path(root) / MARKS
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(MARKS + ".part")
-    part.write_text(json.dumps(raw, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(part, path)
+    with WRITING:
+        part.write_text(json.dumps(raw, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(part, path)
     with _marks_lock:
         _marks_read.pop(str(path), None)    # read again: a write within the clock's tick looks unchanged
 
 
 def read_marks_file(root):
-    """library.json of the Shaders folder `root` as it is ({} for none or a damaged one): what
-    shader_import.relocate carries to a new folder."""
+    """library.json of the Shaders folder `root` as it is: {} for none, None for a damaged one
+    (what shader_import.relocate carries to a new folder; a damaged one is left where it is)."""
     return _raw(Path(root) / MARKS)
 
 

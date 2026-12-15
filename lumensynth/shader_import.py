@@ -170,22 +170,24 @@ def relocate(settings, new, move=True):
 
 def _carry_marks(old, new):
     """Move the Shaders folder `old`'s marks (library.json) to `new`, each list joined with what
-    new's has, so nothing marked in either is lost."""
+    new's has, so nothing marked in either is lost. A damaged one (in either) is left as it is."""
     if not (old / shader_folders.MARKS).is_file():
         return
-    raw = shader_folders.read_marks_file(new)
-    for key, ids in shader_folders.read_marks_file(old).items():
-        if key in ("hidden", "favourites") and isinstance(ids, list):
-            raw[key] = sorted({*shader_folders.marks(new)[key], *(i for i in ids if isinstance(i, str))})
-        else:
-            raw.setdefault(key, ids)
-    raw.setdefault("hidden", [])
-    raw.setdefault("favourites", [])
-    try:
-        shader_folders.write_marks(new, raw)
-        (old / shader_folders.MARKS).unlink()
-    except OSError as e:
-        log.warning("left the marks in %s: %s", old, e)
+    with shader_folders.WRITING:
+        moving, raw = shader_folders.read_marks_file(old), shader_folders.read_marks_file(new)
+        if moving is None or raw is None:
+            log.warning("left the marks in %s: %s or %s isn't readable", old, old / shader_folders.MARKS, new / shader_folders.MARKS)
+            return
+        for key in ("hidden", "favourites"):
+            raw[key] = sorted({*(i for i in (raw.get(key) if isinstance(raw.get(key), list) else []) if isinstance(i, str)),
+                               *(i for i in (moving.get(key) if isinstance(moving.get(key), list) else []) if isinstance(i, str))})
+        for key, value in moving.items():
+            raw.setdefault(key, value)
+        try:
+            shader_folders.write_marks(new, raw)
+            (old / shader_folders.MARKS).unlink()
+        except OSError as e:
+            log.warning("left the marks in %s: %s", old, e)
 
 
 def _adopt_plugins(settings, ffgl_root):

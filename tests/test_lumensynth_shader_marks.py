@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -84,10 +85,25 @@ def test_a_damaged_library_json_reads_as_no_marks_and_other_keys_are_kept(tmp_pa
     root = tmp_path / "Shaders"
     write(root / "library.json", "{not json")
     assert shader_folders.marks(root) == {"hidden": frozenset(), "favourites": frozenset()}
+    with pytest.raises(ValueError, match="can't be read"):                  # not written over: it may be mended
+        shader_folders.set_marks(root, ["isf_z"], hidden=True)
+    assert (root / "library.json").read_text(encoding="utf-8") == "{not json"
     write(root / "library.json", json.dumps({"hidden": "isf_x", "favourites": [1, "isf_y"], "later": {"a": 1}}))
     assert shader_folders.marks(root) == {"hidden": frozenset(), "favourites": frozenset({"isf_y"})}
     shader_folders.set_marks(root, ["isf_z"], hidden=True)
     assert json.loads((root / "library.json").read_text(encoding="utf-8"))["later"] == {"a": 1}
+
+
+def test_marks_made_at_once_are_all_kept(tmp_path):
+    root = tmp_path / "Shaders"
+    ids = [f"isf_{n}" for n in range(40)]
+    threads = [threading.Thread(target=shader_folders.set_marks, args=(root, [i]), kwargs={"hidden": True}) for i in ids]
+    threads += [threading.Thread(target=shader_folders.set_marks, args=(root, [i]), kwargs={"favourite": True}) for i in ids]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert shader_folders.marks(root) == {"hidden": frozenset(ids), "favourites": frozenset(ids)}
 
 
 def test_marks_read_again_after_the_file_changes(tmp_path):
@@ -235,6 +251,14 @@ def test_the_app_marks_several_at_once_and_lists_them(tmp_path):
             "hidden": ["isf_wave"], "favourites": ["isf_glow"]}
     finally:
         app.close()
+
+
+def test_a_damaged_library_json_isnt_moved_or_lost_with_the_shaders_folder(tmp_path):
+    settings, new = tmp_path / "settings", tmp_path / "Other"
+    write(shader_folders.root(settings) / "library.json", '{"hidden": ["isf_a"],}')
+    shader_import.relocate(settings, str(new), move=True)
+    assert (settings / "Shaders" / "library.json").read_text(encoding="utf-8") == '{"hidden": ["isf_a"],}'
+    assert not (new / "library.json").exists()
 
 
 def test_the_marks_arent_sorted_in_as_a_loose_shadertoy_export(tmp_path):

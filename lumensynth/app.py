@@ -1233,7 +1233,7 @@ class App:
             return {"ok": False, "error": "no Shaders folder to keep marks in"}
         try:
             shader_folders.set_marks(shader_folders.root(host.folder), ids, hidden=hidden, favourite=favourite)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             return {"ok": False, "error": f"Couldn't keep the marks: {e}"}
         return {"ok": True}
 
