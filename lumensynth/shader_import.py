@@ -450,11 +450,12 @@ def scan(settings):
     return out
 
 
-def bring_in(settings, ids):
+def bring_in(settings, ids, kept=None):
     """Copy the shaders and plugins of the places `ids` (scan's) into the kinds' folders, each into
     a subfolder named after its place (a whole folder made for them as it is, with everything
     in it; from Downloads, each shader with its .vs and images). A file already there is left as
-    it is. Returns how many files were copied."""
+    it is. Returns how many files were copied; the paths they were copied to are added to the
+    list `kept`, if given (Host.import_shaders: the last import)."""
     where, copied, walked = shader_folders.folders(settings), 0, {}
     for k, name, folder, everything in _all_places(settings):
         if place_id(k, name, folder) not in ids or folder is None or not Path(folder).is_dir():
@@ -478,4 +479,6 @@ def bring_in(settings, ids):
             else:
                 shutil.copy2(src, dst)
             copied += 1
+            if kept is not None:
+                kept.append(dst)
     return copied

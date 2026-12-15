@@ -72,24 +72,24 @@ ENTRIES = [entry("isf_glow", "Glow"), entry("isf_tear", "Tear", "ISF", "Glitch")
 # ---------------------------------------------------------------------------- the file
 def test_marks_are_kept_in_library_json_by_module_id_and_unknown_ids_are_kept(tmp_path):
     root = tmp_path / "Shaders"
-    assert shader_folders.marks(root) == {"hidden": frozenset(), "favourites": frozenset()}
+    assert shader_folders.marks(root) == {"hidden": frozenset(), "favourites": frozenset(), "last_import": frozenset()}
     shader_folders.set_marks(root, ["isf_glow", "isf_gone"], hidden=True)
     shader_folders.set_marks(root, ["isf_tear"], favourite=True)
     assert json.loads((root / "library.json").read_text(encoding="utf-8")) == {
         "hidden": ["isf_glow", "isf_gone"], "favourites": ["isf_tear"]}
     shader_folders.set_marks(root, ["isf_glow"], hidden=False)               # shown again: isf_gone, no file's, stays
-    assert shader_folders.marks(root) == {"hidden": frozenset({"isf_gone"}), "favourites": frozenset({"isf_tear"})}
+    assert shader_folders.marks(root) == {"hidden": frozenset({"isf_gone"}), "favourites": frozenset({"isf_tear"}), "last_import": frozenset()}
 
 
 def test_a_damaged_library_json_reads_as_no_marks_and_other_keys_are_kept(tmp_path):
     root = tmp_path / "Shaders"
     write(root / "library.json", "{not json")
-    assert shader_folders.marks(root) == {"hidden": frozenset(), "favourites": frozenset()}
+    assert shader_folders.marks(root) == {"hidden": frozenset(), "favourites": frozenset(), "last_import": frozenset()}
     with pytest.raises(ValueError, match="can't be read"):                  # not written over: it may be mended
         shader_folders.set_marks(root, ["isf_z"], hidden=True)
     assert (root / "library.json").read_text(encoding="utf-8") == "{not json"
     write(root / "library.json", json.dumps({"hidden": "isf_x", "favourites": [1, "isf_y"], "later": {"a": 1}}))
-    assert shader_folders.marks(root) == {"hidden": frozenset(), "favourites": frozenset({"isf_y"})}
+    assert shader_folders.marks(root) == {"hidden": frozenset(), "favourites": frozenset({"isf_y"}), "last_import": frozenset()}
     shader_folders.set_marks(root, ["isf_z"], hidden=True)
     assert json.loads((root / "library.json").read_text(encoding="utf-8"))["later"] == {"a": 1}
 
@@ -103,7 +103,7 @@ def test_marks_made_at_once_are_all_kept(tmp_path):
         t.start()
     for t in threads:
         t.join()
-    assert shader_folders.marks(root) == {"hidden": frozenset(ids), "favourites": frozenset(ids)}
+    assert shader_folders.marks(root) == {"hidden": frozenset(ids), "favourites": frozenset(ids), "last_import": frozenset()}
 
 
 def test_marks_read_again_after_the_file_changes(tmp_path):
@@ -189,7 +189,7 @@ def test_marks_go_with_the_shaders_folder_when_it_moves(tmp_path, move):
         assert shader_folders.marks(new) == before
         assert not (settings / "Shaders" / "library.json").exists()
     else:                                                                    # the new one starts with what it holds
-        assert shader_folders.marks(new) == {"hidden": frozenset(), "favourites": frozenset()}
+        assert shader_folders.marks(new) == {"hidden": frozenset(), "favourites": frozenset(), "last_import": frozenset()}
         assert shader_folders.marks(settings / "Shaders") == before
 
 
@@ -199,7 +199,7 @@ def test_moving_into_a_shaders_folder_with_marks_of_its_own_keeps_both(tmp_path)
     shader_folders.set_marks(new, ["isf_b"], hidden=True)
     shader_folders.set_marks(new, ["isf_c"], favourite=True)
     shader_import.relocate(settings, str(new), move=True)
-    assert shader_folders.marks(new) == {"hidden": frozenset({"isf_a", "isf_b"}), "favourites": frozenset({"isf_c"})}
+    assert shader_folders.marks(new) == {"hidden": frozenset({"isf_a", "isf_b"}), "favourites": frozenset({"isf_c"}), "last_import": frozenset()}
 
 
 # ---------------------------------------------------------------------------- the host and the app
