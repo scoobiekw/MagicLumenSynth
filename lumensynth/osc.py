@@ -95,6 +95,7 @@ from .messages import address_key
 OSC_PORT = 9010
 ADDRESS_HELP = [line.strip() for line in __doc__.splitlines() if line.strip().startswith("/lumensynth")]
 SYNC = "/lumensynth/sync"
+MONITOR_SOURCE = "OSC"       # what the OSC monitor (messages.ControlMonitor, #145) calls these messages
 log = logging.getLogger("lumensynth.osc")
 
 
@@ -275,6 +276,7 @@ class OscServer:
                     messages += [(addr, args, sender[0]) for addr, args in parse_packet(data)]
                 except Exception as e:  # malformed packet
                     self._note(f"bad packet: {e}", sender[0], False)
+                    self.host.monitor.record(MONITOR_SOURCE, "", [], False, f"bad packet: {e}", sender[0])
             if not messages:
                 continue
             self.received += len(messages)
@@ -317,6 +319,7 @@ class OscServer:
         while i < len(messages):
             addr, args, sender = messages[i]
             if address_key(addr) == SYNC:
+                self.host.monitor.record(MONITOR_SOURCE, addr, args, True, "", sender)
                 if self.feedback and sender:
                     self.feedback.seen(sender, sync=True)
                 elif self.feedback:
@@ -330,10 +333,10 @@ class OscServer:
             run = [(a, v) for a, v, _ in messages[i:j]]
             if self.feedback:
                 with self.feedback.incoming(sender, [a for a, _ in run]):
-                    oks += self.host.apply_control_messages(run)
+                    oks += self.host.apply_control_messages(run, MONITOR_SOURCE, sender)
                 if sender:
                     self.feedback.seen(sender)
             else:
-                oks += self.host.apply_control_messages(run)
+                oks += self.host.apply_control_messages(run, MONITOR_SOURCE, sender)
             i = j
         return oks

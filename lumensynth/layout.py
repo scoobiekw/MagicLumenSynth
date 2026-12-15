@@ -17,7 +17,9 @@ node graph ("graph", #77:
 node_graph.py), DMX in's settings and monitor ("dmx", #121: a layout without it gains it hidden,
 for the Window menu to show), audio in's settings and meters ("audio", MagicLumenSynth#123: the
 same), the Shader manager ("shaders", MagicLumenSynth#472: shader_manager.py; the same, shown beside
-the node graph by File > Shader manager…), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
+the node graph by File > Shader manager…), the OSC monitor ("monitor", MagicLumenSynth#145: the
+latest OSC messages and mapped MIDI and controller controls, messages.ControlMonitor; the same,
+shown below the node graph by View > OSC monitor), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
 the parameters, both kept at least their minimum width (MIN_WIDTH, at the window's WINDOW_WIDTH) by
 taking room from the rest of their row, or as their tab with no room there: MagicLumenSynth#409), the Matrix router's grid ("matrix": only in a patch with a Matrix; it joins below
 the parameters, and follows the selected Matrix as the Mapping pane follows the selected Mapping),
@@ -46,15 +48,16 @@ import copy
 import math
 
 MAIN = "main"
-FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio", "shaders")
+FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor")
 OPTIONAL = ("mapping", "canvas", "matrix", "perform")    # panes only some patches have (the Mapping editor and the
                                                 # Canvas view, the Matrix grid, the Perform view once a parameter is
                                                 # picked for it, MagicLumenSynth#403)
 PANE_NAMES = {"clock": "Master clock", "parameters": "Parameters",
               "graph": "Node graph", "dmx": "DMX", "audio": "Audio", "groups": "Group library",
               "mapping": "Mapping", "canvas": "Canvas", "matrix": "Matrix", "perform": "Perform",
-              "shaders": "Shader manager"}     # what the page calls FIXED's and OPTIONAL's panes
-STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom"), "shaders": ("graph", "right")}  # a layout gains these hidden, shown beside
+              "shaders": "Shader manager", "monitor": "OSC monitor"}     # what the page calls FIXED's and OPTIONAL's panes
+STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom"), "shaders": ("graph", "right"),
+                 "monitor": ("graph", "bottom")}    # a layout gains these hidden, shown beside
 RETIRED = {"looks": "groups"}       # a pane id that is gone: {old: the pane that took its place}
 JOINS_BESIDE = {"mapping": ("parameters", "right"), "matrix": ("parameters", "bottom"), "perform": ("parameters", "left")}     # a layout gains these beside that pane, where it shows
 JOINS_BEHIND = {"canvas": "mapping"}    # a layout gains these as a tab behind that pane (hidden with it, if it is)

@@ -288,6 +288,7 @@ from .manifest import NewerModule
 from .manifest import Registry
 from .measurements import Measurements
 from .messages import PREFIX
+from .messages import ControlMonitor
 from .messages import IgnoredLog
 from .messages import address_key
 from .messages import first_number
@@ -627,6 +628,7 @@ class Host:
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
         self._ignored = IgnoredLog(log)     # "ignored control message", a stream's summarised
+        self.monitor = ControlMonitor()     # the OSC monitor pane's latest messages from outside (#145)
         self._jobs = []                     # [_Job] for the next frame to run first (at_next_frame)
         self._jobs_lock = threading.Lock()
         self._frame_at = None               # (time.monotonic(), thread id) of the last frame's start
@@ -1433,27 +1435,31 @@ class Host:
             return None
         return inst, p, suffix
 
-    def apply_control_message(self, address, args):
+    def apply_control_message(self, address, args, source=None, sender=None):
         """Apply one control message (see the module docstring); True if it changed something
-        the host knows. This is the path the page and MIDI use (OSC: apply_control_messages)."""
+        the host knows. This is the path the page and MIDI use (OSC: apply_control_messages).
+        source: where it came from from outside the page ("OSC", "MIDI", "Controller"), and sender
+        who sent it, for the OSC monitor (self.monitor); None (the page's own, the host's) leaves
+        it out of the monitor."""
         with self.lock:
-            ok = self._control_message(address, args)
+            ok = self._control_message(address, args, source, sender)
         if ok:
             self._changed()
         return ok
 
-    def apply_control_messages(self, messages):
+    def apply_control_messages(self, messages, source=None, sender=None):
         """Apply [(address, args)] in order, under one hold of the lock, and tell the listeners
         (feedback, OSCQuery, MIDI feedback, the session) once at the end: the OSC server's path,
         so a timeline's stream of hundreds a second costs one diff per batch, not one per
-        message (#329). A list of whether each changed something."""
+        message (#329). A list of whether each changed something. source, sender: as
+        apply_control_message's."""
         with self.lock:
-            oks = [self._control_message(address, args) for address, args in messages]
+            oks = [self._control_message(address, args, source, sender) for address, args in messages]
         if any(oks):
             self._changed()
         return oks
 
-    def _control_message(self, address, args):
+    def _control_message(self, address, args, source=None, sender=None):
         """apply_control_message's work, under the lock, without telling the listeners."""
         done = self._host_message(address, args)
         found = self.resolve(address) if done is None else None
@@ -1495,6 +1501,8 @@ class Host:
             why = NOT_A_VALUE
         if not ok:
             self._ignored.warn(address, args, why)
+        if source is not None:
+            self.monitor.record(source, address, args, ok, why, sender)
         return bool(ok)
 
     def _host_message(self, address, args):

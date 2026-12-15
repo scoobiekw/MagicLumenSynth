@@ -174,6 +174,13 @@ HTTP API (JSON in and out):
                               "rate", "quiet"}]} (dmx.DmxIn.monitor), or None}
   POST /api/dmx               {"settings"}: keep the DMX settings (settings.write_dmx) and listen as
                               they say; {"ok", "settings"} or {"ok": false, "error"}
+  GET  /api/monitor[?rev=]    the OSC monitor pane (#145, messages.ControlMonitor): {"ok", "rev",
+                              "entries": the latest OSC messages and mapped MIDI and controller
+                              controls, newest first, each {"t" (epoch seconds), "source" ("OSC",
+                              "MIDI", "Controller"), "from", "address", "args", "ok", "why",
+                              "count"}}, or {"ok", "rev", "same": true} if rev is still the latest;
+                              asking keeps it recording for messages.ControlMonitor.WATCH_SECONDS
+  POST /api/monitor           {"clear": true}: empty its list; {"ok"}
   GET  /api/shaders[?q=&hidden=1&last=1]  the Shader manager pane (shader_manager.py, #472):
                               {"ok", "shaders": the entries the words of q are found in, each
                               with "hidden", "favourite" (#473; hidden ones only with hidden=1)
@@ -1283,6 +1290,22 @@ class App:
             return self._shaders[1]
 
     @needs_host
+    def monitor(self, host, rev=None):
+        """The OSC monitor's list (GET /api/monitor, #145): host.monitor.read's, with "ok"."""
+        try:
+            rev = int(rev) if rev not in (None, "") else None
+        except ValueError:
+            rev = None
+        return {"ok": True, **host.monitor.read(rev)}
+
+    @needs_host
+    def monitor_set(self, host, body):
+        """POST /api/monitor: {"clear": true} empties the OSC monitor's list."""
+        if (body or {}).get("clear"):
+            host.monitor.clear()
+        return {"ok": True}
+
+    @needs_host
     def shaders(self, host, text="", hidden=False, last=False):
         """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
         for `text`, each marked (shader_manager.marked: hidden ones only if `hidden`, only the last
@@ -2053,6 +2076,8 @@ def _handler(app):
             if path == "/api/dmx":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
+            if path == "/api/monitor":
+                return self._json(app.monitor(urllib.parse.parse_qs(query).get("rev", [None])[0]))
             if path == "/api/shaders":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1",
@@ -2157,6 +2182,8 @@ def _handler(app):
                 return self._json(app.set_midi_port(body.get("port", "")))
             if path == "/api/dmx":
                 return self._json(app.dmx_set(body.get("settings")))
+            if path == "/api/monitor":
+                return self._json(app.monitor_set(body))
             if path == "/api/audio":
                 return self._json(app.audio_set(body.get("settings")))
             if path == "/api/midi/learn":

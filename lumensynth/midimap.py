@@ -240,13 +240,14 @@ class MidiMap:
                 if m is None:
                     return
                 target, kind = m["target"], self._kind(m["target"])
+                via = ("MIDI", port)                # for the OSC monitor (#145)
                 if "value" not in m and kind == "toggle" and control[0] == "cc":
-                    self.host.apply_control_message(target, [1 if pressed else 0])
+                    self.host.apply_control_message(target, [1 if pressed else 0], *via)
                 elif "value" not in m and kind == "norm":
                     if control[0] == "cc":
-                        self.host.apply_control_message(target + "/norm", [d2 / 127])
+                        self.host.apply_control_message(target + "/norm", [d2 / 127], *via)
                 elif pressed and (press := self._press(m, kind)) is not None:
-                    self.host.apply_control_message(*press)
+                    self.host.apply_control_message(*press, *via)
             finally:
                 self._moving = None
 
@@ -316,7 +317,7 @@ class MidiMap:
                         if m["mode"] == "speed":
                             speeds.append(m)
             if sends:                   # one listener pass a read, as OSC's batches (#329)
-                self.host.apply_control_messages(sends)
+                self.host.apply_control_messages(sends, "Controller", gamepad.pad_name(slot))
             for m in speeds:            # where it landed (a choice's step): a change from elsewhere differs
                 at, _ = self._pad_speed[self._control(m)]
                 self._pad_speed[self._control(m)] = (at, self._norm(m["target"]))

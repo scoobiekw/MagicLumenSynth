@@ -225,6 +225,8 @@ def _view(window, ctx):
             _item("MIDI Learn buttons", "midi_learn", checked=True,
                   title="Show the MIDI Learn buttons beside parameters, the clock and the Routers"),
             _item("Panes", items=panes),
+            _item("OSC monitor", "show_pane", {"pane": "monitor", "show": True},
+                  title="The latest OSC messages and mapped MIDI and controller controls, and whether each was applied"),
             _item("Reset layout", "layout_reset"),
             SEPARATOR,
             _item("Interface size", items=interface_items(ctx.get("interface_size", INTERFACE_SIZES[0])),
