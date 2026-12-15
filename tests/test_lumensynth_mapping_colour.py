@@ -82,6 +82,14 @@ def test_every_edit_batch_gives_an_added_mapping_a_free_colour_and_a_copy_anothe
     assert colours_of(p)["map3"] == P[2]
     kept = {"id": "map4", "module": "mapping", "colour": "#123456"}        # a free colour it brings
     assert colours_of(edits.apply(p, [{"op": "add_instance", "instance": kept}]))["map4"] == "#123456"
+    shouted = {"id": "map4", "module": "mapping", "colour": "#5AAAFF"}      # map2's, written differently
+    assert colours_of(edits.apply(p, [{"op": "add_instance", "instance": shouted}]))["map4"] == P[3]
+
+
+def test_a_batch_adding_several_mappings_gives_each_its_own_colour():
+    p = edits.apply(mappings(), [{"op": "add_instance", "instance": {"module": "mapping"}},
+                                 {"op": "add_instance", "instance": {"module": "mapping"}}])
+    assert sorted(colours_of(p).values()) == sorted(P[:2])
 
 
 def colours_of(p):
@@ -140,4 +148,6 @@ def test_a_saved_patch_keeps_the_colours_and_a_mapping_file_doesnt_carry_one(hos
 def test_the_scan_coverage_colours_are_the_mappings_and_a_tile_takes_the_palettes(host):
     host.load_patch(mappings("#123456", None))
     scans = [("map1", "Map 1", None), ("map2", "Map 2", None), ("map1/surface1", "Map 1: S", None)]
-    assert host._scan_colours(scans) == ["#123456", P[0], P[2]]
+    assert host._scan_colours(scans) == ["#123456", P[0], P[1]]
+    tile_first = [("map1/surface1", "Map 1: S", None), ("map2", "Map 2", None)]     # the tile took map2's
+    assert host._scan_colours(tile_first) == [P[0], P[1]]

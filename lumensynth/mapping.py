@@ -201,6 +201,14 @@ def colour(value):
     return value.strip().lower()
 
 
+def colour_or_none(value):
+    """A Mapping colour as colour() reads it, or None where it isn't one."""
+    try:
+        return colour(value)
+    except MappingError:
+        return None
+
+
 def rgb(value):
     """A Mapping colour as (r, g, b), 0-255."""
     return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))

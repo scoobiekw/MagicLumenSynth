@@ -152,9 +152,10 @@ def _add(patch, inst, base_name=None):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
     if groups.find(patch, str(inst["id"])) is not None:
         raise ManifestError(f"there is already a Group {inst['id']!r}")
-    if inst["module"] == mapping.MODULE and inst.get(mapping.COLOUR) in {
-            i.get(mapping.COLOUR) for i in patch["instances"] if i.get("module") == mapping.MODULE}:
-        del inst[mapping.COLOUR]                # a copy of a Mapping: with_colours gives it one free
+    if inst["module"] == mapping.MODULE and mapping.colour_or_none(inst.get(mapping.COLOUR)) in {
+            mapping.colour_or_none(i.get(mapping.COLOUR)) for i in patch["instances"]
+            if i.get("module") == mapping.MODULE} - {None}:
+        inst.pop(mapping.COLOUR, None)          # a copy of a Mapping: with_colours gives it one free
     patch["instances"].append(inst)
     return inst
 

@@ -885,8 +885,9 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
-        patch = {**patch, "instances": copy.deepcopy(patch.get("instances", []))}
-        mapping_module.with_colours(patch["instances"])     # Mappings from before colours (#461)
+        if isinstance(patch.get("instances"), list):        # Mappings from before colours (#461)
+            patch = {**patch, "instances": copy.deepcopy(patch["instances"])}
+            mapping_module.with_colours(patch["instances"])
         carried = self.unreadable, self.unread_text     # the running patch's, back if this one fails
         self.unreadable, self.unread_text = {}, {}      # this patch's carried shaders that can't be read (#430)
         try:
@@ -2442,13 +2443,16 @@ class Host:
         return {"mappings": list(mappings)}
 
     def _scan_colours(self, scans):
-        """Each scanned projector's colour in the coverage view, "#rrggbb": a whole Mapping's is its
-        Mapping colour (#461); a surface's part (a tile) takes the palette's, by its place in the set."""
+        """Each scanned projector's colour in the coverage view, "#rrggbb", each its own: a whole
+        Mapping's is its Mapping colour (#461) unless an earlier one in the set has it; a surface's
+        part (a tile), or one whose colour is taken, gets the first palette colour the set hasn't."""
         out = []
-        for i, (key, _, _) in enumerate(scans):
+        for key, _, _ in scans:
             inst = None if "/" in key else self.graph.instances.get(key)
-            out.append(inst.extra.get(mapping_module.COLOUR) if inst is not None and inst.extra.get(mapping_module.COLOUR)
-                       else mapping_module.PALETTE[i % len(mapping_module.PALETTE)])
+            own = mapping_module.colour_or_none(inst.extra.get(mapping_module.COLOUR)) if inst is not None else None
+            free = [c for c in mapping_module.PALETTE if c not in out]
+            out.append(own if own and own not in out else
+                       free[0] if free else mapping_module.PALETTE[len(out) % len(mapping_module.PALETTE)])
         return out
 
     def scan_coverage(self, projectors):
