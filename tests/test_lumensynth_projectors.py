@@ -101,6 +101,7 @@ class Backend:
     def __init__(self, monitors=(LAPTOP, PJ)):
         self.monitors_ = list(monitors)
         self.log, self.windows, self.polls = [], [], 0
+        self.swap_fails = None          # set: every swap raises it
 
     def monitors(self):
         return list(self.monitors_)
@@ -134,11 +135,14 @@ class Window:
         self.fullscreen = monitor is not None
         self.drawn, self.swaps, self.closed, self.number = [], 0, False, None
 
-    def draw(self, texture):
+    def draw(self, texture, vsync=False):
         self.drawn.append(texture)
+        self.vsync = vsync
         self.backend.log.append(("draw", self.title))
 
     def swap(self):
+        if self.backend.swap_fails:
+            raise RuntimeError(self.backend.swap_fails)
         self.swaps += 1
         self.backend.log.append(("swap", self.title))
 
@@ -162,11 +166,17 @@ class Clock:
 
 def shown(p, frames, size=(1920, 1200)):
     """Run frames on a Projectors: each a {owner: screen} of what the Mappings ask for, each
-    Mapping's frame `size`."""
+    Mapping's frame `size`; each frame is drawn (end_frame), then presented."""
     for wants in frames:
-        for owner, screen in wants.items():
-            p.show(owner, screen, Texture(7, size))
-        p.end_frame(set(wants) | {"other"})
+        drawn(p, wants, size)
+        p.present()
+
+
+def drawn(p, wants, size=(1920, 1200)):
+    """A frame's part under Host.lock: what the Mappings ask for, then end_frame."""
+    for owner, screen in wants.items():
+        p.show(owner, screen, Texture(7, size))
+    p.end_frame(set(wants) | {"other"})
 
 
 def on(screen):
@@ -299,13 +309,56 @@ def test_the_window_moves_when_its_screen_comes_back():
     assert old.closed and new.monitor == PJ and not new.closed
 
 
-def test_every_window_draws_then_every_window_swaps_in_one_loop():
+TWO = {"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200}),
+       "map2": on({"x": 3840, "y": 0, "width": 1920, "height": 1200})}
+
+
+def test_every_window_draws_at_the_end_of_the_frame_and_swaps_when_it_is_presented():
+    """The swaps wait for a screen's refresh, so they aren't the frame's work (#506): end_frame
+    (under Host.lock, in the frame meter's time) only draws, and present() swaps them together."""
     b = Backend(monitors=[LAPTOP, PJ, PJ2])
     p = projectors.Projectors(backend=b, enabled=True)
-    shown(p, [{"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200}),
-               "map2": on({"x": 3840, "y": 0, "width": 1920, "height": 1200})}])
-    frame = [e[0] for e in b.log if e[0] in ("draw", "swap")]
-    assert frame == ["draw", "draw", "swap", "swap"]
+    drawn(p, TWO)
+    assert [e[0] for e in b.log if e[0] in ("draw", "swap")] == ["draw", "draw"]
+    assert all(s["showing"] for s in p.statuses().values())     # the page never sees them gone between the two
+    p.present()
+    assert [e[0] for e in b.log if e[0] in ("draw", "swap")] == ["draw", "draw", "swap", "swap"]
+    p.present()                                                 # nothing drawn since: nothing to swap
+    assert [w.swaps for w in b.windows] == [1, 1]
+
+
+def test_only_the_first_window_waits_for_its_screens_refresh():
+    """As the Full Screen windows: with a wait in every window's swap, two screens out of step
+    would hold the frame thread for more than a frame."""
+    b = Backend(monitors=[LAPTOP, PJ, PJ2])
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [TWO, TWO])
+    assert [w.vsync for w in b.windows] == [True, False]
+    assert [e[1] for e in b.log if e[0] == "swap"][:2] == [w.title for w in b.windows]   # the one that waits, first
+    shown(p, [{"map2": TWO["map2"]}])                           # the first one closed: the other waits now
+    assert b.windows[1].vsync
+
+
+def test_a_swap_that_fails_says_so_on_the_next_frame_and_is_tried_again():
+    b = Backend()
+    p = projectors.Projectors(backend=b, enabled=True)
+    want = {"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200})}
+    b.swap_fails = "the screen went away"
+    shown(p, [want, want])
+    s = p.statuses()["map1"]
+    assert not s["showing"] and s["error"] == "showing failed: the screen went away"
+    b.swap_fails = None
+    shown(p, [want, want])
+    assert p.statuses()["map1"]["showing"] and b.windows[0].swaps == 2
+
+
+def test_a_window_closed_before_it_is_presented_is_not_swapped():
+    b = Backend()
+    p = projectors.Projectors(backend=b, enabled=True)
+    drawn(p, {"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200})})
+    p.release()
+    p.present()
+    assert b.windows[0].closed and b.windows[0].swaps == 0
 
 
 def test_each_window_reports_its_presented_rate():
@@ -467,6 +520,9 @@ def test_a_patch_with_a_screen_opens_its_window_with_the_mapping_at_its_own_size
         [w] = b.open_windows()
         assert w.monitor == PJ and w.drawn[-1].size == (96, 60)
         assert host.status()["outputs"]["map1"]["projector"]["showing"]
+        assert w.swaps == 0                             # run_frame draws it; the swap waits for a screen
+        host.present()
+        assert w.swaps == 1
 
 
 def test_the_host_says_when_a_mappings_size_isnt_its_screens(ctx):

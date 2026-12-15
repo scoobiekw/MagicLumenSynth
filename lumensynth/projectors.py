@@ -19,11 +19,18 @@ Esc on the window closes it, and only it, as the menu's Close does.
 The windows are drawn on the frame thread, after the frame's sends (Sends.end_frame): each
 window's GL context shares objects with the host's, so it draws the Mapping's frame as it was
 sent (MappingService.texture: RGBA8, sRGB, straight alpha, at the Mapping's own size), with no
-copy through the CPU. Every window draws first, then every window swaps, in one loop: heads that
-aren't locked to each other still drift by up to a frame (no fixed delay can stop that), and
-swapping them together keeps any one window from landing a frame behind the rest. Each window
-measures the rate it presents at (status "rate"). A swap waits for its screen's refresh; nothing
-else on the frame thread waits for the windows.
+copy through the CPU. Every window draws first (end_frame), then every window swaps (present):
+heads that aren't locked to each other still drift by up to a frame (no fixed delay can stop
+that), and swapping them together keeps any one window from landing a frame behind the rest.
+Each window measures the rate it presents at (status "rate").
+
+A swap waits for its screen's refresh, so the swaps are no part of the frame's work (#506): the
+frame thread presents after it has let Host.lock go and the frame meter has the frame's time
+(live.run_live), so neither the page nor a control message waits for a screen, and the wait
+isn't counted as render time. Only the first window's swap waits (swap interval 1, and it swaps
+first); the rest swap straight after it without waiting, as the Full Screen windows do
+(screens.py): with a wait in each, screens out of step would hold the frame thread for more than
+a frame. Screens at different rates would need a thread per window.
 
 Identify puts each screen's number on it for IDENTIFY_SECONDS, as the View menu numbers them.
 
@@ -128,8 +135,9 @@ def scaled(size, monitor):
 
 class Projectors:
     """The host's projector windows, kept across patches, all on the frame thread. Each frame
-    the Mappings say what they show (show), then end_frame() opens, moves, draws, swaps and
-    closes the windows. status: per Mapping, {screen, showing, warning, error, rate, fit}; fit:
+    the Mappings say what they show (show), then end_frame() opens, moves, draws and closes the
+    windows, and present(), once Host.lock is free, swaps the ones it drew. status (written in
+    end_frame only, so under Host.lock): per Mapping, {screen, showing, warning, error, rate, fit}; fit:
     the screen's (width, height) when the frame isn't that size (it's scaled to fit it).
     backend: GLFW on this thread (_Glfw, made when first needed); tests give a stand-in.
     enabled: the app has screens to put windows on (not headless). on_closed(owner): a window's
@@ -149,6 +157,7 @@ class Projectors:
         self._closed = set()            # Esc'd, until their Mapping stops asking
         self._failed = {}               # owner -> (monitor, when to try again): a window that wouldn't open
         self._numbers, self._numbers_until = [], None
+        self._drawn = []                # the windows (and Identify's numbers) end_frame drew: present() swaps them
         self._identify = False
         self._listed = None
         self._error = None
@@ -188,9 +197,10 @@ class Projectors:
 
     def end_frame(self, owners):
         """After the frame's sends: open, move and close windows as the Mappings asked since the
-        last end_frame, draw every window, then swap every window; forget Mappings not in
+        last end_frame, and draw every window (present() swaps them); forget Mappings not in
         `owners` (the running patch's)."""
         shown, self._shown = self._shown, {}
+        self._drawn = []
         asking = {o: s for o, (s, _) in shown.items() if wanted(s) and o in owners}
         self.status = {k: v for k, v in self.status.items() if k in asking and k in self._failed}
         self._closed &= set(asking)
@@ -240,18 +250,16 @@ class Projectors:
                     continue
                 self._failed.pop(owner, None)
             try:
-                w.window.draw(shown[owner][1])
+                w.window.draw(shown[owner][1], vsync=not drawn)     # only the first one's swap waits
                 drawn.append(w)
             except Exception as e:
                 self._set(owner, w.monitor.name if w.monitor else None, error=f"drawing failed: {e}")
         self._draw_numbers(now)
-        for w in drawn:                         # every window swaps together (see the docstring)
-            try:
-                w.window.swap()
-            except Exception as e:
-                self._set(w.owner, w.monitor.name if w.monitor else None, error=f"showing failed: {e}")
+        self._drawn = drawn + self._numbers
+        for w in drawn:
+            if w.failed is not None:            # its last swap: this frame's is tried all the same
+                self._set(w.owner, w.monitor.name if w.monitor else None, error=f"showing failed: {w.failed}")
                 continue
-            w.presented(self.clock())
             size = shown[w.owner][1].size
             fit = scaled(size, w.monitor)
             warnings = [self._warning(asking[w.owner], w.monitor, placed[w.owner][1]), fit and (
@@ -259,8 +267,23 @@ class Projectors:
                 + (", with black bars" if size[0] * fit[1] != size[1] * fit[0] else ""))]
             self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, fit=fit,
                       warning="; ".join(x for x in warnings if x) or None)
-        for w in self._numbers:
-            _quietly(w.swap)
+
+    def present(self):
+        """Swap the windows end_frame drew, together, the one that waits for its screen's
+        refresh first. On the frame thread, with Host.lock free (see the module's docstring):
+        it touches no status, and what a swap came to is said by the next end_frame."""
+        drawn, self._drawn = self._drawn, []
+        for w in drawn:
+            if not isinstance(w, _Shown):       # Identify's number
+                _quietly(w.swap)
+                continue
+            try:
+                w.window.swap()
+            except Exception as e:
+                w.failed = str(e)
+                continue
+            w.failed = None
+            w.presented(self.clock())
 
     def _warning(self, screen, monitor, how):
         """What a status says of where a stored screen's window is, or None."""
@@ -303,6 +326,7 @@ class Projectors:
         for w in self._windows.values():
             _quietly(w.close)
         self._windows = {}
+        self._drawn = []
         self._close_numbers()
 
     def release(self):
@@ -323,6 +347,7 @@ class _Shown:
     def __init__(self, owner, monitor, window):
         self.owner, self.monitor, self.window = owner, monitor, window
         self.rate, self._last = None, None
+        self.failed = None              # why its last swap failed, if it did
 
     def presented(self, now):
         if self._last is not None and now > self._last:
@@ -485,6 +510,7 @@ class _GlWindow:
                 g.make_context_current(self.win)
                 self.ctx = moderngl.create_context(require=330)
                 g.swap_interval(1)
+                self._vsync = True
                 self.setup()
                 with self.lock:
                     g.show_window(self.win)
@@ -535,10 +561,14 @@ class _Window(_GlWindow):
         self.vao = self.ctx.vertex_array(self.program, [])
         self.sampler = self.ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
 
-    def draw(self, texture):
+    def draw(self, texture, vsync=True):
+        """Draw `texture`; vsync: whether this window's swap waits for its screen's refresh."""
         self.flush()                            # the host's frame reaches the GPU before this samples it
         with _Current(self.glfw):
             self.glfw.make_context_current(self.win)
+            if vsync != self._vsync:            # the swap interval is the context's: set while it's current
+                self.glfw.swap_interval(1 if vsync else 0)
+                self._vsync = vsync
             key = (texture.glo, tuple(texture.size))
             if self._texture is None or self._texture[0] != key:
                 if self._texture is not None:

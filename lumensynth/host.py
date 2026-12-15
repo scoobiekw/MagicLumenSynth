@@ -1333,6 +1333,12 @@ class Host:
         for target, args in crossed:                        # a Measurement crossing its level fires
             self.apply_control_message(target, args)        # its Trigger (measure_triggers.py)
 
+    def present(self):
+        """Show the frame run_frame just drew in the projector windows (their swaps, one of which
+        waits for its screen's refresh). The frame thread calls it after each frame once it has
+        let the lock go (live.run_live), so nothing waits for a screen behind it (#506)."""
+        self.sends.present()
+
     def run_frame(self):
         """Run a frame at the clock's time; work handed to it (at_next_frame), then a patch a control
         message loaded from another thread, come first."""
