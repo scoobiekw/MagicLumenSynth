@@ -74,14 +74,15 @@ class FakeHost:
 
 
 def run_frames(host, watchdog, stop):
-    """The app's frame thread, as App._frames runs it: named "frames", beating after each frame."""
+    """The app's frame thread, as App._frames runs it, beating after each frame (named for this test, not
+    "frames": another test's App may still be stopping in this process)."""
     def frames():
         watchdog.start()
         try:
             live.run_live(host, fps=60, stop=stop, each_frame=lambda n: watchdog.beat())
         finally:
             watchdog.stop()
-    t = threading.Thread(target=frames, name="frames", daemon=True)
+    t = threading.Thread(target=frames, name="stalltest", daemon=True)
     t.start()
     return t
 
@@ -95,34 +96,36 @@ def wait_for(predicate, timeout=5.0):
     return False
 
 
+@pytest.mark.timing
 def test_a_stalled_frame_thread_logs_every_threads_stack_once_then_when_it_resumed(log_path):
     service = BlockingService(at=10)
     host, stop = FakeHost(service), threading.Event()
-    t = run_frames(host, stall.Watchdog("frames", stall=STALL, poll=POLL), stop)
+    t = run_frames(host, stall.Watchdog("stalltest", stall=STALL, poll=POLL), stop)
     try:
         assert service.blocked.wait(5)
-        assert wait_for(lambda: "frames stalled" in read(log_path))
+        assert wait_for(lambda: "stalltest stalled" in read(log_path))
         time.sleep(STALL * 3)                   # still stalled: no second report
         service.release.set()
-        assert wait_for(lambda: "frames resumed after" in read(log_path))
+        assert wait_for(lambda: "stalltest resumed after" in read(log_path))
     finally:
         service.release.set()
         stop.set()
         t.join(5)
     text = read(log_path)
-    assert text.count("frames stalled: no frame for") == 1     # (the stacks quote this test too)
-    report = text[text.index("frames stalled"):text.index("frames resumed")]
-    assert 'Thread "frames"' in report and "wait_for_the_projector_window" in report
-    assert report.index('Thread "frames"') < report.index('Thread "MainThread"')    # the stalled one first
+    assert text.count("stalltest stalled: no frame for") == 1     # (the stacks quote this test too)
+    report = text[text.index("stalltest stalled: no"):text.index("stalltest resumed after")]
+    assert 'Thread "stalltest"' in report and "wait_for_the_projector_window" in report
+    assert report.index('Thread "stalltest"') < report.index('Thread "MainThread"')    # the stalled one first
     assert 'Thread "MainThread"' in report      # every thread, not only the stalled one
-    assert 'Thread "frames-watchdog"' not in report     # but not the watchdog's own
-    resumed = float(text.split("frames resumed after ")[1].split(" s")[0])
+    assert 'Thread "stalltest-watchdog"' not in report     # but not the watchdog's own
+    resumed = float(text.split("stalltest resumed after ")[1].split(" s")[0])
     assert resumed >= STALL * 3
 
 
+@pytest.mark.timing
 def test_a_normal_run_logs_nothing(log_path):
     host, stop = FakeHost(), threading.Event()
-    t = run_frames(host, stall.Watchdog("frames", stall=STALL, poll=POLL), stop)
+    t = run_frames(host, stall.Watchdog("stalltest", stall=STALL, poll=POLL), stop)
     time.sleep(STALL * 3)
     stop.set()
     t.join(5)
@@ -130,24 +133,41 @@ def test_a_normal_run_logs_nothing(log_path):
     assert "stalled" not in read(log_path) and "resumed" not in read(log_path)
 
 
-def test_time_the_watchdog_was_not_awake_for_does_not_count(log_path, monkeypatch):
-    """A laptop that slept: the clock jumps, but the watchdog saw no stall."""
-    clock = [1000.0]
-    watchdog = stall.Watchdog("frames", stall=STALL, poll=POLL, clock=lambda: clock[0])
-    looks = threading.Semaphore(0)
-    real_wait = watchdog._stop.wait
+class Looks:
+    """Stands in for the watchdog's stop Event: each wait() moves the clock on by the next of
+    `steps` seconds, and the last one stops it."""
 
-    def wait(timeout):
-        looks.release()
-        return real_wait(0.01)
-    monkeypatch.setattr(watchdog._stop, "wait", wait)
-    watchdog.start()
-    looks.acquire()
-    clock[0] += 3600                            # an hour asleep, in one look
-    for _ in range(3):
-        looks.acquire()
-    watchdog.stop()
-    assert "stalled" not in read(log_path)
+    def __init__(self, clock, steps):
+        self.clock, self.steps = clock, list(steps)
+
+    def wait(self, timeout):
+        if not self.steps:
+            return True
+        self.clock[0] += self.steps.pop(0)
+        return False
+
+
+def watch(steps):
+    """The watchdog's looks, with no frame in them, the clock moved on by `steps`: its log lines."""
+    clock = [1000.0]
+    watchdog = stall.Watchdog("stalltest", stall=STALL, poll=POLL, clock=lambda: clock[0])
+    watchdog.beat()
+    records = []
+    handler = logging.Handler()
+    handler.emit = records.append
+    stall.log.addHandler(handler)
+    try:
+        watchdog._watch(Looks(clock, steps))
+    finally:
+        stall.log.removeHandler(handler)
+    return [r.getMessage() for r in records]
+
+
+def test_time_the_watchdog_was_not_awake_for_does_not_count():
+    """A laptop that slept: the clock jumps an hour in one look, but the watchdog saw no stall."""
+    assert watch([POLL, 3600.0, POLL, POLL]) == []
+    stalled = watch([POLL] * round(STALL / POLL + 2))           # awake through it: a stall
+    assert len(stalled) == 1 and stalled[0].startswith("stalltest stalled")
 
 
 def test_stacks_names_each_thread():

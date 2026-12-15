@@ -10,7 +10,8 @@ they stopped. Help > Show the log folder finds it.
 A thread of its own looks every POLL seconds, so a frame costs nothing more than beat(). It
 counts only the time it was awake to see, so a computer that slept (a laptop's lid shut) doesn't
 look like a stall. A hang that holds the GIL (inside a C call that doesn't release it) stops this
-thread too, and leaves no report: --self-test's faulthandler covers that case (__main__.py)."""
+thread too, and leaves no report: --self-test's faulthandler covers that case (__main__.py).
+Any 5 s without a frame is reported, a slow patch load's shader compiles too: the stacks say which."""
 import logging
 import sys
 import threading
@@ -29,7 +30,7 @@ class Watchdog:
         self.clock = clock
         self.stall, self.poll = stall, poll
         self._beat = None               # clock() at the last beat, None before the first
-        self._stop = threading.Event()
+        self._stop = threading.Event()  # a new one each start(): a thread stop() gave up on stays stopped
         self._thread = None
 
     def beat(self):
@@ -38,8 +39,9 @@ class Watchdog:
 
     def start(self):
         self._beat = self.clock()       # what runs before the first frame counts too
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._watch, name=f"{self.what}-watchdog", daemon=True)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._watch, args=(self._stop,), name=f"{self.what}-watchdog",
+                                        daemon=True)
         self._thread.start()
 
     def stop(self):
@@ -48,12 +50,12 @@ class Watchdog:
             self._thread.join(self.poll * 4)
         self._thread = None
 
-    def _watch(self):
+    def _watch(self, stop):
         seen = self._beat               # the last beat this thread has seen
         stalled = 0.0                   # seconds awake since then
         reported = False                # this stall's stacks are in the log
         looked = self.clock()
-        while not self._stop.wait(self.poll):
+        while not stop.wait(self.poll):
             now = self.clock()
             awake, looked = min(now - looked, 2 * self.poll), now     # a longer gap: the computer slept
             beat = self._beat
