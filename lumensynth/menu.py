@@ -59,12 +59,8 @@ OTHER_KEYS = [("Drag the background", "Draw a box in the node graph: the boxes i
                                  "searches it, Enter adds the best match (with the graph focused and no Group selected)"),
               ("B", "Bypass the node graph's selected boxes, or bring them back (while it has the focus)"),
               ("Alt", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
-              ("Arrows", "Nudge the Mapping pane's selected points (while its view has the focus; Shift: more, Alt: less)"),
-              ("Tab", "The Mapping pane's next corner (Shift+Tab: the one before)"),
-              ("Ctrl+Z / Ctrl+Y", "Undo / redo the Mapping pane's Mapping"),
-              ("Del", "Remove the Mapping pane's current surface (while its view has the focus)"),
-              ("E", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)"),
-              ("T", "The Mapping pane's Mapping: its test card, on or off (test_card)")]
+              ("Enter / Esc / Backspace", "While drawing a mask in the Mapping pane: finish it / cancel it / "
+                                          "take its last point away")]
 # The Performing keys (#399): anywhere but a text field or a dialog (page.html performKey); the Bus
 # router they act on is the node graph's selected one, else the last one used (performRouter).
 PERFORMING_KEYS = [("Space", "Take on the selected Bus router (or the last one used)"),
@@ -303,7 +299,7 @@ def _help(ctx):
 
 def shortcuts():
     """Help > Keyboard shortcuts' rows, [keys, what they do] or [heading]: the table of Actions'
-    (keys.py), then the keys their panes still handle themselves (#452, #453)."""
+    (keys.py), then the keys their panes still handle themselves (#452) and the Fixed keys."""
     rows = [[", ".join(keys.display(b) for b in a["keys"]), a["label"]] for a in keys.table() if a["keys"]]
     return rows + [list(k) for k in OTHER_KEYS] + [["Performing"]] + [list(k) for k in PERFORMING_KEYS]
 

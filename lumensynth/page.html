@@ -2328,9 +2328,10 @@ function renderFps(f) {
 
 // Keys (#204, docs/adr/0010): every bound key comes from the host's table of Actions (keys.py,
 // sent with the menu: menu.py build's "keys"); a handler registers by Action id (keyBindings.on)
-// and one dispatcher runs it. So far the Global scope's (whatever has the focus, a text field
-// too); the panes' keys join it in #452 and #453. An Action with no handler of its own runs the
-// menu item of that action, if this window's menu has it, enabled.
+// and one dispatcher runs it: the Global scope's (whatever has the focus, a text field too), and
+// a pane's ahead of them while the focus is inside it (the Mapping stage's, #453; the node
+// graph's join in #452). An Action with no handler of its own runs the menu item of that action,
+// if this window's menu has it, enabled; a handler that returns false didn't take the key.
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
 function isTyping(t) {      // a field the key types into: no pane's or Performing key acts there
   return !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
@@ -2349,22 +2350,30 @@ function keyMatches(binding, e, mac) {
   if (/^[0-9]$/.test(key)) return e.code === "Digit" + key || e.code === "Numpad" + key;
   return e.code === key;
 }
-// The id of the Action in `table` (keys.py's) that a keydown runs among `scopes`, or null. A held
-// key's repeats run only an Action that repeats.
+// The id of the Action in `table` (keys.py's) that a keydown runs, looking in `scopes` in turn
+// (a pane's binding wins over a Global one), or null. A held key's repeats run only an Action
+// that repeats.
 function keyAction(table, e, scopes, mac) {
-  for (const a of table) {
-    if (scopes.includes(a.scope) && (!e.repeat || a.repeats) && a.keys.some(k => keyMatches(k, e, mac))) return a.id;
+  for (const scope of scopes) {
+    for (const a of table) {
+      if (a.scope === scope && (!e.repeat || a.repeats) && a.keys.some(k => keyMatches(k, e, mac))) return a.id;
+    }
   }
   return null;
+}
+// The scopes a keydown on `t` looks in, first ahead: the Mapping pane's while the focus is inside
+// its stage, but not while a menu is open (its arrows and Enter), then the Global one.
+function keyScopes(t, menuOpen) {
+  return !menuOpen && t && t.closest && t.closest(".map-stage") ? ["mapping", "global"] : ["global"];
 }
 const keyBindings = (() => {
   const handlers = {};
   let table = [];
   function onKey(e) {
-    const id = keyAction(table, e, ["global"], MAC);
+    const id = keyAction(table, e, keyScopes(e.target, !!document.querySelector(".menu")), MAC);
     if (!id) return;
-    const ran = handlers[id] ? (handlers[id](e), true) : menubar.runAction(id);
-    if (ran === false) return;              // not in this window's menu (a pane window's Ctrl+S)
+    const ran = handlers[id] ? handlers[id](e) !== false : menubar.runAction(id);
+    if (ran === false) return;              // not taken, or not in this window's menu (a pane window's Ctrl+S)
     e.preventDefault();
     e.stopPropagation();                    // not a pane's key too (the node graph's B under Ctrl+Shift+B)
   }
@@ -5549,45 +5558,44 @@ const mappingPane = (() => {
     current = sid;
     draw();
   }
-  function onKey(e) {
-    const k = e.key, ctrl = e.ctrlKey || e.metaKey, n = CFG.mapping.nudge;
-    if (!mid) return;
-    if (view === "camera") {                // the Camera view: only undo and redo
-      if (ctrl && (k.toLowerCase() === "z" || k.toLowerCase() === "y")) {
-        edit([{op: k.toLowerCase() === "y" || e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
-        e.preventDefault();
-      }
-      return;
-    }
-    if (drawing) {                          // drawing a mask
-      if (k === "Enter") finishDrawing();
-      else if (k === "Escape") { drawing = null; draw(); }
-      else if (k === "Backspace") { drawing.points.pop(); drawOverlay(); }
-      else return;
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
-    if (k.startsWith("Arrow") && !ctrl && keyOn && kSel && view === "to") {     // nudge the picked keystone corner
-      const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step, [w, h] = info.size;
-      const [dx, dy] = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k];
-      const [x, y] = kframe[kSel - 1];
-      kframe[kSel - 1] = [x + dx / w, y + dy / h];
-      edit([{op: "map_keystone", id: mid, points: [[kSel, x + dx / w, y + dy / h]]}]);
-    } else if (k.startsWith("Arrow") && !ctrl) {
-      const step = e.shiftKey ? n.shift : e.altKey ? n.alt : n.step;
-      transform({move: {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[k]});
-    } else if (k === "Tab" && !ctrl) stepPoint(e.shiftKey ? -1 : 1);
-    else if ((k === "r" || k === "R" || k === "c" || k === "C") && !ctrl && !e.altKey) selectLine(k.toLowerCase() === "r");
-    else if (ctrl && k.toLowerCase() === "z") edit([{op: e.shiftKey ? "map_redo" : "map_undo", id: mid}]);
-    else if (ctrl && k.toLowerCase() === "y") edit([{op: "map_redo", id: mid}]);
-    else if ((k === "Delete" || k === "Backspace") && !ctrl) removeCurrent();     // not the node graph's box
-    else if (!ctrl && !e.altKey && k.toLowerCase() === "e") flip("edit");
-    else if (!ctrl && !e.altKey && k.toLowerCase() === "t") flip("test_card");
+  function onKey(e) {                     // the Fixed keys while drawing a mask; the rest are keyBindings'
+    if (!drawing) return;
+    const k = e.key;
+    if (k === "Enter") finishDrawing();
+    else if (k === "Escape") { drawing = null; draw(); }
+    else if (k === "Backspace") { drawing.points.pop(); drawOverlay(); }
     else return;
     e.preventDefault();
     e.stopPropagation();
   }
+  // Its keys (keys.py's Mapping scope, #453), while the focus is inside the stage: in the Camera
+  // view only undo and redo, and none while drawing a mask (those are onKey's). Not taken (false),
+  // a key goes on to the page, as Delete to nothing else here.
+  const mapKey = (fn, camera) => e => {
+    if (!mid || drawing || (view === "camera" && !camera)) return false;
+    fn(e);
+  };
+  function nudge([dx, dy], step) {          // the picked keystone corner, else the selected points
+    if (keyOn && kSel && view === "to") {
+      const [w, h] = info.size, [x, y] = kframe[kSel - 1];
+      kframe[kSel - 1] = [x + dx * step / w, y + dy * step / h];
+      edit([{op: "map_keystone", id: mid, points: [[kSel, x + dx * step / w, y + dy * step / h]]}]);
+    } else transform({move: [dx * step, dy * step]});
+  }
+  keyBindings.on("map_undo", mapKey(() => edit([{op: "map_undo", id: mid}]), true));
+  keyBindings.on("map_redo", mapKey(() => edit([{op: "map_redo", id: mid}]), true));
+  for (const [way, d] of Object.entries({left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]})) {
+    for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {
+      keyBindings.on(`map_nudge_${way}${size}`, mapKey(() => nudge(d, CFG.mapping.nudge[step])));
+    }
+  }
+  keyBindings.on("map_next_point", mapKey(() => stepPoint(1)));
+  keyBindings.on("map_previous_point", mapKey(() => stepPoint(-1)));
+  keyBindings.on("map_row", mapKey(() => selectLine(true)));
+  keyBindings.on("map_column", mapKey(() => selectLine(false)));
+  keyBindings.on("map_remove", mapKey(removeCurrent));          // not the node graph's box
+  keyBindings.on("map_edit", mapKey(() => flip("edit")));
+  keyBindings.on("map_test_card", mapKey(() => flip("test_card")));
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
   window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn,

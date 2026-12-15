@@ -16,8 +16,9 @@ is still 1), or a named key by its physical key, as KeyboardEvent.code names it 
 Delete, Backspace, Tab, Escape, Enter, ArrowUp...).
 
 So far every Action's keys are the LumenSynth Profile's defaults; the performer's changes come with
-the Keys page (#454), other Profiles with #456. The page dispatches the Global scope's Actions; the
-Node graph's still handle their own keys until #452 moves them, and are here for their labels.
+the Keys page (#454), other Profiles with #456. The page dispatches the Global scope's Actions and
+the Mapping pane's (#453); the Node graph's still handle their own keys until #452 moves them, and
+are here for their labels.
 """
 import sys
 from dataclasses import dataclass
@@ -63,6 +64,23 @@ ACTIONS = (
     Action("graph_fit", "Fit the node graph (while it has the focus)", NODE_GRAPH, ("F",)),
     Action("graph_undo", "Undo a node graph edit (while it has the focus)", NODE_GRAPH, ("Mod+Z",)),
     Action("graph_redo", "Redo a node graph edit", NODE_GRAPH, ("Mod+Y", "Mod+Shift+Z")),
+    # the Mapping pane's, while the focus is inside its stage (its view); in the Camera view only
+    # undo and redo, and none while drawing a mask (its Enter, Esc and Backspace are Fixed keys)
+    Action("map_undo", "Undo the Mapping pane's Mapping (while its view has the focus)", MAPPING, ("Mod+Z",), True),
+    Action("map_redo", "Redo the Mapping pane's Mapping", MAPPING, ("Mod+Y", "Mod+Shift+Z"), True),
+    *(Action(f"map_nudge_{way}{size}", f"Nudge the Mapping pane's selected points (or the picked keystone corner) "
+                                       f"{way}{says}", MAPPING, (mod + key,), True)
+      for size, mod, says in (("", "", ""), ("_more", "Shift+", ", further"), ("_less", "Alt+", ", less far"))
+      for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))),
+    Action("map_next_point", "The Mapping pane's next point", MAPPING, ("Tab",), True),
+    Action("map_previous_point", "The Mapping pane's point before", MAPPING, ("Shift+Tab",), True),
+    Action("map_row", "Select the row of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("R",)),
+    Action("map_column", "Select the column of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("C",)),
+    Action("map_remove", "Remove the Mapping pane's current surface or mask (Ctrl+Z brings it back)", MAPPING,
+           ("Delete", "Backspace")),
+    Action("map_edit", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),
+    Action("map_test_card", "The Mapping pane's Mapping: its test card, on or off (test_card; over Tap tempo there)",
+           MAPPING, ("T",)),
 )
 BY_ID = {a.id: a for a in ACTIONS}
 
