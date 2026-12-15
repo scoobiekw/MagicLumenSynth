@@ -106,8 +106,8 @@ class NdiSender:
     turns the right way up and hands to NDI, so the frame thread never waits on the GPU or on
     NDI. While that thread is still busy, a newer frame replaces the one waiting.
     A frame is passed on in one of two kept bytearrays (a new `bytes` a frame cost three times
-    the copy, #507): the frame thread writes only the one the NDI thread isn't reading, taking
-    back the one waiting when the other is being read.
+    the copy, #507): the frame thread never writes the one the NDI thread is reading, and
+    takes back the one waiting only when the other is being read.
     The stream says its size and frame rate, which can't change while it is open, so a frame of
     another size, or a new `frame_rate`, reopens it under the same name (receivers reconnect by
     themselves). Unclocked: the host paces its frames."""
@@ -157,13 +157,15 @@ class NdiSender:
             self._cond.notify_all()
 
     def _free_frame(self):
-        """A kept frame the thread isn't reading. The one waiting for it, if there is one, is no
-        longer waiting: the newer frame replaces it."""
+        """A kept frame the thread is neither reading nor waited on by; when it is reading one and
+        the other waits for it, that one, no longer waiting: the newer frame replaces it."""
         with self._cond:
-            if self._job is not None and any(self._job[0] is frame for frame in self._frames):
-                data, self._job = self._job[0], None
-                return data
-            return next(frame for frame in self._frames if frame is not self._reading)
+            waiting = None if self._job is None else self._job[0]
+            for frame in self._frames:
+                if frame is not waiting and frame is not self._reading:
+                    return frame
+            self._job = None
+            return waiting
 
     def flush(self):
         """Wait until the frames passed on have gone to NDI (tests)."""

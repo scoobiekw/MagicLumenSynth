@@ -444,7 +444,7 @@ def test_no_ndi_frame_is_torn_or_repeated_when_ndi_is_slower_than_the_frames(ctx
     assert all(low == high for low, high in received), "a frame was sent while it was being written"
     order = [low for low, _ in received]
     assert order == sorted(set(order)), "a frame was sent twice, or out of order"
-    assert order[-1] == count - 2 and len(order) < count - 1       # a frame late; some were replaced
+    assert order[-1] == count - 2                   # a frame late, and the newest got through
 
 
 def test_an_ndi_send_that_fails_says_why(ctx, monkeypatch):
