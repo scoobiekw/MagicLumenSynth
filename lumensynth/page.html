@@ -349,7 +349,8 @@
   #canvas .canvas-stage { flex: 1; min-width: 0; min-height: 120px; display: flex; align-items: center; justify-content: center;
                           background: #0e1013; overflow: hidden; }
   #canvas .canvas-frame { position: relative; background: #000; outline: 1px solid #343a43; }
-  #canvas .canvas-frame img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #canvas .canvas-frame img, #canvas .canvas-frame canvas.shade { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #canvas .canvas-frame canvas.shade { pointer-events: none; }
   #canvas .canvas-frame .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
   #canvas .canvas-frame svg { position: absolute; left: 0; top: 0; overflow: visible; user-select: none; }
   #canvas .region { fill-opacity: .06; stroke-width: 1.5; cursor: pointer; }
@@ -4012,10 +4013,34 @@ function canvasSvg(scene, w, h) {
       + `<text class="label${r.selected ? " selected" : ""}" x="${num(cx)}" y="${num(cy)}" fill="${r.colour}">${esc(r.label)}</text>`;
   }).join("");
 }
+// The host's Overlap picture of the scene's picture (#464; Host.overlap: how many Mappings show
+// each pixel), stamped with the regions it is made from (not the selection), so the page asks
+// again only when they, the picture or the canvas size change
+function canvasOverlapUrl(scene) {
+  const made = JSON.stringify([scene.picture, scene.size, scene.regions.map(r => [r.mapping, r.surface, r.points])
+    .sort((a, b) => (a[0] + "/" + a[1] < b[0] + "/" + b[1] ? -1 : 1))]);
+  let stamp = 2166136261;                   // FNV-1a
+  for (let i = 0; i < made.length; i++) stamp = Math.imul(stamp ^ made.charCodeAt(i), 16777619);
+  return `/api/canvas/overlap.png?picture=${encodeURIComponent(scene.picture || "")}&v=${(stamp >>> 0).toString(36)}`;
+}
+// An Overlap picture's counts (w x h, row by row) as the shading drawn over the input picture,
+// RGBA, as the scan coverage view shades its: no Mapping (a gap) dimmed, two or more (an
+// Overlap) striped light, one left clear
+function canvasShade(count, w, h) {
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0, i = 0; y < h; y++)
+    for (let x = 0; x < w; x++, i++) {
+      const n = count[i], o = i * 4;
+      if (n === 0) out[o + 3] = 150;
+      else if (n >= 2 && ((x + y) >> 2) % 2 === 0) { out[o] = out[o + 1] = out[o + 2] = 255; out[o + 3] = 110; }
+    }
+  return out;
+}
 // ---------------------------------------------------------------- Canvas view (#463)
 // The Canvas pane (docs/adr/0011; GLOSSARY "Canvas view"), read-only in this stage: the input
 // picture most surfaces take, live (the /api/preview frames the Mapping pane's Input view shows),
-// fitted to the pane at the canvas's shape, with every Mapping's input regions over it
+// fitted to the pane at the canvas's shape, shaded from the host's Overlap picture (gaps dimmed,
+// Overlaps striped: canvasShade, #464), with every Mapping's input regions outlined on top
 // (canvasScene) and the Mappings list beside it (mappingList). A click on a region or a row picks
 // that Mapping and its surface for every pane (the Mapping pane, the Parameters pane, the node
 // graph's Viewers following the last Preview); a double-click brings the Mapping pane forward
@@ -4023,7 +4048,8 @@ function canvasSvg(scene, w, h) {
 // state, so changes from the Mapping pane, OSC or another window show.
 const canvasPane = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
-  let box, says, stage, frame, img, svg, list, none, state = null, scene = null, listSig = "";
+  let box, says, stage, frame, img, shade, svg, list, none, state = null, scene = null, listSig = "";
+  let shaded = null, shading = false;       // the Overlap picture's URL drawn in shade, and one loading
   let shown = {src: null, frame: -1}, loading = false, fw = 1, fh = 1;
   const NARROW = 480;                       // px: a pane narrower than this has the list below the picture
   function build() {
@@ -4036,7 +4062,8 @@ const canvasPane = (() => {
     img = el("img", {alt: ""});
     none = el("div", {className: "none"});
     svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    frame.append(img, none, svg);
+    shade = el("canvas", {className: "shade"});
+    frame.append(img, none, shade, svg);
     stage.append(frame);
     list = el("ul", {className: "canvas-list", title: "The patch's Mappings: click one to pick it, double-click to edit it in the Mapping pane"});
     body.append(stage, list);
@@ -4092,6 +4119,7 @@ const canvasPane = (() => {
     says.textContent = !mappings ? "" : `${inst ? inst.name : "No picture"} · ${state.canvas.join(" × ")} · `
       + `${scene.regions.length} input region${scene.regions.length === 1 ? "" : "s"}: click one to pick its Mapping, double-click to edit it`;
     none.textContent = !mappings ? "No Mapping in this patch" : src ? "" : "Nothing is wired into the Mappings' pictures";
+    overlap(mappings > 0);
     img.hidden = !src;
     if (!src) { shown = {src: null, frame: -1}; return; }
     const f = inst ? inst.thumb_frame : -1;
@@ -4101,6 +4129,26 @@ const canvasPane = (() => {
     next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; };
     next.onerror = () => { loading = false; };
     next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
+  }
+  function overlap(any) {                   // the shading, asked for again when its regions change
+    if (!any) { shade.hidden = true; shaded = null; return; }
+    const url = canvasOverlapUrl(scene);
+    if (!url || url === shaded || shading) return;
+    shading = true;
+    const next = new Image();
+    next.onload = () => {
+      const w = next.naturalWidth, h = next.naturalHeight, c = el("canvas", {width: w, height: h});
+      const g = c.getContext("2d", {willReadFrequently: true});
+      g.drawImage(next, 0, 0);
+      const grey = g.getImageData(0, 0, w, h).data, count = new Uint8Array(w * h);
+      for (let i = 0; i < count.length; i++) count[i] = Math.round(grey[i * 4] / 64);   // 64 a Mapping (App.overlap_png)
+      Object.assign(shade, {width: w, height: h});
+      shade.getContext("2d").putImageData(new ImageData(canvasShade(count, w, h), w, h), 0, 0);
+      shade.hidden = false; shaded = url; shading = false;
+      if (state && box.offsetParent !== null) draw();     // the regions may have moved meanwhile
+    };
+    next.onerror = () => { shade.hidden = true; shaded = url; shading = false; };   // none rather than an old one; not again until the regions change
+    next.src = url;
   }
   return {update};
 })();

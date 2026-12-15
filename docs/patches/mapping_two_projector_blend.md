@@ -18,7 +18,8 @@ so you can watch them cross from one projector to the other.
 
 The **Canvas view** (the Canvas tab behind the Mapping pane) shows both projectors' input regions over the
 Fringes picture at once, each outlined in its Mapping's colour: the band where they overlap is
-the blend. Click one to pick that Mapping; double-click it to edit it in the Mapping pane.
+the blend, striped (an **Overlap**); a part no projector shows would be dimmed (a gap).
+Click one to pick that Mapping; double-click it to edit it in the Mapping pane.
 
 ## How it's built
 

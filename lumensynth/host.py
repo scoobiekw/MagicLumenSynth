@@ -665,6 +665,8 @@ class Host:
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
+        self._overlaps = {}                 # input picture -> (what it was made from, its Overlap picture)
+        self.overlap_draws = 0              # how many Overlap pictures have been made (tests)
         self._map_marks = {}                # Mapping id -> {"points", "keystone"}: its editor's selected points
         self._scan_patterns = {}            # Mapping id -> the pattern a camera-mapping scan shows on it (#342)
         self._scan = None                   # the last camera-mapping scan (scanner.Scan), running or done
@@ -2123,6 +2125,50 @@ class Host:
                     "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
+
+    def overlap(self, picture):
+        """The Overlap picture (GLOSSARY; #464) of input picture `picture` (the instance id wired
+        into the Mappings' pictures; None: the surfaces taking nothing): {"picture", "size": [w, h]
+        (longest side 512, at the canvas's aspect: every input picture is the canvas's size),
+        "mappings": [the ids of the Mappings taking it, in patch order], "count", "which"}
+        (mapping.overlap_picture: how many Mappings show each pixel, and a bit per Mapping in
+        "mappings"' order), from each visible surface's input region ("from", its
+        <surface>_visible parameter on) of each Mapping wired to that picture. Made again only
+        when what it is made from changes: those regions, which are visible, the wires or the
+        canvas's size. Stage 1 (#290) doesn't count masks, or a surface hidden under a later one
+        on the same output: it counts every visible surface's whole input region. (Masks can be
+        taken back through the pin into the same picture later.) Raises ValueError for an
+        instance that isn't in the patch. Its arrays are read-only: they are kept for the next caller."""
+        with self.lock:
+            if picture is not None and str(picture) not in self.graph.instances:
+                raise ValueError(f"there's no {picture!r} in the patch")
+            picture = None if picture is None else str(picture)
+            ids, polygons = [], []
+            for inst in self.graph.instances.values():
+                if not mapping_module.is_mapping(inst):
+                    continue
+                values = self.graph.values(inst)
+                shapes = []
+                for s in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
+                    wire = inst.wires.get(f"picture{s['input']}")
+                    if (wire[0] if wire else None) == picture and values.get(f"{s['id']}_visible", True):
+                        shapes.append([[float(x), float(y)] for x, y in s["from"]])
+                if shapes:
+                    ids.append(inst.id)
+                    polygons.append(shapes)
+            size = mapping_module.overlap_size(self.size)
+            key = (size, tuple(ids), repr(polygons))
+            kept = self._overlaps.get(picture)
+            if kept is not None and kept[0] == key:
+                return kept[1]
+        count, which = mapping_module.overlap_picture(polygons, size)
+        count.flags.writeable = which.flags.writeable = False      # kept: shared by every caller
+        out = {"picture": picture, "size": list(size), "mappings": ids, "count": count, "which": which}
+        with self.lock:
+            self._overlaps = {p: kept for p, kept in self._overlaps.items() if p is None or p in self.graph.instances}
+            self._overlaps[picture] = (key, out)
+            self.overlap_draws += 1
+        return out
 
     def combine(self, instance_id):
         """A Combine's tiles as it drew them on the last frame (services.CombineService.status):
