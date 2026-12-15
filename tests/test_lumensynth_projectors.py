@@ -327,16 +327,26 @@ def test_every_window_draws_at_the_end_of_the_frame_and_swaps_when_it_is_present
     assert [w.swaps for w in b.windows] == [1, 1]
 
 
-def test_only_the_first_window_waits_for_its_screens_refresh():
-    """As the Full Screen windows: with a wait in every window's swap, two screens out of step
-    would hold the frame thread for more than a frame."""
+def test_one_swap_waits_for_each_screen_and_no_more():
+    """A window full screen on a screen of its own waits for that screen's refresh (it would
+    tear otherwise); ordinary windows are composed by the desktop, so one wait does for them
+    all, and none is needed beside a full-screen window's."""
     b = Backend(monitors=[LAPTOP, PJ, PJ2])
     p = projectors.Projectors(backend=b, enabled=True)
     shown(p, [TWO, TWO])
+    assert [w.vsync for w in b.windows] == [True, True]         # two projectors: each waits for its own
+
+    b = Backend(monitors=[LAPTOP])                              # neither screen is here: two ordinary windows
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [TWO, TWO])
     assert [w.vsync for w in b.windows] == [True, False]
-    assert [e[1] for e in b.log if e[0] == "swap"][:2] == [w.title for w in b.windows]   # the one that waits, first
     shown(p, [{"map2": TWO["map2"]}])                           # the first one closed: the other waits now
     assert b.windows[1].vsync
+
+    b = Backend(monitors=[LAPTOP, PJ2])                         # map1 in a window, map2 on its projector
+    p = projectors.Projectors(backend=b, enabled=True)
+    shown(p, [TWO, TWO])
+    assert [(w.fullscreen, w.vsync) for w in b.windows] == [(False, False), (True, True)]
 
 
 def test_a_swap_that_fails_says_so_on_the_next_frame_and_is_tried_again():

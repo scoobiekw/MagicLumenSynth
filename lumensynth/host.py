@@ -8,6 +8,7 @@ clock. The window, the OSC server and the clock sources are thin shells around i
         host.set_time(1.5)
         host.watch(["pattern1"])                  # run_frame runs only what is on air or watched
         host.run_frame()
+        host.present()                            # the projector windows show it (after Host.lock: live.run_live)
         picture = host.read_output("pattern1")     # float32 (height, width, 4), top row first
         host.apply_control_message("/lumensynth/pattern1/spacing", [0.05])
         frame = host.sent_frame("output1")         # what an Output sends: uint8 sRGB RGBA8, at its size

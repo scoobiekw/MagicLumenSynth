@@ -27,10 +27,11 @@ Each window measures the rate it presents at (status "rate").
 A swap waits for its screen's refresh, so the swaps are no part of the frame's work (#506): the
 frame thread presents after it has let Host.lock go and the frame meter has the frame's time
 (live.run_live), so neither the page nor a control message waits for a screen, and the wait
-isn't counted as render time. Only the first window's swap waits (swap interval 1, and it swaps
-first); the rest swap straight after it without waiting, as the Full Screen windows do
-(screens.py): with a wait in each, screens out of step would hold the frame thread for more than
-a frame. Screens at different rates would need a thread per window.
+isn't counted as render time. One swap waits per screen (swap interval 1): each window that is
+full screen on a screen of its own waits for it, so it never tears, and of the ordinary windows
+(the desktop composes those: they can't tear) one waits, and only when no full-screen window
+does, since a second wait for the same screen is a wait for nothing. Screens at different rates
+would need a thread per window: here the frame thread waits for each in turn.
 
 Identify puts each screen's number on it for IDENTIFY_SECONDS, as the View menu numbers them.
 
@@ -229,6 +230,7 @@ class Projectors:
         drawn = []
         live = {o: s for o, s in asking.items() if o not in self._closed}
         placed = place(self.monitors, live, self.app_screens)
+        waits = any(placed[o][0] is not None for o in live)     # a full-screen window waits for its screen
         for owner in live:
             monitor = placed[owner][0]
             w = self._windows.get(owner)
@@ -250,8 +252,9 @@ class Projectors:
                     continue
                 self._failed.pop(owner, None)
             try:
-                w.window.draw(shown[owner][1], vsync=not drawn)     # only the first one's swap waits
+                w.window.draw(shown[owner][1], vsync=monitor is not None or not waits)
                 drawn.append(w)
+                waits = True                    # an ordinary window waits only when nothing else does
             except Exception as e:
                 self._set(owner, w.monitor.name if w.monitor else None, error=f"drawing failed: {e}")
         self._draw_numbers(now)
@@ -269,8 +272,8 @@ class Projectors:
                       warning="; ".join(x for x in warnings if x) or None)
 
     def present(self):
-        """Swap the windows end_frame drew, together, the one that waits for its screen's
-        refresh first. On the frame thread, with Host.lock free (see the module's docstring):
+        """Swap the windows end_frame drew, together (which of them wait for a screen's
+        refresh: the module's docstring). On the frame thread, with Host.lock free:
         it touches no status, and what a swap came to is said by the next end_frame."""
         drawn, self._drawn = self._drawn, []
         for w in drawn:
