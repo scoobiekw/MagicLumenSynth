@@ -314,8 +314,10 @@ contrast, the white light's evenness, and that Boil 0 holds the surface still.
 ## `magic_moire_studio.json`: Magic Moire Studio 1.6 as a patch
 
 Magic Moire Studio's default screen, built from MagicLumenSynth modules: two Patterns (**Layer A**
-and **Layer B**) into a **Mixer** (**Blend**), sent by a **Video Out** (**Live output**, sender
-"Magic Moire Studio") at 1920 × 1080, and shown on **Viewer 1**. Two changes from the Studio's
+and **Layer B**) into a **Mixer** (**Blend**), laid over a **Solid** (**Background**) by a second
+alpha Mixer (**Over background**), sent by a **Video Out** (**Live output**, sender
+"Magic Moire Studio") at 1920 × 1080, and shown on **Viewer 1**. The Background starts at opacity 0,
+the Studio's transparent default. Two changes from the Studio's
 default look make it show on a Viewer's dark background: both layers draw **white** lines (the
 Studio's are black), and Layer B draws **wavy lines** instead of radial ones. Otherwise it draws the
 Studio's look frame for frame: `tests/test_lumensynth_patches.py` checks it against the Studio's own
@@ -337,9 +339,10 @@ python -m lumensynth --patch patches/magic_moire_studio.json
 | Spiral curl: follow spin (the default) | `follow_spin` on (both layers), with `curl_ease` (the Studio's 5 s reversal) and `curl_trail` (its 0.5 turns) |
 | Spiral curl: clockwise / counterclockwise | `follow_spin` off, `curl` -1 / 1 |
 | Blend mode | `blend`'s `mode`: the same six modes, the same maths (MoireField.glsl) |
+| Background: Transparent / White / Black / a colour | `background`'s `opacity` 0, or `color` `#ffffff` / `#000000` / the colour at `opacity` 1 (the colour's alpha, for one see-through) |
 | Show layer B off | `blend`'s `crossfade` 0 (A alone); 0.5 shows both at full |
 | Sender name | `live`'s `sender` |
-| Flip vertically | a Geometry module with `flip_v` between `blend` and `live` |
+| Flip vertically | a Geometry module with `flip_v` between `over_background` and `live` |
 | Width, height | the patch's `canvas` (or `--size`) |
 | FPS | File > Settings > frame rate |
 | Look presets | Patches (File > Save), or a Preset per Pattern |
@@ -356,4 +359,5 @@ The OSC layer is the host's, not the Studio's: `/lumensynth/<instance>/<paramete
 | `/moire/a/spacing/norm 0.3` | `/lumensynth/layer_a/spacing/norm 0.3` |
 | `/moire/mode difference` | `/lumensynth/blend/mode difference` |
 | `/moire/b/on 0` | `/lumensynth/blend/crossfade 0` |
+| `/moire/background white` | `/lumensynth/background/color #ffffff` and `/lumensynth/background/opacity 1` |
 | `/moire/live/name Stage` | `/lumensynth/live/sender Stage` |

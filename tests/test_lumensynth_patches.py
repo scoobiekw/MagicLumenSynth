@@ -17,7 +17,8 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-import moire_studio  # noqa: E402  (Magic Moire Studio, the submodule: conftest.py)
+import blend  # noqa: E402  (Magic Moire Studio, the submodule: conftest.py)
+import moire_studio  # noqa: E402
 from app_state import DEFAULT_LAYERS  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
@@ -423,11 +424,71 @@ def test_the_magic_moire_studio_patch_draws_the_studios_default_look(ctx, t):
         host.load_patch(patch)
         host.set_time(t)
         host.run_frame()
-        ours = host.read_output("blend")
+        ours = host.read_output("over_background")      # the Studio's transparent background: unchanged
     # the same lines: under 0.5% of pixels off by more than half (edges differ a little by driver:
     # 0.03% here on NVIDIA; a reversed spin is 3.7%)
     assert (np.abs(ours[..., 3] - studio) > 0.5).mean() < 0.005
     np.testing.assert_allclose(ours[..., :3], ours[..., 3:].repeat(3, axis=-1), atol=1e-3)   # white, premultiplied
+
+
+def studio_patch(size, mode, background):
+    """patches/magic_moire_studio.json at size x size, its Blend in `mode` and its Background (the
+    Solid under the second Mixer) the Studio's `background`: a name or '#rrggbb' / '#rrggbbaa'."""
+    with open(os.path.join(ROOT, "patches", "magic_moire_studio.json"), encoding="utf-8") as f:
+        patch = json.load(f)
+    patch["canvas"] = [size, size]
+    *rgb, alpha = blend.hex_rgba(blend.background_color(background))
+    params = {i["id"]: i["params"] for i in patch["instances"]}
+    params["blend"]["mode"] = mode
+    params["background"].update(color="#" + "".join(f"{round(c * 255):02x}" for c in rgb), opacity=alpha)
+    return patch
+
+
+@pytest.mark.parametrize("background", ["white", "black", "#3366cc", "#3366cc80"])
+@pytest.mark.parametrize("mode", blend.MODES)
+def test_the_magic_moire_studio_patch_shows_the_studios_backgrounds_in_every_mode(ctx, mode, background):
+    """#140: the Studio lays its background under the finished blend, source-over, in every mode
+    (blend.blend_np); the patch does the same with a Solid as A of a second alpha Mixer, the Blend
+    as its B. White, Black, a custom colour and one half see-through, against render_frame.
+
+    Where both draw each layer fully on or fully off (much of the picture) they agree to 8-bit
+    rounding: the background's colour and opacity, and the lines over it. Elsewhere, on the lines'
+    soft edges, the default-look test's bound holds: the Pattern's edges already differ a little
+    from the Studio's (Difference turns that into grey where both lines are), and over a coloured background the colour differs by design too, since the
+    Studio composites sRGB values and the Host linear light (as its Mixer always does): half a
+    white line over black is 0.5 there and 0.74 here."""
+    size, t = 270, 1.3
+    layers = [dict(L, period=L["period"] * size / 2160, x=L["x"] * size / 2160, color="#ffffff")    # the patch's
+              for L in DEFAULT_LAYERS]                                                              # white lines
+    layers[1]["kind"] = "wavy_lines"
+    canvases = [moire_studio.layer_canvas(L, size, size) for L in layers]
+    studio = moire_studio.render_frame(layers, canvases, size, size, t, mode, background) / 255
+    if studio.shape[-1] == 3:                               # opaque: the Studio drops the alpha
+        studio = np.concatenate([studio, np.ones(studio.shape[:2] + (1,))], axis=-1)
+    studio_layers = [moire_studio.render_frame([L], [c], size, size, t, "alpha")[..., 3] / 255
+                     for L, c in zip(layers, canvases)]
+    with Host((size, size), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(studio_patch(size, mode, background))
+        host.set_time(t)
+        host.run_frame()
+        prem = host.read_output("over_background").astype(float)
+        our_layers = [host.read_output(k)[..., 3] for k in ("layer_a", "layer_b")]
+    a = prem[..., 3:]
+    ours = np.concatenate([linear_to_srgb(np.where(a > 0, prem[..., :3] / np.maximum(a, 1e-8), 0.0)), a], axis=-1)
+    off = np.abs(ours - studio)
+    off[..., :3] *= studio[..., 3:]                         # colour counts as much as it shows
+    off = off.max(axis=-1)
+    plain = np.ones((size, size), bool)                     # each layer fully on or off in both
+    for theirs, ours_ in zip(studio_layers, our_layers):
+        plain &= ((theirs < 0.5 / 255) & (ours_ < 1e-3)) | ((theirs > 254.5 / 255) & (ours_ > 1 - 1e-3))
+    assert plain.mean() > 0.4
+    assert (off[plain] > 2.5 / 255).mean() < 0.005
+    assert (off > 0.5).mean() < 0.005                       # the default-look test's bound
+
+
+def linear_to_srgb(c):
+    c = np.clip(c, 0.0, 1.0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
 
 
 # --- The bundled patches (bundled.py): File > Open patch lists them under the saved ones
