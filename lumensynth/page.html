@@ -5896,16 +5896,6 @@ const graphPane = (() => {
   // folders nested), then the Group library's Groups; the one picked is added where the click was,
   // or onto the wire clicked (main input to main output; a Group's first input and output port),
   // its box centred on the click and selected, Parameters showing it (#436).
-  // a module's new box centred on p (graph units), onto `wire` ([instance, input]) if given: the
-  // add menu's, the Shader manager's Add and its drop (#472)
-  function addModule(module, p, wire) {
-    const m = (graph.modules || []).find(m => m.id === module);
-    const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
-    const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
-    const was = [...selected].join("\n");            // a box clicked meanwhile keeps the selection
-    return edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
-      .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); return r; });
-  }
   function addMenu(e) {
     const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
@@ -5924,6 +5914,16 @@ const graphPane = (() => {
     const at = pointerAt || {clientX: r.left + r.width / 2, clientY: r.top + r.height / 2};
     const under = document.elementFromPoint(at.clientX, at.clientY);
     addMenu({...at, target: under && under.classList.contains("hit") ? under : svg});
+  }
+  // a module's new box centred on p (graph units), onto `wire` ([instance, input]) if given: the
+  // add menu's, the Shader manager's Add and its drop (#472)
+  function addModule(module, p, wire) {
+    const m = (graph.modules || []).find(m => m.id === module);
+    const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
+    const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
+    const was = [...selected].join("\n");            // a box clicked meanwhile keeps the selection
+    return edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
+      .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); return r; });
   }
   function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;
