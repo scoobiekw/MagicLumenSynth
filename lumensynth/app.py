@@ -71,7 +71,8 @@ HTTP API (JSON in and out):
                               the Viewers ("viewers": App.viewer_state) and the instance the last
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
                               Host.layout), the Interface size ("interface": {"size"}, View >
-                              Interface size; also while there is no Host), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
+                              Interface size; also while there is no Host), the mouse setting
+                              ("mouse": {"background_drag"}, View > Background drag), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be),
                               what its Undo and Redo would take ("history": Host.history), the
                               modules' histories' GPU memory ("history_memory": {"used", "budget"
@@ -212,12 +213,14 @@ HTTP API (JSON in and out):
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS); "blackout": {"beats"} (settings.read_blackout),
                               "blackout_default", "blackout_range"; "interface": {"size"}
-                              (settings.read_interface), "interface_sizes"}
+                              (settings.read_interface), "interface_sizes"; "mouse":
+                              {"background_drag"} (settings.read_mouse), "background_drags"}
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom"}, "history": {"budget_gb"}, "quality": {"level"},
-                              "blackout": {"beats"}, "interface": {"size"}} (any of them):
+                              "blackout": {"beats"}, "interface": {"size"},
+                              "mouse": {"background_drag"}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
@@ -225,8 +228,10 @@ HTTP API (JSON in and out):
                               (Host.set_quality) and fade the Blackout over those beats
                               (Host.set_blackout) and show the page at the Interface size (View >
                               Interface size, #406: settings.write_interface; every window's page
-                              follows state's "interface"); {"ok", "ports", "frame_rate",
-                              "history", "quality", "blackout", "interface"} or {"ok": false, "error"},
+                              follows state's "interface") and drag the node graph's background
+                              as kept (View > Background drag, #260: settings.write_mouse; state's
+                              "mouse"); {"ok", "ports", "frame_rate", "history", "quality",
+                              "blackout", "interface", "mouse"} or {"ok": false, "error"},
                               keeping nothing
   POST /api/quit              stop the app (the window closes)
 """
@@ -561,6 +566,7 @@ class App:
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.interface = settings.read_interface(folder)    # View > Interface size (#406)
+        self.mouse = settings.read_mouse(folder)            # View > Background drag (#260)
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
         self._auto = False                      # whether Automatic chose the last frame's rate
         self.fps = fps or (FPS if kept["rate"] == AUTO else kept["rate"])     # the rate now
@@ -864,7 +870,8 @@ class App:
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
                 "first_run": first_run.note(self.folder),     # the first-run note, None once dismissed
-                "interface": dict(self.interface)}      # View > Interface size, from the first paint (#406)
+                "interface": dict(self.interface),      # View > Interface size, from the first paint (#406)
+                "mouse": dict(self.mouse)}              # View > Background drag (#260)
 
     @property
     def frame_rate(self):
@@ -917,7 +924,8 @@ class App:
                 "blackout": (dict(self.host.blackout_setting) if self.host is not None
                              else settings.read_blackout(self.folder)),
                 "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS),
-                "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES)}
+                "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
+                "mouse": dict(self.mouse), "background_drags": list(settings.BACKGROUND_DRAGS)}
 
     def save_settings(self, body):
         """Keep File > Settings (POST /api/settings): the ports for the next start, the frame rate
@@ -929,6 +937,7 @@ class App:
             level = settings.check_quality(body.get("quality")) if "quality" in body else None
             fade = settings.check_blackout(body.get("blackout")) if "blackout" in body else None
             size = settings.check_interface(body.get("interface")) if "interface" in body else None
+            mouse = settings.check_mouse(body.get("mouse")) if "mouse" in body else None
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -950,6 +959,8 @@ class App:
                                    else settings.write_blackout(self.folder, fade))
             if size is not None:
                 self.interface = out["interface"] = settings.write_interface(self.folder, size)
+            if mouse is not None:
+                self.mouse = out["mouse"] = settings.write_mouse(self.folder, mouse)
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -968,7 +979,7 @@ class App:
                "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.names(),
                "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
-               "interface_size": self.interface["size"],
+               "interface_size": self.interface["size"], "background_drag": self.mouse["background_drag"],
                "group_library": host.group_library.names() if host is not None else [],
                "unsaved": host is not None and host.unsaved()}
         if host is not None and host.graph is not None:
@@ -986,7 +997,7 @@ class App:
         host = self.host
         if host is None or host.graph is None:          # no GL, or the app is stopping
             return {"host_error": self.host_error, "instances": [], "frame": self.frame,
-                    "interface": dict(self.interface)}
+                    "interface": dict(self.interface), "mouse": dict(self.mouse)}
         status, patch = host.status(), host.patch()
         instances = []
         for raw in patch["instances"]:
@@ -1055,7 +1066,7 @@ class App:
                 "patches": self.patches.names(), "patch_name": self.patch_name,
                 "unsaved": host.unsaved(patch),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
-                "layout": host.layout(), "interface": dict(self.interface), "selection": dict(self.selection), "graph": node_graph.describe(host),
+                "layout": host.layout(), "interface": dict(self.interface), "mouse": dict(self.mouse), "selection": dict(self.selection), "graph": node_graph.describe(host),
                 "history": host.history(), "perform": host.perform(),
                 "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
