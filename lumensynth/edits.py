@@ -134,12 +134,15 @@ def _position(value):
     return [float(v) for v in value]
 
 
-def _add(patch, inst):
+def _add(patch, inst, base_name=None):
     inst = copy.deepcopy(inst)
     if not isinstance(inst, dict) or not isinstance(inst.get("module"), str):
         raise ManifestError(f"{ADD} needs an instance with a module")
     inst.setdefault("id", free_id(patch, inst["module"]))
-    inst.setdefault("name", readable(str(inst["id"])))
+    if "name" not in inst:                      # its module's own name, numbered as its id, else from its id
+        base = base_name(inst) if base_name else None
+        number = re.match(r"^.*?(\d*)$", str(inst["id"])).group(1)
+        inst["name"] = f"{base} {number}".strip() if base else readable(str(inst["id"]))
     if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
     if groups.find(patch, str(inst["id"])) is not None:
@@ -148,11 +151,12 @@ def _add(patch, inst):
     return inst
 
 
-def apply(patch, edits, main_ports=None):
+def apply(patch, edits, main_ports=None, base_name=None):
     """`patch` (a dict, as Host.patch() gives) with `edits` applied in order, as a new dict.
     Raises ManifestError for an edit that can't apply to it; the Host checks modules and ports.
     main_ports(instance dict) gives its module's (main input, main output) port ids, None where
-    it has none: insert_instance needs it."""
+    it has none: insert_instance needs it. base_name(instance dict): what a box added without a name
+    is called before its number (a pasted shader's: the name it was pasted with), or None: from its id."""
     original = patch
     patch = copy.deepcopy(patch)
     patch.setdefault("instances", [])
@@ -162,14 +166,14 @@ def apply(patch, edits, main_ports=None):
     for edit in edits:
         op = edit.get("op") if isinstance(edit, dict) else None
         if op == ADD:
-            groups.join(patch, edit.get("group"), _add(patch, edit.get("instance"))["id"])
+            groups.join(patch, edit.get("group"), _add(patch, edit.get("instance"), base_name)["id"])
         elif op == INSERT:
             dst, inp = _port(edit.get("on"), "on")
             dst = _find(patch, dst)
             wire = next((w for w in patch["wires"] if list(w["to"]) == [dst, inp]), None)
             if wire is None:
                 raise ManifestError(f"no wire into {dst}/{inp}")
-            inst = _add(patch, edit.get("instance"))
+            inst = _add(patch, edit.get("instance"), base_name)
             groups.join(patch, edit.get("group"), inst["id"])
             main_in, main_out = main_ports(inst) if main_ports else (None, None)
             if main_in is None:

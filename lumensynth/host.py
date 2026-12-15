@@ -262,6 +262,7 @@ from . import routers
 from . import scan as scan_module
 from . import scanner as scanner_module
 from . import settings as settings_module
+from . import shader_host
 from . import shader_import
 from . import shader_sources
 from . import swap as swap_module
@@ -1077,16 +1078,17 @@ class Host:
         self.rescan_plugins()
         return {"copied": copied}
 
-    def add_shader(self, filename, text, extra=None, missing=None):
+    def add_shader(self, filename, text, extra=None, missing=None, replace=False):
         """Keep a shader (an ISF `.fs`, a Shadertoy `.json`: its export, or shader_sources.pasted
         tabs, or a MilkDrop `.milk` / `.milk2` preset) in the settings folder's Shaders/<kind> and offer it as a module; returns its module id.
         extra: {file name: bytes}, an ISF shader's .vs and IMPORTED images, or the images a preset's
         shaders read (shader_sources.add). The names of images a preset reads that couldn't be kept
-        are added to the list `missing`, if given.
+        are added to the list `missing`, if given. replace: a different shader kept under its
+        name is replaced (Edit code; the boxes of it move to it: repin), not refused.
         Raises ManifestError (a ValueError) for one that can't be read, OSError if it can't be kept."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep shaders in")
-        m, lost = shader_sources.add(self.folder, filename, text, extra)
+        m, lost = shader_sources.add(self.folder, filename, text, extra, replace)
         if missing is not None:
             missing.extend(lost)
         with self.lock:
@@ -1094,6 +1096,33 @@ class Host:
         self._replace_placeholders()            # an instance waiting for it becomes it (#430)
         self._changed()
         return m.id
+
+    def shader_errors(self, m):
+        """[(pass target, the GL compiler's log)] for the passes of a shader's module `m` that don't
+        compile here (shader_host.compile_errors): [] when all do. Run it on the frame thread."""
+        with self.lock:
+            return shader_host.compile_errors(self.ctx, m.shader)
+
+    def repin(self, module_id, label=None):
+        """Move the running patch's boxes of a shader's module to its version now (its file's, as
+        Edit code kept it): one step of the node graph's Undo, named `label`. Run it on the frame
+        thread, which compiles it. Raises ManifestError (the patch keeps running as it was)."""
+        with self.lock:
+            if self.graph is None:
+                return
+            version = self.registry.get(module_id).version
+            before = self.patch()
+            edited = copy.deepcopy(before)
+            moved = [raw for raw in edited["instances"] if raw.get("module") == module_id and raw.get("version") != version]
+            if not moved:
+                return
+            for raw in moved:
+                raw["version"] = version
+            if not self._apply_edited(before, edited, [], label, in_place=False):
+                return
+            after = self.patch()
+            self._graph_history.record(label or f"Edit the code of {module_id}", before, after)
+        self._changed()
 
     def new_patch(self):
         """Start a new patch: an empty one, at the host's canvas size (the starter rig is a
@@ -2741,7 +2770,7 @@ class Host:
             edits, undoing = self._map_history_edits(before, edits)
             if edits is None:               # only a gesture's start or end: nothing to apply
                 return False
-            edited = edits_module.apply(before, edits, self._main_ports)
+            edited = edits_module.apply(before, edits, self._main_ports, self._base_name)
             self._check_controls(edited)
             self._record_mappings(before, edited, edits, undoing)
         except Exception:                   # nothing applied: the undo history as it was
@@ -3137,6 +3166,15 @@ class Host:
         if inst is not None and inst.manifest.missing:      # a stand-in: its ports are its wires' (#430)
             return node_graph.main_ports(inst.manifest)
         return node_graph.main_ports(self.module_of(raw))
+
+    def _base_name(self, raw):
+        """What a new box of a patch instance's module is called before its number
+        (edits.apply's base_name): a pasted shader's, the name it was pasted with; None for others."""
+        try:
+            m = self.module_of(raw)
+        except ManifestError:
+            return None
+        return shader_sources.pasted_tabs(m) and m.name
 
     def add_instance(self, instance):
         """Add an instance (a patch's instance dict; without an id it gets one) to the running
