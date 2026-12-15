@@ -60,7 +60,8 @@ const added = [];
 const item = label => ({label, title: label, fn: () => added.push(label)});
 const items = [{label: "Filters", items: [item("Edges"), item("Blur")]},
                {label: "Shaders", items: [{label: "Shadertoy", items: [item("Ledge"), item("Edge glow")]}]},
-               {label: "Groups", items: [item("Hedge maze"), {label: "(empty)", enabled: false}]}];
+               {label: "Groups", items: [item("Hedge maze"), {label: "(empty)", enabled: false}]},
+               {label: "Plugins", enabled: false, items: [item("Edge plugin")]}];     // greyed out: not searched
 let stopped = 0;
 const press = key => menubar.onKey({key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false,
                                     preventDefault() {}, stopPropagation() { stopped++; }});
@@ -89,8 +90,9 @@ def test_typing_lists_every_match_at_any_depth_flat_best_first():
       type("edg");
       return {before, hint, after: shown(), where: where(), active: active(), query: menus()[0].dataset.search, stopped};
     """)
-    assert r["before"] == ["Filters", "Shaders", "Groups"] and r["hint"] == "Type to search…"
-    # starts with it (shorter first), then the rest; a disabled item and the submenus themselves never
+    assert r["before"] == ["Filters", "Shaders", "Groups", "Plugins"] and r["hint"] == "Type to search…"
+    # starts with it (shorter first), then the rest; a disabled item (or one in a disabled submenu) and
+    # the submenus themselves never
     assert r["after"] == ["Edges", "Edge glow", "Ledge", "Hedge maze"], r
     assert r["where"] == ["Filters", "Shaders › Shadertoy", "Shaders › Shadertoy", "Groups"]
     assert r["active"] == 0 and r["query"] == "edg"          # the best match is the one Enter adds
@@ -119,7 +121,7 @@ def test_no_match_says_so_and_backspace_brings_the_categories_back():
       return {none, added, back: shown(), hint: menus()[0].dataset.search};
     """)
     assert r["none"] == ["No match"] and r["added"] == []
-    assert r["back"] == ["Filters", "Shaders", "Groups"] and r["hint"] == "Type to search…"
+    assert r["back"] == ["Filters", "Shaders", "Groups", "Plugins"] and r["hint"] == "Type to search…"
 
 
 def test_every_word_typed_must_match():
@@ -138,3 +140,16 @@ def test_tab_opens_the_add_menu_at_the_pointer_and_help_lists_it():
     keys = keys[:keys.index("\n    });")]
     assert keys.index("openGroup([...selected][0])") < keys.index("addMenuAtPointer()")
     assert any(k.startswith("Tab") and "add menu" in says for k, says in menu.OTHER_KEYS)
+
+
+def test_tab_again_closes_it_and_backspace_with_nothing_typed_keeps_it():
+    r = run_js('press("Backspace"); const kept = shown(); press("Tab"); return {kept, open: menus().length, added};')
+    assert r == {"kept": ["Filters", "Shaders", "Groups", "Plugins"], "open": 0, "added": []}
+
+
+def test_past_30_matches_it_says_how_many_more():
+    r = run_js("""
+      menubar.popup([{label: "Shaders", items: Array.from({length: 45}, (_, i) => item(`Wave ${i}`))}], 0, 0, {search: true});
+      type("wave"); return shown();
+    """)
+    assert len(r) == 31 and r[-1] == "15 more: type more of the name", r

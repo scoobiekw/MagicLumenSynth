@@ -2340,11 +2340,11 @@ function menuSearch(items, query) {
   const q = words.join(" "), found = [];
   (function walk(list, path) {
     for (const it of list || []) {
-      if (it.items) walk(it.items, path.concat(it.label));
+      if (it.items) { if (it.enabled !== false) walk(it.items, path.concat(it.label)); }
       else if (it.fn && it.enabled !== false && it.label) {
         const l = it.label.toLowerCase();
         if (!words.every(w => l.includes(w))) continue;
-        const rank = l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[^a-z0-9]+/).some(w => w.startsWith(words[0])) ? 2 : 3;
+        const rank = l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(words[0])) ? 2 : 3;
         found.push({rank, it: {...it, shortcut: path.join(" › ")}});
       }
     }
@@ -2357,6 +2357,7 @@ const menubar = (() => {
   const bar = () => $("menubar");
   let model = null, open = [], tops = [];       // open: the menus shown, outermost first: {ul, items, index}
   let search = null;                        // a searchable popup's (#435): {all: its items, query, x, y}
+  const MAX_FOUND = 30;
   const load = async () => { model = await api(`/api/menu?window=${encodeURIComponent(WINDOW)}`); return model; };
   const shown = items => (items || []).filter(i => !i.app_window || inApp());
   const moved = e => e.movementX || e.movementY;      // a real move, not the page changing under a still mouse
@@ -2434,8 +2435,9 @@ const menubar = (() => {
     const s = search;
     closeMenus();
     search = {...s, query};
-    const found = query ? menuSearch(s.all, query).slice(0, 30) : s.all;     // the best 30: one screen
-    const level = show(found.length || !query ? found : [{label: "No match", enabled: false}], s.x, s.y, null);
+    const all = query ? menuSearch(s.all, query) : s.all, found = all.slice(0, MAX_FOUND);   // one screen's worth
+    const more = all.length > found.length ? [{label: `${all.length - found.length} more: type more of the name`, enabled: false}] : [];
+    const level = show(found.length || !query ? found.concat(more) : [{label: "No match", enabled: false}], s.x, s.y, null);
     if (query && found.length) highlight(level, 0, false);
   }
   function closeAll() { closeMenus(); if (document.activeElement && bar().contains(document.activeElement)) document.activeElement.blur(); }
@@ -2476,8 +2478,10 @@ const menubar = (() => {
       e.stopPropagation();                  // its keys aren't the page's too (the node graph's B, F, Del, Esc)
       if (key === "Backspace" || (key.length === 1 && (key !== " " || search.query))) {
         e.preventDefault();
+        if (key === "Backspace" && !search.query) return;       // nothing typed: keep its place in it
         return searchFor(key === "Backspace" ? search.query.slice(0, -1) : search.query + key);
       }
+      if (key === "Tab") { e.preventDefault(); return closeAll(); }   // Tab again closes it, the focus kept where it was
     }
     if (key === "Escape") { e.preventDefault(); open.length > 1 ? open.pop().ul.remove() : closeAll(); }
     else if (key === "ArrowDown") { e.preventDefault(); step(level, 1); }
@@ -5395,7 +5399,10 @@ const graphPane = (() => {
       if (e.target === svg && e.button === 0) { e.preventDefault(); (e.shiftKey ? marquee : pan)(e); }
     });
     view.addEventListener("mousemove", e => { pointer = point(e); pointerAt = {clientX: e.clientX, clientY: e.clientY}; });
-    view.addEventListener("mouseleave", () => { pointer = null; pointerAt = null; });
+    view.addEventListener("mouseleave", e => {     // not onto the add menu shown over it: Tab opens the next one there too
+      if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".menu")) return;
+      pointer = null; pointerAt = null;
+    });
     document.addEventListener("keydown", e => {
       if ((e.key === "Delete" || e.key === "Backspace") && (selected.size || wire) && root.closest("#tiles")
           && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); removeSelected(); }
