@@ -1,0 +1,479 @@
+{
+  "format": 5,
+  "name": "Clock: a show synced to the beat",
+  "description": "An LFO on every division of the master clock, from 1/16 of a beat to 16 bars, so the whole show loops every 16 bars; two Bus Routers whose Takes land on the next bar, and a Mixer whose Auto waits for the bar and fades over one. Tap the tempo.",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "children": [
+            {
+              "split": "row",
+              "children": [
+                {
+                  "pane": "viewer:view_a"
+                },
+                {
+                  "pane": "viewer:view_b"
+                },
+                {
+                  "pane": "viewer:view_out"
+                }
+              ],
+              "sizes": [
+                0.3333333333333333,
+                0.3333333333333333,
+                0.3333333333333333
+              ]
+            },
+            {
+              "split": "row",
+              "children": [
+                {
+                  "split": "row",
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ],
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ]
+                },
+                {
+                  "split": "column",
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "groups"
+                    }
+                  ],
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ]
+                }
+              ],
+              "sizes": [
+                0.8,
+                0.2
+              ]
+            }
+          ],
+          "sizes": [
+            0.4,
+            0.6
+          ]
+        }
+      }
+    ],
+    "hidden": [
+      {
+        "pane": "dmx",
+        "window": "main",
+        "near": "clock",
+        "side": "bottom"
+      },
+      {
+        "pane": "audio",
+        "window": "main",
+        "near": "clock",
+        "side": "bottom"
+      }
+    ]
+  },
+  "clock": {
+    "priority": [
+      "link",
+      "pulse",
+      "resolume",
+      "rtpmidi",
+      "usb_midi",
+      "tap"
+    ],
+    "beats_per_bar": 4
+  },
+  "instances": [
+    {
+      "id": "rings",
+      "name": "Rings",
+      "module": "pattern",
+      "seed": 1,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.05,
+        "weight": 0.5
+      },
+      "mods": {
+        "weight": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "1/16",
+          "phase": 0.0,
+          "depth": 0.1
+        },
+        "zoom": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "1/8",
+          "phase": 0.0,
+          "depth": 0.02
+        }
+      }
+    },
+    {
+      "id": "spiral",
+      "name": "Spiral",
+      "module": "pattern",
+      "seed": 2,
+      "params": {
+        "pattern": "spiral",
+        "spacing": 0.04,
+        "count": 4,
+        "color": "#ff9933"
+      },
+      "mods": {
+        "angle": {
+          "shape": "saw_up",
+          "sync": true,
+          "rate": "1/4",
+          "phase": 0.0,
+          "depth": 0.125
+        },
+        "weight": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "1/2",
+          "phase": 0.0,
+          "depth": 0.2
+        }
+      }
+    },
+    {
+      "id": "deck_a",
+      "name": "Deck A",
+      "module": "router",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "grid",
+      "name": "Grid",
+      "module": "pattern",
+      "seed": 3,
+      "params": {
+        "pattern": "square_grid",
+        "spacing": 0.06,
+        "weight": 0.3,
+        "color": "#66ccff"
+      },
+      "mods": {
+        "angle": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "1",
+          "phase": 0.0,
+          "depth": 0.02
+        },
+        "zoom": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "2",
+          "phase": 0.0,
+          "depth": 0.02
+        }
+      }
+    },
+    {
+      "id": "beam_a",
+      "name": "Beam A",
+      "module": "pattern",
+      "seed": 4,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.04,
+        "offset_x": -0.05
+      }
+    },
+    {
+      "id": "beam_b",
+      "name": "Beam B",
+      "module": "pattern",
+      "seed": 5,
+      "params": {
+        "pattern": "circles",
+        "spacing": 0.04,
+        "offset_x": 0.05
+      }
+    },
+    {
+      "id": "fringes",
+      "name": "Fringes",
+      "module": "interference",
+      "seed": 6,
+      "params": {
+        "light": "laser",
+        "wavelength": 532
+      },
+      "mods": {
+        "path_offset": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "16 bars",
+          "phase": 0.0,
+          "depth": 0.1
+        }
+      }
+    },
+    {
+      "id": "deck_b",
+      "name": "Deck B",
+      "module": "router",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "mixer",
+      "name": "Mixer",
+      "module": "mixer",
+      "params": {
+        "mode": "add",
+        "crossfade": 0.0,
+        "auto_length": "4",
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "colour",
+      "name": "Colour",
+      "module": "color",
+      "seed": 7,
+      "params": {
+        "saturation": 1.2
+      },
+      "mods": {
+        "hue_shift": {
+          "shape": "saw_up",
+          "sync": true,
+          "rate": "1 bar",
+          "phase": 0.0,
+          "depth": 0.5
+        },
+        "saturation": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "2 bars",
+          "phase": 0.0,
+          "depth": 0.1
+        }
+      }
+    },
+    {
+      "id": "kaleido",
+      "name": "Kaleidoscope",
+      "module": "geometry",
+      "seed": 8,
+      "params": {
+        "mirror": "kaleidoscope",
+        "segments": 6
+      },
+      "mods": {
+        "rotate": {
+          "shape": "saw_up",
+          "sync": true,
+          "rate": "4 bars",
+          "phase": 0.0,
+          "depth": 0.25
+        },
+        "scale": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 0.02
+        }
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 9,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_a",
+      "name": "Deck A",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_b",
+      "name": "Deck B",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_out",
+      "name": "Video Out",
+      "module": "viewer",
+      "params": {
+        "follows": "output",
+        "output": "output1"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "rings",
+        "picture"
+      ],
+      "to": [
+        "deck_a",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "spiral",
+        "picture"
+      ],
+      "to": [
+        "deck_a",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "beam_a",
+        "phase"
+      ],
+      "to": [
+        "fringes",
+        "beam_a"
+      ]
+    },
+    {
+      "from": [
+        "beam_b",
+        "phase"
+      ],
+      "to": [
+        "fringes",
+        "beam_b"
+      ]
+    },
+    {
+      "from": [
+        "grid",
+        "picture"
+      ],
+      "to": [
+        "deck_b",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "fringes",
+        "picture"
+      ],
+      "to": [
+        "deck_b",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "deck_a",
+        "program"
+      ],
+      "to": [
+        "mixer",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "deck_b",
+        "program"
+      ],
+      "to": [
+        "mixer",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "mixer",
+        "picture"
+      ],
+      "to": [
+        "colour",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "colour",
+        "picture"
+      ],
+      "to": [
+        "kaleido",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "kaleido",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "deck_a",
+        "program"
+      ],
+      "to": [
+        "view_a",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "deck_b",
+        "program"
+      ],
+      "to": [
+        "view_b",
+        "picture"
+      ]
+    }
+  ]
+}

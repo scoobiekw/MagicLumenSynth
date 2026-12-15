@@ -57,6 +57,7 @@
   .banner:empty { display: none; }
   #updateBanner button, #firstRun button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
+  dialog .paste-error { font-family: monospace; white-space: pre-wrap; }
   dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
   dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
@@ -111,7 +112,7 @@
   .instance .thumb:not([src]) { display: none; }   /* none yet, or never (a Viewer has no picture out) */
   .instance .title { font-weight: 600; cursor: text; }
   .instance .rename { font: inherit; font-weight: 600; width: 100%; box-sizing: border-box; border-color: var(--accent); } .instance .module { color: var(--dim); font-size: 12px; }
-  .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; }
+  .instance .error { color: var(--bad); font-size: 12px; margin: 4px 0; white-space: pre-wrap; }   /* a compiler's log keeps its lines */
   .instance .error:empty { display: none; }
   .group { margin-top: 6px; } .group h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 2px; font-weight: 600; }
   /* label | slider | value (number, unit, ~) [| MIDI]: the value column grows to hold what's in it, so a
@@ -1702,6 +1703,12 @@ function buildInstances(state) {
       };
       names.append(reload);
     }
+    if (inst.pasted) {                    // a pasted Shadertoy shader (#404): its code, in the dialog it was pasted in
+      const edit = Object.assign(document.createElement("button"), {className: "small", textContent: "Edit code…",
+        title: "Open its code in the Paste Shadertoy shader dialog: Save compiles it and its boxes run it"});
+      edit.onclick = () => menubar.editShaderCode(inst.id);
+      names.append(edit);
+    }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
     if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz) names.append(sends);
     let fitBtn = null;                  // a projector window scaling the Mapping to its screen (#346)
@@ -2752,7 +2759,7 @@ const menubar = (() => {
   // along). It is kept in the Shaders folder and offered as a module (the node graph's add
   // menu); its text is never changed. An error opens it again with the path typed (`kept`: {path}).
   const LICENCE = "The host doesn't check a shader's licence: using it within its licence is up to you. Its credit shows on the module.";
-  const shaderAdded = r => dialog("Add shader", `Added: ${r.module}. It is in the node graph's add menu.`
+  const shaderAdded = r => dialog("Add shader", `Added: ${r.name || r.module}. It is in the node graph's add menu.`
     + ((r.missing || []).length ? ` These images it reads weren't found, so they read black: ${r.missing.join(", ")}.` : ""));
   function shaderDialog(error, kept = {}) {
     const box = document.createElement("div");
@@ -2793,28 +2800,72 @@ const menubar = (() => {
     dialog("Add shader", box, [["Add", add], ["Cancel", null]]);
   }
   // File > Paste Shadertoy shader (shader_sources.pasted): Shadertoy code pasted tab by tab, kept and
-  // offered as Add shader keeps a file. An error opens it again with what was pasted (`kept`: {name, tabs}).
-  function pasteShaderDialog(error, kept = {}) {
+  // offered as Add shader keeps a file, under the name typed (the add menu's, the box's and this
+  // dialog's). Add compiles it first (POST /api/shader, App._add_pasted): while it doesn't compile
+  // the dialog stays open with the code, each error on a line of its own at the pasted tab's line,
+  // and nothing is kept. Add and place also puts a box of it in the node graph: onto the selected
+  // wire, else at the middle of the view. Edit code (a pasted shader's box) opens it again with the
+  // box's code (`kept`: {name, tabs, edit: its module id}); Save replaces the shader, and its boxes run it.
+  function pasteShaderDialog(kept = {}) {
     const box = document.createElement("div");
     const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "Name", id: "shaderName",
-      value: kept.name || ""});
+      value: kept.name || "", readOnly: !!kept.edit, title: kept.edit ? "Edit code keeps its name" : ""});
     const tabs = {};
     box.append(Object.assign(document.createElement("p"), {textContent:
       "Paste Shadertoy code, tab by tab (Image is needed; leave the tabs it doesn't have empty):"}), name);
     for (const t of ["Image", "Buffer A", "Buffer B", "Buffer C", "Buffer D", "Common"]) {
-      tabs[t] = Object.assign(document.createElement("textarea"), {rows: t === "Image" ? 6 : 2, cols: 70,
-        placeholder: t, spellcheck: false, value: (kept.tabs || {})[t] || ""});
+      const code = (kept.tabs || {})[t] || "";
+      tabs[t] = Object.assign(document.createElement("textarea"), {rows: t === "Image" || code ? 6 : 2, cols: 70,
+        placeholder: t, spellcheck: false, value: code});
+      tabs[t].dataset.tab = t;
       box.append(Object.assign(document.createElement("div"), {textContent: t}), tabs[t]);
     }
-    const bad = Object.assign(document.createElement("p"), {className: "bad", textContent: error || ""});
+    const bad = Object.assign(document.createElement("div"), {className: "bad paste-errors", id: "pasteErrors"});
     box.append(Object.assign(document.createElement("p"), {textContent: LICENCE}), bad);
-    const add = async () => {
-      const pastedTabs = Object.fromEntries(Object.entries(tabs).map(([k, el]) => [k, el.value]));
-      const r = await api("/api/shader", {name: name.value, tabs: pastedTabs});
-      if (r.ok) return shaderAdded(r);
-      pasteShaderDialog(r.error, {name: name.value, tabs: pastedTabs});
+    const showErrors = r => {               // each error on a line of its own, at the pasted tab's line
+      bad.textContent = "";
+      const errors = r.errors && r.errors.length ? r.errors : [{text: r.error || "it couldn't be kept"}];
+      if (r.errors && r.errors.length) bad.append(Object.assign(document.createElement("p"),
+        {textContent: `${name.value.trim() || "pasted"} doesn't compile:`}));
+      for (const e of errors) bad.append(Object.assign(document.createElement("div"), {className: "paste-error",
+        textContent: (e.tab ? e.tab + (e.line ? ` line ${e.line}` : "") + ": " : "") + e.text}));
     };
-    dialog("Paste Shadertoy shader", box, [["Add", add], ["Cancel", null]]);
+    const add = async place => {
+      const buttons = [...$("dialogActions").children];
+      buttons.forEach(b => { b.disabled = true; });
+      bad.textContent = "Compiling…";
+      let r;
+      try {
+        r = await api("/api/shader", {name: name.value, tabs: Object.fromEntries(
+          Object.entries(tabs).map(([k, el]) => [k, el.value])), ...(kept.edit ? {edit: kept.edit} : {})});
+      } catch (err) {
+        r = {ok: false, error: `the app didn't answer (${err.message || err})`};
+      } finally {
+        buttons.forEach(b => { b.disabled = false; });
+      }
+      if (!r.ok) return showErrors(r);
+      $("dialog").close();
+      if (r.warning) return dialog(kept.edit ? "Edit code" : "Paste Shadertoy shader", r.warning);
+      if (place) {
+        const placed = window.graphPlaceModule ? await window.graphPlaceModule(r.module)
+          : await api("/api/edit", {edits: [{op: "add_instance", instance: {module: r.module}}]});
+        if (!placed.ok) return dialog("Paste Shadertoy shader", `Added ${r.name}, but couldn't place it: ${placed.error || "that edit can't apply"}`);
+        return;
+      }
+      if (!kept.edit) shaderAdded(r);
+    };
+    const actions = kept.edit ? [["Save", () => add(false)], ["Cancel", null]]
+      : [["Add", () => add(false)], ["Add and place", () => add(true)], ["Cancel", null]];
+    dialog(kept.edit ? `Edit code: ${kept.name}` : "Paste Shadertoy shader", box, actions);
+    [...$("dialogActions").children].forEach((b, i) => {      // Add stays in the dialog until it compiles
+      if (actions[i][1]) b.onclick = actions[i][1];
+    });
+  }
+  // Edit code… on a pasted shader's box (its card's button, or the node graph's box menu)
+  async function editShaderCode(iid) {
+    const r = await api("/api/shader", {code: iid});
+    if (!r.ok) return dialog("Edit code", r.error || "That box's code can't be read");
+    pasteShaderDialog({name: r.name, tabs: r.tabs, edit: r.module});
   }
   // File > Settings: the ports (settings.read_ports), kept for the next start. A port the command
   // line gave this run says so: it wins over the one kept here while it is given. Then the frame
@@ -3132,7 +3183,7 @@ const menubar = (() => {
     if (opts && opts.search) search = {all: items, query: "", x, y};
     show(items, x, y, null);
   }
-  return {start, refresh, popup, dialog};
+  return {start, refresh, popup, dialog, editShaderCode};
 })();
 // ---------------------------------------------------------------- updates
 // The update check (updater.py) runs in the host when the app starts, on its own thread; the main
@@ -5733,6 +5784,13 @@ const graphPane = (() => {
     if (!edge) head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
     if (b.members) g.addEventListener("dblclick", e => { if (!e.target.classList.contains("port-hit")) openGroup(b.id); });
     if (b.members) g.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); groupMenu(e, b); });
+    else if (!edge) g.addEventListener("contextmenu", e => {      // a pasted shader's box: Edit code… (#404)
+      const inst = (state && state.instances || []).find(i => i.id === b.id);
+      if (!inst || !inst.pasted) return;
+      e.preventDefault(); e.stopPropagation();
+      menubar.popup([{label: "Edit code…", title: "Open its code in the Paste Shadertoy shader dialog",
+                      fn: () => menubar.editShaderCode(b.id)}], e.clientX, e.clientY);
+    });
     g.append(head, module, img, badge, clip);
     let y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
@@ -6123,6 +6181,15 @@ const graphPane = (() => {
   window.graphGroup = () => groupSelected();
   window.graphUngroup = () => ungroupSelected();
   window.graphPlaceGroup = name => placeGroup(name, pasteAt(), {});     // the Group library pane's Add
+  window.graphPlaceModule = async module => {   // Paste Shadertoy shader's Add and place: onto the selected
+    const middle = [Math.round((view.clientWidth / 2 - cam.tx) / cam.k), Math.round((view.clientHeight / 2 - cam.ty) / cam.k)];
+    const instance = {module, position: middle}, inside = opened ? {group: opened} : {};
+    if (wire) {                               // wire, else (one with no input can't go on a wire) the middle of the view
+      const r = await api("/api/edit", {edits: [{op: "insert_instance", instance, on: wire.split("/"), ...inside}]});
+      if (r.ok) return r;
+    }
+    return edit([{op: "add_instance", instance, ...inside}]);
+  };
   window.graphSaveGroup = id => saveGroup(id || [...selected].find(groupById));
   window.graphOpen = id => openGroup(id || null);   // a Group's id; null: back to the top level
   window.graphRedo = () => redo();

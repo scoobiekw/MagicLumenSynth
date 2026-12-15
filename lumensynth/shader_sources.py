@@ -163,6 +163,7 @@ void main()
     lumen_shadertoy_out = lumen_color;
 }
 """
+SHADERTOY_HEAD = "#version 330 core\n" + SHADERTOY_UNIFORMS + "layout(location = 0) out vec4 lumen_shadertoy_out;\n"
 
 
 def _isf_glsl(code, stage):
@@ -387,10 +388,8 @@ def load_shadertoy(text, name=None):
                 channels.append(Channel(uniform, ("none",)))
         plan.append((tab, code, tuple(channels)))
     ports = tuple(Port(f"iChannel{n}", "picture", port_ids[n] or f"iChannel{n}") for n in sorted(port_ids))
-    fragment_head = ("#version 330 core\n" + SHADERTOY_UNIFORMS + "layout(location = 0) out vec4 lumen_shadertoy_out;\n"
-                     + _VERSION_LINE.sub("", common) + "\n")
     for tab, code, channels in plan:
-        fragment = fragment_head + _VERSION_LINE.sub("", code) + SHADERTOY_MAIN
+        fragment = _shadertoy_fragment(common, code)
         passes.append(Pass(FULL_VERTEX, fragment, tab if tab in BUFFERS else "lumen_image", channels, True))
     if needs:
         about = [*about, ("needs", "; ".join(needs))]
@@ -420,10 +419,83 @@ void main()
 """
 
 
+def _shadertoy_fragment(common, code):
+    """A Shadertoy pass's fragment shader: the host's head (SHADERTOY_HEAD), Common, the tab's
+    code and the host's main. A #version line in Common or the code is blanked, not removed, so
+    their lines keep their numbers (_source_line)."""
+    return SHADERTOY_HEAD + _VERSION_LINE.sub("", common) + "\n" + _VERSION_LINE.sub("", code) + SHADERTOY_MAIN
+
+
 def pasted(tabs, name):
     """Pasted Shadertoy tabs ({"Image": code, "Buffer A": code, ..., "Common": code}) as the
     JSON text the host keeps them in."""
     return json.dumps({"name": name, "shadertoy_tabs": {k: v for k, v in tabs.items() if v}}, indent=1)
+
+
+def is_pasted(m):
+    """Whether module `m` was made from pasted Shadertoy tabs (pasted_tabs reads them)."""
+    source = m.shader.source if m.shader is not None else None
+    return bool(source) and source.get("dialect") == "shadertoy" and '"shadertoy_tabs"' in (source.get("text") or "")
+
+
+def pasted_tabs(m):
+    """(name, {tab: code}) of a module made from pasted Shadertoy tabs (pasted), as they were
+    pasted, for File > Paste Shadertoy shader to open again (Edit code); None for any other module."""
+    source = m.shader.source if m.shader is not None else None
+    if not source or source.get("dialect") != "shadertoy":
+        return None
+    try:
+        data = json.loads(source.get("text") or "")
+    except ValueError:
+        return None
+    if not (isinstance(data, dict) and isinstance(data.get("shadertoy_tabs"), dict)):
+        return None
+    return str(data.get("name") or m.name), {str(k): str(v) for k, v in data["shadertoy_tabs"].items()}
+
+
+# A line of a GL compiler's log that names a line: NVIDIA's "0(19) : error C1503: ...", Mesa's
+# "0:19(5): error: ...", AMD's and Intel's "ERROR: 0:19: ..."
+_LOG_LINE = re.compile(r"^\s*(?:ERROR:\s*|WARNING:\s*)?\d+\s*[:(]\s*(\d+)\s*\)?\s*(?:\(\d+\))?\s*:\s*(.*\S)\s*$")
+_PASS_TAB = {"lumen_image": "Image"}         # a pass's target -> the tab it runs
+
+
+def _source_line(tabs, tab, n):
+    """(tab, line) of pasted `tabs` that line n of `tab`'s fragment shader (_shadertoy_fragment,
+    numbered from 1 as GL compilers do) is, or None for one of the host's own lines."""
+    head, common = SHADERTOY_HEAD.count("\n"), tabs.get("Common", "").count("\n") + 1
+    if head < n <= head + common:
+        return ("Common", n - head) if tabs.get("Common") else None
+    k = n - head - common
+    if 0 < k <= tabs.get(tab, "").count("\n") + 1:
+        return (tab, k)
+    return None
+
+
+def pasted_errors(tabs, failed):
+    """What a GL compiler said of pasted Shadertoy `tabs` ({tab: code}, as pasted), each error at
+    the pasted tab's own line: [{"tab", "line" (from 1; None where the log names no line of the
+    tab's), "text"}]. failed: [(pass target, the compiler's log)] (shader_host.compile_errors)."""
+    out = []
+    for target, log_text in failed:
+        tab = _PASS_TAB.get(target, target)
+        lines = [line for line in str(log_text).splitlines() if line.strip()]
+        found = [(_LOG_LINE.match(line), line) for line in lines]
+        if not any(m for m, _ in found):            # nothing in it names a line: all of it, as it is
+            out.append({"tab": tab, "line": None, "text": "\n".join(lines)})
+            continue
+        for m, line in found:
+            if m is None:                           # an error that names no line (a linker's) too
+                if re.search(r"\berror\b", line, re.IGNORECASE):
+                    out.append({"tab": tab, "line": None, "text": line.strip()})
+                continue
+            where = _source_line(tabs, tab, int(m.group(1)))
+            out.append({"tab": where[0] if where else tab, "line": where[1] if where else None,
+                        "text": m.group(2) if where else line.strip()})
+    unique = []
+    for e in out:                                    # a Common error shows once, not once per pass
+        if e not in unique:
+            unique.append(e)
+    return unique
 
 
 # ------------------------------------------------------------------------- files and patches
@@ -502,13 +574,15 @@ def from_embedded(raw, dirs=()):
     raise ManifestError(f"a patch's shader is ISF, Shadertoy or MilkDrop, not {raw.get('dialect')!r}")
 
 
-def add(folder, filename, text, extra=None):
+def add(folder, filename, text, extra=None, replace=False):
     """Keep a shader in the Shaders folder's ISF, Shadertoy or MilkDrop
     (`filename`: <name>.fs, <name>.json, or a preset's <name>.milk or .milk2:
     milkdrop_sources.keep), after checking it loads; returns (its module, [names of images it
     reads that it couldn't keep]: a preset's, which then read black). `extra` ({file name: bytes}): an ISF shader's vertex
     shader (.vs) and IMPORTED images, picked with it; such a shader is kept in a folder of its own,
-    so its images sit beside it. A different shader already kept under its name isn't replaced.
+    so its images sit beside it. A different shader already kept under its name isn't replaced,
+    unless `replace` (Edit code of a pasted one): then the file of its module id is written,
+    wherever under the kind's folder it is, so one file holds that id.
     Raises ManifestError or OSError."""
     extra = extra or {}
     stem, suffix = Path(filename).stem, Path(filename).suffix.lower()
@@ -539,7 +613,9 @@ def add(folder, filename, text, extra=None):
     else:
         m = load_shadertoy(text, safe)
     path = target / (safe + suffix)
-    if path.exists() and path.read_text(encoding="utf-8", errors="replace") != text:
+    if replace:
+        path = next((p for p in sorted(target.rglob("*" + suffix)) if _file_module_id(p) == m.id), path)
+    if not replace and path.exists() and path.read_text(encoding="utf-8", errors="replace") != text:
         raise ManifestError(f"there is a different shader called {safe} already: give this one another name")
     target.mkdir(parents=True, exist_ok=True)
     for rel, data in files.items():
@@ -547,6 +623,14 @@ def add(folder, filename, text, extra=None):
         (target / rel).write_bytes(data)
     path.write_text(text, encoding="utf-8")
     return m, []
+
+
+def _file_module_id(path):
+    """The module id of a shader file, or None for one that can't be read."""
+    try:
+        return load_file(path).id
+    except (ManifestError, OSError):
+        return None
 
 
 def from_path(path):

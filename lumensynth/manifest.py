@@ -37,6 +37,9 @@ the host reads the manifest and runs the passes. A manifest says:
                     an Auto: as it lands, the host fades that float to the other end of its range
                     (the end it is further from) over as many beats of the master clock as the
                     choice says (its choices are numbers of beats). Setting the float stops it.
+                    An Auto with a quantize waits for its point as a Take does: shown armed
+                    (Host.pending, /pending), called off by a second press or by setting the
+                    float (the Mixer's quantize choice, immediate by default, #167).
                     curve: linear or log, how a 0..1 control maps onto the range.
                     "glide": seconds a float takes to reach a new value (the suggested time; a
                     patch can override it per instance); DEFAULT_GLIDE when absent.
