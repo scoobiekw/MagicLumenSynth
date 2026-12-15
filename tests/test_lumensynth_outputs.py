@@ -394,6 +394,59 @@ def test_an_ndi_stream_goes_a_frame_late_right_way_up_and_reopens_for_a_new_size
         ((W, H), Fraction(60), 2, True), ((W, H), Fraction(30), 1, True), ((W * 2, H), Fraction(30), 1, True)]
 
 
+def uniform_frames_sent(ctx, monkeypatch, size, count, write):
+    """Send `count` frames of `size` through an NdiSender whose NDI is the stand-in: frame k is
+    byte k all over. Yields, after each send and again after a flush, what NDI has been given so
+    far, as (lowest byte, highest byte) of each frame; `write(nth)` runs inside the nth
+    write_video_async, on the NDI thread."""
+    fake = fake_cyndilib(monkeypatch)
+    received = []
+
+    def write_video_async(self, data):
+        frame = np.array(data)              # as NDI does: copied before it returns
+        received.append((int(frame.min()), int(frame.max())))
+        write(len(received))
+    monkeypatch.setattr(fake.Sender, "write_video_async", write_video_async)
+    w, h = size
+    texture, sender = ctx.texture(size, 4), open_sender("ndi", "Stage")
+    try:
+        for k in range(count):
+            texture.write(bytes([k]) * (w * h * 4))
+            sender.send(texture)
+            yield received
+        sender.flush()
+        yield received
+    finally:
+        sender.release()
+        texture.release()
+
+
+def test_a_newer_frame_replaces_the_one_waiting_while_ndi_is_busy(ctx, monkeypatch):
+    in_ndi, go_on = threading.Event(), threading.Event()
+
+    def held(nth):                  # NDI holds the first frame until told to go on
+        in_ndi.set()
+        assert go_on.wait(10)
+    sends = uniform_frames_sent(ctx, monkeypatch, (W, H), 6, held)
+    next(sends)                     # frame 0: read on the GPU, nothing passed on yet
+    next(sends)                     # frame 1: frame 0 goes to NDI, which holds it
+    assert in_ndi.wait(10)
+    for _ in range(4):              # frames 2 to 5 pass on 1 to 4, each replacing the one waiting
+        next(sends)
+    go_on.set()
+    assert next(sends) == [(0, 0), (4, 4)]          # whole frames, the newest, none twice
+
+
+def test_no_ndi_frame_is_torn_or_repeated_when_ndi_is_slower_than_the_frames(ctx, monkeypatch):
+    count = 200
+    *_, received = uniform_frames_sent(ctx, monkeypatch, (512, 512), count,
+                                       lambda nth: time.sleep(0.002 * (nth % 3)))
+    assert all(low == high for low, high in received), "a frame was sent while it was being written"
+    order = [low for low, _ in received]
+    assert order == sorted(set(order)), "a frame was sent twice, or out of order"
+    assert order[-1] == count - 2                   # a frame late, and the newest got through
+
+
 def test_an_ndi_send_that_fails_says_why(ctx, monkeypatch):
     fake = fake_cyndilib(monkeypatch)
 

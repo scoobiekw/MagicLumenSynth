@@ -105,6 +105,9 @@ class NdiSender:
     waiting for the GPU and passes on the one read the frame before, which a thread of its own
     turns the right way up and hands to NDI, so the frame thread never waits on the GPU or on
     NDI. While that thread is still busy, a newer frame replaces the one waiting.
+    A frame is passed on in one of two kept bytearrays (a new `bytes` a frame cost three times
+    the copy, #507): the frame thread never writes the one the NDI thread is reading, and
+    takes back the one waiting only when the other is being read.
     The stream says its size and frame rate, which can't change while it is open, so a frame of
     another size, or a new `frame_rate`, reopens it under the same name (receivers reconnect by
     themselves). Unclocked: the host paces its frames."""
@@ -122,8 +125,11 @@ class NdiSender:
         self.sender, self._shape = None, None           # the open stream and its (w, h, rate)
         self.error = None                               # why the last frame failed (the thread's)
         self._buffers, self._size, self._next, self._pending = [], None, 0, None
+        self._frames = []                               # the kept bytearrays frames are passed on in
         self._cond = threading.Condition()
-        self._job, self._busy, self._stopped = None, False, False
+        # the frame waiting for the thread (data, w, h, rate), the data the thread is reading
+        self._job, self._reading, self._stopped = None, None, False
+        self._upright = None                            # the thread's: the frame top row first, kept too
         self._thread = threading.Thread(target=self._run, name=f"NDI Out {name}", daemon=True)
         self._thread.start()
 
@@ -132,20 +138,39 @@ class NdiSender:
         if self._size != (w, h):
             self._release_buffers()
             self._buffers = [texture.ctx.buffer(reserve=w * h * 4) for _ in range(2)]
+            # new ones: the thread may still hold a frame of the old size
+            self._frames = [bytearray(w * h * 4) for _ in range(2)]
             self._size = (w, h)
         if self._pending is not None:                   # read last frame: done on the GPU by now
-            with self._cond:
-                self._job = (self._buffers[self._pending].read(), w, h, self.frame_rate)
-                self._cond.notify_all()
+            self._pass_on(self._buffers[self._pending], w, h)
         texture.read_into(self._buffers[self._next], alignment=1)      # no wait
         self._pending, self._next = self._next, 1 - self._next
         if self.error is not None:
             raise RuntimeError(self.error)
 
+    def _pass_on(self, buffer, w, h):
+        """Copy the pixel buffer into a kept frame and leave it for the thread."""
+        data = self._free_frame()
+        buffer.read_into(data)
+        with self._cond:
+            self._job = (data, w, h, self.frame_rate)
+            self._cond.notify_all()
+
+    def _free_frame(self):
+        """A kept frame the thread is neither reading nor waited on by; when it is reading one and
+        the other waits for it, that one, no longer waiting: the newer frame replaces it."""
+        with self._cond:
+            waiting = None if self._job is None else self._job[0]
+            for frame in self._frames:
+                if frame is not waiting and frame is not self._reading:
+                    return frame
+            self._job = None
+            return waiting
+
     def flush(self):
         """Wait until the frames passed on have gone to NDI (tests)."""
         with self._cond:
-            self._cond.wait_for(lambda: (self._job is None and not self._busy) or self._stopped)
+            self._cond.wait_for(lambda: (self._job is None and self._reading is None) or self._stopped)
 
     def _run(self):
         while True:
@@ -153,18 +178,22 @@ class NdiSender:
                 self._cond.wait_for(lambda: self._job is not None or self._stopped)
                 if self._stopped:
                     return
-                (data, w, h, rate), self._job, self._busy = self._job, None, True
+                (data, w, h, rate), self._job = self._job, None
+                self._reading = data
             try:
                 if self._shape != (w, h, rate):
                     self._open(w, h, rate)
                 rows = np.frombuffer(data, np.uint8).reshape(h, w * 4)[::-1]      # GL's are bottom-up
-                self.sender.write_video_async(np.ascontiguousarray(rows).ravel())  # copied: returns at once
+                if self._upright is None or self._upright.shape != rows.shape:
+                    self._upright = np.empty(rows.shape, np.uint8)
+                np.copyto(self._upright, rows)
+                self.sender.write_video_async(self._upright.ravel())       # copied: returns at once
                 self.error = None
             except Exception as e:
                 self.error = str(e)
             finally:
                 with self._cond:
-                    self._busy = False
+                    self._reading = None
                     self._cond.notify_all()
 
     def _open(self, w, h, rate):
@@ -186,7 +215,7 @@ class NdiSender:
     def _release_buffers(self):
         for buffer in self._buffers:
             buffer.release()
-        self._buffers, self._size, self._pending = [], None, None
+        self._buffers, self._frames, self._size, self._pending = [], [], None, None
 
     def release(self):
         with self._cond:
