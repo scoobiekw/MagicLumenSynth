@@ -260,6 +260,10 @@ class GroupLibrary:
                     found[name] = os.path.join(here, f)
         return found
 
+    def files(self):
+        """{name: path} of the user's own Groups (names with "/" for sub-folders): Used by's (used_by.py)."""
+        return self._own()
+
     def find(self, name):
         """The user's own Group matching `name` ignoring case, as stored, or None."""
         try:

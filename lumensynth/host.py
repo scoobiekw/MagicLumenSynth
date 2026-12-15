@@ -2113,7 +2113,8 @@ class Host:
         """A Mapping's surfaces as the page draws them: {"mapping" (mapping.py's form, normalized:
         the default where the patch has none), "size": [width, height] (its output, px),
         "input_size": [width, height] (its input pictures': the canvas, px), "colour": its
-        Mapping colour (#461), "selected": the
+        Mapping colour (#461), "locked": whether it is locked (#465; only the Canvas view respects
+        it), "selected": the
         surface its editor has selected (map_select), None for none}. Raises ValueError for an
         instance that isn't a Mapping."""
         with self.lock:
@@ -2123,10 +2124,11 @@ class Host:
             selected = self._map_selected.get(inst.id)
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
                     "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
+                    "locked": inst.extra.get(mapping_module.LOCKED) is True,
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
-    def overlap(self, picture):
+    def overlap(self, picture, leave_out=()):
         """The Overlap picture (GLOSSARY; #464) of input picture `picture` (the instance id wired
         into the Mappings' pictures; None: the surfaces taking nothing): {"picture", "size": [w, h]
         (longest side 512, at the canvas's aspect: every input picture is the canvas's size),
@@ -2137,15 +2139,17 @@ class Host:
         when what it is made from changes: those regions, which are visible, the wires or the
         canvas's size. Stage 1 (#290) doesn't count masks, or a surface hidden under a later one
         on the same output: it counts every visible surface's whole input region. (Masks can be
-        taken back through the pin into the same picture later.) Raises ValueError for an
+        taken back through the pin into the same picture later.) leave_out: Mapping ids (any case)
+        not counted, the Canvas view's hidden ones (#465). Raises ValueError for an
         instance that isn't in the patch. Its arrays are read-only: they are kept for the next caller."""
         with self.lock:
             if picture is not None and str(picture) not in self.graph.instances:
                 raise ValueError(f"there's no {picture!r} in the patch")
             picture = None if picture is None else str(picture)
+            left_out = {str(i).lower() for i in leave_out}
             ids, polygons = [], []
             for inst in self.graph.instances.values():
-                if not mapping_module.is_mapping(inst):
+                if not mapping_module.is_mapping(inst) or inst.id.lower() in left_out:
                     continue
                 values = self.graph.values(inst)
                 shapes = []
@@ -3002,6 +3006,10 @@ class Host:
                         inst.extra.pop(key, None)
                 if mapping_module.COLOUR in raw:        # a Mapping's colour (#461)
                     inst.extra[mapping_module.COLOUR] = raw[mapping_module.COLOUR]
+                if raw.get(mapping_module.LOCKED) is True:      # a Mapping's lock (#465)
+                    inst.extra[mapping_module.LOCKED] = True
+                else:
+                    inst.extra.pop(mapping_module.LOCKED, None)
                 if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
                 if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame

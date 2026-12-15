@@ -139,7 +139,8 @@ HTTP API (JSON in and out):
   GET  /api/canvas/overlap.png ?picture=<instance id>&v=<stamp>: the Canvas view's Overlap
                               picture of that input picture (Host.overlap; picture empty: the
                               surfaces taking nothing), grey: each pixel's value 64 × how many
-                              Mappings show it (255: 4 or more); v, the page's stamp of the regions it shades, is not read
+                              Mappings show it (255: 4 or more); hide=<id>,<id>: Mappings left out (the
+                              Canvas view's hidden ones, #465); v, the page's stamp of the regions it shades, is not read
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
@@ -184,6 +185,9 @@ HTTP API (JSON in and out):
                               {} (not yet) | {"none": true}}, "paused": an Output is on air, so
                               none renders}; ask again while some aren't yet (an ask lapses)
   GET  /api/shader_thumb/<key>.png   a thumbnail by its key (404: none)
+  GET  /api/used_by?id=       Used by (used_by.py, #476): what uses that module, {"ok", "patches",
+                              "groups", "presets" (names), "running" (the running patch has it),
+                              "text": the details' line, "warning": Delete's (#477), "" if unused}
   GET  /api/audio[?devices=1] the Audio pane: {"settings" (settings.read_audio), "defaults",
                               "devices" (audio.devices: inputs, then output devices, kind
                               "output"; only with devices=1, else None), "status": {"capturing",
@@ -255,6 +259,14 @@ HTTP API (JSON in and out):
                               "mouse"); {"ok", "ports", "frame_rate", "history", "quality",
                               "blackout", "interface", "mouse"} or {"ok": false, "error"},
                               keeping nothing
+  GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
+                              (keys.page)
+  POST /api/keys              {"op": "add"|"clear"|"family"|"reset"|"reset_all", "action",
+                              "binding", "old", "move"}: one edit (keys.edited), kept in settings
+                              (keys.json: only the changes from the Profile, never the patch) and
+                              in use at once in every window (App.keys_edit); {"ok", "keys",
+                              "table"}, or {"ok": false, "taken": {...}, "error": "... Move it
+                              here?"}, or {"ok": false, "error"}
   POST /api/quit              stop the app (the window closes)
 """
 import base64
@@ -300,6 +312,7 @@ from . import shader_thumbs as shader_thumbs_module
 from . import stall
 from . import store
 from . import touchosc_export
+from . import used_by
 from .advertise import Advertiser
 from .advertise import service_name
 from .audio import AudioIn
@@ -399,7 +412,7 @@ from .window import TITLE
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOUCHOSC_URL = "/touchosc/MagicLumenSynth.tosc"                  # the TouchOSC layout (#79)
 TOUCHOSC_LAYOUT = os.path.join(HERE, "touchosc", "MagicLumenSynth.tosc")
-PATCHES = "patches"             # the Patches library, in the settings folder
+PATCHES = used_by.PATCHES       # the Patches library, in the settings folder
 HTTP_PORT = 8775
 NO_GL_ERROR = "MagicLumenSynth isn't drawing: it was started with --no-gl"   # App(draw=False)
 PORT_TRIES = 20
@@ -595,6 +608,8 @@ class App:
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.interface = settings.read_interface(folder)    # View > Interface size (#406)
         self.mouse = settings.read_mouse(folder)            # View > Background drag (#260)
+        keys.current.set(settings.read_keys(folder)["changes"])     # File > Settings > Keys (#454)
+        self._keys_lock = threading.Lock()
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
         self._auto = False                      # whether Automatic chose the last frame's rate
         self.fps = fps or (FPS if kept["rate"] == AUTO else kept["rate"])     # the rate now
@@ -610,6 +625,8 @@ class App:
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self._shaders = None                    # the Shader manager's list: ((the registry, its revision, folder), entries)
+        self._used_by = None                    # the Shader manager's Used by index (used_by.Index), made when first asked
+        self._used_by_lock = threading.Lock()   # one made at a time, whichever page asks
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.gamepad = None
         self.oscquery = None
@@ -895,7 +912,8 @@ class App:
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
                 "bypass": BYPASS.id,            # the host's Bypass parameter, switched from a card's header (#397)
                 "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
-                            "mesh_most": mesh_module.MOST},           # and its mesh's rows and columns
+                            "mesh_most": mesh_module.MOST,            # and its mesh's rows and columns,
+                            "palette": list(mapping_module.PALETTE)},  # the Mapping colours (#461) the Canvas view offers
                 "clock_names": dict(CLOCK_NAMES),
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
@@ -999,6 +1017,35 @@ class App:
             return {"ok": False, "error": str(e)}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the settings: {e}"}
+
+    def keys_page(self):
+        """File > Settings > Keys (GET /api/keys: keys.page)."""
+        return keys.page()
+
+    def keys_edit(self, body):
+        """An edit on File > Settings > Keys (POST /api/keys: keys.edited), kept in settings
+        (keys.json, only the changes) and in use at once: the menus, every window's page (with its
+        next menu) and the Full Screen windows (keys.current). {"ok", "keys": the page again,
+        "table": keys.table()}; a key another Action of the Scope has, {"ok": false, "taken":
+        {"binding", "shown", "action", "label"}, "error": the question}, for the page to ask and
+        send again with "move"; else {"ok": false, "error"}, changing nothing."""
+        texts = {k: body.get(k) for k in ("op", "action", "binding", "old")}
+        if not all(v is None or isinstance(v, str) for v in texts.values()):
+            return {"ok": False, "error": "op, action, binding and old are text"}
+        try:
+            with self._keys_lock:               # two windows' edits at once: one after the other
+                changes = keys.edited(keys.current.changes, texts["op"], action=texts["action"],
+                                      binding=texts["binding"], old=texts["old"], move=bool(body.get("move")))
+                kept = settings.write_keys(self.folder, {"profile": keys.PROFILE, "changes": changes})
+                keys.current.set(kept["changes"])
+        except keys.Taken as e:
+            return {"ok": False, "error": str(e), "taken": {"binding": e.binding, "shown": e.shown,
+                                                            "action": e.action, "label": keys.BY_ID[e.action].label}}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            return {"ok": False, "error": f"couldn't keep the keys: {e}"}
+        return {"ok": True, "keys": keys.page(), "table": keys.table()}
 
     def menu(self, window):
         """The menu bar of the page showing `window` (menu.build)."""
@@ -1247,6 +1294,28 @@ class App:
         by_id = {e["id"]: e for e in self._shader_entries(host)}
         thumbs = self.shader_thumbs.ask([by_id[i] for i in dict.fromkeys(ids) if i in by_id])
         return {"ok": True, "thumbs": thumbs, "paused": shader_thumbs_module.on_air(host)}
+
+    @needs_host
+    def used_by(self, host, module_id):
+        """What uses a module (GET /api/used_by, #476): the libraries' index, built again for each
+        ask (used_by.Index.build reads only the files saved since), and the running patch, as it
+        is now, saved or not: {"ok", "patches", "groups", "presets", "running", "text", "warning"}."""
+        module_id = str(module_id or "")
+        folder = None if host.folder is None else str(host.folder)
+        with self._used_by_lock:
+            if self._used_by is None or self._used_by.folder != folder:
+                self._used_by = used_by.Index(folder)   # built as it is made
+            else:
+                self._used_by.build()
+            index = self._used_by
+        with host.lock:
+            running = {i.manifest.id for i in host.graph.instances.values()} if host.graph is not None else set()
+            try:
+                kind = shader_folders.kind(host.registry.get(module_id))
+            except ValueError:                          # ManifestError: no such module
+                kind = None
+        used = index.of(module_id, running)
+        return {"ok": True, **used, "text": used_by.text(used), "warning": used_by.warning(used, kind)}
 
     @needs_host
     def shader_marks(self, host, body):
@@ -1500,16 +1569,16 @@ class App:
         Image.fromarray(rgb, "RGB").save(buf, "PNG", compress_level=1)
         return buf.getvalue()
 
-    def overlap_png(self, picture):
+    def overlap_png(self, picture, hide=""):
         """The PNG of an input picture's Overlap picture (GET /api/canvas/overlap.png), or None (no
-        such picture): grey, a pixel's value OVERLAP_STEP × how many Mappings show it
+        such picture), leaving out the Mappings in `hide` ("a,b": the Canvas view's hidden ones): grey, a pixel's value OVERLAP_STEP × how many Mappings show it
         (Host.overlap), at most 255 (4 or more), so a web view's colour conversion of the image,
         which can move a value by a step or two, can't turn one count into another."""
         host = self.host
         if host is None:
             return None
         try:
-            count = host.overlap(picture or None)["count"]
+            count = host.overlap(picture or None, [m for m in str(hide).split(",") if m])["count"]
         except ValueError:
             return None
         grey = (count.astype("uint16") * OVERLAP_STEP).clip(0, 255).astype("uint8")
@@ -1924,12 +1993,16 @@ def _handler(app):
                 return self._json(app.updater.status())
             if path == "/api/settings":
                 return self._json(app.settings_state())
+            if path == "/api/keys":
+                return self._json(app.keys_page())
             if path == "/api/dmx":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
             if path == "/api/shaders":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1"))
+            if path == "/api/used_by":
+                return self._json(app.used_by(urllib.parse.parse_qs(query).get("id", [""])[0]))
             if path == "/api/audio":
                 return self._json(app.audio_get(urllib.parse.parse_qs(query).get("devices", [""])[0] == "1"))
             if path == "/api/scan/view.png":
@@ -1944,7 +2017,8 @@ def _handler(app):
                     return self._json({"error": "no scans of these projectors yet"}, 404)
                 return self._send(200, found, "image/png")
             if path == "/api/canvas/overlap.png":
-                found = app.overlap_png(urllib.parse.parse_qs(query).get("picture", [""])[0])
+                asked = urllib.parse.parse_qs(query)
+                found = app.overlap_png(asked.get("picture", [""])[0], asked.get("hide", [""])[0])
                 if found is None:
                     return self._json({"error": "no such picture"}, 404)
                 return self._send(200, found, "image/png")
@@ -2041,6 +2115,8 @@ def _handler(app):
                 return self._json({"ok": True})
             if path == "/api/settings":
                 return self._json(app.save_settings(body))
+            if path == "/api/keys":
+                return self._json(app.keys_edit(body))
             if path == "/api/first_run/dismiss":
                 try:
                     first_run.dismiss(app.folder)

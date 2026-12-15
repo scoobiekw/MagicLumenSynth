@@ -33,6 +33,10 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         #461), kept in its "colour" field. Compiles nothing; a step of the node graph's Undo, as a
         rename is. Every batch ends with mapping.with_colours, so a Mapping added (or pasted, or
         a Group's) without a colour gets the first one free.
+    {"op": "lock", "id": "mapping1", "locked": true}: a Mapping's Lock (#465, docs/adr/0011), kept
+        as "locked": true (false: the field left out). Only the Canvas view respects it. Compiles
+        nothing; a step of the node graph's Undo, as colour is. A Mapping added (a copy, a
+        Group's) starts unlocked.
     {"op": "combine", "id": "combine1", "combine": {"tiles": [[x, y, w, h], ...]}}: a Combine's
         custom tiles (combine.py), kept in its "combine" field, as is its projector window's
         screen, which map_screen sets on a Combine as on a Mapping. Compile nothing.
@@ -69,7 +73,7 @@ ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = 
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
     "view", "order")                            # edit ops
 MARK = "mark_library"                           # where a Group came from (group_library.py)
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, mapping.COLOUR_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS)   # edits that compile nothing (an
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, mapping.COLOUR_OP, mapping.LOCK_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS)   # edits that compile nothing (an
                                                 # order only rebinds; a Mapping's surfaces: its
                                                 # service draws the new ones on the next frame; a
                                                 # Group is a view)
@@ -156,6 +160,8 @@ def _add(patch, inst, base_name=None):
             mapping.colour_or_none(i.get(mapping.COLOUR)) for i in patch["instances"]
             if i.get("module") == mapping.MODULE} - {None}:
         inst.pop(mapping.COLOUR, None)          # a copy of a Mapping: with_colours gives it one free
+    if inst["module"] == mapping.MODULE:
+        inst.pop(mapping.LOCKED, None)          # a new Mapping (a copy too) starts unlocked (#465)
     patch["instances"].append(inst)
     return inst
 
@@ -215,6 +221,16 @@ def apply(patch, edits, main_ports=None, base_name=None):
                 inst[mapping.COLOUR] = mapping.colour(edit.get("colour"))
             except mapping.MappingError as e:
                 raise ManifestError(f"{inst['id']}: {e}") from None
+        elif op == mapping.LOCK_OP:
+            inst = instance(patch, edit.get("id"))
+            if inst.get("module") != mapping.MODULE:
+                raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a lock")
+            if not isinstance(edit.get("locked"), bool):
+                raise ManifestError(f"a lock edit has locked true or false, not {edit.get('locked')!r}")
+            if edit["locked"]:
+                inst[mapping.LOCKED] = True
+            else:
+                inst.pop(mapping.LOCKED, None)
         elif op == NAME:
             iid = _find(patch, edit.get("id"))
             name = edit.get("name")

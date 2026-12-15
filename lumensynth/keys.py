@@ -3,8 +3,11 @@ key dispatcher, the menus' shortcut labels, Help > Keyboard shortcuts and the Fu
 take their keys from (scoobiekw/MagicLumenSynth#204, docs/adr/0010; terms in GLOSSARY.md, "Keys
 and mouse").
 
-    table() -> [{"id", "label", "scope", "keys": [binding, ...], "repeats"}]  (what the page gets)
-    keys_of(action) -> [binding, ...]
+    table() -> [{"id", "label", "scope", "keys": [binding, ...], "repeats", "family", "changed"}]
+                                                 (what the page's dispatcher gets: the keys in use)
+    keys_of(action) -> [binding, ...]            (in use: the Profile's, or the performer's change)
+    edited(changes, op, ...) -> changes          (File > Settings > Keys' edits; Taken, ValueError)
+    page() -> the Keys page's rows               (GET /api/keys)
     display(binding) -> "Ctrl+Shift+S"           (as this platform names it)
     glfw_binding(binding, glfw) -> (key, mods)   (for a GLFW window's key callback)
 
@@ -17,24 +20,36 @@ Delete, Backspace, Tab, Escape, Enter, ArrowUp...). A family (Preview input n, P
 bound by its modifiers alone, its key written 1-9: "Shift+1-9" is Shift with any digit 1 to 9, and
 the digit is the n its handler gets.
 
-So far every Action's keys are the LumenSynth Profile's defaults; the performer's changes come with
-the Keys page (#454), other Profiles with #456. The page dispatches every Scope's Actions: Global,
-Performing, Node graph and Mapping.
+An Action's keys are its Profile's defaults (for now always LumenSynth; others come with #456) with
+the performer's changes from File > Settings > Keys (#454) on top: `current`, a Bindings, which the
+app sets from settings.read_keys at start and after every edit, so the menus, every window's page
+(the menu brings it) and the Full Screen windows' keys (glfw_matches) follow at once. A change is
+an Action's whole list of keys ([] turns it off); settings keep only the changes (docs/adr/0010).
+The page dispatches every Scope's Actions: Global, Performing, Node graph and Mapping.
 
 FIXED and MOUSE are what Help > Keyboard shortcuts lists beside the Actions: the Fixed keys, which
 are not Key bindings, and the node graph's Mouse navigation.
 """
 import sys
+import threading
 from dataclasses import dataclass
 
 GLOBAL, PERFORMING, NODE_GRAPH, MAPPING = "global", "performing", "node_graph", "mapping"
 SCOPES = (GLOBAL, PERFORMING, NODE_GRAPH, MAPPING)
+SCOPE_NAMES = {GLOBAL: "Global", PERFORMING: "Performing", NODE_GRAPH: "Node graph", MAPPING: "Mapping"}
+PANES = (NODE_GRAPH, MAPPING)               # a pane's keys win over Global and Performing ones while it has the focus
+# the Scopes whose keys can't share one: Global and Performing both act page-wide (Global first), so
+# a key both had would never reach the Performing one; a pane's own keys shadow those (a note, not this)
+RIVALS = {GLOBAL: (GLOBAL, PERFORMING), PERFORMING: (GLOBAL, PERFORMING), NODE_GRAPH: (NODE_GRAPH,), MAPPING: (MAPPING,)}
+PROFILE = "LumenSynth"                      # the only Profile so far (#456 brings others)
 MODIFIERS = ("Mod", "Ctrl", "Alt", "Shift", "Meta")
 NAMED = {"F" + str(n) for n in range(1, 13)} | {
     "Space", "Delete", "Backspace", "Tab", "Escape", "Enter", "Insert", "Home", "End", "PageUp", "PageDown",
     "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Minus", "Equal", "Comma", "Period", "Slash",
     "Semicolon", "Quote", "BracketLeft", "BracketRight", "Backslash", "Backquote"}
 FAMILY_KEY = "1-9"
+# what a family (Preview input n) may be bound with: its modifiers, the digit after them
+FAMILY_MODIFIERS = ("", "Shift", "Alt", "Mod", "Alt+Shift", "Mod+Shift", "Mod+Alt")
 SHOWN = {FAMILY_KEY: "1 – 9", "Delete": "Del", "Escape": "Esc", "ArrowUp": "Up", "ArrowDown": "Down", "ArrowLeft": "Left",
          "ArrowRight": "Right", "PageUp": "PgUp", "PageDown": "PgDn"}
 
@@ -138,16 +153,6 @@ MOUSE = [("Drag the background", "Draw a box in the node graph: the boxes it tou
          ("Double-click", "Open the node graph's Group (Tab too)")]
 
 
-def keys_of(action):
-    return list(BY_ID[action].keys)
-
-
-def table():
-    """What the page's key dispatcher and Help > Keyboard shortcuts get (menu.build's "keys")."""
-    return [{"id": a.id, "label": a.label, "scope": a.scope, "keys": list(a.keys), "repeats": a.repeats,
-             "family": a.family} for a in ACTIONS]
-
-
 def on_mac():
     return sys.platform == "darwin"
 
@@ -162,9 +167,9 @@ def display(binding, mac=None):
 
 
 def shortcut(action):
-    """The menu item's shortcut label: its first key, or None when it has none."""
-    a = BY_ID.get(action)
-    return display(a.keys[0]) if a and a.keys else None
+    """The menu item's shortcut label: its first key in use, or None when it has none."""
+    found = keys_of(action) if action in BY_ID else []
+    return display(found[0]) if found else None
 
 
 GLFW_NAMES = {"ArrowUp": "UP", "ArrowDown": "DOWN", "ArrowLeft": "LEFT", "ArrowRight": "RIGHT", "PageUp": "PAGE_UP",
@@ -198,3 +203,249 @@ def glfw_matches(action, glfw, key, mods):
         except AttributeError:          # a key GLFW has no name for here
             continue
     return False
+
+
+# --- The keys in use: the Profile's, with the performer's changes on top (File > Settings > Keys)
+
+TEXT_EDITING = {"Mod+A", "Mod+C", "Mod+V", "Mod+X", "Mod+Z", "Mod+Y", "Mod+Shift+Z"}
+
+
+def _chord(binding, mac):
+    """(the modifiers as keys held, the key): Mod is Ctrl off a Mac, Cmd (Meta) on one, so Mod+D
+    and Ctrl+D are one key on Windows."""
+    *mods, key = binding.split("+")
+    real = {"Mod": "Meta" if mac else "Ctrl"}
+    return frozenset(real.get(m, m) for m in mods), key
+
+
+def overlap(a, b, mac=None):
+    """Whether one press can be both bindings: the same key, or a digit a family (1-9) holds."""
+    mac = on_mac() if mac is None else mac
+    (ma, ka), (mb, kb) = _chord(a, mac), _chord(b, mac)
+    if ma != mb:
+        return False
+    digits = set("123456789")
+    return ka == kb or (ka == FAMILY_KEY and kb in digits) or (kb == FAMILY_KEY and ka in digits)
+
+
+def fixed(scope, binding, mac=None):
+    """Why `binding` can't be bound in `scope`, a Fixed key's there (GLOSSARY.md), or None."""
+    mac = on_mac() if mac is None else mac
+    mods, key = _chord(binding, mac)
+    shown = display(binding, mac)
+    if key == "F10" and not mods:
+        return "F10 opens the menu bar (a Fixed key)"
+    if scope == GLOBAL:
+        if not mods & {"Ctrl", "Alt", "Meta"}:
+            if key.startswith("F") and key[1:].isdigit():
+                return None
+            return (f"{shown}: a Global key works while typing too, so it needs Ctrl, Alt or {'Cmd' if mac else 'Win'}, "
+                    "or is an F key (typing's keys are Fixed keys)")
+        if any(_chord(t, mac) == (mods, key) for t in TEXT_EDITING):
+            return f"{shown} is text editing's (a Fixed key)"
+    if scope == MAPPING and not mods and key in ("Enter", "Escape"):
+        return f"{shown} finishes or drops a mask being drawn in the Mapping pane (a Fixed key)"
+    return None
+
+
+class Taken(ValueError):
+    """The key is another Action's in the same Scope: move it here? (edited with move=True)."""
+
+    def __init__(self, binding, action, mac=None):
+        self.binding, self.action, self.shown = binding, action, display(binding, mac)
+        super().__init__(f"{self.shown} already does \u201c{BY_ID[action].label}\u201d. Move it here?")
+
+
+def clean_changes(changes, strict=True):
+    """{action: [binding, ...]} as kept: only the Actions whose keys differ from their Profile's.
+    strict: ValueError for an unknown Action or a binding that isn't one; else those are left out
+    (a file from a newer release, or edited by hand)."""
+    if not isinstance(changes, dict):
+        raise ValueError("the key changes must be {action: [keys]}")
+    out = {}
+    for aid, found in changes.items():
+        try:
+            a = BY_ID.get(aid)
+            if a is None:
+                raise ValueError(f"there is no Action {aid!r}")
+            if not isinstance(found, (list, tuple)):
+                raise ValueError(f"{aid}'s keys must be a list")
+            bound = []
+            for b in found:
+                check(b, family=a.family)
+                if b not in bound:
+                    bound.append(b)
+        except ValueError:
+            if strict:
+                raise
+            continue
+        if tuple(bound) != a.keys:
+            out[aid] = bound
+    return out
+
+
+class Bindings:
+    """The Key bindings in use: the Profile's defaults, with the performer's changes on top. Where
+    a change and another Action's default share a key (a release's new default, a file edited by
+    hand), the change wins and the other's key is lost (shown on the Keys page)."""
+
+    def __init__(self, changes=None):
+        self._lock = threading.Lock()
+        self.set(changes or {})
+
+    def set(self, changes):
+        changes = clean_changes(changes)
+        in_use = self._in_use(changes)          # this platform's, worked out once: the menus ask every second
+        with self._lock:
+            self.changes, self._here = changes, in_use
+
+    def snapshot(self):
+        """(the changes, every Action's keys in use on this platform), as one."""
+        with self._lock:
+            return self.changes, self._here
+
+    def keys_of(self, action, mac=None):
+        return list(self.in_use(mac)[action])
+
+    def in_use(self, mac=None):
+        """{action: [binding, ...]} in use (on a Mac, or not, when `mac` says)."""
+        changes, here = self.snapshot()
+        return here if mac is None or mac == on_mac() else self._in_use(changes, mac)
+
+    @staticmethod
+    def _in_use(changes, mac=None):
+        out = {}
+        for a in ACTIONS:
+            if a.id in changes:
+                out[a.id] = list(changes[a.id])
+                continue
+            claimed = [b for c in ACTIONS if c.id in changes and c.scope in RIVALS[a.scope] for b in changes[c.id]]
+            out[a.id] = [k for k in a.keys if not any(overlap(k, b, mac) for b in claimed)]
+        return out
+
+
+current = Bindings()
+
+
+def keys_of(action):
+    """The keys `action` has now: its Profile's, or the performer's change."""
+    return current.keys_of(action)
+
+
+def table():
+    """What the page's key dispatcher and Help > Keyboard shortcuts get (menu.build's "keys"): every
+    Action with the keys it has now."""
+    changes, in_use = current.snapshot()
+    return [{"id": a.id, "label": a.label, "scope": a.scope, "keys": list(in_use[a.id]), "repeats": a.repeats,
+             "family": a.family, "changed": a.id in changes} for a in ACTIONS]
+
+
+OPS = ("add", "clear", "family", "reset", "reset_all")
+
+
+def edited(changes, op, action=None, binding=None, old=None, move=False, mac=None):
+    """`changes` after one edit on the Keys page (clean_changes'):
+    add: bind `binding` to `action` too, or in `old`'s place (pressed over that chip);
+    clear: take `binding` from it; family: bind a family to its modifiers+1-9 (None: off);
+    reset: the Profile's keys again; reset_all: every Action's.
+    A key another Action of the Scope has (Global and Performing count as one: RIVALS) raises Taken, unless `move`, which takes it from that one
+    (a family's single digit can't be: ValueError); a Fixed key, or what isn't a key, ValueError."""
+    mac = on_mac() if mac is None else mac
+    if op not in OPS:
+        raise ValueError(f"no such edit: {op!r}")
+    changes = clean_changes(changes)
+    if op == "reset_all":
+        return {}
+    a = BY_ID.get(action)
+    if a is None:
+        raise ValueError(f"there is no Action {action!r}")
+    in_use = Bindings._in_use(changes, mac)
+    mine = list(in_use[a.id])
+    if op == "clear":
+        if binding not in mine:
+            raise ValueError(f"{action} hasn't {binding!r}")
+        mine.remove(binding)
+        return clean_changes({**changes, a.id: mine})
+    if op == "reset":
+        wanted, mine = list(a.keys), []
+    elif op == "family":
+        if not a.family:
+            raise ValueError(f"{a.label} isn't a family: bind its keys one by one")
+        if binding is None:
+            return clean_changes({**changes, a.id: []})
+        wanted, mine = [check(binding, family=True)], []
+    else:
+        if a.family:
+            raise ValueError(f"{a.label} is a family: choose only its modifier")
+        check(binding)
+        if any(overlap(binding, k, mac) for k in mine if k != old):
+            raise ValueError(f"{display(binding, mac)} is already one of its keys")
+        if old is not None and old not in mine:
+            raise ValueError(f"{action} hasn't {old!r}")
+        wanted = [binding]
+    for b in wanted:
+        why = fixed(a.scope, b, mac)
+        if why:
+            raise ValueError(why)
+    out = dict(changes)
+    for b in wanted:
+        for other in ACTIONS:
+            if other.id == a.id or other.scope not in RIVALS[a.scope]:
+                continue
+            hit = [k for k in in_use[other.id] if overlap(k, b, mac)]
+            if not hit:
+                continue
+            if other.family and FAMILY_KEY not in b:
+                raise ValueError(f"{display(b, mac)} is one of \u201c{other.label}\u201d's ({display(hit[0], mac)}): "
+                                 "change that family's modifier first")
+            if not move:
+                raise Taken(b, other.id, mac)
+            in_use[other.id] = [k for k in in_use[other.id] if k not in hit]
+            out[other.id] = in_use[other.id]
+    if op == "add" and old is not None:
+        mine[mine.index(old)] = binding
+    else:
+        mine += [b for b in wanted if b not in mine]
+    out[a.id] = mine
+    return clean_changes(out)
+
+
+def page(bindings=None, mac=None):
+    """File > Settings > Keys (GET /api/keys): {"profile", "groups": [{"scope", "name", "actions":
+    [{"id", "label", "family", "keys": [{"binding", "shown"}], "modifier" (a family's), "changed",
+    "notes" (grey: a pane's key over a Global or Performing one), "conflicts" (red: another
+    Action of the Scope has it too), "lost" (red: a default another's change took)}]}],
+    "family_modifiers": [{"value", "shown"}], "fixed": FIXED's rows}."""
+    b = current if bindings is None else bindings
+    mac = on_mac() if mac is None else mac
+    changes = b.snapshot()[0]
+    in_use = b.in_use(mac)
+    groups = []
+    for scope in SCOPES:
+        rows = []
+        for a in (x for x in ACTIONS if x.scope == scope):
+            mine = in_use[a.id]
+            notes, conflicts = [], []
+            for k in mine:
+                for other in ACTIONS:
+                    if other.id == a.id or not any(overlap(k, o, mac) for o in in_use[other.id]):
+                        continue
+                    if other.scope in RIVALS[scope]:
+                        conflicts.append(f"{display(k, mac)} also does \u201c{other.label}\u201d")
+                    elif scope in PANES and other.scope in (GLOBAL, PERFORMING):
+                        notes.append(f"{display(k, mac)}: over {SCOPE_NAMES[other.scope]}'s {other.label} "
+                                     "while this pane has the focus")
+                    elif other.scope in PANES and scope in (GLOBAL, PERFORMING):
+                        notes.append(f"In {SCOPE_NAMES[other.scope]}, {display(k, mac)} is {other.label}")
+            row = {"id": a.id, "label": a.label, "family": a.family, "changed": a.id in changes,
+                   "keys": [{"binding": k, "shown": display(k, mac)} for k in mine],
+                   "notes": notes, "conflicts": conflicts,
+                   "lost": [display(k, mac) for k in a.keys if a.id not in changes and k not in mine]}
+            if a.family:
+                row["modifier"] = mine[0][:-len(FAMILY_KEY)].rstrip("+") if mine else None
+            rows.append(row)
+        groups.append({"scope": scope, "name": SCOPE_NAMES[scope], "actions": rows})
+    return {"profile": PROFILE, "groups": groups,
+            "family_modifiers": [{"value": m, "shown": display((m + "+" if m else "") + FAMILY_KEY, mac)}
+                                 for m in FAMILY_MODIFIERS],
+            "fixed": [list(f) for f in FIXED]}
