@@ -21,6 +21,10 @@ folder when it moves (shader_import.relocate) and stay with a file moved within 
 for an id no file has is kept. Hidden modules are left out of the add menu (menu) and nothing
 else: a patch still runs them. Favourites also get a ★ Favourites submenu first.
 
+The last import (scoobiekw/MagicLumenSynth#479) is kept there too, as "last_import": [module ids],
+the modules File > Import shaders last brought in (set_last_import): the Shader manager's Last
+import filter. The next import that brings any in replaces it.
+
 The host reads nothing elsewhere but the folders of FFGL plugins added by hand in File > FFGL
 plugins (ffgl_sources.Plugins.dirs, scoobiekw/MagicLumenSynth#263): shader_import.py moves its old folders in and copies in what
 the user picks from the usual other places (File > Import shaders).
@@ -41,7 +45,7 @@ OLD_NAMES = ("NestDrop",)           # folders once kept for a planned kind: left
 EXTENSIONS = {"ISF": (".fs",), "Shadertoy": (".json",), "FFGL": (".dll",) if sys.platform == "win32" else (".bundle",),
               "MilkDrop": (".milk", ".milk2")}
 WHAT = {"ISF": "ISF shaders", "Shadertoy": "Shadertoy shaders", "FFGL": "FFGL plugins", "MilkDrop": "MilkDrop presets"}
-MARKS = "library.json"              # in the Shaders folder: Hidden and Favourite, by module id
+MARKS = "library.json"              # in the Shaders folder: Hidden and Favourite, and the last import, by module id
 FAVOURITES = "★ Favourites"
 RESCAN = {"label": "Rescan the Shaders folder", "action": "rescan_shaders",
           "title": "Look again for shaders and plugins added to the Shaders folder or moved within it"}
@@ -89,7 +93,7 @@ def place(path, root):
 
 
 # --------------------------------------------------------------------------------- the marks
-NO_MARKS = {"hidden": frozenset(), "favourites": frozenset()}
+NO_MARKS = {"hidden": frozenset(), "favourites": frozenset(), "last_import": frozenset()}
 _marks_lock = threading.Lock()
 WRITING = threading.RLock()         # held through a change of a library.json: read, change, write (set_marks, relocate)
 _marks_read = {}                    # {library.json's path: ((its mtime, size), its marks)}: read again when it changes
@@ -109,7 +113,8 @@ def _raw(path, damaged=None):
 
 def marks(root):
     """The marks kept in the Shaders folder `root` (its library.json): {"hidden": frozenset of module
-    ids, "favourites": the same}; none for no file, a damaged one, or root None."""
+    ids, "favourites": the same, "last_import": the same (set_last_import)}; none for no file, a
+    damaged one, or root None."""
     if root is None:
         return NO_MARKS
     path = Path(root) / MARKS
@@ -123,7 +128,7 @@ def marks(root):
         if got and got[0] == stamp:
             return got[1]
     raw = _raw(path, {})
-    out = {"hidden": _ids(raw.get("hidden")), "favourites": _ids(raw.get("favourites"))}
+    out = {key: _ids(raw.get(key)) for key in NO_MARKS}
     with _marks_lock:
         _marks_read[str(path)] = (stamp, out)
     return out
@@ -151,6 +156,19 @@ def _set_marks(path, root, ids, hidden, favourite):
     raw.setdefault("favourites", [])
     write_marks(root, raw)
     return marks(root)
+
+
+def set_last_import(root, ids):
+    """Keep the module ids `ids` as the Shaders folder `root`'s last import (#479), in place of the
+    one before; the marks, and anything else library.json holds, are kept. Raises ValueError for a
+    damaged library.json (left as it is), OSError if it can't be written."""
+    with WRITING:
+        path = Path(root) / MARKS
+        raw = _raw(path, None)
+        if raw is None:
+            raise ValueError(f"{path} can't be read: mend it or delete it")
+        raw["last_import"] = sorted({str(i) for i in ids})
+        write_marks(root, raw)
 
 
 def write_marks(root, raw):

@@ -223,7 +223,7 @@ def test_imported_shaders_are_offered_after_the_import(ctx, places, tmp_path):
     settings = tmp_path / "settings"
     with make_host(ctx, settings) as host:
         offered = {(p["kind"], p["name"]): p["id"] for p in host.import_shaders()}
-        assert host.import_shaders([offered[("ISF", "ISF")]]) == {"copied": 2}
+        assert host.import_shaders([offered[("ISF", "ISF")]]) == {"copied": 2, "imported": ["isf_blur"]}
         shaders = submenu(node_graph.describe(host)["menu"], "Shaders")
         assert [i["module"] for i in submenu(shaders, "ISF", "ISF", "Stock")] == ["isf_blur"]
 
@@ -365,7 +365,7 @@ def test_shaders_imported_into_a_shaders_folder_set_are_found_after_it_moves(ctx
         assert host.shaders_folder()["set"] is True
         offered = {(p["kind"], p["name"]): p["id"] for p in host.import_shaders()}
         picked = [offered[("ISF", "ISF")], offered[("ISF", "Downloads")], offered[("Shadertoy", "Downloads")]]
-        assert host.import_shaders(picked) == {"copied": 7}
+        assert host.import_shaders(picked) == {"copied": 7, "imported": ["isf_blur", "isf_far", "isf_glow", "shadertoy_toy"]}
         assert host.add_shader("Wave.milk", PRESET) == "milkdrop_wave"
         assert (first / "ISF" / "ISF" / "Stock" / "Blur.fs").is_file()
         assert (first / "Shadertoy" / "Downloads" / "a" / "Toy.json").is_file()
