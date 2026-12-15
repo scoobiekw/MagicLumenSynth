@@ -1142,27 +1142,48 @@ class Host:
         them (rescan_plugins), returning {"copied": n, "imported": [the module ids read from the
         files copied in, sorted]}. Those are kept as the last import (shader_folders.set_last_import,
         #479) when there are any; if they can't be, {"warning": why} too. A file copied in whose
-        module id another file has already (Shadowed) isn't one of them. Raises ManifestError
-        without a settings folder, OSError if a file can't be copied."""
+        module id another file has already (Shadowed) isn't one of them; a Mac plugin (a .bundle
+        folder) is, by a file copied into it. Raises ManifestError without a settings folder,
+        OSError if a file can't be copied (what was copied before it is offered and kept as the
+        last import all the same)."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep shaders in")
         if ids is None:
             return shader_import.scan(self.folder)
         kept = []
-        copied = shader_import.bring_in(self.folder, set(ids), kept)
-        self.rescan_plugins()
-        kept = {os.path.normcase(os.path.abspath(p)) for p in kept}
-        with self.lock:
-            imported = [mid for mid in self.registry.ids()
-                        if (f := self.registry.file(mid)) and os.path.normcase(os.path.abspath(f)) in kept]
+        try:
+            copied = shader_import.bring_in(self.folder, set(ids), kept)
+        finally:                                # a copy failed: what came in before it is still in
+            self.rescan_plugins()
+            imported = self._brought_in(kept)
+            warning = self._keep_last_import(imported)
         out = {"copied": copied, "imported": imported}
-        if imported:
-            try:
-                shader_folders.set_last_import(shader_folders.root(self.folder), imported)
-            except (ValueError, OSError) as e:
-                log.warning("couldn't keep the last import: %s", e)
-                out["warning"] = f"Couldn't keep them as the last import: {e}"
+        if warning:
+            out["warning"] = warning
         return out
+
+    def _brought_in(self, kept):
+        """The module ids read from the files at the paths `kept` (or, a .bundle, from a folder
+        holding one of them), sorted."""
+        keys = set()
+        for p in kept:
+            p = Path(os.path.abspath(p))
+            keys.update(os.path.normcase(str(q)) for q in (p, *p.parents))
+        with self.lock:
+            return [mid for mid in self.registry.ids()
+                    if (f := self.registry.file(mid)) and os.path.normcase(os.path.abspath(f)) in keys]
+
+    def _keep_last_import(self, imported):
+        """Keep the module ids `imported` as the last import, if there are any: None, or why they
+        couldn't be kept."""
+        if not imported:
+            return None
+        try:
+            shader_folders.set_last_import(shader_folders.root(self.folder), imported)
+        except (ValueError, OSError) as e:
+            log.warning("couldn't keep the last import: %s", e)
+            return f"Couldn't keep them as the last import: {e}"
+        return None
 
     def add_shader(self, filename, text, extra=None, missing=None, replace=False):
         """Keep a shader (an ISF `.fs`, a Shadertoy `.json`: its export, or shader_sources.pasted

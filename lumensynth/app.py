@@ -179,7 +179,8 @@ HTTP API (JSON in and out):
                               with "hidden", "favourite" (#473; hidden ones only with hidden=1)
                               and "last_import" (#479; only those with last=1: Last import),
                               "total": how many are listed, "hidden": how many are hidden,
-                              "last_import": how many the last import brought in (0: no filter)}
+                              "last_import": how many the last import brought in are listed
+                              with no search (0: no filter)}
   POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
                               those modules (the Shaders folder's library.json, #473); {"ok"}
   GET  /api/used_by?id=       Used by (used_by.py, #476): what uses that module, {"ok", "patches",
@@ -1261,7 +1262,8 @@ class App:
         """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
         for `text`, each marked (shader_manager.marked: hidden ones only if `hidden`, only the last
         import's if `last`), "total": the count of those listed with no search, "hidden": how many
-        are hidden, "last_import": how many of those offered the last import brought in (#479)}."""
+        are hidden, "last_import": how many of those the last import brought in are listed with no
+        search (#479: hidden ones only if `hidden`)}."""
         with host.lock:                     # built again only after a rescan or an add (Registry.revision)
             key = (id(host.registry), host.registry.revision, host.folder)
             if self._shaders is None or self._shaders[0] != key:
@@ -1272,7 +1274,7 @@ class App:
         listed = shader_manager.marked(found, marks, hidden, last)
         return {"ok": True, "shaders": shader_manager.search(listed, text), "total": len(listed),
                 "hidden": sum(e["id"] in marks["hidden"] for e in found),
-                "last_import": sum(e["id"] in marks["last_import"] for e in found)}
+                "last_import": sum(e["id"] in marks["last_import"] and (hidden or e["id"] not in marks["hidden"]) for e in found)}
 
     @needs_host
     def used_by(self, host, module_id):
