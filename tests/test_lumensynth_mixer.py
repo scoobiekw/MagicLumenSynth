@@ -26,6 +26,7 @@ pytest.importorskip("moderngl")
 import blend  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
+from lumensynth import rig  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import load_manifest  # noqa: E402
 
@@ -172,6 +173,36 @@ def test_auto_fades_to_the_other_end_over_its_length_in_beats(host):
     np.testing.assert_allclose(got, reference("alpha", 1.0), atol=ROUNDING)        # B only
     mixed(host, 7.0)
     assert crossfade(host) == pytest.approx(1.0)        # and stays there
+
+
+@pytest.mark.parametrize("quantize, lands", [("immediate", 1.5), ("next_beat", 2.0), ("next_bar", 4.0)])
+def test_auto_starts_its_fade_at_its_quantize_point(host, quantize, lands):
+    """Pressed at beat 1.5: at once, on beat 2, or on the bar (beat 4); then 4 beats to the end."""
+    host.load_patch(mixer_patch("alpha", 0.0, auto_length="4", quantize=quantize))
+    mixed(host, 1.5)
+    assert host.apply_control_message("/lumensynth/mixer/auto", [])
+    mixed(host, 1.5)
+    mixed(host, lands - 0.01 if lands > 1.5 else 1.5)
+    assert crossfade(host) == pytest.approx(0.0)
+    mixed(host, lands)
+    mixed(host, lands + 2.0)
+    assert crossfade(host) == pytest.approx(0.5)
+    mixed(host, lands + 4.0)
+    assert crossfade(host) == pytest.approx(1.0)
+
+
+def test_a_patch_from_before_the_mixer_had_a_quantize_opens_with_auto_landing_at_once(host):
+    """An old patch has no quantize: it opens as immediate, and Auto fades from where it is
+    pressed, as it always did; so does the starter rig."""
+    old = mixer_patch("alpha", 0.0, auto_length="4")
+    assert "quantize" not in old["instances"][2]["params"]
+    host.load_patch(old)
+    assert next(t for t in host.triggers() if t["address"] == "/lumensynth/mixer/auto")["quantize"] == "immediate"
+    host.apply_control_message("/lumensynth/mixer/auto", [])
+    mixed(host, 1.0)
+    mixed(host, 3.0)
+    assert crossfade(host) == pytest.approx(0.5)
+    assert "quantize" not in next(i for i in rig.starter()["instances"] if i["id"] == "mixer")["params"]
 
 
 def test_a_quantized_auto_waits_for_the_next_bar_then_fades_over_its_length(host):
