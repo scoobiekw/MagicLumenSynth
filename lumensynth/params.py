@@ -20,6 +20,17 @@ Momentum can carry it a little past its range when it is sent back the other way
 clamped), and it takes its glide's value at the end of each frame, so only once the glide is
 done is where it goes independent of the frame rate.
 
+A float that bends with a rate (manifest "bend": Pattern's curl with spin, on follow spin,
+scoobiekw/MagicLumenSynth#139) is, while its conditions hold, -1 while the rate runs forward and 1
+while it runs back (kept while it stands): what the shader sees then, whatever it is set to. When
+the rate's direction flips, it eases across from wherever it is on an S-curve (Bend), a whole swing
+taking its seconds float's seconds, and the rate eases with it: the rate's position falls behind
+by the bend's shortfall, so it turns the old way at first, stands as the bend passes 0 and comes
+round the new way (Magic Moire Studio's blend.bend_at and spin_lag, step by step). A step back in
+time, or a condition that stops holding, settles it where it is going. A condition that starts or
+stops holding (follow spin turned on, the pattern changed) changes what the shader sees at once,
+where the Studio eases a change of its curl's mode.
+
 A float has a Range: Min..Max, its manifest's range unless the patch narrows it for the instance
 (set_range; scoobiekw/MagicLumenSynth#284). The Range is a hard limit in that patch: a control
 value can arrive in real units, clamped to the Range, or as 0..1 through the parameter's curve
@@ -119,6 +130,51 @@ class Glide:
         return area
 
 
+def _smoothstep(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def _unease(s):
+    """The integral of 1 - smoothstep from 0 to s (0..1): how much of a bend's swing is still
+    to come, summed over its progress."""
+    return s - s ** 3 + s ** 4 / 2
+
+
+class Bend:
+    """A float that bends with a rate (manifest "bend"): at `to` (-1 or 1), or easing there from
+    `start` on a smoothstep, `elapsed` seconds into `length`."""
+
+    def __init__(self, to):
+        self.start = self.to = float(to)
+        self.elapsed = self.length = 0.0
+
+    @property
+    def value(self):
+        if self.elapsed >= self.length:
+            return self.to
+        return self.start + (self.to - self.start) * _smoothstep(self.elapsed / self.length)
+
+    def turn(self, to, seconds):
+        """Ease to `to` from where it is now, a whole swing (-1 to 1) taking `seconds`."""
+        self.start, self.to = self.value, float(to)
+        self.elapsed, self.length = 0.0, abs(self.to - self.start) * seconds / 2
+
+    def settle(self, to):
+        self.start = self.to = float(to)
+        self.elapsed = self.length = 0.0
+
+    def advance(self, dt):
+        """Move on dt seconds; returns the integral over them of (value - to) in seconds: times
+        the rate's |speed|, how far the rate falls behind (blend.spin_lag)."""
+        if self.elapsed >= self.length:
+            return 0.0
+        s0 = self.elapsed / self.length
+        self.elapsed += dt
+        s1 = min(1.0, self.elapsed / self.length)
+        return (self.start - self.to) * self.length * (_unease(s1) - _unease(s0))
+
+
 WEIGHT_RATE = 4.0     # the mass's natural frequency is this over the weight: 1 - 5/e^4, 90% there
 GLIDE_MAX = 60.0      # seconds: the longest glide time a control message sets (set_glide)
 
@@ -214,6 +270,7 @@ class Values:
         self.measures = EMPTY           # the Measurements as of the last advance
         self.mods = {}                  # parameter id -> its modulator (an Lfo or a Follower)
         self.set_mods(mods or {})
+        self.bends = {p.id: Bend(self._bend_to(p, 1.0)) for p in manifest.parameters if p.bend}
 
     def adopt(self, manifest):
         """Carry on with `manifest`, the same module with its growing rows grown or shrunk (a
@@ -223,7 +280,7 @@ class Values:
             return
         fresh = Values(manifest, seed=self.seed)
         ids = {p.id for p in manifest.parameters}
-        for store in ("targets", "glides", "masses", "positions", "depths"):
+        for store in ("targets", "glides", "masses", "positions", "depths", "bends"):
             mine, theirs = getattr(self, store), getattr(fresh, store)
             setattr(self, store, {k: mine.get(k, v) for k, v in theirs.items()})
         self.mods = {k: v for k, v in self.mods.items() if k in ids}
@@ -403,6 +460,22 @@ class Values:
         g.start = g.value + fold
         g.target, g.elapsed, g.duration = g.start, 0.0, 0.0
 
+    def _bend_to(self, p, last):
+        """Where float p, which bends with a rate, is going: -1 while the rate runs forward, 1
+        while it runs back, `last` while it stands."""
+        speed = self.modulated(self.manifest.parameter(p.bend[0]))
+        return -1.0 if speed > 0 else 1.0 if speed < 0 else last
+
+    def bending(self, p):
+        """Whether float p bends with its rate now: each of its conditions holds."""
+        for c in p.bend[1]:
+            if isinstance(c, tuple):
+                if self.modulated(self.manifest.parameter(c[0])) not in c[1]:
+                    return False
+            elif not self.modulated(self.manifest.parameter(c)):
+                return False
+        return True
+
     def set_depth(self, pid, args):
         p = self.manifest.parameter(pid)
         if p is None or not p.field:
@@ -478,6 +551,15 @@ class Values:
                 return True
         return False
 
+    def bent(self, p):
+        """Float p's bend if it bends with its rate now (what the shader sees, inside its Range),
+        else None."""
+        bend = self.bends.get(p.id)
+        if bend is None or not self.bending(p):
+            return None
+        lo, hi = self.range(p)
+        return min(max(bend.value, lo), hi)
+
     def modulated(self, p, base=None):
         """p's value with its modulator applied to `base` (default: where its value is now,
         gliding; a rate's speed, not its position); without a modulator, the base."""
@@ -505,6 +587,16 @@ class Values:
         rate per bar moves on as one per beat does, over the bar's length in beats."""
         p_of = self.manifest.parameter
         start = {pid: self.modulated(p_of(pid)) for pid in self.mods if pid in self.positions}
+        bending = []                        # (bend, its rate's id, its speed as the step starts)
+        for pid, bend in self.bends.items():
+            p = p_of(pid)
+            to = self._bend_to(p, bend.to)
+            if dt < 0 or not self.bending(p):
+                bend.settle(to)
+                continue
+            if to != bend.to:
+                bend.turn(to, max(self.modulated(p_of(p.bend[2])), 0.0))
+            bending.append((bend, p.bend[0], self.modulated(p_of(p.bend[0]))))
         if clock is not None:
             self.clock = clock
         if measures is not None:
@@ -527,6 +619,13 @@ class Values:
                     area /= self.clock.beats_per_bar
             if pid in self.positions:
                 self.positions[pid] += area
+        for bend, rate, speed in bending:
+            behind = bend.advance(dt)
+            if behind and dt > 0:
+                per = 1.0                   # the rate's units per second, per unit of its speed
+                if rate in self.per_beat or p_of(rate).per_bar:
+                    per = beats / dt / (self.clock.beats_per_bar if p_of(rate).per_bar else 1)
+                self.positions[rate] -= abs(speed) * per * behind
         for weight in self.manifest.parameters:
             if weight.weighs:
                 seconds = max(self.modulated(weight), 0.0)
@@ -547,10 +646,15 @@ class Values:
             else:                               # as base() gives it, with no modulator or weight
                 g = glides.get(pid)
                 out[pid] = targets[pid] if g is None else g.value
+        for pid in self.bends:
+            bent = self.bent(self.manifest.parameter(pid))
+            if bent is not None:
+                out[pid] = bent
         return out
 
     def current(self, p):
         """p's value now, as the shader sees it (rates: the position), in real units."""
         if p.rate:
             return self.positions[p.id]
-        return self.modulated(p)
+        bent = self.bent(p) if p.id in self.bends else None
+        return self.modulated(p) if bent is None else bent

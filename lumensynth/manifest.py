@@ -59,6 +59,18 @@ the host reads the manifest and runs the passes. A manifest says:
                     slowly, eases in and keeps its momentum; from rest a step is 90% of the way
                     there after the weight's seconds. A log float moves in log units. Weight 0
                     is no mass: they move as they glide (params.py).
+                    "bend": {"rate": "<rate id>", "while": [...], "seconds": "<float id>"} on a
+                    float whose range holds -1..1 makes it follow that rate's direction while each
+                    condition of "while" holds (a toggle's id, or {"parameter": "<choice id>",
+                    "in": [choices]}): its value is then -1 while the rate runs forward and 1
+                    while it runs back (kept while it stands), and when that flips it eases
+                    across from wherever it is on an S-curve (smoothstep), a whole swing (-1 to
+                    1) taking the seconds float's seconds as the flip comes. The rate eases with
+                    it: it turns at speed - |speed| x (value - where the value is going), so it
+                    slows, stands as the value passes 0 and comes back the other way. Otherwise
+                    the float is as set. Magic Moire Studio's follow spin (blend.py: bend_at,
+                    spin_lag; Pattern's curl, scoobiekw/MagicLumenSynth#139). The page shows
+                    the value as set; the shader sees the bend (params.py).
                     "field": true marks a field-driven float: it also takes a wire (to the
                     parameter's id) and a depth, and the shader reads it per pixel through
                     drive_<id>(<id>) (graph.py).
@@ -279,6 +291,7 @@ class Parameter:
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
     weighs: tuple = ()          # floats: the floats it gives weight to, in seconds ("weighs")
+    bend: tuple = None          # floats: (rate id, (conditions, as shown_by keeps one), seconds id) ("bend")
     tip: str = ""               # what the page shows on its label
     name: str = ""              # its label, where it isn't its id (a shader's INPUT's LABEL)
     shown_by: object = None     # a toggle's id, or (a choice's id, (its choices)): the page shows it only then
@@ -573,6 +586,14 @@ def _parameter(raw, where):
     if not isinstance(weighs, list) or not all(isinstance(w, str) for w in weighs) \
             or (weighs and (ptype != "float" or rate or whole or rng[0] < 0)):
         raise ManifestError(f"{where}: only a float of seconds (not a rate) weighs, a list of parameter ids ({pid})")
+    bend = raw.get("bend")
+    if bend is not None:
+        if ptype != "float" or rate or whole or rng[0] > -1 or rng[1] < 1 or not isinstance(bend, dict) \
+                or set(bend) != {"rate", "while", "seconds"} or not isinstance(bend["rate"], str) \
+                or not isinstance(bend["seconds"], str) or not isinstance(bend["while"], list):
+            raise ManifestError(f"{where}: only a float with -1..1 in its range (not a rate or whole) bends, with "
+                                f"{{rate, while: [conditions], seconds}} ({pid})")
+        bend = (bend["rate"], tuple(_shown_by(c) for c in bend["while"]), bend["seconds"])
     per_port = raw.get("per_port")
     if per_port is not None and (not isinstance(per_port, str) or ptype in ("trigger", "text") or field):
         raise ManifestError(f"{where}: per_port names a growing row, on a value parameter ({pid})")
@@ -585,7 +606,7 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
-                     absorbs=absorbs, weighs=tuple(weighs), tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
+                     absorbs=absorbs, weighs=tuple(weighs), bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
                      renamed_choices=tuple(sorted(renamed_choices.items())))
 
 
@@ -627,6 +648,26 @@ def _check_weighs(params, where):
                 raise ManifestError(f"{where}: parameter {p.id} weighs floats that aren't rates or whole, "
                                     f"once each, not {w!r}")
             seen.add(w)
+
+
+def _check_bends(params, where):
+    """A float bends with a rate parameter of the module, while toggles (or choices in some of
+    their choices) of it say so, over the seconds a float of it gives."""
+    def condition(c):
+        if isinstance(c, tuple):
+            return any(q.id == c[0] and q.type == "choice" and c[1] and all(v in q.choices for v in c[1])
+                       for q in params)
+        return any(q.id == c and q.type == "toggle" for q in params)
+
+    for p in params:
+        if p.bend is None:
+            continue
+        rate, conditions, seconds = p.bend
+        if not any(q.id == rate and q.rate for q in params) or not all(condition(c) for c in conditions) \
+                or not any(q.id == seconds and q.type == "float" and not q.rate for q in params):
+            raise ManifestError(f"{where}: parameter {p.id}'s bend names a rate parameter, toggles or "
+                                f'{{"parameter": <a choice>, "in": [some of its choices]}} it bends while, '
+                                f"and a float of seconds, not {p.bend!r}")
 
 
 def _shown_by(raw):
@@ -868,6 +909,7 @@ def load_manifest(folder):
     _check_fades(params, where)
     _check_absorbs(params, where)
     _check_weighs(params, where)
+    _check_bends(params, where)
     _check_shown_by(params, where)
     inputs = _ports(raw.get("inputs", []), where)
     _check_growing(inputs, outputs, params, where)
