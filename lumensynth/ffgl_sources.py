@@ -1,7 +1,7 @@
 """FFGL plugins as modules (scoobiekw/MagicLumenSynth#175): finding them, and their manifests,
 built from what each plugin reports (ffgl.py); ffgl_host.py runs them.
 
-Where plugins are found (Plugins.dirs): the settings folder's Shaders/FFGL (shader_folders.py,
+Where plugins are found (Plugins.dirs): the Shaders folder's FFGL (shader_folders.py,
 docs/adr/0005), subfolders included: each is a submenu of the add menu's Shaders > FFGL, then
 the folders added by hand in File > FFGL plugins (kept in settings: settings.read_folders), read
 where they are, each a root of that tree too (scoobiekw/MagicLumenSynth#263). A plugin file
@@ -604,6 +604,18 @@ class Plugins:
                 self.cache[str(dst)] = dict(self.cache[str(src)])     # the same file: not loaded again
                 self._save_cache()
         return str(dst)
+
+    def moved(self, moves):
+        """Files moved ({old path: new path}: shader_import.relocate): what was cached of each
+        (whether it loads, or is marked bad) goes with it."""
+        with ffgl.LOADING:
+            hit = False
+            for a, b in moves.items():
+                if a in self.cache:
+                    self.cache[b] = self.cache.pop(a)
+                    hit = True
+            if hit:
+                self._save_cache()
 
     def retry(self, path):
         """Forget what was cached of `path` (a file marked bad, say): the next scan loads it again."""

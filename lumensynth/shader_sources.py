@@ -1,7 +1,7 @@
 """Shaders as modules (#172): ISF and Shadertoy shaders read unchanged, their manifests built from
 what they declare. shader_host.py runs them.
 
-Where shaders are found (shader_dirs): the settings folder's Shaders/ISF and Shaders/Shadertoy
+Where shaders are found (shader_dirs): the Shaders folder's ISF and Shadertoy (shader_folders.root)
 (shader_folders.py, docs/adr/0005; a shader added from a file or pasted lands there), subfolders
 included: each is a submenu of the add menu's Shaders > ISF or Shadertoy. The standard ISF
 folders (%ProgramData%\\ISF on Windows; /Library/Graphics/ISF and ~/Library/Graphics/ISF on
@@ -90,8 +90,8 @@ def standard_dirs():
 
 
 def shader_dirs(folder):
-    """Where the host finds shaders: the settings folder's Shaders/ISF, Shaders/Shadertoy and
-    Shaders/MilkDrop (milkdrop_sources.py; none without a settings folder)."""
+    """Where the host finds shaders: the Shaders folder's ISF, Shadertoy and MilkDrop
+    (shader_folders.folders, milkdrop_sources.py; none without a settings folder)."""
     if not folder:
         return []
     where = shader_folders.folders(folder)
@@ -575,7 +575,7 @@ def from_embedded(raw, dirs=()):
 
 
 def add(folder, filename, text, extra=None, replace=False):
-    """Keep a shader in the settings folder's Shaders/ISF, Shaders/Shadertoy or Shaders/MilkDrop
+    """Keep a shader in the Shaders folder's ISF, Shadertoy or MilkDrop
     (`filename`: <name>.fs, <name>.json, or a preset's <name>.milk or .milk2:
     milkdrop_sources.keep), after checking it loads; returns (its module, [names of images it
     reads that it couldn't keep]: a preset's, which then read black). `extra` ({file name: bytes}): an ISF shader's vertex

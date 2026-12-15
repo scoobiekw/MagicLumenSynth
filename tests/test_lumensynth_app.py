@@ -353,6 +353,31 @@ def test_file_settings_sets_the_blackouts_fade_and_the_page_toggles_it_and_shows
         app.post("/api/settings", {"blackout": got["blackout_default"]})
 
 
+def test_file_settings_moves_the_shaders_folder_and_the_add_menu_follows(app, tmp_path):
+    # scoobiekw/MagicLumenSynth#266: where shaders are kept is a setting; a move takes them along
+    got = app.json("/api/settings")["shaders_folder"]
+    assert got["path"] == got["default"] and got["set"] is False
+    isf = os.path.join(got["path"], "ISF", "Moved here")
+    os.makedirs(isf, exist_ok=True)
+    with open(os.path.join(isf, "Trek.fs"), "w", encoding="utf-8") as f:
+        f.write('/*{"INPUTS": []}*/\nvoid main() { gl_FragColor = vec4(1.0); }\n')
+    new = str(tmp_path / "Shaders")
+    try:
+        r = app.post("/api/shaders_folder", {"path": new, "move": True})
+        assert r["ok"] and r["root"] == new and r["moved"] == 1 and r["left"] == []
+        assert r["shaders_folder"] == {"path": new, "default": got["default"], "set": True}
+        assert os.path.isfile(os.path.join(new, "ISF", "Moved here", "Trek.fs"))
+        assert app.json("/api/settings")["shaders_folder"]["path"] == new
+        refused = app.post("/api/shaders_folder", {"path": os.path.join(new, "ISF", "x"), "move": True})
+        assert refused["ok"] is False and "inside the Shaders folder" in refused["error"]
+    finally:
+        back = app.post("/api/shaders_folder", {"path": "", "move": True})
+    assert back["ok"] and back["shaders_folder"]["set"] is False
+    assert os.path.isfile(os.path.join(isf, "Trek.fs"))
+    os.remove(os.path.join(isf, "Trek.fs"))
+    app.post("/api/ffgl", {"action": "rescan"})
+
+
 def test_file_settings_sets_the_history_budget_at_once_and_the_state_shows_it(app):
     got = app.json("/api/settings")
     assert got["history"] == got["history_defaults"] == {"budget_gb": 2.0}

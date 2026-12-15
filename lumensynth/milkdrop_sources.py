@@ -1,6 +1,6 @@
 """MilkDrop presets as modules (docs/adr/0006): `.milk` files (MilkDrop 1 and 2, as NestDrop,
 Winamp, projectM and BeatDrop play them) and MilkDrop 3's `.milk2` (its first preset), read from
-the settings folder's Shaders/MilkDrop (shader_folders.py). milkdrop_host.py draws them.
+the Shaders folder's MilkDrop (shader_folders.py). milkdrop_host.py draws them.
 
 A preset is `key=value` lines under a `[preset00]` heading:
   base values      fDecay=0.98, zoom=1.01, nWaveMode=6, wave_r=1... (KEYS gives each its variable)

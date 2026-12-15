@@ -79,8 +79,9 @@ apart from patches (docs/adr/0008).
 **Shaders.** ISF shaders (`.fs`, from the [ISF library](https://editor.isf.video/shaders), VDMX,
 Resolume...) and Shadertoy shaders run as modules, their text unchanged: their inputs become
 ports and parameters (so OSC, MIDI learn, Modulators and Presets reach them), and a patch carries
-their text, so it opens on another machine. They live in the settings folder's `Shaders\ISF` and
-`Shaders\Shadertoy`, and the node graph's add menu shows them under **Shaders > ISF** and
+their text, so it opens on another machine. They live in the Shaders folder's `ISF` and
+`Shadertoy` (the Shaders folder is the settings folder's `Shaders` unless **File > Settings…**
+sets another, on a bigger drive say: it offers to move what is in the old one there), and the node graph's add menu shows them under **Shaders > ISF** and
 **Shaders > Shadertoy**, each subfolder a submenu of its own; **File > Import shaders…** copies them
 in from the standard ISF folders (`%ProgramData%\ISF`; `/Library/Graphics/ISF` on macOS), Resolume's
 Extra Effects and the Downloads folder, zips in it included (docs/adr/0005);
@@ -93,7 +94,7 @@ how each part of a shader maps onto the graph.
 **FFGL plugins** (Windows, 64-bit) run as modules too, in the app's own process, each in a GL
 context of its own: a source plugin has no inputs, an effect one, a mixer as many as it takes. Their
 parameters become ports and parameters like a shader's, and they follow the master clock's time and
-tempo. They live in the settings folder's `Shaders\FFGL` (subfolders are submenus of
+tempo. They live in the Shaders folder's `FFGL` (subfolders are submenus of
 **Shaders > FFGL**); **File > Import shaders…** copies them in from Resolume's Extra Effects folders
 (`Documents\Resolume Arena\Extra Effects`, `...\Resolume Avenue\...`), and **File > FFGL plugins…**
 lists what was found, why a plugin didn't load, copies one in from a file, and adds a folder of
@@ -112,7 +113,7 @@ and their HLSL warp and composite shaders, translated to GLSL. Their base values
 warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**; `bass`, `mid`
 and `treb` and the waves come from the audio input (File > Settings, Audio). A picture wired to
 **Picture in** is drawn into the preset's feedback, as NestDrop's sprites are. They live in the
-settings folder's `Shaders\MilkDrop` (subfolders are submenus of **Shaders > MilkDrop**), with the
+Shaders folder's `MilkDrop` (subfolders are submenus of **Shaders > MilkDrop**), with the
 images their shaders read beside them or in a `textures` folder; **File > Import shaders…** copies
 them in from NestDrop's presets (`Plugins\Milkdrop2\Presets` in a NestDrop folder in Program Files,
 your home folder, Documents, Desktop or Downloads), Winamp's, projectM's and the Downloads folder,
