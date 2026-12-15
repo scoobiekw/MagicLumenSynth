@@ -36,17 +36,21 @@ def run_js(body):
     node = shutil.which("node")
     if not node:
         pytest.skip("no Node.js to run the page's script")
-    source = (between("  const centredAt = ", "  function fitIfLost(")
-              + between("  function addMenu(e) {", "  const key = (id, port, dir)"))
+    source = (between("  const centredAt = ", "  function fitAll() {")
+              + between("  function addMenu(e) {", "  const key = (id, port, dir)")
+              + between("  function chooseAdded(id) {", "  function choose(id) {"))
     geometry = ", ".join(f"{k} = {BOX[v]}" for k, v in
                          [("W", "width"), ("HEAD", "head"), ("THUMB_H", "thumb"), ("PORTS", "ports"), ("ROW", "row")])
     script = f"""
 let {geometry};
-let cam = {{k: 1, tx: 0, ty: 0}}, opened = null, graph = null, chosen = null, items = null;
+let cam = {{k: 1, tx: 0, ty: 0}}, opened = null, graph = null, chosen = null, items = null, added = null;
+let selected = new Set(), places = {{}}, shown = {{boxes: []}}, fitted = 0;
+const view = {{clientWidth: 800, clientHeight: 600}};
 const sent = [];
+const choose = id => {{ chosen = id; selected = new Set([id]); }};
+const fitAll = () => {{ fitted++; }};
 const point = e => ({{x: (e.clientX - cam.tx) / cam.k, y: (e.clientY - cam.ty) / cam.k}});   // the view's inverse
 const edit = edits => {{ sent.push(edits); return Promise.resolve({{ok: true, frame: 1, added: ["pattern2"]}}); }};
-const chooseAdded = id => {{ chosen = id; }};
 const placeGroup = () => {{}};
 const menubar = {{popup: list => {{ items = list; }}}};
 {source}
@@ -69,7 +73,7 @@ ADD = """
   items[0].items[0].fn();
   await null; await null;
   const e = sent[0][0], [x, y] = e.instance.position;
-  return {{centre: [(x + W / 2) * cam.k + cam.tx, (y + {h} / 2) * cam.k + cam.ty], edit: e, chosen}};
+  return {{centre: [(x + W / 2) * cam.k + cam.tx, (y + {h} / 2) * cam.k + cam.ty], edit: e, chosen, added}};
 """
 
 VIEWS = [(1, 0, 0), (1, -350, 220), (0.25, 40, -90), (0.5, 0, 0), (2.5, -600, -400), (3, 123, 45)]
@@ -86,16 +90,24 @@ def test_a_new_box_is_centred_under_the_click_at_any_pan_and_zoom(k, tx, ty, ope
         assert r["edit"].get("group") == (None if opened == "null" else "group1")     # it joins the opened Group
 
 
-def test_the_new_box_is_chosen_so_parameters_shows_it():
+def test_the_new_box_is_chosen_so_parameters_shows_it_once_it_is_drawn():
+    # the edit's answer before the graph shows the box: chosen when build draws it
     r = run_js(ADD.format(k=1, tx=0, ty=0, opened="null", h=HEIGHT, sx=100, sy=100))
-    assert r["chosen"] == "pattern2"
+    assert r["chosen"] is None and r["added"] == "pattern2"
+    # the graph came first: chosen at once
+    r = run_js("places = {pattern2: {x: 0, y: 0}};\n" + ADD.format(k=1, tx=0, ty=0, opened="null", h=HEIGHT, sx=100, sy=100))
+    assert r["chosen"] == "pattern2" and r["added"] is None
 
 
-def test_a_box_is_chosen_once_drawn_and_the_offered_modules_say_their_box_height():
-    pane = graph_pane()
-    assert "if (added && places[added])" in pane            # build: the box the edit added, once drawn
+def test_a_box_clicked_before_the_add_is_answered_keeps_the_selection():
+    body = ADD.replace("await null; await null;", "choose('router1'); await null; await null;")
+    r = run_js("places = {pattern2: {x: 0, y: 0}};\n" + body.format(k=1, tx=0, ty=0, opened="null", h=HEIGHT, sx=100, sy=100))
+    assert r["chosen"] == "router1" and r["added"] is None
+
+
+def test_the_offered_modules_say_their_box_height():
     with open(os.path.join(ROOT, "lumensynth", "node_graph.py"), encoding="utf-8") as f:
-        assert '"height": box_height(' in f.read()
+        assert '"height": box_height(' in f.read()     # node_graph's own test checks the heights
 
 
 # boxes at graph (0, 0) and (400, 300), HEIGHT tall, in an 800 × 600 view
@@ -118,7 +130,29 @@ def test_any_in_view_says_whether_a_box_shows(k, tx, ty, shows):
     assert run_js(IN_VIEW.format(k=k, tx=tx, ty=ty, h=HEIGHT)) is shows
 
 
-def test_the_graph_fits_itself_when_no_box_is_in_view_after_a_resize_or_another_patch():
+# fitIfLost (a resize, another patch drawn) with boxes as above in an 800 × 600 view: how often it fits
+FIT = """
+  graph = {{}}; cam = {{k: {k}, tx: {tx}, ty: {ty}}};
+  const box = id => ({{id, inputs: [], outputs: [], fields: []}});    // the page's height(): one port row
+  shown = {{boxes: [box("a"), box("b")]}};
+  places = {{a: {{x: 0, y: 0}}, b: {{x: 400, y: 300}}}};
+  view.clientWidth = {vw}; view.clientHeight = {vw} * 0.75;
+  fitIfLost();
+  return fitted;
+"""
+
+
+@pytest.mark.parametrize("k, tx, ty, vw, fits", [
+    (1, 0, 0, 800, 0),                      # in view: left alone
+    (1, -570, 0, 800, 1),                   # panned off every box: Fit
+    (3, -3000, -3000, 800, 1),
+    (1, -570, 0, 0, 0),                     # hidden (no size): nothing to fit to yet
+])
+def test_the_graph_fits_itself_only_when_no_box_is_in_view(k, tx, ty, vw, fits):
+    assert run_js(FIT.format(k=k, tx=tx, ty=ty, vw=vw, h=HEIGHT)) == fits
+
+
+def test_a_resize_and_every_rebuild_check_the_view():
     pane = graph_pane()
     assert "new ResizeObserver(fitIfLost).observe(view)" in pane
-    assert "else if (!shown.boxes.some(b => was.has(b.id))) fitIfLost();" in pane
+    assert "else fitIfLost();" in pane      # after build: another patch, an undo

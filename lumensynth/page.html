@@ -5394,8 +5394,9 @@ const graphPane = (() => {
       const m = (graph.modules || []).find(m => m.id === module);
       const instance = {module, position: centredAt(p, m && m.height ? m.height : height({inputs: [], outputs: [], fields: []}))};
       const inside = opened ? {group: opened} : {};     // added inside the opened Group: it joins it
+      const was = [...selected].join("\n");            // a box clicked meanwhile keeps the selection
       edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
-        .then(r => { if (r.ok && r.added && r.added.length === 1) chooseAdded(r.added[0]); });
+        .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); });
     };
     const at = [Math.round(p.x), Math.round(p.y)];
     const items = list => list.map(it => it.module ? {label: it.label, title: it.title, fn: () => add(it.module)}
@@ -5582,7 +5583,7 @@ const graphPane = (() => {
   }
   function openGroup(id) {                  // a Group's inside, or (null) the top level, fitted
     opened = id && groupById(id) ? id : null;
-    selected = new Set(); wire = null; sig = "";
+    selected = new Set(); wire = null; sig = ""; added = null;
     if (state) update(state);
     fitAll();
     view.focus({preventScroll: true});
@@ -5671,6 +5672,7 @@ const graphPane = (() => {
     if (wire && !graph.wires.some(w => w.to.join("/") === wire)) wire = null;
     select(selected.size ? {boxes: [...selected]} : wire ? {wire} : null);
     if (added && places[added]) { const id = added; added = null; choose(id); }
+    else if (added && graph.instances.some(b => b.id === added)) added = null;    // not in this view
   }
   function select(what) {                   // {box}, {boxes: [ids]}, {wire} or null
     selected = new Set(what && (what.boxes || (what.box ? [what.box] : [])));
@@ -5828,10 +5830,9 @@ const graphPane = (() => {
     graph = s.graph;
     const now = JSON.stringify([graph.instances, graph.wires, graph.groups, opened]);
     if (now !== sig && !busy) {
-      const was = new Set(shown.boxes.map(b => b.id));
       sig = now; build();
       if (fitNext) { fitNext = false; fitAll(); }
-      else if (!shown.boxes.some(b => was.has(b.id))) fitIfLost();    // another patch's boxes: in view
+      else fitIfLost();                     // another patch, an undo: what it shows, in view
     }
     removeBtn.disabled = !(selected.size || wire);
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
