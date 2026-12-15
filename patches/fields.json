@@ -2,6 +2,7 @@
   "format": 4,
   "name": "Fields: wires into parameters",
   "description": "Fields: a wire into a parameter's round port varies it across the picture. A vortex plate, coherence from a picture, laser light through a strained sheet, and two retarders stacked through Polarization.",
+  "category": "Control and timing",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

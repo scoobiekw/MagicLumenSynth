@@ -2,6 +2,7 @@
   "format": 5,
   "name": "MIDI and OSC: the TouchOSC layout's tour",
   "description": "The rig the shipped TouchOSC layout plays: two Bus Routers with three Looks each, a Mixer with Auto, the clock and the master Blackout. Open the layout on a tablet and every control has something to do; MIDI Learn maps a controller the same way.",
+  "category": "Control and timing",
   "stage_white": 5200.0,
   "clock": {
     "priority": [

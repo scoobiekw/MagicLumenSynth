@@ -2,6 +2,7 @@
   "format": 5,
   "name": "Mapping: two projectors, edge-blended",
   "description": "A 3000 x 1080 canvas across two 1920 x 1080 projectors that overlap by 840 px in the middle. Each Mapping shows its part of the canvas and fades out across the overlap, so on the wall the two add up to even light. The Wall Viewer adds them as the wall would.",
+  "category": "Projection mapping",
   "canvas": [
     3000,
     1080

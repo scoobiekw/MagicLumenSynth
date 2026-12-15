@@ -2,6 +2,7 @@
   "format": 4,
   "name": "Magic Moire Studio",
   "description": "Moire from two pattern layers: Magic Moire Studio's default screen rebuilt from two Patterns and a Mixer, over a Background (a Solid, transparent until its opacity is raised). Change one layer's spin or spacing and watch the beat pattern between them move.",
+  "category": "Pictures and effects",
   "canvas": [1920, 1080],
   "instances": [
     {"id": "layer_a", "name": "Layer A", "module": "pattern",

@@ -1076,7 +1076,7 @@ class App:
         except Exception:                       # no window, or it can't say
             screens = []
         ctx = {"outputs": self.outputs(host), "screens": screens, "canvas_sizes": CANVAS_SIZES,
-               "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.names(),
+               "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.categories(),
                "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
                "interface_size": self.interface["size"], "background_drag": self.mouse["background_drag"],

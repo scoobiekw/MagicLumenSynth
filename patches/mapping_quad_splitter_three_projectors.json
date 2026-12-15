@@ -2,6 +2,7 @@
   "format": 5,
   "name": "Mapping: three projectors through a 4K quad splitter",
   "description": "The three-projector blend through a 4K-to-four-1080p wall controller: one 3840 x 2160 Mapping, a surface per projector pinned to its tile (1 2 / 3 4, left to right, top to bottom), tile 4 black. Until Combine output lands, the way to drive a splitter.",
+  "category": "Projection mapping",
   "canvas": [
     5184,
     1080

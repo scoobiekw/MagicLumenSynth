@@ -2,6 +2,7 @@
   "format": 4,
   "name": "Kaleidoscope",
   "description": "An effect chain, one stage at a time: two Patterns' phases make white-light fringes, Color turns their hue, Geometry mirrors them into a kaleidoscope. One Viewer per stage; every LFO follows the tempo you tap.",
+  "category": "Pictures and effects",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

@@ -2,6 +2,7 @@
   "format": 4,
   "name": "Effect chain: moire from a turned copy",
   "description": "Moire from a single pattern: fine rings and a Geometry copy of them, turned 2° and scaled, combined in a Mixer's xor. Small changes to the copy make large, slow moire; a Color duotone's Mix swings on an LFO.",
+  "category": "Pictures and effects",
   "stage_white": 5200.0,
   "layout": {
     "windows": [

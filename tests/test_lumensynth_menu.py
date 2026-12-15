@@ -89,28 +89,35 @@ def test_opening_a_patch_asks_first_only_while_the_running_one_has_unsaved_chang
     def opening(ctx):
         file = menu_of(menu.build("main", ctx), "File")
         opens = [i for i in item(file, "Open patch")["items"] if i.get("action")]
+        opens += [i for sub in item(file, "Open patch")["items"] for i in sub.get("items", [])]
         return [i.get("confirm") for i in opens + [item(file, "Open file…")]]
-    ctx = {**CTX, "bundled": ["Starter rig"]}
+    ctx = {**CTX, "bundled": [["Routing and outputs", ["Starter rig"]]]}
     assert opening(ctx) == [None] * 4 == opening({**ctx, "unsaved": False})
     assert opening({**ctx, "unsaved": True}) == [menu.OPEN_PATCH_CONFIRM] * 4
 
 
-def test_open_patch_lists_the_bundled_patches_under_the_saved_ones():
-    opens = item(menu_of(menu.build("main", {**CTX, "bundled": ["Starter rig", "Magic Moire Studio"]}), "File"),
-                 "Open patch")["items"]
+BUNDLED = [["Routing and outputs", ["Starter rig"]], ["Pictures and effects", ["Kaleidoscope", "Magic Moire Studio"]]]
+
+
+def test_open_patch_lists_the_bundled_patches_under_the_saved_ones_one_submenu_per_category():
+    # scoobiekw/MagicLumenSynth#496
+    opens = item(menu_of(menu.build("main", {**CTX, "bundled": BUNDLED}), "File"), "Open patch")["items"]
     assert [i.get("label") for i in opens[:2]] == ["Gig one", "Rehearsal"]
     assert opens[2] == menu.SEPARATOR and opens[3]["enabled"] is False          # the heading
-    assert [(i["label"], i["args"]) for i in opens[4:]] == [
-        ("Starter rig", {"name": "Starter rig", "bundled": True}),
-        ("Magic Moire Studio", {"name": "Magic Moire Studio", "bundled": True})]
+    assert [i["label"] for i in opens[4:]] == ["Routing and outputs", "Pictures and effects"]
+    assert [[(i["label"], i["args"]) for i in sub["items"]] for sub in opens[4:]] == [
+        [("Starter rig", {"name": "Starter rig", "bundled": True})],
+        [("Kaleidoscope", {"name": "Kaleidoscope", "bundled": True}),
+         ("Magic Moire Studio", {"name": "Magic Moire Studio", "bundled": True})]]
 
 
 def test_a_bundled_patch_says_what_it_teaches_in_its_tooltip():
-    opens = item(menu_of(menu.build("main", {**CTX, "bundled": ["Starter rig", "Magic Moire Studio"],
+    opens = item(menu_of(menu.build("main", {**CTX, "bundled": BUNDLED,
                                              "bundled_descriptions": {"Magic Moire Studio": "Moire from two layers"}}),
                          "File"), "Open patch")["items"]
-    assert opens[-1]["title"] == "Moire from two layers"
-    assert "title" not in opens[-2]                     # none to say: no tooltip
+    pictures = opens[-1]["items"]
+    assert pictures[-1]["title"] == "Moire from two layers"
+    assert "title" not in pictures[-2]                  # none to say: no tooltip
 
 
 def test_edit_offers_the_canvas_sizes_with_the_current_one_checked():

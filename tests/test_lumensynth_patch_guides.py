@@ -71,3 +71,29 @@ def test_descriptions_are_the_menus_tooltips():
     assert sorted(descriptions) == sorted(bundled.names())     # the starter rig too
     assert descriptions[bundled.STARTER] == bundled.STARTER_DESCRIPTION
     assert all(descriptions.values())
+
+
+@pytest.mark.parametrize("stem, doc", patch_files(), ids=[s for s, _ in patch_files()])
+def test_every_bundled_patch_names_a_known_category(stem, doc):
+    # File > Open patch groups them, one submenu per category (scoobiekw/MagicLumenSynth#496)
+    assert doc.get("category") in bundled.CATEGORIES, \
+        f"patches/{stem}.json's \"category\" is {doc.get('category')!r}: one of {', '.join(bundled.CATEGORIES)}"
+
+
+def test_the_categories_hold_every_bundled_patch_once_and_none_is_empty():
+    grouped = bundled.categories()
+    assert [c for c, _ in grouped] == list(bundled.CATEGORIES)
+    listed = [n for _, names in grouped for n in names]
+    assert sorted(listed) == sorted(bundled.names()) and len(listed) == len(set(listed))
+    assert all(names for _, names in grouped)
+    assert bundled.STARTER in dict(grouped)[bundled.STARTER_CATEGORY][:1]      # first of its own
+
+
+def test_a_patch_file_without_a_known_category_still_opens_from_the_menu(tmp_path, monkeypatch):
+    for stem, doc in (("a", {"name": "Plain"}), ("b", {"name": "Odd", "category": "Nowhere"}),
+                      ("c", {"name": "Kept", "category": bundled.CATEGORIES[0]})):
+        (tmp_path / f"{stem}.json").write_text(json.dumps(doc), encoding="utf-8")
+    monkeypatch.setattr(bundled, "PATCHES_DIR", tmp_path)
+    grouped = dict(bundled.categories())
+    assert grouped[bundled.CATEGORIES[0]] == ["Kept"]
+    assert grouped[bundled.OTHER] == ["Odd", "Plain"]

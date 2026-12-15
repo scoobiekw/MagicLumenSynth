@@ -2,6 +2,7 @@
   "format": 5,
   "name": "Laser speckle: a rough surface in a laser's light",
   "description": "A rough surface (a noise shader the patch carries) as a path difference into Interference: in a laser's light every grain's random path gives a bright or dark spot, speckle; the same surface in white light washes out to an even grey.",
+  "category": "Pictures and effects",
   "stage_white": 5200.0,
   "layout": {
     "windows": [
