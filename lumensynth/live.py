@@ -131,14 +131,17 @@ def report(host):
             print(f"{iid}: not sending: {out['error']}", file=sys.stderr)
 
 
-def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None, meter=None):
+def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None, meter=None,
+             before_frame=None):
     """Run frames paced at `fps` (a number, or a function asked for it before each frame), the clock following the wall clock, for `seconds` (None:
     until Ctrl+C or `stop`, a threading.Event, is set). A frame that starts more than half a
     frame late counts as late, and the frames after it keep their pace from there rather than
     rushing to catch up. clock(): the host's time in seconds (default: from where it is now, on
     the wall clock). each_frame(n) runs right after frame n (from 1), still under Host.lock, so
-    no control message lands between the two. meter: a FrameMeter told each frame's start and
-    how long its work took (the frame and each_frame). Returns (frames run, frames late)."""
+    no control message lands between the two. before_frame(n) runs under the same lock before
+    frame n is run: nothing of it is drawn yet, so reading back what earlier frames drew doesn't
+    wait for this one (#505). meter: a FrameMeter told each frame's start and how long its work
+    took (before_frame, the frame and each_frame). Returns (frames run, frames late)."""
     rate = fps if callable(fps) else (lambda: fps)
     frames, late = 0, 0
     fine_timer = sys.platform == "win32"
@@ -166,6 +169,8 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                 due = now                   # keep the pace from here rather than rushing
             with host.lock:
                 began = time.perf_counter()
+                if before_frame is not None:
+                    before_frame(frames + 1)
                 host.set_time(clock())
                 host.run_frame()
                 frames += 1

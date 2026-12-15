@@ -480,6 +480,38 @@ def test_the_live_run_paces_frames_at_60_a_second(monkeypatch):
     assert host.time == pytest.approx(host.starts[-1], abs=1e-3)       # the clock follows the wall clock
 
 
+def test_the_live_run_calls_before_frame_then_the_frame_then_each_frame_inside_the_meter(monkeypatch):
+    clock = FakeTime()
+    monkeypatch.setattr(live, "time", clock)
+    calls = []
+
+    class Host(FakeHost):
+        def set_time(self, t):
+            super().set_time(t)
+            calls.append("time")
+
+        def run_frame(self):
+            super().run_frame()
+            calls.append("frame")
+
+    class Meter:
+        def __init__(self):
+            self.took = []
+
+        def add(self, began, ended):
+            self.took.append(ended - began)
+
+    def before(n):
+        calls.append(("before", n))
+        clock.now += 0.001
+
+    meter = Meter()
+    live.run_live(Host(clock, lambda n: 0.002), seconds=1.5 / 60, before_frame=before,
+                  each_frame=lambda n: calls.append(("each", n)), meter=meter)
+    assert calls == [("before", 1), "time", "frame", ("each", 1), ("before", 2), "time", "frame", ("each", 2)]
+    assert meter.took == pytest.approx([0.003, 0.003], abs=1e-4)      # before_frame's time is the frame's work too
+
+
 def test_after_a_slow_frame_the_live_run_keeps_its_pace_rather_than_rushing(monkeypatch):
     clock = FakeTime()
     monkeypatch.setattr(live, "time", clock)
