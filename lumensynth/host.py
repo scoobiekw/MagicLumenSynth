@@ -627,7 +627,7 @@ class Host:
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
-        self.revision = 0                   # counts the changes the listeners were told of (page_state.py)
+        self.revision = 0                   # counts the changes the listeners were told of, and saves (page_state.py)
         self._ignored = IgnoredLog(log)     # "ignored control message", a stream's summarised
         self.monitor = ControlMonitor()     # the OSC monitor pane's latest messages from outside (#145)
         self._jobs = []                     # [_Job] for the next frame to run first (at_next_frame)
@@ -1298,12 +1298,14 @@ class Host:
             patch = self.patch()
             patch_file.write(path, patch)
             self._saved = patch
+            self.revision += 1              # unsaved() changed, with nothing for the listeners
 
     def saved(self, patch):
         """The running patch was kept as `patch` (a patch() taken under the lock, as written to the
         Patches library): what unsaved() compares with from now on."""
         with self.lock:
             self._saved = patch
+            self.revision += 1              # unsaved() changed, with nothing for the listeners
 
     def unsaved(self, patch=None):
         """True while the running patch differs from what was last opened or saved: any edit (a

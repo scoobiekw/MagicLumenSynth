@@ -159,7 +159,8 @@ def test_a_token_that_is_not_this_apps_or_is_from_its_future_gets_everything():
     deltas, other = Deltas(), Deltas()
     deltas.update(state_of())
     other.update(state_of())
-    for token in ("", "nonsense", other.since(None)["since"], f"{deltas.boot}.999", f"{deltas.boot}.-1", f"{deltas.boot}."):
+    for token in ("", "nonsense", other.since(None)["since"], f"{deltas.boot}.999", f"{deltas.boot}.-1", f"{deltas.boot}.",
+                  f"{deltas.boot}.\u00b2", f"{deltas.boot}." + "9" * 5000):
         d = deltas.since(token)
         assert d["full"] and set(d["instances"]) == {"a", "b"}, token
 
@@ -467,6 +468,29 @@ def test_the_plain_state_and_the_poll_are_both_served(app):
     assert state["graph"] == whole["graph"] and state["layout"] == whole["layout"]
     again = get(app, "/api/state?since=" + first["since"])
     assert not again["full"] and len(json.dumps(again)) < len(json.dumps(first)) / 10
+
+
+def test_a_patch_saved_to_a_file_is_unsaved_no_longer_at_the_next_poll(app, no_net, tmp_path):
+    """File > Save to a file comes from the app's window, not as a post, and tells no listener."""
+    page = Page(app)
+    assert app.control("/lumensynth/pattern2/spacing/norm", [0.15])["ok"]
+    assert check(app, page)["unsaved"]
+    app.host.save_patch(str(tmp_path / "kept.json"))
+    assert not check(app, page)["unsaved"]
+
+
+def test_a_post_that_only_asks_does_not_build_the_slow_parts_again(app, no_net):
+    page = Page(app)
+    check(app, page)
+    rebuilt = app._kept.rebuilt
+    assert post(app, "/api/shader_thumbs", {"ids": []})["ok"]
+    post(app, "/api/scan", {})
+    assert post(app, "/api/control", {"address": "/lumensynth/nothing/there", "args": []})["ok"] is False
+    check(app, page)
+    assert app._kept.rebuilt == rebuilt
+    assert post(app, "/api/select", {"instance": "pattern1"})["ok"]
+    check(app, page)
+    assert app._kept.rebuilt == rebuilt + 1
 
 
 @pytest.mark.timing

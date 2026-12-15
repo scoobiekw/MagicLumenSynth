@@ -161,7 +161,9 @@ class Deltas:
         {top-level key: value}, "gone": [top-level keys no longer there], "instances":
         {instance id: its entry}, "order": the instances' ids in order, if that changed}."""
         boot, _, n = str(token or "").partition(".")
-        have = int(n) if boot == self.boot and n.isdigit() and int(n) <= self.version else None
+        have = None
+        if boot == self.boot and n.isascii() and n.isdecimal() and len(n) < 19:
+            have = int(n) if int(n) <= self.version else None
         out = {"since": self.token(), "full": have is None}
         if have is None:
             have = -1

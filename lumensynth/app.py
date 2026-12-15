@@ -583,6 +583,9 @@ class _Server(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
+# Posts that change nothing a poll's slow parts are built from (page_state.py): a control message tells
+# the host's listeners itself (Host.revision), and the rest only ask (some every half second).
+ASKING_POSTS = frozenset({"/api/control", "/api/shader_thumbs", "/api/full_screen/check", "/api/graph/copy"})
 DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in /api/state's list
 
 
@@ -2189,8 +2192,13 @@ def _handler(app):
             except ValueError:
                 return self._json({"ok": False, "error": "send a JSON object"}, 400)
             path = self.path.split("?")[0]
-            if path != "/api/control":
-                app.posts += 1                  # the next poll builds the state's slow parts again
+            try:
+                return self._post(path, body)
+            finally:                            # once it is done: a poll that began meanwhile saw half of it
+                if path not in ASKING_POSTS and not (path == "/api/scan" and body.get("action", "status") == "status"):
+                    app.posts += 1              # the next poll builds the state's slow parts again
+
+        def _post(self, path, body):
             if path == "/api/control":
                 args = body.get("args", [])
                 return self._json(app.control(body.get("address", ""), args if isinstance(args, list) else [args]))
