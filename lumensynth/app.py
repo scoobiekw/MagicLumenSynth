@@ -56,7 +56,8 @@ HTTP API (JSON in and out):
                               Measurements a Follower can follow ("measures": Host.measures),
                               every Trigger a Measurement can fire ("triggers": Host.triggers),
                               OSC and MIDI status (with the MIDI mappings, what MIDI learn is
-                              waiting to bind, and why the mappings can't be kept), the frame count,
+                              waiting to bind, and why the mappings can't be kept; "pads": the
+                              game controllers, GamepadInput.status), the frame count,
                               the fps it runs at ("fps": FrameMeter.status, live.py: target, actual,
                               headroom, "setting" (a rate or "auto"),
                               render_ms and the status line's colour, level),
@@ -105,8 +106,11 @@ HTTP API (JSON in and out):
   POST /api/full_screen/check {"display"}: {"ok", "name", "ui"}: the display a Full Screen's
                               display names, and whether the app's own window is on it
   POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
-                              together between frames (Host.apply_edits); {"ok", "frame"} (in
-                              every frame after it) or {"ok": false, "error"}: nothing changed.
+                              together between frames (Host.apply_edits); {"ok", "frame", "added":
+                              the ids of the instances it added} (the frame: in every frame after
+                              it) or {"ok": false, "error"}: nothing changed. A batch that gives
+                              a box a position pins the boxes without one where they are drawn
+                              (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
   POST /api/scan              a camera-mapping scan (#342, scanner.py): {"action": "start", "mapping",
@@ -178,6 +182,9 @@ HTTP API (JSON in and out):
                               page and midimap.LEARN_TIMEOUT seconds unbound; {"ok"} or
                               {"ok": false, "error"}
   POST /api/midi/clear        {"address", "args"?, "value"?}: remove the mapping to it; {"ok"}
+  POST /api/midi/pad          {"address", "args"?, "value"?, "deadzone"?, "invert"?, "mode"?}: change
+                              the game controller axis mapped to it (MidiMap.set_pad, #275); {"ok"}
+                              or {"ok": false, "error"}
   POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
   POST /api/select            {"instance"}: a box selected in a node graph (App.select): the last
@@ -276,6 +283,7 @@ from .dmx import DmxIn
 from .dmx import group_name as dmx_group
 from .feedback import FEEDBACK_PORT
 from .feedback import OscFeedback
+from .gamepad import GamepadInput
 from .graph import STAGE_WHITE
 from .group_library import GroupExists
 from .group_library import parse as parse_group
@@ -565,6 +573,7 @@ class App:
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
+        self.gamepad = None
         self.oscquery = None
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
@@ -735,6 +744,8 @@ class App:
             ports = self.usb_midi.ports()
             if ports:
                 self.usb_midi.open(ports[0])
+        self.gamepad = GamepadInput(host.midi_map)      # game controllers, polled on a thread of their own
+        self.gamepad.start()
         host.resolume_poll.start()      # asks Resolume for its tempo, so a steady one stays fresh
         self.dmx = DmxIn(host.measurements, ports=self.dmx_ports)       # listens once a universe is watched
         self.dmx.configure(settings.read_dmx(self.folder))
@@ -753,6 +764,8 @@ class App:
                 part.stop()
         if self.usb_midi is not None:
             self.usb_midi.close()
+        if self.gamepad is not None:
+            self.gamepad.close()
         if self.dmx is not None:
             if self.host is not None:
                 self.host.dmx = None
@@ -1047,6 +1060,7 @@ class App:
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
                          if self.usb_midi else None,
+                         "pads": self.gamepad.status() if self.gamepad else None,
                          "mappings": host.midi_map.mappings(), **learning_state(host.midi_map),
                          "error": host.midi_map.error}}
 
@@ -1106,26 +1120,37 @@ class App:
     @needs_host
     def import_shaders(self, host, body=None):
         """File > Import shaders (POST /api/import_shaders): {} lists what the usual other places
-        hold ({"ok", "places": shader_import.scan's}); {"places": [ids]} copies those in and
-        offers them ({"ok", "copied", "places"}). {"ok": false, "error"} otherwise."""
+        hold ({"ok", "places": shader_import.scan's, "added": the folders added to look in});
+        {"places": [ids]} copies those in and offers them ({"ok", "copied", "places", "added"});
+        {"add_folder": path} or {"remove_folder": path} looks in a folder too, or no longer
+        (scoobiekw/MagicLumenSynth#263). {"ok": false, "error", "added"} otherwise."""
         body = body or {}
         try:
             out = {}
+            try:
+                if body.get("add_folder") is not None:
+                    host.import_folder(str(body["add_folder"]))
+                if body.get("remove_folder") is not None:
+                    host.import_folder(str(body["remove_folder"]), add=False)
+            except (ValueError, OSError) as e:                 # not a folder: say so, with the places as they were
+                out = {"error": str(e)}
             if body.get("places") is not None:
                 out = host.import_shaders([str(i) for i in body["places"]])
-            return {"ok": True, **out, "places": host.import_shaders()}
+            return {"ok": True, **out, "places": host.import_shaders(), "added": host.import_folders()}
         except (ValueError, TypeError) as e:                 # ManifestError is a ValueError
-            return {"ok": False, "error": str(e)}
+            return {"ok": False, "error": str(e), "added": host.import_folders()}
         except OSError as e:
-            return {"ok": False, "error": f"couldn't copy them in: {e}"}
+            return {"ok": False, "error": f"couldn't copy them in: {e}", "added": host.import_folders()}
 
     @needs_host
     def ffgl(self, host, body=None):
         """FFGL plugins (POST /api/ffgl): {"action": "list"} (the default), "rescan", "pick" with a
-        "path" (a plugin file anywhere, copied into the plugins folder), "retry" with a "path" (one marked bad or that
+        "path" (a plugin file anywhere, copied into the plugins folder), "add_folder" or
+        "remove_folder" with a "path" (scan a folder where it is too, or no longer: kept in settings,
+        scoobiekw/MagicLumenSynth#263), "retry" with a "path" (one marked bad or that
         failed: load it again), or "reload" with an "instance" (a fresh instance of its plugin).
-        {"ok", "found": [{"path", "name", "module", "error", "bad"}], "folders", "module"?} or
-        {"ok": false, "error", "found"}."""
+        {"ok", "found": [{"path", "name", "module", "error", "bad"}], "folders", "added", "module"?}
+        ("folders": all those scanned; "added": those added by hand) or {"ok": false, "error", "found", "added"}."""
         body = body or {}
         action, out = body.get("action", "list"), {}
         try:
@@ -1133,6 +1158,8 @@ class App:
                 host.rescan_plugins()
             elif action == "pick":
                 out["module"] = host.pick_plugin(str(body.get("path", "")).strip().strip('"'))
+            elif action in ("add_folder", "remove_folder"):
+                host.plugin_folder(str(body.get("path", "")), add=action == "add_folder")
             elif action == "retry":
                 host.retry_plugin(str(body.get("path", "")))
             elif action == "reload":
@@ -1140,8 +1167,9 @@ class App:
             elif action != "list":
                 return {"ok": False, "error": f"unknown action {action!r}"}
         except (ValueError, RuntimeError, OSError) as e:      # ManifestError, ffgl.PluginError
-            return {"ok": False, "error": str(e), "found": host.plugins_found()}
-        return {"ok": True, "found": host.plugins_found(), "folders": [str(d) for d in host.plugins.dirs], **out}
+            return {"ok": False, "error": str(e), "found": host.plugins_found(), "added": host.plugins.added()}
+        return {"ok": True, "found": host.plugins_found(), "folders": [str(d) for d in host.plugins.dirs],
+                "added": host.plugins.added(), **out}
 
     @needs_host
     def choose_preview(self, host, instance_id):
@@ -1427,11 +1455,20 @@ class App:
         if not isinstance(edits, list):
             return {"ok": False, "error": "edits are a list"}
 
+        def ids():
+            return list(self.host.graph.instances) if self.host.graph is not None else []
+
         def apply():
-            self.host.apply_edits(edits)
-            return self.frame
+            before = set(ids())
+            with self.host.lock:            # a box given a position: the boxes without one stay put (#436)
+                pinned = node_graph.pins(self.host) + edits if node_graph.positions(edits) else edits
+                self.host.apply_edits(pinned)
+            return self.frame, [i for i in ids() if i not in before]
         ok, result = self.on_frame_thread(apply)
-        return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
+        if not ok:
+            return {"ok": False, "error": result}
+        frame, added = result
+        return {"ok": True, "frame": frame, "added": added}     # added: the page selects a new box (#436)
 
     def tidy(self):
         """Tidy the node graph (node_graph.tidy, one undo step): {"ok", "frame", "positions": {box
@@ -1595,6 +1632,15 @@ class App:
     @needs_host
     def midi_clear(self, host, address, args=None, value=None):
         return {"ok": host.midi_map.clear(str(address), args if isinstance(args, list) else None, value)}
+
+    @needs_host
+    def midi_pad(self, host, body):
+        try:
+            host.midi_map.set_pad(str(body.get("address", "")), body.get("args") if isinstance(body.get("args"), list) else None,
+                                  body.get("value"), body.get("deadzone"), body.get("invert"), body.get("mode"))
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
 
     def preview_png(self, key, output=None):
         """(PNG bytes, frame) of a preview, or None: an instance's thumbnail, or for key "full"
@@ -1784,6 +1830,8 @@ def _handler(app):
                 return self._json(app.midi_learn(body.get("address"), body.get("args"), body.get("value")))
             if path == "/api/midi/clear":
                 return self._json(app.midi_clear(body.get("address", ""), body.get("args"), body.get("value")))
+            if path == "/api/midi/pad":
+                return self._json(app.midi_pad(body))
             if path == "/api/update/check":
                 app.updater.check_async()
                 return self._json({"ok": True})

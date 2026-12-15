@@ -870,7 +870,7 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
         done = a.post("/api/edit", {"edits": [
             {"op": "add_instance", "instance": {"module": "pattern", "id": "pattern9"}},
             {"op": "add_wire", "from": ["pattern9", "phase"], "to": ["interference1", "beam_b"]}]})
-        assert done["ok"], done
+        assert done["ok"] and done["added"] == ["pattern9"], done     # the page selects it (#436)
         state = a.json("/api/state")
         assert [i["id"] for i in state["instances"]] == ids + ["pattern9"]
         preview(a, "pattern9", after=done["frame"])
@@ -880,6 +880,39 @@ def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_pat
         assert a.post("/api/edit", {"edits": [{"op": "remove_instance", "id": "pattern9"}]})["ok"]
         assert a.post("/api/edit", {"edits": "not a list"})["ok"] is False
         assert [i["id"] for i in a.json("/api/state")["instances"]] == ids
+    finally:
+        a.close()
+
+
+def test_a_box_added_or_moved_to_a_position_leaves_the_boxes_without_one_where_they_are(tmp_path):
+    # #436: places() lays out the boxes without a position below every box with one, so the first
+    # box added at a click (or moved) pushed the starter patch's boxes down, out of view. /api/edit
+    # pins them where they are drawn in the same batch: one undo step, named for what it did
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        needs_real_time(a)
+        def drawn():
+            return {b["id"]: b["place"] for b in a.json("/api/state")["graph"]["instances"]}
+        def unplaced():
+            return [b["id"] for b in a.json("/api/state")["graph"]["instances"] if b["position"] is None]
+        assert unplaced(), "the starter patch's boxes have no position"
+        was = drawn()
+        done = a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern", "position": [300, 900]}}]})
+        assert done["ok"], done
+        now = drawn()
+        (new,) = done["added"]
+        assert now[new] == [300, 900]
+        def near(a, b):                                         # pins round to whole units
+            return a.keys() == b.keys() and all(abs(a[i][0] - b[i][0]) <= 0.5 and abs(a[i][1] - b[i][1]) <= 0.5 for i in a)
+        assert near({i: now[i] for i in was}, was)              # nothing else moved
+        assert a.json("/api/state")["history"]["undo"].startswith("Add ")
+        assert a.post("/api/edit", {"edits": [{"op": "undo"}]})["ok"]
+        assert drawn() == was and len(unplaced()) == len(was)   # as it was: positions taken away again
+        moved = unplaced()[0]
+        assert a.post("/api/edit", {"edits": [{"op": "place", "id": moved, "position": [0, 2000]}]})["ok"]
+        assert near({i: p for i, p in drawn().items() if i != moved}, {i: p for i, p in was.items() if i != moved})
+        assert a.json("/api/state")["history"]["undo"].startswith("Move ")
     finally:
         a.close()
 
@@ -1223,7 +1256,7 @@ def test_the_graph_panes_edits_are_saved_as_the_graph_shows_them(tmp_path):
     assert {i["id"]: i["module"] for i in shown["instances"]} == {i["id"]: i["module"] for i in saved["instances"]}
     assert {i["id"]: i["position"] for i in shown["instances"]} == {
         i["id"]: i.get("position") for i in saved["instances"]} == {
-        "router1": [400, 40], "pattern2": [20, 260], "mixer1": None}
+        "router1": [400, 40], "pattern2": [20, 260], "mixer1": [20, 411]}    # pinned where drawn by the move (#436)
 
 
 def test_each_instance_says_which_frame_its_static_thumbnail_is_from(tmp_path):
