@@ -8,6 +8,7 @@ view goes back to the default. The overlap shading is the picked picture's.
 The page's canvas code runs under Node (skipped where there is none) on the state a running app
 gives for the bundled two-projector patch, with the right Mapping rewired to Source A and the left
 given a second surface, so the two pictures are taken by two surfaces and one."""
+import copy
 import io
 import os
 import sys
@@ -61,8 +62,8 @@ def test_the_picker_lists_both_pictures_by_name_and_starts_on_the_one_most_surfa
                                                                              ("fringes", "Fringes", 2)]   # patch order
     assert got["picture"] == "fringes" and got["mappings"] == ["left"]
     assert got["picker"] == {"hidden": False, "options": [
-        {"value": "source_a", "label": "Source A", "selected": False},
-        {"value": "fringes", "label": "Fringes", "selected": True}]}
+        {"value": "source_a", "label": "Source A", "selected": False, "disabled": False},
+        {"value": "fringes", "label": "Fringes", "selected": True, "disabled": False}]}
     assert got["takes"] == {"right": "takes Source A"}            # its row, greyed
 
 
@@ -95,7 +96,7 @@ def test_with_one_picture_the_picker_is_hidden_and_no_row_says_takes(app, two):
 
 
 def test_a_mapping_taking_both_says_it_also_takes_the_other(app, two):
-    _, state = two
+    state = copy.deepcopy(two[1])
     right = instance(state, "right")["mapping"]["mapping"]
     right["surfaces"].append(dict(right["surfaces"][0], id="surface2", input=2))
     state["graph"]["wires"].append({"from": ["fringes", "picture"], "to": ["right", "picture2"]})
@@ -103,3 +104,24 @@ def test_a_mapping_taking_both_says_it_also_takes_the_other(app, two):
     assert got["picture"] == "fringes" and got["mappings"] == ["left", "right"]
     assert got["takes"] == {"right": "also takes Source A"}
 
+
+
+def test_a_picture_only_hidden_surfaces_take_isnt_listed(app, two):
+    state = copy.deepcopy(two[1])
+    for p in instance(state, "left")["params"]:
+        if p["id"] in ("surface1_visible", "surface2_visible"):
+            p["value"] = False
+    got = scene(app, state, "'fringes'")
+    assert [p["id"] for p in got["pictures"]] == ["source_a"] and got["picker"]["hidden"]
+    assert got["picture"] == "source_a" and got["mappings"] == ["right"]
+
+
+def test_with_no_picture_shown_the_picker_offers_every_wired_one(app, two):
+    state = copy.deepcopy(two[1])
+    left = instance(state, "left")["mapping"]["mapping"]
+    left["surfaces"].append(dict(left["surfaces"][0], id="surface3", input=2))       # picture2: nothing wired
+    got = scene(app, state, body="mappingList.solo('left'); STATE.graph.wires = STATE.graph.wires.filter(w => w.to[0] !== 'left');")
+    assert got["picture"] is None                                 # the solo Mapping takes nothing
+    assert not got["picker"]["hidden"]
+    assert [(o["value"], o["selected"]) for o in got["picker"]["options"]] == [("", True), ("source_a", False)]
+    assert got["picker"]["options"][0]["disabled"]

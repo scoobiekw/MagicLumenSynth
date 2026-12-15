@@ -4504,11 +4504,11 @@ function canvasScene(s, selected, shown = null, pick = null) {
   for (const r of all) if (r.from && (r.drawn || !any)) counts.set(r.from, (counts.get(r.from) || 0) + 1);
   let picture = null, most = 0;
   for (const [src, n] of counts) if (n > most) { picture = src; most = n; }
-  const wired = new Set(mappings.flatMap(inst => inst.mapping.mapping.surfaces.map(x => source(inst.id, x.input))));
+  const wired = new Set(all.map(r => r.from));             // by a visible surface: a picture none shows draws nothing
   const pictures = instances.filter(i => wired.has(i.id))
     .map(i => ({id: i.id, name: i.name, surfaces: all.filter(r => r.from === i.id).length}));
   if (pick !== null && pictures.some(p => p.id === pick)) picture = pick;
-  const named = id => instances.find(i => i.id === id).name;
+  const named = id => (instances.find(i => i.id === id) || {name: id}).name;
   const takes = {};
   for (const inst of mappings) {
     const mine = all.filter(r => r.inst === inst), others = [...new Set(mine.map(r => r.from))].filter(f => f && f !== picture);
@@ -4521,10 +4521,12 @@ function canvasScene(s, selected, shown = null, pick = null) {
           hidden: mappings.filter(i => !drawn.includes(i)).map(i => i.id).sort(), pictures, takes};
 }
 // The picker at the top of the Canvas view (#467): an option per picture wired into a Mapping, by
-// name, the scene's picked; hidden when there is only one (or none) to pick from
+// name, the scene's picked; hidden when there is nothing else to pick. Showing none (the Mappings
+// drawn take nothing): a "No picture" option first, picked but not pickable, so each wired one is.
 function canvasPicker(scene) {
-  return {hidden: scene.pictures.length < 2,
-          options: scene.pictures.map(p => ({value: p.id, label: p.name, selected: p.id === scene.picture}))};
+  const options = scene.pictures.map(p => ({value: p.id, label: p.name, selected: p.id === scene.picture, disabled: false}));
+  if (!options.some(o => o.selected)) options.unshift({value: "", label: "No picture", selected: true, disabled: true});
+  return {hidden: options.length < 2, options};
 }
 function insidePolygon(points, [x, y]) {    // even-odd ray casting, any number of points
   let inside = false;
@@ -4706,7 +4708,7 @@ const canvasPane = (() => {
     if (sig === pickerSig) return;
     pickerSig = sig;
     picker.hidden = p.hidden;
-    picker.replaceChildren(...p.options.map(o => el("option", {value: o.value, textContent: o.label, selected: o.selected})));
+    picker.replaceChildren(...p.options.map(o => el("option", {value: o.value, textContent: o.label, selected: o.selected, disabled: o.disabled})));
   }
   function draw() {
     scene = canvasScene(state, mappingList.follow(state), mappingList.drawn(state), chosen);
@@ -4729,13 +4731,13 @@ const canvasPane = (() => {
     none.textContent = !mappings ? "No Mapping in this patch" : !src ? "Nothing is wired into the Mappings' pictures"
       : scene.hidden.length === mappings ? "Every Mapping is hidden: H in the list shows one again" : "";
     overlap(mappings > 0);
-    img.hidden = !src;
+    img.hidden = src !== shown.src;         // none, or another just picked: not the last one's frame under its regions
     if (!src) { shown = {src: null, frame: -1}; return; }
     const f = inst ? inst.thumb_frame : -1;
     if (loading || f < 0 || (src === shown.src && f === shown.frame)) return;
     loading = true;
     const next = new Image();
-    next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; };
+    next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; img.hidden = scene.picture !== src; };
     next.onerror = () => { loading = false; };
     next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
   }
