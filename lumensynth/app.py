@@ -174,10 +174,12 @@ HTTP API (JSON in and out):
                               "rate", "quiet"}]} (dmx.DmxIn.monitor), or None}
   POST /api/dmx               {"settings"}: keep the DMX settings (settings.write_dmx) and listen as
                               they say; {"ok", "settings"} or {"ok": false, "error"}
-  GET  /api/shaders[?q=&hidden=1]  the Shader manager pane (shader_manager.py, #472): {"ok", "shaders":
-                              the entries the words of q are found in, each with "hidden" and
-                              "favourite" (#473; hidden ones only with hidden=1), "total": how
-                              many are listed, "hidden": how many are hidden}
+  GET  /api/shaders[?q=&hidden=1&last=1]  the Shader manager pane (shader_manager.py, #472):
+                              {"ok", "shaders": the entries the words of q are found in, each
+                              with "hidden", "favourite" (#473; hidden ones only with hidden=1)
+                              and "last_import" (#479; only those with last=1: Last import),
+                              "total": how many are listed, "hidden": how many are hidden,
+                              "last_import": how many the last import brought in (0: no filter)}
   POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
                               those modules (the Shaders folder's library.json, #473); {"ok"}
   GET  /api/used_by?id=       Used by (used_by.py, #476): what uses that module, {"ok", "patches",
@@ -1255,10 +1257,11 @@ class App:
         return {"ok": True, "module": inst.manifest.id, "name": pasted[0], "tabs": pasted[1]}
 
     @needs_host
-    def shaders(self, host, text="", hidden=False):
+    def shaders(self, host, text="", hidden=False, last=False):
         """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
-        for `text`, each marked (shader_manager.marked: hidden ones only if `hidden`), "total":
-        the count of those listed with no search, "hidden": how many are hidden}."""
+        for `text`, each marked (shader_manager.marked: hidden ones only if `hidden`, only the last
+        import's if `last`), "total": the count of those listed with no search, "hidden": how many
+        are hidden, "last_import": how many of those offered the last import brought in (#479)}."""
         with host.lock:                     # built again only after a rescan or an add (Registry.revision)
             key = (id(host.registry), host.registry.revision, host.folder)
             if self._shaders is None or self._shaders[0] != key:
@@ -1266,9 +1269,10 @@ class App:
                 self._shaders = (key, shader_manager.entries(host.registry, where))
             found = self._shaders[1]
         marks = shader_folders.marks(shader_folders.root(host.folder)) if host.folder is not None else shader_folders.NO_MARKS
-        listed = shader_manager.marked(found, marks, hidden)
+        listed = shader_manager.marked(found, marks, hidden, last)
         return {"ok": True, "shaders": shader_manager.search(listed, text), "total": len(listed),
-                "hidden": sum(e["id"] in marks["hidden"] for e in found)}
+                "hidden": sum(e["id"] in marks["hidden"] for e in found),
+                "last_import": sum(e["id"] in marks["last_import"] for e in found)}
 
     @needs_host
     def used_by(self, host, module_id):
@@ -1315,7 +1319,9 @@ class App:
     def import_shaders(self, host, body=None):
         """File > Import shaders (POST /api/import_shaders): {} lists what the usual other places
         hold ({"ok", "places": shader_import.scan's, "added": the folders added to look in});
-        {"places": [ids]} copies those in and offers them ({"ok", "copied", "places", "added"});
+        {"places": [ids]} copies those in and offers them ({"ok", "copied", "imported": the module
+        ids brought in, kept as the last import (#479), "warning"? if they couldn't be, "places",
+        "added"});
         {"add_folder": path} or {"remove_folder": path} looks in a folder too, or no longer
         (scoobiekw/MagicLumenSynth#263). {"ok": false, "error", "added"} otherwise."""
         body = body or {}
@@ -1974,7 +1980,8 @@ def _handler(app):
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
             if path == "/api/shaders":
                 q = urllib.parse.parse_qs(query)
-                return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1"))
+                return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1",
+                                              q.get("last", [""])[0] == "1"))
             if path == "/api/used_by":
                 return self._json(app.used_by(urllib.parse.parse_qs(query).get("id", [""])[0]))
             if path == "/api/audio":

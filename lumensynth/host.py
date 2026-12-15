@@ -1139,15 +1139,30 @@ class Host:
     def import_shaders(self, ids=None):
         """File > Import shaders: with `ids` None, what the usual other places hold to bring in
         (shader_import.scan); else copy those places' shaders and plugins in (bring_in) and offer
-        them (rescan_plugins), returning {"copied": n}. Raises ManifestError without a settings
-        folder, OSError if a file can't be copied."""
+        them (rescan_plugins), returning {"copied": n, "imported": [the module ids read from the
+        files copied in, sorted]}. Those are kept as the last import (shader_folders.set_last_import,
+        #479) when there are any; if they can't be, {"warning": why} too. A file copied in whose
+        module id another file has already (Shadowed) isn't one of them. Raises ManifestError
+        without a settings folder, OSError if a file can't be copied."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep shaders in")
         if ids is None:
             return shader_import.scan(self.folder)
-        copied = shader_import.bring_in(self.folder, set(ids))
+        kept = []
+        copied = shader_import.bring_in(self.folder, set(ids), kept)
         self.rescan_plugins()
-        return {"copied": copied}
+        kept = {os.path.normcase(os.path.abspath(p)) for p in kept}
+        with self.lock:
+            imported = [mid for mid in self.registry.ids()
+                        if (f := self.registry.file(mid)) and os.path.normcase(os.path.abspath(f)) in kept]
+        out = {"copied": copied, "imported": imported}
+        if imported:
+            try:
+                shader_folders.set_last_import(shader_folders.root(self.folder), imported)
+            except (ValueError, OSError) as e:
+                log.warning("couldn't keep the last import: %s", e)
+                out["warning"] = f"Couldn't keep them as the last import: {e}"
+        return out
 
     def add_shader(self, filename, text, extra=None, missing=None, replace=False):
         """Keep a shader (an ISF `.fs`, a Shadertoy `.json`: its export, or shader_sources.pasted

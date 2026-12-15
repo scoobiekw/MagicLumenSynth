@@ -124,6 +124,10 @@ _Avoid_: culled, disabled, deleted (Delete sends the file to the recycle bin)
 One marked in the Shader manager to be offered first: the add menu's Shaders heading has a ★ Favourites submenu, and the add menu's search lists favourites first.
 _Avoid_: starred, pinned; favourites for the Perform view (that is the Perform view)
 
+**Last import**:
+The modules the latest File > Import shaders brought in, kept in the Shaders folder's `library.json` until the next import that brings any in. The Shader manager's Last import filter lists only them; the Import dialog's Review in Shader manager opens the pane with it on, for culling right after a big import.
+_Avoid_: new shaders, recent (a file added another way, File > Add shader, isn't in it)
+
 **Shadowed** (a shader, plugin or preset):
 A file in the Shaders folder whose module id another file already has: the first one found is the module, and the shadowed one is offered nowhere but the Shader manager's Broken list.
 _Avoid_: duplicate (two copies of one file aren't always shadowed: different names give different ids), conflict
