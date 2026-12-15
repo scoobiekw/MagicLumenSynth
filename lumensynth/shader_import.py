@@ -105,30 +105,41 @@ def _same(a, b):
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
+def _inside(a, b):
+    """Whether the folder `a` is inside the folder `b` (not b itself)."""
+    return any(_same(p, b) for p in Path(os.path.abspath(a)).parents)
+
+
 def relocate(settings, new, move=True):
     """Set the Shaders folder of the settings folder `settings` to `new` (settings.write_shaders_folder;
     "" or the default, shader_folders.default_root: the default again), making each kind's folder
     in it. move: what the old one's kinds' folders hold is moved into the new one's, each file to
     the same place under its kind (a file already there, or one that can't be moved, as a plugin
     in use, is left where it was); else the old one is left as it is and the new one starts with
-    what it holds. Returns {"root": the new one, "moved": {old path: new path}, "left": [paths]}.
-    Raises ValueError for a folder that is a file, or inside the old one, or OSError if it can't
-    be made."""
+    what it holds. The setting is kept before anything moves, so a move cut short leaves each file
+    where the setting finds it or where it was. Returns {"root": the new one, "moved": {old path:
+    new path}, "left": [paths]}. Raises ValueError for a folder that is a file, or inside the old
+    one, or one File > Import shaders looks in (or holding one: its copies would be found again by
+    the next look), or OSError if it can't be made."""
     settings = Path(settings)
     old = shader_folders.root(settings)
     text = str(new or "").strip().strip('"')
     default = shader_folders.default_root(settings)
-    new = Path(os.path.abspath(text)) if text else Path(os.path.abspath(default))
+    new = Path(os.path.abspath(text)) if text and not _same(text, default) else default    # the default as folders() gives it
     out = {"root": str(new), "moved": {}, "left": []}
     if _same(new, old):
         return out
     if new.exists() and not new.is_dir():
         raise ValueError(f"{new} is a file, not a folder")
-    old_abs = Path(os.path.abspath(old))
-    if any(_same(p, old_abs) for p in new.parents):
+    if _inside(new, old):
         raise ValueError(f"{new} is inside the Shaders folder it would move from ({old}): pick a folder outside it")
+    for looked in [Path(f) for f in read_folders(settings, "import")] + [p[2] for p in places()]:
+        if _same(new, looked) or _inside(new, looked) or _inside(looked, new):
+            raise ValueError(f"File > Import shaders looks in {looked}: pick a Shaders folder outside it, "
+                             "and not holding it, or its copies would be found again")
     for k in shader_folders.KINDS:
         (new / k).mkdir(parents=True, exist_ok=True)
+    write_shaders_folder(settings, None if new == default else new)
     if move:
         for k in shader_folders.KINDS:
             src = old / k
@@ -136,15 +147,20 @@ def relocate(settings, new, move=True):
                 continue
             for f in sorted(p for p in src.rglob("*") if p.is_file()):
                 dst = new / k / f.relative_to(src)
+                there = dst.exists()
                 try:
                     if _move(f, dst):
                         out["moved"][str(f)] = str(dst)
                         continue
                 except OSError as e:
                     log.warning("left %s where it is: %s", f, e)
+                    if not there and dst.exists() and f.exists():    # copied to another drive, not deleted (in use)
+                        try:
+                            dst.unlink()
+                        except OSError:
+                            pass
                 out["left"].append(str(f))
             _prune(src)
-    write_shaders_folder(settings, None if _same(new, default) else new)
     return out
 
 

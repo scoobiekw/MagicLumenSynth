@@ -3,6 +3,7 @@ settings folder, its subfolders nested submenus of the add menu's Shaders, the o
 in, and File > Import shaders copying in from the usual other places."""
 import json
 import os
+import shutil
 import sys
 import zipfile
 
@@ -18,6 +19,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import ffgl_sources  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
+from lumensynth import settings as settings_module  # noqa: E402
 from lumensynth import shader_folders  # noqa: E402
 from lumensynth import shader_import  # noqa: E402
 
@@ -298,6 +300,37 @@ def test_a_shaders_folder_wont_be_a_file_or_inside_the_one_it_moves_from(tmp_pat
     assert shader_folders.root(settings) == settings / "Shaders"
 
 
+def test_a_shaders_folder_wont_overlap_a_folder_import_shaders_looks_in(places, tmp_path):
+    settings = tmp_path / "settings"
+    added = tmp_path / "Packs"
+    added.mkdir()
+    settings_module.add_folder(settings, "import", str(added))
+    for clash in (added, added / "Shaders", tmp_path / "Downloads" / "Shaders", tmp_path):
+        with pytest.raises(ValueError, match="Import shaders looks in"):
+            shader_import.relocate(settings, str(clash))
+    assert shader_folders.root(settings) == settings / "Shaders"
+
+
+def test_a_file_that_wont_move_stays_only_where_it_was(tmp_path, monkeypatch):
+    """Moved to another drive, a plugin in use is copied, then can't be deleted: the copy goes."""
+    settings, other = tmp_path / "settings", tmp_path / "Other"
+    busy = shader_folders.folders(settings)["FFGL"] / ("Busy" + PLUGIN)
+    write(busy, "MZ plugMain")
+    write(shader_folders.folders(settings)["ISF"] / "Glow.fs", FLAT % "0.5")
+    real = shutil.move
+
+    def move(src, dst):
+        if src.endswith("Busy" + PLUGIN):
+            shutil.copy2(src, dst)
+            raise PermissionError("in use")
+        return real(src, dst)
+    monkeypatch.setattr(shutil, "move", move)
+    out = shader_import.relocate(settings, str(other))
+    assert out["left"] == [str(busy)] and busy.is_file() and not (other / "FFGL" / busy.name).exists()
+    assert list(out["moved"].values()) == [str(other / "ISF" / "Glow.fs")]
+    assert shader_folders.root(settings) == other
+
+
 def test_loose_files_are_sorted_only_in_the_default_shaders_folder(tmp_path):
     settings, mine = tmp_path / "settings", tmp_path / "Mine"
     write(mine / "notes.fs", FLAT % "0.5")                                   # the performer's, as they keep it
@@ -353,6 +386,8 @@ def test_shaders_imported_into_a_shaders_folder_set_are_found_after_it_moves(ctx
         assert [i["module"] for i in submenu(shaders, "MilkDrop")] == ["milkdrop_wave"]
         [(_, image)] = host.registry.get("isf_glow").shader.imported         # read where it is now
         assert image == str(second / "ISF" / "Downloads" / "red.png")
+        [glow] = [i for i in host.graph.instances.values() if i.manifest.id == "isf_glow"]
+        assert glow.manifest.shader.imported[0][1] == image                   # the running one too
     with make_host(ctx, settings) as host:                                  # the next start: the patch, from the new folder
         host.load_patch(saved)
         assert sorted(i.manifest.id for i in host.graph.instances.values()) == sorted(ids)

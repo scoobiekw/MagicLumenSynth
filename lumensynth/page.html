@@ -2905,7 +2905,8 @@ const menubar = (() => {
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value}});   // "" is refused, not 0
       const saved = "Saved. The frame rate, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.";
-      if (r.ok && sf && shaders.input.value.trim() !== sf.path) return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
+      if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
+        return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
       show();
@@ -2924,6 +2925,13 @@ const menubar = (() => {
     };
     const show = () => dialog("Settings", box, [["Save", save], ["Reset to defaults", defaults], ["Cancel", null]]);
     show();
+  }
+  // Whether two folder paths name one folder, as far as their text says: Windows' ignore case, and
+  // a trailing separator or quotes around one change nothing.
+  function samePath(a, b) {
+    const windows = /^[A-Za-z]:|^\\\\/.test(b);       // a drive letter or a share: Windows' path
+    const norm = p => { p = p.replace(/^"|"$/g, "").replace(/[\\/]+$/, ""); return windows ? p.toLowerCase().replace(/\//g, "\\") : p; };
+    return norm(a) === norm(b);
   }
   // A new Shaders folder (settingsDialog): move what the old one holds into it, or leave that
   // where it is and start with what the new one holds; then the shaders are looked for there.

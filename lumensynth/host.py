@@ -1094,7 +1094,10 @@ class Host:
             if self._own_shader_dirs:
                 self.registry.shader_dirs = tuple(shader_sources.shader_dirs(self.folder))
             self.registry.rescan(fresh=True)    # the files the modules were read from moved
-        self._replace_placeholders()
+        if out["moved"] and self.graph is not None and any(i.manifest.hosted for i in self.graph.instances.values()):
+            self.apply_edits([])                # its shaders and plugins read their files (images, textures) where they are now
+        else:
+            self._replace_placeholders()
         self._changed()
         return {"root": out["root"], "moved": len(out["moved"]), "left": out["left"]}
 
