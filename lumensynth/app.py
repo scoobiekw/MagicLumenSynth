@@ -297,6 +297,7 @@ import socketserver
 import threading
 import time
 import urllib.parse
+import weakref
 import webbrowser
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
@@ -316,6 +317,7 @@ from . import mapping as mapping_module
 from . import menu
 from . import mesh as mesh_module
 from . import node_graph
+from . import page_state
 from . import quality
 from . import scan as scan_module
 from . import settings
@@ -661,6 +663,8 @@ class App:
         self.patches = store.Library(os.path.join(folder, PATCHES))
         self.patch_name = None                  # the running patch's name in the library, if it has one
         self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
+        self.posts = 0                          # counts the pages' posts other than control messages (page_state.py)
+        self._kept, self._deltas = page_state.Kept(), page_state.Deltas()   # the page's poll (poll_state)
         self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
         self.viewer_feed = ViewerFeed(self.fps)     # Viewer panes' pictures (viewer_feed.py)
         self.updater = Updater.for_this_app(folder)    # the update check; __main__ starts it at launch
@@ -1093,12 +1097,36 @@ class App:
         ctx["pane_names"] = names
         return menu.build(str(window or layout.MAIN), ctx)
 
-    def state(self):
+    def state(self, kept=None):
+        """The state as the page shows it (GET /api/state; the module docstring). kept
+        (page_state.Kept): the page's poll, which keeps the slow parts between polls and reads
+        only what moves by itself every time (poll_state); without it everything is built now."""
+        kept = kept or page_state.Fresh()
         host = self.host
-        if host is None or host.graph is None:          # no GL, or the app is stopping
+        graph = host.graph if host is not None else None
+        if graph is None:                               # no GL, or the app is stopping
             return {"host_error": self.host_error, "instances": [], "frame": self.frame,
                     "interface": dict(self.interface), "mouse": dict(self.mouse)}
-        status, patch = host.status(), host.patch()
+        kept.begin((weakref.ref(host), host.revision, weakref.ref(graph)), (self.posts, store.writes()))
+        try:
+            return self._state(host, kept)
+        finally:
+            kept.end()
+
+    def poll_state(self, since=None):
+        """GET /api/state?since=<token>: what changed in the state since the poll that gave the
+        page `token` (page_state.Deltas.since; everything for a token that isn't this app's, or
+        none). The page's poll: an unchanged one costs a fraction of a millisecond
+        (scoobiekw/MagicLumenSynth#508)."""
+        with self._deltas.lock:                 # one poll at a time: the main window's, a pane window's
+            self._deltas.update(self.state(self._kept))
+            return self._deltas.since(since)
+
+    def _state(self, host, kept):
+        """state()'s work with a host. Slow parts (kept.slow, kept.listed) are what tells the
+        host's listeners, or a page's post, when it changes; everything else is read now."""
+        status, patch = host.status(), kept.slow("patch", host.patch)
+        outputs = self.outputs(host)
         instances = []
         for raw in patch["instances"]:
             inst = host.graph.instances.get(raw["id"])      # None if a patch loaded since patch()
@@ -1109,7 +1137,6 @@ class App:
             player = next((s for s in inst.services if isinstance(s, MediaService)), None) if inst else None
             ptz = next((s for s in inst.services if isinstance(s, PtzService)), None) if inst else None
             listens = next((s for s in inst.services if isinstance(s, AudioInService)), None) if inst else None
-            now = host.graph.values(inst) if inst else {}
             system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name, "module_id": m.id,
                               **({"about": [list(a) for a in m.about]} if m.about else {}),
@@ -1124,8 +1151,8 @@ class App:
                               "bypassed": bool(inst is not None and host.graph.bypassed(inst)),
                               "output": status["outputs"].get(raw["id"]),
                               "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,
-                              **({"names_output": "output", "outputs": [{"name": o, "label": name} for o, name in
-                                                                         self.outputs(host)]} if inst and is_viewer(inst) else {}),
+                              **({"names_output": "output", "outputs": [{"name": o, "label": name} for o, name in outputs]}
+                                 if inst and is_viewer(inst) else {}),
                               **({"full_screen": True, "names_display": "display",
                                   "displays": host.sends.screens.display_list()} if full_screen else {}),
                               **({"source": status["sources"].get(raw["id"]),
@@ -1138,13 +1165,8 @@ class App:
                                  if listens else {}),
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
-                              "params": [{**parameter(p, raw["params"].get(p.id, now.get(p.id, p.default)),
-                                                      inst.values if inst else None),
-                                          **({"memory": _history_memory(host, inst)}
-                                             if inst is not None and p is HISTORY_PRECISION else {})}
-                                         for p in (inst.manifest if inst else m).parameters],   # rows grown
-                                                                # (one following the host: the host's)
-                              "presets": host.presets.names(m.id),
+                              "params": self._params(host, inst, m, raw, kept),
+                              "presets": kept.listed(("presets", m.id), functools.partial(host.presets.names, m.id)),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"])} if inst and is_bus_router(inst) else {}),
                               **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {}),
@@ -1152,32 +1174,61 @@ class App:
                                  if inst and mapping_module.is_mapping(inst) else {}),
                               **({"layers": self._layers(host, raw["id"])} if inst and is_compositor(inst) else {}),
                               **({"combine": host.combine(raw["id"])} if inst and combine_module.is_combine(inst) else {})})
+        usb = self.usb_midi
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
                 "link": status["link"], "blackout": status["blackout"], "transport": status["transport"],
-                "instances": instances, "triggers": host.triggers(),
+                "instances": instances, "triggers": kept.slow("triggers", host.triggers),
                 "measures": [m for m in host.measures() if not m["name"].startswith(DMX_MEASURES)],
                 "dmx": self.dmx_state(),
-                "outputs": [{"id": o, "name": name} for o, name in self.outputs(host)],
+                "outputs": [{"id": o, "name": name} for o, name in outputs],
                 "frame": self.frame, "fps": dict(self.meter.status(), setting=self.setting()),
-                "group_library": host.group_library.listing(),
-                "mappings": host.mapping_names(),
-                "patches": self.patches.names(), "patch_name": self.patch_name,
-                "unsaved": host.unsaved(patch),
+                "group_library": kept.listed("group_library", host.group_library.listing),
+                "mappings": kept.listed("mappings", host.mapping_names),
+                "patches": kept.listed("patches", self.patches.names), "patch_name": self.patch_name,
+                "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
-                "layout": host.layout(), "interface": dict(self.interface), "mouse": dict(self.mouse), "selection": dict(self.selection), "graph": node_graph.describe(host),
-                "history": host.history(), "perform": host.perform(),
+                "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
+                "mouse": dict(self.mouse), "selection": dict(self.selection),
+                "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
+                "history": host.history(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
                         "oscquery": self.oscquery.status() if self.oscquery else None}
                 if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
-                         "usb_midi": dict(self.usb_midi.status(), ports=self.usb_midi.ports())
-                         if self.usb_midi else None,
+                         "usb_midi": dict(usb.status(), ports=kept.listed("usb midi ports", usb.ports)) if usb else None,
                          "pads": self.gamepad.status() if self.gamepad else None,
                          "mappings": host.midi_map.mappings(), **learning_state(host.midi_map),
                          "error": host.midi_map.error}}
+
+    @staticmethod
+    def _params(host, inst, m, raw, kept):
+        """An instance's parameters as the page shows them (parameter), rows grown (one following
+        the host: the host's). Their values are read now, not from the patch `raw` is from: an
+        Auto, a PTZ camera or a plugin moves them with no word to the host's listeners. The
+        rows of a module with no modulator are kept under those values."""
+        if inst is None:                                # a patch loaded since patch()
+            return [parameter(p, raw["params"].get(p.id, p.default)) for p in m.parameters]
+        manifest, v, now, values = inst.manifest, inst.values, None, []
+        for p in manifest.parameters:
+            if p.id in v.targets and p.type != "trigger" and (not p.follows or p.id in v.overrides):
+                values.append(v.targets[p.id])              # what Host.patch gives, as it is now
+            elif p.id in raw["params"]:
+                values.append(raw["params"][p.id])
+            elif p.id in v.targets and p.type == "trigger":
+                values.append(v.targets[p.id])              # what Values.now gives a Trigger
+            else:                                           # one following the host
+                now = host.graph.values(inst) if now is None else now
+                values.append(now.get(p.id, p.default))
+
+        def rows():
+            return [{**parameter(p, value, v), **({"memory": _history_memory(host, inst)} if p is HISTORY_PRECISION else {})}
+                    for p, value in zip(manifest.parameters, values)]
+        if v.mods or manifest.plugin is not None or HISTORY_PRECISION in manifest.parameters:
+            return rows()           # a modulated value moves every frame; a plugin renames its own; memory in use
+        return kept.memo(("params", inst.id), (manifest, values, dict(v.ranges)), rows)
 
     def viewer_state(self, host):
         """The patch's Viewers as the page shows them: [{"id", "name", "follows", "follows_label"
@@ -2067,7 +2118,8 @@ def _handler(app):
             if path == "/api/config":
                 return self._json(app.config())
             if path == "/api/state":
-                return self._json(app.state())
+                since = urllib.parse.parse_qs(query, keep_blank_values=True).get("since")
+                return self._json(app.state() if since is None else app.poll_state(since[0]))
             if path == "/api/menu":
                 return self._json(app.menu(urllib.parse.parse_qs(query).get("window", [None])[0]))
             if path == "/api/update":
@@ -2132,6 +2184,8 @@ def _handler(app):
             except ValueError:
                 return self._json({"ok": False, "error": "send a JSON object"}, 400)
             path = self.path.split("?")[0]
+            if path != "/api/control":
+                app.posts += 1                  # the next poll builds the state's slow parts again
             if path == "/api/control":
                 args = body.get("args", [])
                 return self._json(app.control(body.get("address", ""), args if isinstance(args, list) else [args]))

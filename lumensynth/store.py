@@ -17,6 +17,13 @@ MAX_NAME = 64
 _BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 _RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$", re.IGNORECASE)    # Windows' device names
 EXT = ".json"
+_writes = [0]
+
+
+def writes():
+    """How many documents this process has written or removed here: a list of names kept from
+    before the last one may be out of date (page_state.py)."""
+    return _writes[0]
 
 
 def write_json(path, doc):
@@ -26,6 +33,7 @@ def write_json(path, doc):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(doc, f, indent=2)
     os.replace(tmp, path)
+    _writes[0] += 1
 
 
 def read_json(path, default=None):
@@ -104,4 +112,5 @@ class Library:
         if found is None:
             return False
         os.remove(self._path(found))
+        _writes[0] += 1
         return True

@@ -65,10 +65,12 @@ its layout place, as one live edit: one step of the node graph's Undo (graph_his
 BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_box").
 """
 import copy
+import weakref
 
 from . import group_library
 from . import groups as groups_module
 from . import looks
+from . import page_state
 from . import shader_folders
 from .manifest import KINDS
 from .manifest import ManifestError
@@ -110,13 +112,17 @@ def _ports(ports):
     return [{"id": p.id, "kind": p.kind, "name": p.name} for p in ports]
 
 
-def describe(host):
-    """The running patch as the graph pane shows it (see the module docstring)."""
+def describe(host, kept=None):
+    """The running patch as the graph pane shows it (see the module docstring). kept
+    (page_state.Kept): the page's poll keeps the costly parts, the menu and the layout, under
+    what they were built from."""
+    kept = kept or page_state.Fresh()
     with host.lock:
-        graph = host.graph
+        graph, registry = host.graph, host.registry
+        offered, menu = kept.listed("graph menu", lambda: _menu(host, registry),
+                                    (weakref.ref(registry), registry.revision))
         if graph is None:
-            offered = modules(host.registry)
-            return {"instances": [], "wires": [], "modules": offered, "menu": add_menu(offered, _where(host), _library(host), _marks(host)),
+            return {"instances": [], "wires": [], "modules": offered, "menu": menu,
                     "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": []}
         boxes, wires = [], []
         for inst in graph.instances.values():
@@ -131,12 +137,25 @@ def describe(host):
                 kind = next((p.kind for p in graph.instances[src].manifest.outputs if p.id == out), None)
                 wires.append({"from": [src, out], "to": [inst.id, port], "kind": kind,
                               "feedback": (inst.id, port) in graph.feedback})
-        for b, place in zip(boxes, places(boxes, wires)):
-            b["place"] = place
+        laid = kept.memo("graph places", _placed_from(boxes, wires), lambda: places(boxes, wires))
+        for b, place in zip(boxes, laid):
+            b["place"] = list(place)
         shown = _groups(groups_module.of(host.fields), boxes)
-        offered = modules(host.registry)
-        return {"instances": boxes, "wires": wires, "modules": offered, "menu": add_menu(offered, _where(host), _library(host), _marks(host)),
+        return {"instances": boxes, "wires": wires, "modules": offered, "menu": menu,
                 "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": shown}
+
+
+def _menu(host, registry):
+    """describe()'s "modules" and "menu"."""
+    offered = modules(registry)
+    return offered, add_menu(offered, _where(host), _library(host), _marks(host))
+
+
+def _placed_from(boxes, wires):
+    """Everything places() reads of describe()'s boxes and wires: equal, the places are the same."""
+    return ([(b["id"], b["category"], b["position"], [p["id"] for p in b["inputs"]],
+              [p["id"] for p in b["fields"]], [p["id"] for p in b["outputs"]]) for b in boxes],
+            [(w["from"], w["to"], w["feedback"]) for w in wires])
 
 
 def _groups(records, boxes):
