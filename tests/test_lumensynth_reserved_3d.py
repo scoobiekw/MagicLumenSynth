@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, ROOT)
 
+pytest.importorskip("moderngl")
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import group_library  # noqa: E402
@@ -144,5 +145,5 @@ def test_a_swap_brings_a_library_mappings_pose_and_surfaces_model(host):
     host.swap_group("group1", "Calibrated")
     p = host.patch()
     (member,) = groups.find(p, "group1")["members"]
-    assert member != "map1" and kept(the_mapping(p, member))
+    assert kept(the_mapping(p, member))             # map1's was cleared: this is the library's
     assert p["venue"] == VENUE

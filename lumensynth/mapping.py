@@ -28,8 +28,8 @@ together (map_weld). `keystone` is the Mapping's keystone frame (#305, #314): fo
 output, as a pin's, that the last map_keystone left; absent, the output's corners (frame()).
 Fields this build doesn't read are kept as they are. Two of those names are reserved for 3D
 mapping (#290, "Ready for 3D"; docs/adr/0011), kept as they are and not read yet: a mapping's
-`projector`, its projector pose (position, orientation and lens), which as calibration mapping
-files carry; and a surface's `model`, {"model", "part"}, the part of a venue model it is cut
+`projector`, its projector pose (position, orientation and lens), which mapping files carry, as it
+is calibration; and a surface's `model`, {"model", "part"}, the part of a venue model it is cut
 from, with which `from` will be that part's UV outline and `to` a correction on top of the
 projection. tests/test_lumensynth_reserved_3d.py proves every path keeps them.
 
