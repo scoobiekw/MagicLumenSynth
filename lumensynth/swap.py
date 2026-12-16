@@ -66,6 +66,9 @@ def swap_edits(patch, gid, doc, name=None):
     new = next(e for e in placed if e.get("op") == groups_module.GROUP)
     placed_id = new["id"]
     new.update({"id": gid, "name": group.get("name") or readable(gid)})
+    new.pop(short_labels.FIELD, None)                       # its short label: the Group's own, not the library's
+    if short_labels.own(group):
+        new[short_labels.FIELD] = short_labels.own(group)
     if at is not None:
         new["position"] = list(at)
     for e in placed:
@@ -84,8 +87,6 @@ def swap_edits(patch, gid, doc, name=None):
     for inst in patch["instances"]:
         if inst["id"] in rewired and isinstance(inst.get("order"), list) and inst["order"]:
             batch.append({"op": ORDER_OP, "id": inst["id"], "order": list(inst["order"])})
-    if short_labels.own(group):                             # the Group's own short label stays
-        batch.append({"op": short_labels.OP, "id": gid, short_labels.FIELD: short_labels.own(group)})
     return batch
 
 

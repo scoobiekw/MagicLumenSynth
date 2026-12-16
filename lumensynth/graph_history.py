@@ -108,6 +108,8 @@ def label(before, edits, after=None):
     if marked is not None:
         return marked
     ops = [e.get("op") for e in edits]
+    if set(ops) == {"rename", short_labels.OP} and len({str(e.get("id", "")).lower() for e in edits}) == 1:
+        ops = ["rename"] * len(edits)               # a name and its short label (the node graph's rename)
     one = len(set(ops)) == 1
     if one and ops[0] in ("add_instance", "insert_instance"):
         if len(edits) > 1:

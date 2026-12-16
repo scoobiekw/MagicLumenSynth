@@ -46,6 +46,7 @@ import os
 from . import edits as edits_module
 from . import groups as groups_module
 from . import looks
+from . import short_labels
 from .edits import ADD_WIRE_OP
 from .edits import MARK
 from .manifest import ManifestError
@@ -107,6 +108,7 @@ def from_clip(clip, name, description=""):
     return {"format": FORMAT, "name": _last(name), "description": str(description or "").strip(), "revision": 1,
             "instances": clip["instances"], "wires": clip["wires"],
             GROUP: {"name": record.get("name") or _last(name),
+                    **({short_labels.FIELD: short_labels.own(record)} if short_labels.own(record) else {}),
                     "ports": copy.deepcopy(record.get("ports", [])),
                     "controls": copy.deepcopy(record.get("controls", []))}}
 
@@ -147,7 +149,8 @@ def to_clip(doc, name=None):
                 and isinstance(g.get("controls", []), list)):
             raise ManifestError("a Group's record has its name, ports and Controls")
         record = {"name": g.get("name") or _last(shown or "Group"), "ports": g.get("ports", []),
-                  "controls": g.get("controls", [])}
+                  "controls": g.get("controls", []),
+                  **({short_labels.FIELD: short_labels.own(g)} if short_labels.own(g) else {})}
     elif isinstance(doc.get("output"), list) and len(doc["output"]) == 2:       # a Look
         output = doc["output"]
         record = {"name": _last(shown or "Look"), "controls": [],

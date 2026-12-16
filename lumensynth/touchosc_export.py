@@ -1255,7 +1255,7 @@ class _Patch:
         self.wires = patch.get("wires", [])
         self.control_names = {tuple(c["param"]): str(c.get("name") or groups.readable(c["id"]))
                               for g in self.groups for c in g.get("controls", [])}
-        self.boxes = short_labels.of_patch(patch)
+        self.short_of = short_labels.labels(short_labels.of_patch(patch), self.groups, patch.get("name"))
 
     def named(self, ip):
         """A Control's parameter (instance, parameter)'s label as feedback sends it (Host._labels):
@@ -1271,7 +1271,7 @@ class _Patch:
 
     def short(self, iid):
         """An instance's or Group's short label (#581), as feedback sends it (Host._short_labels)."""
-        return short_labels.label(iid, self.boxes, self.groups, self.patch.get("name")) or iid
+        return self.short_of.get(iid, iid)
 
     def shorts(self, ids):
         """The `follow` names (followed) of each id's short label, None for none: (its feedback
@@ -1785,12 +1785,18 @@ def plan(patch, instances):
 
 class _Followed(str):
     """A tab's text that is a Group's short label: `follow` its name for followed(), (feedback
-    address, the short label, ""), so the tab relabels when the short label changes (#581)."""
+    address, the short label, ""), so the tab relabels when the short label changes (#581);
+    `name`, the Group's name, which a Perform view level may be named after."""
 
-    def __new__(cls, text, follow):
+    def __new__(cls, text, follow, name):
         out = super().__new__(cls, text)
-        out.follow = follow
+        out.follow, out.name = follow, name
         return out
+
+
+def _names(tab, text):
+    """Whether a tab's text (or, for a Group's tab, the Group's name) is `text`, ignoring case."""
+    return text.lower() in (tab.lower(), getattr(tab, "name", "").lower())
 
 
 def _group_tab(pp, g, k):
@@ -1798,7 +1804,7 @@ def _group_tab(pp, g, k):
     continuing it numbered ("Logo 2"), which keeps what it was exported with."""
     if k:
         return f"{pp.short(g['id'])} {k + 1}"
-    return _Followed(pp.short(g["id"]), pp.shorts([g["id"]])[0])
+    return _Followed(pp.short(g["id"]), pp.shorts([g["id"]])[0], str(g.get("name") or ""))
 
 
 def _tab_text(text, longest=9):
@@ -1990,9 +1996,10 @@ def _drawn(pp, page, item, frame, colour):
     if kind == "take":
         return _button_nodes(name, slot, frame, colour, text_inside=True)
     if kind == "head":
-        text = _head_text(pp, slot)                 # following each tab's short label (#581)
-        return [label(f"{name}_group", text, frame, 12,
-                      follow=followed([pp.shorts([None if ip is None else ip[0].id for ip in slot.params])], [text]))]
+        text = _head_text(pp, slot)                 # following each tab's short label (#581) where it ends
+        names = pp.shorts([None if ip is None else ip[0].id for ip in slot.params])     # with the text drawn
+        ends = all(n is None or n[1].lower().endswith(text.lower()) for n in names)    # ("S1 colour": "Colour")
+        return [label(f"{name}_group", text, frame, 12, follow=followed([names], [text]) if ends else None)]
     if kind == "bypass":
         return _button_nodes(name, slot, frame, colour, text_inside=True)        # its page's colour, as the rig's
     head = _head_text(pp, slot)
@@ -2071,7 +2078,7 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
                 overflow.append(s)
             continue
         free = [k for k in range(len(tabs)) if k not in under and k not in columns]
-        k = next((k for k in free if tabs[k][0].lower() == s.text.lower()), None)
+        k = next((k for k in free if _names(tabs[k][0], s.text)), None)
         if k is None:
             ids = {ip[0].id for ip in s.present}
             playing = [k for k in range(len(tabs)) if ids & holds[k]]
@@ -2087,7 +2094,7 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
         x = MARGIN + k * step
         frame = (round(x + (step - LEVEL_W) / 2), LEVEL_Y, LEVEL_W, level_h)
         out.append(_fader_nodes(s.key, s, frame, colours[k]))
-        if s.text.lower() != tabs[k][0].lower():
+        if not _names(tabs[k][0], s.text):
             out.append(label(s.key + "_name", s.text, (frame[0] - 10, LEVEL_Y + level_h - LABEL_H, LEVEL_W + 20, LABEL_H), 11))
     end = SIZE[0] - MARGIN
     if columns:

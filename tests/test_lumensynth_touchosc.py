@@ -1269,6 +1269,16 @@ def test_a_groups_tab_is_its_short_label_and_follows_it(instrument):
     assert label_shown(prop(tab, "tag"), 1, shorts_fed(instrument)) == "UVC Camera 1"   # fits: its name
 
 
+def test_a_level_named_after_its_group_stays_under_its_tab_when_the_tab_shows_a_short_label(instrument):
+    """The Perform view's "Logo" level sits under the Logo Group's tab, also once its tab reads
+    the Group's short label (#581): no name of its own under it, none spilled to a page."""
+    instrument.apply_edits([{"op": "short_label", "id": "logo", "short_label": "Lg"}])
+    blob, info = instrument_layout(instrument)
+    assert "Lg" in info["pages"] and not any(p.startswith("Perform") for p in info["pages"])
+    names = {prop(n, "name") for n in perform_group(blob).findall("children/node")}
+    assert "comp_opacity2" in names and "comp_opacity2_name" not in names
+
+
 # (Before the App tests below: an App makes and closes a GL context of its own, and on Linux the
 # module's context is no longer current after it, so a GL test placed after them can't make textures.)
 

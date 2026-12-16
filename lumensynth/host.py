@@ -1639,7 +1639,10 @@ class Host:
             if len(args) != 1 or not isinstance(args[0], str):     # /lumensynth/<instance>/short_label
                 return False, "not a short label"
             iid = name[len(PREFIX) + 1:-len(short_labels.SUFFIX)]
+            now = dict(self._short_labels()).get(SHORT_LABEL.format(instance=iid))
             try:
+                if now is not None and short_labels.text(args[0]) == now[0]:
+                    return True, ""                 # what it is already (a controller echoing feedback): kept as it is
                 self.apply_edits([{"op": short_labels.OP, "id": iid, short_labels.FIELD: args[0]}])
             except ValueError as e:
                 return False, str(e)
@@ -3758,10 +3761,9 @@ class Host:
     def _short_labels(self):
         """Each instance's and Group's short label (host locked; #581), at
         /lumensynth/<id>/short_label: its own, else its name shortened (short_labels.py)."""
-        boxes = short_labels.of_instances(self.graph.instances if self.graph else {})
-        groups = groups_module.of(self.fields)
-        return [(SHORT_LABEL.format(instance=iid), [short_labels.label(iid, boxes, groups, self.fields.get("name"))])
-                for iid in [*boxes, *(g["id"] for g in groups)]]
+        shown = short_labels.labels(short_labels.of_instances(self.graph.instances if self.graph else {}),
+                                    groups_module.of(self.fields), self.fields.get("name"))
+        return [(SHORT_LABEL.format(instance=iid), [text]) for iid, text in shown.items()]
 
     def _control_feedback(self, sent):
         """Each Group's Controls' feedback (host locked): what `sent` (controls()) has at the inner

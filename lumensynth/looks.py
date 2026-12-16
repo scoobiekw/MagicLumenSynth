@@ -22,6 +22,7 @@ import re
 
 from . import edits as edits_module
 from . import groups as groups_module
+from . import short_labels
 from .edits import ADD
 from .edits import ADD_WIRE_OP
 from .edits import readable
@@ -211,6 +212,8 @@ def _group_edits(patch, records, names, offset):
             edit = {"op": groups_module.GROUP, "ids": [names[m] for m in g["members"]], "id": gid, "name": name,
                     "ports": [{**p, "port": [names[p["port"][0]], p["port"][1]]} for p in g.get("ports", [])],
                     "controls": [{**c, "param": [names[c["param"][0]], c["param"][1]]} for c in g.get("controls", [])]}
+            if short_labels.own(g):                 # its own short label (#581) goes with it
+                edit[short_labels.FIELD] = short_labels.own(g)
         except (KeyError, TypeError, IndexError):
             raise ManifestError(f"a Group to paste has ports or Controls of boxes it hasn't: {g!r}") from None
         if _point(g.get("position")):

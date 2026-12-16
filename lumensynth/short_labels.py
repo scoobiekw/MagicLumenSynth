@@ -52,20 +52,25 @@ def _paired(words):
 
 
 def shortened(name, prefixes=()):
-    """`name` shortened (see the module's docstring): without each of `prefixes` (its Group's
-    name, what its Group's members' names share in front, the patch's name) and BRANDS in front;
-    then, still longer than LONGEST, cut at a word, a number at the end kept ("UVC 1"), or, with
-    none, each word before a number made an initial ("S1 colour") before it is cut. A first word
-    longer than LONGEST is kept whole up to twice that."""
+    """`name` shortened (see the module's docstring): without `prefixes` (its Group's name, what
+    its Group's members' names share in front, the patch's name) and BRANDS in front, the longest
+    that is in front first, each once; then, still longer than LONGEST, cut at a word, a number or
+    a letter at the end kept ("UVC 12", "Projector B"), or, with neither, each word before a
+    number made an initial ("S1 colour") before it is cut. A first word longer than LONGEST is
+    kept whole up to twice that."""
     text = " ".join(str(name).split())
-    for prefix in (*prefixes, *BRANDS):
-        rest = _without(text, " ".join(str(prefix or "").split()))
-        if rest is not None:
-            text = rest[:1].upper() + rest[1:]
+    left = {" ".join(str(p or "").split()) for p in (*prefixes, *BRANDS)} - {""}
+    while True:
+        cut = max(((p, _without(text, p)) for p in left), key=lambda c: (c[1] is not None, len(c[0])), default=None)
+        if cut is None or cut[1] is None:
+            break
+        left.discard(cut[0])
+        text = cut[1][:1].upper() + cut[1][1:]
     if len(text) <= LONGEST:
         return text
     words = text.split()
-    tail = [words.pop()] if len(words) > 1 and words[-1].isdigit() else []
+    last = words[-1]
+    tail = [words.pop()] if len(words) > 1 and (last.isdigit() or (len(last) == 1 and last.isalpha())) else []
     if not tail:
         words = _paired(words)
     room = LONGEST - sum(len(w) + 1 for w in tail)
@@ -97,25 +102,43 @@ def _shared(names):
     return " ".join(same)
 
 
-def label(iid, boxes, groups=(), patch_name=None):
+def _prefixes(iid, boxes, groups, patch_name, shared):
+    """What an instance's name drops in front: its Group's name and what its members share
+    (`shared`, {Group id: that}), or, in none, the Groups' names (a Bus router feeding one, "Side A
+    source 1"); and the patch's name."""
+    group = next((g for g in groups if isinstance(g, dict) and iid in g.get("members", [])), None)
+    if group is None:
+        return (*(g.get("name") for g in groups if isinstance(g, dict)), patch_name)
+    if group["id"] not in shared:
+        shared[group["id"]] = _shared([boxes[m][0] or m for m in group.get("members", []) if m in boxes])
+    return group.get("name"), shared[group["id"]], patch_name
+
+
+def label(iid, boxes, groups=(), patch_name=None, shared=None):
     """The short label of `iid`, an instance or a Group: its own, else its name shortened.
     `boxes`: the patch's instances, {id: (name, its dict or its extra fields)} (of_patch,
-    of_instances); `groups`: the patch's Groups (groups.of). None for neither."""
+    of_instances); `groups`: the patch's Groups (groups.of); `shared`: a dict kept between calls
+    on one patch, to work out what each Group's members share once. None for neither."""
     for g in groups:
         if isinstance(g, dict) and str(g.get("id", "")).lower() == str(iid).lower():
             return own(g) or shortened(g.get("name") or g["id"], (patch_name,))
     if iid not in boxes:
         return None
     name, record = boxes[iid]
-    if own(record):
-        return own(record)
-    group = next((g for g in groups if isinstance(g, dict) and iid in g.get("members", [])), None)
-    if group is None:                       # in none: a Group's name it starts with (a Bus router feeding one)
-        named = sorted((str(g.get("name") or "") for g in groups if isinstance(g, dict)), key=len, reverse=True)
-        front = next((n for n in named if _without(" ".join(str(name).split()), " ".join(n.split()))), None)
-        return shortened(name or iid, (front, patch_name))
-    siblings = _shared([boxes[m][0] or m for m in group.get("members", []) if m in boxes])
-    return shortened(name or iid, (group.get("name"), siblings, patch_name))
+    return own(record) or shortened(name or iid, _prefixes(iid, boxes, groups, patch_name, {} if shared is None else shared))
+
+
+def labels(boxes, groups=(), patch_name=None):
+    """{id: its short label} for every instance in `boxes` and every Group (label's)."""
+    out, shared = {}, {}
+    groups = [g for g in groups if isinstance(g, dict)]
+    owner = {m: [g] for g in groups for m in g.get("members", [])}
+    for iid, (name, record) in boxes.items():
+        out[iid] = own(record) or shortened(name or iid, _prefixes(iid, boxes, owner.get(iid, groups), patch_name, shared))
+    for g in groups:
+        if isinstance(g, dict):
+            out[g["id"]] = own(g) or shortened(g.get("name") or g["id"], (patch_name,))
+    return out
 
 
 def of_patch(patch):

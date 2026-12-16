@@ -7,13 +7,14 @@ import sys
 
 import pytest
 
+pytest.importorskip("moderngl")             # the package needs it, even for the tests without a GL context
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from lumensynth import short_labels  # noqa: E402
 from lumensynth.short_labels import shortened  # noqa: E402
 
-# --- The name shortened (no GL)
+# --- The name shortened (no GL context)
 
 
 def test_a_name_that_fits_is_its_own_short_label():
@@ -42,6 +43,16 @@ def test_a_long_name_is_cut_at_a_word_without_a_dangling_and():
 def test_a_number_at_the_end_is_kept_and_one_in_the_middle_becomes_an_initial():
     assert shortened("UVC Camera 12") == "UVC 12"
     assert shortened("Source 1 colour grade") == "S1 colour"
+
+
+def test_a_letter_at_the_end_is_kept_so_two_sides_read_apart():
+    assert shortened("Projector side A") == "Projector A"
+    assert shortened("Projector side B") == "Projector B"
+
+
+def test_the_longest_prefix_in_front_goes_first_whatever_order_they_come_in():
+    assert shortened("Side A FX loop preset", ("Side A", "Side A FX loop")) == "Preset"
+    assert shortened("Show Side A feedback", ("Side A", "", "Show")) == "Feedback"
 
 
 def test_one_long_word_is_kept_whole_up_to_twice_the_length():
@@ -76,7 +87,6 @@ def test_its_own_short_label_wins_and_is_kept_as_typed():
 
 # --- Through the Host (GL)
 
-pytest.importorskip("moderngl")
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
@@ -230,3 +240,33 @@ def test_the_node_graph_shows_each_boxs_short_label_and_whether_it_was_edited(ho
     assert (boxes["left"]["short_label"], boxes["left"]["short_label_own"]) == ("L", True)
     assert (boxes["right"]["short_label"], boxes["right"]["short_label_own"]) == ("Right", False)      # 13 characters: cut at a word
     assert (got["groups"][0]["short_label"], got["groups"][0]["short_label_own"]) == ("Moire", False)
+
+
+def test_a_controller_echoing_it_back_leaves_it_following_the_name(host, fb):
+    OscServer(host, fb).handle("/lumensynth/left/short_label", ["Left pattern"], sender="127.0.0.1")
+    assert "short_label" not in left(host) and host.history()["undo"] != "Change the short label of Moire left pattern"
+    host.apply_edits([{"op": "rename", "id": "left", "name": "Moire deck"}])
+    assert fed(host)[LEFT] == ["Deck"]
+
+
+def test_a_name_and_short_label_changed_together_are_one_rename(host):
+    host.apply_edits([{"op": "rename", "id": "left", "name": "Moire deck"},
+                      {"op": "short_label", "id": "left", "short_label": "Dk"}])
+    assert host.history()["undo"] == "Rename Moire left pattern"
+
+
+def test_a_groups_own_short_label_goes_to_the_library_and_back(host):
+    host.apply_edits([{"op": "short_label", "id": "group1", "short_label": "Mo"}])
+    doc = group_library.from_patch(host.patch(), "group1", "Wide")
+    edits, _ = group_library.place_edits(host.patch(), doc, name="Wide")
+    host.apply_edits(edits)
+    placed = [g for g in host.patch()["groups"] if g["id"] != "group1"]
+    assert [g.get("short_label") for g in placed] == ["Mo"]
+
+
+def test_a_swap_keeps_the_groups_short_label_not_the_librarys(host):
+    host.apply_edits([{"op": "short_label", "id": "group1", "short_label": "Lib"}])
+    host.group_library.save("Wide", group_library.from_patch(host.patch(), "group1", "Wide"))
+    host.apply_edits([{"op": "short_label", "id": "group1", "short_label": ""}])
+    host.swap_group("group1", "Wide")
+    assert fed(host)[GROUP] == ["Moire"] and "short_label" not in host.patch()["groups"][0]

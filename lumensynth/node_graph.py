@@ -126,13 +126,13 @@ def describe(host, kept=None):
             return {"instances": [], "wires": [], "modules": offered, "menu": menu,
                     "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": []}
         boxes, wires = [], []
-        named = short_labels.of_instances(graph.instances)
+        shorts = short_labels.labels(short_labels.of_instances(graph.instances), groups_module.of(host.fields),
+                                     host.fields.get("name"))
         for inst in graph.instances.values():
             m = inst.manifest
             position = inst.extra.get("position")
             boxes.append({"id": inst.id, "name": inst.name, "module": m.id, "version": m.version,
-                          "short_label": short_labels.label(inst.id, named, groups_module.of(host.fields),      # (#581)
-                                                            host.fields.get("name")),
+                          "short_label": shorts[inst.id],       # (#581)
                           "short_label_own": short_labels.own(inst.extra) is not None,
                           "category": category(m),
                           "position": list(position) if isinstance(position, list) else None,
@@ -145,7 +145,7 @@ def describe(host, kept=None):
         laid = kept.memo("graph places", _placed_from(boxes, wires), lambda: places(boxes, wires))
         for b, place in zip(boxes, laid):
             b["place"] = list(place)
-        shown = _groups(groups_module.of(host.fields), boxes, host.fields.get("name"))
+        shown = _groups(groups_module.of(host.fields), boxes, shorts)
         return {"instances": boxes, "wires": wires, "modules": offered, "menu": menu,
                 "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": shown}
 
@@ -163,7 +163,7 @@ def _placed_from(boxes, wires):
             [(w["from"], w["to"], w["feedback"]) for w in wires])
 
 
-def _groups(records, boxes, patch_name=None):
+def _groups(records, boxes, shorts):
     """describe()'s "groups" (see the module docstring), and each box's "group" set."""
     by_id = {b["id"]: b for b in boxes}
     for b in boxes:
@@ -187,7 +187,7 @@ def _groups(records, boxes, patch_name=None):
         place = list(position) if isinstance(position, list) else (
             [min(p[0] for p in drawn), min(p[1] for p in drawn)] if drawn else [0, 0])
         out.append({"id": g["id"], "name": g.get("name", g["id"]), "members": members,
-                    "short_label": short_labels.label(g["id"], {}, [g], patch_name), "short_label_own": short_labels.own(g) is not None,
+                    "short_label": shorts.get(g["id"], g["id"]), "short_label_own": short_labels.own(g) is not None,
                     "inputs": sides["in"], "outputs": sides["out"],
                     "controls": [{"id": c["id"], "name": c.get("name", c["id"]), "param": list(c["param"]),
                                   "address": f"{PREFIX}/{g['id']}/{c['id']}"} for c in g.get("controls", [])],
