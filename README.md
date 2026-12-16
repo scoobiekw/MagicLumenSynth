@@ -209,6 +209,14 @@ settings folder, for every layout exported from then on). Nothing is dropped for
 have no control on it, and it says what it left out. Right-click any parameter > Copy OSC address
 for one to add by hand.
 
+**Straight to TouchOSC, with nothing to export.** File > Settings > TouchOSC > **Serve to TouchOSC**
+serves that same layout to TouchOSC as TouchOSC's own editor does (off by default; TCP port 6667, as
+the editor's 6666 plus one, so both can run on one computer). In TouchOSC on the tablet, under
+**Connections → Editor**, pick **MagicLumenSynth on <computer>** (it lists itself as the editor does)
+or type this computer's address and the port, and the layout loads. While it stays connected, a name
+or colour changed here changes on the tablet at once, and a control added or taken away sends it the
+whole layout again. The settings line says which tablets are connected.
+
 **Ports.** In TouchOSC, under **Connections → OSC**, set connection 1 to **UDP**, Host = the IP
 address of the computer running MagicLumenSynth, Send Port = **9010**, Receive Port = **9011**.
 Or press **Browse** beside Host: MagicLumenSynth lists itself on the network (Bonjour/Zeroconf,
@@ -315,6 +323,7 @@ frames resume (`lumensynth/stall.py`).
 | `.github/workflows/host-release.yml` | Builds the Mac apps (and checks the Windows exe) for each release, and the Mac apps for pull requests that change their build |
 | `lumensynth/touchosc/MagicLumenSynth.tosc` / `tools/touchosc_layout.py` | The TouchOSC layout for the starter rig, and the script that writes it |
 | `lumensynth/touchosc_export.py` | TouchOSC building blocks, and the layout for the running patch (File > Export TouchOSC layout for this patch) |
+| `lumensynth/touchosc_wire.py` / `lumensynth/touchosc_serve.py` | That layout as TouchOSC's editor sends it (MessagePack), and the server that sends it to TouchOSC (File > Settings > TouchOSC > Serve to TouchOSC) |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
 | `tools/list_displays.py` | Pre-flight for projectors: the displays as the projector windows number them, with size, refresh and scaling, and what would get in the way of a blend |

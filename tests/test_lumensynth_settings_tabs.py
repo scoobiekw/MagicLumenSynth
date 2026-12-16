@@ -18,12 +18,13 @@ from lumensynth import touchosc_palette  # noqa: E402
 from lumensynth.app import App as InProcess  # noqa: E402
 
 SECTIONS = ["Ports", "OSC feedback goes to", "Clock sources", "Frame rate", "Quality", "Blackout", "Keys",
-            "History memory", "Shaders folder", "Colour palette"]
+            "History memory", "Shaders folder", "Colour palette",
+            "Serve to TouchOSC"]
 # every field the dialog had before its tabs, by id
 FIELDS = ["port_http", "port_osc", "port_feedback", "port_rtpmidi", "port_oscquery", "feedbackTargets", "sources",
           "frameRate", "headroom", "quality", "blackoutBeats", "settingsKeys", "historyBudget", "shadersFolder",
           "toscPalette", "tosc_layers1", "tosc_layers13", "tosc_slots10", "tosc_master", "tosc_perform", "tosc_setup",
-          "toscRig"]
+          "toscRig", "toscServe", "toscServePort", "toscServeNow"]
 
 DOM = """
 class ClassList { constructor() { this.s = new Set(); } add(c) { this.s.add(c); } remove(c) { this.s.delete(c); }
@@ -97,7 +98,7 @@ def test_every_section_and_field_is_in_exactly_one_tab(tmp_path):
     assert {p["tab"]: p["sections"] for p in r["panels"]} == {
         "Connections": ["Ports", "OSC feedback goes to", "Clock sources"], "Rendering": ["Frame rate", "Quality"],
         "Performing": ["Blackout", "Keys"], "Files and memory": ["History memory", "Shaders folder"],
-        "TouchOSC": ["Colour palette"]}
+        "TouchOSC": ["Colour palette", "Serve to TouchOSC"]}
     fields = [f for p in r["panels"] for f in p["fields"]]
     for f in FIELDS:
         assert fields.count(f) == 1, f
@@ -183,7 +184,7 @@ def palette_run(tmp_path, steps, kept=None):
     text = page()
     code = text[text.index("  async function settingsDialog("):text.index("  // File > Settings > Keys (#454")]
     st = settings_state(tmp_path)
-    st["touchosc"] = {"palette": kept or {}}
+    st["touchosc"] = {**st["touchosc"], "palette": kept or {}}
     script = (DOM + f"const ST = {json.dumps(st)};\n" + page_code("settingsTabs", "settingsTabAt")
               + "\n" + code + REPORT + "const sw = id => shown.body.all().find(e => e.id === id);\n"
               + "(async () => {\n" + steps + "\nconsole.log(JSON.stringify(out));\n})();")
@@ -210,4 +211,34 @@ await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted.touchosc);
 await settingsDialog("Colour palette"); sw("tosc_perform").value = "#010203";
 shown.actions.find(a => a[0] === "Reset to defaults")[1](); await shown.actions.find(a => a[0] === "Save")[1]();
 out.push(posted.touchosc);""")
-    assert by_button == by_reset == {"palette": rig}
+    assert by_button == by_reset == {"palette": rig, "serve": {"on": False, "port": 6667}}
+
+
+# --- File > Settings > TouchOSC: serving the layout to TouchOSC (#583, touchosc_serve.py)
+
+def serve_run(tmp_path, steps, serving):
+    text = page()
+    code = text[text.index("  async function settingsDialog("):text.index("  // File > Settings > Keys (#454")]
+    st = settings_state(tmp_path)
+    st["touchosc_serving"] = serving
+    script = (DOM + f"const ST = {json.dumps(st)};\n" + page_code("settingsTabs", "settingsTabAt")
+              + "\n" + code + REPORT + "const el = id => shown.body.all().find(e => e.id === id);\n"
+              + "(async () => {\n" + steps + "\nconsole.log(JSON.stringify(out));\n})();")
+    return node(script)
+
+
+def test_serving_says_what_it_does_now_and_saves_on_and_the_port(tmp_path):
+    said, sent, reset = serve_run(tmp_path, """
+await settingsDialog("Serve to TouchOSC");
+out.push(el("toscServeNow").textContent);
+el("toscServe").checked = true; el("toscServePort").value = "7000";
+await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted.touchosc.serve);
+await settingsDialog(); shown.actions.find(a => a[0] === "Reset to defaults")[1](); out.push([el("toscServe").checked, el("toscServePort").value]);""",
+        {"running": True, "port": 6667, "error": "", "clients": ["10.0.0.9:50000"]})
+    assert said == "Serving on port 6667, to 10.0.0.9:50000."
+    assert sent == {"on": True, "port": "7000"}
+    assert reset == [False, 6667]
+    [error] = serve_run(tmp_path, 'await settingsDialog(); out.push(el("toscServeNow").textContent);',
+                        {"running": False, "port": None, "error": "Can't serve the TouchOSC layout on TCP 6667: taken",
+                         "clients": []})
+    assert error.startswith("Can't serve")

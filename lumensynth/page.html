@@ -2283,7 +2283,7 @@ function settingsTabs() {
           {name: "Rendering", sections: ["Frame rate", "Quality"]},
           {name: "Performing", sections: ["Blackout", "Keys"]},
           {name: "Files and memory", sections: ["Shaders folder", "History memory"]},
-          {name: "TouchOSC", sections: ["Colour palette"]}];
+          {name: "TouchOSC", sections: ["Colour palette", "Serve to TouchOSC"]}];
 }
 // The tab File > Settings opens at: the one holding `section` when that names one (a place that
 // points at it: File > Settings > Clock sources), else `kept`, the one opened last, while it is
@@ -3319,7 +3319,8 @@ const menubar = (() => {
   // fades over (settings.read_blackout), which take effect at once. Last, the Shaders folder
   // (Host.shaders_folder, scoobiekw/MagicLumenSynth#266): a new one asks whether to move what the
   // old one holds there (shaderFolderDialog); and the exported TouchOSC layout's colours
-  // (settings.read_touchosc). Each section is in one of the tabs (settingsTabs,
+  // (settings.read_touchosc) and serving the layout to TouchOSC (touchosc_serve.py, #583: on at
+  // once when saved). Each section is in one of the tabs (settingsTabs,
   // #494): buttons, so Tab reaches them and Enter or Space opens one. `at`, a section's name,
   // opens its tab; else the tab opened last in this browser (localStorage), else the first.
   async function settingsDialog(at) {
@@ -3481,6 +3482,31 @@ const menubar = (() => {
     rigButton.onclick = rigColours;
     section("Colour palette", pt, rigButton, Object.assign(document.createElement("p"), {textContent:
       "File > Export TouchOSC layout for this patch colours its tabs with these, each tab's level and page alike. Default: the maintainer's rig's."}));
+    // The layout served to TouchOSC (#583, touchosc_serve.py): on or off and its TCP port, in
+    // use at once; what it is doing now (st.touchosc_serving: its port, the iPads connected).
+    const serving = st.touchosc_serving, serveKept = st.touchosc.serve, serveDefault = st.touchosc_serve_default;
+    const serveOn = Object.assign(document.createElement("input"), {type: "checkbox", id: "toscServe", checked: serveKept.on});
+    const servePort = Object.assign(document.createElement("input"), {type: "number", min: 1024, max: 65535,
+      value: serveKept.port, id: "toscServePort"});
+    const serveTable = document.createElement("table");
+    tr = serveTable.insertRow();
+    tr.insertCell().textContent = "Serve";
+    tr.insertCell().append(serveOn);
+    tr.insertCell().textContent = "the running patch's layout, as TouchOSC's editor serves one";
+    tr = serveTable.insertRow();
+    tr.insertCell().textContent = "Port (TCP)";
+    tr.insertCell().append(servePort);
+    tr.insertCell().textContent = "TouchOSC's editor uses 6666";
+    const serveNow = !serving ? "Not serving: no patch is running."
+      : serving.error ? serving.error
+      : !serving.running ? "Not serving."
+      : `Serving on port ${serving.port}` + (serving.clients.length ? `, to ${serving.clients.join(", ")}.` : ": no TouchOSC connected yet.");
+    section("Serve to TouchOSC", serveTable, Object.assign(document.createElement("p"), {id: "toscServeNow", textContent: serveNow}),
+      Object.assign(document.createElement("p"), {textContent:
+        "TouchOSC loads the layout straight from here, with nothing to export: in TouchOSC, Connections > Editor, "
+        + "pick this computer (listed as MagicLumenSynth) or type its address and this port. Names and colours changed "
+        + "here follow on it at once; a control added or removed sends it the whole layout again. "
+        + `Default: off, port ${serveDefault.port}.`}));
     const palette = () => Object.fromEntries(PALETTE_ROWS.map(([key]) =>
       [key, Array.isArray(rigPalette[key]) ? swatches[key].map(el => el.value) : swatches[key][0].value]));
     box.append(error);                              // under the tabs: seen whichever is open
@@ -3492,8 +3518,9 @@ const menubar = (() => {
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value},    // "" is refused, not 0
-                                            touchosc: {palette: palette()}});
-      const saved = "Saved. The frame rate, Viewers' fps, quality, Blackout fade and history budget are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts.";
+                                            touchosc: {palette: palette(), serve: {on: serveOn.checked, port: servePort.value}}});
+      const serveError = r.touchosc_serving && r.touchosc_serving.error ? ` But: ${r.touchosc_serving.error}.` : "";
+      const saved = "Saved. The frame rate, Viewers' fps, quality, Blackout fade, history budget and TouchOSC serving are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError;
       if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
@@ -3514,6 +3541,8 @@ const menubar = (() => {
       quality.value = st.quality_default.level;
       sayQuality();
       rigColours();
+      serveOn.checked = serveDefault.on;
+      servePort.value = serveDefault.port;
       if (sf) shaders.input.value = sf.default;
       show();
     };

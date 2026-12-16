@@ -10,7 +10,9 @@ says goodbye (TTL 0) as it stops. A query from a port other than 5353 (a one-sho
 is answered to its sender, with its id and questions, as RFC 6762 6.7 says.
 
 Beside it, under the same name and host name, the OSCQuery server (oscquery.py) is advertised as
-_oscjson._tcp on its own port, so OSCQuery clients (Chataigne, ossia score) find the parameter tree.
+_oscjson._tcp on its own port, so OSCQuery clients (Chataigne, ossia score) find the parameter tree;
+and, while it serves, the TouchOSC layout server (touchosc_serve.py) as _lxeditor._tcp, as TouchOSC's
+editor advertises itself, so TouchOSC lists it among editors to connect to (Advertiser.also).
 
 No extra dependencies: the standard library's sockets and a little of DNS's wire format. If UDP
 5353 can't be shared on this computer, the app runs on and `error` says why.
@@ -92,13 +94,14 @@ def message(answers, additionals=(), qid=0, asked=()):
 class Advert:
     """The records of one service: `instance` (its name as listed), `host` (a .local name),
     `port` and the IPv4 `addresses` the host name stands for; `service` its type (OSC's, else
-    OSCQUERY_SERVICE)."""
+    OSCQUERY_SERVICE's or another); `txt` its TXT record's strings ("key=value")."""
 
-    def __init__(self, instance, host, port, addresses, service=SERVICE):
+    def __init__(self, instance, host, port, addresses, service=SERVICE, txt=()):
         self.instance, self.host, self.port = instance, host, int(port)
         self.addresses = sorted(addresses)
         self.service = service
         self.full = f"{instance}.{service}"
+        self.txt = b"".join(bytes((len(t.encode()),)) + t.encode() for t in txt) or b"\x00"
 
     def records(self, ttl=None, address=None):
         """{(name lowered, type): [record bytes]}: TTL 0 says goodbye; `address`: the one the host
@@ -109,7 +112,7 @@ class Advert:
             (SERVICES.lower(), PTR): [record(SERVICES, PTR, encode_name(self.service), t(OTHER_TTL))],
             (self.full.lower(), SRV): [record(self.full, SRV, struct.pack("!HHH", 0, 0, self.port)
                                               + encode_name(self.host), t(HOST_TTL), flush=True)],
-            (self.full.lower(), TXT): [record(self.full, TXT, b"\x00", t(OTHER_TTL), flush=True)],
+            (self.full.lower(), TXT): [record(self.full, TXT, self.txt, t(OTHER_TTL), flush=True)],
             (self.host.lower(), A): [record(self.host, A, socket.inet_aton(ip), t(HOST_TTL), flush=True)
                                      for ip in ([address] if address else self.addresses)],
         }
@@ -198,13 +201,13 @@ def service_name(port, computer=None):
     return f"MagicLumenSynth on {computer}" + ("" if int(port) == DEFAULT_PORT else f" ({port})")
 
 
-def advert_for(port, computer=None, addresses=None, service=SERVICE, name_port=None):
-    """This computer's Advert of `port` as a `service` (OSC's, else OSCQUERY_SERVICE), named for
-    the OSC port `name_port` (else `port`)."""
+def advert_for(port, computer=None, addresses=None, service=SERVICE, name_port=None, txt=()):
+    """This computer's Advert of `port` as a `service` (OSC's, else OSCQUERY_SERVICE's or
+    another), named for the OSC port `name_port` (else `port`), with TXT strings `txt`."""
     computer = computer or socket.gethostname().split(".")[0]
     return Advert(service_name(port if name_port is None else name_port, computer),
                   f"{label(computer)}-lumensynth.local",
-                  port, lan_addresses() if addresses is None else addresses, service)
+                  port, lan_addresses() if addresses is None else addresses, service, txt)
 
 
 class Advertiser:
@@ -212,14 +215,18 @@ class Advertiser:
 
     def __init__(self):
         self.adverts, self.sock, self.thread, self.error = [], None, None, ""
+        self.extra = {}                     # service -> (port, txt): also's, kept across start()
 
     def start(self, port, oscquery_port=None):
-        """Advertise the OSC port `port`, and the OSCQuery server's `oscquery_port` if given."""
+        """Advertise the OSC port `port`, and the OSCQuery server's `oscquery_port` if given (and
+        what also() added)."""
         self.stop()
         self.error = ""
         advert = advert_for(port)
         adverts = [advert] + ([advert_for(oscquery_port, addresses=advert.addresses, service=OSCQUERY_SERVICE,
                                           name_port=port)] if oscquery_port else [])
+        adverts += [advert_for(p, addresses=advert.addresses, service=service, name_port=port, txt=txt)
+                    for service, (p, txt) in self.extra.items()]
         if not advert.addresses:
             self.error = "no network address to advertise on"
             return False
@@ -251,6 +258,26 @@ class Advertiser:
         self.thread = threading.Thread(target=self._loop, args=(s,), name="advertise", daemon=True)
         self.thread.start()
         return True
+
+    def also(self, service, port=None, txt=()):
+        """Advertise `port` as a `service` too, beside the OSC port and under its name, from now
+        on (announced at once while running), or no longer (`port` None: a goodbye)."""
+        if port is None:
+            self.extra.pop(service, None)
+        else:
+            self.extra[service] = (int(port), tuple(txt))
+        s = self.sock
+        if s is None or not self.adverts:
+            return
+        first = self.adverts[0]
+        gone = [a for a in self.adverts if a.service == service]
+        came = [] if port is None else [advert_for(port, addresses=first.addresses, service=service,
+                                                   name_port=first.port, txt=txt)]
+        self.adverts = [a for a in self.adverts if a.service != service] + came
+        if gone:
+            self._multicast(s, lambda ip: announcement(gone, ttl=0, address=ip))
+        if came:
+            self._multicast(s, lambda ip: announcement(came, address=ip))
 
     def _multicast(self, s, make):
         """Send make(address) out of each network it is on (skipping None)."""
