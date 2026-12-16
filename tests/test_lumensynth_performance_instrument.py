@@ -166,3 +166,18 @@ def test_the_shipped_touchosc_layout_is_the_export_of_the_patch(ctx):
     with open(bundled.PATCHES_DIR / "performance_instrument.tosc", "rb") as f:
         shipped = f.read()
     assert osc_addresses(shipped) == osc_addresses(exported)
+
+
+def test_the_patch_takes_live_edits(ctx):
+    """MagicLumenSynth#560: its Controls on the Compositors' grown rows (opacity2, opacity3) don't
+    stop a Control's rename, a box's move or an instance's rename."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        h.apply_edits([{"op": "rename_control", "id": "side_a", "control": "s1_opacity", "name": "Layer 1"}])
+        h.apply_edits([{"op": "place", "id": "crossfader", "position": [12, 34]}])
+        h.apply_edits([{"op": "rename", "id": "side_a_kaleido", "name": "A kaleidoscope"}])
+        patch = h.patch()
+    assert {c["id"]: c["name"] for c in groups(patch)["side_a"]["controls"]}["s1_opacity"] == "Layer 1"
+    instances = {i["id"]: i for i in patch["instances"]}
+    assert instances["crossfader"]["position"] == [12, 34]
+    assert instances["side_a_kaleido"]["name"] == "A kaleidoscope"

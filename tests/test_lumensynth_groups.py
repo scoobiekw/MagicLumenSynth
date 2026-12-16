@@ -553,3 +553,21 @@ def test_the_page_pastes_and_duplicates_into_the_opened_group_and_counts_boxes_f
     graph = page()[page().index("const graphPane = (() => {"):]
     assert graph.count("...(opened ? {group: opened} : {})") == 2
     assert "instances: expectedBoxes()" in graph and "state.instances.filter" in graph
+
+
+def test_live_edits_apply_with_a_control_and_a_perform_entry_on_a_grown_row(ctx):
+    """MagicLumenSynth#560: a Control and a Perform entry on a Compositor's grown row (opacity2,
+    there only because layer1 is wired) don't stop the patch's live edits."""
+    patch = grouped(ids=["geometry1", "compositor1"])
+    patch = show(patch, "compositor1", "opacity2", name="Layer 2")
+    patch = edits.apply(patch, [{"op": "show_in_perform", "param": ["compositor1", "opacity2"]}])
+    with make_host(ctx) as h:
+        h.load_patch(patch)
+        h.apply_edits([{"op": "rename_control", "id": "group1", "control": "opacity2", "name": "Top"}])
+        h.apply_edits([{"op": "place", "id": "media1", "position": [10, 10]}])
+        h.apply_edits([{"op": "rename", "id": "key1", "name": "Keyer"}])
+        after = h.patch()
+    assert [c["name"] for c in after["groups"][0]["controls"]] == ["Top"]
+    instances = {i["id"]: i for i in after["instances"]}
+    assert instances["media1"]["position"] == [10, 10]
+    assert instances["key1"]["name"] == "Keyer"
