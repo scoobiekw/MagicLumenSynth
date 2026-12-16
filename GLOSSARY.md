@@ -64,6 +64,10 @@ _Avoid_: workspace, window arrangement
 One use of a module in a patch, with its own name, parameter values and seed.
 _Avoid_: node, copy
 
+**Short label**:
+The few characters an instance's or Group's name gets where room is tight: TouchOSC's tabs, a slot row's name, the name over a group of controls. It is the name shortened (without its Group's or the patch's name in front, cut at a word) and follows renames until edited, beside the name in the Parameters pane, in the node graph's rename or at `/lumensynth/<id>/short_label`; an edited one stays, and emptied it is the name shortened again. Feedback sends it, so the iPad relabels with no re-export.
+_Avoid_: nickname, alias, abbreviation, display name (the name itself)
+
 **Port**:
 A named input or output on a module; a module's first output is its main output.
 _Avoid_: jack, socket, pin

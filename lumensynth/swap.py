@@ -3,7 +3,7 @@ library, as one live edit (so one undo step, compiled off air).
 
     /lumensynth/<group>/swap <name>     a Trigger on every Group (Host.triggers: args ["name"])
 
-The Group keeps its id, its name and its position, so its Controls' addresses
+The Group keeps its id, its name, its short label (#581) and its position, so its Controls' addresses
 (/lumensynth/<group>/<control>) and MIDI maps learned on them keep working wherever the library
 Group has a Control of the same id. Its members are removed and the library Group's instances
 added with fresh ids (group_library.place_edits); its Group ports become the library Group's, and
@@ -18,6 +18,7 @@ Group, so the next load swaps it (look_edits).
 """
 from . import group_library
 from . import groups as groups_module
+from . import short_labels
 from .edits import ADD_WIRE_OP
 from .edits import ORDER_OP
 from .edits import REMOVE
@@ -65,6 +66,9 @@ def swap_edits(patch, gid, doc, name=None):
     new = next(e for e in placed if e.get("op") == groups_module.GROUP)
     placed_id = new["id"]
     new.update({"id": gid, "name": group.get("name") or readable(gid)})
+    new.pop(short_labels.FIELD, None)                       # its short label: the Group's own, not the library's
+    if short_labels.own(group):
+        new[short_labels.FIELD] = short_labels.own(group)
     if at is not None:
         new["position"] = list(at)
     for e in placed:

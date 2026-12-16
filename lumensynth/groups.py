@@ -42,6 +42,7 @@ fed from outside it (a Look loaded onto it would replace instances outside the G
 import copy
 import re
 
+from . import short_labels
 from .manifest import ManifestError
 
 FIELD = "groups"                    # the patch's field
@@ -221,6 +222,8 @@ def make(patch, edit, free_id, find_instance):
         if not (isinstance(c, dict) and _pair(c.get("param")) and c["param"][0] in members):
             raise ManifestError(f"a Control is {{id, name, param: [member, parameter]}}, not {c!r}")
         _show(group, c["param"], c.get("name"), c.get("id"))
+    if short_labels.own(edit):                  # its own short label (#581), from a library or a paste
+        group[short_labels.FIELD] = short_labels.own(edit)
     patch.setdefault(FIELD, []).append(group)
     return group
 

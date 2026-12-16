@@ -1,7 +1,7 @@
 """The node graph's Undo and Redo (scoobiekw/MagicLumenSynth#247): a history of live-edit batches.
 
 Each batch Host.apply_edits applies that changes the graph's structure or layout (see structure:
-which instances there are, their wires, each box's name, position, a Mapping's colour and lock, a Matrix's hidden points
+which instances there are, their wires, each box's name, short label, position, a Mapping's colour and lock, a Matrix's hidden points
 and outputs' labels, a Compositor's order and the instance's Performance marks (performance_marks.py), and the patch's Groups, groups.py) is one step, kept as the patch just before it and just after it. A
 batch that changes none of that (a Mapping's surfaces, an empty batch, a Tidy of a tidy graph) is
 no step.
@@ -23,12 +23,13 @@ from . import groups
 from . import mapping
 from . import perform
 from . import performance_marks
+from . import short_labels
 from .edits import readable
 from .manifest import ManifestError
 
 UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
 LIMIT = 200                                 # steps kept
-LAYOUT = ("name", "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD)   # a box's fields that are the graph's
+LAYOUT = ("name", short_labels.FIELD, "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
 
 
@@ -107,6 +108,8 @@ def label(before, edits, after=None):
     if marked is not None:
         return marked
     ops = [e.get("op") for e in edits]
+    if set(ops) == {"rename", short_labels.OP} and len({str(e.get("id", "")).lower() for e in edits}) == 1:
+        ops = ["rename"] * len(edits)               # a name and its short label (the node graph's rename)
     one = len(set(ops)) == 1
     if one and ops[0] in ("add_instance", "insert_instance"):
         if len(edits) > 1:
@@ -125,6 +128,7 @@ def label(before, edits, after=None):
             return f"Rewire {_name(before, edits[0]['to'][0])}"
         return "Rewire"
     per_box = {"remove_instance": "Remove", "place": "Move", "rename": "Rename", "view": "Change the points of",
+               short_labels.OP: "Change the short label of",
                "label": "Rename an output of",
                "order": "Reorder"}
     if one and ops[0] in per_box:

@@ -17,6 +17,7 @@ the wires this selects.
 """
 from . import bus_router
 from . import matrix
+from . import short_labels
 
 INPUT = "input"         # a Router's growing input row: ports input1, input2, ...
 KINDS = {kind.SERVICE: kind for kind in (bus_router, matrix)}
@@ -66,27 +67,27 @@ def input_labels(inst, instances, groups=()):
     return [input_label(inst, p.id, instances, groups) for p in inst.manifest.inputs if p.row == INPUT]
 
 
-def shown_input_label(inst, port, instances, groups=()):
-    """A Router instance's input `port` label as a controller shows it (#526): input_label, an
-    instance's name without the Router's own Group's name in front ("Side A source 1" fed into a
-    Router in Side A: "Source 1"), capitalised. Feedback sends these (Host.controls,
-    /lumensynth/<router>/inputs/labels) and the TouchOSC export draws them, so they agree."""
+def shown_input_label(inst, port, instances, groups=(), patch_name=None):
+    """A Router instance's input `port` label as a controller shows it (#526): input_label, with
+    the short label (short_labels.py, #581) of the Group or instance in place of its name ("Side A
+    source 1 colour" fed into a Router in Side A: "S1 colour"). Feedback sends these
+    (Host.controls, /lumensynth/<router>/inputs/labels) and the TouchOSC export draws them, so they
+    agree. `patch_name`: the patch's, which a short label drops in front."""
     text = input_label(inst, port, instances, groups)
     src = inst.wires.get(port)
     fed = instances.get(src[0]) if src is not None else None
-    if fed is None or text != fed.name:                 # a number, a Group's name, a Matrix output's label
+    if fed is None or (matrix.is_matrix(fed) and matrix.is_output(src[1])):    # a number, a Matrix output's label
         return text
-    if not text:                                        # an instance with no name: its id
-        return str(src[0])
-    own = next((str(g.get("name") or "") for g in groups if isinstance(g, dict) and inst.id in g.get("members", [])), "")
-    if own and text.lower().startswith(own.lower() + " "):
-        text = text[len(own) + 1:]
-    return text[:1].upper() + text[1:]
+    group = next((g for g in groups if isinstance(g, dict) and src[0] in g.get("members", [])
+                  and inst.id not in g.get("members", [])), None)
+    if group is not None:
+        return short_labels.label(group["id"], {}, [group], patch_name)
+    return short_labels.label(src[0], short_labels.of_instances(instances), groups, patch_name)
 
 
-def shown_input_labels(inst, instances, groups=()):
+def shown_input_labels(inst, instances, groups=(), patch_name=None):
     """A Router instance's inputs' labels as a controller shows them, in order (shown_input_label)."""
-    return [shown_input_label(inst, p.id, instances, groups) for p in inst.manifest.inputs if p.row == INPUT]
+    return [shown_input_label(inst, p.id, instances, groups, patch_name) for p in inst.manifest.inputs if p.row == INPUT]
 
 
 def inputs_in_use(inst):

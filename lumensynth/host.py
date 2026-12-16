@@ -99,6 +99,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            Control's name (also at /lumensynth/<group>/<control>/label),
                                            else a Matrix output's label; sent on a rename, a Swap,
                                            a patch load and /lumensynth/sync
+    /lumensynth/<instance>/short_label <text>  its short label (short_labels.py, #581), an instance's
+                                           or a Group's: the edit, a step of Undo ("" clears it,
+                                           back to its name shortened); and feedback, sent on a
+                                           change, a rename, a patch load and /lumensynth/sync
     /lumensynth/<router>/inputs/labels     feedback only: a Router's inputs' labels, in order
                                            (what feeds each, without the Router's Group's name)
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
@@ -288,6 +292,7 @@ from . import shader_host
 from . import shader_import
 from . import shader_sort
 from . import shader_sources
+from . import short_labels
 from . import swap as swap_module
 from . import transport as transport_module
 from .bus_router import is_bus_router
@@ -398,6 +403,7 @@ CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
 ROUTER_LABELS = ROUTER_INPUTS + "/labels"       # feedback only: its inputs' labels, in order (#526)
 LABEL = "/label"                                # feedback only, after a parameter's address: its label (#526)
+SHORT_LABEL = PREFIX + "/{instance}" + short_labels.SUFFIX     # an instance's or Group's short label (#581)
 PENDING = "/pending"                            # feedback only, after a Take's address: 1 while it waits
 TALLY_ADDRESS = PREFIX + "/{instance}/tally"    # feedback only: "on_air", "previewed" or "idle" (#396)
 TALLY = ("on_air", "previewed", "idle")
@@ -1626,6 +1632,18 @@ class Host:
             iid = name[len(PREFIX) + 1:-len(NAME_SUFFIX)]
             try:
                 self.apply_edits([{"op": edits_module.NAME, "id": iid, "name": args[0]}])
+            except ValueError as e:
+                return False, str(e)
+            return True, ""
+        if name.startswith(PREFIX + "/") and name.endswith(short_labels.SUFFIX) and name.count("/") == PREFIX.count("/") + 2:
+            if len(args) != 1 or not isinstance(args[0], str):     # /lumensynth/<instance>/short_label
+                return False, "not a short label"
+            iid = name[len(PREFIX) + 1:-len(short_labels.SUFFIX)]
+            now = dict(self._short_labels()).get(SHORT_LABEL.format(instance=iid))
+            try:
+                if now is not None and short_labels.text(args[0]) == now[0]:
+                    return True, ""                 # what it is already (a controller echoing feedback): kept as it is
+                self.apply_edits([{"op": short_labels.OP, "id": iid, short_labels.FIELD: args[0]}])
             except ValueError as e:
                 return False, str(e)
             return True, ""
@@ -3226,6 +3244,10 @@ class Host:
             for raw in edited["instances"]:         # boxes moved or named in the node graph:
                 inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
                 inst.name = str(raw.get("name", raw["id"]))
+                if short_labels.own(raw):               # its own short label (#581)
+                    inst.extra[short_labels.FIELD] = short_labels.own(raw)
+                else:
+                    inst.extra.pop(short_labels.FIELD, None)
                 if "position" in raw:
                     inst.extra["position"] = raw["position"]
                 else:
@@ -3646,7 +3668,8 @@ class Host:
         (/lumensynth/<router>/inputs <n>, routers.inputs_in_use) and their labels
         (/lumensynth/<router>/inputs/labels <text> ..., routers.shown_input_labels), feedback only;
         each parameter's label (_labels: a Control's name, a Matrix output's label) at its address
-        + /label, feedback only (#526). Then each
+        + /label, feedback only (#526), and each instance's and Group's short label
+        (/lumensynth/<id>/short_label, #581). Then each
         Measurement switched on to go out over OSC that something offers, as of the last frame
         (/lumensynth/measure/<name> <value>, measure_address), feedback only. Each instance's
         tally comes first among its values (/lumensynth/<instance>/tally on_air|previewed|idle,
@@ -3681,7 +3704,8 @@ class Host:
                 if routers.of(inst) is not None:    # how many inputs a controller's row offers, and their labels
                     out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
                     out.append((ROUTER_LABELS.format(instance=inst.id),
-                                routers.shown_input_labels(inst, self.graph.instances, groups_module.of(self.fields))))
+                                routers.shown_input_labels(inst, self.graph.instances, groups_module.of(self.fields),
+                                                          self.fields.get("name"))))
                 if mapping_module.is_mapping(inst):     # its surfaces' corners and mesh points
                     for surface in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
                         for word, which in WHICH_ADDRESS.items():
@@ -3732,7 +3756,14 @@ class Host:
                     addr = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
                     if _crosspoint(inst, p) and addr not in named:
                         out.append((addr + LABEL, [matrix_module.output_label(inst, p.id)]))
-        return out
+        return out + self._short_labels()
+
+    def _short_labels(self):
+        """Each instance's and Group's short label (host locked; #581), at
+        /lumensynth/<id>/short_label: its own, else its name shortened (short_labels.py)."""
+        shown = short_labels.labels(short_labels.of_instances(self.graph.instances if self.graph else {}),
+                                    groups_module.of(self.fields), self.fields.get("name"))
+        return [(SHORT_LABEL.format(instance=iid), [text]) for iid, text in shown.items()]
 
     def _control_feedback(self, sent):
         """Each Group's Controls' feedback (host locked): what `sent` (controls()) has at the inner
