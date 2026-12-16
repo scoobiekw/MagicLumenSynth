@@ -83,7 +83,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | StageFlow mirrors over the composition | Geometry's mirror modes on the Composition | Partial: one mirror, not a layered stack |
 | Movement in time with the tempo | **Modulators**: LFOs synced from 1/16 beat to 16 bars, ×2/÷2 on rates (#279) | Built (#529): once, loop and bounce, restart on the bar, a scale on each rate |
 | Recalling a look | Per-instance Presets | Missing at the Group level |
-| Tap to Pulse | Tap moves Link peers; Pulse is a clock source | Partial: see 4.7 |
+| Tap to Pulse | Tap, ÷2, ×2 and **Resync** guide Pulse over OSC; Pulse moves Link (4.7) | Built (#532) |
 | The TouchOSC layout | **Export TouchOSC layout for this patch** (#79, #398, #534): a strip and pages for one iPad, shared pages for copies of a design | Partial: labels fixed at export (#526) |
 
 ## 3. Decisions
@@ -237,6 +237,19 @@ Pulse's manual (hybridconstructs.com/support/pulse/preferences) gives two routes
 The ticket checks the Link route first. If it is not enough, LumenSynth's tap, ×2, ÷2 and a new
 Resync forward to Pulse over OSC (host and port in Settings).
 
+Built (#532). Checked by hand with Pulse 2.0.1, BPM Feedback on, LumenSynth following Link:
+- **Link alone** carries a tap and ×2, ÷2 (Pulse takes the session's new tempo and detects around
+  it), but not a Resync: LumenSynth can't move Pulse's downbeat over Link. So the OSC route is
+  needed for Resync, and gives Pulse its own HALF and DOUBLE (pinned, as its buttons are).
+- **Both at once** halve twice: ÷2 given to Link's peers and sent as Pulse's /half took 239.6 to
+  59.9. So a press sent to Pulse is not given to Link's peers: Pulse moves the session, and
+  LumenSynth follows it.
+- File > Settings > Pulse: on or off (off by default), Pulse's host, its OSC Input port and the four
+  addresses. Pulse's own default port, 3334, was taken by TouchOSC on the maintainer's PC: set
+  both to a free one (3336 was used).
+- Resync: Pulse's bar restarts on the beat hit, and Link brings LumenSynth's bar along. With no
+  Pulse, LumenSynth's Resync starts its own bar on the nearest beat (kept while Link leads).
+
 ### 4.8 MilkDrop decks
 
 ADR 0006 keeps queues and blending out of the Preset module ("that is the patch's job"). A deck of
@@ -266,8 +279,8 @@ One standard iPad, landscape. Built from the patch, never edited by hand:
 
 Built (#534), drawn as the maintainer's rig is: a tab row over the strip, each tab's level right
 under it (the Perform view's entry named as the tab), the Master tall at the right under the
-Composition tab, the crossfader along the bottom beside Tap, and room kept
-for ×2, ÷2 and resync (#532) and the looks (#528). The tabs are A1, A2, A FX, A Kaleido, B1, B2,
+Composition tab, the crossfader along the bottom beside Tap, ÷2, ×2 and Resync on its right, as the rig's ÷2 and ×2
+(#532), and room kept for the looks (#528). The tabs are A1, A2, A FX, A Kaleido, B1, B2,
 B FX, B Kaleido, Logo, Mirrors, Composition; under them, along the bottom, a master row, as the rig's outer pager: a
 slot tab for each output of the Source matrix (Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX, FX
 send; #548), then Perform, then Setup. The slot tabs share one **Nest page**, the rig's Nest One:

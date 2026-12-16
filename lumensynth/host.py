@@ -141,6 +141,15 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            Ableton Link leads, the tapped tempo goes to its peers;
                                            feedback sends /lumensynth/bpm, the master tempo as
                                            text ("120.0"), for a Tap button's label
+    /lumensynth/halve_tempo                tap tempo's ÷2 and ×2 (Triggers): the master tempo
+    /lumensynth/double_tempo               halved or doubled, the beat carrying on; while Link
+                                           leads, its peers take it (MasterClock.scale_tempo)
+    /lumensynth/resync                     Pulse's Resync (a Trigger): the beat nearest now
+                                           starts a bar (MasterClock.resync; kept while Link leads)
+                                           Tap, ÷2, ×2 and Resync also go to Pulse's OSC input
+                                           when File > Settings > Pulse says (pulse_out.py, #532);
+                                           sent there, Link's peers aren't given the tempo: Pulse
+                                           moves the session itself
     /lumensynth/beats_per_bar <n>          1-16
     /lumensynth/restart_on_bar <1|0>       modulators restart on the bar (those whose restart is
                                            "clock", the default; modulators.py), saved in the
@@ -334,6 +343,7 @@ from .presets import Presets
 from .programs import Programs
 from .ptz import ProfileStore
 from .ptz import PtzService
+from .pulse_out import PulseOut
 from .receives import Receives
 from .receives import list_sources
 from .receives import open_receiver
@@ -399,6 +409,10 @@ PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
+HALVE_TEMPO = PREFIX + "/halve_tempo"           # tap tempo's ÷2, ×2 and Pulse's Resync (#532)
+DOUBLE_TEMPO = PREFIX + "/double_tempo"
+RESYNC = PREFIX + "/resync"
+TEMPO_TRIGGERS = {TAP: "tap", HALVE_TEMPO: "half", DOUBLE_TEMPO: "double", RESYNC: "resync"}   # pulse_out.ACTIONS
 RESTART_ON_BAR = PREFIX + "/restart_on_bar"     # modulators restart on the bar (#529)
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
@@ -707,6 +721,8 @@ class Host:
         self.blackout_setting = (settings_module.read_blackout(folder) if folder is not None
                                  else dict(settings_module.DEFAULT_BLACKOUT))
         self.blackout = blackout_module.Blackout(self.blackout_setting["beats"])
+        # tap, ÷2, ×2 and Resync to Pulse's OSC input (pulse_out.py, #532): File > Settings > Pulse
+        self.pulse_out = PulseOut(settings_module.read_pulse(folder) if folder is not None else None)
         self.presets = Presets(folder)      # Presets by module, in the settings folder
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.ptz_profiles = ProfileStore(folder)    # PTZ camera profiles kept in settings (ptz.py)
@@ -812,6 +828,8 @@ class Host:
         resolume     the status check that asks Resolume for its tempo: {"address", "port"
                      (its OSC input), "listen_port", "listening" (the port bound, or None),
                      "running", "sent", "error", "listen_error"}
+        pulse_out    tap, ÷2, ×2 and Resync to Pulse (pulse_out.py): the setting ({"on", "host",
+                     "port", "addresses"}), "sent" and "error"
         history_memory  the modules' histories (history.py): {"used", "budget" (bytes),
                      "instances": {instance id: bytes it holds}, "kept_by": instance ids whose
                      module keeps history}"""
@@ -838,6 +856,7 @@ class Host:
                     "outputs": outputs,
                     "sources": {k: dict(v) for k, v in self.receives.status.items()},
                     "resolume": self.resolume_poll.status(),
+                    "pulse_out": self.pulse_out.status(),
                     "history_memory": {**(g.history_memory() if g is not None else
                                           {"used": 0, "budget": self.history_budget, "instances": {}}),
                                        "kept_by": sorted(i.id for i in g.instances.values() if i.manifest.history)
@@ -1672,8 +1691,16 @@ class Host:
             if v is not None:
                 self.stage_white = v
             return v is not None, NOT_A_VALUE
-        if name == TAP:
-            self.clock.tap_tempo(self.time)      # Link, leading, takes the tempo to its peers
+        if name in TEMPO_TRIGGERS:
+            # Sent to Pulse (#532), a press guides its detection and Pulse moves Link's session
+            # itself: given to Link's peers too, Pulse's ÷2 and Link's would halve it twice
+            share = not self.pulse_out.press(TEMPO_TRIGGERS[name])
+            if name == TAP:
+                self.clock.tap_tempo(self.time, share)      # Link, leading, takes the tempo to its peers
+            elif name == RESYNC:
+                self.clock.resync()
+            else:
+                self.clock.scale_tempo(self.time, 0.5 if name == HALVE_TEMPO else 2.0, share)
             return True, ""
         if name == BEATS_PER_BAR:
             n = whole(args[0]) if args else None
@@ -1718,6 +1745,24 @@ class Host:
             return False, NOT_A_VALUE
         self.blackout.set(bool(v), self.clock.beat)
         return True, ""
+
+    def set_pulse(self, doc):
+        """Send tap, ÷2, ×2 and Resync to Pulse as `doc` says ({"on", "host", "port",
+        "addresses"}: settings.check_pulse) and keep it in the settings folder. Returns the
+        setting; raises ValueError for one that won't do. Call it without the host's lock: Pulse's
+        host name is looked up here."""
+        doc = settings_module.check_pulse(doc)
+        out = PulseOut(doc)                 # resolved before it is swapped in
+        with self.lock:
+            old, self.pulse_out = self.pulse_out, out
+        old.close()
+        if self.folder is not None:
+            try:
+                settings_module.write_pulse(self.folder, doc)
+            except OSError:
+                pass
+        self._changed()
+        return doc
 
     def set_blackout(self, doc):
         """Set how many beats the Blackout fades over ({"beats"}) and keep it in the settings
@@ -1807,7 +1852,8 @@ class Host:
         "<rate>/halve" and "<rate>/double", and a once modulator's start as "<param>/mod/start". A Trigger fired with arguments lists them as "args"
         (a Router's look: its input and the library Group's name; a Group's swap: the name)."""
         with self.lock:
-            out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"},
+            out = [*({"address": a, "instance": None, "trigger": a[len(PREFIX) + 1:], "quantize": "immediate"}
+                     for a in TEMPO_TRIGGERS),
                    *({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
                      for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO)))]
             for inst in (self.graph.instances.values() if self.graph else ()):
@@ -4007,6 +4053,7 @@ class Host:
             self._scan.cancel()
             self._scan.join(5)
         self.resolume_poll.stop()
+        self.pulse_out.close()
         self.link.release()
         self.midi_map.close()
         if self.graph is not None:
