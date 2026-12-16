@@ -508,6 +508,7 @@ def test_the_bundled_patches_are_the_rig_then_the_named_files():
                               "Mapping: two projectors, edge-blended",
                               "Matrix router: sources to screens", "MIDI and OSC: the TouchOSC layout's tour",
                               "Modulation: LFOs and a Tracker", "Outputs: Full Screen and Video Out side by side",
+                              "Performance instrument: two sides, a crossfader and mirrors",
                               "Video effects rack: another app's picture"]
     with pytest.raises(KeyError):
         bundled.read("nobody")
