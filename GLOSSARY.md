@@ -406,6 +406,10 @@ _Avoid_: mute, disable, solo; Mix at 0 (an Effect at rest: not drawn either, but
 The Perform pane: the parameters picked for the show, from any instance, set large in the order they were picked (right-click a parameter > Show in Perform view; right-click it there to move it or take it out). Like a Control it is the parameter itself, at its own OSC address, so its MIDI map and tally are its instance's. It is kept in the patch; the pane joins the layout with the first pick. File > Export TouchOSC layout lays out the same parameters.
 _Avoid_: favourites, dashboard, macro panel
 
+**Performance mark**:
+An instance's own choice of the few parameters it offers to play live, kept per parameter: the TouchOSC export draws faders for the marked parameters of whatever generator a Matrix output routes, under that output's grid (scoobiekw/MagicLumenSynth#548). A fresh instance has its module's marks (a manifest's `"perform": true`; for a shader, its dialect's rule: MilkDrop's Zoom, Rotation, Warp, Move, Stretch, Decay, Time speed and Audio response, every ISF input, Shadertoy's time speed and mouse position); right-click a parameter > Mark for performance changes one, with Undo, and the patch keeps only the changes. Unlike the Perform view it is per instance, in the module's order, and shows nothing by itself.
+_Avoid_: performance parameter, perform flag (the manifest's field, not the term); the Perform view (the patch's one pick list); favourite
+
 **On air**, **previewed**, **idle**:
 What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle.
 _Avoid_: active, live, enabled

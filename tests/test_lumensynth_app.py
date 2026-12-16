@@ -1881,6 +1881,22 @@ def test_the_perform_view_is_in_the_state_gets_its_pane_and_the_page_builds_it(a
         assert hook in page, hook
 
 
+def test_an_instances_performance_marks_are_in_the_state_and_the_page_toggles_them(app):
+    # scoobiekw/MagicLumenSynth#552: right-click a parameter > Mark for performance (not the Perform view)
+    mixer = next(i for i in app.json("/api/state")["instances"] if i["module_id"] == "mixer")
+    assert mixer["performance"] == ["crossfade"]
+    mark = {"op": "mark_for_performance", "param": [mixer["id"], "crossfade"], "marked": False}
+    assert app.post("/api/edit", {"edits": [mark]})["ok"]
+    try:
+        assert instance(app.json("/api/state"), mixer["id"])["performance"] == []
+    finally:
+        assert app.post("/api/edit", {"edits": [{**mark, "marked": True}]})["ok"]
+    assert instance(app.json("/api/state"), mixer["id"])["performance"] == ["crossfade"]
+    page = app.get("/")[0].decode()
+    for hook in ('"Mark for performance"', '"mark_for_performance"', "markItem(inst, p.id)"):
+        assert hook in page, hook
+
+
 def test_the_clock_pane_shows_the_source_that_leads_and_settings_orders_them(app):
     # the Master clock pane says which source leads; their order is File > Settings > Clock sources
     page = app.get("/")[0].decode()

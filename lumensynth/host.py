@@ -259,6 +259,7 @@ from . import missing as missing_module
 from . import node_graph
 from . import patch as patch_file
 from . import perform as perform_module
+from . import performance_marks
 from . import quality as quality_module
 from . import rig
 from . import routers
@@ -3021,6 +3022,7 @@ class Host:
                 return False
             edited = edits_module.apply(before, edits, self._main_ports, self._base_name)
             self._check_controls(edited)
+            self._check_marks(edited, edits)
             self._record_mappings(before, edited, edits, undoing)
         except Exception:                   # nothing applied: the undo history as it was
             for iid, state in saved.items():
@@ -3048,6 +3050,32 @@ class Host:
             m = self.module_of(raw[iid])
             if not m.missing and m.parameter(pid) is None:      # a stand-in keeps the instance's (#430)
                 raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
+
+    def _check_marks(self, edited, edits):
+        """Each instance a batch marks for performance (performance_marks.py) keeps only the marks
+        that differ from its module's; raises ManifestError for a parameter it hasn't."""
+        marking = {str(e["param"][0]).lower() for e in edits
+                   if isinstance(e, dict) and e.get("op") in performance_marks.OPS}
+        wired_in, wired_out = _wired(edited.get("wires", []))
+        for raw in edited["instances"]:
+            if raw["id"].lower() not in marking:
+                continue
+            m = self._grown(raw, wired_in, wired_out)       # as edited: its rows grown, its items held
+            for e in edits:
+                if isinstance(e, dict) and e.get("op") in performance_marks.OPS \
+                        and str(e["param"][0]).lower() == raw["id"].lower() and m.parameter(e["param"][1]) is None:
+                    raise ManifestError(f"{raw.get('name') or raw['id']} has no parameter {e['param'][1]!r}")
+            performance_marks.normalize(raw, m)
+
+    def performance_marked(self, iid):
+        """The ids of instance `iid`'s parameters marked for performance (performance_marks.py,
+        MagicLumenSynth#552), in its module's order: what the TouchOSC export draws faders for
+        under a Matrix output that routes it. Raises KeyError for an instance the patch hasn't."""
+        with self.lock:
+            inst = self._instance(str(iid))
+            if inst is None:
+                raise KeyError(f"no instance {iid!r} in the patch")
+            return performance_marks.marked(inst.manifest, inst.extra)
 
     def undo(self):
         """Take back the node graph's last step (graph_history.py), as a live edit. Raises
@@ -3120,6 +3148,10 @@ class Host:
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
                 if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame
                     inst.extra[combine_module.FIELD] = raw[combine_module.FIELD]
+                if performance_marks.overrides(raw):    # its Performance marks (#552)
+                    inst.extra[performance_marks.FIELD] = dict(performance_marks.overrides(raw))
+                else:
+                    inst.extra.pop(performance_marks.FIELD, None)
             self._regrow_mappings(edited)
         elif not self._swap_in(before, edited, edits, label):
             return False

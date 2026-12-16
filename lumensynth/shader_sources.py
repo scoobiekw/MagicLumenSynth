@@ -37,6 +37,9 @@ Pasted tabs don't say what each channel reads, so each pass's channel is a choic
 <pass>.iChannel<n> (image.iChannel0, buffer_a.iChannel1, ...): input (the module's iChannel<n>
 port), Buffer A..D, or none; each defaults to the buffer of its letter (iChannel0: Buffer A)
 where there is one, else input. A JSON export's channels are as it says.
+Marked for performance by default (Manifest "perform", performance_marks.py): every parameter an
+ISF INPUT makes, as an ISF's author declares them to be played; the time speed (TIME, iTime);
+and Shadertoy's iMouse x and y (iMouse.pressed, the channel choices and Mix stay off).
 """
 import json
 import logging
@@ -214,7 +217,7 @@ def _isf_input(raw, n):
 
 def _time_parameter(pid):
     return Parameter(pid, "float", 1.0, unit="x", range=TIME_RANGE, rate=True, group="Time",
-                     glide=DEFAULT_GLIDE, name=f"{pid} speed", tip=TIME_TIP)
+                     glide=DEFAULT_GLIDE, name=f"{pid} speed", tip=TIME_TIP, perform=True)
 
 
 def load_isf(text, name, vertex=None, folder=None):
@@ -228,6 +231,7 @@ def load_isf(text, name, vertex=None, folder=None):
         ports, params, inputs = to_graph(declared, taken=("TIME",))
     except ManifestError as e:
         raise ManifestError(f"{name}: {e}") from None
+    params = [replace(p, perform=True) for p in params]     # every INPUT is there to be played
     params.append(_time_parameter("TIME"))
     images = [i.name for i in inputs if i.kind in ("image", "audio", "audioFFT")]
     imported = []
@@ -395,9 +399,9 @@ def load_shadertoy(text, name=None):
         about = [*about, ("needs", "; ".join(needs))]
     params = [_time_parameter("iTime"),
               Parameter("iMouse.x", "float", 0.0, range=(0.0, 1.0), group="Mouse", glide=0.0, name="iMouse x",
-                        tip="Where the mouse is across the canvas, 0..1 from the left (iMouse.x)"),
+                        tip="Where the mouse is across the canvas, 0..1 from the left (iMouse.x)", perform=True),
               Parameter("iMouse.y", "float", 0.0, range=(0.0, 1.0), group="Mouse", glide=0.0, name="iMouse y",
-                        tip="Where the mouse is up the canvas, 0..1 from the bottom (iMouse.y)"),
+                        tip="Where the mouse is up the canvas, 0..1 from the bottom (iMouse.y)", perform=True),
               Parameter("iMouse.pressed", "toggle", False, group="Mouse", name="iMouse pressed",
                         tip="Whether the mouse button is down (iMouse.z, iMouse.w positive)"), *params]
     source = {"dialect": "shadertoy", "name": title, "text": text}

@@ -323,6 +323,7 @@ from . import menu
 from . import mesh as mesh_module
 from . import node_graph
 from . import page_state
+from . import performance_marks
 from . import quality
 from . import scan as scan_module
 from . import settings
@@ -1180,6 +1181,7 @@ class App:
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": self._params(host, inst, m, raw, kept),
+                              "performance": performance_marks.marked(m, raw),     # its Performance marks (#552)
                               "presets": kept.listed(("presets", m.id), functools.partial(host.presets.names, m.id)),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"])} if inst and is_bus_router(inst) else {}),

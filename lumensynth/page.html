@@ -1892,10 +1892,10 @@ let groupUpdaters = {};
 function groupEdit(edits) {
   api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Group", r.error || "That edit can't apply"); });
 }
-function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its OSC address, its Group
+function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its mark, its OSC address, its Group
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
   e.preventDefault();
-  const items = [performItem(inst.id, p.id), ...pairItem(inst), copyAddressItem(inst.id, p.id)];
+  const items = [performItem(inst.id, p.id), ...pairItem(inst), markItem(inst, p.id), copyAddressItem(inst.id, p.id)];
   if (g) {
     const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
     items.push(c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
@@ -1911,6 +1911,13 @@ function performItem(iid, pid) {            // Show in / Remove from the Perform
   const picked = ((STATE && STATE.perform) || []).some(x => x.param[0] === iid && x.param[1] === pid);
   return picked ? {label: "Remove from Perform view", fn: () => performEdit([{op: "remove_from_perform", param: [iid, pid]}])}
                 : {label: "Show in Perform view", fn: () => performEdit([{op: "show_in_perform", param: [iid, pid]}])};
+}
+function markItem(inst, pid) {             // its Performance mark (#552): not the Perform view; undoable
+  const marked = (inst.performance || []).includes(pid);
+  return {label: "Mark for performance", checked: marked,
+          title: "The instance's few parameters to play live: the TouchOSC export's faders under a Matrix output that routes it",
+          fn: () => api("/api/edit", {edits: [{op: "mark_for_performance", param: [inst.id, pid], marked: !marked}]})
+            .then(r => { if (!r.ok) menubar.dialog("Mark for performance", r.error || "That edit can't apply"); })};
 }
 function pairItem(inst) {                  // its Take and Bypass at once, for the show (#403)
   const picked = new Set(((STATE && STATE.perform) || []).filter(x => x.param[0] === inst.id).map(x => x.param[1]));

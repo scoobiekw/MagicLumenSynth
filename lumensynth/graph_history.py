@@ -1,8 +1,8 @@
 """The node graph's Undo and Redo (scoobiekw/MagicLumenSynth#247): a history of live-edit batches.
 
 Each batch Host.apply_edits applies that changes the graph's structure or layout (see structure:
-which instances there are, their wires, each box's name, position, a Mapping's colour and lock, a Matrix's hidden points
-and a Compositor's order, and the patch's Groups, groups.py) is one step, kept as the patch just before it and just after it. A
+which instances there are, their wires, each box's name, position, a Mapping's colour and lock, a Matrix's hidden points,
+a Compositor's order and the instance's Performance marks (performance_marks.py), and the patch's Groups, groups.py) is one step, kept as the patch just before it and just after it. A
 batch that changes none of that (a Mapping's surfaces, an empty batch, a Tidy of a tidy graph) is
 no step.
 
@@ -22,18 +22,19 @@ from . import compositor
 from . import groups
 from . import mapping
 from . import perform
+from . import performance_marks
 from .edits import readable
 from .manifest import ManifestError
 
 UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
 LIMIT = 200                                 # steps kept
-LAYOUT = ("name", "position", "hidden", compositor.ORDER, mapping.COLOUR, mapping.LOCKED)   # a box's fields that are the graph's
+LAYOUT = ("name", "position", "hidden", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
 
 
 def structure(patch):
-    """What of `patch` the history keeps steps of: ({id: (module, version, name, position,
-    hidden, order)}, the wires as sorted (from, to) pairs, its Groups, its Perform view)."""
+    """What of `patch` the history keeps steps of: ({id: (module, version and its LAYOUT
+    fields)}, the wires as sorted (from, to) pairs, its Groups, its Perform view)."""
     boxes = {i["id"]: tuple(_frozen(i.get(k)) for k in STRUCTURE) for i in patch.get("instances", [])}
     wires = sorted((tuple(w["from"]), tuple(w["to"])) for w in patch.get("wires", []))
     return boxes, wires, repr(groups.of(patch)), repr(perform.of(patch))
@@ -47,6 +48,8 @@ def _graph(patch):
 
 
 def _frozen(v):
+    if isinstance(v, dict):                 # a field of its own, such as performance marks
+        return tuple(sorted(v.items()))
     return tuple(v) if isinstance(v, list) else v
 
 
@@ -100,6 +103,9 @@ def label(before, edits, after=None):
     picked = perform.label(edits)
     if picked is not None:
         return picked
+    marked = performance_marks.label(before, edits)
+    if marked is not None:
+        return marked
     ops = [e.get("op") for e in edits]
     one = len(set(ops)) == 1
     if one and ops[0] in ("add_instance", "insert_instance"):
