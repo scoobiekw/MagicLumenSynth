@@ -37,6 +37,8 @@ def free_port(kind=socket.SOCK_STREAM):
         return s.getsockname()[1]
 
 
+# The patch's 104 instances share the runner's GPU with the other tests' workers: few frames, and a
+# browser without the GPU, since the counts need neither.
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     standalone_context(330).release()
@@ -45,7 +47,7 @@ def app(tmp_path_factory):
     os.environ["LUMENSYNTH_CONFIG_DIR"] = folder
     a = App(folder, (320, 180), port=free_port(), osc_port=free_port(socket.SOCK_DGRAM),
             feedback_port=free_port(socket.SOCK_DGRAM), rtpmidi_port=free_port(socket.SOCK_DGRAM),
-            oscquery_port=free_port(), dmx_ports={"artnet": 0, "sacn": 0}, fps=30, advertise=False)
+            oscquery_port=free_port(), dmx_ports={"artnet": 0, "sacn": 0}, fps=5, advertise=False)
     a.start()
     try:
         opened = a.open_patch_file(PATCH)
@@ -64,7 +66,7 @@ def app(tmp_path_factory):
 def test_an_unchanged_redraw_of_the_performance_instrument_writes_almost_nothing(app):
     instances = len(app.state()["instances"])
     assert instances > 90, "the Performance instrument is the big patch this checks"
-    with page_probe.Browser(app.url) as page:
+    with page_probe.Browser(app.url, gpu=False) as page:
         page_probe.settle(page, instances)
         got = page_probe.redraw(page)
 

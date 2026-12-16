@@ -123,8 +123,10 @@ class Browser:
     """A headless Edge or Chrome showing `url` at width x height, driven over the DevTools protocol.
     A context manager: it closes the browser and removes its throwaway profile."""
 
-    def __init__(self, url, size=(1920, 1080), browser=None, timeout=60):
-        self.url, self.size, self.timeout = url, size, timeout
+    def __init__(self, url, size=(1920, 1080), browser=None, timeout=60, gpu=True):
+        """gpu False: the browser draws without the GPU, for a count that needs no frames (a test
+        beside others on one GPU)."""
+        self.url, self.size, self.timeout, self.gpu = url, size, timeout, gpu
         self.path = browser or find_browser()
         if not self.path:
             raise ProbeError("no Edge or Chrome to run headless")
@@ -148,7 +150,8 @@ class Browser:
             [self.path, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.profile}",
              f"--window-size={self.size[0]},{self.size[1]}", "--no-first-run", "--no-default-browser-check",
              "--disable-extensions", "--disable-background-timer-throttling",
-             "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", self.url],
+             "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
+             *([] if self.gpu else ["--disable-gpu"]), self.url],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         active = os.path.join(self.profile, "DevToolsActivePort")
         end = time.monotonic() + self.timeout
