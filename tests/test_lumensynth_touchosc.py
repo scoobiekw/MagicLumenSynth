@@ -843,15 +843,33 @@ def test_a_routers_preview_sits_under_its_program_half_height_and_unnamed(instru
     assert frame(take)[0] > px + pw and frame(take)[1] == py
 
 
-def test_a_geometry_cluster_stands_on_the_left_with_its_rows_inside_it(instrument):
-    """As the rig's layer page: the geometry (its XY pad, Zoom, Rotate, Flips, and its Mirror row
-    over them) on the left, so the colour faders beside it stand taller than if Mirror took a
-    line across the page."""
+def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrument):
+    """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips, and its Mirror row
+    over them) is one cluster, so the colour faders beside it stand taller than if Mirror took a
+    line across the page; and a page's groups run left to right as the signal does (#590): a
+    source's Colour, then its Geometry; the Composition's Feedback before its Pan and zoom."""
     blob, _ = instrument_layout(instrument)
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
     xy, mirror, hue = (frame(kids[n]) for n in ("page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift"))
-    assert xy[0] == touchosc_export.MARGIN and xy[0] <= mirror[0] and mirror[1] < xy[1]
-    assert hue[0] > mirror[0] + mirror[2] and hue[1] < xy[1] and hue[3] > xy[3]
+    assert hue[0] + hue[2] < xy[0] <= mirror[0] and mirror[1] < xy[1]
+    assert hue[1] < xy[1] and hue[3] > xy[3]
+    comp = next(p for p in pages(blob) if any(prop(n, "name") == "comp_geo_position_x" for n in p.iter("node")))
+    heads = [text_of(n) for n in comp.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
+    assert heads.index("Feedback") < heads.index("Pan and zoom")
+
+
+def test_a_page_spreads_over_its_width_and_height(instrument):
+    """#590: as the rig's pages, a page's groups spread across it, their faders wider than the
+    narrowest columns where there is room (the FX page's run to its right edge), and a Setup
+    page in as few bands as hold it, its faders taller (UVC Camera 1's take its height)."""
+    blob, _ = instrument_layout(instrument)
+    fx = next(p for p in pages(blob) if prop(p, "name") == "page2")         # A FX and B FX
+    faders = [frame(n) for n in fx.findall("children/node") if n.get("type") == "FADER"]
+    assert max(x + w for x, _, w, _ in faders) > touchosc_export.SIZE[0] - 120
+    assert min(w for _, _, w, _ in faders) > touchosc_export.FADER_W
+    uvc = next(p for p in setup_pages(blob) if any(prop(n, "name") == "uvc1_color_saturation" for n in p.iter("node")))
+    sat = next(frame(n) for n in uvc.iter("node") if prop(n, "name") == "uvc1_color_saturation")
+    assert sat[3] > touchosc_export.SETUP_PAGE_H * 2 // 3
 
 
 def test_the_tap_shows_the_tempo_the_host_sends(instrument):

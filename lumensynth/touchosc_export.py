@@ -1138,7 +1138,11 @@ XY_MIN = 150                            # an XY pad's least width, counting a cl
 FULL_STEPS = 9                          # a source picker of this many inputs or more takes a whole line
 PITCH, FADER_W, LABEL_H = 48, 30, 20    # a vertical fader's column, its width, its name under it
 BUTTON = 40
-XY_MAX = 300                            # an XY pad's largest side
+BUTTON_W = 64                           # a button's widest, in a wide column
+XY_MAX = 360                            # an XY pad's largest side
+PITCH_MAX, PITCH_STEP = 100, 4          # a page spreads its columns up to this wide (the rig's camera pages: 80, x1.28)
+STEP_MAX = 80                           # a row's widest step, where its line has room
+BYPASS_W = 72                           # an effect group's Bypass, at most this wide
 BAND_MIN = 300                          # a page this tall or more holds groups in bands, one under another
 HEAD_H, GROUP_GAP = 20, 14              # a group's name over it (an instance's controls), the room between groups
 MIN_BODY = 150                          # the least height left for faders under a page's rows
@@ -1445,15 +1449,30 @@ def _bypass_slot(slots, taken=frozenset()):
     return None if all(p is None for p in params) else Slot(f"{_member(slots[0])}_bypass", "Bypass", params)
 
 
-def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, taken=frozenset()):
+def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, taken=frozenset(), rank=None):
     """Lay `slots` out on a page as the rig's: rows of choices in lines along the top (first fit),
-    then, left to right, a group per instance, its name over it, its faders, XY pads and buttons
-    in narrow columns and, for an effect, a Bypass under it. ([(item, frame)], the slots that
-    didn't fit); an item is ("row" | "fader" | "button", slot), ("xy", x slot, y slot),
-    ("head", first slot) or ("bypass", slot)."""
+    then, left to right in signal order (`rank`: {instance id: its place in the chain}), a group
+    per instance, its name over it, its faders, XY pads and buttons in columns and, for an effect,
+    a Bypass under it. ([(item, frame)], the slots that didn't fit); an item is ("row" | "fader" |
+    "button", slot), ("xy", x slot, y slot), ("head", first slot) or ("bypass", slot).
+    The page is filled as the rig's are: of the layouts leaving out no more than the narrowest
+    does, the one in the fewest bands (the tallest faders), then the widest columns (#590)."""
+    placed, left, bands = _place(slots, height, width, taken, rank, PITCH, None)
+    lost = {id(s) for s in left}
+    for n in range(1, bands + 1):
+        for pitch in range(PITCH_MAX, PITCH - 1, -PITCH_STEP):
+            p, rest, used = _place(slots, height, width, taken, rank, pitch, n)
+            if used <= n and {id(s) for s in rest} == lost:
+                return p, rest
+    return placed, left
+
+
+def _place(slots, height, width, taken, rank, pitch, bands_wanted):
+    """_arrange's layout with columns `pitch` wide, in at most `bands_wanted` bands (None: as many
+    as the page's height holds): (placed, the slots left out, the bands used)."""
     items = _items(slots)
-    room = {}                                       # a cluster's own width: its columns, an XY pad's
-    for it in items:
+    room = {}                                       # a cluster's own width at the narrowest: its columns, an
+    for it in items:                                # XY pad's (so a wider pitch moves no row into its cluster)
         if it[0] in ("fader", "xy", "button"):
             room[_member(it[1])] = room.get(_member(it[1]), 0) + (XY_MIN if it[0] == "xy" else PITCH)
     drawn = {m for m, w in room.items() if any(it[0] == "xy" and _member(it[1]) == m for it in items)}
@@ -1496,6 +1515,17 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
         line["items"].append((it, line["x"], w, h))
         line["h"] = max(line["h"], h)
         line["x"] += w + GAP
+    for ln in lines:                                # a line's spare width: its rows' steps wider, up to STEP_MAX
+        spare = width - ln["x"] + GAP
+        grow = [len(_steps(it[1])) * (STEP_MAX - STEP_MIN) if it[0] == "row" and w < width else 0
+                for it, _, w, _ in ln["items"]]
+        if spare > 0 and sum(grow):
+            share = min(1, spare / sum(grow))
+            x = 0
+            for k, (it, _, w, h) in enumerate(ln["items"]):
+                w += int(grow[k] * share)
+                ln["items"][k] = (it, x, w, h)
+                x += w + GAP
     y = MARGIN
     for ln in lines:
         for it, x, w, h in ln["items"]:
@@ -1515,12 +1545,14 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
             groups[-1][1].append(it)
         else:
             groups.append((_member(it[1]), [it]))
-    groups.sort(key=lambda g: not any(it[0] == "xy" for it in g[1]))  # the geometry clusters on the left, as the rig's,
+    groups.sort(key=lambda g: (rank or {}).get(g[0], 0))     # left to right as the signal runs (#590)
     bypasses = [_bypass_slot([s for it in g for s in it[1:]], taken) for _, g in groups]
     below = (BYPASS_H + GAP) if any(bypasses) else 0
     room = height + MARGIN - top
-    bands = max(1, room // BAND_MIN)                # a full-height page: bands, as the rig's Blow page, so
-    band = room // bands                            # pages of one design start alike whatever follows
+    bands = max(1, room // BAND_MIN)                # a full-height page: bands, as the rig's Blow page
+    if bands_wanted:
+        bands = min(bands, bands_wanted)
+    band = room // bands
     body_h = band - HEAD_H - below - GAP * (bands > 1)
     end = MARGIN + width
     b, x = 0, MARGIN
@@ -1538,15 +1570,15 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
         k = 0
         for k, it in enumerate(group):
             if it[0] == "button" and column is not None and column[1] < (gb + GAP) // (BUTTON + LABEL_H + GAP):
-                mine.append((it, (column[0], body_top + column[1] * (BUTTON + LABEL_H + GAP), PITCH, BUTTON + LABEL_H)))
+                mine.append((it, (column[0], body_top + column[1] * (BUTTON + LABEL_H + GAP), pitch, BUTTON + LABEL_H)))
                 column[1] += 1
                 continue
-            w = min(gb - LABEL_H, XY_MAX) + GAP if it[0] == "xy" else PITCH
+            w = min(gb - LABEL_H, XY_MAX) + GAP if it[0] == "xy" else pitch
             if x + w > end:
                 break
             if it[0] == "button":
                 column = [x, 1]
-                mine.append((it, (x, body_top, PITCH, BUTTON + LABEL_H)))
+                mine.append((it, (x, body_top, pitch, BUTTON + LABEL_H)))
             else:
                 column = None
                 h = min(gb, w - GAP + LABEL_H) if it[0] == "xy" else gb
@@ -1566,8 +1598,7 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
         mine += [(r, (x0, head_y + HEAD_H + i * (LINE_H + GAP), x - x0, LINE_H)) for i, r in enumerate(inner)]
         placed += mine + [(("head", (inner + group)[0][1]), (x0, head_y, x - x0, HEAD_H))]
         if bypass is not None:
-            placed.append((("bypass", bypass), (x0 + (min(x - x0, PITCH) - PITCH) // 2, body_top + gb + GAP,
-                                                 min(x - x0, PITCH) - GAP, BYPASS_H)))
+            placed.append((("bypass", bypass), (x0, body_top + gb + GAP, min(x - x0 - GAP, BYPASS_W), BYPASS_H)))
         x += GROUP_GAP
         if k < len(group):                          # wider than a band: the rest of it goes on, its Bypass placed
             groups[n] = (groups[n][0], group[k:])
@@ -1580,14 +1611,14 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
         n += 1
     order = {id(s): i for i, s in enumerate(slots)}
     left = sorted({id(s): s for it in rest for s in it[1:]}.values(), key=lambda s: order[id(s)])
-    return placed, left
+    return placed, left, b + 1
 
 
-def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset()):
+def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset(), rank=None):
     """`slots` cut into pages: ([[(item, frame)], ...], the slots too big for even a page of their own)."""
     out, dropped = [], []
     while slots:
-        placed, rest = _arrange(slots, height, taken=taken)
+        placed, rest = _arrange(slots, height, taken=taken, rank=rank)
         if len(rest) == len(slots):                     # nothing fits: one too big, on a page of its own
             placed, alone = _arrange(slots[:1], height, taken=taken)
             dropped += alone
@@ -1599,6 +1630,23 @@ def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset()):
 
 
 # --- What goes where
+
+def chain_rank(patch):
+    """{instance id: its place in signal order}: each instance after those feeding it, ties (and
+    a loop, broken at its first instance) in the patch's order. A page's groups run left to right
+    in this order (#590)."""
+    ids = [i["id"] for i in patch["instances"]]
+    feeds = {i: set() for i in ids}
+    for w in patch["wires"]:
+        if w["from"][0] in feeds and w["to"][0] in feeds and w["from"][0] != w["to"][0]:
+            feeds[w["to"][0]].add(w["from"][0])
+    order = {}
+    while len(order) < len(ids):
+        todo = [i for i in ids if i not in order]
+        nxt = next((i for i in todo if feeds[i] <= order.keys()), todo[0])
+        order[nxt] = len(order)
+    return order
+
 
 def _nests(pp, pickers):
     """{Matrix id: [its wired outputs, in order]} for each Matrix outside the Groups that feeds one
@@ -1623,6 +1671,7 @@ def plan(patch, instances):
     Routing's on Setup's tab row. Each parameter is laid out once: the strip first."""
     pp = _Patch(patch, instances)
     seen, left_out = set(), []
+    rank = chain_rank(patch)
 
     def usable(slot):
         fresh = [ip for ip in slot.present if (ip[0].id, ip[1].id) not in seen]
@@ -1692,7 +1741,7 @@ def plan(patch, instances):
         """Pages for `slots` playing n targets (full: a Setup tab's, the height under Setup's tab
         row): their indices."""
         start = len(pages)
-        made, dropped = _pages_of(slots, (SETUP_PAGE_H if full else PAGE_H) - 2 * MARGIN, frozenset(seen))
+        made, dropped = _pages_of(slots, (SETUP_PAGE_H if full else PAGE_H) - 2 * MARGIN, frozenset(seen), rank)
         for k, items in enumerate(made):              # more: a page continuing the one before (its colour)
             pages.append({"targets": n, "top": full, "items": items, "more": k > 0})
             seen.update((ip[0].id, ip[1].id) for item, _ in items if item[0] == "bypass" for ip in item[1].present)
@@ -1721,7 +1770,7 @@ def plan(patch, instances):
         cut, current = [], []
         for member, run in runs:
             keys = [k for k, _, _ in run]
-            if current and _arrange(_probe(runs, current + keys, seen), taken=frozenset(seen))[1]:
+            if current and _arrange(_probe(runs, current + keys, seen), taken=frozenset(seen), rank=rank)[1]:
                 cut.append(current)
                 current = []
             current = current + keys
@@ -1895,8 +1944,9 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
     out = [node("BUTTON", name, frame, _shared_props(slot, colour) + [prop("buttonType", "i", 2 if toggle_ else 0)]
                 + _script(slot, ARMED_SCRIPT if pending else ""),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)]
-    if text_inside:
-        out.append(label(name + "_label", slot.text, frame, 14, follow=_follow([slot], [slot.text])))
+    if text_inside:                                 # smaller where it would be cut off ("Bypas")
+        size = 14 if frame[2] >= 8 * len(slot.text) + 8 else 11
+        out.append(label(name + "_label", slot.text, frame, size, follow=_follow([slot], [slot.text])))
     return out
 
 
@@ -1906,7 +1956,8 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True):
     x, y, w, h = frame
     out = []
     if named:
-        out.append(label(name + "_name", slot.text, (x, y, NAME_W - GAP, h), 12, follow=_follow([slot], [slot.text])))
+        out.append(label(name + "_name", slot.text, (x, y, NAME_W - GAP, h), 12 if len(slot.text) <= 11 else 10,
+                         follow=_follow([slot], [slot.text])))
         x, w = x + NAME_W, w - NAME_W
     steps = _steps(slot)
     addrs = slot.addresses()
@@ -2004,16 +2055,18 @@ def _drawn(pp, page, item, frame, colour):
         return _button_nodes(name, slot, frame, colour, text_inside=True)        # its page's colour, as the rig's
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
-    if kind == "fader":
-        return [_fader_nodes(name, slot, (x + (PITCH - FADER_W) // 2, y, FADER_W, h - LABEL_H), colour),
-                _under(name, text, (x, y + h - LABEL_H, PITCH, LABEL_H), _follow([slot], [text]))]
+    if kind == "fader":                             # as wide as its column lets it, as the rig's (#590)
+        fw = min(LEVEL_W, round(w * FADER_W / PITCH))
+        return [_fader_nodes(name, slot, (x + (w - fw) // 2, y, fw, h - LABEL_H), colour),
+                _under(name, text, (x, y + h - LABEL_H, w, LABEL_H), _follow([slot], [text]))]
     if kind == "xy":
         ys = item[2]
         texts = [text, _in_group(ys.text, head, ys.present[0][1])]
         return [_xy_nodes(name, slot, ys, (x, y, w, h - LABEL_H), colour),
                 _under(name, " / ".join(texts), (x, y + h - LABEL_H, w, LABEL_H), _follow([slot, ys], texts))]
-    return _button_nodes(name, slot, (x + (PITCH - BUTTON) // 2, y, BUTTON, BUTTON), colour) + [
-        _under(name, text, (x, y + BUTTON, PITCH, LABEL_H), _follow([slot], [text]))]
+    bw = max(BUTTON, min(w - 2 * GAP, BUTTON_W))
+    return _button_nodes(name, slot, (x + (w - bw) // 2, y, bw, BUTTON), colour) + [
+        _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
 
 
 def _reserved(name, text, frame):
