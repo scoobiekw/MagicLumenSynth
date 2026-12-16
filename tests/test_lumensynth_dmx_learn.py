@@ -20,6 +20,9 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from gl_context import standalone_context  # noqa: E402
+from test_lumensynth_app import App  # noqa: E402
+from test_lumensynth_app import free_udp_port  # noqa: E402
+from test_lumensynth_app import needs_gl  # noqa: E402
 from test_lumensynth_dmx import artdmx  # noqa: E402
 from test_lumensynth_dmx import e131  # noqa: E402
 from test_lumensynth_menu import CTX  # noqa: E402
@@ -419,3 +422,90 @@ def test_dmx_input_off_leaves_followers_reading(host, din, sender):
     assert settle(lambda: din.store.take().value("dmx/artnet/0/1"), 1.0) == 1.0     # what a Follower reads
     time.sleep(0.1)
     assert level(host) == pytest.approx(2)
+
+
+# --- the page: the badge, the learn button's both kinds, the DMX pane's mappings
+
+def page():
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_the_page_has_a_dmx_badge_and_turns_the_switch_from_the_menu():
+    text = page()
+    assert '<button id="dmxOffBadge" class="input-off" hidden' in text
+    assert 'setHidden($("dmxOffBadge"), sw.dmx !== false);' in text
+    assert '$("dmxOffBadge").onclick = () => switchInput("dmx", true);' in text
+    assert 'dmx_input: a => switchInput("dmx", a.on),' in text
+
+
+def test_the_learn_button_shows_every_mapping_its_target_has_and_names_dmx_channels():
+    text = page()
+    learn = text[text.index('function midiLearn(addr, value = null, label = "MIDI") {'):]
+    learn = learn[:learn.index("\n}\n")]
+    assert 'all.map(controlName).join(" · ")' in learn          # "CC 7 · Art-Net 0/12"
+    assert "DMX console" in learn                               # its title says a fader learns too
+    assert 'm.message === "dmx"' in text[text.index("function controlName(m) {"):][:400]
+
+
+def test_the_dmx_pane_lists_edits_adds_and_clears_mappings():
+    text = page()
+    pane = text[text.index("const dmxPanel = (() => {"):]
+    pane = pane[:pane.index("\n})();\n")]
+    assert 'api("/api/midi/dmx", {...who, ...change})' in pane                  # a row's edits
+    assert 'api("/api/midi/clear", {...who, kind: "dmx"})' in pane              # a row's ×: DMX only
+    assert 'api("/api/midi/dmx", {address, protocol: proto.value' in pane       # the typed row
+    assert "maps.contains(document.activeElement)" in pane                    # never redrawn under typing
+
+
+# --- the App: typed over HTTP, kept, a mapped universe heard off the pane's list, the switch
+
+def test_the_app_drives_a_mapping_over_art_net_keeps_it_and_switches_dmx_off(tmp_path):
+    needs_gl()
+    folder = tmp_path / "settings"
+    folder.mkdir()
+    with open(folder / "last_patch.json", "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}]}, f)
+    spacing = "/lumensynth/pattern1/spacing"            # 0.001 .. 0.5
+
+    def value(app):
+        inst = next(i for i in app.json("/api/state")["instances"] if i["id"] == "pattern1")
+        return next(p["value"] for p in inst["params"] if p["id"] == "spacing")
+
+    def send(port, v):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(artdmx(net=0, subuni=7, data=[0, 0, v]), ("127.0.0.1", port))
+
+    port = free_udp_port()
+    a = App(folder, None, "--artnet-port", str(port))
+    try:
+        assert a.json("/api/dmx")["status"]["listening"] == {}              # nothing watched, nothing mapped
+        assert a.post("/api/midi/dmx", {"address": spacing, "protocol": "artnet", "universe": 7, "channel": 3}) == {"ok": True}
+        assert settle(lambda: a.json("/api/dmx")["status"]["listening"].get("artnet"), port) == port
+        assert a.post("/api/midi/dmx", {"address": spacing, "channel": 0})["ok"] is False
+        send(port, 0)                                   # the first value: recorded
+        time.sleep(0.3)
+        assert value(a) == pytest.approx(0.02)
+        send(port, 255)
+        assert settle(lambda: value(a), 0.5, 5) == pytest.approx(0.5)
+        line = next(m for m in a.json("/api/state")["midi"]["mappings"] if m["message"] == "dmx")
+        assert (line["port"], line["universe"], line["channel"]) == ("artnet", 7, 3)
+        assert a.post("/api/settings", {"input_switches": {"dmx": False}})["input_switches"]["dmx"] is False
+        send(port, 0)
+        time.sleep(0.5)
+        assert value(a) == pytest.approx(0.5)           # off: nothing moved
+    finally:
+        a.close()
+    b = App(folder, None, "--artnet-port", str(port))
+    try:
+        assert b.json("/api/state")["input_switches"]["dmx"] is False
+        assert b.json("/api/dmx")["status"]["listening"].get("artnet") == port      # the kept mapping's universe
+        assert b.post("/api/settings", {"input_switches": {"dmx": True}})["ok"]
+        send(port, 255)                                 # first heard since the start: recorded
+        time.sleep(0.3)
+        send(port, 0)
+        assert settle(lambda: value(b), 0.001, 5) == pytest.approx(0.001)
+        assert b.post("/api/midi/clear", {"address": spacing, "kind": "dmx"}) == {"ok": True}
+        assert settle(lambda: b.json("/api/dmx")["status"]["listening"], {}) == {}
+    finally:
+        b.close()

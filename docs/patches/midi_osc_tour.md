@@ -53,7 +53,8 @@ Spirals, Grid, Rings    ──► Router B (Take on the bar)  ──► Mixer B 
   on your controller. The pad now takes on the bar. (View > MIDI Learn buttons shows or hides
   them; hidden, the page doesn't build them at all, so a big patch draws faster.)
 - Turn **View > MIDI input** off and press the pad: nothing happens, and **MIDI IN OFF** shows at
-  the top of every window. **View > OSC input** does the same for the tablet. Off, the controls
+  the top of every window. **View > OSC input** does the same for the tablet, and **View > DMX
+  input** for a lighting console's mapped channels. Off, the controls
   move nothing, for safety or while you edit, but their lights and faders still follow the app,
   MIDI Learn still works, and TouchOSC can still fetch its layout. Click the badge to turn it on.
 - Press **Blackout** on the tablet (or Ctrl+Shift+B in the app): Video Out fades to black over 4
