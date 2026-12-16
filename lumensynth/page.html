@@ -173,7 +173,7 @@
   /* armed MIDI learn (#408): filled amber, and the status line names what it waits for */
   button.learning { background: var(--warn); border-color: var(--warn); color: #1f1300; font-weight: 600; }
   #learning { color: var(--warn); font-weight: 600; } #learning:not(:empty)::after { content: "  ·  "; color: var(--dim); font-weight: normal; }
-  body.no-midi-learn .midi, body.no-midi-learn .midi-buttons { display: none !important; }
+  body.no-midi-learn .midi, body.no-midi-learn .midi-buttons, body.no-midi-learn .swap-learn { display: none !important; }
   /* a Matrix router's grid (#87): inputs down the side, outputs across the top */
   .matrix { overflow: auto; max-height: 360px; margin: 4px 0; }
   .matrix table { border-collapse: separate; border-spacing: 2px; }
@@ -4433,7 +4433,7 @@ const groupLibraryPanel = (() => {
     swap = el("button", {textContent: "Swap", title: "Swap the Group's inside for the chosen library Group: it keeps "
       + "its name, its wires and its Controls' addresses (or drag a library Group onto a Group's box)"});
     swap.onclick = async () => { if (chosen && onto.value) { const r = await swapGroup(onto.value, chosen); say(r.ok ? "" : r.error); } };
-    learn = el("button", {className: "small", textContent: "MIDI"});
+    learn = el("button", {className: "small swap-learn", textContent: "MIDI"});     // hidden with the others
     learn.onclick = () => {
       if (!chosen || !onto.value) return;
       const learning = learn.classList.contains("learning");
