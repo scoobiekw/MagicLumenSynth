@@ -255,6 +255,11 @@ class Ring:
             self.count = min(self.count + 1, self.length)
         self.frame, self.wrote = frame, False
 
+    def clear(self):
+        """Start empty again (an Effect back from rest, graph.py): no past frame held; the frames
+        fill from the next one written, as a new ring's do."""
+        self.count, self.wrote = 0, False
+
     def write(self, writer, source):
         """Write the texture `source` (a wire's; None: unplugged) as this frame's."""
         p = writer.program
