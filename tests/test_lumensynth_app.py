@@ -453,7 +453,8 @@ def test_the_page_shows_the_mixers_parameters_and_its_auto_fades_the_crossfade(t
     a = App(tmp_path)
     try:
         params = {p["id"]: p for p in instance(a.json("/api/state"), "mixer")["params"]}
-        assert params["mode"]["choices"] == ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"]
+        assert params["mode"]["choices"] == ["alpha", "add", "difference", "difference_inverted", "xor", "intersect",
+                                            "mask", "mask_inverted", "luma_mask", "luma_mask_inverted"]
         assert params["crossfade"]["range"] == [0, 1] and params["crossfade"]["value"] == 0.5   # the middle: A and B at full
         assert params["auto"]["type"] == "trigger"
         assert params["auto"]["fade"] == {"parameter": "crossfade", "beats": "auto_length"}

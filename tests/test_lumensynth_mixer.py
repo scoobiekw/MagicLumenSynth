@@ -26,6 +26,7 @@ pytest.importorskip("moderngl")
 import blend  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
+from lumensynth import masks  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import load_manifest  # noqa: E402
@@ -103,10 +104,13 @@ def crossfade(host):
     return next(i for i in host.patch()["instances"] if i["id"] == "mixer")["params"]["crossfade"]
 
 
-def test_the_mixers_modes_are_blend_pys_in_its_order(host):
+def test_the_mixers_modes_are_blend_pys_in_its_order_then_lumensynths_own_masks(host):
+    """Magic Moire Studio's six keep their indices (MoireField.glsl's blendLayers() takes them);
+    LumenSynth's mask modes (masks.py, test_lumensynth_masks.py) follow."""
     host.load_patch(mixer_patch())
     mode = host.resolve("/lumensynth/mixer/mode")[1]
-    assert list(mode.choices) == blend.MODES
+    assert list(mode.choices) == blend.MODES + masks.MODES
+    assert masks.FIRST == len(blend.MODES)
 
 
 @pytest.mark.parametrize("fade", [0.0, 0.5, 1.0])

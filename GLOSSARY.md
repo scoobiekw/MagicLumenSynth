@@ -534,6 +534,10 @@ _Avoid_: track (the Show's, which feeds a layer), pattern layer (Magic Moire Stu
 A module that combines two pictures, A and B, by a blend mode and a crossfade.
 _Avoid_: crossfader (the Mixer's control), A/B sides
 
+**Mask mode**:
+A blend mode of the Mixer and the Compositor, LumenSynth's own (not Magic Moire Studio's), in which the picture on top doesn't show but keeps the picture beneath it: by its alpha (mask) or its brightness (luma mask), or, inverted, cuts it out.
+_Avoid_: key (the Key module's, which makes alpha from a colour), matte
+
 **Solid**:
 A source module that fills the canvas with one colour at an opacity. Under a picture (as A of an alpha Mixer, the picture as B) it is a background, as Magic Moire Studio's is.
 _Avoid_: background (the Solid's use, not the module), colour (the Color module), fill
