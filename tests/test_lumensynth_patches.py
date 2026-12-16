@@ -535,7 +535,7 @@ def test_every_bundled_patch_opens_and_draws(ctx, name, devices):
         status = host.status()
         assert status["errors"] == {}
         assert all(np.isfinite(host.read_output(i["id"])).all() for i in host.patch()["instances"]
-                   if i["module"] not in ("viewer", "router", "mixer", "video_out"))
+                   if i["module"] not in ("viewer", "router", "mixer", "video_out", "ptz"))     # ptz: no picture
 
 
 def light_patch(size):
