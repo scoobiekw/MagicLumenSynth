@@ -91,6 +91,9 @@ the first mirror.
 - **Groups don't nest yet**, so the FX chain is part of the side's Group, not a Group of its own
   that could be swapped. A fixed chain is what step 1 asks for; swapping chains on air is
   #525.
+- **Small preview Viewers at 15 fps.** A Viewer costs a downscale and a readback at its pane's
+  size, as often as its refresh cap: the four "next" Viewers are small panes, refreshed at half
+  the default rate, to leave the GPU to the show.
 - **Side B starts on Deck 2.** Two sides on the same sources cancel to black in Difference.
 - **Delay RGB keeps 32 frames** (about half a second at 60 fps), enough for its colours a beat
   apart at 120 BPM. Each frame of history takes 17 MB at 1080p: the Delay's default of 60 frames,
