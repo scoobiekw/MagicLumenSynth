@@ -52,7 +52,8 @@ DMX = "dmx.json"
 AUDIO = "audio.json"
 # The frame rate: one of live.RATES, or live.AUTO (the fastest whose frame the work fits in within
 # the headroom); headroom: the share of a frame the work may take (the status line's amber).
-DEFAULT_FRAME_RATE = {"rate": live.FPS, "headroom": live.HEADROOM}
+DEFAULT_FRAME_RATE = {"rate": live.FPS, "headroom": live.HEADROOM, "viewers": live.FPS}
+VIEWER_RATE_RANGE = (1, 60)                 # fps: the most often any Viewer pane is sent a frame
 DEFAULT_DMX = {"protocol": "both", "interface": "", "universes": [], "answer_artpoll": False}
 DMX_PROTOCOLS = ("artnet", "sacn", "both")
 DMX_UNIVERSES = {"artnet": (0, 0x7FFF), "sacn": (1, 63999)}     # Art-Net's Port-Address; E1.31's
@@ -156,8 +157,9 @@ def write_ports(folder, ports):
 
 def check_frame_rate(doc):
     """The frame rate setting as it will be kept: {"rate": one of live.RATES or live.AUTO,
-    "headroom": a share of a frame in HEADROOM_RANGE}; a key left out keeps its default. Raises
-    ValueError saying what's wrong."""
+    "headroom": a share of a frame in HEADROOM_RANGE, "viewers": the most fps any Viewer pane is
+    sent, a whole number in VIEWER_RATE_RANGE (each Viewer's own refresh cap and the frame rate
+    cap it too)}; a key left out keeps its default. Raises ValueError saying what's wrong."""
     if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_FRAME_RATE):
         raise ValueError(f"the frame rate setting must have {sorted(DEFAULT_FRAME_RATE)}")
     doc = {**DEFAULT_FRAME_RATE, **doc}
@@ -180,7 +182,16 @@ def check_frame_rate(doc):
     low, high = HEADROOM_RANGE
     if not low <= headroom <= high:
         raise ValueError(f"the headroom must be from {low:.0%} to {high:.0%} of a frame, not {headroom:.0%}")
-    return {"rate": rate, "headroom": headroom}
+    viewers, (low, high) = doc["viewers"], VIEWER_RATE_RANGE
+    try:
+        if isinstance(viewers, bool):
+            raise ValueError
+        viewers = float(str(viewers).strip())
+    except ValueError:
+        raise ValueError(f"the Viewers' fps must be a number, not {doc['viewers']!r}") from None
+    if viewers != int(viewers) or not low <= viewers <= high:
+        raise ValueError(f"the Viewers' fps must be a whole number from {low} to {high}, not {doc['viewers']!r}")
+    return {"rate": rate, "headroom": headroom, "viewers": int(viewers)}
 
 
 def check_dmx(doc):

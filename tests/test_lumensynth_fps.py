@@ -85,16 +85,17 @@ def test_frame_meter_starts_again_at_a_new_target():
 
 
 def test_the_frame_rate_setting_is_checked_kept_and_read_back(tmp_path):
-    assert settings.read_frame_rate(tmp_path) == {"rate": 60, "headroom": 0.9}
-    assert settings.write_frame_rate(tmp_path, {"rate": "auto", "headroom": "0.85"}) == {"rate": "auto", "headroom": 0.85}
-    assert settings.read_frame_rate(tmp_path) == {"rate": "auto", "headroom": 0.85}
-    assert settings.check_frame_rate({"rate": "25"}) == {"rate": 25, "headroom": 0.9}
+    assert settings.read_frame_rate(tmp_path) == {"rate": 60, "headroom": 0.9, "viewers": 60}
+    assert settings.write_frame_rate(tmp_path, {"rate": "auto", "headroom": "0.85", "viewers": "15"}) == {
+        "rate": "auto", "headroom": 0.85, "viewers": 15}
+    assert settings.read_frame_rate(tmp_path) == {"rate": "auto", "headroom": 0.85, "viewers": 15}
+    assert settings.check_frame_rate({"rate": "25"}) == {"rate": 25, "headroom": 0.9, "viewers": 60}
     for bad in ({"rate": 48}, {"rate": "fast"}, {"headroom": 1.5}, {"headroom": 0.2}, {"headroom": True},
                 {"rate": 60, "speed": 1}, ["auto"]):
         with pytest.raises(ValueError):
             settings.check_frame_rate(bad)
     (tmp_path / settings.FRAME_RATE).write_text("{not json", encoding="utf-8")
-    assert settings.read_frame_rate(tmp_path) == {"rate": 60, "headroom": 0.9}      # damaged: the default
+    assert settings.read_frame_rate(tmp_path) == {"rate": 60, "headroom": 0.9, "viewers": 60}      # damaged: the default
 
 
 def test_run_live_follows_a_changing_rate(monkeypatch):

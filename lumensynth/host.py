@@ -645,7 +645,7 @@ class Host:
             gpu_log.warning(self.gpu_warning)
         self._stage_white = STAGE_WHITE
         self.folder = folder
-        # File > Settings' frame rate, {"rate", "headroom"} (settings.read_frame_rate): the app
+        # File > Settings' frame rate, {"rate", "headroom", "viewers"} (settings.read_frame_rate): the app
         # runs at it; fps_readout is what it says it runs at, for controllers (the app sets it)
         self.frame_rate = (settings_module.read_frame_rate(folder) if folder is not None
                            else dict(settings_module.DEFAULT_FRAME_RATE))
@@ -3634,7 +3634,7 @@ class Host:
         return doc
 
     def set_frame_rate(self, doc):
-        """Set the frame rate and/or headroom ({"rate"?, "headroom"?}; the rest stays) and keep
+        """Set the frame rate, headroom and/or Viewers' fps ({"rate"?, "headroom"?, "viewers"?}; the rest stays) and keep
         them in the settings folder. Returns the setting; raises ValueError for one that won't do."""
         with self.lock:
             doc = settings_module.check_frame_rate({**self.frame_rate, **doc})

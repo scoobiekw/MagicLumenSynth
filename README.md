@@ -68,6 +68,9 @@ and restarts, the new copy is started with the same command line, so it uses the
 at once; it is kept in `frame_rate.json`. The status line shows the fps it runs at against its
 target and each frame's render time against the frame's: amber over the headroom, red when a
 frame takes longer than a frame and the fps drops. `/lumensynth/frame_rate` sets it over OSC.
+Beside it, **Viewers** caps how often every Viewer pane is sent a frame (60 fps as it comes; each
+Viewer's own Refresh cap still applies): each frame a pane is sent costs the GPU a downscale and a
+readback, so a lower rate leaves more of it to the show.
 
 **The window layout is saved in the patch.** Unlike most applications, which keep their
 workspaces in their preferences, MagicLumenSynth keeps the layout with the patch: the panes in the

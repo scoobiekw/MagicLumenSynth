@@ -244,9 +244,9 @@ HTTP API (JSON in and out):
   GET  /api/settings          File > Settings: {"ports": the ports kept for the next start
                               (settings.read_ports), "running": those this run uses (the HTTP
                               server's as it found one free), "from_flags": the ones the command
-                              line gave this run, "defaults"; "frame_rate": {"rate", "headroom"}
-                              (settings.read_frame_rate), "frame_rate_defaults", "rates", "auto",
-                              "headroom_range", "fps_pinned" (a rate this run was given); "history":
+                              line gave this run, "defaults"; "frame_rate": {"rate", "headroom",
+                              "viewers"} (settings.read_frame_rate), "frame_rate_defaults", "rates",
+                              "auto", "headroom_range", "viewer_rate_range", "fps_pinned" (a rate this run was given); "history":
                               {"budget_gb"} (settings.read_history), "history_defaults",
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
@@ -263,7 +263,7 @@ HTTP API (JSON in and out):
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
-                              "headroom"}, "history": {"budget_gb"}, "quality": {"level"},
+                              "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
                               "blackout": {"beats"}, "interface": {"size"},
                               "mouse": {"background_drag"}} (any of them):
                               keep the ports for
@@ -674,7 +674,7 @@ class App:
         self.posts = 0                          # counts the pages' posts other than control messages (page_state.py)
         self._kept, self._deltas = page_state.Kept(), page_state.Deltas()   # the page's poll (poll_state)
         self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
-        self.viewer_feed = ViewerFeed(self.fps)     # Viewer panes' pictures (viewer_feed.py)
+        self.viewer_feed = ViewerFeed(self.fps, cap=kept["viewers"])     # Viewer panes' pictures (viewer_feed.py)
         self.updater = Updater.for_this_app(folder)    # the update check; __main__ starts it at launch
         self._threads = []
         self.server = None
@@ -974,6 +974,7 @@ class App:
         measured. Also updates the Host's readout of it for controllers (/lumensynth/fps)."""
         doc, rate = self.frame_rate, self.setting()
         self.meter.headroom = doc["headroom"]
+        self.viewer_feed.cap = doc["viewers"]
         if rate == AUTO:
             if not self._auto:                  # just switched to Automatic: start from the top
                 self.auto_rate.reset()
@@ -996,6 +997,7 @@ class App:
                 "from_flags": sorted(self.port_flags), "defaults": dict(settings.DEFAULT_PORTS),
                 "frame_rate": dict(self.frame_rate), "frame_rate_defaults": dict(settings.DEFAULT_FRAME_RATE),
                 "rates": list(RATES), "auto": AUTO, "headroom_range": list(settings.HEADROOM_RANGE),
+                "viewer_rate_range": list(settings.VIEWER_RATE_RANGE),
                 "fps_pinned": self.fps_pinned,
                 "history": dict(self.host.history_setting) if self.host is not None else settings.read_history(self.folder),
                 "history_defaults": dict(settings.DEFAULT_HISTORY),
@@ -1261,7 +1263,7 @@ class App:
         for vid, v in host.viewers().items():
             out.append({"id": vid, "name": names.get(vid, vid), "follows": v["follows"],
                         "follows_label": _follows_label(v),
-                        "refresh_cap": min(float(v["refresh_cap"]), float(self.fps)),
+                        "refresh_cap": self.viewer_feed.rate(v["refresh_cap"]),
                         "shows": v["shows"][0] if v["shows"] else None,
                         "picks": pickers.get(v["shows"][0], False) if v["shows"] and v["shows"][1] == "picture" else False,
                         **stats.get(vid, {"offered": 0, "sent": 0, "dropped": 0})})

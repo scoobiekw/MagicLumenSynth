@@ -147,6 +147,19 @@ def test_no_viewer_is_sent_faster_than_the_output_rate(monkeypatch):
     assert offered(feed, "viewer3") == pytest.approx(30, abs=1)
 
 
+def test_file_settings_viewers_fps_caps_every_viewer_under_its_own_cap(monkeypatch):
+    """Settings' Viewers fps (12) caps every Viewer whose own refresh cap is higher (15, 60);
+    a Viewer whose own cap is lower keeps its own."""
+    clock = FakeTime()
+    feed = ViewerFeed(fps=60, now=lambda: clock.now, cap=12)
+    feed.attach(Socket()).show({"viewer1": (64, 36), "viewer3": (16, 9)})
+    run(monkeypatch, feed, FakeReadback(), clock)
+    feed.close()
+    assert offered(feed, "viewer1") == pytest.approx(12, abs=1)
+    assert offered(feed, "viewer3") == pytest.approx(12, abs=1)
+    assert feed.rate(5) == 5 and feed.rate(60) == 12
+
+
 def test_the_frame_thread_never_waits_on_a_viewers_readback_or_send(monkeypatch):
     clock = FakeTime()
     reader = FakeReadback(clock)

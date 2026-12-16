@@ -196,7 +196,7 @@ def test_the_layout_sets_the_frame_rate_and_shows_what_the_app_runs_at(host, tmp
     assert (readout["path"], readout["send"], readout["receive"]) == ("/lumensynth/fps", False, True)
     assert host.apply_control_message("/lumensynth/frame_rate", ["auto"])
     assert dict(host.controls())["/lumensynth/frame_rate"] == ["auto"]
-    assert host.frame_rate == {"rate": "auto", "headroom": 0.9}
+    assert host.frame_rate == {"rate": "auto", "headroom": 0.9, "viewers": 60}
     assert (tmp_path / "frame_rate.json").exists()                          # kept, as File > Settings
     assert not host.apply_control_message("/lumensynth/frame_rate", ["48"])
     host.fps_readout = "59 / 60 fps  7 ms"                                  # the app's (App._rate)
