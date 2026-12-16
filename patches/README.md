@@ -248,7 +248,7 @@ cameras behind Bus routers with two standby clips each, two MilkDrop decks carri
 `source`). Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
 routers (`side_a_src1`, `side_a_src2`: Program, Preview on a Viewer, Take) just outside it, since a
 Group refuses a Bus router fed from outside it; inside, Color/Geometry, a Mixer, Edges, Delay RGB,
-Feedback (Twirl and RGB shift go after it, #531) and a kaleidoscope (Geometry). Then `composition`
+Feedback, Twirl, RGB shift and a kaleidoscope (Geometry). Then `composition`
 (the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, Edges'
 Kuwahara Paint, pan and zoom) and `mirrors` (three Geometry mirrors, each over a Mixer in Add).
 `tests/test_lumensynth_performance_instrument.py` checks the sides are one design, every Group

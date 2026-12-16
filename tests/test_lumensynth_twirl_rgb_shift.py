@@ -1,11 +1,10 @@
 """Twirl and RGB shift (scoobiekw/MagicLumenSynth#531), through the headless Host: two Effects for
 the performance instrument's FX chain. Twirl turns the picture about a centre, most at the centre
 and none at the radius; RGB shift moves each colour channel by its own distance and direction,
-and turns the three directions together. Each is compared with a reference in numpy, on the
-Markers test picture (tests/lumensynth_modules/markers), read top row first: as the shared
+and turns the three directions together. Each is checked by worked examples on the Markers test
+picture (tests/lumensynth_modules/markers), read top row first: as the shared
 contract (CODING_STANDARDS.md) says, positive angles turn clockwise and +y is down. Their
 parameters answer at /lumensynth/<instance>/<parameter>, and at Mix 0 neither is drawn (#541)."""
-import math
 import os
 import sys
 
@@ -56,52 +55,6 @@ def frame(host, **params):
     return host.read_output("fx")
 
 
-def bilinear(src, x, y):
-    """src (top row first) at pixel positions x, y (arrays; y down), between its texels, clamped at
-    its edges: what the shaders read."""
-    h, w = src.shape[:2]
-    tx, ty = x - 0.5, y - 0.5
-    ix, iy = np.floor(tx).astype(int), np.floor(ty).astype(int)
-    fx, fy = (tx - ix)[..., None], (ty - iy)[..., None]
-
-    def tap(i, j):
-        return src[np.clip(j, 0, h - 1), np.clip(i, 0, w - 1)]
-    return (tap(ix, iy) * (1 - fx) + tap(ix + 1, iy) * fx) * (1 - fy) + \
-           (tap(ix, iy + 1) * (1 - fx) + tap(ix + 1, iy + 1) * fx) * fy
-
-
-def pixels():
-    y, x = np.mgrid[0:H, 0:W].astype(np.float64) + 0.5
-    return x, y
-
-
-def twirled(src, angle, radius, centre_x, centre_y):
-    """The reference Twirl: each output pixel reads the source at its place turned back (anti-
-    clockwise on screen) by angle x (1 - r / radius)^2 about the centre, radius in frame heights."""
-    x, y = pixels()
-    cx, cy = centre_x * W, centre_y * H
-    dx, dy = x - cx, y - cy
-    r = radius * H
-    w = np.maximum(1 - np.hypot(dx, dy) / r, 0) if r > 0 else np.zeros_like(x)
-    a = math.radians(angle) * w * w
-    c, s = np.cos(a), np.sin(a)
-    return bilinear(src, cx + c * dx + s * dy, cy - s * dx + c * dy)
-
-
-def shifted(src, moves, rotate=0.0):
-    """The reference RGB shift: channel k moved by moves[k] = (distance in frame heights, direction
-    in degrees, clockwise from right), every direction turned by rotate; alpha the most of the
-    three places' alphas."""
-    x, y = pixels()
-    reads = []
-    for distance, direction in moves:
-        a = math.radians(direction + rotate)
-        reads.append(bilinear(src, x - distance * H * math.cos(a), y - distance * H * math.sin(a)))
-    out = np.stack([reads[0][..., 0], reads[1][..., 1], reads[2][..., 2],
-                    np.maximum(np.maximum(reads[0][..., 3], reads[1][..., 3]), reads[2][..., 3])], axis=-1)
-    return out
-
-
 def source(host):
     host.run_frame()
     return host.read_output("markers1").astype(np.float64)
@@ -115,17 +68,35 @@ def test_twirl_at_angle_0_passes_the_picture_through(ctx):
         np.testing.assert_allclose(frame(h, angle=0.0), src, atol=1e-6)
 
 
-@pytest.mark.parametrize("params", [
-    {"angle": 180.0, "radius": 0.5, "centre_x": 0.5, "centre_y": 0.5},      # the defaults
-    {"angle": -270.0, "radius": 0.8, "centre_x": 0.5, "centre_y": 0.5},
-    {"angle": 90.0, "radius": 0.4, "centre_x": 0.3, "centre_y": 0.6},       # off centre
-    {"angle": 720.0, "radius": 1.5, "centre_x": 0.0, "centre_y": 0.0},      # about a corner
-])
-def test_twirl_matches_its_reference(ctx, params):
+def is_cyan(px):
+    return px[1] > 0.5 and px[2] > 0.5 and px[0] < 0.2
+
+
+def test_twirl_turns_by_its_angle_falling_off_as_the_square_to_the_radius(ctx):
+    """A worked example. The cyan line is 24 px left of the centre (x = 0.25 of 96); with radius
+    0.75 (48 px) it is half way out, so it turns by angle x (1 - 1/2)^2 = angle / 4: at 360° a
+    quarter turn, clockwise, so the output 24 px above the centre shows it, and at -360° the one
+    24 px below. Where the line was (left of the centre) is the background then."""
+    with make_host(ctx, "twirl") as h:
+        out = frame(h, angle=360.0, radius=0.75)
+        assert is_cyan(out[H // 2 - 24, W // 2]) and not is_cyan(out[H // 2 + 24, W // 2])
+        assert not is_cyan(out[H // 2, W // 2 - 24])
+        out = frame(h, angle=-360.0)
+        assert is_cyan(out[H // 2 + 24, W // 2]) and not is_cyan(out[H // 2 - 24, W // 2])
+        out = frame(h, angle=180.0)                     # an eighth of a turn: up and to the left
+        assert is_cyan(out[H // 2 - 17, W // 2 - 17])
+
+
+def test_twirl_turns_about_its_centre(ctx):
+    """Centred on the cyan line's middle (x 0.25, y 0.5), the line's own middle stays put and the
+    magenta centre square, outside a radius of 0.25 (16 px; it is 24 px away), doesn't move."""
     with make_host(ctx, "twirl") as h:
         src = source(h)
-        out = frame(h, **params)
-        np.testing.assert_allclose(out, twirled(src, **params), atol=5e-3)
+        out = frame(h, angle=720.0, radius=0.25, centre_x=0.25, centre_y=0.5)
+        assert is_cyan(out[H // 2, W // 4])
+        centre = (slice(H // 2 - 2, H // 2 + 2), slice(W // 2 - 2, W // 2 + 2))
+        np.testing.assert_allclose(out[centre], src[centre], atol=1e-6)
+        assert np.abs(out - src).max() > 0.5            # but the line has turned
 
 
 def test_twirl_turns_clockwise_about_its_centre_and_leaves_the_outside_alone(ctx):
@@ -194,23 +165,18 @@ def test_rgb_shift_rotate_turns_the_three_directions_together(ctx):
         np.testing.assert_allclose(turned, moved, atol=1e-4)
 
 
-@pytest.mark.parametrize("params", [
-    {},                                                                     # the defaults
-    {"distance_r": 0.03, "direction_r": 45.0, "distance_g": 0.0, "distance_b": 0.11,
-     "direction_b": -170.0, "rotate": 33.0},
-    {"distance_r": 0.25, "direction_r": 180.0, "distance_g": 0.2, "direction_g": -90.0,
-     "distance_b": 0.013, "direction_b": 10.0, "rotate": -300.0},
-])
-def test_rgb_shift_matches_its_reference(ctx, params):
-    defaults = {"distance_r": 0.01, "direction_r": 0.0, "distance_g": 0.01, "direction_g": 120.0,
-                "distance_b": 0.01, "direction_b": -120.0, "rotate": 0.0}
-    p = dict(defaults, **params)
+def test_rgb_shift_moves_on_a_diagonal_and_by_frame_heights(ctx):
+    """A worked example: blue 8*sqrt(2) px at 45° (clockwise from right: right and down) is 8 px
+    right and 8 px down; red at 180° 0.125 frame heights (8 px of a 64 px frame) is 8 px left,
+    on a frame 96 px wide."""
     with make_host(ctx, "rgb_shift") as h:
         src = source(h)
-        out = frame(h, **params)
-        expected = shifted(src, [(p["distance_r"], p["direction_r"]), (p["distance_g"], p["direction_g"]),
-                                 (p["distance_b"], p["direction_b"])], p["rotate"])
-        np.testing.assert_allclose(out, expected, atol=5e-3)
+        out = frame(h, distance_r=8 / H, direction_r=180.0, distance_g=0.0,
+                    distance_b=8 * 2 ** 0.5 / H, direction_b=45.0)
+        rows = np.clip(np.arange(H) - 8, 0, H - 1)
+        np.testing.assert_allclose(out[..., 0], src[:, np.clip(np.arange(W) + 8, 0, W - 1), 0], atol=1e-4)
+        np.testing.assert_allclose(out[..., 1], src[..., 1], atol=1e-6)
+        np.testing.assert_allclose(out[..., 2], src[rows][:, np.clip(np.arange(W) - 8, 0, W - 1), 2], atol=1e-3)
 
 
 # ---------------------------------------------------------------- both

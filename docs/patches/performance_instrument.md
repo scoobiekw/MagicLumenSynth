@@ -107,8 +107,8 @@ the first mirror.
 - **Twirl and RGB shift after the Feedback**, where the empty place was left for them: Resolume's
   Twisted and RGB Rotate. The Twirl's opacity is its `twirl` (Mix); its angle swings from 0 to
   360° and back over 2 bars, an LFO synced to the tempo on `twirl_angle` (Depth 0.125 of its
-  -720..720° range), so `twirl_angle` sets the centre of the swing. RGB shift starts with its
-  three channels 1% of the frame height apart, at 0°, 120° and -120°: `rgb_red`, `rgb_green` and
+  -720..720° range), so `twirl_angle` sets the centre of the swing. RGB shift starts with each
+  channel moved 1% of the frame height from its place, at 0°, 120° and -120°: `rgb_red`, `rgb_green` and
   `rgb_blue` push each further, and `rgb_rotate` turns all three directions together (put an LFO
   on it, a saw over a bar, to spin them with the beat). Both cost little at 1080p on the dev PC: about
   0.07 ms for the Twirl and 0.1 ms for the RGB shift when up, whatever their settings, and
