@@ -187,6 +187,7 @@ def run_app(args, argv, size):
 
 def run_headless(args, size):
     with Host(size) as host:
+        host.clock.held = args.hold_clock
         print(host.renderer)
         if host.gpu_warning:
             print(host.gpu_warning, file=sys.stderr)
