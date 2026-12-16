@@ -91,7 +91,8 @@ def test_the_frame_rate_setting_is_checked_kept_and_read_back(tmp_path):
     assert settings.read_frame_rate(tmp_path) == {"rate": "auto", "headroom": 0.85, "viewers": 15}
     assert settings.check_frame_rate({"rate": "25"}) == {"rate": 25, "headroom": 0.9, "viewers": 60}
     for bad in ({"rate": 48}, {"rate": "fast"}, {"headroom": 1.5}, {"headroom": 0.2}, {"headroom": True},
-                {"rate": 60, "speed": 1}, ["auto"]):
+                {"rate": 60, "speed": 1}, ["auto"], {"viewers": 0}, {"viewers": 61}, {"viewers": 12.5},
+                {"viewers": True}, {"viewers": ""}, {"viewers": "inf"}, {"viewers": "nan"}, {"viewers": 1e400}):
         with pytest.raises(ValueError):
             settings.check_frame_rate(bad)
     (tmp_path / settings.FRAME_RATE).write_text("{not json", encoding="utf-8")

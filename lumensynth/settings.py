@@ -23,6 +23,7 @@ changes (read_keys, write_keys: File > Settings > Keys, #454, docs/adr/0010). st
 writes what else is kept here.
 """
 import copy
+import math
 import os
 import sys
 import threading
@@ -187,6 +188,8 @@ def check_frame_rate(doc):
         if isinstance(viewers, bool):
             raise ValueError
         viewers = float(str(viewers).strip())
+        if not math.isfinite(viewers):
+            raise ValueError
     except ValueError:
         raise ValueError(f"the Viewers' fps must be a number, not {doc['viewers']!r}") from None
     if viewers != int(viewers) or not low <= viewers <= high:
