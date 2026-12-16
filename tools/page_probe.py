@@ -270,9 +270,9 @@ def redraw(page):
 
 
 def layout_reads(page):
-    """The layout reads (offsetParent, sizes, getBoundingClientRect, getComputedStyle...) one
-    render(STATE) makes, each with the first lines of its stack: {"reads": n, "where": [[what and
-    where, count], ...]}. A read after render's writes makes the browser restyle the whole page
+    """The layout reads one render(STATE) makes (offsetParent, sizes, getBoundingClientRect,
+    getComputedStyle, focus and the other common ones, not every one there is), each with the first
+    lines of its stack: {"reads": n, "where": [[what and where, count], ...]}. A read after render's writes makes the browser restyle the whole page
     there and then (~12 ms on the Performance instrument, #580); afterLayout's work runs in the
     next frame instead and isn't counted. Deterministic: a count, not a time."""
     return page.evaluate("""(() => {
@@ -300,8 +300,10 @@ def layout_reads(page):
         getter(HTMLElement.prototype, p);
       for (const p of ["clientWidth", "clientHeight", "clientTop", "clientLeft", "scrollTop", "scrollLeft",
                        "scrollWidth", "scrollHeight"]) getter(Element.prototype, p);
-      method(Element.prototype, "getBoundingClientRect");
-      method(Element.prototype, "getClientRects");
+      for (const p of ["innerWidth", "innerHeight", "scrollX", "scrollY"]) getter(window, p);
+      for (const m of ["getBoundingClientRect", "getClientRects", "scrollIntoView"]) method(Element.prototype, m);
+      method(HTMLElement.prototype, "focus");
+      method(document, "elementFromPoint");
       method(window, "getComputedStyle");
       try {
         render(STATE); %s;
