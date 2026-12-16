@@ -23,3 +23,7 @@ Patches, module presets, Looks and OSC addresses outlive releases. A renamed mod
 ## Issue references name their repo
 
 Issues here were renumbered when they moved from scoobiekw/MagicMoireStudio (2026-12-08; `docs/ISSUE_MAP.md`). In code comments, docs and commit messages, a bare `#N` means an issue or PR in this repo; one in Magic Moire Studio is written `scoobiekw/MagicMoireStudio#N`. Older bare `#N` from before the split are Magic Moire Studio's: rewrite one to its new number when you touch the line.
+
+## A named visual reference is the spec
+
+When a task names a reference for how something looks or where it goes (the TouchOSC rig, a layout, a screenshot), the PR shows the result beside that reference, screenshot to screenshot, and they match.

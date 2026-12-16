@@ -15,7 +15,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 | Levels | a fader per inner tab, 40 x 200, right under the tab bar, in the tab's colour | a fader under each tab, in its colour |
 | Master | the composition's level, magenta, at the right | the level named Master, tall, under its Group's tab |
 | Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, over the master row |
-| Faders | 18-40 wide; 43-80 pitch | 23-52 wide; 48 pitch on a page, 55-73 on the Nest page |
+| Faders | 18-40 wide; 43-80 pitch | 30-52 wide; 48-100 pitch on a page (as wide as it has room for), 55-73 on the Nest page |
 | XY pads | square, 113-240 (Cam pages: 240, bottom right) | square, as tall as the faders they stand with |
 | Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way |
 
@@ -55,6 +55,13 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    bottom (the master level alone runs on down past their names, taller, as the rig's Composition
    fader stands apart); a tab row's steps abut.
 7. **Count.** The instrument stays under the rig's 884 nodes.
+8. **Chains run left to right.** A page's groups stand in signal order, each instance after those
+   feeding it (a source's Colour, then its Geometry; Edges, Delay RGB, Feedback, Twirl, RGB shift),
+   the maintainer's choice over the rig's geometry-first look (#590).
+9. **A page is filled, as the rig's are.** Its columns spread across its width, up to 100 apart
+   (the rig's camera pages' 80, scaled), its faders widening with them; a Setup page takes as few
+   bands as hold its groups, so its faders run its height; a line of rows shares its spare width
+   among its rows' steps, up to 80 each (#590).
 
 ## Not yet
 
