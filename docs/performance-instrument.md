@@ -77,7 +77,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | SpoutJam FX loop | A Preset module's `source` input draws a live picture into the preset | Built; needs the user's presets to check |
 | Colour, transform, mirror, kaleidoscope | **Color**, **Geometry** (mirror modes, kaleidoscope with segments) | Built |
 | Edge Detect, Delay RGB, Feedback Pro | **Edges**, **Delay** (RGB), **Feedback** | Built |
-| Twirl, RGB Rotate (spatial colour shift) | | Missing |
+| Twirl, RGB Rotate (spatial colour shift) | **Twirl**, **RGB shift** (#531) | Built |
 | Logo: images with alpha, masks over cameras | **Media** plays PNGs with straight alpha; Mixer alpha/intersect; Key | Partial: no mask mode |
 | PTZ through Companion | **PTZ** module, VISCA over IP (#274) | Built, no Companion needed |
 | StageFlow mirrors over the composition | Geometry's mirror modes on the Composition | Partial: one mirror, not a layered stack |

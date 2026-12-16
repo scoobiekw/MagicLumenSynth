@@ -1,0 +1,31 @@
+{
+  "id": "rgb_shift",
+  "version": "0.1.0",
+  "name": "RGB shift",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "distance_r", "type": "float", "range": [0, 0.25], "default": 0.01, "group": "Red",
+     "tip": "How far red moves, in frame heights"},
+    {"id": "direction_r", "type": "float", "unit": "°", "range": [-180, 180], "default": 0, "group": "Red",
+     "tip": "Which way red moves: 0 right, 90 down (clockwise)"},
+    {"id": "distance_g", "type": "float", "range": [0, 0.25], "default": 0.01, "group": "Green",
+     "tip": "How far green moves, in frame heights"},
+    {"id": "direction_g", "type": "float", "unit": "°", "range": [-180, 180], "default": 120, "group": "Green",
+     "tip": "Which way green moves: 0 right, 90 down (clockwise)"},
+    {"id": "distance_b", "type": "float", "range": [0, 0.25], "default": 0.01, "group": "Blue",
+     "tip": "How far blue moves, in frame heights"},
+    {"id": "direction_b", "type": "float", "unit": "°", "range": [-180, 180], "default": -120, "group": "Blue",
+     "tip": "Which way blue moves: 0 right, 90 down (clockwise)"},
+    {"id": "rotate", "type": "float", "unit": "°", "range": [-360, 360], "default": 0, "group": "Rotate",
+     "tip": "Turns the three directions together (clockwise); a Modulator turns them in time with the tempo"}
+  ],
+  "mix": true,
+  "passes": [
+    {"fragment": "rgb_shift.frag"}
+  ]
+}
