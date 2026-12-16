@@ -30,7 +30,7 @@ Grid (Pattern), Fringes (laser)   ──► Deck B (Bus Router) ──► Mixer 
 | 1 bar | Colour's hue (a rising saw: round the wheel each bar) |
 | 2 bars | Colour's saturation |
 | 4 bars | the Kaleidoscope's rotation (a rising saw) |
-| 8 bars | the Kaleidoscope's scale |
+| 8 bars | the Kaleidoscope's zoom |
 | 16 bars | the laser Fringes' path offset |
 
 **Deck A** and **Deck B** take on the next bar. The **Mixer** adds them; its **Auto** has

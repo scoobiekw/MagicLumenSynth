@@ -1,0 +1,55 @@
+{
+  "id": "kaleidoscope",
+  "version": "0.1.0",
+  "name": "Kaleidoscope",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "shape", "type": "choice", "choices": ["radial", "triangles", "square"], "default": "radial", "group": "Pattern",
+     "tip": "Radial: wedges about the centre. Triangles: three mirrors, triangles filling the frame. Square: four mirrors, a grid of squares"},
+    {"id": "segments", "perform": true, "type": "float", "range": [2, 32], "default": 6, "group": "Pattern",
+     "shown_by": {"parameter": "shape", "in": ["radial"]},
+     "tip": "How many wedges go round the centre, each a mirror of the one before"},
+    {"id": "whole", "type": "toggle", "default": true, "group": "Pattern",
+     "shown_by": {"parameter": "shape", "in": ["radial"]},
+     "tip": "On: Segments steps in whole wedges. Off: between two counts it crossfades from one to the next"},
+    {"id": "centre_x", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Pattern",
+     "tip": "Where the kaleidoscope's centre is, from the frame's left; the pattern turns and zooms about it"},
+    {"id": "centre_y", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Pattern",
+     "tip": "Where the kaleidoscope's centre is, from the frame's top"},
+    {"id": "rotate", "perform": true, "type": "float", "unit": "°", "range": [-360, 360], "default": 0, "group": "Pattern",
+     "absorbs": {"rate": "spin", "per_turn": 360},
+     "tip": "Turns the whole pattern about its centre (positive: clockwise)"},
+    {"id": "spin", "perform": true, "type": "float", "unit": "turns/bar", "rate": "per_bar", "range": [-4, 4], "default": 0, "group": "Pattern",
+     "tip": "Keeps the pattern turning, in time with the master clock"},
+    {"id": "zoom", "perform": true, "type": "float", "range": [0.05, 20], "curve": "log", "default": 1, "group": "Pattern",
+     "tip": "The pattern's size about its centre: above 1 its mirrors are further apart"},
+    {"id": "source_x", "perform": true, "type": "float", "range": [-1, 1], "default": 0, "group": "Source",
+     "tip": "Moves the picture under the mirrors, in frame widths: the pattern stays and its content flows"},
+    {"id": "source_y", "perform": true, "type": "float", "range": [-1, 1], "default": 0, "group": "Source",
+     "tip": "Moves the picture under the mirrors, in frame heights (positive: down)"},
+    {"id": "source_rotate", "type": "float", "unit": "°", "range": [-360, 360], "default": 0, "group": "Source",
+     "absorbs": {"rate": "source_spin", "per_turn": 360},
+     "tip": "Turns the picture under the mirrors (positive: clockwise)"},
+    {"id": "source_spin", "perform": true, "type": "float", "unit": "turns/bar", "rate": "per_bar", "range": [-4, 4], "default": 0, "group": "Source",
+     "tip": "Keeps the picture under the mirrors turning, in time with the master clock"},
+    {"id": "source_zoom", "perform": true, "type": "float", "range": [0.05, 20], "curve": "log", "default": 1, "group": "Source",
+     "tip": "The picture's size under the mirrors: above 1 the mirrors see less of it, larger"},
+    {"id": "edge", "type": "choice", "choices": ["reflect", "repeat", "clamp", "black"], "default": "reflect", "group": "Look",
+     "tip": "What the mirrors see past the picture's edges. Reflect: the picture mirrored, so there are no gaps"},
+    {"id": "seam", "type": "float", "range": [0, 1], "default": 0, "group": "Look",
+     "tip": "Rounds off the crease along each mirror line (0: a sharp fold)"},
+    {"id": "weight", "type": "float", "unit": "s", "range": [0, 5], "default": 0, "glide": 0, "group": "Look",
+     "weighs": ["centre_x", "centre_y", "rotate", "zoom", "source_x", "source_y", "source_rotate", "source_zoom"],
+     "tip": "Inertia: a change to the centre, a rotate, a zoom or the source's position starts slowly and eases in, most of the way there after this many seconds (0: off)"}
+  ],
+  "mix": true,
+  "services": ["kaleidoscope"],
+  "passes": [
+    {"fragment": "kaleidoscope.frag"}
+  ]
+}

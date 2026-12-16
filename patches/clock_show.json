@@ -287,11 +287,11 @@
     {
       "id": "kaleido",
       "name": "Kaleidoscope",
-      "module": "geometry",
+      "module": "kaleidoscope",
       "seed": 8,
       "params": {
-        "mirror": "kaleidoscope",
-        "segments": 6
+        "segments": 6,
+        "edge": "black"
       },
       "mods": {
         "rotate": {
@@ -301,7 +301,7 @@
           "phase": 0.0,
           "depth": 0.25
         },
-        "scale": {
+        "zoom": {
           "shape": "triangle",
           "sync": true,
           "rate": "8 bars",

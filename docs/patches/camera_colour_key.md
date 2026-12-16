@@ -29,7 +29,7 @@ segments with nothing green in view, more as you add green.
 ```
 Camera (Camera In) ──► Dye (Tracker, colour key) ──► Measurements: Dye/blobs, Dye/x ...
                                             └─ mask ──► Viewer
-Source A, Source B (Patterns, circles) ─phase─► Light (Interference, two lines) ──► Kaleidoscope (Geometry) ──► Video Out
+Source A, Source B (Patterns, circles) ─phase─► Light (Interference, two lines) ──► Kaleidoscope (Kaleidoscope) ──► Video Out
                                                      Followers: Dye/blobs → Segments, Dye/x → Rotate
 ```
 
@@ -39,7 +39,7 @@ Source A, Source B (Patterns, circles) ─phase─► Light (Interference, two l
 | **Dye** (Tracker) | Key colour, **Hue 0.333** (green), **Tolerance 0.06**, **Most 6**, Dish radius 2 | |
 | **Source A, B** (Patterns) | circles, Spacing 0.04, centres at (−0.3, −0.12) and (−0.1, 0.15) | |
 | **Light** (Interference) | Light two lines, 532 and 633 nm | |
-| **Kaleidoscope** (Geometry) | Mirror kaleidoscope, **Segments 3**, Edge mirror | `Dye/blobs` → Segments, Depth 0.75, attack 0.2 s, release 1 s; `Dye/x` → Rotate, Depth 0.25 (±180°), attack 0.1 s, release 0.5 s |
+| **Kaleidoscope** (Kaleidoscope) | **Segments 3**, Edge reflect | `Dye/blobs` → Segments, Depth 0.35 (about 10 segments at full), attack 0.2 s, release 1 s; `Dye/x` → Rotate, Depth 0.25 (±180°), attack 0.1 s, release 0.5 s |
 
 ## Why it's built that way
 

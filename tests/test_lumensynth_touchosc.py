@@ -782,7 +782,8 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 290                      # 280 before #548's review: output9 counted; #568's Inverts
+    assert info["laid_out"] == 296                      # 280 before #548's review: output9 counted; #568's Inverts;
+                                                        # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre
 
 
 def test_a_re_entry_played_on_the_perform_view_keeps_its_page_there_and_an_input_keeps_setup(instrument):

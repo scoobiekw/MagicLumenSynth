@@ -68,7 +68,8 @@ curved fringes across the whole frame.
   Edge black: the turning frame floats on black.
 - On **Quad mirror**, set Mirror to quad flipped: the same four-way mirror, each quarter turned
   round, so the source's top-left corner meets at the centre and its middle sits in the corners.
-- On **Quad mirror**, set Mirror to kaleidoscope and Segments to 6.
+- For a kaleidoscope, wire a **Kaleidoscope** after Geometry: it has taken over Geometry's old
+  kaleidoscope mirror, with its own centre, turn and zoom, and the picture moving under it.
 - On any of them, set **Weight** to 1 s, then change Position or Scale by hand: the change
   starts slowly, eases in and keeps its momentum, as if the picture had mass.
 

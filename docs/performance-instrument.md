@@ -75,7 +75,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | A/B crossfader and its blend modes | **Mixer**: alpha, add, difference, difference_inverted, xor, intersect, and LumenSynth's own mask, mask_inverted, luma_mask, luma_mask_inverted; **Auto** fades over beats | Built |
 | NestDrop decks | MilkDrop **Preset modules**, rendered natively (ADR 0006) | Built, no queue, no NestDrop-style speeds or strobe |
 | SpoutJam FX loop | A Preset module's `source` input draws a live picture into the preset | Built; needs the user's presets to check |
-| Colour, transform, mirror, kaleidoscope | **Color**, **Geometry** (mirror modes, kaleidoscope with segments) | Built |
+| Colour, transform, mirror, kaleidoscope | **Color**, **Geometry** (mirror modes), **Kaleidoscope** (#586: its own centre, turn and zoom, and the picture's under it) | Built |
 | Edge Detect, Delay RGB, Feedback Pro | **Edges**, **Delay** (RGB), **Feedback** | Built |
 | Twirl, RGB Rotate (spatial colour shift) | **Twirl**, **RGB shift** (#531) | Built |
 | Logo: images with alpha, masks over cameras | **Media** plays PNGs with straight alpha; Mixer and Compositor alpha, intersect and mask modes (#530); Key | Built |
@@ -130,7 +130,7 @@ side A (Group)                         side B (Group, a copy)
   Bus router (source 2) -> Color/Geometry
   Mixer (blend 2 into 1)
   FX slot (swappable Group, fixed Control slots)
-  Kaleidoscope (Geometry)
+  Kaleidoscope
 
 Mixer (crossfader A/B, blend mode) -> Logo (Bus router of images; alpha or mask)
   -> Composition FX (fixed) -> Mirror stage -> Outputs

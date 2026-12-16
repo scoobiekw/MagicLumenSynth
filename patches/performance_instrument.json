@@ -682,13 +682,22 @@
     },
     {
       "id": "side_a_kaleido",
-      "module": "geometry",
+      "module": "kaleidoscope",
       "name": "Side A kaleidoscope",
       "params": {
-        "mirror": "kaleidoscope",
         "segments": 6,
-        "edge": "mirror",
+        "spin": 0.0625,
+        "edge": "reflect",
         "mix": 0.0
+      },
+      "mods": {
+        "zoom": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 0.05
+        }
       }
     },
     {
@@ -827,13 +836,22 @@
     },
     {
       "id": "side_b_kaleido",
-      "module": "geometry",
+      "module": "kaleidoscope",
       "name": "Side B kaleidoscope",
       "params": {
-        "mirror": "kaleidoscope",
         "segments": 6,
-        "edge": "mirror",
+        "spin": 0.0625,
+        "edge": "reflect",
         "mix": 0.0
+      },
+      "mods": {
+        "zoom": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "8 bars",
+          "phase": 0.0,
+          "depth": 0.05
+        }
       }
     },
     {
@@ -975,11 +993,11 @@
     },
     {
       "id": "mirror3",
-      "module": "geometry",
+      "module": "kaleidoscope",
       "name": "Mirror 3",
       "params": {
-        "mirror": "kaleidoscope",
-        "segments": 4
+        "segments": 4,
+        "edge": "black"
       }
     },
     {
@@ -3995,7 +4013,7 @@
           "name": "Kaleido X",
           "param": [
             "side_a_kaleido",
-            "position_x"
+            "centre_x"
           ]
         },
         {
@@ -4003,7 +4021,7 @@
           "name": "Kaleido Y",
           "param": [
             "side_a_kaleido",
-            "position_y"
+            "centre_y"
           ]
         },
         {
@@ -4011,7 +4029,7 @@
           "name": "Kaleido zoom",
           "param": [
             "side_a_kaleido",
-            "scale"
+            "zoom"
           ]
         },
         {
@@ -4031,11 +4049,35 @@
           ]
         },
         {
-          "id": "kaleido_centre",
-          "name": "Kaleido centre X",
+          "id": "kaleido_source_x",
+          "name": "Kaleido source X",
           "param": [
             "side_a_kaleido",
-            "pivot_x"
+            "source_x"
+          ]
+        },
+        {
+          "id": "kaleido_source_y",
+          "name": "Kaleido source Y",
+          "param": [
+            "side_a_kaleido",
+            "source_y"
+          ]
+        },
+        {
+          "id": "kaleido_source_zoom",
+          "name": "Kaleido source zoom",
+          "param": [
+            "side_a_kaleido",
+            "source_zoom"
+          ]
+        },
+        {
+          "id": "kaleido_source_spin",
+          "name": "Kaleido source spin",
+          "param": [
+            "side_a_kaleido",
+            "source_spin"
           ]
         }
       ],
@@ -4443,7 +4485,7 @@
           "name": "Kaleido X",
           "param": [
             "side_b_kaleido",
-            "position_x"
+            "centre_x"
           ]
         },
         {
@@ -4451,7 +4493,7 @@
           "name": "Kaleido Y",
           "param": [
             "side_b_kaleido",
-            "position_y"
+            "centre_y"
           ]
         },
         {
@@ -4459,7 +4501,7 @@
           "name": "Kaleido zoom",
           "param": [
             "side_b_kaleido",
-            "scale"
+            "zoom"
           ]
         },
         {
@@ -4479,11 +4521,35 @@
           ]
         },
         {
-          "id": "kaleido_centre",
-          "name": "Kaleido centre X",
+          "id": "kaleido_source_x",
+          "name": "Kaleido source X",
           "param": [
             "side_b_kaleido",
-            "pivot_x"
+            "source_x"
+          ]
+        },
+        {
+          "id": "kaleido_source_y",
+          "name": "Kaleido source Y",
+          "param": [
+            "side_b_kaleido",
+            "source_y"
+          ]
+        },
+        {
+          "id": "kaleido_source_zoom",
+          "name": "Kaleido source zoom",
+          "param": [
+            "side_b_kaleido",
+            "source_zoom"
+          ]
+        },
+        {
+          "id": "kaleido_source_spin",
+          "name": "Kaleido source spin",
+          "param": [
+            "side_b_kaleido",
+            "source_spin"
           ]
         }
       ],
@@ -4882,10 +4948,10 @@
         },
         {
           "id": "mirror3_mode",
-          "name": "Mirror 3 fold",
+          "name": "Mirror 3 shape",
           "param": [
             "mirror3",
-            "mirror"
+            "shape"
           ]
         },
         {
