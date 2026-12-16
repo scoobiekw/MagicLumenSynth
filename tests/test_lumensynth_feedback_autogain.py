@@ -85,7 +85,7 @@ def test_a_parameter_shown_by_a_choice_names_its_values(tmp_path, shown_by):
 def test_the_page_shows_a_choice_shown_parameter_only_for_its_values():
     with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
         page = f.read()
-    assert "row.hidden = !shownBy(inst, p.shown_by);" in page
+    assert "setHidden(row, !shownBy(inst, p.shown_by));" in page
     assert "s.in.includes(liveValue(inst, s.parameter))" in page
 
 
