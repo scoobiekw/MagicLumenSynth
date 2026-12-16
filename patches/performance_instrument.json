@@ -665,7 +665,8 @@
         "paint": 0,
         "behind": "painted",
         "colour_mode": "input",
-        "threshold": 1.0
+        "threshold": 1.0,
+        "mix": 0.0
       }
     },
     {

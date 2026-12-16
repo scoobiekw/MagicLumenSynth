@@ -64,8 +64,8 @@ The sides' sources are numbered the same everywhere: 1 Blow, 2 Squish, 3 PTZ, 4 
 | **clip** | `playing`, `speed`, then the conditioning |
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `blend_mode`, `blend`; `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_centre` |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
-| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix`; `x`, `y`, `zoom`, `rotate` |
-| **mirrors** | for n 1 to 3: `mirror<n>` (how much), `mirror<n>_blend`, `mirror<n>_mode` (the fold), `mirror<n>_rotate` |
+| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix` (0 bypassed, as it starts); `x`, `y`, `zoom`, `rotate` |
+| **mirrors** | for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold), `mirror<n>_rotate` |
 
 Each side's source pickers are Bus Routers of their own, beside the side's Group:
 `/lumensynth/side_a_src1/program` (1-7) cuts, `.../preview` lines one up, `.../take` swaps them.
@@ -95,13 +95,19 @@ the first mirror.
   size, as often as its refresh cap: the four "next" Viewers are small panes, refreshed at half
   the default rate, to leave the GPU to the show.
 - **Side B starts on Deck 2.** Two sides on the same sources cancel to black in Difference.
-- **Delay RGB keeps 32 frames** (about half a second at 60 fps), enough for its colours a beat
-  apart at 120 BPM. Each frame of history takes 17 MB at 1080p: the Delay's default of 60 frames,
-  twice, would take the whole history budget and stop the Feedbacks after it.
-- **Kuwahara starts at 0.** Edges' Paint is an anisotropic Kuwahara filter, about 3 ms a frame at
-  any size while it is on; at 0 it costs nothing.
+- **Delay RGB keeps 32 frames**, about half a second at 60 fps: its colours can lag by up to that
+  (a beat down to about 113 BPM); a longer delay is held at it. Each frame of history takes 17 MB
+  at 1080p: the Delay's default of 60 frames, twice, would take the whole history budget (File >
+  Settings, 2 GB) and stop the Feedbacks after it. On a 4K canvas a frame takes four times as
+  much, so the two Delays need a budget of about 5 GB, or a shorter Max length.
+- **Kuwahara starts off**: Paint 0 and Mix 0. Edges' Paint is an anisotropic Kuwahara filter,
+  about 3 ms a frame at any size while Paint is above 0; raise `paint` and `paint_mix` to play
+  it. Bypassed, the Edges pass is still drawn (about 0.65 ms at 1080p), as every Effect at Mix 0
+  is today.
 - **Mirrors in Add**, each over what came before, so the mirrors layer over the composition as
-  StageFlow's did, instead of replacing it.
+  StageFlow's did. A Mixer's crossfade follows Resolume's curve: `mirror<n>` at 0.5 is the mirror
+  at full over the composition at full; past 0.5 the composition fades, and at 1 the mirror
+  alone is on air.
 
 ## Try this
 
@@ -112,8 +118,8 @@ the first mirror.
   then Take a clip on air with `/lumensynth/blow/take`.
 - Move the crossfader (`/lumensynth/composition/crossfade`) from 0 to 1, then try its other
   blends (`mode`): Difference Inverted, Add, Alpha.
-- Line up the FX loop on side A's source 2 (`/lumensynth/side_a_src2/preview 7`), watch it on
-  **A2 next (Preview)**, send Deck 1 into the loop (`/lumensynth/loop_send/program 4`), then Take
+- Side A's source 2 has the FX loop (input 7) lined up on its Preview: watch it on
+  **A2 next (Preview)**, send Deck 2 into the loop instead of Deck 1 (`/lumensynth/loop_send/program 5`), then Take
   it (`/lumensynth/side_a_src2/take`).
 - Turn up side A's `kaleidoscope` and its `segments`, and side B's `delay`.
 - Raise `mirrors/mirror1` to 0.5, then change its fold.

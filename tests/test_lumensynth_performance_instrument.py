@@ -6,6 +6,7 @@ Difference is a look of its own)."""
 import os
 import re
 import sys
+import zlib
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
 
 NAME = "Performance instrument: two sides, a crossfader and mirrors"
@@ -145,3 +147,22 @@ def test_each_source_picker_keeps_a_preview_bus_and_take_puts_it_on_air(ctx):
         h.run_frame()
         np.testing.assert_allclose(h.read_output("side_a_src1", "program"), h.read_output("deck2_geo"), atol=1e-6)
         assert "view_side_a_src1" in {i["id"] for i in h.patch()["instances"]}
+
+
+def osc_addresses(tosc):
+    """The OSC addresses a .tosc layout's controls send to or listen on (its XML, decompressed)."""
+    return sorted(set(re.findall(r"/lumensynth/[A-Za-z0-9_/]+", zlib.decompress(tosc).decode("utf-8"))))
+
+
+def test_the_shipped_touchosc_layout_is_the_export_of_the_patch(ctx):
+    """patches/performance_instrument.tosc is File > Export TouchOSC layout of the patch: the same
+    addresses, so a change to the patch's routers or Controls can't leave it sending to ones gone.
+    Rewrite it with touchosc_export.for_patch when this fails."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        h.set_time(0.1)
+        h.run_frame()
+        exported, _ = touchosc_export.for_patch(h.patch(), dict(h.graph.instances), "Performance instrument")
+    with open(bundled.PATCHES_DIR / "performance_instrument.tosc", "rb") as f:
+        shipped = f.read()
+    assert osc_addresses(shipped) == osc_addresses(exported)
