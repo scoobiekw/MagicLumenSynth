@@ -269,6 +269,53 @@ def redraw(page):
     })()""" % (FLUSH, FLUSH, ELEMENTS))
 
 
+def layout_reads(page):
+    """The layout reads (offsetParent, sizes, getBoundingClientRect, getComputedStyle...) one
+    render(STATE) makes, each with the first lines of its stack: {"reads": n, "where": [[what and
+    where, count], ...]}. A read after render's writes makes the browser restyle the whole page
+    there and then (~12 ms on the Performance instrument, #580); afterLayout's work runs in the
+    next frame instead and isn't counted. Deterministic: a count, not a time."""
+    return page.evaluate("""(() => {
+      const seen = {};
+      let on = false, n = 0;
+      const note = what => {
+        if (!on) return;
+        n++;
+        const k = what + " @ " + (new Error().stack || "").split("\\n").slice(3, 6).map(l => l.trim()).join(" | ");
+        seen[k] = (seen[k] || 0) + 1;
+      };
+      const undo = [];
+      const getter = (proto, prop) => {
+        const d = Object.getOwnPropertyDescriptor(proto, prop);
+        if (!d || !d.get) return;
+        Object.defineProperty(proto, prop, {...d, get() { note(prop); return d.get.call(this); }});
+        undo.push(() => Object.defineProperty(proto, prop, d));
+      };
+      const method = (obj, name) => {
+        const f = obj[name];
+        obj[name] = function (...a) { note(name); return f.apply(this, a); };
+        undo.push(() => { obj[name] = f; });
+      };
+      for (const p of ["offsetParent", "offsetWidth", "offsetHeight", "offsetTop", "offsetLeft", "innerText"])
+        getter(HTMLElement.prototype, p);
+      for (const p of ["clientWidth", "clientHeight", "clientTop", "clientLeft", "scrollTop", "scrollLeft",
+                       "scrollWidth", "scrollHeight"]) getter(Element.prototype, p);
+      method(Element.prototype, "getBoundingClientRect");
+      method(Element.prototype, "getClientRects");
+      method(window, "getComputedStyle");
+      try {
+        render(STATE); %s;
+        on = true;
+        render(STATE);
+      } finally {
+        on = false;
+        for (const f of undo.reverse()) f();
+        %s;
+      }
+      return {reads: n, where: Object.entries(seen).sort((a, b) => b[1] - a[1])};
+    })()""" % (FLUSH, FLUSH))
+
+
 # render()'s parts timed: the page's own functions (global, so replacing window[name] reaches its
 # calls) and its panels' update methods. A name the page doesn't have is left out.
 PARTS = ["buildInstances", "updateGroupPanels", "updateMidiLearn", "renderClock", "renderLink", "renderFps",

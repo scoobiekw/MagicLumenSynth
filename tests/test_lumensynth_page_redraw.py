@@ -1,9 +1,10 @@
 """The page's redraw on a big patch (scoobiekw/MagicLumenSynth#579): the Performance instrument (about
 100 instances, 1,500 parameters, 13,000 MIDI learn buttons) made every poll rewrite the page, a second
 a poll, and froze the node graph's zoom; no test saw it. This one opens that patch in the page, in a
-headless Edge or Chrome, and counts what a redraw of an unchanged state writes, and how big the
-page is: counts, not times, so it fails only when the page does more. tools/page_profile.py
-measures the same way (tools/page_probe.py), with the times. Skips without Edge or Chrome."""
+headless Edge or Chrome, and counts what a redraw of an unchanged state writes, how big the page
+is and whether render reads layout (#580): counts, not times, so it fails only when the page does
+more. tools/page_profile.py measures the same way (tools/page_probe.py), with the times. Skips
+without Edge or Chrome."""
 import os
 import socket
 import subprocess
@@ -22,9 +23,11 @@ from lumensynth.app import App  # noqa: E402
 
 PATCH = os.path.join(ROOT, "patches", "performance_instrument.json")
 
-# A redraw of an unchanged state writes about 1,100 times on main after #579 (the rows, labels and
-# MIDI buttons that skip unchanged writes); before it, every button, row and label: tens of thousands.
-MAX_WRITES = 2000
+# A redraw of an unchanged state writes about 55 times since #580's first part (the tally, trigger
+# and bus buttons, groups and rows shown, readouts skip unchanged writes too: the rest is the clock,
+# the frame rate and the like, which do change); about 1,100 after #579 (the rows, labels and MIDI
+# buttons); before it, every button, row and label: tens of thousands.
+MAX_WRITES = 150
 # About 234,000 elements today. #580 (the further page work) should bring this down: lower it then.
 MAX_ELEMENTS = 250_000
 
@@ -69,9 +72,13 @@ def test_an_unchanged_redraw_of_the_performance_instrument_writes_almost_nothing
     with page_probe.Browser(app.url, gpu=False) as page:
         page_probe.settle(page, instances)
         got = page_probe.redraw(page)
+        reads = page_probe.layout_reads(page)
 
     assert got["writes"] < MAX_WRITES, f"a redraw of an unchanged state wrote {got['writes']} times"
     assert got["elements"] < MAX_ELEMENTS, f"the page has {got['elements']} elements"
+    # A layout read inside render, after its writes, restyled the whole page there and then, ~12 ms
+    # a poll (#580): a panel asks whether it's on screen in afterLayout, after render.
+    assert reads["reads"] == 0, f"render read layout {reads['reads']} times: {reads['where'][:5]}"
 
 
 def test_page_profile_help_runs():

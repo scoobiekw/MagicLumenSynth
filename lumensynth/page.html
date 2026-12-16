@@ -548,6 +548,11 @@
 let CFG = null, STATE = null, structure = "";
 const WINDOW = new URLSearchParams(location.search).get("window") || "main";    // which window's panes this page shows
 const $ = id => document.getElementById(id);
+// Writes that skip an unchanged value: render redraws every poll, and the same text, title or
+// hidden written again is still a DOM mutation, ~1,100 a poll on a big patch (#580).
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+function setTitle(el, title) { if (el.title !== title) el.title = title; }
+function setHidden(el, hidden) { if (el.hidden !== hidden) el.hidden = hidden; }
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -842,7 +847,7 @@ function control(inst, p) {
         const seconds = v => v.length === 16 ? v + ":00" : v;   // a datetime-local drops :00 seconds
         if (at && seconds(when.value) !== at) when.value = at;
       }
-      for (const b of browse) b.hidden = !(window.pywebview && window.pywebview.api);
+      for (const b of browse) setHidden(b, !(window.pywebview && window.pywebview.api));
     };
   }
   const modUpdate = modulator(p, addr, row);
@@ -1191,7 +1196,7 @@ function midiLearn(addr, value = null, label = "MIDI") {
     learn.title = learning ? "Move a control on your MIDI controller or game controller (click or Esc to stop)"
       : (m ? `${controlTitle(m)}: click to learn another`
            : "MIDI learn: click, then move a control (MIDI or a game controller)");
-    clear.hidden = !m;
+    setHidden(clear, !m);
     if (!pad && m && m.message === "axis") wrap.append(pad = padAxisSettings(addr, value));
     if (pad) pad.show(m);
   }});
@@ -1261,12 +1266,12 @@ function routerBuses(inst) {
         if (!set) continue;
         set.buttons.forEach((b, i) => {
           const on = selected[bus] === i + 1;
-          b.textContent = `${i + 1}${names[i] ? " " + names[i] : ""}`;
-          b.title = names[i] ? `Input ${i + 1}: ${names[i]}` : `Input ${i + 1}: nothing wired`;
+          setText(b, `${i + 1}${names[i] ? " " + names[i] : ""}`);
+          setTitle(b, names[i] ? `Input ${i + 1}: ${names[i]}` : `Input ${i + 1}: nothing wired`);
           b.classList.toggle("on", on);
           b.classList.toggle("armed", !!armed && on && bus !== CFG.router.buses[0]);    // Preview's, about to cut
           b.classList.toggle("empty", !names[i]);
-          b.hidden = many && k === 0 && !on;       // inline, past ROUTER_INLINE: only the selected one
+          setHidden(b, many && k === 0 && !on);       // inline, past ROUTER_INLINE: only the selected one
         });
       }
     }
@@ -1348,7 +1353,7 @@ function salvoRow(inst) {
   el.append("Salvo", name, save, pick, load);
   let seen = "";
   const update = m => {
-    el.hidden = !m.use_take;
+    setHidden(el, !m.use_take);
     const sig = JSON.stringify(m.salvos);
     if (sig === seen) return;
     seen = sig;
@@ -1490,11 +1495,12 @@ function layersList(inst, rows) {
     layers.forEach((l, i) => {
       const it = items[l.port];
       if (!it) return;
-      it.name.textContent = `Layer ${l.number}: ${l.wired ? l.source : "nothing wired"}`;
-      it.name.title = `${it.name.textContent} (input layer${l.number})`;
+      const name = `Layer ${l.number}: ${l.wired ? l.source : "nothing wired"}`;
+      setText(it.name, name);
+      setTitle(it.name, `${name} (input layer${l.number})`);
       it.item.classList.toggle("unwired", !l.wired);
-      it.up.disabled = i === 0;
-      it.down.disabled = i === layers.length - 1;
+      if (it.up.disabled !== (i === 0)) it.up.disabled = i === 0;
+      if (it.down.disabled !== (i === layers.length - 1)) it.down.disabled = i === layers.length - 1;
     });
   };
   update(inst.layers);
@@ -1839,7 +1845,7 @@ function measuresGroup() {
       fall.checked = !!live.falls;
     }
     for (const m of list) {
-      readouts[m.name].textContent = fmt(m.value);
+      setText(readouts[m.name], fmt(m.value));
       if (document.activeElement !== boxes[m.name]) boxes[m.name].checked = m.send;
     }
   };
@@ -2000,14 +2006,15 @@ function buildInstances(state) {
       groups[g].append(row);
       rowEls[p.id] = row;
       rows[p.id] = !p.shown_by ? update : q => {      // shown only while its toggle is on (a Matrix's Take), or its choice is one of some
-        row.hidden = !shownBy(inst, p.shown_by);
+        setHidden(row, !shownBy(inst, p.shown_by));
         update(q);
       };
     }
     const measures = measuresGroup();
     box.append(measures.el);
     updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, ptz, layers, buses, measures, title: names.firstChild,
-                         box, tally, bypassBtn, bypassNote, fitBtn, short: shortUpdate};
+                         box, tally, bypassBtn, bypassNote, fitBtn, short: shortUpdate,
+                         triggers: [...box.querySelectorAll("button[data-trigger]")]};    // its Fire and Take buttons, for showTally
     root.append(box);
   }
   groupUpdaters = {};
@@ -2172,7 +2179,7 @@ const performPane = (() => {
       for (const b of r.row.querySelectorAll("button[data-trigger]")) {   // an armed Take, as in its panel
         const armed = (inst.pending || []).includes(b.dataset.trigger);
         b.classList.toggle("armed", armed);
-        b.textContent = armed ? `${b.dataset.label}: armed` : b.dataset.label;
+        setText(b, armed ? `${b.dataset.label}: armed` : b.dataset.label);
       }
     }
   }
@@ -2243,7 +2250,7 @@ function groupPanel(state, g) {
 // the camera can't do it (ptz.py, ndi_ptz.py).
 function ptzControlRow(row, inst, id) {
   const ndi = inst.ndi_ptz, ptz = inst.ptz;
-  if (ndi && ndi.params.includes(id)) row.hidden = !ndi.supported;
+  if (ndi && ndi.params.includes(id)) setHidden(row, !ndi.supported);
   const unsupported = (ndi && ndi.unsupported) || (ptz && ptz.unsupported) || [];
   if (ndi || ptz) row.classList.toggle("unsupported", unsupported.includes(id));
 }
@@ -2367,21 +2374,21 @@ function showTallyClass(el, inst) {
 function showTally(u, inst) {
   showTallyClass(u.box, inst);
   u.box.classList.toggle("bypassed", !!inst.bypassed);
-  u.tally.textContent = (TALLY_WORDS[inst.tally] || "Idle") + (inst.bypassed ? " · Bypassed" : "");
+  setText(u.tally, (TALLY_WORDS[inst.tally] || "Idle") + (inst.bypassed ? " · Bypassed" : ""));
   u.tally.classList.toggle("idle", inst.tally === "idle");
-  u.bypassNote.hidden = !inst.bypassed;
+  setHidden(u.bypassNote, !inst.bypassed);
   if (u.bypassBtn) {
     u.bypassBtn.classList.toggle("on", !!inst.bypassed);
-    u.bypassBtn.textContent = inst.bypassed ? "Bypassed" : "Bypass";
+    setText(u.bypassBtn, inst.bypassed ? "Bypassed" : "Bypass");
   }
-  for (const b of u.box.querySelectorAll("button[data-trigger]")) {
+  for (const b of u.triggers) {               // found once, as the box was built
     const armed = (inst.pending || []).includes(b.dataset.trigger);
     b.classList.toggle("armed", armed);
-    const q = inst.params.find(p => p.id === b.dataset.quantize);
-    const when = CFG.choice_labels[q ? q.value : b.dataset.quantize] || "";
-    b.textContent = armed ? `${b.dataset.label}: armed` : b.dataset.label;
+    setText(b, armed ? `${b.dataset.label}: armed` : b.dataset.label);
     b.dataset.title ??= b.title;
-    b.title = armed ? `Waits to land ${when}. Press again to call it off` : b.dataset.title;
+    if (!armed) { setTitle(b, b.dataset.title); continue; }
+    const q = inst.params.find(p => p.id === b.dataset.quantize);
+    setTitle(b, `Waits to land ${CFG.choice_labels[q ? q.value : b.dataset.quantize] || ""}. Press again to call it off`);
   }
 }
 
@@ -2426,15 +2433,16 @@ function render(s) {
     }
     const screen = inst.output && inst.output.screen;
     const pj = inst.output && inst.output.projector;        // a Mapping's projector window
-    u.err.textContent = inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning))
-      || (pj && (pj.error || pj.warning)) || (inst.combine && inst.combine.warning) || "";
+    setText(u.err, inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning))
+      || (pj && (pj.error || pj.warning)) || (inst.combine && inst.combine.warning) || "");
+    let sendsText = null;                // its sends line, written once below if it changed
     if (inst.receives_over) {
       const r = inst.source;
       const size = (r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "")
         + (r && r.receiving && r.rate != null ? ` · ${r.rate} fps` : "")
         + (r && r.dropped ? ` · ${r.dropped} dropped` : "")
         + (r && r.via ? ` · ${r.via}` : "");
-      u.sends.textContent = !r ? `${inst.receives_over}: not receiving`
+      sendsText = !r ? `${inst.receives_over}: not receiving`
         : r.error ? `${inst.receives_over}: ${r.error}`
         : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`
           + (inst.ndi_ptz && inst.ndi_ptz.supported ? " · PTZ" : "")
@@ -2451,7 +2459,7 @@ function render(s) {
       }
     }
     if (inst.ptz) {                     // a PTZ's camera (ptz.py): whether it answers, where it reads
-      u.sends.textContent = inst.ptz.error || inst.ptz.status || "";
+      sendsText = inst.ptz.error || inst.ptz.status || "";
       for (const [id, row] of Object.entries(u.rowEls)) row.classList.toggle("unsupported", inst.ptz.unsupported.includes(id));
       if (u.ptz) u.ptz.update(inst.ptz);
     }
@@ -2461,13 +2469,13 @@ function render(s) {
         const row = u.rowEls[id];
         if (!row) continue;
         row.classList.toggle("unsupported", p.unsupported.includes(id));
-        row.closest(".group").hidden = !p.supported;
+        setHidden(row.closest(".group"), !p.supported);
       }
     }
     if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
-      u.sends.textContent = inst.media.error || inst.media.status || "";
+      sendsText = inst.media.error || inst.media.status || "";
     if (inst.countdown)                 // a Countdown (countdown.py): what it counts to, or why it shows nothing
-      u.sends.textContent = [inst.countdown.status, inst.countdown.error].filter(Boolean).join(" · ");
+      sendsText = [inst.countdown.status, inst.countdown.error].filter(Boolean).join(" · ");
     if (inst.names_font) {              // a Countdown's fonts: the installed ones (fonts.py)
       const list = document.getElementById(`fonts-${inst.id}`);
       const names = STATE.fonts || [];
@@ -2478,7 +2486,7 @@ function render(s) {
       }
     }
     if (inst.full_screen) {
-      u.sends.textContent = (screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing")
+      sendsText = (screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing")
         + frameText(inst.output);
       const list = document.getElementById(`displays-${inst.id}`);
       const want = JSON.stringify(inst.displays);
@@ -2499,7 +2507,7 @@ function render(s) {
     }
     if (inst.sends_over) {
       const o = inst.output;
-      u.sends.textContent = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
+      sendsText = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
         + (o && o.waiting ? ` · waiting for ${o.waiting}: sending nothing` : "")     // nobody receives it, nothing wired in (#510)
         + frameText(o)
         + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
@@ -2507,11 +2515,13 @@ function render(s) {
         + (inst.combine ? ` · ${inst.combine.size[0]}×${inst.combine.size[1]}, tiles: `      // a Combine's (combine.py)
            + inst.combine.tiles.map(t => `${t.n} ${t.name || "—"}`).join(", ") : "");
     }
+    if (sendsText !== null) setText(u.sends, sendsText);
     if (u.fitBtn) {
       const fit = pj && pj.showing && pj.fit;
-      u.fitBtn.hidden = !fit;
-      u.fitBtn.dataset.fit = fit ? JSON.stringify(fit) : "";
-      if (fit) u.fitBtn.textContent = `Use the screen's size (${fit[0]} × ${fit[1]})`;
+      setHidden(u.fitBtn, !fit);
+      const fitData = fit ? JSON.stringify(fit) : "";
+      if (u.fitBtn.dataset.fit !== fitData) u.fitBtn.dataset.fit = fitData;
+      if (fit) setText(u.fitBtn, `Use the screen's size (${fit[0]} × ${fit[1]})`);
     }
     for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
     if (u.grid && inst.matrix) u.grid.update(inst.matrix);
@@ -3975,7 +3985,9 @@ const dmxPanel = (() => {
       pick.replaceChildren(...list.map(u => new Option(u.group, `${u.protocol}/${u.universe}`)));
       if (list.some(u => `${u.protocol}/${u.universe}` === was)) pick.value = was;
     }
-    if (box.offsetParent !== null && !busy && Date.now() - asked > 250) { asked = Date.now(); look(); }
+    afterLayout("dmx", () => {                // whether it's on screen: a layout read, after render's writes
+      if (box.offsetParent !== null && !busy && Date.now() - asked > 250) { asked = Date.now(); look(); }
+    });
   }
   return {update};
 })();
@@ -4042,7 +4054,9 @@ const oscMonitorPanel = (() => {
   }
   function update() {
     if (!box) { build(); draw(); }
-    if (box.offsetParent !== null && !busy && Date.now() - asked > 250) { asked = Date.now(); look(); }
+    afterLayout("monitor", () => {            // whether it's on screen: a layout read, after render's writes
+      if (box.offsetParent !== null && !busy && Date.now() - asked > 250) { asked = Date.now(); look(); }
+    });
   }
   return {update};
 })();
@@ -4136,7 +4150,9 @@ const audioPanel = (() => {
   }
   function update() {
     if (!box) build();
-    if (box.offsetParent !== null && !busy && Date.now() - asked > 100) { asked = Date.now(); look(); }
+    afterLayout("audio", () => {              // whether it's on screen: a layout read, after render's writes
+      if (box.offsetParent !== null && !busy && Date.now() - asked > 100) { asked = Date.now(); look(); }
+    });
   }
   return {update};
 })();
@@ -5225,8 +5241,7 @@ const canvasPane = (() => {
     if (!box) build();
     state = s;
     if (live && !press && !canvasEdit.dragging() && (Date.now() > live.until || shows(s, live))) live = null;
-    if (box.offsetParent === null) return;  // not on screen: nothing to draw
-    draw();
+    afterLayout("canvas", () => { if (box.offsetParent !== null) draw(); });   // on screen (a layout read, after render's writes): draw
   }
   const ask = p => p.catch(() => { /* stopping */ });
   function fill() {                         // the Mappings list, rebuilt when it changes
@@ -6081,8 +6096,7 @@ const mappingPane = (() => {
       if ((s.mappings || []).includes(was)) files.value = was;
     }
     drawBlend(s.instances.filter(i => i.mapping));
-    if (box.offsetParent === null) return;  // not on screen: nothing to draw
-    draw();
+    afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });  // on screen (a layout read, after render's writes): draw
   }
   function drawBlend(all) {                 // the blend helper's Mappings, every one checked at first
     const sig = JSON.stringify(all.map(i => [i.id, i.name, i.mapping.size, i.mapping.input_size]));

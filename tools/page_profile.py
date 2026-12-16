@@ -9,8 +9,9 @@ It prints:
   - render() per poll, mean and worst ms over --seconds of the page's own polls, and render's
     biggest parts (its panels' updates and its own functions; "other" is the rest: the instances'
     rows, labels and MIDI buttons);
-  - the DOM writes of a redraw of an unchanged state, and the page's element count, measured as the
-    page redraw check (tests/test_lumensynth_page_redraw.py) measures them: both use
+  - the DOM writes of a redraw of an unchanged state, the page's element count and the layout reads
+    render makes (each forces a restyle of the whole page; afterLayout's are after it), measured
+    as the page redraw check (tests/test_lumensynth_page_redraw.py) measures them: both use
     tools/page_probe.py;
   - the node graph's frame times while the wheel zooms it.
 
@@ -79,6 +80,7 @@ def profile(url, seconds, top, browser=None):
     with page_probe.Browser(url, browser=browser) as page:
         page_probe.settle(page, n)
         drawn = page_probe.redraw(page)
+        reads = page_probe.layout_reads(page)
         times = page_probe.profile_render(page, seconds)
         zoom = page_probe.zoom_frames(page)
     print(f"render per poll: mean {times['mean_ms']:.1f} ms, worst {times['worst_ms']:.1f} ms "
@@ -87,6 +89,9 @@ def profile(url, seconds, top, browser=None):
         print(f"   {ms:7.2f} ms  {name}")
     print(f"DOM writes per unchanged poll: {drawn['writes']}")
     print(f"elements: {drawn['elements']}")
+    print(f"layout reads in render: {reads['reads']}")
+    for where, n in reads["where"][:top]:
+        print(f"   {n:5d}  {where}")
     if "error" in zoom:
         print(f"node graph zoom: {zoom['error']}")
     else:
