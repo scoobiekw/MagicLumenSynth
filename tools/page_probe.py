@@ -130,7 +130,7 @@ class Browser:
         self.path = browser or find_browser()
         if not self.path:
             raise ProbeError("no Edge or Chrome to run headless")
-        self.proc = self.ws = self.browser_ws = None
+        self.proc = self.ws = self.browser_ws = self.log = None
         self.next_id = 0
 
     def __enter__(self):
@@ -146,19 +146,25 @@ class Browser:
         self.close()
 
     def _start(self):
+        # The sandbox stays on. On Ubuntu 23.10 and later AppArmor refuses it (the browser exits before
+        # it listens, and the error shows what it said): allow it with
+        # `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, as the Linux CI job does.
+        # /dev/shm is small in containers.
+        linux = ["--disable-dev-shm-usage"] if sys.platform.startswith("linux") else []
+        self.log = open(os.path.join(self.profile, "browser.log"), "w+b")      # removed with the profile
         self.proc = subprocess.Popen(
             [self.path, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.profile}",
              f"--window-size={self.size[0]},{self.size[1]}", "--no-first-run", "--no-default-browser-check",
              "--disable-extensions", "--disable-background-timer-throttling",
              "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
-             *([] if self.gpu else ["--disable-gpu"]), self.url],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+             *linux, *([] if self.gpu else ["--disable-gpu"]), self.url],
+            stdout=self.log, stderr=subprocess.STDOUT)
         active = os.path.join(self.profile, "DevToolsActivePort")
         end = time.monotonic() + self.timeout
         port = None
         while port is None:        # the process started may hand over to another and exit: wait for the port
             if time.monotonic() > end:
-                raise ProbeError(f"{self.path} didn't open its DevTools port")
+                raise ProbeError(f"{self.path} didn't open its DevTools port{self._said()}")
             try:
                 with open(active, encoding="utf-8") as f:
                     port, path = int(f.readline().strip()), f.readline().strip()
@@ -178,6 +184,16 @@ class Browser:
                     raise ProbeError(f"the browser shows no page at {self.url}")
                 time.sleep(0.2)
         self.ws = _Socket(target["webSocketDebuggerUrl"], self.timeout)
+
+    def _said(self):
+        """The end of what the browser printed, for an error."""
+        try:
+            self.log.flush()
+            self.log.seek(0)
+            text = self.log.read().decode(errors="replace").strip()
+        except (OSError, ValueError):
+            return ""
+        return ("; it said:\n" + "\n".join(text.splitlines()[-15:])) if text else ""
 
     def call(self, method, **params):
         """One DevTools command; its result."""
@@ -223,6 +239,9 @@ class Browser:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait(10)
+        if self.log:
+            self.log.close()
+            self.log = None
         shutil.rmtree(self.profile, ignore_errors=True)
 
 
