@@ -95,6 +95,12 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            (armed), 0 once it lands; a Matrix's take too (#395)
     /lumensynth/<instance>/tally           feedback only: on_air, previewed or idle, for a
                                            controller's tally light (#396; not a Viewer's)
+    /lumensynth/<instance>/<param>/label   feedback only: its label, text (#526): a Group's
+                                           Control's name (also at /lumensynth/<group>/<control>/label),
+                                           else a Matrix output's label; sent on a rename, a Swap,
+                                           a patch load and /lumensynth/sync
+    /lumensynth/<router>/inputs/labels     feedback only: a Router's inputs' labels, in order
+                                           (what feeds each, without the Router's Group's name)
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
     /lumensynth/<group>/swap <name>        Swap (swap.py): the Group's inside becomes the library
                                            Group <name>; it keeps its id, name and the wires on its
@@ -390,6 +396,8 @@ BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instan
 RESTART_ON_BAR = PREFIX + "/restart_on_bar"     # modulators restart on the bar (#529)
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
+ROUTER_LABELS = ROUTER_INPUTS + "/labels"       # feedback only: its inputs' labels, in order (#526)
+LABEL = "/label"                                # feedback only, after a parameter's address: its label (#526)
 PENDING = "/pending"                            # feedback only, after a Take's address: 1 while it waits
 TALLY_ADDRESS = PREFIX + "/{instance}/tally"    # feedback only: "on_air", "previewed" or "idle" (#396)
 TALLY = ("on_air", "previewed", "idle")
@@ -3631,7 +3639,10 @@ class Host:
         going: 1 on); the frame rate setting and its readout
         (/lumensynth/frame_rate, /lumensynth/fps, feedback only); the master tempo
         (/lumensynth/bpm, text to one decimal, feedback only). Each Router also reports how many inputs it offers
-        (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only. Then each
+        (/lumensynth/<router>/inputs <n>, routers.inputs_in_use) and their labels
+        (/lumensynth/<router>/inputs/labels <text> ..., routers.shown_input_labels), feedback only;
+        each parameter's label (_labels: a Control's name, a Matrix output's label) at its address
+        + /label, feedback only (#526). Then each
         Measurement switched on to go out over OSC that something offers, as of the last frame
         (/lumensynth/measure/<name> <value>, measure_address), feedback only. Each instance's
         tally comes first among its values (/lumensynth/<instance>/tally on_air|previewed|idle,
@@ -3663,8 +3674,10 @@ class Host:
                     if mod is not None:
                         out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
                                 for k, v in mod.shown().items()]
-                if routers.of(inst) is not None:    # how many inputs a controller's row offers
+                if routers.of(inst) is not None:    # how many inputs a controller's row offers, and their labels
                     out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
+                    out.append((ROUTER_LABELS.format(instance=inst.id),
+                                routers.shown_input_labels(inst, self.graph.instances, groups_module.of(self.fields))))
                 if mapping_module.is_mapping(inst):     # its surfaces' corners and mesh points
                     for surface in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
                         for word, which in WHICH_ADDRESS.items():
@@ -3692,7 +3705,29 @@ class Host:
                     (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]
             out += [(measure_address(n), [float(self.measured.value(n))])
                     for n in self.measures_out if n in self.measured]
+            out += self._labels()
             out += self._control_feedback(out)
+        return out
+
+    def _labels(self):
+        """Each parameter's label (host locked; #526), feedback only, at its address + LABEL: a
+        Group's Control's name; a Matrix output's label (matrix.output_label) where it isn't a
+        Control. _control_feedback repeats a Control's at its own address, so a layout playing
+        /lumensynth/<group>/<control> (or, later, a Control slot) relabels across a Swap too."""
+        out, named = [], set()
+        instances = self.graph.instances if self.graph else {}
+        for g in groups_module.of(self.fields):
+            for c in g.get("controls", []):
+                if c["param"][0] in instances:
+                    addr = PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1])
+                    named.add(addr)
+                    out.append((addr + LABEL, [str(c.get("name") or groups_module.readable(c["id"]))]))
+        for inst in instances.values():
+            if matrix_module.is_matrix(inst):
+                for p in inst.manifest.parameters:
+                    addr = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
+                    if _crosspoint(inst, p) and addr not in named:
+                        out.append((addr + LABEL, [matrix_module.output_label(inst, p.id)]))
         return out
 
     def _control_feedback(self, sent):
