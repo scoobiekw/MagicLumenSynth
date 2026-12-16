@@ -70,8 +70,46 @@ shows, so the wizard never offers one.
 
 ## Measured: the performance instrument patch
 
-MEASUREMENTS
+`patches/performance_instrument.json`, headless (`tools/frame_profile.py`), on the dev PC
+(Ryzen 7 5800X3D, RTX 2080 Ti), with nothing else on the GPU (Resolume closed, the CI runner
+idle), 2026-12-16. Its inputs (cameras, NDI) were absent, so each shows black: the patch's own
+passes, not its sources' decoding.
+
+| Canvas (3:1) | Mpx | GPU, whole frame | GPU, sum of passes | Frame thread CPU |
+|---|---|---|---|---|
+| 1920 × 640 | 1.23 | 6.1 ms | 5.3 ms | 10.1 ms |
+| 2880 × 960 | 2.76 | 6.8 ms | 7.4 ms | 11.8 ms |
+| 3840 × 1280 | 4.92 | 9.1 ms | 15.6 ms | 11.3 ms |
+| 4800 × 1600 | 7.68 | 14.4 ms | 22.3 ms | 10.6 ms |
+| 5760 × 1920 | 11.06 | 23.4 ms | (205 ms once) | 13.3 ms |
+
+What it shows:
+
+- **The CPU is this patch's limit at small canvases.** The frame thread spends 10–13 ms a frame
+  at every canvas: the per-frame Python of its 68 running modules (graph, MilkDrop's per-frame
+  values, parameters, routers; no one hotspot). At 60 fps and 90 % headroom the budget is 15 ms.
+- **The GPU's time grows about 2.2 ms per million pixels** above 3840 × 1280; below that the
+  GPU spends much of the frame waiting for the frame thread, so its time hardly moves.
+- **Timer queries count the GPU's waits too.** Both columns include time the GPU sat idle
+  while the frame thread prepared the next pass, so a CPU-bound patch reads high; the line
+  through two canvases (the wizard's second run) puts that wait in the part per frame.
+- **Past about 10 Mpx, memory runs out.** One run at 5760 × 1920 took 200 ms frames, and
+  7680 × 2560 grew past 15 GB: the patch's histories (Delay, Feedback) are kept per canvas
+  pixel (GLOSSARY: History budget).
 
 ## On the show laptop
 
-LAPTOP
+The show laptop (ROG Zephyrus, RTX 2070 Super Max-Q) has not been measured: these are the dev
+PC's numbers at half the GPU's speed (the 2080 Ti reads about twice as fast), and a slower CPU
+(a laptop Core i7 against the 5800X3D: guessed at 14–18 ms for the frame thread). Run the wizard
+on the laptop itself before the show; it measures there.
+
+| Frame rate | Budget at 90 % | Largest 3:1 canvas (GPU about 4.4 ms per Mpx) | CPU |
+|---|---|---|---|
+| 60 fps | 15 ms | 2880 × 960 (about 12 ms) | likely over: 14–18 ms |
+| 50 fps | 18 ms | 3240 × 1080 (about 15 ms) | likely fits |
+| 30 fps | 30 ms | 4320 × 1440 (about 27 ms) | fits |
+
+So, for this patch on the laptop: **3240 × 1080 at 50 fps**, scaled up to the projectors or
+the wall controller, is the safe choice; 60 fps needs the patch's per-frame CPU work cut first
+(2880 × 960 is then the size), and 30 fps buys 4320 × 1440 for a slower, sharper show.
