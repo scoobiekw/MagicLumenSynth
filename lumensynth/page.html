@@ -3475,7 +3475,7 @@ const menubar = (() => {
       const r = await done(await winApi().save_touchosc_layout());
       if (r && r.ok) dialog("TouchOSC layout saved", r.path);
     },
-    touchosc_patch: async a => {    // #398: its Routers' and Matrices' basics, its Perform view and its Groups' Controls
+    touchosc_patch: async a => {    // #398, #534: its Perform view on the strip; its Groups' Controls, Routers' and Matrices' basics on pages
       const routing = ((STATE && STATE.instances) || []).filter(i => i.matrix || isBusRouter(i)).length;
       const shown = routing + ((STATE && STATE.perform) || []).length
         + ((STATE && STATE.graph && STATE.graph.groups) || []).reduce((n, g) => n + (g.controls || []).length, 0);
@@ -3486,8 +3486,11 @@ const menubar = (() => {
       }
       if (!winApi()) { location.href = a.url; return; }
       const r = await done(await winApi().save_touchosc_patch_layout(STATE && STATE.patch_name));
+      // #534: pages over a strip that stays on screen; nothing is dropped for want of room
+      const pages = r && r.pages ? r.pages : [];
       if (r && r.ok) dialog("TouchOSC layout saved", `${r.path}\n${r.laid_out} control${r.laid_out === 1 ? "" : "s"}`
-        + (r.left_out.length ? `; left out (colours, text, or no room): ${r.left_out.map(x => x.join("/")).join(", ")}` : ""));
+        + (pages.length ? ` on ${pages.length} page${pages.length === 1 ? "" : "s"} (${pages.join(", ")}) and the strip` : " on the strip")
+        + (r.left_out.length ? `; left out (colours or text): ${r.left_out.map(x => x.join("/")).join(", ")}` : ""));
     },
     quit: () => api("/api/quit", {}),
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },

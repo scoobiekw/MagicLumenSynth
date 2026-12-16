@@ -1805,8 +1805,9 @@ class App:
         return {"ok": True}                 # copy of the name it had doesn't hold these changes
 
     def touchosc_layout(self):
-        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Routers' and
-        Matrices' basics, its Perform view's controls and its Groups' Controls): (bytes, {"laid_out", "left_out"}, file name),
+        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view on a
+        strip, its Groups' Controls and its Routers' and Matrices' basics on pages): (bytes,
+        {"laid_out", "left_out", "pages", "controls"}, file name),
         or None without a Host."""
         host = self.host
         if host is None:
@@ -1819,7 +1820,7 @@ class App:
 
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
-        {"ok", "path", "laid_out", "left_out"} or {"ok": False, "error"}."""
+        {"ok", "path", "laid_out", "left_out", "pages", "controls"} or {"ok": False, "error"}."""
         made = self.touchosc_layout()
         if made is None:
             return {"ok": False, "error": self.host_error}
