@@ -1133,6 +1133,7 @@ BOTTOM_Y, BOTTOM_H = 660, 60            # the crossfader's row
 LINE_H, NAME_W, STEP_MIN = 40, 84, 40   # a row of choices: its height, its name's width, its narrowest step
 PAIR_H = LINE_H + 3 + LINE_H // 2       # a Router's Program with its Preview under it, half height, as the rig's
 TAKE_W = 72                             # a Router's Take beside them
+TAKE_MAX = 144                          # a Take's widest, where its line has room for its name
 INNER_STEP = 36                         # the narrowest step of a row inside its group's cluster (Mirror)
 XY_MIN = 150                            # an XY pad's least width, counting a cluster's room
 FULL_STEPS = 9                          # a source picker of this many inputs or more takes a whole line
@@ -1515,9 +1516,10 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         line["items"].append((it, line["x"], w, h))
         line["h"] = max(line["h"], h)
         line["x"] += w + GAP
-    for ln in lines:                                # a line's spare width: its rows' steps wider, up to STEP_MAX
-        spare = width - ln["x"] + GAP
-        grow = [len(_steps(it[1])) * (STEP_MAX - STEP_MIN) if it[0] == "row" and w < width else 0
+    for ln in lines:                                # a line's spare width: its rows' steps wider, up to STEP_MAX,
+        spare = width - ln["x"] + GAP               # and a Take as wide as its name needs, up to TAKE_MAX
+        grow = [len(_steps(it[1])) * (STEP_MAX - STEP_MIN) if it[0] == "row" and w < width
+                else max(0, min(TAKE_MAX, 7 * len(it[1].text) + 16) - w) if it[0] == "button" else 0
                 for it, _, w, _ in ln["items"]]
         if spare > 0 and sum(grow):
             share = min(1, spare / sum(grow))
@@ -1912,8 +1914,8 @@ def _follow(slots, shown):
 
 
 def _under(name, text, frame, follow=None):
-    """A control's name under it, smaller when long, to stay within its column."""
-    return label(name + "_name", text, frame, 11 if len(text) <= 12 else 9, follow=follow)
+    """A control's name under it, smaller when long for its column, to stay within it."""
+    return label(name + "_name", text, frame, 11 if len(text) <= max(12, frame[2] // 6) else 9, follow=follow)
 
 
 def _fader_nodes(name, slot, frame, colour, orientation=0):
