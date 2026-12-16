@@ -1,7 +1,7 @@
 {
   "format": 5,
   "name": "Performance instrument: two sides, a crossfader and mirrors",
-  "description": "A playable A/B instrument: cameras, PTZ, two MilkDrop decks, a clip and an FX loop, conditioned once; two sides as copies of one Group (two sources blended, an FX chain, a kaleidoscope), a crossfader in Difference, a logo, composition effects and a mirror stage.",
+  "description": "A playable A/B instrument: cameras and NDI inputs conditioned once, a Matrix routing them, clips and generators to fixed slots, two sides as copies of one Group, a crossfader in Difference, a logo, composition effects and mirrors.",
   "category": "Routing and outputs",
   "stage_white": 5200.0,
   "layout": {
@@ -128,36 +128,36 @@
   },
   "instances": [
     {
-      "id": "blow_cam",
+      "id": "uvc1_cam",
       "module": "camera_in",
-      "name": "Blow camera",
+      "name": "UVC Camera 1 camera",
       "params": {
         "device": "any",
         "fit": "fill"
       }
     },
     {
-      "id": "blow_clip1",
+      "id": "uvc1_clip1",
       "module": "media",
-      "name": "Blow clip 1",
+      "name": "UVC Camera 1 clip 1",
       "params": {
         "file": "none",
         "fit": "fill"
       }
     },
     {
-      "id": "blow_clip2",
+      "id": "uvc1_clip2",
       "module": "media",
-      "name": "Blow clip 2",
+      "name": "UVC Camera 1 clip 2",
       "params": {
         "file": "none",
         "fit": "fill"
       }
     },
     {
-      "id": "blow_router",
+      "id": "uvc1_router",
       "module": "router",
-      "name": "Blow router",
+      "name": "UVC Camera 1 router",
       "params": {
         "program": 1,
         "preview": 2,
@@ -165,49 +165,49 @@
       }
     },
     {
-      "id": "blow_color",
+      "id": "uvc1_color",
       "module": "color",
-      "name": "Blow colour"
+      "name": "UVC Camera 1 colour"
     },
     {
-      "id": "blow_geo",
+      "id": "uvc1_geo",
       "module": "geometry",
-      "name": "Blow geometry",
+      "name": "UVC Camera 1 geometry",
       "params": {
         "edge": "mirror"
       }
     },
     {
-      "id": "squish_cam",
+      "id": "uvc2_cam",
       "module": "camera_in",
-      "name": "Squish camera",
+      "name": "UVC Camera 2 camera",
       "params": {
         "device": "Squish",
         "fit": "fill"
       }
     },
     {
-      "id": "squish_clip1",
+      "id": "uvc2_clip1",
       "module": "media",
-      "name": "Squish clip 1",
+      "name": "UVC Camera 2 clip 1",
       "params": {
         "file": "none",
         "fit": "fill"
       }
     },
     {
-      "id": "squish_clip2",
+      "id": "uvc2_clip2",
       "module": "media",
-      "name": "Squish clip 2",
+      "name": "UVC Camera 2 clip 2",
       "params": {
         "file": "none",
         "fit": "fill"
       }
     },
     {
-      "id": "squish_router",
+      "id": "uvc2_router",
       "module": "router",
-      "name": "Squish router",
+      "name": "UVC Camera 2 router",
       "params": {
         "program": 1,
         "preview": 2,
@@ -215,49 +215,49 @@
       }
     },
     {
-      "id": "squish_color",
+      "id": "uvc2_color",
       "module": "color",
-      "name": "Squish colour"
+      "name": "UVC Camera 2 colour"
     },
     {
-      "id": "squish_geo",
+      "id": "uvc2_geo",
       "module": "geometry",
-      "name": "Squish geometry",
+      "name": "UVC Camera 2 geometry",
       "params": {
         "edge": "mirror"
       }
     },
     {
-      "id": "ptz_cam",
-      "module": "camera_in",
-      "name": "PTZ camera",
+      "id": "ndi_ptz_ndi",
+      "module": "ndi_in",
+      "name": "NDI PTZ NDI",
       "params": {
-        "device": "PTZ",
+        "source": "PTZ",
         "fit": "fill"
       }
     },
     {
-      "id": "ptz_clip1",
+      "id": "ndi_ptz_clip1",
       "module": "media",
-      "name": "PTZ clip 1",
+      "name": "NDI PTZ clip 1",
       "params": {
         "file": "none",
         "fit": "fill"
       }
     },
     {
-      "id": "ptz_clip2",
+      "id": "ndi_ptz_clip2",
       "module": "media",
-      "name": "PTZ clip 2",
+      "name": "NDI PTZ clip 2",
       "params": {
         "file": "none",
         "fit": "fill"
       }
     },
     {
-      "id": "ptz_router",
+      "id": "ndi_ptz_router",
       "module": "router",
-      "name": "PTZ router",
+      "name": "NDI PTZ router",
       "params": {
         "program": 1,
         "preview": 2,
@@ -265,94 +265,262 @@
       }
     },
     {
-      "id": "ptz_color",
+      "id": "ndi_ptz_color",
       "module": "color",
-      "name": "PTZ colour"
+      "name": "NDI PTZ colour"
     },
     {
-      "id": "ptz_geo",
+      "id": "ndi_ptz_geo",
       "module": "geometry",
-      "name": "PTZ geometry",
+      "name": "NDI PTZ geometry",
       "params": {
         "edge": "mirror"
       }
     },
     {
-      "id": "ptz_ptz",
+      "id": "ndi_ptz_head",
       "module": "ptz",
-      "name": "PTZ head",
+      "name": "NDI PTZ head",
       "params": {
         "address": "none"
       }
     },
     {
-      "id": "deck1_preset",
-      "module": "milkdrop_lumensynth_spiral_bloom",
-      "name": "Deck 1 preset",
-      "version": "1.0.3022104589"
-    },
-    {
-      "id": "deck1_color",
-      "module": "color",
-      "name": "Deck 1 colour"
-    },
-    {
-      "id": "deck1_geo",
-      "module": "geometry",
-      "name": "Deck 1 geometry",
+      "id": "ndi_phone_ndi",
+      "module": "ndi_in",
+      "name": "NDI Phone NDI",
       "params": {
-        "edge": "mirror"
+        "source": "Phone",
+        "fit": "fill"
       }
     },
     {
-      "id": "deck2_preset",
-      "module": "milkdrop_lumensynth_shader_tide",
-      "name": "Deck 2 preset",
-      "version": "1.0.3414879673"
-    },
-    {
-      "id": "deck2_color",
-      "module": "color",
-      "name": "Deck 2 colour"
-    },
-    {
-      "id": "deck2_geo",
-      "module": "geometry",
-      "name": "Deck 2 geometry",
-      "params": {
-        "edge": "mirror"
-      }
-    },
-    {
-      "id": "clip_media",
+      "id": "ndi_phone_clip1",
       "module": "media",
-      "name": "Clip",
+      "name": "NDI Phone clip 1",
       "params": {
         "file": "none",
         "fit": "fill"
       }
     },
     {
-      "id": "clip_color",
-      "module": "color",
-      "name": "Clip colour"
+      "id": "ndi_phone_clip2",
+      "module": "media",
+      "name": "NDI Phone clip 2",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
     },
     {
-      "id": "clip_geo",
+      "id": "ndi_phone_router",
+      "module": "router",
+      "name": "NDI Phone router",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "ndi_phone_color",
+      "module": "color",
+      "name": "NDI Phone colour"
+    },
+    {
+      "id": "ndi_phone_geo",
       "module": "geometry",
-      "name": "Clip geometry",
+      "name": "NDI Phone geometry",
       "params": {
         "edge": "mirror"
       }
     },
     {
-      "id": "loop_send",
-      "module": "router",
-      "name": "FX loop send",
+      "id": "ndi_guest_ndi",
+      "module": "ndi_in",
+      "name": "NDI Guest NDI",
       "params": {
-        "program": 4,
-        "preview": 1,
-        "quantize": "next_beat"
+        "source": "Guest",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "ndi_guest_clip1",
+      "module": "media",
+      "name": "NDI Guest clip 1",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "ndi_guest_clip2",
+      "module": "media",
+      "name": "NDI Guest clip 2",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "ndi_guest_router",
+      "module": "router",
+      "name": "NDI Guest router",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "ndi_guest_color",
+      "module": "color",
+      "name": "NDI Guest colour"
+    },
+    {
+      "id": "ndi_guest_geo",
+      "module": "geometry",
+      "name": "NDI Guest geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "clip1",
+      "module": "media",
+      "name": "Clip 1",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "clip2",
+      "module": "media",
+      "name": "Clip 2",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "clip3",
+      "module": "media",
+      "name": "Clip 3",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "clip4",
+      "module": "media",
+      "name": "Clip 4",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "clip5",
+      "module": "media",
+      "name": "Clip 5",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "gen_spiral_bloom",
+      "module": "milkdrop_lumensynth_spiral_bloom",
+      "name": "Spiral Bloom",
+      "version": "1.0.3022104589"
+    },
+    {
+      "id": "gen_shader_tide",
+      "module": "milkdrop_lumensynth_shader_tide",
+      "name": "Shader Tide",
+      "version": "1.0.3414879673"
+    },
+    {
+      "id": "gen_plasma",
+      "module": "isf_lumensynth_plasma",
+      "name": "Plasma",
+      "version": "1.0.590571005"
+    },
+    {
+      "id": "gen_rough",
+      "module": "isf_rough_surface",
+      "name": "Rough surface",
+      "version": "1.0.2670581514",
+      "params": {
+        "grain": 0.012,
+        "boil": 0.3
+      }
+    },
+    {
+      "id": "gen_disk",
+      "module": "shadertoy_disk_distance",
+      "name": "Disk distance",
+      "version": "1.0.2668033435"
+    },
+    {
+      "id": "gen_life",
+      "module": "shadertoy_game_of_life",
+      "name": "Game of life",
+      "version": "1.0.3792244040"
+    },
+    {
+      "id": "gen_spiral",
+      "module": "pattern",
+      "name": "Spiral",
+      "params": {
+        "pattern": "spiral",
+        "spin": 10
+      }
+    },
+    {
+      "id": "gen_circles",
+      "module": "pattern",
+      "name": "Circles",
+      "params": {
+        "pattern": "circles",
+        "flow": 0.25
+      }
+    },
+    {
+      "id": "gen_zone_plate",
+      "module": "pattern",
+      "name": "Zone plate",
+      "params": {
+        "pattern": "zone_plate",
+        "spin": 5
+      }
+    },
+    {
+      "id": "sources",
+      "module": "matrix",
+      "name": "Source matrix",
+      "params": {
+        "quantize": "immediate",
+        "output1": 1,
+        "output2": 2,
+        "output3": 3,
+        "output4": 11,
+        "output5": 12,
+        "output6": 6,
+        "output7": 30,
+        "output8": 11
+      },
+      "labels": {
+        "output1": "Cam 1",
+        "output2": "Cam 2",
+        "output3": "PTZ",
+        "output4": "Deck 1",
+        "output5": "Deck 2",
+        "output6": "Clip",
+        "output7": "FX",
+        "output8": "FX send"
       }
     },
     {
@@ -895,286 +1063,6 @@
   "wires": [
     {
       "from": [
-        "blow_cam",
-        "picture"
-      ],
-      "to": [
-        "blow_router",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "blow_clip1",
-        "picture"
-      ],
-      "to": [
-        "blow_router",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "blow_clip2",
-        "picture"
-      ],
-      "to": [
-        "blow_router",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "blow_router",
-        "program"
-      ],
-      "to": [
-        "blow_color",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "blow_color",
-        "picture"
-      ],
-      "to": [
-        "blow_geo",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "squish_cam",
-        "picture"
-      ],
-      "to": [
-        "squish_router",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "squish_clip1",
-        "picture"
-      ],
-      "to": [
-        "squish_router",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "squish_clip2",
-        "picture"
-      ],
-      "to": [
-        "squish_router",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "squish_router",
-        "program"
-      ],
-      "to": [
-        "squish_color",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "squish_color",
-        "picture"
-      ],
-      "to": [
-        "squish_geo",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "ptz_cam",
-        "picture"
-      ],
-      "to": [
-        "ptz_router",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "ptz_clip1",
-        "picture"
-      ],
-      "to": [
-        "ptz_router",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "ptz_clip2",
-        "picture"
-      ],
-      "to": [
-        "ptz_router",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "ptz_router",
-        "program"
-      ],
-      "to": [
-        "ptz_color",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "ptz_color",
-        "picture"
-      ],
-      "to": [
-        "ptz_geo",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "deck1_preset",
-        "picture"
-      ],
-      "to": [
-        "deck1_color",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "deck1_color",
-        "picture"
-      ],
-      "to": [
-        "deck1_geo",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "deck2_preset",
-        "picture"
-      ],
-      "to": [
-        "deck2_color",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "deck2_color",
-        "picture"
-      ],
-      "to": [
-        "deck2_geo",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "clip_media",
-        "picture"
-      ],
-      "to": [
-        "clip_color",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "clip_color",
-        "picture"
-      ],
-      "to": [
-        "clip_geo",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "blow_geo",
-        "picture"
-      ],
-      "to": [
-        "loop_send",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "squish_geo",
-        "picture"
-      ],
-      "to": [
-        "loop_send",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "ptz_geo",
-        "picture"
-      ],
-      "to": [
-        "loop_send",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "deck1_geo",
-        "picture"
-      ],
-      "to": [
-        "loop_send",
-        "input4"
-      ]
-    },
-    {
-      "from": [
-        "deck2_geo",
-        "picture"
-      ],
-      "to": [
-        "loop_send",
-        "input5"
-      ]
-    },
-    {
-      "from": [
-        "clip_geo",
-        "picture"
-      ],
-      "to": [
-        "loop_send",
-        "input6"
-      ]
-    },
-    {
-      "from": [
-        "loop_send",
-        "program"
-      ],
-      "to": [
-        "fx_loop_preset",
-        "source"
-      ]
-    },
-    {
-      "from": [
         "fx_loop_preset",
         "picture"
       ],
@@ -1191,66 +1079,6 @@
       "to": [
         "fx_loop_geo",
         "picture"
-      ]
-    },
-    {
-      "from": [
-        "blow_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src1",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "squish_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src1",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "ptz_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src1",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "deck1_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src1",
-        "input4"
-      ]
-    },
-    {
-      "from": [
-        "deck2_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src1",
-        "input5"
-      ]
-    },
-    {
-      "from": [
-        "clip_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src1",
-        "input6"
       ]
     },
     {
@@ -1261,66 +1089,6 @@
       "to": [
         "side_a_src1",
         "input7"
-      ]
-    },
-    {
-      "from": [
-        "blow_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src2",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "squish_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src2",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "ptz_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src2",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "deck1_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src2",
-        "input4"
-      ]
-    },
-    {
-      "from": [
-        "deck2_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src2",
-        "input5"
-      ]
-    },
-    {
-      "from": [
-        "clip_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src2",
-        "input6"
       ]
     },
     {
@@ -1425,132 +1193,12 @@
     },
     {
       "from": [
-        "blow_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src1",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "squish_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src1",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "ptz_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src1",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "deck1_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src1",
-        "input4"
-      ]
-    },
-    {
-      "from": [
-        "deck2_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src1",
-        "input5"
-      ]
-    },
-    {
-      "from": [
-        "clip_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src1",
-        "input6"
-      ]
-    },
-    {
-      "from": [
         "fx_loop_geo",
         "picture"
       ],
       "to": [
         "side_b_src1",
         "input7"
-      ]
-    },
-    {
-      "from": [
-        "blow_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src2",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "squish_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src2",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "ptz_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src2",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "deck1_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src2",
-        "input4"
-      ]
-    },
-    {
-      "from": [
-        "deck2_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src2",
-        "input5"
-      ]
-    },
-    {
-      "from": [
-        "clip_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src2",
-        "input6"
       ]
     },
     {
@@ -2062,26 +1710,806 @@
         "side_b_kaleido",
         "picture"
       ]
+    },
+    {
+      "from": [
+        "uvc1_cam",
+        "picture"
+      ],
+      "to": [
+        "uvc1_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "uvc1_clip1",
+        "picture"
+      ],
+      "to": [
+        "uvc1_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "uvc1_clip2",
+        "picture"
+      ],
+      "to": [
+        "uvc1_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "uvc1_router",
+        "program"
+      ],
+      "to": [
+        "uvc1_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "uvc1_color",
+        "picture"
+      ],
+      "to": [
+        "uvc1_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "uvc2_cam",
+        "picture"
+      ],
+      "to": [
+        "uvc2_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "uvc2_clip1",
+        "picture"
+      ],
+      "to": [
+        "uvc2_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "uvc2_clip2",
+        "picture"
+      ],
+      "to": [
+        "uvc2_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "uvc2_router",
+        "program"
+      ],
+      "to": [
+        "uvc2_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "uvc2_color",
+        "picture"
+      ],
+      "to": [
+        "uvc2_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "ndi_ptz_ndi",
+        "picture"
+      ],
+      "to": [
+        "ndi_ptz_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "ndi_ptz_clip1",
+        "picture"
+      ],
+      "to": [
+        "ndi_ptz_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ndi_ptz_clip2",
+        "picture"
+      ],
+      "to": [
+        "ndi_ptz_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "ndi_ptz_router",
+        "program"
+      ],
+      "to": [
+        "ndi_ptz_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "ndi_ptz_color",
+        "picture"
+      ],
+      "to": [
+        "ndi_ptz_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "ndi_phone_ndi",
+        "picture"
+      ],
+      "to": [
+        "ndi_phone_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "ndi_phone_clip1",
+        "picture"
+      ],
+      "to": [
+        "ndi_phone_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ndi_phone_clip2",
+        "picture"
+      ],
+      "to": [
+        "ndi_phone_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "ndi_phone_router",
+        "program"
+      ],
+      "to": [
+        "ndi_phone_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "ndi_phone_color",
+        "picture"
+      ],
+      "to": [
+        "ndi_phone_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "ndi_guest_ndi",
+        "picture"
+      ],
+      "to": [
+        "ndi_guest_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "ndi_guest_clip1",
+        "picture"
+      ],
+      "to": [
+        "ndi_guest_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ndi_guest_clip2",
+        "picture"
+      ],
+      "to": [
+        "ndi_guest_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "ndi_guest_router",
+        "program"
+      ],
+      "to": [
+        "ndi_guest_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "ndi_guest_color",
+        "picture"
+      ],
+      "to": [
+        "ndi_guest_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "uvc1_geo",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "uvc2_geo",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ndi_ptz_geo",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "ndi_phone_geo",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "ndi_guest_geo",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "clip1",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "clip2",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "clip3",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input8"
+      ]
+    },
+    {
+      "from": [
+        "clip4",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input9"
+      ]
+    },
+    {
+      "from": [
+        "clip5",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input10"
+      ]
+    },
+    {
+      "from": [
+        "gen_spiral_bloom",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input11"
+      ]
+    },
+    {
+      "from": [
+        "gen_shader_tide",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input12"
+      ]
+    },
+    {
+      "from": [
+        "gen_plasma",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input13"
+      ]
+    },
+    {
+      "from": [
+        "gen_rough",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input14"
+      ]
+    },
+    {
+      "from": [
+        "gen_disk",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input15"
+      ]
+    },
+    {
+      "from": [
+        "gen_life",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input16"
+      ]
+    },
+    {
+      "from": [
+        "gen_spiral",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input17"
+      ]
+    },
+    {
+      "from": [
+        "gen_circles",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input18"
+      ]
+    },
+    {
+      "from": [
+        "gen_zone_plate",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input19"
+      ]
+    },
+    {
+      "from": [
+        "side_a_kaleido",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input26"
+      ]
+    },
+    {
+      "from": [
+        "side_b_kaleido",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input27"
+      ]
+    },
+    {
+      "from": [
+        "comp_geo",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input28"
+      ]
+    },
+    {
+      "from": [
+        "mirror3_mix",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input29"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_geo",
+        "picture"
+      ],
+      "to": [
+        "sources",
+        "input30"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output1"
+      ],
+      "to": [
+        "side_a_src1",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output2"
+      ],
+      "to": [
+        "side_a_src1",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output3"
+      ],
+      "to": [
+        "side_a_src1",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output4"
+      ],
+      "to": [
+        "side_a_src1",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output5"
+      ],
+      "to": [
+        "side_a_src1",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output6"
+      ],
+      "to": [
+        "side_a_src1",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output7"
+      ],
+      "to": [
+        "side_a_src1",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output1"
+      ],
+      "to": [
+        "side_a_src2",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output2"
+      ],
+      "to": [
+        "side_a_src2",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output3"
+      ],
+      "to": [
+        "side_a_src2",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output4"
+      ],
+      "to": [
+        "side_a_src2",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output5"
+      ],
+      "to": [
+        "side_a_src2",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output6"
+      ],
+      "to": [
+        "side_a_src2",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output7"
+      ],
+      "to": [
+        "side_a_src2",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output1"
+      ],
+      "to": [
+        "side_b_src1",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output2"
+      ],
+      "to": [
+        "side_b_src1",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output3"
+      ],
+      "to": [
+        "side_b_src1",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output4"
+      ],
+      "to": [
+        "side_b_src1",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output5"
+      ],
+      "to": [
+        "side_b_src1",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output6"
+      ],
+      "to": [
+        "side_b_src1",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output7"
+      ],
+      "to": [
+        "side_b_src1",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output1"
+      ],
+      "to": [
+        "side_b_src2",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output2"
+      ],
+      "to": [
+        "side_b_src2",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output3"
+      ],
+      "to": [
+        "side_b_src2",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output4"
+      ],
+      "to": [
+        "side_b_src2",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output5"
+      ],
+      "to": [
+        "side_b_src2",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output6"
+      ],
+      "to": [
+        "side_b_src2",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output7"
+      ],
+      "to": [
+        "side_b_src2",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output8"
+      ],
+      "to": [
+        "fx_loop_preset",
+        "source"
+      ]
     }
   ],
   "groups": [
     {
-      "id": "blow",
-      "name": "Blow",
+      "id": "uvc1",
+      "name": "UVC Camera 1",
       "members": [
-        "blow_cam",
-        "blow_clip1",
-        "blow_clip2",
-        "blow_router",
-        "blow_color",
-        "blow_geo"
+        "uvc1_cam",
+        "uvc1_clip1",
+        "uvc1_clip2",
+        "uvc1_router",
+        "uvc1_color",
+        "uvc1_geo"
       ],
       "ports": [
         {
           "id": "picture",
           "dir": "out",
           "port": [
-            "blow_geo",
+            "uvc1_geo",
             "picture"
           ]
         }
@@ -2091,7 +2519,7 @@
           "id": "program",
           "name": "On air",
           "param": [
-            "blow_router",
+            "uvc1_router",
             "program"
           ]
         },
@@ -2099,7 +2527,7 @@
           "id": "preview",
           "name": "Standby",
           "param": [
-            "blow_router",
+            "uvc1_router",
             "preview"
           ]
         },
@@ -2107,7 +2535,7 @@
           "id": "take",
           "name": "Take",
           "param": [
-            "blow_router",
+            "uvc1_router",
             "take"
           ]
         },
@@ -2115,7 +2543,7 @@
           "id": "red",
           "name": "Red",
           "param": [
-            "blow_color",
+            "uvc1_color",
             "gain_r"
           ]
         },
@@ -2123,7 +2551,7 @@
           "id": "green",
           "name": "Green",
           "param": [
-            "blow_color",
+            "uvc1_color",
             "gain_g"
           ]
         },
@@ -2131,7 +2559,7 @@
           "id": "blue",
           "name": "Blue",
           "param": [
-            "blow_color",
+            "uvc1_color",
             "gain_b"
           ]
         },
@@ -2139,7 +2567,7 @@
           "id": "darken",
           "name": "Darken",
           "param": [
-            "blow_color",
+            "uvc1_color",
             "brightness"
           ]
         },
@@ -2147,7 +2575,7 @@
           "id": "exposure",
           "name": "Exposure",
           "param": [
-            "blow_color",
+            "uvc1_color",
             "value"
           ]
         },
@@ -2155,7 +2583,7 @@
           "id": "saturation",
           "name": "Saturation",
           "param": [
-            "blow_color",
+            "uvc1_color",
             "saturation"
           ]
         },
@@ -2163,7 +2591,7 @@
           "id": "hue",
           "name": "Hue",
           "param": [
-            "blow_color",
+            "uvc1_color",
             "hue_shift"
           ]
         },
@@ -2171,7 +2599,7 @@
           "id": "levels",
           "name": "Levels",
           "param": [
-            "blow_color",
+            "uvc1_color",
             "levels_gamma"
           ]
         },
@@ -2179,7 +2607,7 @@
           "id": "x",
           "name": "X",
           "param": [
-            "blow_geo",
+            "uvc1_geo",
             "position_x"
           ]
         },
@@ -2187,7 +2615,7 @@
           "id": "y",
           "name": "Y",
           "param": [
-            "blow_geo",
+            "uvc1_geo",
             "position_y"
           ]
         },
@@ -2195,7 +2623,7 @@
           "id": "zoom",
           "name": "Zoom",
           "param": [
-            "blow_geo",
+            "uvc1_geo",
             "scale"
           ]
         },
@@ -2203,7 +2631,7 @@
           "id": "rotate",
           "name": "Rotate",
           "param": [
-            "blow_geo",
+            "uvc1_geo",
             "rotate"
           ]
         },
@@ -2211,7 +2639,7 @@
           "id": "flip_x",
           "name": "Flip X",
           "param": [
-            "blow_geo",
+            "uvc1_geo",
             "flip_h"
           ]
         },
@@ -2219,7 +2647,7 @@
           "id": "flip_y",
           "name": "Flip Y",
           "param": [
-            "blow_geo",
+            "uvc1_geo",
             "flip_v"
           ]
         }
@@ -2227,22 +2655,22 @@
       "collapsed": true
     },
     {
-      "id": "squish",
-      "name": "Squish",
+      "id": "uvc2",
+      "name": "UVC Camera 2",
       "members": [
-        "squish_cam",
-        "squish_clip1",
-        "squish_clip2",
-        "squish_router",
-        "squish_color",
-        "squish_geo"
+        "uvc2_cam",
+        "uvc2_clip1",
+        "uvc2_clip2",
+        "uvc2_router",
+        "uvc2_color",
+        "uvc2_geo"
       ],
       "ports": [
         {
           "id": "picture",
           "dir": "out",
           "port": [
-            "squish_geo",
+            "uvc2_geo",
             "picture"
           ]
         }
@@ -2252,7 +2680,7 @@
           "id": "program",
           "name": "On air",
           "param": [
-            "squish_router",
+            "uvc2_router",
             "program"
           ]
         },
@@ -2260,7 +2688,7 @@
           "id": "preview",
           "name": "Standby",
           "param": [
-            "squish_router",
+            "uvc2_router",
             "preview"
           ]
         },
@@ -2268,7 +2696,7 @@
           "id": "take",
           "name": "Take",
           "param": [
-            "squish_router",
+            "uvc2_router",
             "take"
           ]
         },
@@ -2276,7 +2704,7 @@
           "id": "red",
           "name": "Red",
           "param": [
-            "squish_color",
+            "uvc2_color",
             "gain_r"
           ]
         },
@@ -2284,7 +2712,7 @@
           "id": "green",
           "name": "Green",
           "param": [
-            "squish_color",
+            "uvc2_color",
             "gain_g"
           ]
         },
@@ -2292,7 +2720,7 @@
           "id": "blue",
           "name": "Blue",
           "param": [
-            "squish_color",
+            "uvc2_color",
             "gain_b"
           ]
         },
@@ -2300,7 +2728,7 @@
           "id": "darken",
           "name": "Darken",
           "param": [
-            "squish_color",
+            "uvc2_color",
             "brightness"
           ]
         },
@@ -2308,7 +2736,7 @@
           "id": "exposure",
           "name": "Exposure",
           "param": [
-            "squish_color",
+            "uvc2_color",
             "value"
           ]
         },
@@ -2316,7 +2744,7 @@
           "id": "saturation",
           "name": "Saturation",
           "param": [
-            "squish_color",
+            "uvc2_color",
             "saturation"
           ]
         },
@@ -2324,7 +2752,7 @@
           "id": "hue",
           "name": "Hue",
           "param": [
-            "squish_color",
+            "uvc2_color",
             "hue_shift"
           ]
         },
@@ -2332,7 +2760,7 @@
           "id": "levels",
           "name": "Levels",
           "param": [
-            "squish_color",
+            "uvc2_color",
             "levels_gamma"
           ]
         },
@@ -2340,7 +2768,7 @@
           "id": "x",
           "name": "X",
           "param": [
-            "squish_geo",
+            "uvc2_geo",
             "position_x"
           ]
         },
@@ -2348,7 +2776,7 @@
           "id": "y",
           "name": "Y",
           "param": [
-            "squish_geo",
+            "uvc2_geo",
             "position_y"
           ]
         },
@@ -2356,7 +2784,7 @@
           "id": "zoom",
           "name": "Zoom",
           "param": [
-            "squish_geo",
+            "uvc2_geo",
             "scale"
           ]
         },
@@ -2364,7 +2792,7 @@
           "id": "rotate",
           "name": "Rotate",
           "param": [
-            "squish_geo",
+            "uvc2_geo",
             "rotate"
           ]
         },
@@ -2372,7 +2800,7 @@
           "id": "flip_x",
           "name": "Flip X",
           "param": [
-            "squish_geo",
+            "uvc2_geo",
             "flip_h"
           ]
         },
@@ -2380,7 +2808,7 @@
           "id": "flip_y",
           "name": "Flip Y",
           "param": [
-            "squish_geo",
+            "uvc2_geo",
             "flip_v"
           ]
         }
@@ -2388,23 +2816,23 @@
       "collapsed": true
     },
     {
-      "id": "ptz",
-      "name": "PTZ",
+      "id": "ndi_ptz",
+      "name": "NDI PTZ",
       "members": [
-        "ptz_cam",
-        "ptz_clip1",
-        "ptz_clip2",
-        "ptz_router",
-        "ptz_color",
-        "ptz_geo",
-        "ptz_ptz"
+        "ndi_ptz_ndi",
+        "ndi_ptz_clip1",
+        "ndi_ptz_clip2",
+        "ndi_ptz_router",
+        "ndi_ptz_color",
+        "ndi_ptz_geo",
+        "ndi_ptz_head"
       ],
       "ports": [
         {
           "id": "picture",
           "dir": "out",
           "port": [
-            "ptz_geo",
+            "ndi_ptz_geo",
             "picture"
           ]
         }
@@ -2414,7 +2842,7 @@
           "id": "program",
           "name": "On air",
           "param": [
-            "ptz_router",
+            "ndi_ptz_router",
             "program"
           ]
         },
@@ -2422,7 +2850,7 @@
           "id": "preview",
           "name": "Standby",
           "param": [
-            "ptz_router",
+            "ndi_ptz_router",
             "preview"
           ]
         },
@@ -2430,7 +2858,7 @@
           "id": "take",
           "name": "Take",
           "param": [
-            "ptz_router",
+            "ndi_ptz_router",
             "take"
           ]
         },
@@ -2438,7 +2866,7 @@
           "id": "red",
           "name": "Red",
           "param": [
-            "ptz_color",
+            "ndi_ptz_color",
             "gain_r"
           ]
         },
@@ -2446,7 +2874,7 @@
           "id": "green",
           "name": "Green",
           "param": [
-            "ptz_color",
+            "ndi_ptz_color",
             "gain_g"
           ]
         },
@@ -2454,7 +2882,7 @@
           "id": "blue",
           "name": "Blue",
           "param": [
-            "ptz_color",
+            "ndi_ptz_color",
             "gain_b"
           ]
         },
@@ -2462,7 +2890,7 @@
           "id": "darken",
           "name": "Darken",
           "param": [
-            "ptz_color",
+            "ndi_ptz_color",
             "brightness"
           ]
         },
@@ -2470,7 +2898,7 @@
           "id": "exposure",
           "name": "Exposure",
           "param": [
-            "ptz_color",
+            "ndi_ptz_color",
             "value"
           ]
         },
@@ -2478,7 +2906,7 @@
           "id": "saturation",
           "name": "Saturation",
           "param": [
-            "ptz_color",
+            "ndi_ptz_color",
             "saturation"
           ]
         },
@@ -2486,7 +2914,7 @@
           "id": "hue",
           "name": "Hue",
           "param": [
-            "ptz_color",
+            "ndi_ptz_color",
             "hue_shift"
           ]
         },
@@ -2494,7 +2922,7 @@
           "id": "levels",
           "name": "Levels",
           "param": [
-            "ptz_color",
+            "ndi_ptz_color",
             "levels_gamma"
           ]
         },
@@ -2502,7 +2930,7 @@
           "id": "x",
           "name": "X",
           "param": [
-            "ptz_geo",
+            "ndi_ptz_geo",
             "position_x"
           ]
         },
@@ -2510,7 +2938,7 @@
           "id": "y",
           "name": "Y",
           "param": [
-            "ptz_geo",
+            "ndi_ptz_geo",
             "position_y"
           ]
         },
@@ -2518,7 +2946,7 @@
           "id": "zoom",
           "name": "Zoom",
           "param": [
-            "ptz_geo",
+            "ndi_ptz_geo",
             "scale"
           ]
         },
@@ -2526,7 +2954,7 @@
           "id": "rotate",
           "name": "Rotate",
           "param": [
-            "ptz_geo",
+            "ndi_ptz_geo",
             "rotate"
           ]
         },
@@ -2534,7 +2962,7 @@
           "id": "flip_x",
           "name": "Flip X",
           "param": [
-            "ptz_geo",
+            "ndi_ptz_geo",
             "flip_h"
           ]
         },
@@ -2542,7 +2970,7 @@
           "id": "flip_y",
           "name": "Flip Y",
           "param": [
-            "ptz_geo",
+            "ndi_ptz_geo",
             "flip_v"
           ]
         },
@@ -2550,7 +2978,7 @@
           "id": "pan",
           "name": "Pan",
           "param": [
-            "ptz_ptz",
+            "ndi_ptz_head",
             "pan"
           ]
         },
@@ -2558,7 +2986,7 @@
           "id": "tilt",
           "name": "Tilt",
           "param": [
-            "ptz_ptz",
+            "ndi_ptz_head",
             "tilt"
           ]
         },
@@ -2566,7 +2994,7 @@
           "id": "ptz_zoom",
           "name": "PTZ zoom",
           "param": [
-            "ptz_ptz",
+            "ndi_ptz_head",
             "zoom"
           ]
         },
@@ -2574,7 +3002,7 @@
           "id": "focus_mode",
           "name": "Focus mode",
           "param": [
-            "ptz_ptz",
+            "ndi_ptz_head",
             "focus_mode"
           ]
         },
@@ -2582,7 +3010,7 @@
           "id": "focus",
           "name": "Focus",
           "param": [
-            "ptz_ptz",
+            "ndi_ptz_head",
             "focus"
           ]
         },
@@ -2590,7 +3018,7 @@
           "id": "preset",
           "name": "Preset",
           "param": [
-            "ptz_ptz",
+            "ndi_ptz_head",
             "preset"
           ]
         },
@@ -2598,7 +3026,7 @@
           "id": "recall",
           "name": "Recall",
           "param": [
-            "ptz_ptz",
+            "ndi_ptz_head",
             "recall"
           ]
         }
@@ -2606,69 +3034,56 @@
       "collapsed": true
     },
     {
-      "id": "deck1",
-      "name": "Deck 1",
+      "id": "ndi_phone",
+      "name": "NDI Phone",
       "members": [
-        "deck1_preset",
-        "deck1_color",
-        "deck1_geo"
+        "ndi_phone_ndi",
+        "ndi_phone_clip1",
+        "ndi_phone_clip2",
+        "ndi_phone_router",
+        "ndi_phone_color",
+        "ndi_phone_geo"
       ],
       "ports": [
         {
           "id": "picture",
           "dir": "out",
           "port": [
-            "deck1_geo",
+            "ndi_phone_geo",
             "picture"
           ]
         }
       ],
       "controls": [
         {
-          "id": "speed",
-          "name": "Speed",
+          "id": "program",
+          "name": "On air",
           "param": [
-            "deck1_preset",
-            "speed"
+            "ndi_phone_router",
+            "program"
           ]
         },
         {
-          "id": "audio",
-          "name": "Audio",
+          "id": "preview",
+          "name": "Standby",
           "param": [
-            "deck1_preset",
-            "audio"
+            "ndi_phone_router",
+            "preview"
           ]
         },
         {
-          "id": "deck_zoom",
-          "name": "Deck zoom",
+          "id": "take",
+          "name": "Take",
           "param": [
-            "deck1_preset",
-            "zoom"
-          ]
-        },
-        {
-          "id": "deck_rotation",
-          "name": "Deck rotation",
-          "param": [
-            "deck1_preset",
-            "rot"
-          ]
-        },
-        {
-          "id": "warp",
-          "name": "Warp",
-          "param": [
-            "deck1_preset",
-            "warp"
+            "ndi_phone_router",
+            "take"
           ]
         },
         {
           "id": "red",
           "name": "Red",
           "param": [
-            "deck1_color",
+            "ndi_phone_color",
             "gain_r"
           ]
         },
@@ -2676,7 +3091,7 @@
           "id": "green",
           "name": "Green",
           "param": [
-            "deck1_color",
+            "ndi_phone_color",
             "gain_g"
           ]
         },
@@ -2684,7 +3099,7 @@
           "id": "blue",
           "name": "Blue",
           "param": [
-            "deck1_color",
+            "ndi_phone_color",
             "gain_b"
           ]
         },
@@ -2692,7 +3107,7 @@
           "id": "darken",
           "name": "Darken",
           "param": [
-            "deck1_color",
+            "ndi_phone_color",
             "brightness"
           ]
         },
@@ -2700,7 +3115,7 @@
           "id": "exposure",
           "name": "Exposure",
           "param": [
-            "deck1_color",
+            "ndi_phone_color",
             "value"
           ]
         },
@@ -2708,7 +3123,7 @@
           "id": "saturation",
           "name": "Saturation",
           "param": [
-            "deck1_color",
+            "ndi_phone_color",
             "saturation"
           ]
         },
@@ -2716,7 +3131,7 @@
           "id": "hue",
           "name": "Hue",
           "param": [
-            "deck1_color",
+            "ndi_phone_color",
             "hue_shift"
           ]
         },
@@ -2724,7 +3139,7 @@
           "id": "levels",
           "name": "Levels",
           "param": [
-            "deck1_color",
+            "ndi_phone_color",
             "levels_gamma"
           ]
         },
@@ -2732,7 +3147,7 @@
           "id": "x",
           "name": "X",
           "param": [
-            "deck1_geo",
+            "ndi_phone_geo",
             "position_x"
           ]
         },
@@ -2740,7 +3155,7 @@
           "id": "y",
           "name": "Y",
           "param": [
-            "deck1_geo",
+            "ndi_phone_geo",
             "position_y"
           ]
         },
@@ -2748,7 +3163,7 @@
           "id": "zoom",
           "name": "Zoom",
           "param": [
-            "deck1_geo",
+            "ndi_phone_geo",
             "scale"
           ]
         },
@@ -2756,7 +3171,7 @@
           "id": "rotate",
           "name": "Rotate",
           "param": [
-            "deck1_geo",
+            "ndi_phone_geo",
             "rotate"
           ]
         },
@@ -2764,7 +3179,7 @@
           "id": "flip_x",
           "name": "Flip X",
           "param": [
-            "deck1_geo",
+            "ndi_phone_geo",
             "flip_h"
           ]
         },
@@ -2772,7 +3187,7 @@
           "id": "flip_y",
           "name": "Flip Y",
           "param": [
-            "deck1_geo",
+            "ndi_phone_geo",
             "flip_v"
           ]
         }
@@ -2780,69 +3195,56 @@
       "collapsed": true
     },
     {
-      "id": "deck2",
-      "name": "Deck 2",
+      "id": "ndi_guest",
+      "name": "NDI Guest",
       "members": [
-        "deck2_preset",
-        "deck2_color",
-        "deck2_geo"
+        "ndi_guest_ndi",
+        "ndi_guest_clip1",
+        "ndi_guest_clip2",
+        "ndi_guest_router",
+        "ndi_guest_color",
+        "ndi_guest_geo"
       ],
       "ports": [
         {
           "id": "picture",
           "dir": "out",
           "port": [
-            "deck2_geo",
+            "ndi_guest_geo",
             "picture"
           ]
         }
       ],
       "controls": [
         {
-          "id": "speed",
-          "name": "Speed",
+          "id": "program",
+          "name": "On air",
           "param": [
-            "deck2_preset",
-            "speed"
+            "ndi_guest_router",
+            "program"
           ]
         },
         {
-          "id": "audio",
-          "name": "Audio",
+          "id": "preview",
+          "name": "Standby",
           "param": [
-            "deck2_preset",
-            "audio"
+            "ndi_guest_router",
+            "preview"
           ]
         },
         {
-          "id": "deck_zoom",
-          "name": "Deck zoom",
+          "id": "take",
+          "name": "Take",
           "param": [
-            "deck2_preset",
-            "zoom"
-          ]
-        },
-        {
-          "id": "deck_rotation",
-          "name": "Deck rotation",
-          "param": [
-            "deck2_preset",
-            "rot"
-          ]
-        },
-        {
-          "id": "warp",
-          "name": "Warp",
-          "param": [
-            "deck2_preset",
-            "warp"
+            "ndi_guest_router",
+            "take"
           ]
         },
         {
           "id": "red",
           "name": "Red",
           "param": [
-            "deck2_color",
+            "ndi_guest_color",
             "gain_r"
           ]
         },
@@ -2850,7 +3252,7 @@
           "id": "green",
           "name": "Green",
           "param": [
-            "deck2_color",
+            "ndi_guest_color",
             "gain_g"
           ]
         },
@@ -2858,7 +3260,7 @@
           "id": "blue",
           "name": "Blue",
           "param": [
-            "deck2_color",
+            "ndi_guest_color",
             "gain_b"
           ]
         },
@@ -2866,7 +3268,7 @@
           "id": "darken",
           "name": "Darken",
           "param": [
-            "deck2_color",
+            "ndi_guest_color",
             "brightness"
           ]
         },
@@ -2874,7 +3276,7 @@
           "id": "exposure",
           "name": "Exposure",
           "param": [
-            "deck2_color",
+            "ndi_guest_color",
             "value"
           ]
         },
@@ -2882,7 +3284,7 @@
           "id": "saturation",
           "name": "Saturation",
           "param": [
-            "deck2_color",
+            "ndi_guest_color",
             "saturation"
           ]
         },
@@ -2890,7 +3292,7 @@
           "id": "hue",
           "name": "Hue",
           "param": [
-            "deck2_color",
+            "ndi_guest_color",
             "hue_shift"
           ]
         },
@@ -2898,7 +3300,7 @@
           "id": "levels",
           "name": "Levels",
           "param": [
-            "deck2_color",
+            "ndi_guest_color",
             "levels_gamma"
           ]
         },
@@ -2906,7 +3308,7 @@
           "id": "x",
           "name": "X",
           "param": [
-            "deck2_geo",
+            "ndi_guest_geo",
             "position_x"
           ]
         },
@@ -2914,7 +3316,7 @@
           "id": "y",
           "name": "Y",
           "param": [
-            "deck2_geo",
+            "ndi_guest_geo",
             "position_y"
           ]
         },
@@ -2922,7 +3324,7 @@
           "id": "zoom",
           "name": "Zoom",
           "param": [
-            "deck2_geo",
+            "ndi_guest_geo",
             "scale"
           ]
         },
@@ -2930,7 +3332,7 @@
           "id": "rotate",
           "name": "Rotate",
           "param": [
-            "deck2_geo",
+            "ndi_guest_geo",
             "rotate"
           ]
         },
@@ -2938,7 +3340,7 @@
           "id": "flip_x",
           "name": "Flip X",
           "param": [
-            "deck2_geo",
+            "ndi_guest_geo",
             "flip_h"
           ]
         },
@@ -2946,157 +3348,7 @@
           "id": "flip_y",
           "name": "Flip Y",
           "param": [
-            "deck2_geo",
-            "flip_v"
-          ]
-        }
-      ],
-      "collapsed": true
-    },
-    {
-      "id": "clip",
-      "name": "Clip",
-      "members": [
-        "clip_media",
-        "clip_color",
-        "clip_geo"
-      ],
-      "ports": [
-        {
-          "id": "picture",
-          "dir": "out",
-          "port": [
-            "clip_geo",
-            "picture"
-          ]
-        }
-      ],
-      "controls": [
-        {
-          "id": "playing",
-          "name": "Playing",
-          "param": [
-            "clip_media",
-            "playing"
-          ]
-        },
-        {
-          "id": "speed",
-          "name": "Speed",
-          "param": [
-            "clip_media",
-            "speed"
-          ]
-        },
-        {
-          "id": "red",
-          "name": "Red",
-          "param": [
-            "clip_color",
-            "gain_r"
-          ]
-        },
-        {
-          "id": "green",
-          "name": "Green",
-          "param": [
-            "clip_color",
-            "gain_g"
-          ]
-        },
-        {
-          "id": "blue",
-          "name": "Blue",
-          "param": [
-            "clip_color",
-            "gain_b"
-          ]
-        },
-        {
-          "id": "darken",
-          "name": "Darken",
-          "param": [
-            "clip_color",
-            "brightness"
-          ]
-        },
-        {
-          "id": "exposure",
-          "name": "Exposure",
-          "param": [
-            "clip_color",
-            "value"
-          ]
-        },
-        {
-          "id": "saturation",
-          "name": "Saturation",
-          "param": [
-            "clip_color",
-            "saturation"
-          ]
-        },
-        {
-          "id": "hue",
-          "name": "Hue",
-          "param": [
-            "clip_color",
-            "hue_shift"
-          ]
-        },
-        {
-          "id": "levels",
-          "name": "Levels",
-          "param": [
-            "clip_color",
-            "levels_gamma"
-          ]
-        },
-        {
-          "id": "x",
-          "name": "X",
-          "param": [
-            "clip_geo",
-            "position_x"
-          ]
-        },
-        {
-          "id": "y",
-          "name": "Y",
-          "param": [
-            "clip_geo",
-            "position_y"
-          ]
-        },
-        {
-          "id": "zoom",
-          "name": "Zoom",
-          "param": [
-            "clip_geo",
-            "scale"
-          ]
-        },
-        {
-          "id": "rotate",
-          "name": "Rotate",
-          "param": [
-            "clip_geo",
-            "rotate"
-          ]
-        },
-        {
-          "id": "flip_x",
-          "name": "Flip X",
-          "param": [
-            "clip_geo",
-            "flip_h"
-          ]
-        },
-        {
-          "id": "flip_y",
-          "name": "Flip Y",
-          "param": [
-            "clip_geo",
+            "ndi_guest_geo",
             "flip_v"
           ]
         }
@@ -3105,7 +3357,7 @@
     },
     {
       "id": "fx_loop",
-      "name": "FX loop",
+      "name": "FX return",
       "members": [
         "fx_loop_preset",
         "fx_loop_color",
@@ -4654,6 +4906,34 @@
     }
   ],
   "shaders": {
+    "isf_lumensynth_plasma": {
+      "1.0.590571005": {
+        "dialect": "isf",
+        "name": "LumenSynth - Plasma",
+        "text": "/*{\n  \"DESCRIPTION\": \"Plasma: three slow waves of colour crossing, a generator for the performance instrument's Source matrix.\",\n  \"CREDIT\": \"MagicLumenSynth\",\n  \"CATEGORIES\": [\"Generator\"],\n  \"INPUTS\": [\n    {\"NAME\": \"scale\", \"TYPE\": \"float\", \"DEFAULT\": 3.0, \"MIN\": 0.5, \"MAX\": 12.0, \"LABEL\": \"Scale\"},\n    {\"NAME\": \"speed\", \"TYPE\": \"float\", \"DEFAULT\": 0.4, \"MIN\": 0.0, \"MAX\": 3.0, \"LABEL\": \"Speed\"},\n    {\"NAME\": \"hue\", \"TYPE\": \"float\", \"DEFAULT\": 0.0, \"MIN\": 0.0, \"MAX\": 1.0, \"LABEL\": \"Hue\"}\n  ]\n}*/\n\nvoid main() {\n    vec2 uv = (gl_FragCoord.xy - 0.5 * RENDERSIZE) / RENDERSIZE.y * scale;\n    float t = TIME * speed;\n    float v = sin(uv.x + t) + sin(uv.y * 1.3 - t * 0.7) + sin(length(uv + vec2(sin(t * 0.5), cos(t * 0.3))) * 1.7 + t);\n    vec3 c = 0.5 + 0.5 * cos(6.2831853 * (vec3(0.0, 0.33, 0.67) + hue + v * 0.25));\n    gl_FragColor = vec4(c, 1.0);\n}\n"
+      }
+    },
+    "isf_rough_surface": {
+      "1.0.2670581514": {
+        "dialect": "isf",
+        "name": "Rough surface",
+        "text": "/*{\n  \"DESCRIPTION\": \"Rough surface: a random height for each grain, as grey (0 to 1). Wired into Interference's Path it is a rough surface's path difference: in a laser's light, speckle. Boil is how much of it moves: that share glides to a new random surface each second (at Time 1), so the grains shimmer as a moving surface's do; at 0 it holds still.\",\n  \"CREDIT\": \"MagicLumenSynth\",\n  \"CATEGORIES\": [\"Generator\"],\n  \"INPUTS\": [\n    {\"NAME\": \"grain\", \"TYPE\": \"float\", \"DEFAULT\": 0.012, \"MIN\": 0.002, \"MAX\": 0.1, \"LABEL\": \"Grain\"},\n    {\"NAME\": \"boil\", \"TYPE\": \"float\", \"DEFAULT\": 0.3, \"MIN\": 0.0, \"MAX\": 1.0, \"LABEL\": \"Boil\"}\n  ]\n}*/\nfloat hash(vec2 p, float n)\n{\n    vec3 q = fract(vec3(p.xyx + n * 17.31) * vec3(0.1031, 0.1030, 0.0973));\n    q += dot(q, q.yzx + 33.33);\n    return fract((q.x + q.y) * q.z);\n}\n\nfloat height(vec2 cell, float n)\n{\n    return hash(cell, n);\n}\n\nvoid main()\n{\n    vec2 p = isf_FragNormCoord * RENDERSIZE / RENDERSIZE.y;     // square grains, the canvas's height = 1\n    vec2 cell = floor(p / grain);\n    float k = floor(TIME);\n    float moving = mix(height(cell, k), height(cell, k + 1.0), smoothstep(0.0, 1.0, fract(TIME)));\n    float h = mix(height(cell, -1.0), moving, boil);            // Boil 0: one still surface\n    gl_FragColor = vec4(vec3(h), 1.0);\n}\n"
+      }
+    },
+    "shadertoy_disk_distance": {
+      "1.0.2668033435": {
+        "dialect": "shadertoy",
+        "name": "Disk distance",
+        "text": "{\n \"name\": \"Disk distance\",\n \"shadertoy_tabs\": {\n  \"Image\": \"// The MIT License\\n// Copyright \\u00a9 2020 Inigo Quilez\\n// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \\\"Software\\\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED \\\"AS IS\\\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\\n\\n// Signed distance to a disk\\n\\n// List of some other 2D distances: https://www.shadertoy.com/playlist/MXdSRf\\n//\\n// and iquilezles.org/articles/distfunctions2d\\n\\nfloat sdCircle( in vec2 p, in float r )\\n{\\nreturn length(p)-r;\\n}\\n\\nvoid mainImage( out vec4 fragColor, in vec2 fragCoord )\\n{\\nvec2 p = (2.0*fragCoord-iResolution.xy)/min(iResolution.x,iResolution.y);\\nvec2 m = (2.0*iMouse.xy-iResolution.xy)/min(iResolution.x,iResolution.y);\\n\\nfloat d = sdCircle(p,0.5);\\n\\n// coloring\\nvec3 col = (d>0.0) ? vec3(0.9,0.6,0.3) : vec3(0.65,0.85,1.0);\\ncol *= 1.0 - exp(-6.0*abs(d));\\ncol *= 0.8 + 0.2*cos(150.0*d);\\ncol = mix( col, vec3(1.0), 1.0-smoothstep(0.0,0.01,abs(d)) );\\n\\nif( iMouse.z>0.001 )\\n{\\nd = sdCircle(m,0.5);\\ncol = mix(col, vec3(1.0,1.0,0.0), 1.0-smoothstep(0.0, 0.005, abs(length(p-m)-abs(d))-0.0025));\\ncol = mix(col, vec3(1.0,1.0,0.0), 1.0-smoothstep(0.0, 0.005, length(p-m)-0.015));\\n}\\n\\nfragColor = vec4(col,1.0);\\n}\\n\"\n }\n}"
+      }
+    },
+    "shadertoy_game_of_life": {
+      "1.0.3792244040": {
+        "dialect": "shadertoy",
+        "name": "Game of life",
+        "text": "{\n \"name\": \"Game of life\",\n \"shadertoy_tabs\": {\n  \"Buffer A\": \"// I implemented three variants of Conway's Game of Life with\\n// three different interpretations: the regular one, as low\\n// pass filter and as a high pass filter. Tweak line 11 to see\\n// them all. More info here:\\n// https://iquilezles.org/articles/gameoflife/\\n\\n// VARIANT = 0: traditional\\n// VARIANT = 1: as a convolution (low pass fiter)\\n// VARIANT = 2: as a convolution (high pass fiter)\\n#define VARIANT 1\\n\\nint cell( in ivec2 p )\\n{\\nivec2 r = ivec2(textureSize(iChannel0, 0));\\np = (p+r) % r;\\nreturn (texelFetch(iChannel0, p, 0 ).x > 0.5 ) ? 1 : 0;\\n}\\n\\nfloat hash1( float n )\\n{\\nreturn fract(sin(n)*138.5453123);\\n}\\n\\nvoid mainImage( out vec4 fragColor, in vec2 fragCoord )\\n{\\nivec2 px = ivec2( fragCoord );\\n\\n// traditional\\n#if VARIANT==0\\nint k = cell(px+ivec2(-1,-1)) + cell(px+ivec2(0,-1)) + cell(px+ivec2(1,-1))\\n+ cell(px+ivec2(-1, 0)) + cell(px+ivec2(1, 0))\\n+ cell(px+ivec2(-1, 1)) + cell(px+ivec2(0, 1)) + cell(px+ivec2(1, 1));\\nint e = cell(px);\\nfloat f = ( ((k==2)&&(e==1)) || (k==3) || (k==7)) ? 1.0 : 0.0;\\n#endif\\n\\n// convolution (low pass filter)\\n#if VARIANT==1\\nint k = cell(px+ivec2(-1,-1)) + cell(px+ivec2(0,-1)) + cell(px+ivec2(1,-1))\\n+ cell(px+ivec2(-1, 0)) + cell(px)*9 + cell(px+ivec2(1, 0))\\n+ cell(px+ivec2(-1, 1)) + cell(px+ivec2(0, 1)) + cell(px+ivec2(1, 1));\\nfloat f = (k==3 || k==11 || k==12) ? 1.0 : 0.0;\\n#endif\\n\\n// convolution (high pass filter)\\n#if VARIANT==2\\nint k = cell(px+ivec2(-1,-1)) + cell(px+ivec2(0,-1)) + cell(px+ivec2(1,-1))\\n+ cell(px+ivec2(-1, 0)) - 9*cell(px) + cell(px+ivec2(1, 0))\\n+ cell(px+ivec2(-1, 1)) + cell(px+ivec2(0, 1)) + cell(px+ivec2(1, 1));\\nfloat f = (k==-7 || k==-6 || k==3) ? 1.0 : 0.0;\\n#endif\\n\\nif( iFrame<2 ) f = step(0.9, hash1(fragCoord.x*13.0+hash1(fragCoord.y*71.1)));\\n\\nfragColor = vec4( f, 0.0, 0.0, 0.0 );\\n}\\n\",\n  \"Image\": \"// The MIT License\\n// Copyright \\u00a9 2016 Inigo Quilez\\n// https://www.youtube.com/@InigoQuilez\\n// https://iquilezles.org\\n\\n// I implemented three variants of Conway's Game of Life with\\n// three different interpretations: the regular one, as low\\n// pass filter and as a high pass filter. Tweak line 11 in\\n// Bufer A to see them all. More info here:\\n// https://iquilezles.org/articles/gameoflife/\\n\\nvoid mainImage( out vec4 fragColor, in vec2 fragCoord )\\n{\\nfragColor = vec4( texelFetch( iChannel0, ivec2(fragCoord), 0 ).xxx, 1.0 );\\n}\\n\"\n }\n}"
+      }
+    },
     "milkdrop_lumensynth_spiral_bloom": {
       "1.0.3022104589": {
         "dialect": "milkdrop",

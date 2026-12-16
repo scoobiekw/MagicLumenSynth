@@ -19,6 +19,11 @@ Bus router's Program and Preview a row of its inputs, named after what feeds the
 output: its label, #551). Colours and text have no control, so they are left out (and counted);
 nothing is left out for want of room.
 
+A Matrix feeding the sides' source pickers gets a Nest page instead (#548, see "The Nest page"):
+a tab per output it feeds on the top row, the output's crosspoint as the rig's 5x5 grid, and faders
+that follow what it routes. The inputs' Groups and Routing go under Setup, a top tab with a tab
+row of its own.
+
 A Matrix's crosspoint with any Feedback crosspoint (matrix.py; with every_route, as its routes
 may change after the export) is a row of buttons instead, one per wired input (crosspoint_buttons):
 a Feedback crosspoint's takes a 0.6 s hold, a ring filling while it is held, and sends the
@@ -31,6 +36,7 @@ import zlib
 from . import groups
 from . import matrix
 from . import perform
+from . import performance_marks
 from . import routers
 from .bus_router import is_bus_router
 from .host import BPM_ADDRESS
@@ -685,6 +691,325 @@ def crosspoint_buttons(name, address, inputs, loops, frame, colour, texts=None):
     return out
 
 
+# --- The Nest page (MagicLumenSynth#548)
+#
+# As the rig's Nest One and Nest Two pages (NestDrop's 5x5 queue over its deck's faders), for each
+# output of a Matrix that feeds the sides' source pickers: one page the top row's slot tabs share
+# (Cam 1, Cam 2, ..., Deck 1, ...; as the sides' shared pages, its controls follow the tab picked,
+# notify "target" {t, n}). On it the output's crosspoint as a 5x5 grid of the Matrix's inputs 1-25
+# (its Sources), named by their labels, then a row of the inputs after them (its Re-entries), and
+# under them faders for what the output routes: each fader one block of OSC messages per Matrix
+# input (that input's k-th parameter marked for performance, performance_marks.py), the block of
+# the input the output shows enabled (its crosspoint's feedback), so the faders follow the routing.
+# Positions are the rig's, scaled to the iPad (800 x 570 → 1024 x 730), the grid's rows 34 high on
+# a 50 pitch (the rig's 40 on 60) so the Re-entries' row fits over the faders where the rig has them.
+NEST_SCALE = 1.28
+NEST_GRID = 5                           # 5 x 5: the rig's 25 queue buttons
+NEST_FADERS = 14                        # the rig's faders under them
+NEST_BUTTON = (20, 25, 120, 34, 160, 50)            # the rig's: x, y, w, h, column and row pitch
+NEST_FADER = (20, 335, 18, 200, 57)                 # the rig's: x, y, w, h, pitch
+NEST_NAME_Y, NEST_NAME_H = 540, 25                  # a fader's name under it, the rig's
+NEST_EMPTY = (0.22, 0.22, 0.24)
+NEST_BUTTON_SCRIPT = """\
+-- A Nest page's button for MagicLumenSynth (#548): CROSSPOINT_SCRIPT's, on the page the top
+-- row's slot tabs share. The tag is "<address>|<address>... <input> <hold>|<hold>...", one
+-- crosspoint address and hold per tab: the top row notifies "target" {t, n} and the button routes
+-- input <input> through tab t's crosspoint, lit while that output shows it. Where routing it feeds
+-- back (hold above 0, seconds) it must be held that long, its ring (<button>_ring) filling, and then
+-- sends the confirmed form; a tap does nothing; its ring and its mark (<button>_loop) show there only.
+-- Its messages: one receive-only per tab's address, tab t's enabled.
+local addresses, holds, input = {}, {}, nil
+local active = 1
+local base, ring, mark = nil, nil, nil
+local pressed, sent = nil, false
+
+local function split(word)
+  local out = {}
+  for w in string.gmatch(word or "", "[^|]+") do out[#out + 1] = w end
+  return out
+end
+
+local function parse()
+  local words = {}
+  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
+  addresses, input, holds = split(words[1]), tonumber(words[2]), split(words[3])
+end
+
+local function hold()
+  return tonumber(holds[active]) or 0
+end
+
+local function fill(v)
+  if ring ~= nil then ring.values.x = v end
+end
+
+local function marked()
+  local on = hold() > 0
+  if ring ~= nil then ring.visible = on end
+  if mark ~= nil then mark.visible = on end
+end
+
+function init()
+  parse()
+  base = self.color
+  ring = self.parent:findByName(self.name .. "_ring")
+  mark = self.parent:findByName(self.name .. "_loop")
+  fill(0)
+  marked()
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  if input == nil then parse() end
+  active = value[1]
+  local msgs = self.messages.OSC
+  for i = 1, #msgs do msgs[i].enabled = i == active end
+  pressed = nil
+  fill(0)
+  self.color = base
+  marked()
+end
+
+function onValueChanged(key)
+  if key ~= "x" then return end
+  if input == nil then parse() end
+  if self.values.x > 0 then
+    if hold() <= 0 then
+      sendOSC(addresses[active], input)
+    else
+      pressed, sent = getMillis(), false
+    end
+  else
+    pressed = nil
+    fill(0)
+  end
+end
+
+function update()
+  if pressed == nil or sent then return end
+  local t = (getMillis() - pressed) / (hold() * 1000)
+  if t >= 1 then
+    sent = true
+    fill(1)
+    sendOSC(addresses[active], input, "CONFIRM")
+  else
+    fill(t)
+  end
+end
+
+function onReceiveOSC(message)
+  if input == nil then parse() end
+  local address = addresses[active]
+  if address == nil or string.lower(message[1]) ~= string.lower(address) then return false end
+  local arg = message[2][1]
+  if arg ~= nil and math.floor(tonumber(arg.value) + 0.5) == input then
+    self.color = Color(1, 0.62, 0.1)
+  else
+    self.color = base
+  end
+  return true
+end
+""".replace("CONFIRM", matrix.CONFIRM)
+NEST_FADER_SCRIPT = """\
+-- A Nest page's fader for MagicLumenSynth (#548): it plays what the output of the tab picked
+-- routes. The tag's first line is the crosspoint address of each tab, "<address>|<address>...",
+-- then a line "<input>=<name>" for each Matrix input with a parameter in this fader's place. Its
+-- messages: one block per such input, in that order (the parameter, sent and followed), then one
+-- receive-only per tab's crosspoint. The crosspoint's feedback (which input the output shows)
+-- enables that input's block, names the fader (<fader>_name) after its parameter, and hides it
+-- for an input with none here; the top row's "target" {t, n} switches to tab t's output. A tag
+-- whose first word is "sync" asks the host for every value after a switch, so the faders show
+-- where the newly routed parameters are (one fader per page asks).
+local crosspoints, inputs, names, routed = {}, {}, {}, {}
+local active, asks = 1, false
+
+local function parse()
+  crosspoints, inputs, names = {}, {}, {}
+  local first = true
+  for line in string.gmatch(self.tag, "[^\\n]+") do
+    if first then
+      first = false
+      local words = {}
+      for w in string.gmatch(line, "%S+") do words[#words + 1] = w end
+      if words[1] == "sync" then asks = true; table.remove(words, 1) end
+      for i, w in ipairs(words) do
+        local t, n = string.match(w, "^(.-)=(%d+)$")
+        if t ~= nil then w = t; routed[i] = tonumber(n) end
+        crosspoints[i] = w
+      end
+    else
+      local n, name = string.match(line, "^(%d+)=(.*)$")
+      if n ~= nil then inputs[#inputs + 1] = tonumber(n); names[tonumber(n)] = name end
+    end
+  end
+end
+
+local function name_size(length)                  -- nest_name_size
+  if length <= 6 then return 15 elseif length <= 9 then return 12 elseif length <= 12 then return 10 else return 9 end
+end
+
+local function show(n)
+  local msgs = self.messages.OSC
+  local at = nil
+  for i = 1, #inputs do
+    msgs[i].enabled = inputs[i] == n
+    if inputs[i] == n then at = i end
+  end
+  self.visible = at ~= nil
+  local l = self.parent:findByName(self.name .. "_name")
+  if l ~= nil then
+    l.visible = at ~= nil
+    if at ~= nil then
+      l.values.text = names[n]
+      local _, letters = string.gsub(names[n], "[^\\128-\\191]", "")    -- characters, not UTF-8 bytes
+      l.textSize = name_size(letters)
+    end
+  end
+end
+
+function init()
+  parse()
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  if #crosspoints == 0 then parse() end
+  active = value[1]
+  show(routed[active])
+end
+
+function onReceiveOSC(message)
+  if #crosspoints == 0 then parse() end
+  local path = string.lower(message[1])
+  for t, address in ipairs(crosspoints) do
+    if path == string.lower(address) then
+      local arg = message[2][1]
+      if arg ~= nil then
+        local n = math.floor(tonumber(arg.value) + 0.5)
+        local was = routed[t]
+        routed[t] = n
+        if t == active and n ~= was then
+          show(n)
+          if asks then sendOSC("/lumensynth/sync") end
+        end
+      end
+      return true
+    end
+  end
+  return false
+end
+"""
+
+
+def _nest(v):
+    return round(v * NEST_SCALE)
+
+
+def nest_name_size(text):
+    """A fader's name size: the rig's 12 at NEST_SCALE (15), smaller for a longer name, so it stays in its
+    73 px (NEST_FADER_SCRIPT sizes it again as the fader switches)."""
+    n = len(text)
+    return 15 if n <= 6 else 12 if n <= 9 else 10 if n <= 12 else 9
+
+
+def nest_frames(re_entries=NEST_GRID):
+    """The Nest page's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
+    row], [`re_entries` buttons on the row under them, across the grid's width], [14 faders],
+    [their names])."""
+    x0, y0, w, h, dx, dy = NEST_BUTTON
+    grid = [(_nest(x0 + c * dx), _nest(y0 + r * dy), _nest(w), _nest(h)) for r in range(NEST_GRID) for c in range(NEST_GRID)]
+    if re_entries <= NEST_GRID:                         # in the grid's columns
+        row = grid[:re_entries]
+        row = [(x, _nest(y0 + NEST_GRID * dy), bw, bh) for x, _, bw, bh in row]
+    else:                                               # more: across the grid's width
+        step = ((NEST_GRID - 1) * dx + w) / re_entries
+        row = [(_nest(x0 + k * step), _nest(y0 + NEST_GRID * dy), _nest(step - 4), _nest(h)) for k in range(re_entries)]
+    fx, fy, fw, fh, pitch = NEST_FADER
+    faders = [(_nest(fx + k * pitch), _nest(fy), _nest(fw), _nest(fh)) for k in range(NEST_FADERS)]
+    names = [(_nest(fx + fw / 2 + k * pitch - pitch / 2), _nest(NEST_NAME_Y), _nest(pitch), _nest(NEST_NAME_H))
+             for k in range(NEST_FADERS)]
+    return grid, row, faders, names
+
+
+def _played(pp, inst, port):
+    """What a Matrix input plays on the Nest page's faders: [(name, (instance, parameter))], its
+    floats marked for performance (performance_marks.py), at most NEST_FADERS. An input fed from a
+    Group the Matrix isn't in: that Group's Controls whose parameters are marked, by Control name."""
+    src = inst.wires.get(port)
+    if src is None or src[0] not in pp.instances:
+        return []
+    gid = pp.group_of.get(src[0])
+    if gid is not None and gid != pp.group_of.get(inst.id):
+        out = []
+        for c in pp.by_id[gid].get("controls", []):
+            ip = pp.resolve(*c["param"])
+            if ip is not None and ip[1].type == "float" and ip[1].id in _marked(ip[0]):
+                out.append((c.get("name") or _readable(c["id"]), ip))
+        return out[:NEST_FADERS]
+    fed = pp.instances[src[0]]
+    out = [(p.name or _readable(p.id), (fed, p)) for p in (fed.manifest.parameter(pid) for pid in _marked(fed))
+           if p is not None and p.type == "float"]
+    return out[:NEST_FADERS]
+
+
+def _marked(inst):
+    return performance_marks.marked(inst.manifest, inst.extra)
+
+
+def _nest_nodes(pp, name, inst, ports, colour):
+    """The Nest page's controls for Matrix `inst`, played by the slot tabs of its outputs `ports`
+    (in tab order): the grid, the Re-entries' row and the faders (see above)."""
+    crosspoints = [PARAM_ADDRESS.format(instance=inst.id, param=port) for port in ports]
+    loops = matrix.feedback(inst, pp.instances, every_route=True)
+    routed = [int(round(inst.values.targets[port])) for port in ports]
+    inputs = {p.number: p for p in inst.manifest.inputs}
+    re_entries = sorted(n for n, p in inputs.items() if n > NEST_GRID * NEST_GRID and p.id in inst.wires)
+    grid, row, faders, under = nest_frames(len(re_entries) or NEST_GRID)
+    out = []
+    for n, frame in list(zip(range(1, NEST_GRID * NEST_GRID + 1), grid)) + list(zip(re_entries, row)):
+        p = inputs.get(n)
+        bname = f"{name}_in{n}"
+        if p is None or p.id not in inst.wires:                 # an empty slot: dim, nothing to route
+            out.append(node("BUTTON", bname, frame, [prop("color", "c", NEST_EMPTY), prop("buttonType", "i", 0),
+                                                     prop("interactive", "b", False)],
+                            values=value("x", 0) + value("touch", "false")))
+            continue
+        holds = [HOLD_SECONDS if n in loops.get(port, []) else 0 for port in ports]
+        tag = f"{'|'.join(crosspoints)} {n} {'|'.join(str(h) for h in holds)}"
+        msgs = "".join(osc(a, "ANY", receive=True, send=False, enabled=t == 0) for t, a in enumerate(crosspoints))
+        out.append(node("BUTTON", bname, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
+                                                 prop("tag", "s", tag), prop("script", "s", NEST_BUTTON_SCRIPT)],
+                        values=value("x", 0) + value("touch", "false"), messages=msgs))
+        x, y, w, h = frame
+        if any(holds):
+            side = max(8, min(w, h) - 8)
+            out.append(node("RADIAL", bname + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
+                            [prop("color", "c", (1.0, 0.62, 0.1)), prop("interactive", "b", False),
+                             prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", holds[0] > 0)],
+                            values=value("x", 0)))
+        out.append(label(bname + "_label", matrix.label(inst, p.id, pp.instances, pp.groups), frame, 16))
+        if any(holds):
+            out.append(label(bname + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14, visible=holds[0] > 0))
+    played = {n: _played(pp, inst, p.id) for n, p in sorted(inputs.items()) if p.id in inst.wires}
+    for k, (frame, below) in enumerate(zip(faders, under)):
+        here = [(n, params[k]) for n, params in played.items() if k < len(params)]
+        fname = f"{name}_fader{k + 1}"
+        first = dict(here).get(routed[0]) if routed else None
+        words = (["sync"] if k == 0 else []) + [f"{a}={r}" for a, r in zip(crosspoints, routed)]
+        tag = "\n".join([" ".join(words)] + [f"{n}={text}" for n, (text, _) in here])
+        msgs = "".join(osc(PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) + "/norm", "ANY",
+                           partial("VALUE", "FLOAT", "x", 0, 1), receive=True, enabled=n == routed[0])
+                       for n, (_, ip) in here)
+        msgs += "".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)
+        out.append(node("FADER", fname, frame, [prop("color", "c", colour), prop("orientation", "i", 0),
+                                                prop("tag", "s", tag), prop("script", "s", NEST_FADER_SCRIPT),
+                                                prop("visible", "b", first is not None)],
+                        values=value("x", 0) + value("touch", "false"), messages=msgs))
+        out.append(label(fname + "_name", first[0] if first else "", below, nest_name_size(first[0] if first else ""),
+                         visible=first is not None))
+    return out
+
+
 # --- A layout for the open patch (MagicLumenSynth#398, #534)
 #
 # One standard iPad, landscape, drawn the way the maintainer's hand-made rig is: pages above, and
@@ -697,10 +1022,11 @@ def crosspoint_buttons(name, address, inputs, loops, frame, colour, texts=None):
 #   layers 1, 2, 5 and 6 are one set of controls (what Resolume's /selected does, here in the
 #   layout). Every other Group gets a tab each, the one holding the level named Master last. A Bus router outside the Groups that feeds one Group's members (a
 #   side's source picker) goes with that Group.
-# - Over it all, a top row (as the rig's outer pager): Perform (the pages and the strip), then a
-#   page of its own for each Group feeding the source pickers (the inputs: Blow, Squish, PTZ,
-#   ...), then Routing (the Bus routers and
-#   Matrices outside the Groups): set up apart from the performance, no map to keep in mind.
+# - Over it all, a top row (as the rig's outer pager): the Nest page's slot tabs (#548), Perform
+#   (the pages and the strip), then Setup: a page of its own for each Group feeding the source
+#   pickers, directly or through the Matrix (the inputs: UVC Camera 1, ..., the FX return), then
+#   Routing (the Bus routers and Matrices outside the Groups): set up apart from the performance,
+#   no map to keep in mind, under a tab row of their own.
 # - Under the tab row, the Perform view: its floats as tall level faders, its choices and buttons
 #   beside them with room kept for two rows of looks (#528); along the bottom its first float as
 #   the crossfader, Tap on its left and room on its right for ÷2, ×2 and Resync (#532).
@@ -714,7 +1040,8 @@ def crosspoint_buttons(name, address, inputs, loops, frame, colour, texts=None):
 BUS_INPUTS = ("program", "preview")     # a Bus router's choice of input: a row of its inputs
 SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_right": "L→R",
          "right_to_left": "R→L", "top_to_bottom": "T→B", "bottom_to_top": "B→T", "quad_flipped": "Quad flip",
-         "kaleidoscope": "Kaleido", "difference": "Diff", "difference_inverted": "IDiff", "intersect": "Inter"}
+         "kaleidoscope": "Kaleido", "difference": "Diff", "difference_inverted": "IDiff", "intersect": "Inter",
+         "mask": "Mask", "mask_inverted": "IMask", "luma_mask": "Luma", "luma_mask_inverted": "ILuma"}   # #530
 BUS_BASICS = ("program", "preview", "take", "quantize")
 MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
 CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter types with a control
@@ -722,8 +1049,9 @@ PAGE_COLOURS = [(0.85, 0.12, 0.12), (0.10, 0.55, 0.60), (0.85, 0.50, 0.15), (0.2
                 (0.50, 0.30, 0.70), (0.65, 0.60, 0.10), (0.15, 0.35, 0.80), (0.80, 0.20, 0.65)]
 
 MARGIN, GAP = 8, 6
-TOP = 40                                # the top row (Perform, the inputs, Routing); under it, in Perform:
+TOP = 40                                # the top row (the slots, Perform, Setup); under it, in Perform:
 PAGE_H = 340                            # the pages, over the tab row
+SETUP_PAGE_H = SIZE[1] - 2 * TOP        # a Setup page: under the top row and Setup's own tab row
 TAB_Y, TAB_H = 344, 36                  # the tab row
 LEVEL_Y, LEVEL_H = 388, 172             # the levels, each under its tab
 LINES_Y = 566                           # two lines under the levels: the Perform view's rows, then the looks
@@ -1186,10 +1514,27 @@ def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset()):
 
 # --- What goes where
 
+def _nests(pp, pickers):
+    """{Matrix id: [its wired outputs, in order]} for each Matrix outside the Groups that feeds one
+    of the sides' source pickers (`pickers`): a Nest page each (#548), a slot tab per output."""
+    out = {}
+    for i in pp.patch["instances"]:
+        inst = pp.instances.get(i["id"])
+        if inst is None or i["id"] in pp.group_of or not matrix.is_matrix(inst):
+            continue
+        fed = [w for w in pp.wires if w["from"][0] == i["id"]]
+        if any(w["to"][0] in pickers for w in fed):
+            wired = {w["from"][1] for w in fed}
+            out[i["id"]] = [p.id for p in inst.manifest.outputs if p.id in wired]
+    return out
+
+
 def plan(patch, instances):
     """(strip slots, pages, tabs, top tabs, left out). A page is {"targets": n, "top": whether it
-    is a top tab's (full height), "items": [(item, frame)]}; a tab is (text, page index, target
-    1..n), a top tab (text, page index, "input" | "routing"). Each parameter is laid out once: the strip first."""
+    is a top tab's (full height), "items": [(item, frame)]}, a Nest page's with "nest": (Matrix id,
+    [its outputs, one per slot tab]); a tab is (text, page index, target 1..n), a top tab (text, page
+    index, "slot" | "input" | "routing", target 1..n): a slot tab is on the top row, an input's or
+    Routing's on Setup's tab row. Each parameter is laid out once: the strip first."""
     pp = _Patch(patch, instances)
     seen, left_out = set(), []
 
@@ -1238,16 +1583,30 @@ def plan(patch, instances):
     copies = [gs for gs in designs.values() if len(gs) > 1]
     placed = {g["id"] for gs in copies for g in gs}
     pickers = {rid for gs in copies for g in gs for rid in gathered.get(g["id"], [])}
-    feeding = {pp.group_of[w["from"][0]] for w in pp.wires if w["to"][0] in pickers and w["from"][0] in pp.group_of}
-    inputs = [g for g in pp.groups if g["id"] in feeding and g["id"] not in placed and flat[g["id"]]]
+    nests = _nests(pp, pickers)                     # the Matrices feeding the pickers: {id: [their outputs fed]}
+    for mid in nests:                               # their crosspoints are on the Nest page; a variadic Matrix's
+        seen.update((mid, p.id) for p in instances[mid].manifest.parameters    # spare output (nothing wired
+                    if _crosspoint(instances[mid], p))                          # from it): none to route
+    def feeding(into):
+        return {pp.group_of[w["from"][0]] for w in pp.wires if w["to"][0] in into and w["from"][0] in pp.group_of}
+    after, step = set(nests), set(nests)            # what the Matrices feed, on and on
+    while step:
+        step = {w["to"][0] for w in pp.wires if w["from"][0] in step} - after
+        after |= step
+    reentries = {pp.group_of[i] for i in after if i in pp.group_of}
+    # an input: a Group feeding the pickers or the Matrix, but not a Re-entry played on the Perform
+    # view (the composition, the mirrors: downstream of the Matrix), whose page is there
+    inputs = [g for g in pp.groups if g["id"] in feeding(pickers | set(nests)) and g["id"] not in placed
+              and not (g["id"] in reentries and g["id"] in performed) and flat[g["id"]]]
     placed |= {g["id"] for g in inputs}
 
     pages, tabs, top = [], [], []
 
     def add(slots, n, full=False):
-        """Pages for `slots` playing n targets (full: a top tab's, the full height): their indices."""
+        """Pages for `slots` playing n targets (full: a Setup tab's, the height under Setup's tab
+        row): their indices."""
         start = len(pages)
-        made, dropped = _pages_of(slots, (SIZE[1] - TOP if full else PAGE_H) - 2 * MARGIN, frozenset(seen))
+        made, dropped = _pages_of(slots, (SETUP_PAGE_H if full else PAGE_H) - 2 * MARGIN, frozenset(seen))
         for items in made:
             pages.append({"targets": n, "top": full, "items": items})
             seen.update((ip[0].id, ip[1].id) for item, _ in items if item[0] == "bypass" for ip in item[1].present)
@@ -1306,7 +1665,7 @@ def plan(patch, instances):
     for g in inputs:                                # a top tab each: an input is set up apart
         slots = own(g)
         if slots:
-            top += [(g["name"] + (f" {k + 1}" if k else ""), i, "input") for k, i in enumerate(add(slots, 1, True))]
+            top += [(g["name"] + (f" {k + 1}" if k else ""), i, "input", 1) for k, i in enumerate(add(slots, 1, True))]
     master_tabs = []                                # before the Routing, so its source pickers stay its own; its tab last
     if master is not None and master not in placed:
         g = next(g for g in pp.groups if g["id"] == master)
@@ -1328,7 +1687,13 @@ def plan(patch, instances):
                 if usable(slot):
                     routing.append(slot)
     if routing:
-        top += [("Routing" + (f" {k + 1}" if k else ""), i, "routing") for k, i in enumerate(add(routing, 1, True))]
+        top += [("Routing" + (f" {k + 1}" if k else ""), i, "routing", 1) for k, i in enumerate(add(routing, 1, True))]
+    slots = []
+    for mid, ports in nests.items():                # a Nest page each (last, so the others keep their names),
+        pages.append({"targets": len(ports), "top": True, "nest": (mid, ports), "items": []})
+        slots += [(matrix.output_label(instances[mid], port), len(pages) - 1, "slot", t)   # its slot tabs first,
+                  for t, port in enumerate(ports, 1)]                                  # in patch order
+    top = slots + top
     return strip, pages, tabs + master_tabs, top, left_out
 
 
@@ -1659,19 +2024,27 @@ def _tab_targets(pages, tabs):
     return [(t, i, k, pages[i]["targets"]) for t, i, k in tabs]
 
 
-def _top_row(top, names):
-    """The top row (TAB_SCRIPT, as the tab row), as the rig's outer pager: the inputs' pages, then
-    Perform (shown at the start), then Routing."""
-    inputs = [(text, names[i]) for text, i, kind in top if kind == "input"]
-    steps = inputs + [("Perform", "perform")] + [(text, names[i]) for text, i, kind in top if kind == "routing"]
-    x, w = MARGIN, SIZE[0] - 2 * MARGIN
+def _tab_radio(name, steps, frame, colour, shown=0):
+    """A tab row (TAB_SCRIPT) of `steps` [(text, page name, t, n)], its step `shown` picked."""
+    x, y, w, h = frame
     step = w / len(steps)
-    tag = " ".join(["tabs"] + [f"{name}:1:1" for _, name in steps])
-    return [node("RADIO", "top", (x, 2, w, TOP - 6),
-                 [prop("color", "c", (0.30, 0.30, 0.34)), prop("steps", "i", len(steps)), prop("orientation", "i", 1),
-                  prop("tag", "s", tag), prop("script", "s", TAB_SCRIPT)],
-                 values=value("x", len(inputs)) + value("touch", "false"))] + [
-        label(f"top_{k + 1}", text, (round(x + k * step), 2, round(step), TOP - 6), 13) for k, (text, _) in enumerate(steps)]
+    tag = " ".join(["tabs"] + [f"{page}:{t}:{n}" for _, page, t, n in steps])
+    return [node("RADIO", name, frame, [prop("color", "c", colour), prop("steps", "i", len(steps)), prop("orientation", "i", 1),
+                                        prop("tag", "s", tag), prop("script", "s", TAB_SCRIPT)],
+                 values=value("x", shown) + value("touch", "false"))] + [
+        label(f"{name}_{k + 1}", text, (round(x + k * step), y, round(step), h), 13) for k, (text, _, _, _) in enumerate(steps)]
+
+
+def _top_row(top, names, pages):
+    """The top row (TAB_SCRIPT, as the tab row), as the rig's outer pager: the Nest page's slot
+    tabs (as its Nest One, Nest Two), Perform (shown at the start), then Setup when there is any
+    (the inputs' pages and Routing, set up apart, under a tab row of their own)."""
+    steps = [(text, names[i], t, pages[i]["targets"]) for text, i, kind, t in top if kind == "slot"]
+    shown = len(steps)
+    steps.append(("Perform", "perform", 1, 1))
+    if any(kind != "slot" for _, _, kind, _ in top):
+        steps.append(("Setup", "setup", 1, 1))
+    return _tab_radio("top", steps, (MARGIN, 2, SIZE[0] - 2 * MARGIN, TOP - 6), (0.30, 0.30, 0.34), shown)
 
 
 def for_patch(patch, instances, title="MagicLumenSynth"):
@@ -1698,25 +2071,44 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
         targets = _tab_targets(pages, tabs)
     left_out += [(ip[0].id, ip[1].id) for s in (dropped if extra else []) for ip in s.present]
     first = tabs[0][1] if tabs else 0
-    page_nodes, top_nodes, laid = [], [], set()
+    setup_tabs = [(text, names[i], 1, 1) for text, i, kind, _ in top if kind != "slot"]
+    page_nodes, top_nodes, setup_nodes, laid = [], [], [], set()
     for n, page in enumerate(pages):
         colour = PAGE_COLOURS[n % len(PAGE_COLOURS)]
         children = []
+        if "nest" in page:                          # the Nest page: its outputs' crosspoints laid out
+            mid, ports = page["nest"]
+            children = _nest_nodes(pp, names[n], instances[mid], ports, colour)
+            laid |= {(mid, p.id) for p in instances[mid].manifest.parameters    # its slot tabs' (a spare
+                     if _crosspoint(instances[mid], p) and p.id in ports}   # output's: nothing to route)
         for item, frame in page["items"]:
             children += _item_nodes(pp, names[n], item, frame, colour)
             if item[0] != "bypass":                 # an effect's Bypass made for its group: not a Control laid out
                 laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
-        group = node("GROUP", names[n], (0, TOP, SIZE[0], SIZE[1] - TOP) if page["top"] else (0, 0, SIZE[0], PAGE_H),
-                     [prop("background", "b", False), prop("interactive", "b", True),
-                      prop("visible", "b", n == first and not page["top"])], children=children)
-        (top_nodes if page["top"] else page_nodes).append(group)
+        setup = page["top"] and "nest" not in page
+        if not page["top"]:
+            frame, shown = (0, 0, SIZE[0], PAGE_H), n == first
+        elif setup:
+            frame, shown = (0, TOP, SIZE[0], SETUP_PAGE_H), names[n] == setup_tabs[0][1]
+        else:
+            frame, shown = (0, TOP, SIZE[0], SIZE[1] - TOP), False
+        group = node("GROUP", names[n], frame, [prop("background", "b", False), prop("interactive", "b", True),
+                                                prop("visible", "b", shown)], children=children)
+        (setup_nodes if setup else top_nodes if page["top"] else page_nodes).append(group)
     laid |= {(ip[0].id, ip[1].id) for s in drawn for ip in s.present}
     perform_node = node("GROUP", "perform", (0, TOP, SIZE[0], SIZE[1] - TOP),
                         [prop("background", "b", False), prop("interactive", "b", True)], children=page_nodes + strip_nodes)
+    if setup_tabs:                                  # the inputs' pages and Routing, under a tab row of their own
+        top_nodes.append(node("GROUP", "setup", (0, TOP, SIZE[0], SIZE[1] - TOP),
+                              [prop("background", "b", False), prop("interactive", "b", True), prop("visible", "b", False)],
+                              children=_tab_radio("setup_tabs", setup_tabs, (MARGIN, 2, SIZE[0] - 2 * MARGIN, TOP - 6),
+                                                  (0.30, 0.30, 0.34)) + setup_nodes))
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)],
-                children=[perform_node] + top_nodes + _top_row(top, names))
+                children=[perform_node] + top_nodes + _top_row(top, names, pages))
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
+    top_row = [t for t, _, kind, _ in top if kind == "slot"] + ["Perform"] + (["Setup"] if setup_tabs else [])
     return zlib.compress(xml.encode("utf-8"), 9), {"laid_out": len(laid), "left_out": left_out,
-                                                    "pages": [t for t, _, _ in tabs], "top": [t for t, _, _ in top],
+                                                    "pages": [t for t, _, _ in tabs], "top": top_row,
+                                                    "setup": [t for t, _, _, _ in setup_tabs],
                                                     "controls": xml.count("<node ")}

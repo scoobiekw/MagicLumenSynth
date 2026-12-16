@@ -242,23 +242,30 @@ take the Video Out's own picture, a feedback loop.
 ## `performance_instrument.json`: Performance instrument: two sides, a crossfader and mirrors
 
 Step 1 of the performance instrument (scoobiekw/MagicLumenSynth#533, docs/performance-instrument.md
-4.1): the A/B rig from what exists. Seven inputs, each a Group conditioned once (Blow, Squish and PTZ
-cameras behind Bus routers with two standby clips each, two MilkDrop decks carried in the patch's
-`shaders`, a Clip, and the FX loop: `loop_send`, a Bus router of the other six, into a preset's
-`source`). Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
+4.1): the A/B rig from what exists. Five input Groups of one design, each conditioned once (UVC
+Camera 1 and 2, NDI PTZ with its head, NDI Phone, NDI Guest: a source behind a Bus router with two
+standby clips, Color, Geometry), five Clips and nine generators (two MilkDrop presets, two ISF and
+two Shadertoy shaders carried in the patch's `shaders`, three Patterns) are the Sources of
+`sources`, a Matrix (#548), with the sides, the composition, the mirrors and the FX return
+re-entering after them. Its outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip and FX (labels, #551)
+are every source picker's inputs 1-7; FX send feeds the FX chain's preset `source` (`fx_loop`).
+Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
 routers (`side_a_src1`, `side_a_src2`: Program, Preview on a Viewer, Take) just outside it, since a
 Group refuses a Bus router fed from outside it; inside, Color/Geometry, a Mixer, Edges, Delay RGB,
 Feedback, Twirl, RGB shift and a kaleidoscope (Geometry). Then `composition`
 (the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, Edges'
 Kuwahara Paint, pan and zoom) and `mirrors` (three Geometry mirrors, each over a Mixer in Add).
-`tests/test_lumensynth_performance_instrument.py` checks the sides are one design, every Group
-Control answers at `/lumensynth/<group>/<control>`, and that the crossfader in Difference is black
-when both sides pick the same sources. The generated TouchOSC layout is `performance_instrument.tosc`
+`tests/test_lumensynth_performance_instrument.py` checks the sides and the input Groups are one
+design each, the Matrix's wiring and that its Re-entries close their loops on it, that a generator
+runs only while routed, every Group Control answers at `/lumensynth/<group>/<control>`, and that
+the crossfader in Difference is black when both sides pick the same sources. The generated TouchOSC layout is `performance_instrument.tosc`
 beside it (#534): a tab row with each tab's level under it, the Master at the right under the
 Composition tab, Tap and the crossfader; one page the four chains share (A1, A2, B1, B2), one each
 the sides' effects and kaleidoscopes share, and a page each for the logo, the mirrors and the
-composition; over them a top row with a page for each input; each module's controls grouped under its name, an effect's with a
-Bypass.
+composition; over them a top row: a slot tab per Matrix output, sharing the Nest page (the output's
+crosspoint as the rig's 5x5 grid of the Sources, the Re-entries under it, and 14 faders following
+what is routed), Perform, and Setup (a page for each input Group, and Routing); each module's
+controls grouped under its name, an effect's with a Bypass.
 
 ## `dmx_pixel_map.json`: DMX In: a console's pixel map as light
 

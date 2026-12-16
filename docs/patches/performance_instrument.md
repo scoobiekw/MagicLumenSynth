@@ -5,21 +5,28 @@
 ## What it teaches
 
 **How to play a whole show from one patch.** The patch is an A/B instrument: inputs conditioned
-once, two **sides** that each build a look, a **crossfader** held between them, a **logo**, the
-**composition** and a **mirror stage**. It is step 1 of [the performance instrument
+once, a **Source matrix** routing them, clips and generators to fixed slots, two **sides** that
+each build a look, a **crossfader** held between them, a **logo**, the **composition** and a
+**mirror stage**. It is step 1 of [the performance instrument
 design](../performance-instrument.md) (section 4.1), built only from modules that exist today.
 
-It teaches four ideas:
+It teaches five ideas:
 
-- **Condition an input once, use it anywhere.** Each camera, deck and clip gets its colour and
-  geometry once, upstream, and every source picker offers the conditioned picture.
+- **Condition an input once, use it anywhere.** Each camera gets its colour and geometry once,
+  upstream, and every source picker offers the conditioned picture.
+- **Fixed slots, routed sources.** The sides' source pickers have seven fixed slots (Cam 1, Cam 2,
+  PTZ, Deck 1, Deck 2, Clip, FX); a **Matrix** decides what plays in each, from 25 Sources (the
+  cameras, five clips and generators: MilkDrop presets, ISF and Shadertoy shaders, Patterns), as
+  NestDrop's 25-preset queue did for a deck. Only what a slot routes runs.
 - **One design, two copies.** Side A and Side B are two copies of one **Group**: change the
   design, copy it, and both sides play the same way, at `/lumensynth/side_a/...` and
   `/lumensynth/side_b/...`.
 - **The crossfade is a look of its own.** The crossfader starts in **Difference**, held in the
   middle: what you see is A against B, not a transition from one to the other.
-- **A loop through another effect.** The **FX loop** sends a picture into a MilkDrop preset's
-  Picture in and offers the result back to the sides, as the SpoutJam deck did.
+- **A loop through another effect.** The Matrix's **FX send** output goes into a MilkDrop preset's
+  Picture in, and the result comes back into the Matrix as **FX return**, as the SpoutJam deck
+  did. The sides, the composition and the mirrors come back too (the **Re-entries**), so any of
+  them can be sent through the FX chain or played in a slot.
 
 What to look for: **Side A** shows Deck 1 (Spiral Bloom), **Side B** shows Deck 2 (Shader Tide),
 and **Program** shows the two differenced: black where they agree, colour where they don't. Under
@@ -30,16 +37,22 @@ nothing until one is plugged in.
 ## How it's built
 
 ```
-inputs, each a Group:
-  Blow    Camera In + 2 standby clips -> Bus Router (Take on the bar) -> Color -> Geometry
-  Squish  the same
-  PTZ     the same, plus a PTZ head (VISCA over IP)
-  Deck 1  MilkDrop preset (Spiral Bloom) -> Color -> Geometry
-  Deck 2  MilkDrop preset (Shader Tide)  -> Color -> Geometry
-  Clip    Media -> Color -> Geometry
-  FX loop FX loop send (Bus Router of the six above) -> MilkDrop preset's Picture in -> Color -> Geometry
+inputs, each a Group, one design:
+  UVC Camera 1, UVC Camera 2   Camera In + 2 standby clips -> Bus Router (Take on the bar) -> Color -> Geometry
+  NDI PTZ                      the same with NDI In, plus a PTZ head (VISCA over IP)
+  NDI Phone, NDI Guest         the same with NDI In
 
-Side A source 1, Side A source 2 (Bus Routers: inputs 1-7 above; Preview -> a "next" Viewer)
+Source matrix (Matrix Router, Quantize immediate)
+  inputs  1-5   the input Groups (after their Color and Geometry)
+          6-10  Clip 1-5 (Media)
+          11-19 Spiral Bloom, Shader Tide (MilkDrop); Plasma, Rough surface (ISF);
+                Disk distance, Game of life (Shadertoy); Spiral, Circles, Zone plate (Pattern)
+          20-25 empty, for your own
+          26-30 Side A, Side B, Composition, Mirrors, FX return (the Re-entries)
+  outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX -> every source picker's inputs 1-7
+          FX send -> FX return (Group): MilkDrop preset's Picture in -> Color -> Geometry -> input 30
+
+Side A source 1, Side A source 2 (Bus Routers: inputs 1-7, the Matrix's outputs; Preview -> a "next" Viewer)
 Side A (Group)                                            Side B (Group) and its pickers: the same
     black (Solid) ───────────────────────────┐ layer 1
     source 1's Program -> Color -> Geometry ─┤ layer 2: its opacity
@@ -54,16 +67,18 @@ Mirrors (Group): three times: Geometry mirror over a Mixer (Add)
   -> Projector (Full Screen) and the Program Viewer
 ```
 
-The sides' sources are numbered the same everywhere: 1 Blow, 2 Squish, 3 PTZ, 4 Deck 1, 5 Deck 2,
-6 Clip, 7 FX loop. The FX loop send's inputs are 1 to 6 (it can't send itself).
+The sides' sources are numbered the same everywhere, the Matrix's output labels: 1 Cam 1, 2 Cam 2,
+3 PTZ, 4 Deck 1, 5 Deck 2, 6 Clip, 7 FX. They start on UVC Camera 1, UVC Camera 2, NDI PTZ, Spiral
+Bloom, Shader Tide, Clip 1 and FX return; FX send starts on Spiral Bloom. Route one with
+`/lumensynth/sources/output<n> <input>` (`output4 13`: Plasma on Deck 1). A Re-entry routed into
+what feeds it (Side A into any slot, FX return into FX send) is feedback, one frame behind: the app
+asks first, and over OSC it needs `confirm` after the input number.
 
 | Group | Its Controls (`/lumensynth/<group>/<control>`) |
 |---|---|
-| **blow**, **squish** | `program` (on air), `preview` (standby), `take`; `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
-| **ptz** | the same, plus `pan`, `tilt`, `ptz_zoom`, `focus_mode`, `focus`, `preset`, `recall` |
-| **deck1**, **deck2** | `speed`, `audio`, `deck_zoom`, `deck_rotation`, `warp`, then the conditioning as above |
-| **fx_loop** | the same, plus `send_mix` (how strongly the sent picture is drawn in); its source is `/lumensynth/loop_send/program` |
-| **clip** | `playing`, `speed`, then the conditioning |
+| **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `program` (on air), `preview` (standby), `take`; `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
+| **ndi_ptz** | the same, plus `pan`, `tilt`, `ptz_zoom`, `focus_mode`, `focus`, `preset`, `recall` |
+| **fx_loop** (FX return) | `speed`, `audio`, `deck_zoom`, `deck_rotation`, `warp`, `send_mix` (how strongly the sent picture is drawn in), then the conditioning as above; its source is `/lumensynth/sources/output8` |
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_centre` |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
 | **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix` (0 bypassed, as it starts); `x`, `y`, `zoom`, `rotate` |
@@ -86,6 +101,12 @@ the composition's level of the crossfader's picture (the logo stays over it).
 
 - **Inputs outside the sides.** A camera's colour and geometry are set once for the room and the
   plate, not twice, once per side. The sides pick from the conditioned pictures.
+- **One Matrix, single-destination outputs.** Each output is one slot of the pickers, so a slot
+  keeps its place on the controller while what plays there changes: the TouchOSC layout's Nest
+  page shows an output's crosspoint as the rig's 25 buttons, and the faders under them follow what
+  is routed. Clips and generators enter raw: each side's source Color and Geometry condition what
+  a layer picks. The Matrix comes before everything it feeds in the patch, so the Re-entries'
+  wires are the ones that close their loops (one frame behind) and nothing upstream waits.
 - **A Bus Router with standby clips on each camera.** To change a plate, Take a clip on air (on
   the next bar), change the plate by hand, and Take the camera back.
 - **Each side's source pickers are Bus Routers, for their Preview bus**: line the next source up,
@@ -93,8 +114,8 @@ the composition's level of the crossfader's picture (the logo stays over it).
   because a Group refuses a Bus Router fed from outside it and the inputs come from outside (an
   architecture question for later); so their addresses are their own (`side_a_src1`), not the
   side's. They cut at once (Quantize immediate), as the rig's source pickers do.
-- **The FX loop send outside any Group**, for the same reason: it is a Bus Router fed by the
-  inputs. Its preset is in the **fx_loop** Group.
+- **The Matrix outside any Group**, for the same reason: it feeds the source pickers. The FX
+  chain's preset is in the **fx_loop** Group (named FX return).
 - **Groups don't nest yet**, so the FX chain is part of the side's Group, not a Group of its own
   that could be swapped. A fixed chain is what step 1 asks for; swapping chains on air is
   #525.
@@ -126,27 +147,30 @@ the composition's level of the crossfader's picture (the logo stays over it).
 
 ## Try this
 
-- Plug in a camera: **Blow**'s Camera In takes the first one it finds. Type your cameras' names
-  into **Squish**'s and **PTZ**'s Camera In `device`, and the PTZ camera's address into **PTZ
-  head**'s `address`.
-- Put clips in the cameras' standby clips and the **Logo** Media (PNG with alpha for a logo),
-  then Take a clip on air with `/lumensynth/blow/take`.
+- Plug in a camera: **UVC Camera 1**'s Camera In takes the first one it finds. Type your second
+  camera's name into **UVC Camera 2**'s `device`, your NDI senders into the NDI Groups' NDI In
+  `source`, and the PTZ camera's address into **NDI PTZ head**'s `address`.
+- Put clips in **Clip 1-5**, the cameras' standby clips and the **Logo** Media (PNG with alpha for
+  a logo), then Take a camera's clip on air with `/lumensynth/uvc1/take`.
+- Route Plasma to Deck 1 (`/lumensynth/sources/output4 13`) and watch Side A change; wire a
+  preset of your own into an empty input (20-25) and it joins the grid.
 - Move the crossfader (`/lumensynth/composition/crossfade`) from 0 to 1, then try its other
   blends (`mode`): Difference Inverted, Add, Alpha.
-- Side A's source 2 has the FX loop (input 7) lined up on its Preview: watch it on
-  **A2 next (Preview)**, send Deck 2 into the loop instead of Deck 1 (`/lumensynth/loop_send/program 5`), then Take
-  it (`/lumensynth/side_a_src2/take`).
+- Side A's source 2 has FX (slot 7, the FX return) lined up on its Preview: watch it on
+  **A2 next (Preview)**, send Shader Tide into the FX chain instead of Spiral Bloom
+  (`/lumensynth/sources/output8 12`), then Take it (`/lumensynth/side_a_src2/take`).
 - Turn up side A's `kaleidoscope` and its `segments`, and side B's `delay`.
 - Turn up side A's `twirl` and watch it swing on the beat; then side B's `rgb_shift`, and turn
   its `rgb_rotate`.
 - Raise `mirrors/mirror1` to 0.5, then change its fold.
-- Export a TouchOSC layout (File > Export TouchOSC layout for this patch). The export is one page
-  today, so it holds only the Bus Routers' and Matrices' rows and drops the strip and the Group
-  Controls; the paged export is #534.
+- Open `patches/performance_instrument.tosc` (File > Export TouchOSC layout for this patch makes
+  it again) in TouchOSC: the top row's Cam 1 ... FX send tabs share the Nest page, the output's
+  25 Sources as the rig's grid with the Re-entries under them and the routed generator's faders
+  under those; Perform is the strip and the sides' pages; Setup holds the inputs and Routing.
 
 ## With what's new
 
 - **Swap the FX chain on air** (#525), with fixed Control slots (#527), **Looks** per side (#528),
   a **mask** mode for the logo
-  (#530) and a **MilkDrop deck** with a queue of presets (#536) will each change this patch; see
+  (#530) and a **MilkDrop deck** with a queue of presets and blends between them (#536) will each change this patch; see
   the design's build order.

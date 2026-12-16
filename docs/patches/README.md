@@ -50,7 +50,7 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 24 | [Mapping: three projectors through a 4K quad splitter](mapping_quad_splitter_three_projectors.md) | the same blend through a 4K-to-quad-1080p wall controller: one 3840 × 2160 Mapping, a surface per projector's tile | |
 | 25 | [Video effects rack: another app's picture](video_rack.md) | Live inputs from other apps, through Effects | another app sending Spout, Syphon or NDI |
 | 26 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
-| 27 | [Performance instrument: two sides, a crossfader and mirrors](performance_instrument.md) | a whole show in one patch: inputs conditioned once, two sides as copies of one Group, a crossfader held in Difference, a logo, composition effects and a mirror stage | cameras, a PTZ camera and a tablet with TouchOSC, to play it fully |
+| 27 | [Performance instrument: two sides, a crossfader and mirrors](performance_instrument.md) | a whole show in one patch: inputs conditioned once, a Matrix routing sources and generators to fixed slots, two sides as copies of one Group, a crossfader held in Difference, a logo, composition effects and a mirror stage | cameras, NDI senders, a PTZ camera and a tablet with TouchOSC, to play it fully |
 
 The camera patches open without a camera too: Camera In then shows nothing and the patch waits
 at rest, ready for one.

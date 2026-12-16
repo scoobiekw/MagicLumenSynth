@@ -1,6 +1,7 @@
 """The performance instrument patch (scoobiekw/MagicLumenSynth#533, docs/performance-instrument.md):
-inputs conditioned once, two sides as two copies of one Group design, a crossfader, a logo, the
-composition and a mirror stage. Checked by its file (the sides are one design) and through the
+inputs conditioned once, a Source matrix routing them, clips and generators to the sides' fixed
+slots (#548), two sides as two copies of one Group design, a crossfader, a logo, the composition
+and a mirror stage. Checked by its file (the sides are one design) and through the
 headless Host (every side Control answers at /lumensynth/<group>/..., and the crossfader held in
 Difference is a look of its own)."""
 import os
@@ -15,12 +16,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
+from lumensynth import on_air  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
 
 NAME = "Performance instrument: two sides, a crossfader and mirrors"
 SIDES = ("side_a", "side_b")
-INPUTS = ("blow", "squish", "ptz", "deck1", "deck2", "clip", "fx_loop")     # the sides' input 1..7
+INPUT_GROUPS = ("uvc1", "uvc2", "ndi_ptz", "ndi_phone", "ndi_guest")    # the Source matrix's inputs 1..5
+SLOTS = ("Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX")      # its outputs 1..7: the sides' inputs 1..7
 
 
 @pytest.fixture(scope="module")
@@ -78,16 +81,70 @@ def test_the_two_sides_are_copies_of_one_group_design():
     assert shapes[0] == shapes[1]
 
 
-def test_every_input_is_conditioned_once_and_offered_to_both_sides_in_the_same_order():
+def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
+    """UVC Camera 1 and 2, NDI PTZ, NDI Phone and NDI Guest: source, two clips, a Bus router, colour
+    and geometry, alike but for the source module (Camera In, NDI In) and NDI PTZ's head."""
     patch = bundled.read(NAME)
-    outputs = {gid: tuple(p["port"]) for gid, g in groups(patch).items() for p in g["ports"] if p["dir"] == "out"}
+    by_id = {i["id"]: i for i in patch["instances"]}
+    shapes = []
+    for gid in INPUT_GROUPS:
+        g = groups(patch)[gid]
+        members = [unprefixed(dict(by_id[m], name=None, params=None), gid) for m in g["members"]
+                   if by_id[m]["module"] not in ("camera_in", "ndi_in") and m != f"{gid}_head"]
+        controls = [unprefixed(dict(c), gid) for c in g["controls"] if c["param"][0] != f"{gid}_head"]
+        shapes.append((members, unprefixed(g["ports"], gid), controls))
+        assert [by_id[m]["module"] for m in g["members"]][0] == ("camera_in" if gid.startswith("uvc") else "ndi_in")
+    assert all(shape == shapes[0] for shape in shapes)
+    assert any(c["param"][0] == "ndi_ptz_head" for c in groups(patch)["ndi_ptz"]["controls"])
+
+
+def test_the_source_matrix_routes_every_source_to_the_sides_fixed_slots():
+    """#548: the input Groups (after their colour and geometry), five clips and the generators are
+    the Source matrix's inputs 1-25; the sides' pictures, the composition, the mirrors and the FX
+    return re-enter after them. Its outputs 1-7 (Cam 1 ... FX) are both sides' source pickers'
+    inputs 1-7, in the same order; output 8, FX send, is the FX chain's picture in."""
+    patch = bundled.read(NAME)
+    into = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == "sources"}
+    outs = {gid: tuple(p["port"]) for gid, g in groups(patch).items() for p in g["ports"] if p["dir"] == "out"}
+    assert [into[f"input{n}"] for n in range(1, 6)] == [outs[g] for g in INPUT_GROUPS]
+    assert [into[f"input{n}"][1] for n in range(1, 6)] == ["picture"] * 5
+    assert all(into[f"input{n}"][0].endswith("_geo") for n in range(1, 6))         # after colour and geometry
+    assert [into[f"input{n}"][0] for n in range(6, 11)] == [f"clip{n}" for n in range(1, 6)]
+    assert all(into[f"input{n}"][0].startswith("gen_") for n in range(11, 20)) and "input20" not in into
+    assert [into[f"input{n}"] for n in range(26, 31)] == [outs["side_a"], outs["side_b"], outs["composition"],
+                                                           outs["mirrors"], outs["fx_loop"]]
     for picker in (f"{side}_src{n}" for side in SIDES for n in (1, 2)):
         fed = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == picker}
-        assert fed == {f"input{n}": outputs[gid] for n, gid in enumerate(INPUTS, 1)}
-    # The FX loop: a Bus router of the other inputs into a preset's Picture in, back as input 7.
-    send = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == "loop_send"}
-    assert send == {f"input{n}": outputs[gid] for n, gid in enumerate(INPUTS[:-1], 1)}
-    assert {"from": ["loop_send", "program"], "to": ["fx_loop_preset", "source"]} in patch["wires"]
+        assert fed == {f"input{n}": ("sources", f"output{n}") for n in range(1, 8)}
+    assert {"from": ["sources", "output8"], "to": ["fx_loop_preset", "source"]} in patch["wires"]
+    m = next(i for i in patch["instances"] if i["id"] == "sources")
+    assert [m["labels"][f"output{n}"] for n in range(1, 9)] == list(SLOTS) + ["FX send"]
+    assert m["params"]["quantize"] == "immediate"
+
+
+def test_the_re_entries_close_their_loops_on_the_matrix_so_nothing_upstream_waits(ctx):
+    """The re-entries are wired back into the Matrix: their wires, and only theirs, carry the
+    frame before (graph._ordered closes a loop at the first instance on it, and the Matrix comes
+    before what it feeds), so a camera or a deck is never a frame late."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        assert h.graph.feedback == {("sources", f"input{n}") for n in range(26, 31)}
+
+
+def test_a_generator_runs_only_while_an_output_routes_it(ctx):
+    """The Matrix reads only the inputs its outputs show (on_air.py): a generator no slot shows is
+    idle, and routing it to Deck 1 puts it on air."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        h.set_time(0.1)
+        h.run_frame()
+        assert "gen_plasma" not in on_air.live(h.graph) and "gen_spiral_bloom" in on_air.live(h.graph)
+        h.apply_control_message("/lumensynth/sources/output4", [13])     # Plasma on Deck 1
+        for k in range(2, 5):
+            h.set_time(k / 30)
+            h.run_frame()
+        assert "gen_plasma" in on_air.live(h.graph)
+        np.testing.assert_allclose(h.read_output("sources", "output4"), h.read_output("gen_plasma"), atol=1e-6)
 
 
 def test_every_group_control_answers_at_its_groups_address(ctx):
@@ -138,14 +195,14 @@ def test_each_source_picker_keeps_a_preview_bus_and_take_puts_it_on_air(ctx):
         for k in range(1, 6):
             h.set_time(k / 30)
             h.run_frame()
-        deck2 = h.read_output("deck2_geo")
+        deck2 = h.read_output("sources", "output5")
         assert deck2[..., :3].max() > 0.1
         np.testing.assert_allclose(h.read_output("side_a_src1", "preview"), deck2, atol=1e-6)
         assert np.abs(h.read_output("side_a_src1", "program") - deck2).max() > 0.1     # not on air yet
         h.apply_control_message("/lumensynth/side_a_src1/take", [])
         h.set_time(6 / 30)
         h.run_frame()
-        np.testing.assert_allclose(h.read_output("side_a_src1", "program"), h.read_output("deck2_geo"), atol=1e-6)
+        np.testing.assert_allclose(h.read_output("side_a_src1", "program"), h.read_output("sources", "output5"), atol=1e-6)
         assert "view_side_a_src1" in {i["id"] for i in h.patch()["instances"]}
 
 
