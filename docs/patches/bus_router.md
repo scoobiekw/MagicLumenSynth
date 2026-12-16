@@ -26,7 +26,7 @@ air** is what Video Out sends.
 ```
 Fringes  ──► input 1 ┐
 Wedge    ──► input 2 │                 ┌──────────────────────────► Effect in or out (Bus Router) input 1
-Disc     ──► input 3 ├► Looks (Bus Router) ── program ──► Kaleidoscope (Geometry) ──► input 2
+Disc     ──► input 3 ├► Looks (Bus Router) ── program ──► Kaleidoscope (Kaleidoscope) ──► input 2
 Spiral   ──► input 4 ┘          └─ preview ──► Viewer          Effect in or out ── program ──► Video Out, On air
                                                                                └─ preview ──► Effect preview
 ```
@@ -35,7 +35,7 @@ Spiral   ──► input 4 ┘          └─ preview ──► Viewer         
 |---|---|
 | **Fringes, Wedge, Disc, Spiral** | the same four sources as [Matrix router](matrix_router.md) |
 | **Looks** (Bus Router) | Program 1 (Fringes), Preview 3 (Disc), **Quantize next bar** |
-| **Kaleidoscope** (Geometry) | Mirror kaleidoscope, Segments 6, Spin 0.05 turns a bar, Edge mirror |
+| **Kaleidoscope** (Kaleidoscope) | Segments 6, Spin 0.05 turns a bar, Edge reflect |
 | **Effect in or out** (Bus Router) | Program 1 (clean), Preview 2 (kaleidoscoped), **Quantize next beat** |
 
 Over OSC: `/lumensynth/router/take` and `/lumensynth/fx/take` fire the Takes;

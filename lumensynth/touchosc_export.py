@@ -1393,7 +1393,7 @@ def _steps(slot):
     if slot.kind == "inputs":
         n = max(_inputs_in_use(i) for i, _ in slot.present)
         return [(str(k), str(k)) for k in range(1, n + 1)]
-    return [(c, SHORT.get(c, _readable(c))) for c in p.choices]
+    return [(c, SHORT.get(c, _readable(c))) for c in p.choices if c not in p.retired_choices]
 
 
 def _row_width(slot, full):

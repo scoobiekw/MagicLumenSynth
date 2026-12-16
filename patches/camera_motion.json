@@ -140,12 +140,11 @@
     {
       "id": "stir",
       "name": "Stir",
-      "module": "geometry",
+      "module": "kaleidoscope",
       "seed": 5,
       "params": {
-        "mirror": "kaleidoscope",
         "segments": 8,
-        "edge": "mirror"
+        "edge": "reflect"
       },
       "mods": {
         "spin": {

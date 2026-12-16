@@ -173,13 +173,12 @@
     {
       "id": "kaleido",
       "name": "Kaleidoscope",
-      "module": "geometry",
+      "module": "kaleidoscope",
       "seed": 31,
       "params": {
-        "mirror": "kaleidoscope",
         "segments": 6,
         "spin": 0.05,
-        "edge": "mirror"
+        "edge": "reflect"
       }
     },
     {

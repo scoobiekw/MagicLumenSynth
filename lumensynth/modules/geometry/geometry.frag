@@ -10,7 +10,9 @@
 // (inertia on position, rotate and scale) is the host's motion: the shader never sees it. Turning is done in pixels,
 // so it keeps the frame's aspect. The source is read bilinearly, each tap through the edge
 // mode. At the defaults every output pixel reads its own source pixel. Any kind reads as its
-// picture.
+// picture. The kaleidoscope mirror is retired (manifest "retired_choices"): the Kaleidoscope
+// module took it over (scoobiekw/MagicLumenSynth#586), and it is kept, as it was, for the
+// patches that have it.
 uniform sampler2D in_picture;
 uniform int plug_picture;
 uniform int kind_picture;

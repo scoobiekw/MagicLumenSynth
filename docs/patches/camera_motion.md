@@ -28,7 +28,7 @@ quiet. **Film** shows white-light rings; **Stir** folds them into an 8-segment k
 
 ```
 Camera (Camera In) ──► Motion (Tracker, motion key) ──► Measurements: flow_x, flow_y, swirl ...
-Rings (Pattern, zone plate) ─phase─► Path ─► Film (Interference, white) ──► Stir (Geometry, kaleidoscope) ──► Video Out
+Rings (Pattern, zone plate) ─phase─► Path ─► Film (Interference, white) ──► Stir (Kaleidoscope) ──► Video Out
    ▲ Flow ← Motion/flow_x                       ▲ Path offset ← Motion/flow_y   ▲ Spin ← Motion/swirl
 ```
 
@@ -38,7 +38,7 @@ Rings (Pattern, zone plate) ─phase─► Path ─► Film (Interference, white
 | **Motion** (Tracker) | Key motion, Threshold 0.08, Dish radius 2 | |
 | **Rings** (Pattern) | zone plate, Spacing 0.06 | `Motion/flow_x` → Flow, gain 4, Depth 0.5 (±4 cycles/s), attack 0.1 s, release 1.5 s |
 | **Film** (Interference) | Light white | `Motion/flow_y` → Path offset, gain 4, Depth 0.1 (±1000 nm), attack 0.1 s, release 1.5 s |
-| **Stir** (Geometry) | Mirror kaleidoscope, Segments 8, Edge mirror | `Motion/swirl` → Spin, gain 4, Depth 0.5 (±4 turns a bar), attack 0.1 s, release 2 s |
+| **Stir** (Kaleidoscope) | Segments 8, Edge reflect | `Motion/swirl` → Spin, gain 4, Depth 0.5 (±4 turns a bar), attack 0.1 s, release 2 s |
 
 ## Why it's built that way
 

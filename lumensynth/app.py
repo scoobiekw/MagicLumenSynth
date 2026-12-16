@@ -540,6 +540,8 @@ def parameter(p, value, values=None):
                    whole=p.whole, per_bar=p.per_bar)    # its text box's step; a rate's bars a turn (#279)
     if p.type == "choice":
         out["choices"] = list(p.choices)
+        if p.retired_choices:
+            out["retired_choices"] = list(p.retired_choices)     # listed only while selected
     if p.type == "trigger":
         out["quantize"] = p.quantize        # a mode, or the choice parameter that picks it
         if p.fade is not None:              # an Auto: the float it fades, the choice of its beats
