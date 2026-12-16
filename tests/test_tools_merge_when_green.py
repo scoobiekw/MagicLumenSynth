@@ -152,8 +152,8 @@ def test_a_claim_is_a_comment_whose_trimmed_body_starts_with_merging():
 
 # ---- release_hold(): a merge waits while a release's Tests run is going ---------------------------
 
-def commit(message, sha="c" * 40):
-    return {"sha": sha, "commit": {"message": message}}
+def commit(message, sha="c" * 40, date=None):
+    return {"sha": sha, "commit": {"message": message, "committer": {"date": date}}}
 
 
 def wf(status, name="Tests", conclusion=None):
@@ -174,6 +174,52 @@ def test_no_hold_once_the_release_s_tests_finished_or_main_is_not_a_version_comm
     assert mwg.release_hold(commit("Merge pull request #584 from scoobiekw/x"), [wf("in_progress")]) is None
     assert mwg.release_hold(commit("MagicLumenSynth 0.2.34 and a fix\n\nbody"), [wf("queued")]) is None
     assert mwg.release_hold(commit("Bump MagicLumenSynth 0.2.34"), [wf("queued")]) is None
+
+
+def test_a_version_commit_whose_tests_never_started_stops_holding_after_ten_minutes():
+    now = mwg.datetime.datetime(2026, 12, 16, 12, 0, tzinfo=mwg.datetime.timezone.utc)
+    fresh = commit("MagicLumenSynth 0.2.34", date="2026-12-16T11:55:00Z")
+    stale = commit("MagicLumenSynth 0.2.34", date="2026-12-16T11:45:00Z")
+    assert "to start" in mwg.release_hold(fresh, [], now=now)
+    assert mwg.release_hold(stale, [], now=now) is None
+    assert "to finish" in mwg.release_hold(stale, [wf("in_progress")], now=now)     # a slow run is still waited for
+
+
+def write_lock(tmp_path, **lock):
+    path = tmp_path / "release.lock"
+    path.write_text(json.dumps(lock), encoding="utf-8")
+    return str(path)
+
+
+def test_release_ps1_s_lock_holds_while_its_process_runs(tmp_path):
+    path = write_lock(tmp_path, pid=4321, version="0.2.35", started=1000.0)
+    assert mwg.lock_hold(path, alive=lambda pid: pid == 4321, now=lambda: 1100.0) == \
+        "release.ps1's release of 0.2.35 (pid 4321) to finish its Tests run: merging now would cancel it"
+
+
+def test_a_lock_left_behind_or_unreadable_or_missing_holds_nothing(tmp_path):
+    path = write_lock(tmp_path, pid=4321, version="0.2.35", started=1000.0)
+    assert mwg.lock_hold(path, alive=lambda pid: False, now=lambda: 1100.0) is None          # its process is gone
+    assert mwg.lock_hold(path, alive=lambda pid: True, now=lambda: 1000.0 + mwg.LOCK_MAX + 1) is None
+    assert mwg.lock_hold(str(tmp_path / "none.lock")) is None
+    assert mwg.lock_hold(None) is None
+    (tmp_path / "bad.lock").write_text("{", encoding="utf-8")
+    assert mwg.lock_hold(str(tmp_path / "bad.lock"), alive=lambda pid: True) is None
+
+
+def test_alive_knows_this_process_and_a_finished_one():
+    assert mwg._alive(os.getpid())
+    done = subprocess.Popen([sys.executable, "-c", "pass"])
+    done.wait()
+    assert not mwg._alive(done.pid)
+
+
+def test_lock_path_is_in_this_clone_s_shared_git_folder():
+    path = mwg.lock_path()
+    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT,
+                            capture_output=True, text=True, check=True).stdout.strip()
+    assert os.path.normcase(os.path.normpath(path)) == \
+        os.path.normcase(os.path.normpath(os.path.join(common, "release.lock")))
 
 
 # ---- watch(): the loop, against a stand-in for gh ----------------------------------------------
@@ -230,11 +276,11 @@ class Clock:
         self.t += s
 
 
-def watch(fake, *args):
+def watch(fake, *args, lock=lambda: None):
     clock = Clock()
     logged = []
     opts = mwg.parse_args(["--pr", "7", *args])
-    line, status = mwg.watch(opts, gh=fake, sleep=clock.sleep, clock=clock, log=logged.append)
+    line, status = mwg.watch(opts, gh=fake, sleep=clock.sleep, clock=clock, log=logged.append, lock=lock)
     return line, status, logged
 
 
@@ -338,6 +384,16 @@ def test_a_release_in_progress_holds_a_dry_run_too_and_times_out_naming_it():
     line, status, _ = watch(fake, "--dry-run", "--timeout", "1")
     assert status == 3 and "release's Tests run on main" in line
     assert fake.made("merge") == []
+
+
+def test_release_ps1_s_lock_holds_the_merge_even_when_main_s_head_is_no_version_commit():
+    # A release run again after a cancelled run tests main's new head, a PR's merge: only its lock says so.
+    holds = [True, True, False]
+    lock = lambda: "release.ps1's release of 0.2.35 (pid 1) to finish its Tests run" if holds.pop(0) else None  # noqa: E731
+    fake = FakeGh([pr()])
+    line, status, logged = watch(fake, lock=lock)
+    assert status == 0 and len(fake.made("merge")) == 1
+    assert any("release.ps1's release of 0.2.35" in m for m in logged)
 
 
 def test_repo_option_reaches_the_release_check():

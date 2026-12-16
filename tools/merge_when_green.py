@@ -18,9 +18,14 @@ It polls `gh` (every --interval seconds) and, in this order:
     regex, any case);
   - with --after-run, waits for that workflow run too and stops unless it succeeded;
   - waits while GitHub's mergeable state is UNKNOWN, stops if CONFLICTING;
-  - waits while a release is in progress: main's head is a version commit (`MagicLumenSynth 0.2.34`,
-    as release.ps1 makes) whose Tests run hasn't finished. A merge then would cancel that run, and
-    with it the release;
+  - waits while a release is in progress, since a merge then would cancel the release's Tests run
+    (a newer commit on main cancels main's older run): main's head is a version commit
+    (`MagicLumenSynth 0.2.34`, as release.ps1 makes) whose Tests run hasn't finished (or, for 10
+    minutes, hasn't started), or release.ps1's lock is held (release.lock in this clone's git
+    folder, which every worktree shares: release.ps1 holds it from its push until its Tests run
+    ends, also when it releases a head that isn't a version commit, as a run again after a cancelled
+    run does). It checks just before it merges: a release pushed in the second between the two can
+    still be cancelled;
   - and merges when MERGEABLE, with `gh pr merge --merge --match-head-commit <the head it checked>`, never --auto (main's ruleset
     requires no checks, so --auto would merge at once).
 
@@ -42,7 +47,10 @@ and stops if another session takes the PR over while it waits. --take-over posts
 another session holds the PR (that session has ended).
 """
 import argparse
+import ctypes
+import datetime
 import json
+import os
 import re
 import subprocess
 import sys
@@ -55,6 +63,9 @@ PR_FIELDS = "state,headRefOid,mergeable,statusCheckRollup,comments,mergeCommit"
 CLAIM = "merging: "
 VERSION_COMMIT = re.compile(r"MagicLumenSynth \d+\.\d+\.\d+(-rc\.\d+)?")
 TESTS = "Tests"
+START_WAIT = 10 * 60       # seconds a version commit's Tests run may take to appear before it isn't waited for
+LOCK_NAME = "release.lock"
+LOCK_MAX = 3 * 3600        # seconds after which a lock is left behind, whatever its process
 
 
 @dataclass
@@ -172,12 +183,13 @@ def decide(pr, number, *, start_head, new_head=False, skip=(), run=None, claim=N
     return Decision("merge", head)
 
 
-def release_hold(commit, runs):
+def release_hold(commit, runs, now=None):
     """What a merge must wait for while a release is in progress, or None. `commit` is main's head
     (`gh api repos/OWNER/REPO/commits/main`); `runs` the workflow runs on it
     (`.../actions/runs?head_sha=SHA`), or None when it isn't a version commit and they weren't
-    fetched. A version commit with no Tests run yet counts as in progress: GitHub takes a moment to
-    start it. Pure."""
+    fetched. A version commit with no Tests run yet counts as in progress for START_WAIT after it
+    was committed: GitHub takes a moment to start it, but one that never starts mustn't hold every
+    merge. `now`: a timezone-aware datetime (default: now). Pure but for that default."""
     if not is_version_commit(commit):
         return None
     title = _title(commit)
@@ -185,6 +197,15 @@ def release_hold(commit, runs):
     tests = [r for r in runs or [] if r.get("name") == TESTS]
     if tests and all((r.get("status") or "").lower() == "completed" for r in tests):
         return None
+    if not tests:
+        when = (((commit or {}).get("commit") or {}).get("committer") or {}).get("date")
+        try:
+            at = datetime.datetime.fromisoformat(when.replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            at = None
+        now = now or datetime.datetime.now(datetime.timezone.utc)
+        if at is not None and (now - at).total_seconds() > START_WAIT:
+            return None
     state = "to start" if not tests else "to finish"
     return f"the release's Tests run on main ({title}, {sha}) {state}: merging now would cancel it"
 
@@ -197,6 +218,54 @@ def _title(commit):
 def is_version_commit(commit):
     """Whether a commit (`gh api .../commits/SHA`) is release.ps1's version commit."""
     return bool(VERSION_COMMIT.fullmatch(_title(commit)))
+
+
+def lock_path():
+    """release.lock in this clone's git folder (the one every worktree shares), or None outside git."""
+    try:
+        p = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True, cwd=os.path.dirname(os.path.abspath(__file__)))
+    except OSError:
+        return None
+    return os.path.join(p.stdout.strip(), LOCK_NAME) if p.returncode == 0 and p.stdout.strip() else None
+
+
+def _alive(pid):
+    """Whether process `pid` is running (os.kill(pid, 0) ends a process on Windows: not that)."""
+    if sys.platform == "win32":
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259    # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def lock_hold(path, alive=_alive, now=time.time):
+    """What a merge must wait for while release.ps1 holds its lock (JSON: pid, version, started in
+    Unix seconds), or None: no lock, or one left behind (its process gone, or older than LOCK_MAX)."""
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            lock = json.load(f)
+        pid, started = int(lock["pid"]), float(lock["started"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if now() - started > LOCK_MAX or not alive(pid):
+        return None
+    return (f"release.ps1's release of {lock.get('version', '?')} (pid {pid}) to finish its Tests run: "
+            "merging now would cancel it")
 
 
 class GhError(Exception):
@@ -212,9 +281,10 @@ def run_gh(args):
     return p.stdout
 
 
-def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None):
-    """The polling loop. Returns (result line, exit status). `gh`, `sleep`, `clock` and `log` are
-    seams for the tests."""
+def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None, lock=None):
+    """The polling loop. Returns (result line, exit status). `gh`, `sleep`, `clock`, `log` and `lock`
+    (what release.ps1's lock holds the merge for, or None) are seams for the tests."""
+    lock = lock or (lambda: lock_hold(lock_path()))
     log = log or (lambda msg: print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True))
     n = opts.pr
     repo = ["--repo", opts.repo] if opts.repo else []
@@ -232,7 +302,7 @@ def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None):
         runs = None
         if is_version_commit(commit):
             runs = json.loads(gh(["api", f"{api}/actions/runs?head_sha={commit.get('sha')}"])).get("workflow_runs")
-        return release_hold(commit, runs)
+        return lock() or release_hold(commit, runs)
 
     try:
         pr = view()

@@ -46,10 +46,19 @@ def start_copy(patch, python):
     args = ["-Extra", f"--patch {patch}"]
     if python:
         args += ["-Python", python]
-    done = powershell(*args)
-    m = re.search(r"^pid (\d+)\s+page (\S+)", done.stdout, re.M)
+    try:
+        done = powershell(*args)
+        out = done.stdout + done.stderr
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        m = re.search(r"^pid (\d+)", out, re.M)
+        if m:
+            stop_copy(int(m.group(1)))
+        sys.exit("own_copy.ps1 took over 3 minutes to start a copy" + (", now stopped" if m else
+                 ": one may still be running; its settings folder's owner file names it"))
+    m = re.search(r"^pid (\d+)\s+page (\S+)", out, re.M)
     if not m:
-        sys.exit(f"own_copy.ps1 didn't start a copy:\n{done.stdout}{done.stderr}")
+        sys.exit(f"own_copy.ps1 didn't start a copy:\n{out}")
     return int(m.group(1)), m.group(2)
 
 

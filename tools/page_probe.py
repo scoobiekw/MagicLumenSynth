@@ -164,8 +164,11 @@ class Browser:
         self.browser_ws = f"ws://127.0.0.1:{port}{path}"
         target = None
         while target is None:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10) as r:
-                pages = [t for t in json.loads(r.read()) if t.get("type") == "page"]
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10) as r:
+                    pages = [t for t in json.loads(r.read()) if t.get("type") == "page"]
+            except (OSError, ValueError):       # not answering yet
+                pages = []
             target = next((t for t in pages if t.get("url", "").startswith(self.url.rstrip("/"))), None)
             if target is None:
                 if time.monotonic() > end:
@@ -275,9 +278,11 @@ def profile_render(page, seconds=5.0):
     """Time render() over the page's own polls for `seconds`: {"renders", "mean_ms", "worst_ms",
     "parts": [[name, ms per render], ...] biggest first, with "other" for the rest of render}."""
     page.evaluate("""(() => {
-      const P = window.__probe = {renders: [], parts: {}, depth: 0};
+      const P = window.__probe = {renders: [], parts: {}, depth: 0, rendering: false};
       const timed = (name, f) => function (...a) {
-        if (P.depth) return f.apply(this, a);        // a part inside another counts in the outer one
+        // only inside render (a timer's or a click's call isn't render's), and a part inside another
+        // counts in the outer one
+        if (!P.rendering || P.depth) return f.apply(this, a);
         P.depth++; const t = performance.now();
         try { return f.apply(this, a); } finally { P.depth--; P.parts[name] = (P.parts[name] || 0) + performance.now() - t; }
       };
@@ -289,7 +294,8 @@ def profile_render(page, seconds=5.0):
       const plain = window.render;
       window.render = function (...a) {
         const t = performance.now();
-        try { return plain.apply(this, a); } finally { P.renders.push(performance.now() - t); }
+        P.rendering = true;
+        try { return plain.apply(this, a); } finally { P.rendering = false; P.renders.push(performance.now() - t); }
       };
     })()""" % (json.dumps(PARTS), json.dumps(PANELS)))
     time.sleep(seconds)

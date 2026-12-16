@@ -264,7 +264,8 @@ def test_hands_merge_when_green_the_skip_session_and_timeout(release):
         return real_gh(args)
 
     logged = []
-    assert mq.run_queue(opts, gh=gh, sleep=clock.sleep, clock=clock, log=logged.append, out=out.append) == 0
+    assert mq.run_queue(opts, gh=gh, sleep=clock.sleep, clock=clock, log=logged.append, out=out.append,
+                        lock=lambda: None) == 0
     assert any("release's Tests run on main" in m for m in logged) == release
     assert fake.made("pr", "comment") == [["pr", "comment", "7", "--body", "merging: me"]]
     assert fake.made("pr", "merge") == [["pr", "merge", "7", "--merge", "--match-head-commit", HEAD]]

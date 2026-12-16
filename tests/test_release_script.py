@@ -4,6 +4,7 @@ Every MagicLumenSynth release's notes carry a macOS line, "checked by a Mac test
 checked on a Mac" (spec #47, story 92), so the script refuses to go on without one. These runs
 stop at that check: nothing is committed, built or published.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -151,6 +152,10 @@ if args[:2] == ["release", "view"]:
 if args[:2] == ["run", "list"]:
     print(json.dumps([{"databaseId": 42}]))
 elif args[:2] == ["run", "watch"]:
+    if os.environ.get("FAKE_GH_LOCK"):      # what release.lock holds while the run is watched
+        lock = os.environ["FAKE_GH_LOCK"]
+        with open(lock + ".seen", "w", encoding="utf-8") as f:
+            f.write(open(lock, encoding="utf-8-sig").read() if os.path.exists(lock) else "")
     if os.environ.get("FAKE_GH_PUSH"):
         subprocess.run(["git", "push", "-q", "origin", "main"], cwd=os.environ["FAKE_GH_PUSH"], check=True)
     sys.exit(1)
@@ -161,9 +166,13 @@ else:
 '''
 
 
-def _release_to_ci(work, tmp_path, conclusion, push_from=None):
+def _release_to_ci(work, tmp_path, conclusion, push_from=None, dry_run=True, lock=None):
     (work / "lumensynth").mkdir()
     (work / "lumensynth" / "version.py").write_text('APP_VERSION = "0.0.9"\n', encoding="utf-8")
+    if not dry_run:         # a real run commits the version file, so git must know it
+        _git(work, "add", "lumensynth/version.py")
+        _git(work, "commit", "-q", "-m", "version.py")
+        _git(work, "push", "-q", "origin", "main")
     fake = tmp_path / "fakebin"
     fake.mkdir()
     (fake / "fake_gh.py").write_text(FAKE_GH, encoding="utf-8")
@@ -171,11 +180,15 @@ def _release_to_ci(work, tmp_path, conclusion, push_from=None):
     env = dict(os.environ, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", FAKE_GH_CONCLUSION=conclusion)
     if push_from:
         env["FAKE_GH_PUSH"] = str(push_from)
+    if lock:
+        env["FAKE_GH_LOCK"] = str(lock)
+    # The version commit's author, for a real run: the test's git has none of its own.
+    env.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
     notes = tmp_path / "notes.md"
     notes.write_text("Notes.\n", encoding="utf-8")
     return subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                            "-File", str(work / "release.ps1"), "-Version", "0.1.0", "-Notes", str(notes),
-                           "-MacOS", "unchecked", "-DryRun"],
+                           "-MacOS", "unchecked", *(["-DryRun"] if dry_run else [])],
                           cwd=work, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, env=env)
 
 
@@ -215,3 +228,29 @@ def test_a_run_whose_tests_failed_still_says_tests_failed(repos, tmp_path):
     assert done.returncode == 1, done.stdout + done.stderr
     assert "Tests failed on" in done.stdout and "Nothing was released." in done.stdout
     assert "cancelled" not in done.stdout
+
+
+def test_a_release_holds_its_lock_while_its_tests_run_and_lets_go_after(repos, tmp_path):
+    # merge_when_green waits while the lock is held (a merge would cancel the run), even when what is
+    # released isn't a version commit, as when the release is run again after a cancelled run.
+    origin, work = repos
+    lock = work / ".git" / "release.lock"
+    _git(work, "config", "commit.gpgsign", "false")
+
+    done = _release_to_ci(work, tmp_path, "failure", dry_run=False, lock=lock)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "Tests failed on" in done.stdout
+    held = json.loads((work / ".git" / "release.lock.seen").read_text(encoding="utf-8"))
+    assert held["version"] == "0.1.0" and held["pid"] > 0 and held["started"] > 0
+    assert not lock.exists()
+
+
+def test_a_run_that_ended_otherwise_or_whose_watch_broke_off_does_not_say_tests_failed(repos, tmp_path):
+    _, work = repos
+
+    done = _release_to_ci(work, tmp_path, "")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "(run 42) is still going, but watching it broke off: see gh run view 42" in done.stdout
+    assert "Tests failed" not in done.stdout
