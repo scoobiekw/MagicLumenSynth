@@ -369,6 +369,7 @@ from .host import PARAM_ADDRESS
 from .host import PICK_ADDRESS
 from .host import PRESET_ADDRESS
 from .host import PTZ_ADDRESS
+from .host import RESTART_ON_BAR
 from .host import SALVO_ADDRESS
 from .host import STAGE_WHITE_ADDRESS
 from .host import STAGE_WHITE_RANGE
@@ -405,7 +406,11 @@ from .modulators import FREE_HZ
 from .modulators import GAIN
 from .modulators import LFO
 from .modulators import LFO_SETTINGS
+from .modulators import RESTARTS
+from .modulators import SCALE
+from .modulators import SHAPE_NAMES
 from .modulators import SHAPES
+from .modulators import START
 from .modulators import WINDOW
 from .modulators import WINDOW_DEFAULT
 from .osc import ADDRESS_HELP
@@ -449,6 +454,7 @@ CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 19
                                 # other, 1 to MAX_CANVAS a side, under Custom… (host.canvas_size)
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
+    "restart_on_bar": RESTART_ON_BAR,                                 # <1|0> (#529)
     "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
     "measure_trigger": MEASURE_TRIGGER,         # + add/set/remove (Host._measure_trigger)
     "fullscreen_toggle": FULL_SCREEN_TOGGLE,                          # Ctrl+Shift+D
@@ -938,7 +944,9 @@ class App:
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
                                "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS),
-                               "window": list(WINDOW), "window_default": dict(WINDOW_DEFAULT)},
+                               "window": list(WINDOW), "window_default": dict(WINDOW_DEFAULT),
+                               "shape_names": dict(SHAPE_NAMES), "restarts": list(RESTARTS),
+                               "scale": list(SCALE), "start": START},
                 "midi_learn": learnable(),
                 "layout": {"fixed": list(layout.FIXED), "optional": list(layout.OPTIONAL),
                            "viewer_prefix": layout.VIEWER_PANE_PREFIX,

@@ -523,6 +523,7 @@
         <button class="small" id="clockOrder" title="Which source leads when several are there: File > Settings > Clock sources">Order…</button></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <button id="tap" title="Tap tempo">Tap</button>
+      <label title="Synced modulators left to the clock (Restart: clock) start their cycle again on each bar line; off, they run free at their speed"><input type="checkbox" id="restartOnBar"> Restart on the bar</label>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
         <input type="checkbox" id="link"> Ableton Link</label> <span id="linkPeers"></span></div>
     </div>
@@ -862,8 +863,13 @@ function modulator(p, addr, row) {
   const lfoOnly = [], followerOnly = [];
   const shape = field("Shape", document.createElement("select"));
   lfoOnly.push(shape.parentNode);
-  for (const s of M.shapes) shape.append(new Option(s.replace(/_/g, " "), s));
+  // Shapes named for playing (#529): loop is the rising saw, bounce the triangle.
+  for (const s of M.shapes) shape.append(new Option(M.shape_names[s] || s.replace(/_/g, " "), s));
   shape.onchange = () => send(mod + "shape", shape.value);
+  const start = Object.assign(document.createElement("button"), {className: "small", textContent: "Start",
+    title: "Start the once: one pass, then it holds (waits for the bar line under restart on the bar)"});
+  start.onclick = () => send(mod + M.start);
+  shape.parentNode.append(start);
   const sync = field("Sync", Object.assign(document.createElement("input"), {type: "checkbox"}));
   lfoOnly.push(sync.parentNode);
   sync.onchange = () => send(mod + "sync", sync.checked ? 1 : 0);
@@ -873,6 +879,14 @@ function modulator(p, addr, row) {
   const hz = Object.assign(document.createElement("input"), {type: "number", step: "any", min: M.free_hz[0], max: M.free_hz[1]});
   hz.onchange = () => send(mod + "rate", parseFloat(hz.value));
   const rate = document.createElement("label"); rate.append("Rate", division, hz); panel.append(rate);
+  const scale = field("Scale", Object.assign(document.createElement("input"), {type: "number", step: 0.05, min: M.scale[0], max: M.scale[1],
+    title: "The period × this: tunes the rate between ÷2 and ×2"}));
+  scale.onchange = () => send(mod + "scale", parseFloat(scale.value));
+  const restart = field("Restart", document.createElement("select"));
+  restart.title = "Restart on the bar: clock does as the Master clock's switch says; bar starts the cycle again on each bar line; free runs on at its speed";
+  for (const r of M.restarts) restart.append(new Option(r, r));
+  restart.onchange = () => send(mod + "restart", restart.value);
+  lfoOnly.push(scale.parentNode, restart.parentNode);
   const phase = field("Phase", Object.assign(document.createElement("input"), {type: "number", step: 0.05, min: 0, max: 1}));
   lfoOnly.push(rate, phase.parentNode);
   phase.onchange = () => send(mod + "phase", parseFloat(phase.value));
@@ -965,6 +979,9 @@ function modulator(p, addr, row) {
       if (idle(release)) release.value = fmt(m.release);
     } else {
       if (idle(shape)) shape.value = m.shape;
+      start.hidden = m.shape !== "once";
+      if (idle(scale)) scale.value = fmt(m.scale);
+      if (idle(restart)) restart.value = m.restart;
       if (idle(sync)) sync.checked = m.sync;
       division.hidden = !m.sync; hz.hidden = m.sync;
       if (m.sync && idle(division)) division.value = m.rate;
@@ -2138,6 +2155,7 @@ function renderClock(c) {
   $("leaderDot").classList.toggle("alive", !!(lead && lead.alive));
   $("leaderBpm").textContent = lead && lead.bpm && lead.id !== "tap" ? `${lead.bpm.toFixed(1)}` : "";
   if (document.activeElement !== $("beatsPerBar")) $("beatsPerBar").value = c.beats_per_bar;
+  if (document.activeElement !== $("restartOnBar")) $("restartOnBar").checked = !!c.restart_on_bar;
 }
 const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");
 
@@ -2632,6 +2650,7 @@ async function boot() {
   $("tap").onclick = () => send(CFG.control.tap);
   $("clockOrder").onclick = () => menubar.settings("Clock sources");
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
+  $("restartOnBar").onchange = e => send(CFG.control.restart_on_bar, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
   keyBindings.set(CFG.keys);                          // until the menu brings it, kept fresh
   keyBindings.on("outputs_toggle", () => send(CFG.control.fullscreen_toggle));     // Resolume's key

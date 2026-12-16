@@ -81,10 +81,12 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<rate>/double   double it as set, clamped to its range (any argument or
                                            none; triggers() lists them, so MIDI learns them)
     /lumensynth/<instance>/<param>/mod/<setting>[/norm]
-                                           its modulator's shape, sync, rate, phase, depth, min
-                                           or max, or a Follower's source, gain, attack, release,
-                                           depth, min or max (modulators.py), attaching one; shape "off"
-                                           removes it, source "lfo" makes it an LFO
+                                           its modulator's shape, sync, rate, scale, restart,
+                                           phase, depth, min or max, or a Follower's source, gain,
+                                           attack, release, depth, min or max (modulators.py),
+                                           attaching one; shape "off" removes it, source "lfo"
+                                           makes it an LFO; mod/start starts a once's pass
+                                           (triggers() lists it while the shape is once)
     /lumensynth/<router>/program <n>       a Bus router's (bus_router.py) direct cut of input n to Program,
                                            at its quantize point
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
@@ -130,6 +132,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            feedback sends /lumensynth/bpm, the master tempo as
                                            text ("120.0"), for a Tap button's label
     /lumensynth/beats_per_bar <n>          1-16
+    /lumensynth/restart_on_bar <1|0>       modulators restart on the bar (those whose restart is
+                                           "clock", the default; modulators.py), saved in the
+                                           patch's "clock" as "restart_on_bar"
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/link <1|0>                 Ableton Link on or off (link_clock.py), kept in the
                                            settings folder
@@ -298,8 +303,10 @@ from .messages import address_key
 from .messages import first_number
 from .messages import whole
 from .midimap import MidiMap
+from .modulators import CONTROLS as MOD_SETTINGS
 from .modulators import NORM_SETTINGS
-from .modulators import SETTINGS as MOD_SETTINGS
+from .modulators import ONCE
+from .modulators import START as MOD_START
 from .osc_clock import PulseSource
 from .osc_clock import ResolumePoll
 from .osc_clock import ResolumeSource
@@ -362,6 +369,7 @@ PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
+RESTART_ON_BAR = PREFIX + "/restart_on_bar"     # modulators restart on the bar (#529)
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
 PENDING = "/pending"                            # feedback only, after a Take's address: 1 while it waits
@@ -747,7 +755,7 @@ class Host:
                      and when each live edit since did
         ran          the instance ids the last frame ran, sorted: what is on air or watched
                      (on_air.py); the others were idle
-        clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
+        clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar", "restart_on_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
         link         Ableton Link: {"enabled", "peers", and "error" if it couldn't be switched on}
         blackout     the master Blackout (blackout.py): {"on" (where it is going), "level" (the
@@ -943,9 +951,10 @@ class Host:
             self._map_marks.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
-            priority, beats = settings["clock"]
+            priority, beats, restart = settings["clock"]
             self.clock.set_priority(priority)
             self.clock.set_beats_per_bar(beats)
+            self.clock.restart = restart
             self.transport.load(settings["transport"])
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
@@ -1016,7 +1025,7 @@ class Host:
                     plugins[m.id] = copy.deepcopy(m.plugin.hint)
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
                     "stage_white": self.stage_white,
-                    "clock": {"priority": list(self.clock.priority), "beats_per_bar": self.clock.beats_per_bar},
+                    "clock": self.clock.settings(),
                     **({"transport": show} if (show := self.transport.settings()) else {}),
                     "instances": instances, "wires": wires,
                     **({"measures_out": list(self.measures_out)} if self.measures_out else {}),
@@ -1602,6 +1611,11 @@ class Host:
         if name == BEATS_PER_BAR:
             n = whole(args[0]) if args else None
             return n is not None and self.clock.set_beats_per_bar(n), NOT_A_VALUE
+        if name == RESTART_ON_BAR:
+            n = whole(args[0]) if args else None
+            if n in (0, 1):
+                self.clock.restart = bool(n)
+            return n in (0, 1), NOT_A_VALUE
         if name == LINK_ADDRESS:
             n = whole(args[0]) if args else None
             return n in (0, 1) and self.set_link(bool(n)), NOT_A_VALUE
@@ -1723,7 +1737,7 @@ class Host:
         [{"address", "instance" (None for the host's own), "trigger", "quantize"}]. quantize is
         "immediate", "next_beat" or "next_bar" (an instance's choice, where its module lets it
         choose). Tap tempo is the host's. A rate's ÷2 and ×2 buttons are listed as
-        "<rate>/halve" and "<rate>/double". A Trigger fired with arguments lists them as "args"
+        "<rate>/halve" and "<rate>/double", and a once modulator's start as "<param>/mod/start". A Trigger fired with arguments lists them as "args"
         (a Router's look: its input and the library Group's name; a Group's swap: the name)."""
         with self.lock:
             out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"},
@@ -1738,6 +1752,10 @@ class Host:
                         out += [{"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id) + "/" + s,
                                  "instance": inst.id, "trigger": f"{p.id}/{s}", "quantize": "immediate"}
                                 for s in SCALES]
+                for pid, mod in inst.values.mods.items():   # a once's start
+                    if getattr(mod, "shape", None) == ONCE:
+                        out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=pid) + "/mod/" + MOD_START,
+                                    "instance": inst.id, "trigger": f"{pid}/mod/{MOD_START}", "quantize": "immediate"})
                 if is_bus_router(inst):                 # the Look alias: fired with its input and name
                     out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
                                 "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
@@ -3598,6 +3616,7 @@ class Host:
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
+            out.append((RESTART_ON_BAR, [int(self.clock.restart)]))
             out.append((BLACKOUT_ADDRESS, [int(self.blackout.on)]))
             out += self.transport.controls()
             out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout]),

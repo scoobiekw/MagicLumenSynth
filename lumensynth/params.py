@@ -58,6 +58,7 @@ from .measurements import EMPTY
 from .messages import number
 from .modulators import LFO
 from .modulators import OFF
+from .modulators import START
 from .modulators import Follower
 from .modulators import Lfo
 from .modulators import lfo_seed
@@ -505,6 +506,8 @@ class Values:
             self.mods.pop(pid, None)
             return True
         was = self.mods.get(pid)
+        if setting == START and not isinstance(was, Lfo):
+            return False                    # a start starts an LFO's once: it attaches nothing
         to_lfo = setting == "shape" or (setting == "source" and isinstance(arg, str) and arg.strip().lower() == LFO)
         if to_lfo:
             mod = was if isinstance(was, Lfo) else Lfo(seed=lfo_seed(self.seed, pid))
@@ -602,7 +605,7 @@ class Values:
         if measures is not None:
             self.measures = measures
         for mod in self.mods.values():
-            mod.advance(dt, self.measures)
+            mod.advance(dt, self.measures, self.clock)
         positions = self.positions
         for pid, g in self.glides.items():
             if g.elapsed >= g.duration and pid not in positions and dt >= 0:
