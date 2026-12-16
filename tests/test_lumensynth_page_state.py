@@ -540,18 +540,26 @@ def test_a_moving_picture_resends_no_module_only_the_thumbnails_frames(app, no_n
 def test_an_unchanged_poll_costs_a_fraction_of_building_the_state(app):
     """#508: the state took about 11 ms of Python ten times a second; an unchanged poll is to cost
     under 1 ms on the maintainer's PC (the pull request has the figures). Here, on any computer:
-    under a fifth of building it all, by the medians of the time each took."""
+    under a third of building it all.
+
+    Timed in turns, a poll then (every fifth) a whole state, so a busy machine slows both alike,
+    and each by the fastest tenth of its times: load only adds time, so the fast end is the work
+    itself. A third, not the fifth this had at first (#521): part of an unchanged poll is fixed
+    (the clock, meters, statuses and every value are read at every poll), so on CI's slow Linux
+    runner the whole state cost only about five polls and the medians missed the fifth by a few
+    percent. The maintainer's PC: about 8 polls. A poll that rebuilt the state (state() without
+    its Kept) cost 1.1 of them, so a broken cache still misses the third by a wide margin."""
     page = Page(app)
     page.poll()
-
-    def timed(fn, n):
-        out = []
-        for _ in range(n):
+    whole, unchanged = [], []
+    for i in range(150):
+        t = time.perf_counter()
+        json.dumps(app.poll_state(page.token))
+        unchanged.append(time.perf_counter() - t)
+        if i % 5 == 0:                  # building it all costs more: a fifth as many of those
             t = time.perf_counter()
-            fn()
-            out.append(time.perf_counter() - t)
-            time.sleep(0.01)
-        return statistics.median(out)
-    whole = timed(lambda: json.dumps(app.state()), 30)
-    unchanged = timed(lambda: json.dumps(app.poll_state(page.token)), 150)
-    assert unchanged < whole / 5, (unchanged, whole)
+            json.dumps(app.state())
+            whole.append(time.perf_counter() - t)
+        time.sleep(0.01)
+    fast_unchanged, fast_whole = (statistics.quantiles(xs, n=10)[0] for xs in (unchanged, whole))
+    assert fast_unchanged < fast_whole / 3, (fast_unchanged, fast_whole)
