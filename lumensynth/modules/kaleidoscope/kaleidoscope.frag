@@ -7,7 +7,9 @@
 //     the plane filled with its reflections) or a square with a corner at the centre (square:
 //     four mirrors);
 //   the source's: what that cell sees, turned (source_rotate + source_spin) and zoomed about the
-//     source's own centre, which Source X/Y moves, so the picture flows under mirrors that stay.
+//     source's own centre, which Source X/Y moves, so the picture flows under mirrors that stay;
+//     then stretched along the source's own axes (source_zoom_x and _y, Kaleido FX's Tex Width
+//     and Height, #589).
 // Then the edge mode for what falls outside the source. At the defaults it is Geometry's old
 // kaleidoscope (mirror: kaleidoscope): six wedges, the first from straight up turning left.
 // As every renderer here (CODING_STANDARDS.md, the shared contract): +x moves right, +y moves
@@ -38,6 +40,7 @@ uniform vec2 kaleido_centre;            // the pattern's centre, GL px (y up)
 uniform vec2 kaleido_pattern;           // (cos, sin) of the pattern's turn, over its zoom
 uniform vec2 kaleido_look;              // (cos, sin) of the source's turn, over its zoom
 uniform vec2 kaleido_source_centre;     // where the pattern's centre reads in the source, GL px
+uniform vec2 kaleido_source_stretch;    // 1 / source_zoom_x, 1 / source_zoom_y: along the source's own axes
 uniform int kaleido_shape;              // 0 radial, 1 triangles, 2 square
 uniform vec2 kaleido_wedges;            // radial: each count's wedge, radians (2 pi / n)
 uniform float kaleido_blend;            // radial: how far to the second count (0: only the first)
@@ -120,8 +123,8 @@ vec2 square(vec2 v)                     // into the square between the mirrors t
 
 vec4 look(vec2 f)                       // the source as a folded point f (pattern px from the centre) sees it
 {
-    vec2 s = kaleido_source_centre + vec2(kaleido_look.x * f.x - kaleido_look.y * f.y,
-                                          kaleido_look.y * f.x + kaleido_look.x * f.y);
+    vec2 s = kaleido_source_centre + kaleido_source_stretch * vec2(kaleido_look.x * f.x - kaleido_look.y * f.y,
+                                                                   kaleido_look.y * f.x + kaleido_look.x * f.y);
     vec2 uv = s / resolution;
     if (kaleido_reflect == 1) uv = 1.0 - abs(1.0 - mod(uv, 2.0));
     if (kind_picture == KIND_PICTURE) return textureLod(in_picture, uv, 0.0);

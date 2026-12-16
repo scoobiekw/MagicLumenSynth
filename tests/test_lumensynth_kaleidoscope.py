@@ -208,7 +208,8 @@ def test_the_source_moves_under_mirrors_that_stay(ctx):
     """Source X/Y, turn and zoom change what the wedges show, not where they are: the drawing
     keeps its fourfold symmetry about the same centre."""
     still = render(ctx, size=(64, 64), segments=4)
-    for params in ({"source_x": 0.1, "source_y": -0.05}, {"source_rotate": 30}, {"source_zoom": 2.0}):
+    for params in ({"source_x": 0.1, "source_y": -0.05}, {"source_rotate": 30}, {"source_zoom": 2.0},
+                   {"source_zoom_x": 2.0, "source_zoom_y": 0.5}):
         moved = render(ctx, size=(64, 64), segments=4, **params)
         np.testing.assert_allclose(moved, np.rot90(moved), atol=SYMMETRY)
         assert not np.allclose(moved, still, atol=0.05), params
@@ -218,6 +219,21 @@ def test_the_source_centre_moves_with_source_x_and_y():
     c = kaleidoscope.constants(defaults(source_x=0.25, source_y=0.1, source_rotate=-90, source_zoom=0.5), (200, 100))
     assert c["kaleido_source_centre"] == pytest.approx((50.0, 60.0))     # moved right and down: read left and up
     assert c["kaleido_look"] == pytest.approx((0.0, -2.0))
+
+
+def test_source_zoom_x_and_y_stretch_the_picture_along_its_own_axes():
+    """Kaleido FX's Tex Width and Height (#589): each axis zoomed on its own, 1 the identity."""
+    assert kaleidoscope.constants(defaults(), (200, 100))["kaleido_source_stretch"] == (1.0, 1.0)
+    c = kaleidoscope.constants(defaults(source_zoom_x=2.0, source_zoom_y=0.5), (200, 100))
+    assert c["kaleido_source_stretch"] == pytest.approx((0.5, 2.0))
+
+
+def test_the_same_stretch_on_both_axes_is_source_zoom(ctx):
+    both = render(ctx, size=(64, 64), segments=5, source="quadratic", source_params=SMOOTH,
+                  source_rotate=30, source_zoom_x=2.0, source_zoom_y=2.0)
+    zoomed = render(ctx, size=(64, 64), segments=5, source="quadratic", source_params=SMOOTH,
+                    source_rotate=30, source_zoom=2.0)
+    np.testing.assert_allclose(both, zoomed, atol=BILINEAR)
 
 
 # ---------------------------------------------------------------- shapes

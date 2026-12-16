@@ -434,15 +434,21 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_ol
 
 
 def test_a_control_marked_touchosc_false_is_left_off_the_page_but_still_answers(instrument):
-    """Kaleidoscope's zoom, rotate and source spin stay Controls (#589) but have no fader."""
+    """Kaleidoscope's zoom, rotate, source position and source spin stay Controls (#589) but
+    have no fader: the rig's Texture pad is the source's stretch instead."""
     blob, _ = instrument_layout(instrument)
     off = [c["param"] for g in instrument.patch()["groups"] for c in g["controls"] if not groups.on_touchosc(c)]
-    assert {pid for _, pid in off} == {"zoom", "rotate", "source_spin"}
+    assert {pid for _, pid in off} == {"zoom", "rotate", "source_x", "source_y", "source_spin"}
     laid_out = {m["path"] for _, _, msgs, _, _ in controls(blob) for m in msgs}
     for iid, pid in off:
         address = touchosc_export.PARAM_ADDRESS.format(instance=iid, param=pid)
         assert not any(p == address or p.startswith(address + "/") for p in laid_out), address
         assert instrument.apply_control_message(address, [0.5]), address
+    texture = [c["param"] for g in instrument.patch()["groups"] for c in g["controls"] if c["id"].startswith("kaleido_texture")]
+    assert {pid for _, pid in texture} == {"source_zoom_x", "source_zoom_y"} and len(texture) == 4
+    for iid, pid in texture:                            # on the page, where the rig's Texture pad is
+        address = touchosc_export.PARAM_ADDRESS.format(instance=iid, param=pid)
+        assert any(p.startswith(address + "/") or p == address for p in laid_out), address
 
 
 def test_every_control_of_the_instrument_layout_addresses_something_in_the_patch(instrument):

@@ -4072,12 +4072,29 @@
           ]
         },
         {
+          "id": "kaleido_texture_x",
+          "name": "Texture X",
+          "param": [
+            "side_a_kaleido",
+            "source_zoom_x"
+          ]
+        },
+        {
+          "id": "kaleido_texture_y",
+          "name": "Texture Y",
+          "param": [
+            "side_a_kaleido",
+            "source_zoom_y"
+          ]
+        },
+        {
           "id": "kaleido_source_x",
           "name": "Kaleido source X",
           "param": [
             "side_a_kaleido",
             "source_x"
-          ]
+          ],
+          "touchosc": false
         },
         {
           "id": "kaleido_source_y",
@@ -4085,7 +4102,8 @@
           "param": [
             "side_a_kaleido",
             "source_y"
-          ]
+          ],
+          "touchosc": false
         },
         {
           "id": "kaleido_source_zoom",
@@ -4572,12 +4590,29 @@
           ]
         },
         {
+          "id": "kaleido_texture_x",
+          "name": "Texture X",
+          "param": [
+            "side_b_kaleido",
+            "source_zoom_x"
+          ]
+        },
+        {
+          "id": "kaleido_texture_y",
+          "name": "Texture Y",
+          "param": [
+            "side_b_kaleido",
+            "source_zoom_y"
+          ]
+        },
+        {
           "id": "kaleido_source_x",
           "name": "Kaleido source X",
           "param": [
             "side_b_kaleido",
             "source_x"
-          ]
+          ],
+          "touchosc": false
         },
         {
           "id": "kaleido_source_y",
@@ -4585,7 +4620,8 @@
           "param": [
             "side_b_kaleido",
             "source_y"
-          ]
+          ],
+          "touchosc": false
         },
         {
           "id": "kaleido_source_zoom",
