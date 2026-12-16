@@ -11,6 +11,8 @@
 $OwnCopySlots = 50
 $OwnCopyPrefix = "lumensynth-own-copy-run-"
 $OwnCopyKeepDead = [TimeSpan]::FromHours(1)   # a dead copy's folder stays this long: its self-test.json
+$OwnCopyLockSeconds = 120     # how long a run waits for another to finish starting its copy
+$OwnCopyStartSeconds = 120    # how long a run waits for its copy's page, give or take its last try (10 s idle; over 80 s on a busy PC)
 
 function Get-OwnCopySlotPorts([int]$Slot) {
     @{ Port = 8900 + $Slot; OscPort = 9200 + 2 * $Slot; FeedbackPort = 9201 + 2 * $Slot; RtpMidiPort = 5200 + 2 * $Slot; OscQueryPort = 9400 + $Slot }
@@ -126,7 +128,7 @@ function Remove-StaleOwnCopyFolders([string]$TempRoot = $env:TEMP) {
     }
 }
 
-function Enter-OwnCopyLock([int]$TimeoutSeconds = 120) {
+function Enter-OwnCopyLock([int]$TimeoutSeconds = $OwnCopyLockSeconds) {
     # One own_copy.ps1 at a time picks ports and starts its copy, so two started at once never pick
     # the same free ports before either copy has bound them.
     $m = New-Object Threading.Mutex $false, "Local\lumensynth-own-copy"
