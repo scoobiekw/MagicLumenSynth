@@ -313,10 +313,12 @@ def _start_copy(run):
     try:
         out, err = script.communicate(timeout=waits + SCRIPT_SLACK)
     except subprocess.TimeoutExpired:
-        _ps(f"$t = @(Get-OwnCopyTree {script.pid}); [array]::Reverse($t); "      # children first, as -Stop does
-            "$t | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }")
-        script.kill()
-        script.communicate()
+        try:
+            _ps(f"$t = @(Get-OwnCopyTree {script.pid}); [array]::Reverse($t); "      # children first, as -Stop does
+                "$t | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }")
+        finally:
+            script.kill()
+            script.communicate()
         raise
     return subprocess.CompletedProcess(script.args, script.returncode, out, err)
 

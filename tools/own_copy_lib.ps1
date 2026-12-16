@@ -12,7 +12,7 @@ $OwnCopySlots = 50
 $OwnCopyPrefix = "lumensynth-own-copy-run-"
 $OwnCopyKeepDead = [TimeSpan]::FromHours(1)   # a dead copy's folder stays this long: its self-test.json
 $OwnCopyLockSeconds = 120     # how long a run waits for another to finish starting its copy
-$OwnCopyStartSeconds = 120    # how long a run waits for its copy's page (10 s idle; over 80 s on a busy PC)
+$OwnCopyStartSeconds = 120    # how long a run waits for its copy's page, give or take its last try (10 s idle; over 80 s on a busy PC)
 
 function Get-OwnCopySlotPorts([int]$Slot) {
     @{ Port = 8900 + $Slot; OscPort = 9200 + 2 * $Slot; FeedbackPort = 9201 + 2 * $Slot; RtpMidiPort = 5200 + 2 * $Slot; OscQueryPort = 9400 + $Slot }

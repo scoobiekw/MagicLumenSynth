@@ -162,16 +162,15 @@ def test_a_ping_is_answered_with_its_pong(served):
 
 def test_a_peer_that_isnt_zmtp_is_dropped_and_the_server_serves_on(served):
     server, _ = served
-    sock = socket.create_connection(("127.0.0.1", server.port), timeout=5)
-    try:
+    with socket.create_connection(("127.0.0.1", server.port), timeout=5) as sock:
+        # Its greeting, read before ours goes: once it drops us with our bytes unread, Windows resets
+        # the connection and throws away whatever this hadn't read yet (#594).
+        got = b""
+        while len(got) < 64 and (part := sock.recv(64 - len(got))):
+            got += part
+        assert got[:1] == b"\xff" and len(got) == 64
         sock.sendall(b"GET / HTTP/1.1\r\n\r\n" + bytes(64))
-        got = sock.recv(64)
-    except ConnectionError:     # dropped already: it closed with our bytes unread, and on Windows that
-        got = None              # reset throws away its greeting too, if this reads late (#594)
-    if got is not None:
-        assert got[:1] == b"\xff"               # our greeting came, then it closes
-        assert until(lambda: closed(sock))
-    sock.close()
+        assert until(lambda: closed(sock))      # it closes
     assert [b[:1] for b in ask(ipad(server))] == [b"s", b"h"]
 
 
