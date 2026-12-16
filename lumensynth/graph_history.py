@@ -33,8 +33,8 @@ STRUCTURE = ("module", "version", *LAYOUT)
 
 
 def structure(patch):
-    """What of `patch` the history keeps steps of: ({id: (module, version, name, position,
-    hidden, order)}, the wires as sorted (from, to) pairs, its Groups, its Perform view)."""
+    """What of `patch` the history keeps steps of: ({id: (module, version and its LAYOUT
+    fields)}, the wires as sorted (from, to) pairs, its Groups, its Perform view)."""
     boxes = {i["id"]: tuple(_frozen(i.get(k)) for k in STRUCTURE) for i in patch.get("instances", [])}
     wires = sorted((tuple(w["from"]), tuple(w["to"])) for w in patch.get("wires", []))
     return boxes, wires, repr(groups.of(patch)), repr(perform.of(patch))
@@ -48,7 +48,7 @@ def _graph(patch):
 
 
 def _frozen(v):
-    if isinstance(v, dict):                 # performance marks
+    if isinstance(v, dict):                 # a field of its own, such as performance marks
         return tuple(sorted(v.items()))
     return tuple(v) if isinstance(v, list) else v
 

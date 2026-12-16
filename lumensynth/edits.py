@@ -48,10 +48,10 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         box added inside an opened Group).
     {"op": "group", "ids": [...]}, ungroup, show_on_group, remove_from_group, rename_control: a
         Group's record (groups.py has their forms), kept in the patch's "groups". Compile nothing.
+        rename and place take a Group's id as they take an instance's.
     {"op": "mark_for_performance", "param": [instance, parameter], "marked": true}: a parameter's
         Performance mark (performance_marks.py), kept in the instance's "performance". Compiles
         nothing; a step of the node graph's Undo.
-        rename and place take a Group's id as they take an instance's.
     {"op": "mark_library", "id": "group1", "library": {"name", "revision"}}: where the Group came
         from in the Group library (group_library.py). Compiles nothing. Every batch ends with
         groups.prune, so a Group never names an instance the patch hasn't.

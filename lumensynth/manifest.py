@@ -608,7 +608,7 @@ def _parameter(raw, where):
         raise ManifestError(f"{where}: per_item names a list an instance holds ({', '.join(ITEM_LISTS)}), "
                             f"on a plain value parameter ({pid})")
     perform = raw.get("perform", False)
-    if perform not in (True, False):
+    if not isinstance(perform, bool):
         raise ManifestError(f"{where}: a parameter's perform is true or false, not {perform!r} ({pid})")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(rate),

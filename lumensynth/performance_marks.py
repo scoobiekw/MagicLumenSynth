@@ -33,16 +33,22 @@ def overrides(raw):
     return found if isinstance(found, dict) else {}
 
 
-def is_marked(p, raw):
-    """Whether parameter `p` (a manifest Parameter) of the instance `raw` is marked."""
-    v = overrides(raw).get(p.id)
-    return v if isinstance(v, bool) else p.perform
+def _resolved(manifest, raw):
+    """The instance's overrides keyed by its module's parameter ids: matched as Manifest.parameter
+    matches one (ignoring case, a renamed parameter by its old id); one for none, left out."""
+    out = {}
+    for pid, v in overrides(raw).items():
+        p = manifest.parameter(pid) if isinstance(v, bool) else None
+        if p is not None and (pid == p.id or p.id not in out):     # its own id wins
+            out[p.id] = v
+    return out
 
 
 def marked(manifest, raw):
     """The ids of the instance's parameters marked for performance, in its module's order
     (`manifest` as the instance has it, rows grown), leaving out the ones the page hides."""
-    return [p.id for p in manifest.parameters if not p.hidden and is_marked(p, raw)]
+    found = _resolved(manifest, raw)
+    return [p.id for p in manifest.parameters if not p.hidden and found.get(p.id, p.perform)]
 
 
 def apply(patch, edit, find_instance):

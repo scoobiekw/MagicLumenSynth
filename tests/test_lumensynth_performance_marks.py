@@ -187,3 +187,26 @@ def test_a_grown_rows_parameters_are_marked_by_their_declaration(ctx):
     with make_host(ctx) as h:
         h.load_patch(chain())
         assert h.performance_marked("compositor1") == ["opacity1", "opacity2"]
+
+
+def test_a_saved_override_is_read_as_the_modules_parameter_ignoring_case():
+    raw = {"id": "pattern1", "performance": {"SPIN": False, "Pattern": True, "nope": "x"}}
+    assert performance_marks.marked(PATTERN, raw) == ["pattern", *[p for p in PATTERN_MARKED if p != "spin"]]
+
+
+def test_a_malformed_field_is_read_as_none_and_moving_a_box_still_applies(ctx):
+    with make_host(ctx) as h:
+        patch = copy.deepcopy(PATTERNS)
+        patch["instances"][1]["performance"] = ["spin"]
+        h.load_patch(patch)
+        assert h.performance_marked("left") == PATTERN_MARKED
+        h.apply_edits([{"op": "place", "id": "left", "position": [10, 10]}])
+        assert next(i for i in h.patch()["instances"] if i["id"] == "left")["position"] == [10, 10]
+
+
+def test_a_row_grown_in_the_same_batch_can_be_marked(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(chain())
+        h.apply_edits([{"op": "add_wire", "from": ["key1", "picture"], "to": ["compositor1", "layer2"]},
+                       {"op": "mark_for_performance", "param": ["compositor1", "opacity3"], "marked": False}])
+        assert h.performance_marked("compositor1") == ["opacity1", "opacity2"]

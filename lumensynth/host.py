@@ -3056,11 +3056,11 @@ class Host:
         that differ from its module's; raises ManifestError for a parameter it hasn't."""
         marking = {str(e["param"][0]).lower() for e in edits
                    if isinstance(e, dict) and e.get("op") in performance_marks.OPS}
+        wired_in, wired_out = _wired(edited.get("wires", []))
         for raw in edited["instances"]:
             if raw["id"].lower() not in marking:
                 continue
-            inst = self.graph.instances.get(raw["id"])
-            m = inst.manifest if inst is not None else self.module_of(raw)     # its rows grown
+            m = self._grown(raw, wired_in, wired_out)       # as edited: its rows grown, its items held
             for e in edits:
                 if isinstance(e, dict) and e.get("op") in performance_marks.OPS \
                         and str(e["param"][0]).lower() == raw["id"].lower() and m.parameter(e["param"][1]) is None:
@@ -3148,8 +3148,8 @@ class Host:
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
                 if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame
                     inst.extra[combine_module.FIELD] = raw[combine_module.FIELD]
-                if performance_marks.FIELD in raw:      # its Performance marks (#552)
-                    inst.extra[performance_marks.FIELD] = dict(raw[performance_marks.FIELD])
+                if performance_marks.overrides(raw):    # its Performance marks (#552)
+                    inst.extra[performance_marks.FIELD] = dict(performance_marks.overrides(raw))
                 else:
                     inst.extra.pop(performance_marks.FIELD, None)
             self._regrow_mappings(edited)
