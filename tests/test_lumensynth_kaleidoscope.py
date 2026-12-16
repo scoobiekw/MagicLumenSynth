@@ -157,8 +157,8 @@ def test_a_retired_choice_is_one_of_its_choices_and_not_its_default(tmp_path, re
 # ---------------------------------------------------------------- the pattern
 
 # A point and its mirror image come from the same texel by different floats (an angle and its
-# reflection, a rotation): one 8-bit step apart at most where a fold lands on a texel's edge, as
-# Mesa's llvmpipe shows (about 1e-4 there).
+# reflection, a rotation), so their bilinear weights can differ in the last bits: Mesa's llvmpipe
+# shows about 1e-4 where a fold lands between two texels.
 SYMMETRY = 1e-3
 
 @pytest.mark.parametrize("segments", [2, 4])
