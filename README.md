@@ -199,9 +199,10 @@ under its name, in narrow columns, and an effect's have a Bypass under them (it 
 GPU work, which a Mix at 0 doesn't). Groups of one design (the same Controls) that the
 Perform view plays get a tab per chain and per effect for each copy (A1, A2, A FX, B1, B2, B FX), but
 tabs of the same kind share one set of controls, which the tab points at its Group, as Resolume's
-`/selected` does; a control a Group lacks is greyed out. The Groups feeding their source pickers
-share Inputs pages, with a row to pick the Group; every other Group, then the Routing, get tabs in
-patch order. A Bus router outside the Groups that feeds one Group's members comes with that Group.
+`/selected` does; a control a Group lacks is greyed out. Every other Group gets a tab, in patch
+order. Over it all, a top row: a page of its own for each Group feeding the source pickers (an
+input: a camera, a deck), then Perform (the tabs and the strip), then the Routing: inputs are set
+up apart from the performance. A Bus router outside the Groups that feeds one Group's members comes with that Group.
 A number is a fader (on its `/norm` address), a choice a row of buttons, a toggle an on/off button, a
 trigger a button, and a Router's inputs are named after what feeds them; all follow MagicLumenSynth
 through feedback as the rig's layout does. Nothing is dropped for want of room; colours and text

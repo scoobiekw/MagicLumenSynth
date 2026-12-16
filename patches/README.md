@@ -256,8 +256,8 @@ Control answers at `/lumensynth/<group>/<control>`, and that the crossfader in D
 when both sides pick the same sources. The generated TouchOSC layout is `performance_instrument.tosc`
 beside it (#534): a tab row with each tab's level under it, the Master at the right under the
 Composition tab, Tap and the crossfader; one page the four chains share (A1, A2, B1, B2), one each
-the sides' effects and kaleidoscopes share, two Inputs pages, and a page each for the logo, the
-mirrors and the composition; each module's controls grouped under its name, an effect's with a
+the sides' effects and kaleidoscopes share, and a page each for the logo, the mirrors and the
+composition; over them a top row with a page for each input; each module's controls grouped under its name, an effect's with a
 Bypass.
 
 ## `dmx_pixel_map.json`: DMX In: a console's pixel map as light

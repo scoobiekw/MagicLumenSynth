@@ -226,10 +226,14 @@ def patch_layout(host):
     return data, info
 
 
+def perform_group(blob):
+    """Perform (scoobiekw/MagicLumenSynth#534): the top row's page holding the pages and the strip."""
+    return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == "perform")
+
+
 def strip(blob):
-    """The controls on the strip (scoobiekw/MagicLumenSynth#534), in order: the root's own, not a
-    page's, nor the tab row."""
-    return [prop(n, "name") for n in tree(blob).find("node").findall("children/node")
+    """The controls on the strip (#534), in order: Perform's own, not a page's, nor the tab row."""
+    return [prop(n, "name") for n in perform_group(blob).findall("children/node")
             if n.get("type") in ("FADER", "BUTTON", "RADIO") and prop(n, "name") != "tabs"]
 
 
@@ -251,7 +255,7 @@ def test_the_patch_layout_holds_the_routing_basics_the_perform_view_and_the_grou
     # the user's ask: each Bus router's and Matrix's basic controls, then only what the show picked
     blob, info = patch_layout(host)
     basics = 2 * len(touchosc_export.BUS_BASICS)                        # the rig's two Bus routers
-    assert (info["laid_out"], info["left_out"], info["pages"]) == (basics, [], ["Routing"])
+    assert (info["laid_out"], info["left_out"], info["pages"], info["top"]) == (basics, [], [], ["Routing"])
     named = [n for t, n, _, _, _ in controls(blob) if t in ("BUTTON", "RADIO", "FADER")]
     assert not any(n.startswith("mixer_") for n in named)               # no Mixer unless picked
     iid, pid = picked_for_the_show(host)
@@ -364,22 +368,29 @@ def everything_picked(h):
 
 
 def pages(blob):
-    """The pages: the root's Groups, page1, page2, ... (the tab row shows one at a time)."""
-    return [n for n in tree(blob).find("node").findall("children/node") if n.get("type") == "GROUP"]
+    """Perform's pages, page1, page2, ... (its tab row shows one at a time)."""
+    return [n for n in perform_group(blob).findall("children/node") if n.get("type") == "GROUP"]
+
+
+def top_pages(blob):
+    """The top row's pages beside Perform (the inputs', Routing's): the root's Groups."""
+    return [n for n in tree(blob).find("node").findall("children/node")
+            if n.get("type") == "GROUP" and prop(n, "name") != "perform"]
 
 
 def text_of(n):
     return next(v.findtext("default") for v in n.findall("values/value") if v.findtext("key") == "text")
 
 
-def tab_row(blob):
-    """The tab row's steps: (text, page name, t, n), as TAB_SCRIPT reads them from its tag."""
-    root = tree(blob).find("node")
-    tabs = next(n for n in root.findall("children/node") if prop(n, "name") == "tabs")
-    texts = {prop(n, "name"): text_of(n) for n in root.findall("children/node") if n.get("type") == "LABEL"}
+def tab_row(blob, name="tabs"):
+    """A tab row's steps: (text, page name, t, n), as TAB_SCRIPT reads them from its tag: Perform's
+    ("tabs") or the top one ("top")."""
+    parent = perform_group(blob) if name == "tabs" else tree(blob).find("node")
+    tabs = next(n for n in parent.findall("children/node") if prop(n, "name") == name)
+    texts = {prop(n, "name"): text_of(n) for n in parent.findall("children/node") if n.get("type") == "LABEL"}
     steps = [w.split(":") for w in prop(tabs, "tag").split()[1:]]
     assert len(steps) == int(prop(tabs, "steps"))
-    return [(texts[f"tabs_{k + 1}"], page, int(t), int(n)) for k, (page, t, n) in enumerate(steps)]
+    return [(texts[f"{name}_{k + 1}"], page, int(t), int(n)) for k, (page, t, n) in enumerate(steps)]
 
 
 def played(page):
@@ -395,10 +406,11 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_ol
     blob, info = instrument_layout(instrument)
     assert info["laid_out"] == len(everything_picked(instrument)) and info["left_out"] == []
     assert info["pages"] == ["A1", "A2", "A FX", "A Kaleido", "B1", "B2", "B FX", "B Kaleido", "Logo", "Mirrors",
-                             "Inputs", "Inputs 2", "Composition"]   # as the rig's tabs; the master's last
+                             "Composition"]                  # as the rig's Resolume tabs; the master's last
+    assert info["top"] == ["Blow", "Squish", "PTZ", "Deck 1", "Deck 2", "Clip", "FX loop"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
-    assert info["controls"] == len(list(tree(blob).iter("node"))) < 450    # the hand-made one warned at 884
+    assert info["controls"] == len(list(tree(blob).iter("node"))) < 700    # the hand-made one warned at 884
 
 
 def test_every_control_of_the_instrument_layout_addresses_something_in_the_patch(instrument):
@@ -447,27 +459,26 @@ def test_one_set_of_controls_follows_the_tab_row_across_the_sides_chains(instrum
     assert not any(a.startswith("/lumensynth/side_a_blend/crossfade") for a in flat)   # on the strip instead
 
 
-def test_the_inputs_share_a_page_and_a_control_one_lacks_is_greyed_out_for_it(instrument):
-    """The input Groups share two pages, a Group row on each picking the Group (SELECT_SCRIPT, which
-    also moves the other page's); a tab doesn't repick it. Controls meet by name (one Group's On
-    air is another's Program)."""
+def test_each_input_has_a_page_of_its_own_on_the_top_row_as_the_rigs_outer_pager(instrument):
+    """As the rig's Blow, Squish and PTZ pages beside its Resolume page: the top row picks an
+    input's page (full height, nothing shared, no picker to keep in mind) or Perform, shown at the
+    start; an input's page holds its own Group's controls alone."""
     blob, _ = instrument_layout(instrument)
-    tabs = tab_row(blob)
-    inputs = [(page, t, n) for text, page, t, n in tabs if text.startswith("Inputs")]
-    assert inputs == [("page6", 1, 1), ("page7", 1, 1)]
-    page = next(p for p in pages(blob) if prop(p, "name") == "page6")
-    selector = next(n for n in page.findall("children/node") if (prop(n, "tag") or "").startswith("targets"))
-    assert prop(selector, "tag") == "targets page6 page7"
-    steps = [text_of(n) for n in page.findall("children/node")
-             if (prop(n, "name") or "").removeprefix(prop(selector, "name") + "_").isdigit()]
-    assert steps == ["Blow", "Squish", "PTZ", "Deck 1", "Deck 2", "Clip", "FX loop"]
-    every = {prop(n, "name"): n for p in pages(blob) if prop(p, "name") in ("page6", "page7") for n in played(p)}
-    pan = next(n for name, n in every.items() if name.endswith("_pan"))
-    assert prop(pan, "tag") == "0010000" and prop(pan, "interactive") == "0"     # PTZ's alone; Blow first
-    program = next(n for name, n in every.items() if name.endswith("_program"))
-    sources = [a.rsplit("/", 1)[0] for a in prop(program, "tag").split()[1].split("|")]
-    assert sources == ["/lumensynth/blow_router", "/lumensynth/squish_router", "/lumensynth/ptz_router",
-                       "-", "-", "-", "/lumensynth/loop_send"]     # one Group's On air, another's Program
+    top = tab_row(blob, "top")
+    assert [text for text, _, _, _ in top] == ["Blow", "Squish", "PTZ", "Deck 1", "Deck 2", "Clip", "FX loop", "Perform"]
+    root = tree(blob).find("node")
+    radio = next(n for n in root.findall("children/node") if prop(n, "name") == "top")
+    shown = int(next(v.findtext("default") for v in radio.findall("values/value") if v.findtext("key") == "x"))
+    assert top[shown][1] == "perform" and prop(perform_group(blob), "visible") != "0"
+    by_name = {prop(p, "name"): p for p in top_pages(blob)}
+    assert set(by_name) == {page for _, page, _, _ in top[:-1]}
+    ptz = by_name[top[2][1]]
+    assert prop(ptz, "visible") == "0" and frame(ptz)[3] == touchosc_export.SIZE[1] - touchosc_export.TOP
+    addresses = {a for n in played(ptz) for a in paths(n)}
+    assert {"/lumensynth/ptz_ptz/pan/norm", "/lumensynth/ptz_router/program"} <= addresses
+    assert {a.split("/")[2] for a in addresses} <= set(next(g for g in instrument.patch()["groups"]
+                                                            if g["id"] == "ptz")["members"])   # its own alone
+    assert all(len(n.findall("messages/osc")) <= 2 for n in played(ptz))       # one target: no blocks
 
 
 def test_a_router_row_names_each_input_after_what_feeds_it(instrument):
@@ -482,7 +493,7 @@ def test_the_strip_holds_the_perform_view_tap_and_room_for_later_tickets(instrum
     its FX and kaleidoscope mixes, the logo, the mirrors), the Master tall at the right under the
     composition's tab, the crossfader along the bottom by Tap."""
     blob, _ = instrument_layout(instrument)
-    root = tree(blob).find("node")
+    root = perform_group(blob)
     nodes = {prop(n, "name"): n for n in root.findall("children/node")}
     texts = {k: text for k, (text, _, _, _) in enumerate(tab_row(blob))}
     tab_x = {text: frame(nodes[f"tabs_{k + 1}"]) for k, text in texts.items()}
@@ -497,6 +508,7 @@ def test_the_strip_holds_the_perform_view_tap_and_room_for_later_tickets(instrum
     mx, _, mw, mh = frame(nodes["comp_opacity1"])                      # the Master: under Composition, the last
     x, _, w, _ = tab_x["Composition"]
     assert x <= mx and mx + mw <= x + w and mh > 200 and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
+    assert frame(root) == (0, touchosc_export.TOP, touchosc_export.SIZE[0], touchosc_export.SIZE[1] - touchosc_export.TOP)
     assert strip(blob)[-4:] == ["comp_opacity1", "crossfader_mode", "tap", "crossfader_crossfade"]
     reserved = [n for n in nodes if n.startswith("reserved")]
     assert len(reserved) == 5                                           # ×2, ÷2, Resync (#532); looks A, B (#528)
@@ -534,7 +546,10 @@ def test_no_control_overlaps_another_or_leaves_its_page(instrument):
     blob, _ = instrument_layout(instrument)
     root = tree(blob).find("node")
     w, h = touchosc_export.SIZE
-    for parent, (pw, ph) in [(root, (w, h))] + [(p, (w, touchosc_export.PAGE_H)) for p in pages(blob)]:
+    full = h - touchosc_export.TOP
+    for parent, (pw, ph) in ([(root, (w, touchosc_export.TOP)), (perform_group(blob), (w, full))]
+                             + [(p, (w, touchosc_export.PAGE_H)) for p in pages(blob)]
+                             + [(p, (w, full)) for p in top_pages(blob)]):
         boxes = [frame(n) for n in parent.findall("children/node") if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY")]
         for x, y, bw, bh in boxes:
             assert 0 <= x and x + bw <= pw and 0 <= y and y + bh <= ph
