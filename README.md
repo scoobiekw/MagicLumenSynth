@@ -187,14 +187,19 @@ a checkout it is `lumensynth/touchosc/MagicLumenSynth.tosc`. Open it in TouchOSC
 and send it to the tablet with TouchOSC's editor sync, or copy the file to the tablet.
 
 **A layout for your own patch.** File > Export TouchOSC layout for this patch writes one for the
-patch that is running: each Bus router's Program and Preview inputs, Take and Quantize, and each
-Matrix's input for each output, Take, Use take and Quantize; then the parameters in its Perform view
-(right-click a parameter > Show in Perform view), in their order; then the Controls each Group
-shows (right-click > Show on Group). Nothing else. Each is one row: a fader for
-a number (on its `/norm` address), a row of buttons for a choice, an on/off button for a toggle and
-a button for a trigger, following MagicLumenSynth through feedback as the rig's layout does. Colours
-and text have no control on it; it says what it left out. Right-click any parameter > Copy OSC
-address for one to add by hand.
+patch that is running, sized for one iPad in landscape. Along the bottom, a strip that stays on
+screen: the parameters in its Perform view (right-click a parameter > Show in Perform view), in their
+order, the first number full width (a crossfader), and Tap. Above it, pages: the Controls each
+Group shows (right-click > Show on Group), and each Bus router's Program and Preview inputs, Take
+and Quantize and each Matrix's input for each output, Take, Use take and Quantize. Groups of one
+design (the same Controls) that the Perform view plays share one page, with a row to pick which
+Group it plays (side A, side B); the Groups feeding their source pickers share an Inputs page the
+same way; every other Group, then the Routing, fill pages in patch order. A Bus router outside the
+Groups that feeds one Group's members comes with that Group. A number is a fader (on its `/norm`
+address), a choice a row of buttons, a toggle an on/off button, a trigger a button, and a Router's
+inputs are named after what feeds them; all follow MagicLumenSynth through feedback as the rig's
+layout does. Nothing is dropped for want of room; colours and text have no control on it, and it
+says what it left out. Right-click any parameter > Copy OSC address for one to add by hand.
 
 **Ports.** In TouchOSC, under **Connections → OSC**, set connection 1 to **UDP**, Host = the IP
 address of the computer running MagicLumenSynth, Send Port = **9010**, Receive Port = **9011**.

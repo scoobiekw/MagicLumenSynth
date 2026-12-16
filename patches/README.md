@@ -254,7 +254,8 @@ Kuwahara Paint, pan and zoom) and `mirrors` (three Geometry mirrors, each over a
 `tests/test_lumensynth_performance_instrument.py` checks the sides are one design, every Group
 Control answers at `/lumensynth/<group>/<control>`, and that the crossfader in Difference is black
 when both sides pick the same sources. The generated TouchOSC layout is `performance_instrument.tosc`
-beside it (one page: Bus router and Matrix rows only; #534 pages it).
+beside it (#534): the Perform view on a strip with Tap, a page both sides share, an Inputs page and
+a page for the logo, the composition and the mirrors.
 
 ## `dmx_pixel_map.json`: DMX In: a console's pixel map as light
 

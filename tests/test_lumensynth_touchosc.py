@@ -24,6 +24,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import bundled  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.window import WindowApi  # noqa: E402
@@ -86,17 +87,21 @@ def controls(blob=None):
 
 
 def rows(blob=None):
-    """The rows of choices: (address, kind, choices). A row of a Router's inputs ("inputs") also
-    names the address that gives their count, and grows and shrinks to it."""
+    """The rows of choices: (address, kind, choices), one per address. A row of a Router's inputs
+    ("inputs") also names the address that gives their count, and grows and shrinks to it. A row on
+    a page shared by several Groups (#534) has one address per Group, "a1|a2|..." ("-" for a Group
+    without it); a shared page's selector ("targets") picks the Group and sends nothing."""
     out = []
     for type_, name, _, tag, script in controls(blob):
         if type_ == "RADIO":
+            if tag == "targets":
+                continue
             kind, address, *choices = tag.split()
             assert kind in ("names", "numbers", "inputs") and "onReceiveOSC" in script, name
             if kind == "inputs":
                 choices = choices[1:]
             assert len(choices) == int(prop_of(name, "steps", blob)), name
-            out.append((address, kind, choices))
+            out += [(a, kind, choices) for a in address.split("|") if a != "-"]
     return out
 
 
@@ -220,6 +225,12 @@ def patch_layout(host):
     return data, info
 
 
+def strip(blob):
+    """The controls on the strip (scoobiekw/MagicLumenSynth#534), in order: the root's own, not a page's."""
+    return [prop(n, "name") for n in tree(blob).find("node").findall("children/node")
+            if n.get("type") in ("FADER", "BUTTON", "RADIO")]
+
+
 SHOW = [("routera", "program"), ("routera", "take"), ("routera", "quantize"), ("routerb", "take"),
         ("mixer", "crossfade"), ("mixer", "auto"), ("mixer", "bypass")]
 
@@ -238,14 +249,14 @@ def test_the_patch_layout_holds_the_routing_basics_the_perform_view_and_the_grou
     # the user's ask: each Bus router's and Matrix's basic controls, then only what the show picked
     blob, info = patch_layout(host)
     basics = 2 * len(touchosc_export.BUS_BASICS)                        # the rig's two Bus routers
-    assert info == {"laid_out": basics, "left_out": []}
+    assert (info["laid_out"], info["left_out"], info["pages"]) == (basics, [], ["Routing"])
     named = [n for t, n, _, _, _ in controls(blob) if t in ("BUTTON", "RADIO", "FADER")]
     assert not any(n.startswith("mixer_") for n in named)               # no Mixer unless picked
     iid, pid = picked_for_the_show(host)
     host.apply_edits([{"op": "show_in_perform", "param": [iid, pid]}])     # in both: laid out once
     blob, info = patch_layout(host)
     shown = [p for p in SHOW if p[1] not in ("program", "take", "quantize")]      # routera's: already basics
-    assert info == {"laid_out": basics + len(shown) + 1, "left_out": []}
+    assert (info["laid_out"], info["left_out"]) == (basics + len(shown) + 1, [])
     named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
     assert f"{iid}_{pid}" in named and "mixer_crossfade" in named
 
@@ -293,9 +304,10 @@ def test_with_a_perform_view_the_patch_layout_is_its_entries_in_order_and_leaves
                       {"op": "show_in_perform", "param": ["routera", "take"]},
                       {"op": "show_in_perform", "param": ["mixer", "bypass"]}])
     blob, info = patch_layout(host)
-    assert info == {"laid_out": 2 * len(touchosc_export.BUS_BASICS) + 2, "left_out": []}   # routera's Take: a basic
+    assert (info["laid_out"], info["left_out"]) == (2 * len(touchosc_export.BUS_BASICS) + 2, [])  # routera's Take: a basic
     named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
-    assert named[-2:] == ["mixer_crossfade", "mixer_bypass"] and named.count("routera_take") == 1
+    assert strip(blob) == ["mixer_crossfade", "routera_take", "mixer_bypass", "tap"]   # the Perform view's, in order
+    assert named.count("routera_take") == 1                                          # on the strip, not its page too
     assert prop_of("mixer_bypass", "buttonType", blob) == "2"          # on/off, following the host
     labels = [n for n in tree(blob).iter("node") if prop(n, "name") == "mixer_crossfade_name"]
     assert labels and "Fade" in ET.tostring(labels[0], encoding="unicode")
@@ -315,6 +327,146 @@ def test_a_take_button_blinks_while_its_take_waits_in_both_layouts(host):
             assert "onReceiveOSC" in script and "/pending" in script
     host.apply_control_message("/lumensynth/routera/take", [])
     assert dict(host.controls())["/lumensynth/routera/take/pending"] == [1]
+
+
+# --- The performance instrument on one iPad (scoobiekw/MagicLumenSynth#534)
+
+INSTRUMENT = "Performance instrument: two sides, a crossfader and mirrors"
+
+
+def no_devices(system, name, options, receives):
+    raise LookupError(f"no {system} source in the tests")
+
+
+@pytest.fixture
+def instrument(ctx, tmp_path):
+    with Host((W, H), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(tmp_path)) as h:
+        h.load_patch(bundled.read(INSTRUMENT))
+        h.set_time(0.1)
+        h.run_frame()
+        yield h
+
+
+def instrument_layout(h):
+    return touchosc_export.for_patch(h.patch(), dict(h.graph.instances), "Performance instrument")
+
+
+def everything_picked(h):
+    """What the old one-page export picked (#398): every Bus router's basics, the Perform view, the Groups' Controls."""
+    patch = h.patch()
+    out = {tuple(e["param"]) for e in patch["perform"]}
+    out |= {tuple(c["param"]) for g in patch["groups"] for c in g["controls"]}
+    out |= {(i["id"], p) for i in patch["instances"] for p in touchosc_export.basics(h.graph.instances[i["id"]])}
+    return out
+
+
+def pages(blob):
+    return tree(blob).find("node").find("children/node[@type='PAGER']").findall("children/node")
+
+
+def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_old_layouts_count(instrument):
+    blob, info = instrument_layout(instrument)
+    assert info["laid_out"] == len(everything_picked(instrument)) and info["left_out"] == []
+    assert info["pages"] == ["Side A / Side B", "Inputs", "Logo · Composition · Mirrors"]
+    assert [prop(p, "tabLabel") for p in pages(blob)] == info["pages"]
+    assert info["controls"] == len(list(tree(blob).iter("node"))) < 500    # the hand-made one warned at 884
+
+
+def test_every_control_of_the_instrument_layout_addresses_something_in_the_patch(instrument):
+    """Every message any control can send (whichever Group a shared page plays) is one the patch
+    answers, and every one it follows is in feedback."""
+    blob, _ = instrument_layout(instrument)
+    fed = dict(instrument.controls())
+    for _, name, msgs, _, _ in controls(blob):
+        for m in msgs:
+            if m["receive"]:
+                assert m["path"] in fed, (name, m["path"])
+            if m["send"]:
+                for v in (m["args"][0] if m["args"] else [None]):
+                    assert instrument.apply_control_message(m["path"], [] if v is None else [v]), (name, m["path"])
+    for address, kind, choices in rows(blob):
+        assert address in fed, address
+        for choice in choices:
+            assert instrument.apply_control_message(address, [sent(kind, choice)]), (address, choice)
+
+
+def test_the_two_sides_share_one_page_design_its_selector_picking_the_side(instrument):
+    """One page plays side A or side B: each control has one block of messages per side, the
+    side B block side A's with side_b for side_a, and only side A's enabled until the selector
+    (SELECT_SCRIPT) picks; its source pickers (outside the Groups) come with it."""
+    blob, _ = instrument_layout(instrument)
+    page = pages(blob)[0]
+    selector = next(n for n in page.findall("children/node") if prop(n, "tag") == "targets")
+    assert prop(selector, "steps") == "2" and "notify" in prop(selector, "script")
+    played = [n for n in page.findall("children/node") if n.get("type") in ("FADER", "BUTTON", "RADIO") and n is not selector]
+    assert len(played) > 40
+    addresses = set()
+    for n in played:
+        msgs = n.findall("messages/osc")
+        assert len(msgs) % 2 == 0 and "onReceiveNotify" in prop(n, "script"), prop(n, "name")
+        half = len(msgs) // 2
+        paths = ["".join(p.findtext("value") for p in m.findall("path/partial")) for m in msgs]
+        assert [p.replace("/side_a", "/side_b") for p in paths[:half]] == paths[half:], prop(n, "name")
+        assert [m.findtext("enabled") for m in msgs] == ["1"] * half + ["0"] * half, prop(n, "name")
+        addresses |= set(paths)
+    assert {"/lumensynth/side_a_src1/program", "/lumensynth/side_b_src2/take"} <= addresses
+    assert not any(a.startswith("/lumensynth/side_a_blend/crossfade") for a in addresses)   # on the strip instead
+
+
+def test_the_inputs_share_a_page_and_a_control_one_lacks_is_greyed_out_for_it(instrument):
+    blob, _ = instrument_layout(instrument)
+    page = pages(blob)[1]
+    selector = next(n for n in page.findall("children/node") if prop(n, "tag") == "targets")
+    names = [prop(n, "name") for n in page.findall("children/node")]
+    steps = [next(v.findtext("default") for v in n.findall("values/value") if v.findtext("key") == "text")
+             for n in page.findall("children/node")
+             if (prop(n, "name") or "").removeprefix(prop(selector, "name") + "_").isdigit()]
+    assert steps == ["Blow", "Squish", "PTZ", "Deck 1", "Deck 2", "Clip", "FX loop"]
+    pan = next(n for n in page.findall("children/node") if prop(n, "name") == "page2_pan")
+    assert prop(pan, "tag") == "0010000" and prop(pan, "interactive") == "0"     # PTZ's alone; Blow first
+    assert "page2_red" in names
+
+
+def test_a_router_row_names_each_input_after_what_feeds_it(instrument):
+    blob, _ = instrument_layout(instrument)
+    texts = {prop(n, "name"): next(v.findtext("default") for v in n.findall("values/value") if v.findtext("key") == "text")
+             for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
+    assert [texts[f"page1_router1_program_{i}"] for i in range(1, 8)] == \
+        ["Blow", "Squish", "PTZ", "Deck 1", "Deck 2", "Clip", "FX loop"]
+
+
+def test_the_strip_holds_the_perform_view_tap_and_room_for_later_tickets(instrument):
+    blob, _ = instrument_layout(instrument)
+    assert strip(blob) == ["crossfader_crossfade", "crossfader_mode", "side_a_blend_crossfade", "side_b_blend_crossfade",
+                           "comp_opacity2", "mirror1_mix_crossfade", "tap"]
+    root = tree(blob).find("node")
+    reserved = [prop(n, "name") for n in root.findall("children/node") if (prop(n, "name") or "").startswith("reserved")]
+    assert len(reserved) == 5                                           # ×2, ÷2, Resync (#532); looks A, B (#528)
+    pager = root.find("children/node[@type='PAGER']")
+    bottom = float(pager.find("properties/property[key='frame']/value/y").text) + float(
+        pager.find("properties/property[key='frame']/value/h").text)
+    for n in root.findall("children/node"):
+        if n is not pager:
+            assert float(n.find("properties/property[key='frame']/value/y").text) >= bottom, prop(n, "name")
+
+
+def frame(n):
+    v = n.find("properties/property[key='frame']/value")
+    return tuple(float(v.findtext(k)) for k in "xywh")
+
+
+def test_no_control_overlaps_another_or_leaves_its_page(instrument):
+    blob, _ = instrument_layout(instrument)
+    root = tree(blob).find("node")
+    w, h = touchosc_export.SIZE
+    page_h = touchosc_export.PAGER_H - touchosc_export.TABBAR
+    for parent, (pw, ph) in [(root, (w, h))] + [(p, (w, page_h)) for p in pages(blob)]:
+        boxes = [frame(n) for n in parent.findall("children/node") if n.get("type") in ("FADER", "BUTTON", "RADIO")]
+        for x, y, bw, bh in boxes:
+            assert 0 <= x and x + bw <= pw and 0 <= y and y + bh <= ph
+        for i, a in enumerate(boxes):
+            for b in boxes[i + 1:]:
+                assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
 
 
 def test_the_app_serves_the_patch_layout(tmp_path):

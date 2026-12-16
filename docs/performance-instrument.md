@@ -84,7 +84,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | Movement in time with the tempo | **Modulators**: LFOs synced from 1/16 beat to 16 bars, ×2/÷2 on rates (#279) | Partial: no "once" shape, no restart on the bar |
 | Recalling a look | Per-instance Presets | Missing at the Group level |
 | Tap to Pulse | Tap moves Link peers; Pulse is a clock source | Partial: see 4.7 |
-| The TouchOSC layout | **Export TouchOSC layout for this patch** (#79, #398): one 1024×768 page | Partial: no pages, labels fixed at export |
+| The TouchOSC layout | **Export TouchOSC layout for this patch** (#79, #398, #534): a strip and pages for one iPad, shared pages for copies of a design | Partial: labels fixed at export (#526) |
 
 ## 3. Decisions
 
@@ -213,7 +213,12 @@ One standard iPad, landscape. Built from the patch, never edited by hand:
 - controls of one design (side A and side B) share one page design, so the count stays down;
 - labels from feedback (4.3), so a swapped chain relabels itself.
 
-The export gains pages and the strip; today it writes one page and drops what doesn't fit.
+Built (#534): the strip is the Perform view, Tap, and room kept for ×2, ÷2 and resync (#532) and
+the looks (#528). The sides share one page whose selector picks side A or B (each control carries
+one block of OSC messages per side and plays the picked side's); the inputs share one the same
+way; logo, composition and mirrors fill the last. The instrument patch lays out all 269 of its
+controls in 412 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named
+after its control, for #526 to drive.
 
 ## 5. Build order
 
