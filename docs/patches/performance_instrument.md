@@ -79,7 +79,7 @@ as a Resolume composition: its two sources (layers 1 and 2 of its Compositor, ov
 with a blend mode), then the effects (`fx`: the FX mix lays the effects' picture over what is
 beneath it) and the kaleidoscope (its mix). The **Perform view** holds the strip the TouchOSC
 layout keeps on screen, each level named after the tab it sits under: the crossfader and its
-blend; A1, A2, A FX, A Kaleido and the same for B; Logo; Mirrors (the first mirror); and Master,
+blend (the blend, a choice of the composition's Group, is laid out on its page); A1, A2, A FX, A Kaleido and the same for B; Logo; Mirrors (the first mirror); and Master,
 the composition's level of the crossfader's picture (the logo stays over it).
 
 ## Why it's built that way

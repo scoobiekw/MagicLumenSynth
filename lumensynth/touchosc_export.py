@@ -27,6 +27,7 @@ from . import matrix
 from . import perform
 from . import routers
 from .bus_router import is_bus_router
+from .host import BPM_ADDRESS
 from .host import PARAM_ADDRESS
 from .host import PENDING
 from .host import ROUTER_INPUTS
@@ -45,13 +46,13 @@ CHOICE_SCRIPT = """\
 -- (up to MAX), and shows and spreads its step labels, named <row>_1 .. <row>_<MAX>, to match.
 -- On a page shared by several Groups (MagicLumenSynth#534) an address is one per Group,
 -- "a1|a2|...", "-" for a Group without it, and its OSC messages come in one block per Group:
--- the tab row notifies "target" {t, n}, and the row follows Group t's address alone.
+-- the tab row notifies "target" {t, n}, and the row follows Group t's address alone, hidden
+-- for a Group without it.
 local MAX = %(max)d
 local kind, address, count, choices = nil, nil, nil, {}
 local addresses, counts, active = {}, {}, 1
 local quiet = false
 local current = nil
-local shade = nil
 
 local function split(word)
   local out = {}
@@ -105,6 +106,20 @@ local function resize(n)
   if current ~= nil then select(current) end
 end
 
+local function show(on)                 -- a row a Group lacks: hidden, with its labels
+  self.visible = on
+  local l = self.parent:findByName(self.name .. "_name")
+  if l ~= nil then l.visible = on end
+  local n = #choices
+  if kind == "inputs" then n = MAX end
+  for i = 1, n do
+    local key = choices[i]
+    if kind == "inputs" then key = tostring(i) end
+    local s = self.parent:findByName(self.name .. "_" .. key)
+    if s ~= nil then s.visible = on and (kind ~= "inputs" or i <= #choices) end
+  end
+end
+
 function init()
   parse()
 end
@@ -118,9 +133,7 @@ function onReceiveNotify(key, value)
   parse()
   for i = 1, #msgs do msgs[i].enabled = address ~= nil and math.floor((i - 1) / per) + 1 == t end
   current = nil
-  if shade == nil then shade = self.color end
-  self.interactive = address ~= nil
-  if address ~= nil then self.color = shade else self.color = Color(shade.r, shade.g, shade.b, 0.2) end
+  show(address ~= nil)
 end
 
 function onValueChanged(key)
@@ -152,11 +165,8 @@ TARGET_SCRIPT = """\
 -- A control on a page shared by several Groups (MagicLumenSynth#534): its OSC messages come in
 -- one block per Group, and the tab row notifies "target" {t, n}: block t is enabled,
 -- the rest not, so it sends to and follows Group t alone. The tag marks the Groups that have
--- this control, a "1" each: for one that hasn't, it is greyed out and takes no touches.
--- A script after this one may define retargeted(), called after each change, and own_colour(),
--- its colour when not blinking (a Take's), so a first change mid-blink keeps the right shade.
-local shade = nil
-
+-- this control, a "1" each: for one that hasn't, it is hidden, with its name.
+-- A script after this one may define retargeted(), called after each change (a Take's blink).
 function onReceiveNotify(key, value)
   if key ~= "target" then return end
   local t, n = value[1], value[2]
@@ -164,9 +174,11 @@ function onReceiveNotify(key, value)
   local per = #msgs / n
   local has = string.sub(self.tag, t, t) == "1"
   for i = 1, #msgs do msgs[i].enabled = has and math.floor((i - 1) / per) + 1 == t end
-  if shade == nil then shade = (own_colour ~= nil and own_colour()) or self.color end
-  self.interactive = has
-  if has then self.color = shade else self.color = Color(shade.r, shade.g, shade.b, 0.2) end
+  self.visible = has
+  for _, suffix in ipairs({"_name", "_label"}) do
+    local l = self.parent:findByName(self.name .. suffix)
+    if l ~= nil then l.visible = has end
+  end
   if retargeted ~= nil then retargeted() end
 end
 """
@@ -260,9 +272,6 @@ function retargeted()
   armed = false
 end
 
-function own_colour()
-  return base
-end
 """
 
 COLOURS = {"a": (0.10, 0.55, 0.60), "b": (0.50, 0.30, 0.70), "mixer": (0.85, 0.50, 0.15),
@@ -439,7 +448,11 @@ TAB_Y, TAB_H = 344, 36                  # the tab row
 LEVEL_Y, LEVEL_H = 388, 172             # the levels, each under its tab
 LINES_Y = 566                           # two lines under the levels: the Perform view's rows, then the looks
 BOTTOM_Y, BOTTOM_H = 660, 60            # the crossfader's row
-LINE_H, NAME_W, STEP_MIN = 40, 84, 48   # a row of choices: its height, its name's width, its narrowest step
+LINE_H, NAME_W, STEP_MIN = 40, 84, 40   # a row of choices: its height, its name's width, its narrowest step
+PAIR_H = LINE_H + 3 + LINE_H // 2       # a Router's Program with its Preview under it, half height, as the rig's
+TAKE_W = 72                             # a Router's Take beside them
+INNER_STEP = 36                         # the narrowest step of a row inside its group's cluster (Mirror)
+XY_MIN = 150                            # an XY pad's least width, counting a cluster's room
 FULL_STEPS = 9                          # a source picker of this many inputs or more takes a whole line
 PITCH, FADER_W, LABEL_H = 48, 30, 20    # a vertical fader's column, its width, its name under it
 BUTTON = 40
@@ -736,49 +749,96 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
     didn't fit); an item is ("row" | "fader" | "button", slot), ("xy", x slot, y slot),
     ("head", first slot) or ("bypass", slot)."""
     items = _items(slots)
-    rows = [it for it in items if it[0] == "row"]
-    body = [it for it in items if it[0] != "row"]
-    lines, placed, rest = [], [], []
+    room = {}                                       # a cluster's own width: its columns, an XY pad's
+    for it in items:
+        if it[0] in ("fader", "xy", "button"):
+            room[_member(it[1])] = room.get(_member(it[1]), 0) + (XY_MIN if it[0] == "xy" else PITCH)
+    drawn = {m for m, w in room.items() if any(it[0] == "xy" and _member(it[1]) == m for it in items)}
+    drawn |= {_member(it[1]) for it in items if it[0] == "row" and _member(it[1]) in room
+              and NAME_W + len(_steps(it[1])) * INNER_STEP <= room[_member(it[1])]}
+    # rows inside their cluster: a geometry cluster's (an XY pad's), as the rig's, and any that fit it
+    rows = [it for it in items if it[0] == "row" and _member(it[1]) not in drawn]     # the rest: in their cluster
+    on_top = {_member(it[1]) for it in rows}
+    bodied = {_member(it[1]) for it in items if it[0] in ("fader", "xy")}
+    takes = [it for it in items if it[0] == "button" and _member(it[1]) in on_top and _member(it[1]) not in bodied]
+    body = [it for it in items if not (it[0] == "row" and _member(it[1]) not in drawn) and it not in takes]
+
+    def targets(slot):
+        return [None if ip is None else ip[0].id for ip in slot.params]
+    under = {}                                      # a Router's Preview under its Program, half height, unnamed
     for it in rows:
-        w = _row_width(it[1], width)
-        line = next((ln for ln in lines if ln[0] + w <= width), None)
+        if it[1].present[0][1].id == "program":
+            pv = next((r for r in rows if r[1].present[0][1].id == "preview" and targets(r[1]) == targets(it[1])), None)
+            if pv is not None:
+                under[id(it)] = pv
+    paired = {id(pv) for pv in under.values()}
+    line_items = []
+    for it in rows:
+        if id(it) in paired:
+            continue
+        line_items.append((it, _row_width(it[1], width), PAIR_H if id(it) in under else LINE_H))
+        for t in takes:                             # its Take beside it
+            if _member(t[1]) == _member(it[1]) and t not in [x[0] for x in line_items]:
+                if not any(_member(r[1]) == _member(it[1]) for r in rows[rows.index(it) + 1:] if id(r) not in paired):
+                    line_items.append((t, TAKE_W, LINE_H))
+    lines, placed, rest = [], [], []
+    for it, w, h in line_items:
+        line = next((ln for ln in lines if ln["x"] + w <= width), None)
         if line is None:
-            if (len(lines) + 1) * (LINE_H + GAP) > height - MIN_BODY * bool(body):
-                rest.append(it)
+            if sum(ln["h"] + GAP for ln in lines) + h + GAP > height - MIN_BODY * bool(body):
+                rest += [it] + ([under[id(it)]] if id(it) in under else [])
                 continue
-            line = [0, len(lines)]
+            line = {"x": 0, "h": 0, "items": []}
             lines.append(line)
-        placed.append((it, (MARGIN + line[0], MARGIN + line[1] * (LINE_H + GAP), w - GAP * (line[0] + w < width), LINE_H)))
-        line[0] += w + GAP
-    top = MARGIN + len(lines) * (LINE_H + GAP)
+        line["items"].append((it, line["x"], w, h))
+        line["h"] = max(line["h"], h)
+        line["x"] += w + GAP
+    y = MARGIN
+    for ln in lines:
+        for it, x, w, h in ln["items"]:
+            w -= GAP * (x + w < width)
+            if it[0] == "button":
+                placed.append((("take", it[1]), (MARGIN + x, y, w, LINE_H)))
+                continue
+            placed.append((it, (MARGIN + x, y, w, LINE_H)))
+            if id(it) in under:
+                placed.append((("preview", under[id(it)][1]), (MARGIN + x + NAME_W, y + LINE_H + GAP // 2,
+                                                                w - NAME_W, PAIR_H - LINE_H - GAP // 2)))
+        y += ln["h"] + GAP
+    top = y
     groups = []
     for it in body:
         if groups and groups[-1][0] == _member(it[1]):
             groups[-1][1].append(it)
         else:
             groups.append((_member(it[1]), [it]))
+    groups.sort(key=lambda g: not any(it[0] == "xy" for it in g[1]))  # the geometry clusters on the left, as the rig's,
     bypasses = [_bypass_slot([s for it in g for s in it[1:]], taken) for _, g in groups]
-    under = (BYPASS_H + GAP) if any(bypasses) else 0
+    below = (BYPASS_H + GAP) if any(bypasses) else 0
     room = height + MARGIN - top
     bands = max(1, room // BAND_MIN)                # a full-height page: bands, as the rig's Blow page, so
     band = room // bands                            # pages of one design start alike whatever follows
-    body_h = band - HEAD_H - under - GAP * (bands > 1)
-    per_column = max(1, (body_h + GAP) // (BUTTON + LABEL_H + GAP))
+    body_h = band - HEAD_H - below - GAP * (bands > 1)
     end = MARGIN + width
     b, x = 0, MARGIN
     n = 0
     while n < len(groups):
         group, bypass = groups[n][1], bypasses[n]
+        inner = [it for it in group if it[0] == "row"]         # its own rows, stacked over it in its cluster
+        group = [it for it in group if it[0] != "row"]
         head_y = top + b * band
         body_top = head_y + HEAD_H
         x0, column, mine = x, None, []
+        rows_h = len(inner) * (LINE_H + GAP)
+        gb = body_h - rows_h
+        body_top += rows_h
         k = 0
         for k, it in enumerate(group):
-            if it[0] == "button" and column is not None and column[1] < per_column:
+            if it[0] == "button" and column is not None and column[1] < (gb + GAP) // (BUTTON + LABEL_H + GAP):
                 mine.append((it, (column[0], body_top + column[1] * (BUTTON + LABEL_H + GAP), PITCH, BUTTON + LABEL_H)))
                 column[1] += 1
                 continue
-            w = min(body_h - LABEL_H, XY_MAX) + GAP if it[0] == "xy" else PITCH
+            w = min(gb - LABEL_H, XY_MAX) + GAP if it[0] == "xy" else PITCH
             if x + w > end:
                 break
             if it[0] == "button":
@@ -786,20 +846,24 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
                 mine.append((it, (x, body_top, PITCH, BUTTON + LABEL_H)))
             else:
                 column = None
-                h = min(body_h, w - GAP + LABEL_H) if it[0] == "xy" else body_h
+                h = min(gb, w - GAP + LABEL_H) if it[0] == "xy" else gb
                 mine.append((it, (x, body_top, w - GAP * (it[0] == "xy"), h)))
             x += w
         else:
             k = len(group)
+        if inner:                                   # wide enough for its rows
+            x = min(end, max(x, x0 + max(NAME_W + len(_steps(r[1])) * INNER_STEP for r in inner)))
         if k < len(group) and x0 > MARGIN:          # doesn't fit beside the others: the next band, or the next page
             if b + 1 < bands:
                 b, x = b + 1, MARGIN
+                groups[n] = (groups[n][0], inner + group)
                 continue
             rest += [it for _, g in groups[n:] for it in g]
             break
-        placed += mine + [(("head", group[0][1]), (x0, head_y, x - x0, HEAD_H))]
+        mine += [(r, (x0, head_y + HEAD_H + i * (LINE_H + GAP), x - x0, LINE_H)) for i, r in enumerate(inner)]
+        placed += mine + [(("head", (inner + group)[0][1]), (x0, head_y, x - x0, HEAD_H))]
         if bypass is not None:
-            placed.append((("bypass", bypass), (x0 + (min(x - x0, PITCH) - PITCH) // 2, body_top + body_h + GAP,
+            placed.append((("bypass", bypass), (x0 + (min(x - x0, PITCH) - PITCH) // 2, body_top + gb + GAP,
                                                  min(x - x0, PITCH) - GAP, BYPASS_H)))
         x += GROUP_GAP
         if k < len(group):                          # wider than a band: the rest of it goes on, its Bypass placed
@@ -865,7 +929,9 @@ def plan(patch, instances):
     strip = []
     for e in perform.of(patch):
         ip = pp.resolve(*e["param"])
-        if ip is not None:
+        if ip is not None and ip[1].type == "choice" and ip[0].id in pp.group_of:
+            continue                                # a choice stays on its Group's page (the crossfader's blend
+        if ip is not None:                          # on Composition's, as the rig's): the levels uncluttered
             slot = Slot(f"{ip[0].id}_{ip[1].id}", e.get("name") or f"{pp.name(ip[0].id)} · {ip[1].name or _readable(ip[1].id)}", [ip])
             if usable(slot):
                 strip.append(slot)
@@ -1006,12 +1072,12 @@ def _source_texts(pp, slot, steps):
 
 def _shared_props(slot, colour, mask=True):
     """A control's colour, and on a shared page its tag (the targets that have it) and whether it
-    takes touches (not when the first target lacks it)."""
+    shows (not when the first target lacks it)."""
     props = [prop("color", "c", colour)]
     if len(slot.params) > 1 and mask:
         props.append(prop("tag", "s", "".join("0" if ip is None else "1" for ip in slot.params)))
-        if slot.params[0] is None:
-            props.append(prop("interactive", "b", False))
+    if len(slot.params) > 1 and slot.params[0] is None:
+        props.append(prop("visible", "b", False))
     return props
 
 
@@ -1058,8 +1124,9 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
     return out
 
 
-def _row_nodes(pp, name, slot, frame, colour, named=True):
-    """A row of choices: its name at its left, then its steps (a Router's inputs named after what feeds them)."""
+def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True):
+    """A row of choices: its name at its left, then its steps (a Router's inputs named after what
+    feeds them); not `labelled`: without its steps' names (a Preview under its Program)."""
     x, y, w, h = frame
     out = []
     if named:
@@ -1081,7 +1148,10 @@ def _row_nodes(pp, name, slot, frame, colour, named=True):
                                                        prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})]
     out.append(node("RADIO", name, (x, y, w, h), props, values=value("x", 0) + value("touch", "false"), messages=msgs))
     step = w / len(steps)
-    out += [label(f"{name}_{c}", text, (round(x + i * step), y, round(step), h), 12) for i, (c, text) in enumerate(steps)]
+    if not labelled:
+        return out
+    size = 12 if step >= 46 else 10
+    out += [label(f"{name}_{c}", text, (round(x + i * step), y, round(step), h), size) for i, (c, text) in enumerate(steps)]
     if counts:                                      # it grows to the inputs offered: the next one's label made,
         n = len(steps) + 1                          # hidden, as the Router keeps one spare (more: export again)
         out.append(label(f"{name}_{n}", str(n), (round(x + w - step), y, round(step), h), 12, visible=False))
@@ -1125,12 +1195,25 @@ def _in_group(text, head, p=None):
 
 
 def _item_nodes(pp, page, item, frame, colour):
+    """An item's nodes; on a shared page, those of a control the first tab lacks start hidden
+    (TARGET_SCRIPT and CHOICE_SCRIPT show them on a tab that has it)."""
+    nodes = _drawn(pp, page, item, frame, colour)
+    if len(item[1].params) > 1 and item[1].params[0] is None and item[0] not in ("head", "bypass"):
+        nodes = [n.replace(prop("visible", "b", True), prop("visible", "b", False)) for n in nodes]
+    return nodes
+
+
+def _drawn(pp, page, item, frame, colour):
     x, y, w, h = frame
     kind = item[0]
     if kind == "row":
         return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour)
+    if kind == "preview":                           # under its Program: what each step is, the row above says
+        return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, named=False, labelled=False)
     slot = item[1]
     name = _slot_name(page, slot)
+    if kind == "take":
+        return _button_nodes(name, slot, frame, colour, text_inside=True)
     if kind == "head":
         return [label(f"{name}_group", _head_text(pp, slot), frame, 12)]
     if kind == "bypass":
@@ -1211,12 +1294,14 @@ def _strip(pp, strip, tabs, page_names, holds):
         else:
             under[k] = s
     colour = (0.85, 0.50, 0.15)
+    on_line = [s for s in strip if s.kind in ("choice", "inputs", "toggle", "trigger")]
+    level_h = LEVEL_H if on_line else LINES_Y + LINE_H - LEVEL_Y      # no line of rows: the levels take it
     for k, s in sorted(under.items()):
         x = MARGIN + k * step
-        frame = (round(x + (step - LEVEL_W) / 2), LEVEL_Y, LEVEL_W, LEVEL_H)
+        frame = (round(x + (step - LEVEL_W) / 2), LEVEL_Y, LEVEL_W, level_h)
         out.append(_fader_nodes(s.key, s, frame, colour))
         if s.text.lower() != tabs[k][0].lower():
-            out.append(label(s.key + "_name", s.text, (frame[0] - 10, LEVEL_Y + LEVEL_H - LABEL_H, LEVEL_W + 20, LABEL_H), 11))
+            out.append(label(s.key + "_name", s.text, (frame[0] - 10, LEVEL_Y + level_h - LABEL_H, LEVEL_W + 20, LABEL_H), 11))
     end = SIZE[0] - MARGIN
     if columns:
         x0, x1 = MARGIN + columns[0] * step, MARGIN + (columns[-1] + 1) * step
@@ -1244,7 +1329,10 @@ def _strip(pp, strip, tabs, page_names, holds):
     half = max(0, (width - GAP) // 2)
     for n, text in enumerate(LOOKS if half else ()):
         out.append(_reserved(f"reserved_looks_{n + 1}", text, (MARGIN + n * (half + GAP), LINES_Y + LINE_H + GAP, half, LINE_H)))
-    out += button("tap", "Tap", TAP, (MARGIN, BOTTOM_Y, CROSSFADER_X - MARGIN - GAP * 2, BOTTOM_H), (0.45, 0.45, 0.5))
+    tap = (MARGIN, BOTTOM_Y, CROSSFADER_X - MARGIN - GAP * 2, BOTTOM_H)      # its label, the tempo
+    out += button("tap", "Tap", TAP, tap, (0.45, 0.45, 0.5))[:1] + [
+        label("tap_label", "Tap", (tap[0] + GAP, tap[1] + 2, 60, 18), 11),
+        readout("tap_bpm", BPM_ADDRESS, (tap[0], tap[1] + 10, tap[2], tap[3] - 10), "", 24)]
     end = SIZE[0] - MARGIN - len(RESERVED) * (RESERVED_W + GAP)
     if crossfader is not None:
         frame = (CROSSFADER_X, BOTTOM_Y, end - CROSSFADER_X - GAP, BOTTOM_H)

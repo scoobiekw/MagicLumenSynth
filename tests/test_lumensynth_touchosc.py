@@ -512,7 +512,11 @@ def test_the_strip_holds_the_perform_view_tap_and_room_for_later_tickets(instrum
     x, _, w, _ = tab_x["Composition"]
     assert x <= mx and mx + mw <= x + w and mh > 200 and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
     assert frame(root) == (0, touchosc_export.TOP, touchosc_export.SIZE[0], touchosc_export.SIZE[1] - touchosc_export.TOP)
-    assert strip(blob)[-4:] == ["comp_opacity1", "crossfader_mode", "tap", "crossfader_crossfade"]
+    assert strip(blob)[-3:] == ["comp_opacity1", "tap", "crossfader_crossfade"]       # the crossfader's blend:
+    comp_page = next(page for text, page, _, _ in tab_row(blob) if text == "Composition")
+    comp = next(p for p in pages(blob) if prop(p, "name") == comp_page)                 # on Composition's page
+    assert "crossfader_mode" not in nodes and any(prop(n, "name") == "crossfader_mode" for n in comp.iter("node"))
+    assert frame(nodes["side_a_blend_opacity2"])[3] > touchosc_export.LEVEL_H          # the levels take its line
     reserved = [n for n in nodes if n.startswith("reserved")]
     assert len(reserved) == 5                                           # ×2, ÷2, Resync (#532); looks A, B (#528)
     for n in root.findall("children/node"):
@@ -543,11 +547,14 @@ def test_each_effect_on_a_page_is_a_group_with_its_name_over_it_and_a_bypass_und
 def test_layer_2s_blend_mode_sits_with_layer_2_as_the_rigs(instrument):
     """A Control of one input's port (the side's Compositor mode3, of layer3) goes with the chain
     feeding that input: the blend mode on the page A1, A2, B1 and B2 share, working on A2 and B2
-    and greyed on A1 and B1, not on the FX page."""
+    and hidden on A1 and B1 (as A1 opens: hidden from the start, its names too), not on the FX page."""
     blob, _ = instrument_layout(instrument)
     chains, fx = (next(p for p in pages(blob) if prop(p, "name") == n) for n in ("page1", "page2"))
     row = next(n for n in chains.findall("children/node") if prop(n, "name") == "page1_into_mode")
     assert prop(row, "tag").split()[1] == "-|/lumensynth/side_a_blend/mode3|-|/lumensynth/side_b_blend/mode3"
+    named = [n for n in chains.findall("children/node") if (prop(n, "name") or "").startswith("page1_into_mode")]
+    assert len(named) > 2 and all(prop(n, "visible") == "0" for n in named)
+    assert "show(address ~= nil)" in prop(row, "script")
     assert not [n for n in fx.iter("node") if "/lumensynth/side_a_blend/mode3" in paths(n)]
     assert [t for t, *_ in tab_row(blob)][:4] == ["A1", "A2", "A FX", "A Kaleido"]
 
@@ -587,13 +594,50 @@ def test_an_input_named_like_the_routing_stays_with_the_inputs(instrument):
     assert texts.index("Routing cam") < texts.index("Perform")
 
 
-def test_a_take_on_a_shared_page_keeps_its_own_colour_whatever_the_blink(instrument):
-    """A Take that blinks (ARMED_SCRIPT) and follows the tab row (TARGET_SCRIPT) gives the latter
-    its colour when not blinking, so a first tab change mid-blink doesn't keep it amber."""
+def test_a_take_on_a_shared_page_leaves_its_colour_to_its_blink(instrument):
+    """A Take that blinks (ARMED_SCRIPT) and follows the tab row (TARGET_SCRIPT): changing tab
+    hides or shows it and stops the blink, and never sets its colour, so none sticks."""
     blob, _ = instrument_layout(instrument)
     both = [prop(n, "script") for n in tree(blob).iter("node")
             if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")]
-    assert both and all("function own_colour()" in s and "own_colour()) or self.color" in s for s in both)
+    assert both
+    for script in both:
+        notify = script.split("function onReceiveNotify")[1].split("\nend\n")[0]
+        assert "self.visible = has" in notify and "color" not in notify
+
+
+def test_a_routers_preview_sits_under_its_program_half_height_and_unnamed(instrument):
+    """As the rig's: the Program row named, its steps named after what feeds each, and the
+    Preview under it at half its height, with no names (the row above says them); its Take beside."""
+    blob, _ = instrument_layout(instrument)
+    page = pages(blob)[0]
+    kids = {prop(n, "name"): n for n in page.findall("children/node")}
+    program, preview, take = kids["page1_m0_program"], kids["page1_m0_preview"], kids["page1_m0_take"]
+    px, py, pw, ph = frame(program)
+    vx, vy, vw, vh = frame(preview)
+    assert (vx, vw) == (px, pw) and vy > py + ph and vh == ph // 2
+    assert not [n for n in kids if n.startswith("page1_m0_preview_")]                  # no names
+    assert [text_of(kids[f"page1_m0_program_{i}"]) for i in (1, 4)] == ["Blow", "Deck 1"]
+    assert frame(take)[0] > px + pw and frame(take)[1] == py
+
+
+def test_a_geometry_cluster_stands_on_the_left_with_its_rows_inside_it(instrument):
+    """As the rig's layer page: the geometry (its XY pad, Zoom, Rotate, Flips, and its Mirror row
+    over them) on the left, so the colour faders beside it stand taller than if Mirror took a
+    line across the page."""
+    blob, _ = instrument_layout(instrument)
+    kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
+    xy, mirror, hue = (frame(kids[n]) for n in ("page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift"))
+    assert xy[0] == touchosc_export.MARGIN and xy[0] <= mirror[0] and mirror[1] < xy[1]
+    assert hue[0] > mirror[0] + mirror[2] and hue[1] < xy[1] and hue[3] > xy[3]
+
+
+def test_the_tap_shows_the_tempo_the_host_sends(instrument):
+    """Tap's label is the master tempo, the host's feedback on /lumensynth/bpm."""
+    blob, _ = instrument_layout(instrument)
+    bpm = next(n for n in perform_group(blob).findall("children/node") if prop(n, "name") == "tap_bpm")
+    assert paths(bpm) == ["/lumensynth/bpm"]
+    assert ("/lumensynth/bpm", ["120.0"]) in instrument.controls()
 
 
 def frame(n):

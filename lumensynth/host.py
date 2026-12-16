@@ -126,7 +126,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            colour there, and its screen to picked
     /lumensynth/tap                        a tap on tap tempo (the host's own Trigger; it
                                            counts when it arrives, not at the next frame); while
-                                           Ableton Link leads, the tapped tempo goes to its peers
+                                           Ableton Link leads, the tapped tempo goes to its peers;
+                                           feedback sends /lumensynth/bpm, the master tempo as
+                                           text ("120.0"), for a Tap button's label
     /lumensynth/beats_per_bar <n>          1-16
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/link <1|0>                 Ableton Link on or off (link_clock.py), kept in the
@@ -368,6 +370,7 @@ LINK_ADDRESS = PREFIX + "/link"                 # Ableton Link on (1) or off (0)
 LINK_FILE = "link.json"                         # the settings folder's: {"enabled": bool}
 FRAME_RATE_ADDRESS = PREFIX + "/frame_rate"     # 60, 50, 30, 25 or auto (settings.check_frame_rate)
 FPS_ADDRESS = PREFIX + "/fps"                   # feedback only: the frame rate readout (fps_readout)
+BPM_ADDRESS = PREFIX + "/bpm"                   # feedback only: the master tempo, as text ("120.0")
 RESOLUME_ADDRESS = PREFIX + "/resolume_address"
 RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
@@ -3507,7 +3510,8 @@ class Host:
         the master clock's priority order (/lumensynth/clock_priority), whose first source is the
         one a controller's clock source shows; Link; the Blackout (/lumensynth/blackout, where it is
         going: 1 on); the frame rate setting and its readout
-        (/lumensynth/frame_rate, /lumensynth/fps, feedback only). Each Router also reports how many inputs it offers
+        (/lumensynth/frame_rate, /lumensynth/fps, feedback only); the master tempo
+        (/lumensynth/bpm, text to one decimal, feedback only). Each Router also reports how many inputs it offers
         (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only. Then each
         Measurement switched on to go out over OSC that something offers, as of the last frame
         (/lumensynth/measure/<name> <value>, measure_address), feedback only. Each instance's
@@ -3564,7 +3568,8 @@ class Host:
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
             out.append((BLACKOUT_ADDRESS, [int(self.blackout.on)]))
             out += self.transport.controls()
-            out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout])]
+            out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout]),
+                    (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]
             out += [(measure_address(n), [float(self.measured.value(n))])
                     for n in self.measures_out if n in self.measured]
             out += self._control_feedback(out)

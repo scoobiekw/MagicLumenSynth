@@ -191,15 +191,20 @@ patch that is running, sized for one iPad in landscape and drawn as a hand-made 
 named underneath, an X and Y pair as one XY pad, rows of choices along the top. The lower part stays
 on screen: a row of tabs, and under each tab its level, the number in the Perform view (right-click
 a parameter > Show in Perform view) named as the tab, or else one of that tab's alone; a level named
-Master tall at the right, under its Group's tab, the last; the Perform view's choices and buttons;
-and along the bottom Tap and its first number (a crossfader). Each tab shows a page above: the Controls each Group shows (right-click > Show on
+Master tall at the right, under its Group's tab, the last; the Perform view's buttons, and its
+choices that no Group holds (a Group's stay on its page, as the crossfader's blend on the
+composition's); and along the bottom Tap, showing the tempo (`/lumensynth/bpm`), and its first
+number (a crossfader). Each tab shows a page above: the Controls each Group shows (right-click > Show on
 Group), and each Bus router's Program and Preview inputs, Take and Quantize and each Matrix's input
 for each output, Take, Use take and Quantize. On a page, each module's controls stand together
 under its name, in narrow columns, and an effect's have a Bypass under them, as the rig's layer
-panels (it turns the effect off whatever its Mix). Groups of one design (the same Controls) that the
+panels (it turns the effect off whatever its Mix). As on the rig too: a Router's Preview sits
+under its Program at half height, without names (the Program row's say them), its Take beside;
+and a geometry cluster (an XY pad) stands on the left with its rows inside it, so the faders
+beside it stand taller; a row that fits its own cluster goes inside it too. Groups of one design (the same Controls) that the
 Perform view plays get a tab per chain and per effect for each copy (A1, A2, A FX, B1, B2, B FX), but
 tabs of the same kind share one set of controls, which the tab points at its Group, as Resolume's
-`/selected` does; a control a Group lacks is greyed out. A Control of one input of a module
+`/selected` does; a control a Group lacks is hidden on that tab. A Control of one input of a module
 (a Compositor's blend mode for layer 3) goes with the chain feeding that input, so layer 2's blend
 mode sits on A2's page. Every other Group gets a tab, in patch
 order. Over it all, a top row: a page of its own for each Group feeding the source pickers (an
