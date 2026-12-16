@@ -936,18 +936,6 @@
       }
     },
     {
-      "id": "comp_paint",
-      "module": "edges",
-      "name": "Composition Kuwahara",
-      "params": {
-        "paint": 0,
-        "behind": "painted",
-        "colour_mode": "input",
-        "threshold": 1.0,
-        "mix": 0.0
-      }
-    },
-    {
       "id": "comp_geo",
       "module": "geometry",
       "name": "Composition pan and zoom",
@@ -1422,16 +1410,6 @@
     {
       "from": [
         "comp_feedback",
-        "picture"
-      ],
-      "to": [
-        "comp_paint",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "comp_paint",
         "picture"
       ],
       "to": [
@@ -4659,7 +4637,6 @@
         "crossfader",
         "comp",
         "comp_feedback",
-        "comp_paint",
         "comp_geo"
       ],
       "ports": [
@@ -4775,22 +4752,6 @@
           "param": [
             "comp_feedback",
             "rotate"
-          ]
-        },
-        {
-          "id": "paint",
-          "name": "Kuwahara",
-          "param": [
-            "comp_paint",
-            "paint"
-          ]
-        },
-        {
-          "id": "paint_mix",
-          "name": "Kuwahara mix",
-          "param": [
-            "comp_paint",
-            "mix"
           ]
         },
         {

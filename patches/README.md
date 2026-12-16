@@ -254,8 +254,8 @@ Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-pi
 routers (`side_a_src1`, `side_a_src2`: Program, Preview on a Viewer, Take) just outside it, since a
 Group refuses a Bus router fed from outside it; inside, Color/Geometry, a Mixer, Edges, Delay RGB,
 Feedback, Twirl, RGB shift and a Kaleidoscope. Then `composition`
-(the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, Edges'
-Kuwahara Paint, pan and zoom) and `mirrors` (two Geometry mirrors and a Kaleidoscope, each over a Mixer in Add).
+(the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, pan and
+zoom) and `mirrors` (two Geometry mirrors and a Kaleidoscope, each over a Mixer in Add).
 `tests/test_lumensynth_performance_instrument.py` checks the sides and the input Groups are one
 design each, the Matrix's wiring and that its Re-entries close their loops on it, that a generator
 runs only while routed, every Group Control answers at `/lumensynth/<group>/<control>`, and that

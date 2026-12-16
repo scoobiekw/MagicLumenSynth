@@ -32,7 +32,7 @@ A against B, not only a transition.
    the tempo with ×2 and ÷2, blur, centre.
 
 **After the A/B mix:** a **Logo** layer (its own source picker, transform, colour, drop shadow),
-then the **Composition** (crossfader blend mode, Acuarela, Kuwahara and Feedback Pro, a master
+then the **Composition** (crossfader blend mode, Acuarela and Feedback Pro, a master
 pan/zoom), then **StageFlow**, used as an easy way to layer mirrors over the whole composition.
 
 **Input buses.** Some Resolume layers are not in the mix at all: they pick a source, condition it,
