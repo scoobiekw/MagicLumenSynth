@@ -11,7 +11,9 @@ host reopens where the performer left off; presets/<module>/<name>.json, the Pre
 frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate); history.json,
 the GPU memory the modules' histories may take (read_history, write_history); quality.json, the
 Quality level (read_quality, write_quality: quality.py); blackout.json, the beats the master
-Blackout fades over (read_blackout, write_blackout: blackout.py); dmx.json and
+Blackout fades over (read_blackout, write_blackout: blackout.py); touchosc.json, the exported
+TouchOSC layout's colours, File > Settings > TouchOSC (read_touchosc, write_touchosc:
+touchosc_palette.py); dmx.json and
 audio.json, DMX in's and audio in's settings (read_dmx, read_audio); folders.json, the folders
 added by hand: "ffgl", those File > FFGL plugins scans beside the Shaders folder's FFGL, and
 "import", those File > Import shaders looks in beside the usual places (read_folders,
@@ -33,6 +35,7 @@ from . import keys
 from . import live
 from . import patch as patch_file
 from . import quality
+from . import touchosc_palette
 from .store import read_json
 from .store import write_json
 
@@ -67,6 +70,8 @@ QUALITY = "quality.json"
 DEFAULT_QUALITY = {"level": quality.DEFAULT}        # one of quality.LEVELS
 BLACKOUT = "blackout.json"
 DEFAULT_BLACKOUT = {"beats": blackout.DEFAULT_BEATS}  # beats of the master clock; 0: a cut
+TOUCHOSC = "touchosc.json"
+DEFAULT_TOUCHOSC = {"palette": {}}          # the exported layout's colours: only those not the rig's
 # Audio in (audio.py's AudioIn): the device by name and PortAudio host API ("" device: none,
 # nothing captures) and its kind, an input or an output device (what it plays: audio.KINDS), the
 # input trim in dB, and the four band edges in Hz (low, mid and high lie between them).
@@ -401,6 +406,31 @@ def write_blackout(folder, doc):
     """Keep the Blackout setting (check_blackout's; raises ValueError for one that won't do)."""
     doc = check_blackout(doc)
     write_json(os.path.join(folder, BLACKOUT), doc)
+    return doc
+
+
+def check_touchosc(doc):
+    """The TouchOSC setting as it will be kept: {"palette": the exported layout's colours that
+    differ from the rig's (touchosc_palette.check)}; left out, the rig's. Raises ValueError
+    saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_TOUCHOSC):
+        raise ValueError(f"the TouchOSC setting must have {sorted(DEFAULT_TOUCHOSC)}")
+    return {"palette": touchosc_palette.check({**DEFAULT_TOUCHOSC, **doc}["palette"])}
+
+
+def read_touchosc(folder):
+    """The TouchOSC setting kept in the settings folder (touchosc.json), else DEFAULT_TOUCHOSC
+    (also for a file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_touchosc(read_json(os.path.join(folder, TOUCHOSC), {}))
+    except (OSError, ValueError):
+        return copy.deepcopy(DEFAULT_TOUCHOSC)
+
+
+def write_touchosc(folder, doc):
+    """Keep the TouchOSC setting (check_touchosc's; raises ValueError for one that won't do)."""
+    doc = check_touchosc(doc)
+    write_json(os.path.join(folder, TOUCHOSC), doc)
     return doc
 
 

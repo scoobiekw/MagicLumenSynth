@@ -27,6 +27,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
+from lumensynth import touchosc_palette  # noqa: E402
 from lumensynth.window import WindowApi  # noqa: E402
 from lumensynth.window import copy_file  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
@@ -938,8 +939,8 @@ def test_a_tab_its_level_and_its_page_share_a_colour(instrument):
     colours = tab_colours_of(blob, "tabs")
     assert all(near(box, tag) for box, tag in colours)
     perform = [box for box, _ in colours]
-    assert [near(c, e) for c, e in zip(perform, touchosc_export.LAYER_COLOURS[:10])] == [True] * 10
-    assert near(perform[-1], touchosc_export.MASTER_COLOUR) and tabs[-1][0] == "Composition"
+    assert [near(c, e) for c, e in zip(perform, touchosc_palette.LAYER_COLOURS[:10])] == [True] * 10
+    assert near(perform[-1], touchosc_palette.MASTER_COLOUR) and tabs[-1][0] == "Composition"
     assert len(set(perform)) == len(perform)                       # one colour per layer
     root = perform_group(blob)
     nodes = {prop(n, "name"): n for n in root.findall("children/node")}
@@ -965,8 +966,8 @@ def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(ins
     its tab's."""
     blob, _ = instrument_layout(instrument)
     master = [box for box, _ in tab_colours_of(blob, "master")]
-    assert [near(c, e) for c, e in zip(master, touchosc_export.SLOT_COLOURS[:8])] == [True] * 8
-    assert near(master[8], touchosc_export.PERFORM_COLOUR) and near(master[9], touchosc_export.SETUP_COLOUR)
+    assert [near(c, e) for c, e in zip(master, touchosc_palette.SLOT_COLOURS[:8])] == [True] * 8
+    assert near(master[8], touchosc_palette.PERFORM_COLOUR) and near(master[9], touchosc_palette.SETUP_COLOUR)
     nest = [n for n in nest_page(blob).findall("children/node") if n.get("type") in TOUCHED and prop(n, "interactive") != "0"]
     assert nest and all(near(colour_of(n), master[0]) for n in nest)
     setup = [box for box, _ in tab_colours_of(blob, "setup_tabs")]
@@ -987,7 +988,7 @@ def test_a_tab_continuing_a_page_keeps_its_colour():
 
 def test_an_empty_palette_entry_keeps_the_rigs(instrument):
     blob, _ = touchosc_export.for_patch(instrument.patch(), dict(instrument.graph.instances), "Rig", {"layers": []})
-    assert near(tab_colours_of(blob, "tabs")[0][0], touchosc_export.LAYER_COLOURS[0])
+    assert near(tab_colours_of(blob, "tabs")[0][0], touchosc_palette.LAYER_COLOURS[0])
 
 
 class _P:
@@ -1015,7 +1016,7 @@ def test_a_palette_replaces_the_rigs_colours(instrument):
     blob, _ = touchosc_export.for_patch(instrument.patch(), dict(instrument.graph.instances), "Rig",
                                         {"layers": [red], "perform": (0.2, 0.2, 0.2)})
     perform = [box for box, _ in tab_colours_of(blob, "tabs")]
-    assert all(near(c, red) for c in perform[:-1]) and near(perform[-1], touchosc_export.MASTER_COLOUR)
+    assert all(near(c, red) for c in perform[:-1]) and near(perform[-1], touchosc_palette.MASTER_COLOUR)
     assert near(tab_colours_of(blob, "master")[8][0], (0.2, 0.2, 0.2))
 
 

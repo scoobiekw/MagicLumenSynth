@@ -14,13 +14,16 @@ sys.path.insert(0, ROOT)
 from key_dispatch import node  # noqa: E402
 from key_dispatch import page  # noqa: E402
 from key_dispatch import page_code  # noqa: E402
+from lumensynth import touchosc_palette  # noqa: E402
 from lumensynth.app import App as InProcess  # noqa: E402
 
 SECTIONS = ["Ports", "OSC feedback goes to", "Clock sources", "Frame rate", "Quality", "Blackout", "Keys",
-            "History memory", "Shaders folder"]
+            "History memory", "Shaders folder", "Colour palette"]
 # every field the dialog had before its tabs, by id
 FIELDS = ["port_http", "port_osc", "port_feedback", "port_rtpmidi", "port_oscquery", "feedbackTargets", "sources",
-          "frameRate", "headroom", "quality", "blackoutBeats", "settingsKeys", "historyBudget", "shadersFolder"]
+          "frameRate", "headroom", "quality", "blackoutBeats", "settingsKeys", "historyBudget", "shadersFolder",
+          "toscPalette", "tosc_layers1", "tosc_layers13", "tosc_slots10", "tosc_master", "tosc_perform", "tosc_setup",
+          "toscRig"]
 
 DOM = """
 class ClassList { constructor() { this.s = new Set(); } add(c) { this.s.add(c); } remove(c) { this.s.delete(c); }
@@ -87,13 +90,14 @@ def run(tmp_path, steps):
 
 def test_every_section_and_field_is_in_exactly_one_tab(tmp_path):
     [r] = run(tmp_path, "await settingsDialog(); out.push(report());")
-    assert [t["name"] for t in r["tabs"]] == ["Connections", "Rendering", "Performing", "Files and memory"]
+    assert [t["name"] for t in r["tabs"]] == ["Connections", "Rendering", "Performing", "Files and memory", "TouchOSC"]
     assert [p["tab"] for p in r["panels"]] == [t["name"] for t in r["tabs"]]
     found = [s for p in r["panels"] for s in p["sections"]]
     assert sorted(found) == sorted(SECTIONS)                    # each once: none lost, none twice
     assert {p["tab"]: p["sections"] for p in r["panels"]} == {
         "Connections": ["Ports", "OSC feedback goes to", "Clock sources"], "Rendering": ["Frame rate", "Quality"],
-        "Performing": ["Blackout", "Keys"], "Files and memory": ["History memory", "Shaders folder"]}
+        "Performing": ["Blackout", "Keys"], "Files and memory": ["History memory", "Shaders folder"],
+        "TouchOSC": ["Colour palette"]}
     fields = [f for p in r["panels"] for f in p["fields"]]
     for f in FIELDS:
         assert fields.count(f) == 1, f
@@ -108,7 +112,7 @@ await settingsDialog(); out.push(report());""")
     shown = lambda r: [p["tab"] for p in r["panels"] if not p["hidden"]]       # noqa: E731
     assert shown(first) == ["Connections"] and first["tabs"][0]["active"] and first["tabs"][0]["current"] == "true"
     assert shown(clicked) == ["Rendering"] and clicked["kept"] == "Rendering"
-    assert [t["current"] for t in clicked["tabs"]] == ["false", "true", "false", "false"]
+    assert [t["current"] for t in clicked["tabs"]] == ["false", "true", "false", "false", "false"]
     assert shown(again) == ["Rendering"]
 
 
@@ -159,7 +163,7 @@ def test_save_sends_every_setting_whichever_tab_is_open(tmp_path):
     [sent] = run(tmp_path, """
 await settingsDialog(); click("Performing");
 await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted);""")
-    assert set(sent) == {"ports", "frame_rate", "history", "quality", "blackout"}
+    assert set(sent) == {"ports", "frame_rate", "history", "quality", "blackout", "touchosc"}
     assert set(sent["ports"]) == {"http", "osc", "feedback", "rtpmidi", "oscquery"}
 
 
@@ -170,3 +174,40 @@ def test_the_master_clocks_source_line_leads_to_clock_sources():
     assert '<button class="small" id="clockOrder"' in pane
     assert '$("clockOrder").onclick = () => menubar.settings("Clock sources");' in text
     assert "return {start, refresh, popup, dialog, editShaderCode, runAction, settings: settingsDialog};" in text
+
+
+# --- File > Settings > TouchOSC: the exported layout's colours (#568, touchosc_palette.py)
+
+def palette_run(tmp_path, steps, kept=None):
+    """run(), with `kept` the palette the host keeps (settings.read_touchosc's)."""
+    text = page()
+    code = text[text.index("  async function settingsDialog("):text.index("  // File > Settings > Keys (#454")]
+    st = settings_state(tmp_path)
+    st["touchosc"] = {"palette": kept or {}}
+    script = (DOM + f"const ST = {json.dumps(st)};\n" + page_code("settingsTabs", "settingsTabAt")
+              + "\n" + code + REPORT + "const sw = id => shown.body.all().find(e => e.id === id);\n"
+              + "(async () => {\n" + steps + "\nconsole.log(JSON.stringify(out));\n})();")
+    return node(script)
+
+
+def test_the_palette_shows_the_rigs_colours_and_those_kept_and_saves_them_all(tmp_path):
+    rig = touchosc_palette.rig()
+    shown, sent = palette_run(tmp_path, """
+await settingsDialog("Colour palette");
+out.push([sw("tosc_layers1").value, sw("tosc_layers2").value, sw("tosc_slots10").value, sw("tosc_setup").value]);
+sw("tosc_layers2").value = "#123456";
+await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted.touchosc);""",
+        {"layers": ["#ff00ff"] + [None] * 12, "setup": "#000000"})
+    assert shown == ["#ff00ff", rig["layers"][1], rig["slots"][9], "#000000"]   # null in a kept list: the rig's
+    assert sent["palette"] == {**rig, "layers": ["#ff00ff", "#123456"] + rig["layers"][2:], "setup": "#000000"}
+
+
+def test_the_rigs_colours_button_and_reset_put_the_rigs_back(tmp_path):
+    rig = touchosc_palette.rig()
+    by_button, by_reset = palette_run(tmp_path, """
+await settingsDialog("Colour palette"); sw("tosc_master").value = "#010203"; sw("toscRig").onclick();
+await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted.touchosc);
+await settingsDialog("Colour palette"); sw("tosc_perform").value = "#010203";
+shown.actions.find(a => a[0] === "Reset to defaults")[1](); await shown.actions.find(a => a[0] === "Save")[1]();
+out.push(posted.touchosc);""")
+    assert by_button == by_reset == {"palette": rig}

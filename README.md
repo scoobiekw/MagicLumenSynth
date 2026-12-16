@@ -203,7 +203,9 @@ input: a camera, a deck), then Perform (the tabs and the strip), then the Routin
 up apart from the performance. A Bus router outside the Groups that feeds one Group's members comes with that Group.
 A number is a fader (on its `/norm` address), a choice a row of buttons, a toggle an on/off button, a
 trigger a button, and a Router's inputs are named after what feeds them; all follow MagicLumenSynth
-through feedback as the rig's layout does. Nothing is dropped for want of room; colours and text
+through feedback as the rig's layout does. Each tab has a colour, which its level and its page's
+controls share: the maintainer's rig's, or your own from **File > Settings > TouchOSC** (kept in the
+settings folder, for every layout exported from then on). Nothing is dropped for want of room; colours and text
 have no control on it, and it says what it left out. Right-click any parameter > Copy OSC address
 for one to add by hand.
 

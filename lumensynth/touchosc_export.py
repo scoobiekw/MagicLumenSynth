@@ -49,6 +49,7 @@ from .host import ROUTER_LABELS
 from .host import TAP
 from .host import armable
 from .manifest import BYPASS
+from .touchosc_palette import PALETTE
 
 SIZE = (1024, 768)                      # landscape tablet
 LABELS = ROUTER_LABELS[len(ROUTER_INPUTS):]    # "/labels", after a Router's inputs count: their labels (#526)
@@ -1111,21 +1112,8 @@ SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_ri
 BUS_BASICS = ("program", "preview", "take", "quantize")
 MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
 CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter types with a control
-# A colour per tab (#568, docs/touchosc-style.md), the rig's: a tab, the level under it and its
-# page's controls share it. Perform's tab row takes the rig's Resolume tabs' in order (1, 2, FX A,
-# Kaleido A, 5, 6, FX B, Kaleido B, Logo), the Master's Group its Composition's magenta; the master
-# row's slots and Setup's tabs the rig's outer pager's (Blow, Squish, PTZ, Nest One, Nest Two,
-# SpoutJam), Perform its Resolume teal. A tab continuing another's page ("Logo 2") keeps its colour.
-LAYER_COLOURS = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.66, 0.68), (1.0, 0.5, 0.0), (0.0, 0.0, 1.0),
-                 (1.0, 1.0, 0.0), (0.0, 0.6, 0.29), (0.0, 1.0, 1.0), (0.0, 0.27, 0.44), (0.47, 0.0, 0.91),
-                 (0.11, 0.79, 1.0), (0.68, 1.0, 0.56), (0.84, 0.6, 0.0)]
-MASTER_COLOUR = (0.9, 0.13, 1.0)
-SLOT_COLOURS = [(0.11, 0.79, 1.0), (0.68, 1.0, 0.56), (0.84, 0.6, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
-                (0.47, 0.0, 0.91), (1.0, 0.5, 0.0), (0.0, 1.0, 1.0), (1.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
-PERFORM_COLOUR = (0.0, 0.66, 0.68)
-SETUP_COLOUR = (0.45, 0.45, 0.5)
-PALETTE = {"layers": LAYER_COLOURS, "master": MASTER_COLOUR, "slots": SLOT_COLOURS, "perform": PERFORM_COLOUR,
-           "setup": SETUP_COLOUR}               # for_patch's default palette: any of these replaced by its `palette`
+# A colour per tab (#568, docs/touchosc-style.md): touchosc_palette's, the rig's unless File >
+# Settings > TouchOSC changed them. A tab continuing another's page ("Logo 2") keeps its colour.
 STRIP_COLOUR = (0.85, 0.50, 0.15)      # the strip's own controls (the crossfader, its rows): no tab's
 TAB_OFF = 0.45                          # a tab not picked: its colour, this opaque (the rig's tabColorOff, about half)
 
