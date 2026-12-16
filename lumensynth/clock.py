@@ -236,6 +236,7 @@ class MasterClock:
         self.set_priority(DEFAULT_PRIORITY)
         self.beats_per_bar = DEFAULT_BEATS_PER_BAR
         self.restart = False            # modulators restart on the bar (those that ask the clock)
+        self.held = False               # update() keeps the beat where it is (--hold-clock: tests)
         self.leader = None
         self.now = None
         self.beat = 0.0
@@ -342,7 +343,14 @@ class MasterClock:
 
     def update(self, now):
         """Move the clock on to `now`: check who is alive, hand over if the leader changes, and
-        advance the beat."""
+        advance the beat. Held (once it has a leader), it only notes the time: the beat, the
+        tempo and the leader stay as they are and the sources aren't read, so a test's quantized
+        Take can't land; let go, the beat carries on from where it was held."""
+        if self.held and self.leader is not None:
+            self.now = now
+            self._following = None              # let go: the leader's beats carry on from ours
+            self._glide = None
+            return
         dt = 0.0 if self.now is None else max(now - self.now, 0.0)
         self.now = now
         for s in self.sources.values():

@@ -14,6 +14,8 @@ current patch live at 60 fps, sending its Outputs over Spout or Syphon.
                         (0: any free port); only while DMX settings watch a universe
         --no-advertise  don't list the OSC port and OSCQuery on the network (TouchOSC's Browse,
                         Chataigne's OSCQuery module find them)
+        --hold-clock    the master clock stays on its first beat, so nothing quantized lands
+                        (tests: a Take stays armed however slow the computer)
     python -m lumensynth --headless [--patch patch.json] [--size WxH] [--seconds S]
         the live run without a window or HTTP, until Ctrl+C (or S seconds)
     python -m lumensynth --out frame.png [--patch patch.json] [--size WxH] [--time T]
@@ -87,6 +89,8 @@ def main(argv=None):
                     help=f"listen for sACN here, for this run (default {SACN_PORT}; 0: any free port)")
     ap.add_argument("--no-advertise", action="store_true",
                     help="don't list the OSC port and OSCQuery on the network (Bonjour/Zeroconf, as TouchOSC browses)")
+    ap.add_argument("--hold-clock", action="store_true",
+                    help="keep the master clock on its first beat, so nothing quantized lands (tests)")
     args = ap.parse_args(argv)
     try:
         size = tuple(int(v) for v in args.size.lower().split("x"))
@@ -137,6 +141,7 @@ def run_app(args, argv, size):
               rtpmidi_port=ports["rtpmidi"], oscquery_port=ports["oscquery"],
               dmx_ports={"artnet": args.artnet_port, "sacn": args.sacn_port}, patch=args.patch, draw=not args.no_gl, port_flags=flags,
               advertise=not (args.no_advertise or args.self_test),     # a self-test isn't a show
+              hold_clock=args.hold_clock,
               window=mode == "window", projector_windows=mode != "none")
     app.updater.cleanup_old()                   # the exe the last update replaced
     app.start()
@@ -182,6 +187,7 @@ def run_app(args, argv, size):
 
 def run_headless(args, size):
     with Host(size) as host:
+        host.clock.held = args.hold_clock
         print(host.renderer)
         if host.gpu_warning:
             print(host.gpu_warning, file=sys.stderr)

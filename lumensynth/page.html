@@ -2174,7 +2174,7 @@ function groupPanel(state, g) {
 // A Group's Control of a PTZ parameter shows as it does in its box's panel: NDI In's are hidden
 // for a source that doesn't take PTZ (ndi_ptz.py), and either kind is marked not supported where
 // the camera can't do it (ptz.py, ndi_ptz.py).
-function ptzRow(row, inst, id) {
+function ptzControlRow(row, inst, id) {
   const ndi = inst.ndi_ptz, ptz = inst.ptz;
   if (ndi && ndi.params.includes(id)) row.hidden = !ndi.supported;
   const unsupported = (ndi && ndi.unsupported) || (ptz && ptz.unsupported) || [];
@@ -2189,7 +2189,7 @@ function updateGroupPanels(s) {
       const inst = s.instances.find(i => i.id === r.param[0]);
       const p = inst && inst.params.find(q => q.id === r.param[1]);
       if (p) r.update(p);
-      if (p) ptzRow(r.row, inst, p.id);
+      if (p) ptzControlRow(r.row, inst, p.id);
     }
   }
 }
