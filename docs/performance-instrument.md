@@ -1,0 +1,248 @@
+# Performance instrument: the A/B rig from TouchOSC and Resolume, in LumenSynth
+
+Status: **direction agreed, nothing built** (2026-12-15). The user settled it question by question;
+section 3 lists the decisions and section 6 the tickets.
+
+The user performs with an instrument of their own: a TouchOSC layout on an iPad playing a Resolume
+Arena composition, with NestDrop for MilkDrop, cameras on liquid-light plates, a PTZ camera through
+Companion, and StageFlow for mirrors. The goal is the same instrument in LumenSynth, following the
+same principles, and better where LumenSynth allows: one app instead of several, a layout that
+follows the patch instead of being edited by hand, and effects chains that can be swapped.
+
+Read from `magictronic2026_thankful.tosc` (883 controls, the current version) and the
+`Latest 1080.avc` composition (older: some effects chains differ from the layout).
+
+## 1. The instrument today
+
+**Two sides, A and B, played in tandem.** A look is built on one side (crossfader fully to A or
+fully to B), and the crossfader is often held between the two: Difference and Inverse Difference
+most of the time, Alpha and Add about one time in ten. So the crossfade is a third look made from
+A against B, not only a transition.
+
+**Each side is four layers** (A = layers 1-4, B = 5-8, the same design twice):
+
+1. **Source 1**: a 10-slot source picker (Nest 1, Nest 2, SpoutJam, Blow, Squish, PTZ), then hue
+   and saturation, mirror X/Y, invert, flip X/Y, rotate, and a pan/zoom pad.
+2. **Source 2**: the same, plus how it blends into source 1 (Alpha, Difference, Inverse
+   Difference, Add).
+3. **FX**: an effects chain over the blend of 1 and 2 (RGB Rotate, Delay RGB, Edge Detect,
+   Twisted/Twirl, Feedback Pro), each effect with a bypass and one to three settings. Locked for the
+   whole set today, partly so playing stays instinctive, partly because it was easier.
+4. **Kaleidoscope**: repetitions, spike, move X/Y about the centre, zoom and rotation in time with
+   the tempo with ×2 and ÷2, blur, centre.
+
+**After the A/B mix:** a **Logo** layer (its own source picker, transform, colour, drop shadow),
+then the **Composition** (crossfader blend mode, Acuarela, Kuwahara and Feedback Pro, a master
+pan/zoom), then **StageFlow**, used as an easy way to layer mirrors over the whole composition.
+
+**Input buses.** Some Resolume layers are not in the mix at all: they pick a source, condition it,
+and offer it to the rest.
+- **Blow** and **Squish** are cameras on liquid-light plates and dishes. Colour (R, G, B, darken,
+  exposure, saturation, hue, levels, automask) and geometry live on their layer, which also holds a
+  few clips of the same plates: to change a plate, a clip goes on air, the plate is swapped by hand,
+  and the camera comes back.
+- **PTZ** is a camera with presets, zoom and focus, through Companion (VISCA).
+- **Layer 9** is bypassed in the mix and picks what goes out over Spout to NestDrop's third deck,
+  **SpoutJam**, which runs a MilkDrop preset over it: the FX loop. Its result comes back as the
+  "SpoutJam" source. This loop is what the user plays most at the moment.
+
+**NestDrop decks** (Nest One, Nest Two, SpoutJam): each has 25 preset buttons (a MilkDrop queue,
+rarely changed, by drag and drop) and 14 faders: animation speed, zoom, rotation, warp, horizontal
+and vertical motion, stretch, wave, strobe on, speed and pulse width, bass, mid, target fps.
+
+**Always on screen:** the crossfader, the 8 layer opacities, composition and logo opacity, and tap
+tempo with ×2 and ÷2. A 10-page pager holds the rest (sources 1 and 2, FX and kaleidoscope for each
+side, Logo, Composition), and an outer 8-tab pager holds the NestDrop decks, the cameras, Resolume
+and StageFlow.
+
+**Clock.** Pulse listens to the music, finds the tempo and the downbeat, and leads over Ableton
+Link. That matters for improvised music. Taps should guide Pulse's detection, not replace it.
+
+**Where it pinches.**
+- Several apps to run and keep in step.
+- The layout is edited by hand whenever an effects chain changes, and everything uses explicit
+  addresses.
+- TouchOSC warns about the number of distinct controls, even with pagers.
+- A chain is fixed for the whole set.
+
+## 2. What LumenSynth has, and what it needs
+
+| Today | In LumenSynth | Status |
+|---|---|---|
+| Source pickers, input buses, a clip while a plate is changed | **Bus router**: Program/Preview, **Take** on the next bar (#73) | Built |
+| A side's four layers, the same design twice | A **Group** per side, two copies; **Controls** answer at `/lumensynth/<group>/<control>` (#243) | Built |
+| Swapping an effects chain | Group library and **Swap** (`/lumensynth/<group>/swap <name>`, #244, #246) | Built, not quantised, cuts at once |
+| A/B crossfader and its blend modes | **Mixer**: alpha, add, difference, difference_inverted, xor, intersect; **Auto** fades over beats | Built |
+| NestDrop decks | MilkDrop **Preset modules**, rendered natively (ADR 0006) | Built, no queue, no NestDrop-style speeds or strobe |
+| SpoutJam FX loop | A Preset module's `source` input draws a live picture into the preset | Built; needs the user's presets to check |
+| Colour, transform, mirror, kaleidoscope | **Color**, **Geometry** (mirror modes, kaleidoscope with segments) | Built |
+| Edge Detect, Delay RGB, Feedback Pro | **Edges**, **Delay** (RGB), **Feedback** | Built |
+| Twirl, RGB Rotate (spatial colour shift) | | Missing |
+| Logo: images with alpha, masks over cameras | **Media** plays PNGs with straight alpha; Mixer alpha/intersect; Key | Partial: no mask mode |
+| PTZ through Companion | **PTZ** module, VISCA over IP (#274) | Built, no Companion needed |
+| StageFlow mirrors over the composition | Geometry's mirror modes on the Composition | Partial: one mirror, not a layered stack |
+| Movement in time with the tempo | **Modulators**: LFOs synced from 1/16 beat to 16 bars, ×2/÷2 on rates (#279) | Partial: no "once" shape, no restart on the bar |
+| Recalling a look | Per-instance Presets | Missing at the Group level |
+| Tap to Pulse | Tap moves Link peers; Pulse is a clock source | Partial: see 4.7 |
+| The TouchOSC layout | **Export TouchOSC layout for this patch** (#79, #398): one 1024×768 page | Partial: no pages, labels fixed at export |
+
+## 3. Decisions
+
+1. **Sides are Groups.** A and B are two copies of one Group design: source 1, source 2 and their
+   blend, the FX slot, the kaleidoscope. Mix layers and input buses are separate: inputs are
+   conditioned once, upstream, and the sides pick conditioned inputs.
+2. **Chains swap, on air.** Only each side's FX layer is swappable; the composition effects and the
+   kaleidoscope stay fixed. A swap on a live side crossfades from the old chain to the new one over
+   a number of beats, starting on the bar, with both chains running for the fade.
+   **Gate:** every chain in the side's library is compiled when the patch loads, so a swap compiles
+   nothing during the set. If a measured swap still drops a frame at 1080p or 4K, swaps lock to the
+   side that is off air, and looks fall back to settings only.
+3. **Fixed Control slots.** The FX slot shows a fixed set of slots (to be sized; about 8 faders, 3
+   XY pads and 6 toggles) at fixed addresses. Each chain maps its parameters to the slots. When a
+   chain loads, LumenSynth sends each slot's name and value back to TouchOSC, so the labels follow
+   the chain and the layout never changes.
+4. **Looks.** 8 per side, a row of buttons: tap recalls on the next bar, hold saves, the lit one is
+   the last recalled. A look holds the side's whole state, its FX chain included, and glides to it
+   over a number of beats (a setting).
+5. **Movement in time.** Everything that moves has a rate in beats, with ×2 and ÷2 and a scaling
+   factor. Shapes: loop, bounce, once. Whether movements restart together on the bar or run free at
+   the right speed is a setting, because the user wants to try both.
+6. **Clock.** Pulse over Link leads. Tap goes to Pulse, to guide its detection.
+7. **Camera changes.** A clip of the same plates on the camera's Bus router, Take on the next bar.
+   No tally for now (later, TallyArbiter is the reference).
+8. **Controller.** TouchOSC on one standard iPad stays the main interface, with two-way sync.
+9. **Later, not now:** large-stage mapping across many outputs (StageFlow's real job).
+
+## 4. Design
+
+### 4.1 Signal flow
+
+```
+inputs (each: source -> Bus router with standby clips -> Color -> Geometry)
+  Blow, Squish, PTZ, NestDrop-style decks (Preset modules), Media
+  FX loop: Bus router -> MilkDrop Preset (source input) -> back as an input
+
+side A (Group)                         side B (Group, a copy)
+  Bus router (source 1) -> Color/Geometry      the same
+  Bus router (source 2) -> Color/Geometry
+  Mixer (blend 2 into 1)
+  FX slot (swappable Group, fixed Control slots)
+  Kaleidoscope (Geometry)
+
+Mixer (crossfader A/B, blend mode) -> Logo (Bus router of images; alpha or mask)
+  -> Composition FX (fixed) -> Mirror stage -> Outputs
+```
+
+The inputs are offered to every source picker, so a camera is conditioned once and used anywhere.
+
+### 4.2 Swapping a chain on air
+
+Swap today loads a library Group into a slot as one live edit, at once. On air it needs three
+things:
+- **Quantise**: start on the next beat or bar, like Take and Auto.
+- **Crossfade**: the slot runs the old and the new chain side by side and mixes from one to the
+  other over the fade, then drops the old one. The cost is a second chain's GPU time for those
+  beats.
+- **Pre-warm**: at patch load, compile the programs of every Group in the slot's library into the
+  shared program store (`lumensynth/programs.py`, #509, #513), so a swap takes compiled programs.
+
+The ticket measures a swap at 1080p and 4K (`tools/frame_profile.py`) and applies the gate in 3.2.
+
+### 4.3 Control slots and label feedback
+
+A Group slot declares its slots (kinds and count). A chain saved for that slot maps its Controls to
+slots; an unused slot is shown as empty. The slots answer at fixed addresses
+(`/lumensynth/<side>/fx/slot/<n>`), so TouchOSC needs no change when a chain swaps. OSC feedback
+gains names: on a swap, and on request, LumenSynth sends each slot's label and value, and the
+TouchOSC layout shows the label next to the control.
+
+### 4.4 Looks
+
+A look is a snapshot of a side: every parameter in the Group, the FX chain's name, and modulator
+settings. Recall is quantised (next bar) and glides over N beats; the FX chain part uses the
+crossfade in 4.2. Looks are stored with the patch. OSC: `/lumensynth/<side>/look/<n>` recalls,
+`/lumensynth/<side>/look/<n>/save` saves; feedback says which look was recalled last.
+
+### 4.5 Movement in time
+
+Modulators already sync to the master clock and stay in step with the bar. Additions:
+- a **once** shape: one pass through, started by a trigger or a look, then holds;
+- **bounce** and **loop** named as such in the shape list (the triangle and saw shapes);
+- a **restart on the bar** setting, global or per modulator, to try against free-running;
+- a **scale** on each rate, alongside ×2 and ÷2, so a movement can be tuned between the halvings.
+
+### 4.6 Logo and masks
+
+The logo is a Bus router choosing images (PNG with alpha) or masks. A **mask** blend mode on the
+Mixer and the Compositor: the B picture's alpha (or luma) cuts out the A picture, so a logo or shape
+can mask a camera. Alpha mode already lays an image with alpha over the mix.
+
+### 4.7 Tap to Pulse
+
+Pulse's manual (hybridconstructs.com/support/pulse/preferences) gives two routes:
+- **OSC input**: Pulse listens on port 3334 (by default) for `/tap`, `/resync`, `/half` and
+  `/double`, each an int32 or float32 of 1.
+- **BPM Feedback** (Link): tap in the main application, and Pulse starts detecting in the new range.
+  LumenSynth's tap already moves Link peers while Link leads, so this may work with no new code.
+
+The ticket checks the Link route first. If it is not enough, LumenSynth's tap, ×2, ÷2 and a new
+Resync forward to Pulse over OSC (host and port in Settings).
+
+### 4.8 MilkDrop decks
+
+ADR 0006 keeps queues and blending out of the Preset module ("that is the patch's job"). A deck of
+25 presets as 25 instances behind a Bus router is heavy. A **MilkDrop deck** needs a design: one
+instance that holds a queue of presets and switches between them, or a lighter way to keep 25
+presets ready. That revisits ADR 0006, so it starts as a design question. The NestDrop-style
+controls (speeds for zoom, rotation and warp, strobe on, speed and pulse width, per-band gains)
+belong on the Preset module either way. The user will point to the SpoutJam presets they play, as
+the test set for the FX loop.
+
+### 4.9 Mirror stage
+
+A layered mirror stack over the composition: a short chain of Geometry mirrors, each with its own
+mix, playable as a group. Possibly no new module: a Group of Geometry instances and Mixers.
+
+### 4.10 The TouchOSC layout
+
+One standard iPad, landscape. Built from the patch, never edited by hand:
+- an **always-visible strip**: crossfader and its blend mode, side and logo levels, the two rows of
+  looks, tap, ×2, ÷2, resync;
+- **pages** for each side (sources, FX slots, kaleidoscope), the inputs (cameras, PTZ, decks, FX
+  loop), and the composition (logo, composition FX, mirrors);
+- controls of one design (side A and side B) share one page design, so the count stays down;
+- labels from feedback (4.3), so a swapped chain relabels itself.
+
+The export gains pages and the strip; today it writes one page and drops what doesn't fit.
+
+## 5. Build order
+
+1. The patch with what exists: inputs, two sides as Groups, crossfader, logo, composition FX,
+   mirror stage, a fixed FX chain. Played from an exported layout.
+2. Paged TouchOSC export with the strip, and label feedback.
+3. Pre-warm, then on-air swap with the gate measurement, then Control slots.
+4. Looks.
+5. Movement: once, restart on the bar, scale.
+6. Mask mode, Twirl, RGB shift.
+7. Tap to Pulse.
+8. MilkDrop deck (design first) and NestDrop-style controls.
+
+## 6. Tickets
+
+Sub-issues of #523, the tracking issue:
+
+| Step | Ticket | Needs |
+|---|---|---|
+| 1 | #533 The instrument patch from what exists | (#531 for its FX chain) |
+| 2 | #534 Paged TouchOSC export with the strip | #533, #526 |
+| 2 | #526 Feedback sends labels | |
+| 3 | #524 Compile a Group library at patch load | |
+| 3 | #525 Swap on air: quantised, crossfading (the gate) | #524 |
+| 3 | #527 Fixed Control slots | #526 |
+| 4 | #528 Looks | #525 |
+| 5 | #529 Movement: once, bounce, restart on the bar, scale | |
+| 6 | #530 Mask blend mode | |
+| 6 | #531 Twirl and RGB shift | |
+| 7 | #532 Tap guides Pulse | |
+| 8 | #536 MilkDrop deck (design first, revisits ADR 0006) | |
+| 8 | #535 NestDrop-style controls on the Preset module | |
