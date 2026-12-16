@@ -20,6 +20,10 @@
                    padding: 1px 8px; border-radius: 3px; border: 0; font: inherit; cursor: pointer; }
   #blackoutBadge.fading { background: var(--warn); color: #1f1300; }
   #blackoutBadge[hidden] { display: none; }
+  /* View > MIDI input, OSC input off (#580): a performer sees at once that the controllers do nothing */
+  .input-off { background: var(--warn); color: #1f1300; font-weight: 700; letter-spacing: .04em;
+               padding: 1px 8px; border-radius: 3px; border: 0; font: inherit; cursor: pointer; }
+  .input-off[hidden] { display: none; }
   /* the frame rate and render time, small at the menu row's end; a click shows the status line */
   #perf { background: none; border: 0; color: var(--dim); font: 11px/1 ui-monospace, Consolas, monospace;
           padding: 3px 4px; border-radius: 3px; cursor: pointer; white-space: nowrap; }
@@ -169,7 +173,7 @@
   /* armed MIDI learn (#408): filled amber, and the status line names what it waits for */
   button.learning { background: var(--warn); border-color: var(--warn); color: #1f1300; font-weight: 600; }
   #learning { color: var(--warn); font-weight: 600; } #learning:not(:empty)::after { content: "  ·  "; color: var(--dim); font-weight: normal; }
-  body.no-midi-learn .midi, body.no-midi-learn .midi-buttons { display: none !important; }
+  body.no-midi-learn .midi, body.no-midi-learn .midi-buttons, body.no-midi-learn .swap-learn { display: none !important; }
   /* a Matrix router's grid (#87): inputs down the side, outputs across the top */
   .matrix { overflow: auto; max-height: 360px; margin: 4px 0; }
   .matrix table { border-collapse: separate; border-spacing: 2px; }
@@ -520,6 +524,8 @@
   <nav id="menubar" role="menubar" aria-label="Menu bar"></nav>
   <span id="patchName"></span>
   <button id="blackoutBadge" hidden></button>
+  <button id="midiOffBadge" class="input-off" hidden title="Mapped MIDI controls and game controllers move nothing (View > MIDI input). Click to turn MIDI input on">MIDI IN OFF</button>
+  <button id="oscOffBadge" class="input-off" hidden title="OSC messages move nothing (View > OSC input). Click to turn OSC input on">OSC IN OFF</button>
   <button id="perf" type="button" aria-pressed="false" title="Frame rate and render time. Click to show or hide the status line"></button>
 </header>
 <div class="popover" id="stageWhitePop" hidden>
@@ -1045,8 +1051,8 @@ function modulator(p, addr, row) {
       if (idle(dmxChannel)) dmxChannel.value = dmx.ch;
       if (idle(dmxFine)) dmxFine.checked = dmx.fine;
     }
-    for (const e of lfoOnly) e.hidden = !m || follower;
-    for (const e of followerOnly) e.hidden = !follower;
+    for (const e of lfoOnly) (e.built || e).hidden = !m || follower;        // built: a learn slot's button (#580)
+    for (const e of followerOnly) (e.built || e).hidden = !follower;
     depth.parentNode.hidden = !m;
     track.hidden = readout.hidden = !m;
     if (!m) { now.textContent = ""; return; }
@@ -1152,8 +1158,27 @@ const midiLearnShown = () => localStorage.getItem(MIDI_LEARN_KEY) !== "off";
 function showMidiLearn(on) {
   if (on !== undefined) localStorage.setItem(MIDI_LEARN_KEY, on ? "on" : "off");
   document.body.classList.toggle("no-midi-learn", !midiLearnShown());
+  if (midiLearnShown()) buildLearnSlots();
 }
-addEventListener("storage", e => { if (e.key === MIDI_LEARN_KEY) showMidiLearn(); });
+addEventListener("storage", e => { if (e.key === MIDI_LEARN_KEY) showMidiLearn(); });    // another window's View
+// While MIDI learn is hidden the page builds no learn buttons (#580: the Performance instrument has
+// about 13 000): midiLearn leaves a comment in each one's place, which costs no style or layout,
+// and showing learn builds them there.
+function learnSlot(args) {
+  const slot = document.createComment("MIDI learn");
+  slot.learn = args;                      // what midiLearn builds there
+  return slot;
+}
+function buildLearnSlots() {
+  const walk = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT), slots = [];
+  while (walk.nextNode()) if (walk.currentNode.learn) slots.push(walk.currentNode);
+  for (const slot of slots) {
+    const wrap = slot.built = midiLearn(...slot.learn);    // built: for whoever holds the slot
+    if (slot.hidden) wrap.hidden = true;               // a modulator's setting it doesn't have
+    slot.replaceWith(wrap);
+  }
+  if (slots.length && STATE && STATE.midi) updateMidiLearn(STATE.midi, STATE.instances);
+}
 // A mapping's control as the learn buttons show it: "CC 7", "Note 36", or a game controller's
 // (#275) "Pad 1 A", "Pad 1 left x"; and in full, for their titles.
 function controlName(m) {
@@ -1191,6 +1216,7 @@ function padAxisSettings(addr, value) {
   return box;
 }
 function midiLearn(addr, value = null, label = "MIDI") {
+  if (!midiLearnShown()) return learnSlot([addr, value, label]);
   const key = addr.toLowerCase();
   const wrap = Object.assign(document.createElement("span"), {className: "midi"});
   const learn = Object.assign(document.createElement("button"), {className: "small", textContent: label});
@@ -2422,6 +2448,7 @@ function render(s) {
   if (performance.now() > uiHeld) interfaceSize(s.interface);
   if (performance.now() > bgDragHeld) backgroundDrag(s.mouse);
   $("hostError").textContent = s.host_error || "";
+  inputBadges(s.input_switches);
   if (s.host_error) return tiles.update(s);
   blackoutBadge(s.blackout);
   $("gpuWarning").textContent = s.gpu_warning ? "GPU: " + s.gpu_warning : "";
@@ -2775,6 +2802,22 @@ function followSelection(sel) {
 }
 
 // The header's Blackout badge (#433): while every Output is at black, or fading to or from it.
+// View > MIDI input and OSC input (#580): the switches are the host's (settings.py's inputs.json),
+// so every window shows them; off, a badge in the header says so, and a click turns it back on.
+let inputsHeld = 0;                     // as uiHeld: a poll from before the switch can't undo it
+function inputBadges(sw) {
+  if (!sw || performance.now() < inputsHeld) return;
+  setHidden($("midiOffBadge"), sw.midi !== false);
+  setHidden($("oscOffBadge"), sw.osc !== false);
+}
+async function switchInput(which, on) {
+  const r = await api("/api/settings", {input_switches: {[which]: on}});
+  if (!r || !r.ok) return menubar.dialog("That didn't work", (r && r.error) || "It didn't work.");
+  inputsHeld = 0;
+  inputBadges(r.input_switches);
+  inputsHeld = performance.now() + 1000;
+  menubar.refresh();
+}
 function blackoutBadge(b) {
   const badge = $("blackoutBadge");
   badge.hidden = !b || !(b.on || b.fading);
@@ -2849,6 +2892,8 @@ async function boot() {
   performKeys();
   keyBindings.start();                                // before menubar.start(): see its onKey
   $("blackoutBadge").onclick = () => send(CFG.control.blackout);
+  $("midiOffBadge").onclick = () => switchInput("midi", true);
+  $("oscOffBadge").onclick = () => switchInput("osc", true);
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };
   showMidiLearn();
   menubar.start();
@@ -3962,6 +4007,8 @@ const menubar = (() => {
     graph_undo: () => { if (window.graphUndo) window.graphUndo(); },
     graph_redo: () => { if (window.graphRedo) window.graphRedo(); },
     midi_learn: () => showMidiLearn(!midiLearnShown()),
+    midi_input: a => switchInput("midi", a.on),
+    osc_input: a => switchInput("osc", a.on),
     interface_size: async a => {
       const r = await done(await api("/api/settings", {interface: {size: a.size}}));
       if (r && r.ok) { interfaceSize(r.interface); uiHeld = performance.now() + 1000; }
@@ -4430,7 +4477,7 @@ const groupLibraryPanel = (() => {
     swap = el("button", {textContent: "Swap", title: "Swap the Group's inside for the chosen library Group: it keeps "
       + "its name, its wires and its Controls' addresses (or drag a library Group onto a Group's box)"});
     swap.onclick = async () => { if (chosen && onto.value) { const r = await swapGroup(onto.value, chosen); say(r.ok ? "" : r.error); } };
-    learn = el("button", {className: "small", textContent: "MIDI"});
+    learn = el("button", {className: "small swap-learn", textContent: "MIDI"});     // hidden with the others
     learn.onclick = () => {
       if (!chosen || !onto.value) return;
       const learning = learn.classList.contains("learning");

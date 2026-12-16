@@ -86,6 +86,12 @@ the same path the rest of the host uses:
 
 Out-of-range values clamp; unknown addresses change nothing and show as not ok in the log.
 
+The global switch (#580, View > OSC input, as Resolume has): with OscServer.enabled False, every
+/lumensynth/ message above changes nothing and shows as not ok ("OSC input is off"), for safety
+and while editing. /lumensynth/sync still answers, feedback still goes out (so TouchOSC keeps
+showing the host's values: a fader moved while off is sent the host's value back), the clock sources still take Pulse's and Resolume's beat and tempo,
+and the TouchOSC layout server (touchosc_serve.py, its own TCP port) and OSCQuery's reads go on.
+
 OSCQuery clients (Chataigne, ossia score) read these addresses with their types, ranges and choices
 from the OSCQuery server (oscquery.py, TCP 9012), and set them here. A numeric value may come as
 text ("2"), as an OSCQuery choice of a Router's input does.
@@ -100,12 +106,14 @@ import threading
 import time
 from collections import deque
 
+from .messages import PREFIX
 from .messages import address_key
 
 OSC_PORT = 9010
 ADDRESS_HELP = [line.strip() for line in __doc__.splitlines() if line.strip().startswith("/lumensynth")]
 SYNC = "/lumensynth/sync"
 MONITOR_SOURCE = "OSC"       # what the OSC monitor (messages.ControlMonitor, #145) calls these messages
+OFF = "OSC input is off"    # why a control message wasn't applied while the switch is off (#580)
 log = logging.getLogger("lumensynth.osc")
 
 
@@ -216,6 +224,7 @@ class OscServer:
         self.thread = None
         self.port = None
         self.error = ""
+        self.enabled = True         # the global OSC input switch (#580): False, control messages move nothing
 
     def start(self, port=OSC_PORT):
         self.stop()
@@ -319,6 +328,13 @@ class OscServer:
                 break
         self.log.appendleft(line)
 
+    def _refused(self, addr):
+        """Whether the switch being off refuses `addr`: a control address, not /lumensynth/sync."""
+        if self.enabled:
+            return False
+        key = address_key(addr)
+        return (key == PREFIX or key.startswith(PREFIX + "/")) and key != SYNC
+
     def handle(self, addr, args, sender=None):
         """Apply one message. `sender` is the controller's IP, so feedback isn't echoed to it."""
         return self.handle_many([(addr, args, sender)])[0]
@@ -326,10 +342,17 @@ class OscServer:
     def handle_many(self, messages):
         """Apply [(address, args, sender)] in order; a list of whether each was applied. A run of
         messages from one sender goes to the host as one batch (Host.apply_control_messages);
-        /lumensynth/sync answers on its own."""
-        oks, i = [], 0
+        /lumensynth/sync answers on its own; while the switch is off a control message is
+        refused (see the module docstring)."""
+        oks, i, refused = [], 0, {}
         while i < len(messages):
             addr, args, sender = messages[i]
+            if self._refused(addr):
+                self.host.monitor.record(MONITOR_SOURCE, addr, args, False, OFF, sender)
+                refused.setdefault(sender, []).append(addr)
+                oks.append(False)
+                i += 1
+                continue
             if address_key(addr) == SYNC:
                 self.host.monitor.record(MONITOR_SOURCE, addr, args, True, "", sender)
                 if self.feedback and sender:
@@ -340,7 +363,8 @@ class OscServer:
                 i += 1
                 continue
             j = i + 1
-            while j < len(messages) and messages[j][2] == sender and address_key(messages[j][0]) != SYNC:
+            while (j < len(messages) and messages[j][2] == sender and address_key(messages[j][0]) != SYNC
+                   and not self._refused(messages[j][0])):
                 j += 1
             run = [(a, v) for a, v, _ in messages[i:j]]
             if self.feedback:
@@ -351,4 +375,9 @@ class OscServer:
             else:
                 oks += self.host.apply_control_messages(run, MONITOR_SOURCE, sender)
             i = j
+        if self.feedback:
+            for sender, addrs in refused.items():
+                if sender:
+                    self.feedback.seen(sender)          # still a controller to send feedback to
+                    self.feedback.restore(sender, addrs)    # its faders back where the host is
         return oks

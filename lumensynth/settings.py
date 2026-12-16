@@ -22,8 +22,9 @@ write_folders), and "shaders", the Shaders folder when one is set in File > Sett
 (read_shaders_folder, write_shaders_folder: shader_folders.root); interface.json, View > Interface
 size (read_interface, write_interface: #406); mouse.json, View > Background drag (read_mouse,
 write_mouse: #260); keys.json, the performer's changes to the Profile's Key bindings, only the
-changes (read_keys, write_keys: File > Settings > Keys, #454, docs/adr/0010). store.py reads and
-writes what else is kept here.
+changes (read_keys, write_keys: File > Settings > Keys, #454, docs/adr/0010); inputs.json, View >
+MIDI input and OSC input, the global switches for mapped input (read_inputs, write_inputs: #580).
+store.py reads and writes what else is kept here.
 """
 import copy
 import math
@@ -93,6 +94,11 @@ MOUSE = "mouse.json"
 # navigation takes it over (#455).
 BACKGROUND_DRAGS = ("select", "pan")
 DEFAULT_MOUSE = {"background_drag": "select"}
+INPUTS = "inputs.json"
+# View > MIDI input and OSC input (#580, as Resolume has): off, mapped MIDI (and game controller)
+# controls and OSC control messages move nothing, for safety and while editing. Feedback still
+# goes out and MIDI learn still binds while off (midimap.py, osc.py).
+DEFAULT_INPUTS = {"midi": True, "osc": True}
 KEYS = "keys.json"
 # File > Settings > Keys (#454): the Profile the keys start from and the performer's changes to it,
 # {action: [binding, ...]}, only those (docs/adr/0010); never in the patch
@@ -557,6 +563,33 @@ def write_mouse(folder, doc):
     """Keep the mouse setting (check_mouse's; raises ValueError for one that won't do)."""
     doc = check_mouse(doc)
     write_json(os.path.join(folder, MOUSE), doc)
+    return doc
+
+
+def check_inputs(doc):
+    """The input switches as they will be kept: {"midi": bool, "osc": bool}; one left out, on.
+    Raises ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_INPUTS):
+        raise ValueError(f"the input switches must be {sorted(DEFAULT_INPUTS)}")
+    doc = {**DEFAULT_INPUTS, **doc}
+    if not all(isinstance(v, bool) for v in doc.values()):
+        raise ValueError("each input switch is true (on) or false (off)")
+    return doc
+
+
+def read_inputs(folder):
+    """The input switches kept in the settings folder (inputs.json), else DEFAULT_INPUTS (also for
+    a file that is damaged or holds a switch that won't do)."""
+    try:
+        return check_inputs(read_json(os.path.join(folder, INPUTS), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_INPUTS)
+
+
+def write_inputs(folder, doc):
+    """Keep the input switches (check_inputs's; raises ValueError for ones that won't do)."""
+    doc = check_inputs(doc)
+    write_json(os.path.join(folder, INPUTS), doc)
     return doc
 
 

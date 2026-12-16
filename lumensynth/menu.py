@@ -27,6 +27,7 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "check_updates_on_start": bool,
           "interface_size": View > Interface size's percentage (settings.INTERFACE_SIZES),
           "background_drag": View > Background drag's choice (settings.BACKGROUND_DRAGS),
+          "input_switches": {"midi", "osc"}, View > MIDI input's and OSC input's (settings.read_inputs),
           "unsaved": bool, the running patch has changed since it was opened or saved (Host.unsaved):
           opening another asks first (OPEN_PATCH_CONFIRM),
           "history": {"undo", "redo"}: the labels of the node graph's next Undo and Redo steps, or
@@ -39,6 +40,7 @@ from .projectors import Monitor
 from .projectors import place
 from .projectors import wanted
 from .settings import BACKGROUND_DRAGS
+from .settings import DEFAULT_INPUTS
 from .settings import INTERFACE_SIZES
 
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
@@ -47,7 +49,7 @@ CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds 
                      "this computer draws at the frame rate, and how much it is scaled to the projectors")
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
-           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
+           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn", "midi_input", "osc_input",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size", "background_drag",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
@@ -228,9 +230,12 @@ def _view(window, ctx):
             _item("Background drag", items=background_drag_items(ctx.get("background_drag", BACKGROUND_DRAGS[0])),
                   title="What a drag on the node graph's background does: draw the selection box, or pan "
                         "(middle-drag and Alt+drag always pan)"),
+            SEPARATOR,
+            *input_items(ctx.get("input_switches") or DEFAULT_INPUTS),
             # checked: the page's own setting (each window's page sets the check as it shows the menu)
             _item("MIDI Learn buttons", "midi_learn", checked=True,
                   title="Show the MIDI Learn buttons beside parameters, the clock and the Routers"),
+            SEPARATOR,
             _item("Panes", items=panes),
             _item("OSC monitor", "show_pane", {"pane": "monitor", "show": True},
                   title="The latest OSC messages and mapped MIDI and controller controls, and whether each was applied"),
@@ -241,6 +246,19 @@ def _view(window, ctx):
 
 
 BACKGROUND_DRAG_LABELS = {"select": "Select boxes", "pan": "Pan"}
+MIDI_INPUT_TIP = ("Mapped MIDI controls and game controllers move parameters. Off: they move nothing, for safety "
+                  "and while editing; MIDI learn still binds, and feedback still lights the controller")
+OSC_INPUT_TIP = ("OSC messages (TouchOSC, Chataigne...) move parameters. Off: they move nothing, for safety and "
+                 "while editing; feedback, Pulse's and Resolume's tempo and the TouchOSC layout go on")
+
+
+def input_items(switches):
+    """View's global input switches (#580, as Resolume has): MIDI input and OSC input, checked
+    while on; choosing one turns it the other way."""
+    return [_item("MIDI input", "midi_input", {"on": not switches["midi"]}, checked=switches["midi"],
+                  title=MIDI_INPUT_TIP),
+            _item("OSC input", "osc_input", {"on": not switches["osc"]}, checked=switches["osc"],
+                  title=OSC_INPUT_TIP)]
 
 
 def background_drag_items(drag):
