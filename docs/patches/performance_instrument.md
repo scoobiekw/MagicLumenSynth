@@ -61,7 +61,7 @@ Side A (Group)                                            Side B (Group) and its
   -> FX mix (Mixer: before the effects, after them) -> Kaleidoscope (Kaleidoscope) -> Blur
 
 Composition (Group): Crossfader (Mixer: A, B; Difference) -> Composition (Compositor: + Logo)
-  -> Feedback -> Kuwahara (Edges' Paint) -> pan and zoom (Geometry)
+  -> Feedback -> pan and zoom (Geometry)
 Logo (Group): Logo 1-3 (Media) -> Logo picker (Bus Router) -> Color -> Geometry
 Mirrors (Group): three times: a mirror over a Mixer (Add): Geometry, Geometry, Kaleidoscope
   -> Projector (Full Screen) and the Program Viewer
@@ -81,7 +81,7 @@ asks first, and over OSC it needs `confirm` after the input number.
 | **fx_loop** (FX return) | `speed`, `audio`, `deck_zoom`, `deck_rotation`, `warp`, `send_mix` (how strongly the sent picture is drawn in), then the conditioning as above; its source is `/lumensynth/sources/output8` |
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
-| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix` (0 bypassed, as it starts); `x`, `y`, `zoom`, `rotate` |
+| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `x`, `y`, `zoom`, `rotate` |
 | **mirrors** | for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold; Mirror 3's, a Kaleidoscope, is its shape), `mirror<n>_rotate` |
 
 Each side's source pickers are Bus Routers of their own, beside the side's Group:
@@ -128,9 +128,6 @@ the composition's level of the crossfader's picture (the logo stays over it).
   at 1080p: the Delay's default of 60 frames, twice, would take the whole history budget (File >
   Settings, 2 GB) and stop the Feedbacks after it. On a 4K canvas a frame takes four times as
   much, so the two Delays need a budget of about 5 GB, or a shorter Max length.
-- **Kuwahara starts off**: Paint 0 and Mix 0. Edges' Paint is an anisotropic Kuwahara filter,
-  about 3 ms a frame at any size while Paint is above 0; raise `paint` and `paint_mix` to play
-  it. At Mix 0 the Edges pass isn't drawn at all (#541).
 - **Twirl and RGB shift after the Feedback**, where the empty place was left for them: Resolume's
   Twisted and RGB Rotate. The Twirl's opacity is its `twirl` (Mix); its angle swings from 0 to
   360° and back over 2 bars, an LFO synced to the tempo on `twirl_angle` (Depth 0.125 of its
