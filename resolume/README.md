@@ -10,7 +10,7 @@ Two Resolume plugins (FFGL 2) that draw on the GPU at the composition's resoluti
 - **Windows:** copy `MoirePattern.dll` and/or `MoireSynth.dll` into `Documents\Resolume Arena\Extra Effects` (or `Resolume Avenue`), then restart Resolume.
 - **macOS:** unzip `MoirePattern-FFGL-osx-universal.zip` / `MoireSynth-FFGL-osx-universal.zip` and put the `.bundle` into `~/Documents/Resolume Arena/Extra Effects`, then restart Resolume. They're universal builds (Apple Silicon and Intel). They aren't signed: if Resolume can't load one, run `xattr -dr com.apple.quarantine ~/Documents/Resolume\ Arena/Extra\ Effects/MoireSynth.bundle` (or `MoirePattern.bundle`) once.
 
-The files are attached to each [release](https://github.com/scoobiekw/MagicMoireStudio/releases/latest). Resolume 7.4 or later is needed for the parameter names, 7.3 for Moire Synth's parameter groups.
+Build them with `python tools/build_ffgl.py` (Windows: `build/ffgl/moire/Release/`). The last published builds are attached to [Magic Moire Studio's releases](https://github.com/scoobiekw/MagicMoireStudio/releases/latest), from before it was folded into MagicLumenSynth. Resolume 7.4 or later is needed for the parameter names, 7.3 for Moire Synth's parameter groups.
 
 **Other hosts.** These are FFGL **2** plugins. Resolume Arena, Avenue and Wire load them. Hosts that only support FFGL 1.x can't. The parameter groups, display names and beat clock are FFGL 2 features: a host without them still draws, but shows the raw names, and "Per beat" rates follow a fixed 120 BPM.
 
