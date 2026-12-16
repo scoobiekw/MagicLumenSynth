@@ -309,16 +309,19 @@ def wait_for_target(app, target, seconds=10):
     return fps
 
 
-def test_file_settings_sets_the_frame_rate_and_headroom_at_once(app):
+def test_file_settings_sets_the_frame_rate_headroom_and_viewers_fps_at_once(app):
     got = app.json("/api/settings")
-    assert got["frame_rate"] == got["frame_rate_defaults"] == {"rate": 60, "headroom": 0.9}
+    assert got["frame_rate"] == got["frame_rate_defaults"] == {"rate": 60, "headroom": 0.9, "viewers": 60}
+    assert got["viewer_rate_range"] == [1, 60]
     assert got["rates"] == [60, 50, 30, 25] and got["auto"] == "auto" and got["fps_pinned"] is None
     try:
-        wanted = {"rate": 30, "headroom": 0.8}
+        wanted = {"rate": 30, "headroom": 0.8, "viewers": 12}
         assert app.post("/api/settings", {"frame_rate": wanted}) == {"ok": True, "frame_rate": wanted}
         fps = wait_for_target(app, 30)
         assert (fps["target"], fps["setting"], fps["headroom"]) == (30, 30, 0.8)
         assert app.json("/api/settings")["frame_rate"] == wanted                    # kept
+        viewers = app.json("/api/state")["viewers"]                                 # the rig's Viewer, capped
+        assert viewers and all(v["refresh_cap"] == 12 for v in viewers)
         refused = app.post("/api/settings", {"frame_rate": {"rate": 48}})
         assert refused["ok"] is False and "60, 50, 30, 25" in refused["error"]
         assert refused["field"] == "frame_rate"

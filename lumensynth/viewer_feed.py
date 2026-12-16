@@ -208,15 +208,21 @@ class Client:
 
 class ViewerFeed:
     """Sends shown Viewers' pictures to the pages (see the module docstring). `fps` is the
-    Output rate, which caps every Viewer; now(): seconds, for the refresh caps. The pages attach
-    from any thread; the frame thread hands collect() and request() its GPU reader."""
+    Output rate, which caps every Viewer, and `cap` File > Settings' Viewers fps, which caps them
+    too (None: no cap of its own); now(): seconds, for the refresh caps. The pages attach from any
+    thread; the frame thread hands collect() and request() its GPU reader."""
 
-    def __init__(self, fps, now=time.monotonic):
-        self.fps, self.now = fps, now
+    def __init__(self, fps, now=time.monotonic, cap=None):
+        self.fps, self.now, self.cap = fps, now, cap
         self.clients = []
         self._lock = threading.Lock()
         self._due = {}                  # viewer id -> when its next readback is due
         self._stats = {}                # viewer id -> {"sent", "dropped"}
+
+    def rate(self, refresh_cap):
+        """The fps a Viewer with this refresh cap is sent at most: its cap, the Output rate and
+        File > Settings' Viewers fps, whichever is lowest."""
+        return min(float(refresh_cap), float(self.fps), float(self.cap if self.cap is not None else self.fps))
 
     def attach(self, sock):
         """A page's WebSocket, after the handshake: a Client (call its serve() to read it)."""
@@ -280,7 +286,7 @@ class ViewerFeed:
             info = viewers.get(vid)
             if not info or not info.get("shows"):
                 continue
-            period = 1.0 / max(1.0, min(float(info["refresh_cap"]), float(self.fps)))
+            period = 1.0 / max(1.0, self.rate(info["refresh_cap"]))
             due = self._due.get(vid, -math.inf)
             if now + 0.5 / self.fps < due:
                 continue

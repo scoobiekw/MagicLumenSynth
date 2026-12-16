@@ -3188,6 +3188,8 @@ const menubar = (() => {
     const [lo, hi] = st.headroom_range.map(h => Math.round(h * 100));
     const headroom = Object.assign(document.createElement("input"), {type: "number", min: lo, max: hi, step: 1,
       value: Math.round(st.frame_rate.headroom * 100), id: "headroom"});
+    const viewerFps = Object.assign(document.createElement("input"), {type: "number", min: st.viewer_rate_range[0],
+      max: st.viewer_rate_range[1], step: 1, value: st.frame_rate.viewers, id: "viewerFps"});
     let tr = ft.insertRow();
     tr.insertCell().textContent = "Frame rate";
     tr.insertCell().append(rate);
@@ -3201,8 +3203,12 @@ const menubar = (() => {
     tr.insertCell().textContent = "Headroom";
     tr.insertCell().append(headroom, " %");
     tr.insertCell().textContent = "of a frame the render may take; over it the status line's fps turns amber";
+    tr = ft.insertRow();
+    tr.insertCell().textContent = "Viewers";
+    tr.insertCell().append(viewerFps, " fps");
+    tr.insertCell().textContent = "at most, for every Viewer pane (each Viewer's own Refresh cap too): lower leaves the GPU more for the show";
     section("Frame rate", ft, Object.assign(document.createElement("p"), {textContent:
-      `The frame rate changes at once. Default: ${st.frame_rate_defaults.rate} fps, ${Math.round(st.frame_rate_defaults.headroom * 100)} % headroom.`}));
+      `The frame rate changes at once. Default: ${st.frame_rate_defaults.rate} fps, ${Math.round(st.frame_rate_defaults.headroom * 100)} % headroom, Viewers ${st.frame_rate_defaults.viewers} fps.`}));
     const quality = Object.assign(document.createElement("select"), {id: "quality"});
     for (const q of st.quality_levels) quality.append(new Option(q.name, q.id));
     quality.value = st.quality.level;
@@ -3255,11 +3261,12 @@ const menubar = (() => {
     openTab(settingsTabAt(at, localStorage.getItem(KEPT)));
     const save = async () => {
       const ports = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
-      const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100};
+      const frame_rate = {rate: rate.value === st.auto ? st.auto : Number(rate.value), headroom: Number(headroom.value) / 100,
+                          viewers: viewerFps.value};       // "" is refused, not 0
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value}});   // "" is refused, not 0
-      const saved = "Saved. The frame rate, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.";
+      const saved = "Saved. The frame rate, Viewers' fps, quality, Blackout fade and history budget are in use now; changed ports take effect the next time MagicLumenSynth starts.";
       if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
@@ -3274,6 +3281,7 @@ const menubar = (() => {
       rate.value = String(st.frame_rate_defaults.rate);
       sayRate();
       headroom.value = Math.round(st.frame_rate_defaults.headroom * 100);
+      viewerFps.value = st.frame_rate_defaults.viewers;
       budget.value = st.history_defaults.budget_gb;
       blackoutBeats.value = st.blackout_default.beats;
       quality.value = st.quality_default.level;
