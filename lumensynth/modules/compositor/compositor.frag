@@ -1,9 +1,9 @@
 // The Compositor (compositor.py): its wired layers composited bottom to top, each blended onto
-// what is beneath it by its own mode (layer_mode: an index into blend.MODES, which the manifest's
-// choices follow) with MoireField.glsl's blendLayers(), included unchanged in front of this file,
-// so each mode agrees with the Mixer's and Magic Moire Studio's. A Picture is linear and
-// premultiplied: its straight colour is the layer colour and its alpha the coverage, which the
-// layer's opacity scales (as a layer colour's alpha does in blend.py). The bottom layer blends
+// what is beneath it by its own mode (layer_mode: an index into blend.MODES, then masks.MODES,
+// which the manifest's choices follow) with MoireField.glsl's blendLayers(), included unchanged
+// in front of this file, so each mode agrees with the Mixer's and Magic Moire Studio's. A Picture
+// is linear and premultiplied: its straight colour is the layer colour and its alpha the
+// coverage, which the layer's opacity scales (as a layer colour's alpha does in blend.py). The bottom layer blends
 // onto transparent black. After blend.MODES come LumenSynth's own mask modes (LumenMask.glsl): the
 // layer's alpha or brightness keeps everything beneath it, its opacity the mask's strength (0 the
 // layers beneath as they are), its colour not drawn.
