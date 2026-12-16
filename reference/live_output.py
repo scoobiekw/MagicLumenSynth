@@ -12,6 +12,7 @@ import math
 import sys
 import threading
 import time
+
 import numpy as np
 
 IS_MAC = sys.platform == "darwin"

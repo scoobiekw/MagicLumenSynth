@@ -21,8 +21,10 @@ import threading
 import time
 import webbrowser
 from fractions import Fraction
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from http.server import BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer
+from urllib.parse import parse_qs
+from urllib.parse import urlparse
 
 import numpy as np
 from PIL import Image
@@ -484,14 +486,32 @@ def start_render(params):
 
 
 # ------------------------------------------------- shared state, OSC, updates ---
-from blend import CURL_LABELS, CURL_SECONDS, CURLED, MODE_LABELS, TRAIL_TURNS, blend_np, curl_at, fragment_shader, opaque
-from app_state import APP_VERSION, CHOICES, DEFAULT_LAYERS, DEFAULT_STATE, RANGES, Settings, StateFile, StateStore, config_dir
+import app_window
+from app_state import APP_VERSION
+from app_state import CHOICES
+from app_state import DEFAULT_LAYERS
+from app_state import DEFAULT_STATE
+from app_state import RANGES
+from app_state import Settings
+from app_state import StateFile
+from app_state import StateStore
+from app_state import config_dir
+from app_window import launch_mode
+from blend import CURL_LABELS
+from blend import CURL_SECONDS
+from blend import CURLED
+from blend import MODE_LABELS
+from blend import TRAIL_TURNS
+from blend import blend_np
+from blend import curl_at
+from blend import fragment_shader
+from blend import opaque
 from osc_control import OscControl
 from osc_feedback import OscFeedback
+from presets import KINDS
+from presets import MissingPreset
+from presets import PresetStore
 from updater import Updater
-import app_window
-from app_window import launch_mode
-from presets import KINDS, MissingPreset, PresetStore
 
 settings = Settings()
 presets = PresetStore(os.path.join(config_dir(), "presets.json"))

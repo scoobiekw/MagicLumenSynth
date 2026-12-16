@@ -1,16 +1,14 @@
-"""Magic Moire Studio, the reference some tests check against, comes from the vendor/MagicMoireStudio
-submodule (clone with --recurse-submodules): its moire_studio.py, blend.py and app_state.py are imported
-from there, after this repo's own modules, so the host's Pattern and Mixer are compared with the app
-whose shaders/MoireField.glsl they include."""
+"""Magic Moire Studio, the reference some tests check against, lives in reference/ (folded in from
+scoobiekw/MagicMoireStudio, #561): its moire_studio.py, blend.py and app_state.py are imported from
+there, after this repo's own modules, so the host's Pattern and Mixer are compared with the app
+whose shaders/MoireField.glsl they include. The app itself never imports them."""
 import os
 import sys
 
 import pytest
 
-MMS_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor", "MagicMoireStudio")
-if not os.path.isfile(os.path.join(MMS_ROOT, "moire_studio.py")):
-    raise RuntimeError("vendor/MagicMoireStudio is empty: run `git submodule update --init`")
-sys.path.append(MMS_ROOT)
+REFERENCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reference")
+sys.path.append(REFERENCE)
 
 from lumensynth import quality  # noqa: E402
 from lumensynth import settings  # noqa: E402

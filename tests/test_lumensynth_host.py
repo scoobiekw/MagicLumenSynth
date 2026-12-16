@@ -281,7 +281,7 @@ def test_python_m_lumensynth_renders_a_frame_and_exits(ctx, tmp_path):
 
 
 def test_lumensynth_never_imports_magic_moire_studios_python():
-    mms = os.path.join(ROOT, "vendor", "MagicMoireStudio")
+    mms = os.path.join(ROOT, "reference")     # Magic Moire Studio's Python, the tests' reference (#561)
     app_modules = {os.path.splitext(f)[0] for f in os.listdir(mms) if f.endswith(".py")}
     for folder, _, files in os.walk(os.path.join(ROOT, "lumensynth")):
         for name in (f for f in files if f.endswith(".py")):

@@ -5,7 +5,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app_state import StateFile, StateStore  # noqa: E402
+from app_state import StateFile  # noqa: E402
+from app_state import StateStore  # noqa: E402
 
 PATTERNS = {"radial": {"count": 36}, "circles": {}, "spiral": {"count": 2}}
 

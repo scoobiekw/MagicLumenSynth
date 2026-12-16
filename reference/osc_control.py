@@ -44,8 +44,14 @@ import threading
 import time
 from collections import deque
 
-from app_state import CHOICES, layer_ranges
-from blend import BACKGROUNDS, CURLS, background_color, mode_name, parse_color, rgba_color
+from app_state import CHOICES
+from app_state import layer_ranges
+from blend import BACKGROUNDS
+from blend import CURLS
+from blend import background_color
+from blend import mode_name
+from blend import parse_color
+from blend import rgba_color
 from presets import MissingPreset
 
 ADDRESS_HELP = [line.strip() for line in __doc__.splitlines() if line.strip().startswith("/moire")]

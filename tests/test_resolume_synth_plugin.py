@@ -2,18 +2,23 @@
 point the way Resolume does: its parameter names (which Resolume turns into OSC
 addresses), its groups, and rates that follow Resolume's beat clock.
 
-Needs the built plugin (cmake --build build/resolume --config Release, or set
-MOIRE_FFGL_SYNTH) and an OpenGL 4.1 context, so it skips on CI."""
+Needs the built plugin (python tools/build_ffgl.py, which CI runs on Windows first, or set
+MOIRE_FFGL_SYNTH) and an OpenGL 4.1 context, so it skips without them."""
+import ctypes
 import os
 import struct
-import ctypes
 
 import numpy as np
 import pytest
 
-from test_resolume_plugin import FF_GET_INFO, FF_GET_NUM_PARAMETERS, ROOT, Host, moderngl, moire_studio
+from test_resolume_plugin import FF_GET_INFO
+from test_resolume_plugin import FF_GET_NUM_PARAMETERS
+from test_resolume_plugin import ROOT
+from test_resolume_plugin import Host
+from test_resolume_plugin import moderngl
+from test_resolume_plugin import moire_studio
 
-PLUGIN = os.environ.get("MOIRE_FFGL_SYNTH") or os.path.join(ROOT, "build", "resolume", "Release", "MoireSynth.dll")
+PLUGIN = os.environ.get("MOIRE_FFGL_SYNTH") or os.path.join(ROOT, "build", "ffgl", "moire", "Release", "MoireSynth.dll")
 CARRIER = ["pattern", "spacing", "weight", "count", "spin", "angle", "drift", "x", "y"]
 NAMES = ([f"a_{n}" for n in CARRIER] + [f"b_{n}" for n in CARRIER]
          + ["mix_mode", "mix_depth", "motion_slew", "motion_sync", "motion_morph", "motion_smooth",

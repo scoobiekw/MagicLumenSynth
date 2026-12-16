@@ -1,14 +1,14 @@
 """Build the FFGL host's test plugins (scoobiekw/MagicLumenSynth#175) into build/ffgl, on Windows:
-  build/ffgl/moire/Release/MoirePattern.dll, MoireSynth.dll   Magic Moire Studio's (vendor/, read only)
+  build/ffgl/moire/Release/MoirePattern.dll, MoireSynth.dll   Moire Pattern and Moire Synth (resolume/)
   build/ffgl/test/Release/LumenTest.dll                       ours (tests/ffgl)
 with CMake and the Visual Studio C++ tools (CMake from PATH, else the one Visual Studio carries).
-Both use the FFGL SDK commit vendor/MagicMoireStudio/resolume/CMakeLists.txt pins.
+Both use the FFGL SDK commit resolume/CMakeLists.txt pins.
 
     python tools/build_ffgl.py          build what is missing or older than its sources
     python tools/build_ffgl.py --force  build again
 
 tests/test_lumensynth_ffgl.py calls build() when a plugin is missing; CI builds them first and
-caches build/ffgl by the submodule's commit and tests/ffgl's sources.
+caches build/ffgl by their sources (resolume/, shaders/MoireField.glsl, tests/ffgl).
 """
 import argparse
 import glob
@@ -21,9 +21,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "ffgl"
-PROJECTS = {"moire": (ROOT / "vendor" / "MagicMoireStudio" / "resolume", ("MoirePattern.dll", "MoireSynth.dll")),
+PROJECTS = {"moire": (ROOT / "resolume", ("MoirePattern.dll", "MoireSynth.dll")),
             "test": (ROOT / "tests" / "ffgl", ("LumenTest.dll",))}
-EXTRA = {"moire": (ROOT / "vendor" / "MagicMoireStudio" / "shaders" / "MoireField.glsl",)}   # its CMakeLists reads it
+EXTRA = {"moire": (ROOT / "shaders" / "MoireField.glsl",)}   # its CMakeLists reads it
 STAMP = "sources.sha256"     # beside each build: what it was built from (file times change with every checkout)
 
 

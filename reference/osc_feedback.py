@@ -14,9 +14,14 @@ import threading
 import time
 from contextlib import contextmanager
 
-from app_state import CHOICES, layer_ranges
-from blend import BACKGROUNDS, CURLS, background_color
-from osc_control import LAYER_ALIASES, PARAM_ALIASES, build_message
+from app_state import CHOICES
+from app_state import layer_ranges
+from blend import BACKGROUNDS
+from blend import CURLS
+from blend import background_color
+from osc_control import LAYER_ALIASES
+from osc_control import PARAM_ALIASES
+from osc_control import build_message
 
 LAYER_NAMES = ("a", "b")
 # state key -> name in the address, as documented in osc_control.ADDRESS_HELP

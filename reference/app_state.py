@@ -7,7 +7,14 @@ import sys
 import threading
 import time
 
-from blend import CURLS, MODES, background_color, bend_at, curl_target, layer_turn, mode_name, parse_color
+from blend import CURLS
+from blend import MODES
+from blend import background_color
+from blend import bend_at
+from blend import curl_target
+from blend import layer_turn
+from blend import mode_name
+from blend import parse_color
 
 APP_VERSION = "1.6.0"
 REPO = "scoobiekw/MagicMoireStudio"

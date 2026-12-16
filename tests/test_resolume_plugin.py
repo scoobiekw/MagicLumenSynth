@@ -3,8 +3,8 @@ point (plugMain) the way Resolume does, must draw what the app draws. It's an ef
 it draws its pattern over the clip's picture, blended as the app blends layer B over A,
 so effects stacked on one clip are the app's layers.
 
-Needs the built plugin (cmake --build build/resolume --config Release, or set
-MOIRE_FFGL_PLUGIN) and an OpenGL 4.1 context, so it skips on CI."""
+Needs the built plugin (python tools/build_ffgl.py, which CI runs on Windows first, or set
+MOIRE_FFGL_PLUGIN) and an OpenGL 4.1 context, so it skips without them."""
 import ctypes
 import os
 import struct
@@ -24,7 +24,7 @@ moderngl = pytest.importorskip("moderngl")
 import blend  # noqa: E402
 import moire_studio  # noqa: E402
 
-PLUGIN = os.environ.get("MOIRE_FFGL_PLUGIN") or os.path.join(ROOT, "build", "resolume", "Release", "MoirePattern.dll")
+PLUGIN = os.environ.get("MOIRE_FFGL_PLUGIN") or os.path.join(ROOT, "build", "ffgl", "moire", "Release", "MoirePattern.dll")
 FF_GET_INFO, FF_INITIALISE_V2, FF_DEINITIALISE = 0, 34, 2
 FF_GET_NUM_PARAMETERS, FF_GET_PARAMETER_NAME, FF_SET_PARAMETER = 4, 5, 8
 FF_SET_BEATINFO, FF_GET_PARAM_GROUP, FF_GET_PARAM_DISPLAY_NAME = 38, 50, 51
@@ -249,6 +249,7 @@ def turned_spiral(degrees, bend):
     return moire_studio.layer_frame(Image.fromarray(a, "L"), big, 0, 0, 256, 256, degrees)
 
 
+@pytest.mark.timing      # reads the plugin half a second of wall-clock time on: a loaded machine draws late
 def test_reversed_spin_eases_a_following_spiral_round(host):
     # Spin 90 then -90: the arms come round on an S-curve over 5 s, f = -1 + 2 * smoothstep(u / 5),
     # and the spiral turns at -90 f deg/s: at first it carries on clockwise, so half a second

@@ -7,7 +7,8 @@ import copy
 import json
 import os
 
-from app_state import DEFAULT_LAYERS, LIVE_KEYS
+from app_state import DEFAULT_LAYERS
+from app_state import LIVE_KEYS
 
 # Layer settings added after presets were first saved, at what an older preset was drawn with.
 ADDED_LATER = {k: DEFAULT_LAYERS[0][k] for k in ("zoom", "curl")}

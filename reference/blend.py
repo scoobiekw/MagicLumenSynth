@@ -12,14 +12,12 @@ The patterns themselves are drawn twice, and the two must agree:
     plugins. One file, so the app and the plugins stay in sync. Its blendLayers() is
     this blending too, used here and by the Moire Pattern effect.
 A pattern change goes in both. tests/test_resolume_shader.py compares them, and
-tests/test_blend_shader.py checks this shader against blend_np(). Moire Synth's mixes,
-styles, palettes and rates are its own, not the app's.
+tests/test_moire_studio_blend_shader.py checks this shader against blend_np(). Moire Synth's
+mixes, styles, palettes and rates are its own, not the app's.
 
-MagicLumenSynth (scoobiekw/MagicLumenSynth) uses this repo as a git submodule: its Pattern
-module includes MoireField.glsl unchanged and its Mixer uses blendLayers(), and its tests
-check them against moire_studio.py and blend_np(). It takes a change here when it moves the
-submodule to a newer commit, so keep MoireField.glsl's functions and uniforms stable, or say
-in the change what MagicLumenSynth has to follow.
+Folded into MagicLumenSynth from Magic Moire Studio (#561): LumenSynth's Pattern module includes
+MoireField.glsl (in this repo's shaders/) and its Mixer uses blendLayers(), and the tests check
+them against moire_studio.py and blend_np(). The app never imports this file.
 
 Layer A is the backdrop and layer B is drawn on top. For the colour modes we use
 the W3C compositing model: the blend function B(Cb, Cs) is mixed in where the
@@ -189,7 +187,7 @@ def mode_name(v):
 
 
 # ------------------------------------------------------------------- GLSL ---
-FIELD_GLSL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shaders", "MoireField.glsl")
+FIELD_GLSL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shaders", "MoireField.glsl")
 
 _BODY = """
 uniform int kindA;       // index into moire_studio.PATTERNS

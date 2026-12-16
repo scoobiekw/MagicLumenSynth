@@ -3,7 +3,7 @@ in its own GL context, their parameters mapped into the graph, saved, controlled
 they fail, and stood in for when they're missing.
 
 The plugins: Magic Moire Studio's MoirePattern (an effect) and MoireSynth (a source), built from
-vendor/MagicMoireStudio/resolume, and our own Lumen Test (tests/ffgl/LumenTest.cpp: a mixer with
+resolume/, and our own Lumen Test (tests/ffgl/LumenTest.cpp: a mixer with
 every parameter type, failing and changing its own parameters on purpose), built by
 tools/build_ffgl.py into build/ffgl (it builds them here if they are missing). Windows only: on
 Linux and macOS these tests are skipped. The last test loads every plugin in the user's own

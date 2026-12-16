@@ -17,8 +17,8 @@ os.environ.setdefault("MOIRE_CONFIG_DIR", tempfile.mkdtemp())   # importing the 
 
 pytest.importorskip("moderngl")
 import blend  # noqa: E402
-from gl_context import standalone_context  # noqa: E402
 import moire_studio  # noqa: E402
+from gl_context import standalone_context  # noqa: E402
 from live_output import layer_angle  # noqa: E402
 
 KINDS = list(moire_studio.PATTERNS)

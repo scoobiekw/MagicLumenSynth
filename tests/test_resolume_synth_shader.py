@@ -18,7 +18,8 @@ os.environ.setdefault("MOIRE_CONFIG_DIR", tempfile.mkdtemp())   # importing the 
 pytest.importorskip("moderngl")
 import moire_studio  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
-from test_resolume_shader import VERTEX, plugin_shader  # noqa: E402
+from test_resolume_shader import VERTEX  # noqa: E402
+from test_resolume_shader import plugin_shader  # noqa: E402
 
 # What the FFGL quickstart prepends for MoireSynth.cpp's parameters (look_color is RGB, so vec3).
 # The shader draws from the values the plugin sends each frame instead (see draw()).
