@@ -26,6 +26,8 @@
   ],
   "mix": true,
   "passes": [
+    {"fragment": "shape.frag", "include": ["DropShadow.glsl"], "target": "shape",
+     "when": [{"parameter": "spread", "above": 0}, {"parameter": "blur", "above": 0}]},
     {"fragment": "spread_x.frag", "include": ["DropShadow.glsl"], "target": "spread_x",
      "when": {"parameter": "spread", "above": 0}},
     {"fragment": "spread_y.frag", "include": ["DropShadow.glsl"], "target": "spread_y",
