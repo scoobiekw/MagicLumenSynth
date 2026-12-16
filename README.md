@@ -1,7 +1,7 @@
 # MagicLumenSynth
 
 MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
-modules (Pattern, Interference, Polarizer, Solid, Mixer, Compositor, Router, Matrix, Color, Geometry, Key, sources and outputs) patched
+modules (Pattern, Interference, Polarizer, Solid, Mixer, Compositor, Router, Matrix, Color, Geometry, Key, Twirl, RGB shift, sources and outputs) patched
 together and played live, sending pictures to other visual software over Spout, Syphon and NDI, and receiving NDI, Spout,
 Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
@@ -195,8 +195,8 @@ Master tall at the right, under its Group's tab, the last; the Perform view's ch
 and along the bottom Tap and its first number (a crossfader). Each tab shows a page above: the Controls each Group shows (right-click > Show on
 Group), and each Bus router's Program and Preview inputs, Take and Quantize and each Matrix's input
 for each output, Take, Use take and Quantize. On a page, each module's controls stand together
-under its name, in narrow columns, and an effect's have a Bypass under them (it saves the effect's
-GPU work, which a Mix at 0 doesn't). Groups of one design (the same Controls) that the
+under its name, in narrow columns, and an effect's have a Bypass under them, as the rig's layer
+panels (it turns the effect off whatever its Mix). Groups of one design (the same Controls) that the
 Perform view plays get a tab per chain and per effect for each copy (A1, A2, A FX, B1, B2, B FX), but
 tabs of the same kind share one set of controls, which the tab points at its Group, as Resolume's
 `/selected` does; a control a Group lacks is greyed out. Every other Group gets a tab, in patch

@@ -479,6 +479,31 @@
       }
     },
     {
+      "id": "side_a_twirl",
+      "module": "twirl",
+      "name": "Side A twirl",
+      "params": {
+        "mix": 0.0
+      },
+      "mods": {
+        "angle": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "2 bars",
+          "phase": 0.0,
+          "depth": 0.125
+        }
+      }
+    },
+    {
+      "id": "side_a_rgb_shift",
+      "module": "rgb_shift",
+      "name": "Side A RGB shift",
+      "params": {
+        "mix": 0.0
+      }
+    },
+    {
       "id": "side_a_fx",
       "module": "mixer",
       "name": "Side A FX mix",
@@ -595,6 +620,31 @@
       "params": {
         "decay": 0.7,
         "zoom": 1.02,
+        "mix": 0.0
+      }
+    },
+    {
+      "id": "side_b_twirl",
+      "module": "twirl",
+      "name": "Side B twirl",
+      "params": {
+        "mix": 0.0
+      },
+      "mods": {
+        "angle": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "2 bars",
+          "phase": 0.0,
+          "depth": 0.125
+        }
+      }
+    },
+    {
+      "id": "side_b_rgb_shift",
+      "module": "rgb_shift",
+      "name": "Side B RGB shift",
+      "params": {
         "mix": 0.0
       }
     },
@@ -1325,36 +1375,6 @@
     },
     {
       "from": [
-        "side_a_black",
-        "picture"
-      ],
-      "to": [
-        "side_a_blend",
-        "layer1"
-      ]
-    },
-    {
-      "from": [
-        "side_a_s1_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_blend",
-        "layer2"
-      ]
-    },
-    {
-      "from": [
-        "side_a_s2_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_blend",
-        "layer3"
-      ]
-    },
-    {
-      "from": [
         "side_a_blend",
         "picture"
       ],
@@ -1385,31 +1405,21 @@
     },
     {
       "from": [
-        "side_a_blend",
-        "picture"
-      ],
-      "to": [
-        "side_a_fx",
-        "a"
-      ]
-    },
-    {
-      "from": [
         "side_a_feedback",
         "picture"
       ],
       "to": [
-        "side_a_fx",
-        "b"
+        "side_a_twirl",
+        "picture"
       ]
     },
     {
       "from": [
-        "side_a_fx",
+        "side_a_twirl",
         "picture"
       ],
       "to": [
-        "side_a_kaleido",
+        "side_a_rgb_shift",
         "picture"
       ]
     },
@@ -1595,36 +1605,6 @@
     },
     {
       "from": [
-        "side_b_black",
-        "picture"
-      ],
-      "to": [
-        "side_b_blend",
-        "layer1"
-      ]
-    },
-    {
-      "from": [
-        "side_b_s1_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_blend",
-        "layer2"
-      ]
-    },
-    {
-      "from": [
-        "side_b_s2_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_blend",
-        "layer3"
-      ]
-    },
-    {
-      "from": [
         "side_b_blend",
         "picture"
       ],
@@ -1655,31 +1635,21 @@
     },
     {
       "from": [
-        "side_b_blend",
-        "picture"
-      ],
-      "to": [
-        "side_b_fx",
-        "a"
-      ]
-    },
-    {
-      "from": [
         "side_b_feedback",
         "picture"
       ],
       "to": [
-        "side_b_fx",
-        "b"
+        "side_b_twirl",
+        "picture"
       ]
     },
     {
       "from": [
-        "side_b_fx",
+        "side_b_twirl",
         "picture"
       ],
       "to": [
-        "side_b_kaleido",
+        "side_b_rgb_shift",
         "picture"
       ]
     },
@@ -1970,6 +1940,126 @@
       ],
       "to": [
         "view_side_b_src2",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_black",
+        "picture"
+      ],
+      "to": [
+        "side_a_blend",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
+        "side_a_s1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_blend",
+        "layer2"
+      ]
+    },
+    {
+      "from": [
+        "side_a_s2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_blend",
+        "layer3"
+      ]
+    },
+    {
+      "from": [
+        "side_a_blend",
+        "picture"
+      ],
+      "to": [
+        "side_a_fx",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "side_a_rgb_shift",
+        "picture"
+      ],
+      "to": [
+        "side_a_fx",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "side_a_fx",
+        "picture"
+      ],
+      "to": [
+        "side_a_kaleido",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_black",
+        "picture"
+      ],
+      "to": [
+        "side_b_blend",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
+        "side_b_s1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_blend",
+        "layer2"
+      ]
+    },
+    {
+      "from": [
+        "side_b_s2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_blend",
+        "layer3"
+      ]
+    },
+    {
+      "from": [
+        "side_b_blend",
+        "picture"
+      ],
+      "to": [
+        "side_b_fx",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "side_b_rgb_shift",
+        "picture"
+      ],
+      "to": [
+        "side_b_fx",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "side_b_fx",
+        "picture"
+      ],
+      "to": [
+        "side_b_kaleido",
         "picture"
       ]
     }
@@ -3216,6 +3306,8 @@
         "side_a_edges",
         "side_a_delay",
         "side_a_feedback",
+        "side_a_twirl",
+        "side_a_rgb_shift",
         "side_a_fx",
         "side_a_kaleido"
       ],
@@ -3495,6 +3587,70 @@
           ]
         },
         {
+          "id": "twirl",
+          "name": "Twirl",
+          "param": [
+            "side_a_twirl",
+            "mix"
+          ]
+        },
+        {
+          "id": "twirl_angle",
+          "name": "Twirl angle",
+          "param": [
+            "side_a_twirl",
+            "angle"
+          ]
+        },
+        {
+          "id": "twirl_radius",
+          "name": "Twirl radius",
+          "param": [
+            "side_a_twirl",
+            "radius"
+          ]
+        },
+        {
+          "id": "rgb_shift",
+          "name": "RGB shift",
+          "param": [
+            "side_a_rgb_shift",
+            "mix"
+          ]
+        },
+        {
+          "id": "rgb_red",
+          "name": "RGB shift red",
+          "param": [
+            "side_a_rgb_shift",
+            "distance_r"
+          ]
+        },
+        {
+          "id": "rgb_green",
+          "name": "RGB shift green",
+          "param": [
+            "side_a_rgb_shift",
+            "distance_g"
+          ]
+        },
+        {
+          "id": "rgb_blue",
+          "name": "RGB shift blue",
+          "param": [
+            "side_a_rgb_shift",
+            "distance_b"
+          ]
+        },
+        {
+          "id": "rgb_rotate",
+          "name": "RGB shift rotate",
+          "param": [
+            "side_a_rgb_shift",
+            "rotate"
+          ]
+        },
+        {
           "id": "fx",
           "name": "FX",
           "param": [
@@ -3582,6 +3738,8 @@
         "side_b_edges",
         "side_b_delay",
         "side_b_feedback",
+        "side_b_twirl",
+        "side_b_rgb_shift",
         "side_b_fx",
         "side_b_kaleido"
       ],
@@ -3857,6 +4015,70 @@
           "name": "Feedback rotate",
           "param": [
             "side_b_feedback",
+            "rotate"
+          ]
+        },
+        {
+          "id": "twirl",
+          "name": "Twirl",
+          "param": [
+            "side_b_twirl",
+            "mix"
+          ]
+        },
+        {
+          "id": "twirl_angle",
+          "name": "Twirl angle",
+          "param": [
+            "side_b_twirl",
+            "angle"
+          ]
+        },
+        {
+          "id": "twirl_radius",
+          "name": "Twirl radius",
+          "param": [
+            "side_b_twirl",
+            "radius"
+          ]
+        },
+        {
+          "id": "rgb_shift",
+          "name": "RGB shift",
+          "param": [
+            "side_b_rgb_shift",
+            "mix"
+          ]
+        },
+        {
+          "id": "rgb_red",
+          "name": "RGB shift red",
+          "param": [
+            "side_b_rgb_shift",
+            "distance_r"
+          ]
+        },
+        {
+          "id": "rgb_green",
+          "name": "RGB shift green",
+          "param": [
+            "side_b_rgb_shift",
+            "distance_g"
+          ]
+        },
+        {
+          "id": "rgb_blue",
+          "name": "RGB shift blue",
+          "param": [
+            "side_b_rgb_shift",
+            "distance_b"
+          ]
+        },
+        {
+          "id": "rgb_rotate",
+          "name": "RGB shift rotate",
+          "param": [
+            "side_b_rgb_shift",
             "rotate"
           ]
         },

@@ -400,7 +400,7 @@ _Avoid_: filter, FX
 
 **Bypass**:
 The host's off switch on a module, the parameter `bypass`: while on, the module does no work and its main input goes on to its main output untouched (a source gives nothing). Every module that draws has it except an Output. It is kept in the patch, not in a Preset. An instance whose module is missing when its patch opens (a shader whose file is gone and whose text the patch doesn't carry, a module this build lacks) opens bypassed, its error saying what is missing, while the rest of the patch runs (scoobiekw/MagicLumenSynth#430).
-_Avoid_: mute, disable, solo; Mix at 0 (the Effect still runs)
+_Avoid_: mute, disable, solo; Mix at 0 (an Effect at rest: not drawn either, but its memory starts empty when it comes back, and it still draws while another of its outputs is read)
 
 **Perform view**:
 The Perform pane: the parameters picked for the show, from any instance, set large in the order they were picked (right-click a parameter > Show in Perform view; right-click it there to move it or take it out). Like a Control it is the parameter itself, at its own OSC address, so its MIDI map and tally are its instance's. It is kept in the patch; the pane joins the layout with the first pick. File > Export TouchOSC layout lays out the same parameters.
@@ -419,7 +419,7 @@ View > Interface size, 100, 125 or 150 %: the page's text and controls in every 
 _Avoid_: zoom (the node graph's own view), scale, UI scale, font size
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Delay, Edges, Feedback, Geometry, Key).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Delay, Edges, Feedback, Geometry, Key, RGB shift, Twirl). At 0 the Effect is at rest: it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **Key**:

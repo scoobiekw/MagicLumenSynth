@@ -77,7 +77,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | SpoutJam FX loop | A Preset module's `source` input draws a live picture into the preset | Built; needs the user's presets to check |
 | Colour, transform, mirror, kaleidoscope | **Color**, **Geometry** (mirror modes, kaleidoscope with segments) | Built |
 | Edge Detect, Delay RGB, Feedback Pro | **Edges**, **Delay** (RGB), **Feedback** | Built |
-| Twirl, RGB Rotate (spatial colour shift) | | Missing |
+| Twirl, RGB Rotate (spatial colour shift) | **Twirl**, **RGB shift** (#531) | Built |
 | Logo: images with alpha, masks over cameras | **Media** plays PNGs with straight alpha; Mixer alpha/intersect; Key | Partial: no mask mode |
 | PTZ through Companion | **PTZ** module, VISCA over IP (#274) | Built, no Companion needed |
 | StageFlow mirrors over the composition | Geometry's mirror modes on the Composition | Partial: one mirror, not a layered stack |
@@ -226,7 +226,7 @@ controls, which carry one block of OSC messages per tab and play the picked tab'
 a stack as in Resolume: a Compositor of its two sources over black (layer 1 and 2 opacities, 2's
 blend mode), then an FX mix over the effects, then the kaleidoscope's mix; and the composition's
 layer 1 opacity is the Master. The instrument patch lays out all 274 of its controls (and the
-effects' Bypasses) in 693 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
+effects' Bypasses) in 715 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
 for #526 to drive.
 
 ## 5. Build order

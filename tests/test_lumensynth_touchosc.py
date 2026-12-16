@@ -410,7 +410,7 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_ol
     assert info["top"] == ["Blow", "Squish", "PTZ", "Deck 1", "Deck 2", "Clip", "FX loop"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
-    assert info["controls"] == len(list(tree(blob).iter("node"))) < 700    # the hand-made one warned at 884
+    assert info["controls"] == len(list(tree(blob).iter("node"))) < 760    # the hand-made one warned at 884
 
 
 def test_every_control_of_the_instrument_layout_addresses_something_in_the_patch(instrument):
@@ -521,18 +521,18 @@ def test_the_strip_holds_the_perform_view_tap_and_room_for_later_tickets(instrum
 
 def test_each_effect_on_a_page_is_a_group_with_its_name_over_it_and_a_bypass_under_it(instrument):
     """As the rig's layer panels: an instance's controls stand together under its name, and an
-    effect's (Edges, Delay RGB, Feedback) have a Bypass under them, which skips its GPU work as
-    Mix at 0 doesn't; on a shared page it follows the tab, as the rest do."""
+    effect's (Edges, Delay RGB, Feedback, Twirl, RGB shift) have a Bypass under them, which turns
+    it off whatever its Mix; on a shared page it follows the tab, as the rest do."""
     blob, _ = instrument_layout(instrument)
     fx = next(p for p in pages(blob) if prop(p, "name") == "page2")         # A FX and B FX
     texts = [text_of(n) for n in fx.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
-    assert texts == ["Edges", "Delay RGB", "Feedback"]
+    assert texts == ["Edges", "Delay RGB", "Feedback", "Twirl", "RGB shift"]
     bypasses = [n for n in played(fx) if (prop(n, "name") or "").endswith("_bypass")]
     assert [sorted(paths(n)) for n in bypasses] == [
-        sorted(f"/lumensynth/side_{x}_{e}/bypass" for x in "ab") for e in ("edges", "delay", "feedback")]
+        sorted(f"/lumensynth/side_{x}_{e}/bypass" for x in "ab") for e in ("edges", "delay", "feedback", "twirl", "rgb_shift")]
     assert all(prop(n, "buttonType") == "2" for n in bypasses)          # on/off, following the host
     mixes = [n for n in fx.findall("children/node") if (prop(n, "name") or "").endswith("_name") and text_of(n) == "Mix"]
-    assert len(mixes) == 3                                              # "Edges" under Edges: its Mix
+    assert len(mixes) == 5                                              # "Edges" under Edges: its Mix
     instrument.apply_control_message("/lumensynth/side_a_edges/bypass", [1.0])
     assert instrument.graph.bypassed(instrument.graph.instances["side_a_edges"])
 

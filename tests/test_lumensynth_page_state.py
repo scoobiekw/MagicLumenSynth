@@ -268,6 +268,11 @@ def app(tmp_path_factory):
             feedback_port=free_port(socket.SOCK_DGRAM), rtpmidi_port=free_port(socket.SOCK_DGRAM),
             oscquery_port=free_port(), dmx_ports={"artnet": 0, "sacn": 0}, fps=30, advertise=False)
     a.start()
+    for _ in range(5):          # another test process can take the free port before the app binds it (#542)
+        if a.osc.port is not None:
+            break
+        a.osc.start(free_port(socket.SOCK_DGRAM))
+    assert a.osc.port is not None, a.osc.error
     try:
         yield a
     finally:
@@ -341,15 +346,28 @@ def test_a_parameter_set_over_osc_reaches_the_page(app, no_net):
 
 def test_a_value_the_frame_thread_moves_without_telling_anyone_reaches_the_page(app, no_net):
     """An Auto's fade, a PTZ camera's readback and a plugin set values with no word to the host's
-    listeners: values are read at every poll."""
+    listeners: values are read at every poll. That the patch is now unsaved is a slow part
+    (page_state), so it shows once the safety net rebuilds them (#542: run alone, the patch was
+    saved until then)."""
     page = Page(app)
     check(app, page)
     inst = app.host.graph.instances["pattern2"]
     with app.host.lock:
+        was = inst.values.targets["spacing"]
         inst.values.targets["spacing"] = inst.manifest.parameter("spacing").range[1]
-    want = check(app, page)
-    assert param(want, "pattern2", "spacing")["norm"] == pytest.approx(1.0)
-    assert list(page.last["instances"]) == ["pattern2"]
+    try:
+        app.on_frame_thread(lambda: None)
+        app.on_frame_thread(lambda: None)
+        with app.host.lock:
+            want, got = still(app.state()), still(page.poll())
+        assert {k: v for k, v in got.items() if k != "unsaved"} == {k: v for k, v in want.items() if k != "unsaved"}
+        assert param(want, "pattern2", "spacing")["norm"] == pytest.approx(1.0)
+        assert list(page.last["instances"]) == ["pattern2"]
+        no_net.now += page_state.RECHECK                        # no one said so: the safety net
+        assert check(app, page)["unsaved"]
+    finally:
+        with app.host.lock:
+            inst.values.targets["spacing"] = was
 
 
 def test_a_modulated_value_moves_at_every_poll(app, no_net):
@@ -502,6 +520,9 @@ def test_a_post_that_only_asks_does_not_build_the_slow_parts_again(app, no_net):
 def test_a_moving_picture_resends_no_module_only_the_thumbnails_frames(app, no_net):
     """With a picture that moves every thumbnail is new at every poll: their frames are sent
     apart, in a few bytes, not each module's whole entry."""
+    deadline = time.monotonic() + 10                        # the first thumbnails come a few frames
+    while not app._images and time.monotonic() < deadline:  # after the app starts (#542: run alone,
+        app.on_frame_thread(lambda: None)                   # none had come yet)
     page = Page(app)
     before = check(app, page)
     frames = {i["id"]: i["thumb_frame"] for i in before["instances"]}

@@ -44,7 +44,7 @@ Side A (Group)                                            Side B (Group) and its
     black (Solid) ───────────────────────────┐ layer 1
     source 1's Program -> Color -> Geometry ─┤ layer 2: its opacity
     source 2's Program -> Color -> Geometry ─┴► layer 3: its opacity and blend (Compositor, Difference)
-  -> Edges -> Delay RGB -> Feedback -> [Twirl, RGB shift: #531]
+  -> Edges -> Delay RGB -> Feedback -> Twirl -> RGB shift
   -> FX mix (Mixer: before the effects, after them) -> Kaleidoscope (Geometry)
 
 Composition (Group): Crossfader (Mixer: A, B; Difference) -> Composition (Compositor: + Logo)
@@ -64,7 +64,7 @@ The sides' sources are numbered the same everywhere: 1 Blow, 2 Squish, 3 PTZ, 4 
 | **deck1**, **deck2** | `speed`, `audio`, `deck_zoom`, `deck_rotation`, `warp`, then the conditioning as above |
 | **fx_loop** | the same, plus `send_mix` (how strongly the sent picture is drawn in); its source is `/lumensynth/loop_send/program` |
 | **clip** | `playing`, `speed`, then the conditioning |
-| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_centre` |
+| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_centre` |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
 | **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix` (0 bypassed, as it starts); `x`, `y`, `zoom`, `rotate` |
 | **mirrors** | for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold), `mirror<n>_rotate` |
@@ -72,15 +72,15 @@ The sides' sources are numbered the same everywhere: 1 Blow, 2 Squish, 3 PTZ, 4 
 Each side's source pickers are Bus Routers of their own, beside the side's Group:
 `/lumensynth/side_a_src1/program` (1-7) cuts, `.../preview` lines one up, `.../take` swaps them.
 
-Each effect's on/off is its **Mix** (`edges`, `delay`, `feedback`, `kaleidoscope`): 0 is
-bypassed. They all start at 0, so the sides show their blend clean. A side plays as a stack of
-four layers, each with a level, as a Resolume composition: its two sources (layers 1 and 2 of its
-Compositor, over black, source 2 with a blend mode), then the effects (`fx`: the FX mix lays the
-effects' picture over what is beneath it) and the kaleidoscope (its mix). The **Perform view**
-holds the strip the TouchOSC layout keeps on screen, each level named after the tab it sits
-under: the crossfader and its blend; A1, A2, A FX, A Kaleido and the same for B; Logo; Mirrors (the
-first mirror); and Master, the composition's level of the crossfader's picture (the logo stays
-over it).
+Each effect's on/off is its **Mix** (`edges`, `delay`, `feedback`, `twirl`, `rgb_shift`,
+`kaleidoscope`): 0 is bypassed, and an Effect at 0 isn't drawn at all (#541). They all start at
+0, so the sides show their blend clean. A side plays as a stack of four layers, each with a level,
+as a Resolume composition: its two sources (layers 1 and 2 of its Compositor, over black, source 2
+with a blend mode), then the effects (`fx`: the FX mix lays the effects' picture over what is
+beneath it) and the kaleidoscope (its mix). The **Perform view** holds the strip the TouchOSC
+layout keeps on screen, each level named after the tab it sits under: the crossfader and its
+blend; A1, A2, A FX, A Kaleido and the same for B; Logo; Mirrors (the first mirror); and Master,
+the composition's level of the crossfader's picture (the logo stays over it).
 
 ## Why it's built that way
 
@@ -109,8 +109,16 @@ over it).
   much, so the two Delays need a budget of about 5 GB, or a shorter Max length.
 - **Kuwahara starts off**: Paint 0 and Mix 0. Edges' Paint is an anisotropic Kuwahara filter,
   about 3 ms a frame at any size while Paint is above 0; raise `paint` and `paint_mix` to play
-  it. Bypassed, the Edges pass is still drawn (about 0.65 ms at 1080p), as every Effect at Mix 0
-  is today.
+  it. At Mix 0 the Edges pass isn't drawn at all (#541).
+- **Twirl and RGB shift after the Feedback**, where the empty place was left for them: Resolume's
+  Twisted and RGB Rotate. The Twirl's opacity is its `twirl` (Mix); its angle swings from 0 to
+  360° and back over 2 bars, an LFO synced to the tempo on `twirl_angle` (Depth 0.125 of its
+  -720..720° range), so `twirl_angle` sets the centre of the swing. RGB shift starts with each
+  channel moved 1% of the frame height from its place, at 0°, 120° and -120°: `rgb_red`, `rgb_green` and
+  `rgb_blue` push each further, and `rgb_rotate` turns all three directions together (put an LFO
+  on it, a saw over a bar, to spin them with the beat). Both cost little at 1080p on the dev PC: about
+  0.07 ms for the Twirl and 0.1 ms for the RGB shift when up, whatever their settings, and
+  nothing at Mix 0.
 - **Mirrors in Add**, each over what came before, so the mirrors layer over the composition as
   StageFlow's did. A Mixer's crossfade follows Resolume's curve: `mirror<n>` at 0.5 is the mirror
   at full over the composition at full; past 0.5 the composition fades, and at 1 the mirror
@@ -129,6 +137,8 @@ over it).
   **A2 next (Preview)**, send Deck 2 into the loop instead of Deck 1 (`/lumensynth/loop_send/program 5`), then Take
   it (`/lumensynth/side_a_src2/take`).
 - Turn up side A's `kaleidoscope` and its `segments`, and side B's `delay`.
+- Turn up side A's `twirl` and watch it swing on the beat; then side B's `rgb_shift`, and turn
+  its `rgb_rotate`.
 - Raise `mirrors/mirror1` to 0.5, then change its fold.
 - Export a TouchOSC layout (File > Export TouchOSC layout for this patch). The export is one page
   today, so it holds only the Bus Routers' and Matrices' rows and drops the strip and the Group
@@ -137,6 +147,6 @@ over it).
 ## With what's new
 
 - **Swap the FX chain on air** (#525), with fixed Control slots (#527), **Looks** per side (#528),
-  **Twirl and RGB shift** in the chain's empty place (#531), a **mask** mode for the logo
+  a **mask** mode for the logo
   (#530) and a **MilkDrop deck** with a queue of presets (#536) will each change this patch; see
   the design's build order.

@@ -902,7 +902,7 @@ def plan(patch, instances):
         cut, current = [], []
         for member, run in runs:
             keys = [k for k, _, _ in run]
-            if current and _arrange(_probe(pp, runs, current + keys))[1]:
+            if current and _arrange(_probe(runs, current + keys, seen), taken=frozenset(seen))[1]:
                 cut.append(current)
                 current = []
             current = current + keys
@@ -961,9 +961,10 @@ def _tab_text(text, longest=9):
     return word[:longest - 2] if len(word) > longest else word
 
 
-def _probe(pp, runs, keys):
-    """Slots of one copy's rest for `keys`, to try whether they fit a page."""
-    return [Slot(k, text, [ip]) for _, run in runs for k, text, ip in run if k in keys]
+def _probe(runs, keys, seen):
+    """Slots of one copy's rest for `keys`, to try whether they fit a page: not those `seen` (on
+    the strip already)."""
+    return [Slot(k, text, [ip]) for _, run in runs for k, text, ip in run if k in keys and (ip[0].id, ip[1].id) not in seen]
 
 
 # --- Drawing it
