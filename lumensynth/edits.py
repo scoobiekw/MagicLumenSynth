@@ -48,6 +48,9 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         box added inside an opened Group).
     {"op": "group", "ids": [...]}, ungroup, show_on_group, remove_from_group, rename_control: a
         Group's record (groups.py has their forms), kept in the patch's "groups". Compile nothing.
+    {"op": "mark_for_performance", "param": [instance, parameter], "marked": true}: a parameter's
+        Performance mark (performance_marks.py), kept in the instance's "performance". Compiles
+        nothing; a step of the node graph's Undo.
         rename and place take a Group's id as they take an instance's.
     {"op": "mark_library", "id": "group1", "library": {"name", "revision"}}: where the Group came
         from in the Group library (group_library.py). Compiles nothing. Every batch ends with
@@ -66,6 +69,7 @@ from . import compositor
 from . import groups
 from . import mapping
 from . import perform
+from . import performance_marks
 from .manifest import ManifestError
 from .messages import PREFIX
 
@@ -73,7 +77,7 @@ ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = 
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
     "view", "order")                            # edit ops
 MARK = "mark_library"                           # where a Group came from (group_library.py)
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, mapping.COLOUR_OP, mapping.LOCK_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS)   # edits that compile nothing (an
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, mapping.COLOUR_OP, mapping.LOCK_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS, *performance_marks.OPS)   # edits that compile nothing (an
                                                 # order only rebinds; a Mapping's surfaces: its
                                                 # service draws the new ones on the next frame; a
                                                 # Group is a view)
@@ -204,6 +208,8 @@ def apply(patch, edits, main_ports=None, base_name=None):
             groups.apply(patch, edit, free_id, _find)
         elif op in perform.OPS:
             perform.apply(patch, edit, _find)
+        elif op in performance_marks.OPS:
+            performance_marks.apply(patch, edit, _find)
         elif op == MARK:
             _mark(patch, edit)
         elif op == PLACE:
