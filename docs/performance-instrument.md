@@ -260,12 +260,12 @@ Built (#534), drawn as the maintainer's rig is: a tab row over the strip, each t
 under it (the Perform view's entry named as the tab), the Master tall at the right under the
 Composition tab, the crossfader along the bottom beside Tap, and room kept
 for ×2, ÷2 and resync (#532) and the looks (#528). The tabs are A1, A2, A FX, A Kaleido, B1, B2,
-B FX, B Kaleido, Logo, Mirrors, Composition; over them a top row, as the rig's outer pager: a
+B FX, B Kaleido, Logo, Mirrors, Composition; under them, along the bottom, a master row, as the rig's outer pager: a
 slot tab for each output of the Source matrix (Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX, FX
 send; #548), then Perform, then Setup. The slot tabs share one **Nest page**, the rig's Nest One:
 the output's crosspoint as a 5x5 grid of the Sources, named by their labels (#551), where the rig
 has its 25 queue buttons (rows 34 high on a 50 pitch, the rig's 40 on 60, so a row of the
-Re-entries fits under them), and under them the rig's 14 faders, playing what the output routes:
+Re-entries fits under them), and under them the rig's 14 faders (closer together where X/Y pads stand beside them), playing what the output routes:
 its parameters marked for performance (#552; a Group's, its marked Controls), one block of OSC
 messages per Matrix input, the routed one's enabled by the crosspoint's feedback. A Re-entry's
 button takes a hold where it would feed back (#553). Setup, a tab row of its own, holds a page for
@@ -279,8 +279,10 @@ controls, which carry one block of OSC messages per tab and play the picked tab'
 `/selected`, done in the layout: A1, A2, B1 and B2 are one page). For the levels, each side became
 a stack as in Resolume: a Compositor of its two sources over black (layer 1 and 2 opacities, 2's
 blend mode), then an FX mix over the effects, then the kaleidoscope's mix; and the composition's
-layer 1 opacity is the Master. The instrument patch lays out all 279 of its controls (and the
-effects' Bypasses, and the Nest page's faders) in 761 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
+layer 1 opacity is the Master. Each colour section has an Invert. As in the rig, every tab has a colour of its own (#568),
+which its level, its page's controls and the strip's take share, and an X with its Y is one XY pad on every page
+(`docs/touchosc-style.md` gives the rules the tests check). The instrument patch lays out all 290 of its controls (and the
+effects' Bypasses, and the Nest page's faders and pads) in 803 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
 for #526 to drive.
 
 ## 5. Build order

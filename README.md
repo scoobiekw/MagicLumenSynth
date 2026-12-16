@@ -198,7 +198,7 @@ tabs of the same kind share one set of controls, which the tab points at its Gro
 `/selected` does; a control a Group lacks is hidden on that tab. A Control of one input of a module
 (a Compositor's blend mode for layer 3) goes with the chain feeding that input, so layer 2's blend
 mode sits on A2's page. Every other Group gets a tab, in patch
-order. Over it all, a top row: a page of its own for each Group feeding the source pickers (an
+order. Along the bottom, a master row: a page of its own for each Group feeding the source pickers (an
 input: a camera, a deck), then Perform (the tabs and the strip), then the Routing: inputs are set
 up apart from the performance. A Bus router outside the Groups that feeds one Group's members comes with that Group.
 A number is a fader (on its `/norm` address), a choice a row of buttons, a toggle an on/off button, a

@@ -2604,6 +2604,14 @@
           ]
         },
         {
+          "id": "invert",
+          "name": "Invert",
+          "param": [
+            "uvc1_color",
+            "invert"
+          ]
+        },
+        {
           "id": "x",
           "name": "X",
           "param": [
@@ -2762,6 +2770,14 @@
           "param": [
             "uvc2_color",
             "levels_gamma"
+          ]
+        },
+        {
+          "id": "invert",
+          "name": "Invert",
+          "param": [
+            "uvc2_color",
+            "invert"
           ]
         },
         {
@@ -2924,6 +2940,14 @@
           "param": [
             "ndi_ptz_color",
             "levels_gamma"
+          ]
+        },
+        {
+          "id": "invert",
+          "name": "Invert",
+          "param": [
+            "ndi_ptz_color",
+            "invert"
           ]
         },
         {
@@ -3144,6 +3168,14 @@
           ]
         },
         {
+          "id": "invert",
+          "name": "Invert",
+          "param": [
+            "ndi_phone_color",
+            "invert"
+          ]
+        },
+        {
           "id": "x",
           "name": "X",
           "param": [
@@ -3302,6 +3334,14 @@
           "param": [
             "ndi_guest_color",
             "levels_gamma"
+          ]
+        },
+        {
+          "id": "invert",
+          "name": "Invert",
+          "param": [
+            "ndi_guest_color",
+            "invert"
           ]
         },
         {
@@ -3495,6 +3535,14 @@
           ]
         },
         {
+          "id": "invert",
+          "name": "Invert",
+          "param": [
+            "fx_loop_color",
+            "invert"
+          ]
+        },
+        {
           "id": "x",
           "name": "X",
           "param": [
@@ -3607,6 +3655,14 @@
           ]
         },
         {
+          "id": "s1_invert",
+          "name": "1 Invert",
+          "param": [
+            "side_a_s1_color",
+            "invert"
+          ]
+        },
+        {
           "id": "s1_x",
           "name": "1 X",
           "param": [
@@ -3676,6 +3732,14 @@
           "param": [
             "side_a_s2_color",
             "hue_shift"
+          ]
+        },
+        {
+          "id": "s2_invert",
+          "name": "2 Invert",
+          "param": [
+            "side_a_s2_color",
+            "invert"
           ]
         },
         {
@@ -4039,6 +4103,14 @@
           ]
         },
         {
+          "id": "s1_invert",
+          "name": "1 Invert",
+          "param": [
+            "side_b_s1_color",
+            "invert"
+          ]
+        },
+        {
           "id": "s1_x",
           "name": "1 X",
           "param": [
@@ -4108,6 +4180,14 @@
           "param": [
             "side_b_s2_color",
             "hue_shift"
+          ]
+        },
+        {
+          "id": "s2_invert",
+          "name": "2 Invert",
+          "param": [
+            "side_b_s2_color",
+            "invert"
           ]
         },
         {
@@ -4461,6 +4541,14 @@
           "param": [
             "logo_color",
             "hue_shift"
+          ]
+        },
+        {
+          "id": "invert",
+          "name": "Invert",
+          "param": [
+            "logo_color",
+            "invert"
           ]
         },
         {
