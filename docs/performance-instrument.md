@@ -173,6 +173,14 @@ exported layout's labels listen for them: a label shows what the export drew unt
 then shows the new name, cut the way the export cut it ("1 Saturation" on the sides' shared page reads
 "Saturation"). A slot will answer `/lumensynth/<side>/fx/slot/<n>/label` in the same shape.
 
+Each instance and Group also has a **short label** (#581, `lumensynth/short_labels.py`): its name
+shortened to about 12 characters (without its Group's or the patch's name in front, cut at a word)
+until it is edited beside the name in the Parameters pane, in the node graph's rename or with
+`/lumensynth/<id>/short_label <text>` ("" goes back to the name shortened). Feedback sends it at
+that address on a change, a rename and a sync. The exported layout uses it where a module's name
+shows: a Group's tab, a group's name over its controls, a slot row's name and a Router's inputs;
+a Group's tab and a group's name follow it live, as the labels above do.
+
 ### 4.4 Looks
 
 A look is a snapshot of a side: every parameter in the Group, the FX chain's name, and modulator

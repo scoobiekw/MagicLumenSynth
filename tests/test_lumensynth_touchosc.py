@@ -563,6 +563,8 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
     labels = {n: text_of(kids[f"{page}_in{n}_label"]) for n in range(1, 20)}
     assert [labels[n] for n in (1, 2, 3, 4, 5, 6, 11, 12, 19)] == [
         "UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "Clip 1", "Spiral Bloom", "Shader Tide", "Zone plate"]
+    fed = dict(instrument.controls())["/lumensynth/sources/inputs/labels"]
+    assert [labels[n] for n in range(1, 20)] == fed[:19]    # the short labels feedback sends (#581): "Rough", not "Rough surface"
     crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 9)]
     for n, b in enumerate(grid, 1):
         if n >= 20:                                     # unwired: nothing to route
@@ -1232,6 +1234,40 @@ def test_a_shared_rows_labels_messages_are_heard_for_every_group(instrument_expo
             assert all(m.findtext("enabled") == "1" for m in labels)
             assert sum(m.findtext("enabled") == "1" for m in msgs if m not in labels) == 2      # one Group's
     assert shared
+
+def shorts_fed(h):
+    """The short labels feedback sends (#581): {address in lower case: text}."""
+    return {a.lower(): v[0] for a, v in h.controls() if a.endswith("/short_label")}
+
+
+def test_the_instruments_group_names_over_their_controls_follow_their_short_labels(instrument):
+    """#581: a group's name over its controls is its instance's short label, and an edit relabels it."""
+    blob, _ = instrument_layout(instrument)
+    heads = {name: n for name, n in following(blob).items() if name.endswith("_group")}
+    lbl = next(n for n in heads.values() if "/lumensynth/side_a_s1_color/short_label" in prop(n, "tag"))
+    assert text_of(lbl) == "Colour"                         # "S1 colour", "S2 colour": what they say alike
+    lines = prop(lbl, "tag").split("\n")
+    tab = next(t for t, line in enumerate(lines, 1) if "/lumensynth/side_a_s1_color/short_label" in line)
+    other = next(t for t, line in enumerate(lines, 1) if "/lumensynth/side_b_s1_color/short_label" in line)
+    instrument.apply_edits([{"op": "short_label", "id": "side_a_s1_color", "short_label": "S1 grade"}])
+    names = shorts_fed(instrument)
+    assert label_shown(prop(lbl, "tag"), tab, names) == "Grade"         # its chain's "S1 " cut, as at export
+    assert label_shown(prop(lbl, "tag"), other, names) == "Colour"      # side B's unchanged
+    fx = next(n for n in heads.values() if "/lumensynth/fx_loop_preset/short_label" in prop(n, "tag"))
+    assert text_of(fx) == "Preset"                          # "FX loop" all its Group's members share: gone
+
+
+def test_a_groups_tab_is_its_short_label_and_follows_it(instrument):
+    instrument.apply_edits([{"op": "short_label", "id": "uvc1", "short_label": "Cam A"}])
+    blob, info = instrument_layout(instrument)
+    assert info["setup"][0] == "Cam A"
+    tab = following(blob)["setup_tabs_1"]
+    assert "/lumensynth/uvc1/short_label" in [p for m in [tab] for p in paths(m)]
+    instrument.apply_edits([{"op": "short_label", "id": "uvc1", "short_label": "Cam B"}])
+    assert label_shown(prop(tab, "tag"), 1, shorts_fed(instrument)) == "Cam B"
+    instrument.apply_edits([{"op": "short_label", "id": "uvc1", "short_label": ""}])
+    assert label_shown(prop(tab, "tag"), 1, shorts_fed(instrument)) == "UVC Camera 1"   # fits: its name
+
 
 # (Before the App tests below: an App makes and closes a GL context of its own, and on Linux the
 # module's context is no longer current after it, so a GL test placed after them can't make textures.)

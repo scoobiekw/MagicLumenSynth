@@ -31,6 +31,10 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         omitted when empty); null: none, so it shows as "Output 4". 1 to matrix.MAX_LABEL
         characters. Compiles nothing; a step of the node graph's Undo, as a rename is.
         /lumensynth/<matrix>/label/<output> <text> too
+    {"op": "short_label", "id": "pattern3", "short_label": "Deck A"}
+        an instance's or Group's own short label (#581, short_labels.py), kept in its
+        "short_label"; "" or null: none, so it is its name shortened. Compiles nothing; a step of
+        the node graph's Undo, as a rename is. /lumensynth/<instance>/short_label <text> too
     {"op": "map", "id": "mapping1", "mapping": {...}}, and map_points, map_add, map_remove,
     map_order, map_surface, map_cycle, map_mask: a Mapping's surfaces and masks (mapping.py has their forms), kept
     in its "mapping" field. Compile nothing.
@@ -76,6 +80,7 @@ from . import mapping
 from . import matrix
 from . import perform
 from . import performance_marks
+from . import short_labels
 from .manifest import ManifestError
 from .messages import PREFIX
 
@@ -84,7 +89,7 @@ ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = 
     "view", "order")                            # edit ops
 MARK = "mark_library"                           # where a Group came from (group_library.py)
 LABEL = "label"                                 # a Matrix output's label (matrix.py)
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, LABEL, mapping.COLOUR_OP, mapping.LOCK_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS, *performance_marks.OPS)   # edits that compile nothing (an
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, LABEL, short_labels.OP, mapping.COLOUR_OP, mapping.LOCK_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS, *performance_marks.OPS)   # edits that compile nothing (an
                                                 # order only rebinds; a Mapping's surfaces: its
                                                 # service draws the new ones on the next frame; a
                                                 # Group is a view)
@@ -209,6 +214,12 @@ def apply(patch, edits, main_ports=None, base_name=None):
             patch["wires"].remove(wire)
             patch["wires"] += [{"from": list(wire["from"]), "to": [inst["id"], main_in]},
                                {"from": [inst["id"], main_out], "to": [dst, inp]}]
+        elif op == short_labels.OP:
+            record = groups.find(patch, edit.get("id")) or instance(patch, edit.get("id"))
+            try:
+                short_labels.apply(record, edit)
+            except ValueError as e:                 # not text, or too long
+                raise ManifestError(f"{record['id']}: {e}") from None
         elif op in (PLACE, NAME) and groups.find(patch, edit.get("id")) is not None:
             _group_box(groups.find(patch, edit.get("id")), op, edit)
         elif op in groups.OPS:

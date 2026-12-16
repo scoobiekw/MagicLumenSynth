@@ -39,6 +39,7 @@ from . import matrix
 from . import perform
 from . import performance_marks
 from . import routers
+from . import short_labels
 from .bus_router import is_bus_router
 from .host import BPM_ADDRESS
 from .host import LABEL
@@ -46,6 +47,7 @@ from .host import PARAM_ADDRESS
 from .host import PENDING
 from .host import ROUTER_INPUTS
 from .host import ROUTER_LABELS
+from .host import SHORT_LABEL
 from .host import TAP
 from .host import armable
 from .manifest import BYPASS
@@ -1041,7 +1043,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
                             [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
                              prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", holds[0] > 0)],
                             values=value("x", 0)))
-        out.append(label(bname + "_label", matrix.label(inst, p.id, pp.instances, pp.groups), frame, 16))
+        out.append(label(bname + "_label", routers.shown_input_label(inst, p.id, pp.instances, pp.groups,     # as
+                                                                    pp.patch.get("name")), frame, 16))      # feedback names it
         if any(holds):
             out.append(label(bname + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14, visible=holds[0] > 0))
     def norm(ip, var, enabled):
@@ -1252,6 +1255,7 @@ class _Patch:
         self.wires = patch.get("wires", [])
         self.control_names = {tuple(c["param"]): str(c.get("name") or groups.readable(c["id"]))
                               for g in self.groups for c in g.get("controls", [])}
+        self.boxes = short_labels.of_patch(patch)
 
     def named(self, ip):
         """A Control's parameter (instance, parameter)'s label as feedback sends it (Host._labels):
@@ -1265,9 +1269,14 @@ class _Patch:
         p = inst.manifest.parameter(pid) if inst is not None else None
         return None if p is None else (inst, p)
 
-    def name(self, iid):
-        inst = self.instances.get(iid)
-        return inst.name if inst is not None and inst.name else iid
+    def short(self, iid):
+        """An instance's or Group's short label (#581), as feedback sends it (Host._short_labels)."""
+        return short_labels.label(iid, self.boxes, self.groups, self.patch.get("name")) or iid
+
+    def shorts(self, ids):
+        """The `follow` names (followed) of each id's short label, None for none: (its feedback
+        address, the short label, "")."""
+        return [None if i is None else (SHORT_LABEL.format(instance=i), self.short(i), "") for i in ids]
 
     def source_name(self, iid, port):
         """What feeds `port` of `iid`: a Matrix output's label (routers.source_name, #551), else
@@ -1276,7 +1285,8 @@ class _Patch:
         inst = self.instances.get(iid)
         if inst is None or port not in inst.wires:
             return None
-        return routers.shown_input_label(inst, port, self.instances, self.groups)   # as feedback sends it (#526)
+        return routers.shown_input_label(inst, port, self.instances, self.groups,     # as feedback
+                                         self.patch.get("name"))                             # sends it (#526)
 
     def gathered(self):
         """{Group id: [Bus router ids]}: each Bus router outside the Groups whose outputs feed the
@@ -1313,7 +1323,7 @@ class _Patch:
 
 
 def _router_slots(pp, g, rid, key, shown):
-    short = _short(pp.name(rid), g.get("name"))
+    short = _short(pp.short(rid), g.get("name"))
     out = []
     for pid in BUS_BASICS:
         ip = pp.resolve(rid, pid)
@@ -1643,7 +1653,7 @@ def plan(patch, instances):
         if ip is not None and ip[1].type == "choice" and ip[0].id in pp.group_of:
             continue                                # a choice stays on its Group's page (the crossfader's blend
         if ip is not None:                          # on Composition's, as the rig's): the levels uncluttered
-            slot = Slot(f"{ip[0].id}_{ip[1].id}", e.get("name") or f"{pp.name(ip[0].id)} · {ip[1].name or _readable(ip[1].id)}", [ip])
+            slot = Slot(f"{ip[0].id}_{ip[1].id}", e.get("name") or f"{pp.short(ip[0].id)} · {ip[1].name or _readable(ip[1].id)}", [ip])
             if usable(slot):
                 strip.append(slot)
 
@@ -1694,7 +1704,7 @@ def plan(patch, instances):
                 if usable(s)]
 
     for gs in copies:
-        short = _short_names([g["name"] for g in gs])
+        short = _short_names([pp.short(g["id"]) for g in gs])
         chains = [(gi, n, ch) for gi, g in enumerate(gs) for n, ch in enumerate(parts[g["id"]][0], 1)]
         by_design = {}
         for c in chains:
@@ -1719,7 +1729,7 @@ def plan(patch, instances):
             cut.append(current)
         for keys in cut:
             members = [m for m, run in runs if any(k in keys for k, _, _ in run)]
-            text = _tab_text(_short(pp.name(members[0]), gs[0]["name"])) if len(members) == 1 else "FX"
+            text = _tab_text(pp.short(members[0])) if len(members) == 1 else "FX"
             slots = shared([[s for _, run in parts[g["id"]][1] for s in run if s[0] in keys] for g in gs])
             if slots:
                 rest_pages.append((text, add(slots, len(gs))))
@@ -1737,17 +1747,17 @@ def plan(patch, instances):
         if g["id"] not in placed and g["id"] != master:
             slots = own(g)
             if slots:
-                tabs += [(g["name"] + (f" {k + 1}" if k else ""), i, 1) for k, i in enumerate(add(slots, 1))]
+                tabs += [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(slots, 1))]
     for g in inputs:                                # a Setup tab each: an input is set up apart
         slots = own(g)
         if slots:
-            top += [(g["name"] + (f" {k + 1}" if k else ""), i, "input", 1) for k, i in enumerate(add(slots, 1, True))]
+            top += [(_group_tab(pp, g, k), i, "input", 1) for k, i in enumerate(add(slots, 1, True))]
     master_tabs = []                                # before the Routing, so its source pickers stay its own; its tab last
     if master is not None and master not in placed:
         g = next(g for g in pp.groups if g["id"] == master)
         slots = own(g)
         if slots:
-            master_tabs = [(g["name"] + (f" {k + 1}" if k else ""), i, 1) for k, i in enumerate(add(slots, 1))]
+            master_tabs = [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(slots, 1))]
     routing = []
     for i in patch["instances"]:
         inst = instances.get(i["id"])
@@ -1757,9 +1767,9 @@ def plan(patch, instances):
             p = inst.manifest.parameter(pid)
             if p is not None:
                 what = matrix.output_label(inst, pid) if _crosspoint(inst, p) else p.name or _readable(pid)
-                named = [(PARAM_ADDRESS.format(instance=inst.id, param=pid) + LABEL, what, f"{pp.name(inst.id)} · ")
+                named = [(PARAM_ADDRESS.format(instance=inst.id, param=pid) + LABEL, what, f"{pp.short(inst.id)} · ")
                          if _crosspoint(inst, p) else None]         # a Matrix output's label, as feedback sends it
-                slot = Slot(f"{inst.id}_{pid}", f"{pp.name(inst.id)} · {what}", [(inst, p)], named)
+                slot = Slot(f"{inst.id}_{pid}", f"{pp.short(inst.id)} · {what}", [(inst, p)], named)
                 if usable(slot):
                     routing.append(slot)
     if routing:
@@ -1771,6 +1781,24 @@ def plan(patch, instances):
                   for t, port in enumerate(ports, 1)]                                  # in patch order
     top = slots + top
     return strip, pages, tabs + master_tabs, top, left_out
+
+
+class _Followed(str):
+    """A tab's text that is a Group's short label: `follow` its name for followed(), (feedback
+    address, the short label, ""), so the tab relabels when the short label changes (#581)."""
+
+    def __new__(cls, text, follow):
+        out = super().__new__(cls, text)
+        out.follow = follow
+        return out
+
+
+def _group_tab(pp, g, k):
+    """The text of Group g's tab for its page k (0 first): its short label, following it; a page
+    continuing it numbered ("Logo 2"), which keeps what it was exported with."""
+    if k:
+        return f"{pp.short(g['id'])} {k + 1}"
+    return _Followed(pp.short(g["id"]), pp.shorts([g["id"]])[0])
 
 
 def _tab_text(text, longest=9):
@@ -1913,13 +1941,10 @@ def _slot_name(page, slot):
 
 
 def _head_text(pp, slot):
-    """A group's name: its instance's, without its Group's name in front ("Side A feedback",
-    "Feedback"); on a shared page, what its targets' say alike."""
-    gathered = {rid: gid for gid, rids in pp.gathered().items() for rid in rids}
-    texts = []
-    for inst, _ in slot.present:
-        gid = pp.group_of.get(inst.id, gathered.get(inst.id))      # a source picker: its Group's
-        texts.append(_short(pp.name(inst.id), pp.by_id.get(gid, {}).get("name")))
+    """A group's name: its instance's short label (#581), without its Group's name in front
+    ("Side A feedback", "Feedback"); on a shared page, what its targets' say alike ("S1 colour",
+    "S2 colour": "Colour")."""
+    texts = [pp.short(inst.id) for inst, _ in slot.present]
     words = [t.split() for t in texts]
 
     def alike(at):                          # the words all say alike, from the end (-1) or the start (0)
@@ -1965,7 +1990,9 @@ def _drawn(pp, page, item, frame, colour):
     if kind == "take":
         return _button_nodes(name, slot, frame, colour, text_inside=True)
     if kind == "head":
-        return [label(f"{name}_group", _head_text(pp, slot), frame, 12)]
+        text = _head_text(pp, slot)                 # following each tab's short label (#581)
+        return [label(f"{name}_group", text, frame, 12,
+                      follow=followed([pp.shorts([None if ip is None else ip[0].id for ip in slot.params])], [text]))]
     if kind == "bypass":
         return _button_nodes(name, slot, frame, colour, text_inside=True)        # its page's colour, as the rig's
     head = _head_text(pp, slot)
@@ -2148,7 +2175,9 @@ def _tab_radio(name, steps, frame, colours, shown=0):
                                                 prop("steps", "i", len(steps)), prop("orientation", "i", 1),
                                                 prop("tag", "s", tag), prop("script", "s", TAB_SCRIPT)],
                          values=value("x", shown) + value("touch", "false"))] + [
-        label(f"{name}_{k + 1}", text, (round(x + k * step), y, round(step), h), 13) for k, (text, _, _, _) in enumerate(steps)]
+        label(f"{name}_{k + 1}", text, (round(x + k * step), y, round(step), h), 13,
+              follow=followed([[text.follow]], [str(text)]) if isinstance(text, _Followed) else None)
+        for k, (text, _, _, _) in enumerate(steps)]
 
 
 def _master_steps(top, names, pages, palette=PALETTE):

@@ -339,6 +339,7 @@ from . import shader_manager
 from . import shader_sort
 from . import shader_sources
 from . import shader_thumbs as shader_thumbs_module
+from . import short_labels
 from . import stall
 from . import store
 from . import touchosc_export
@@ -959,6 +960,7 @@ class App:
                 "keys": keys.table(),       # the Global keys work before the menu loads (the menu keeps it fresh)
                 "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL, "confirm": CONFIRM,
                            "max_label": MAX_LABEL},
+                "short_label": {"most": short_labels.MOST},       # a short label's longest (#581)
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
                                "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS),
@@ -1184,6 +1186,8 @@ class App:
             listens = next((s for s in inst.services if isinstance(s, AudioInService)), None) if inst else None
             system = (source.system or host.receives.texture_system) if source else None
             instances.append({"id": raw["id"], "name": raw["name"], "module": m.name, "module_id": m.id,
+                              "short_label": short_labels.in_patch(patch, raw["id"]),     # (#581)
+                              "short_label_own": short_labels.own(raw) is not None,
                               **({"about": [list(a) for a in m.about]} if m.about else {}),
                               **({"plugin": {"shape": _shape(m)}} if m.plugin is not None else {}),
                               **({"pasted": True} if shader_sources.is_pasted(m) else {}),    # Edit code
