@@ -5,6 +5,8 @@ MagicLumenSynth's releases are tagged magiclumensynth-v*; the repo once held Mag
 Each workflow is read as GitHub does: its `on:` triggers, then each job's `if:` evaluated against
 the release event (the expressions here use only ==, !=, ||, && and startsWith).
 """
+import glob
+import json
 import os
 import re
 from types import SimpleNamespace
@@ -100,6 +102,23 @@ def test_both_builds_collect_sounddevice():
     for name in ("build_lumensynth.bat", "build_lumensynth_mac.sh"):
         with open(os.path.join(ROOT, name), encoding="utf-8") as f:
             assert "--collect-all sounddevice" in f.read(), name
+
+
+def test_both_builds_carry_every_shared_shader_a_bundled_module_includes():
+    """A built app finds shared includes only in its own shaders/ (prelude.SHADERS_DIRS): each one a
+    bundled manifest includes, not in its module's folder, must be in both builds' --add-data."""
+    shared = set()
+    for path in glob.glob(os.path.join(ROOT, "lumensynth", "modules", "*", "manifest.json")):
+        with open(path, encoding="utf-8") as f:
+            passes = json.load(f).get("passes", [])
+        shared |= {name for p in passes for name in p.get("include", [])
+                   if not os.path.isfile(os.path.join(os.path.dirname(path), name))}
+    assert "LumenMask.glsl" in shared
+    for script, sep in (("build_lumensynth.bat", ";"), ("build_lumensynth_mac.sh", ":")):
+        with open(os.path.join(ROOT, script), encoding="utf-8") as f:
+            text = f.read()
+        missing = [n for n in sorted(shared) if not re.search(rf'--add-data "[^"]*/{re.escape(n)}{sep}shaders"', text)]
+        assert not missing, f"{script} doesn't carry {missing}"
 
 
 def test_the_windows_build_collects_soundcard():

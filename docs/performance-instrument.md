@@ -72,13 +72,13 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | Source pickers, input buses, a clip while a plate is changed | **Bus router**: Program/Preview, **Take** on the next bar (#73) | Built |
 | A side's four layers, the same design twice | A **Group** per side, two copies; **Controls** answer at `/lumensynth/<group>/<control>` (#243) | Built |
 | Swapping an effects chain | Group library and **Swap** (`/lumensynth/<group>/swap <name>`, #244, #246) | Built, not quantised, cuts at once |
-| A/B crossfader and its blend modes | **Mixer**: alpha, add, difference, difference_inverted, xor, intersect; **Auto** fades over beats | Built |
+| A/B crossfader and its blend modes | **Mixer**: alpha, add, difference, difference_inverted, xor, intersect, and LumenSynth's own mask, mask_inverted, luma_mask, luma_mask_inverted; **Auto** fades over beats | Built |
 | NestDrop decks | MilkDrop **Preset modules**, rendered natively (ADR 0006) | Built, no queue, no NestDrop-style speeds or strobe |
 | SpoutJam FX loop | A Preset module's `source` input draws a live picture into the preset | Built; needs the user's presets to check |
 | Colour, transform, mirror, kaleidoscope | **Color**, **Geometry** (mirror modes, kaleidoscope with segments) | Built |
 | Edge Detect, Delay RGB, Feedback Pro | **Edges**, **Delay** (RGB), **Feedback** | Built |
 | Twirl, RGB Rotate (spatial colour shift) | **Twirl**, **RGB shift** (#531) | Built |
-| Logo: images with alpha, masks over cameras | **Media** plays PNGs with straight alpha; Mixer alpha/intersect; Key | Partial: no mask mode |
+| Logo: images with alpha, masks over cameras | **Media** plays PNGs with straight alpha; Mixer and Compositor alpha, intersect and mask modes (#530); Key | Built |
 | PTZ through Companion | **PTZ** module, VISCA over IP (#274) | Built, no Companion needed |
 | StageFlow mirrors over the composition | Geometry's mirror modes on the Composition | Partial: one mirror, not a layered stack |
 | Movement in time with the tempo | **Modulators**: LFOs synced from 1/16 beat to 16 bars, ×2/÷2 on rates (#279) | Built (#529): once, loop and bounce, restart on the bar, a scale on each rate |
@@ -192,6 +192,14 @@ running when a patch was saved isn't saved; it rests until started.
 The logo is a Bus router choosing images (PNG with alpha) or masks. A **mask** blend mode on the
 Mixer and the Compositor: the B picture's alpha (or luma) cuts out the A picture, so a logo or shape
 can mask a camera. Alpha mode already lays an image with alpha over the mix.
+
+Built (#530) as four modes after Magic Moire Studio's six: **mask** (B's alpha keeps A), **luma
+mask** (B's brightness, Rec.709 luminance in linear light, keeps A), and each **inverted** (cuts A
+out). B's colour isn't drawn. They are LumenSynth's own (`shaders/LumenMask.glsl`, reference
+`lumensynth/masks.py`): Magic Moire Studio has no mask modes, and its six keep their numbers. On
+the Mixer the crossfade runs as intersect's does: A alone at 0, A fully masked by B in the middle
+(the first half is the mask's strength), B alone at 1. On the Compositor a mask layer masks
+everything beneath it, its opacity the mask's strength.
 
 ### 4.7 Tap to Pulse
 

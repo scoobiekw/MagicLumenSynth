@@ -194,7 +194,8 @@ MIX = {"format": 2,
                  wire("mixer1.picture", "out1.picture")]}
 
 
-@pytest.mark.parametrize("mode", ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"])
+@pytest.mark.parametrize("mode", ["alpha", "add", "difference", "difference_inverted", "xor", "intersect",
+                                  "mask", "mask_inverted", "luma_mask", "luma_mask_inverted"])
 def test_a_mixer_fully_on_one_side_leaves_the_other_sides_chain_idle(ctx, mode):
     with make_host(ctx) as host:
         host.load_patch(MIX)
