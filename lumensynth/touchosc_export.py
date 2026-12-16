@@ -2207,6 +2207,13 @@ def for_patch(patch, instances, title="MagicLumenSynth", palette=None):
     "controls": n}). Nothing is dropped for want of room; left out are only parameters with no
     control (colours, text). `instances`: {id: the Host's instance}. `palette`: colours replacing
     PALETTE's ({"layers": [(r, g, b), ...], "master": (r, g, b), ...})."""
+    xml, info = xml_for_patch(patch, instances, title, palette)
+    return zlib.compress(xml.encode("utf-8"), 9), info
+
+
+def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None):
+    """for_patch's layout as its XML (text), before it is compressed into a .tosc: what the
+    TouchOSC server (touchosc_serve.py) serves, as touchosc_wire.tree reads it. (xml, info)."""
     palette = {**PALETTE, **{k: v for k, v in (palette or {}).items() if v}}      # an empty entry: the rig's
     pp = _Patch(patch, instances)
     strip, pages, tabs, top, left_out = plan(patch, instances)
@@ -2276,7 +2283,6 @@ def for_patch(patch, instances, title="MagicLumenSynth", palette=None):
                                                  prop("script", "s", ROOT_SCRIPT)],
                 children=[perform_node] + top_nodes + master_row)
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
-    return zlib.compress(xml.encode("utf-8"), 9), {"laid_out": len(laid), "left_out": left_out,
-                                                    "pages": [t for t, _, _ in tabs], "master": [s[0] for s in master_steps],
-                                                    "setup": [t for t, _, _, _ in setup_tabs],
-                                                    "controls": xml.count("<node ")}
+    return xml, {"laid_out": len(laid), "left_out": left_out,
+                 "pages": [t for t, _, _ in tabs], "master": [s[0] for s in master_steps],
+                 "setup": [t for t, _, _, _ in setup_tabs], "controls": xml.count("<node ")}

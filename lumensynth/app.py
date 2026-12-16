@@ -9,6 +9,8 @@ One thread runs the frames (run_live at File > Settings' frame rate) and owns th
 there, and the patch is reopened there (settings.Session). Around it:
   OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py); OSCQuery on TCP 9012, on every
   network (oscquery.py: the parameter tree for Chataigne and other OSCQuery clients)
+  the TouchOSC layout served to TouchOSC, when File > Settings > TouchOSC turns it on (TCP 6667,
+  touchosc_serve.py, #583)
   the MIDI clock sources (midi.py): rtpMIDI on 5004/5005, and USB MIDI (its first port) when
   python-rtmidi is installed, both on the Host's master clock
   the previews (preview.py), read back at PREVIEW_FPS: a static thumbnail per instance (thumbs.py:
@@ -254,8 +256,11 @@ HTTP API (JSON in and out):
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS); "blackout": {"beats"} (settings.read_blackout),
-                              "blackout_default", "blackout_range"; "touchosc": {"palette"}
-                              (settings.read_touchosc: the colours not the rig's), "touchosc_rig":
+                              "blackout_default", "blackout_range"; "touchosc": {"palette", "serve":
+                              {"on", "port"}} (settings.read_touchosc: the colours not the rig's,
+                              and the layout served to TouchOSC), "touchosc_serve_default",
+                              "touchosc_serving": {"running", "port", "error", "clients"}
+                              (touchosc_serve.py) or null before frames run, "touchosc_rig":
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes"; "mouse":
                               {"background_drag"} (settings.read_mouse), "background_drags";
@@ -270,7 +275,7 @@ HTTP API (JSON in and out):
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
                               "blackout": {"beats"}, "interface": {"size"},
-                              "mouse": {"background_drag"}, "touchosc": {"palette"}} (any of them):
+                              "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
@@ -280,8 +285,8 @@ HTTP API (JSON in and out):
                               Interface size, #406: settings.write_interface; every window's page
                               follows state's "interface") and drag the node graph's background
                               as kept (View > Background drag, #260: settings.write_mouse; state's
-                              "mouse") and colour the exported TouchOSC layout so
-                              (settings.write_touchosc); {"ok", "ports", "frame_rate", "history", "quality",
+                              "mouse") and colour the exported TouchOSC layout so, and serve it to
+                              TouchOSC or stop, at once (settings.write_touchosc, #583); {"ok", "ports", "frame_rate", "history", "quality",
                               "blackout", "interface", "mouse", "touchosc"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
@@ -440,6 +445,10 @@ from .services import NdiService
 from .services import SourceService
 from .shader_thumbs import ShaderThumbs
 from .thumbs import Thumbnails
+from .touchosc_serve import SERVICE as TOUCHOSC_SERVICE
+from .touchosc_serve import TouchOscServer
+from .touchosc_serve import patch_signature
+from .touchosc_serve import txt as touchosc_txt
 from .updater import Updater
 from .version import APP_VERSION
 from .viewer_feed import GpuReadback
@@ -681,6 +690,7 @@ class App:
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.gamepad = None
         self.oscquery = None
+        self.touchosc_server = None             # the layout served to TouchOSC (touchosc_serve.py), while on
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
         self.watchdog = stall.Watchdog("frames")     # logs every thread's stack when frames stall (#429)
@@ -844,6 +854,8 @@ class App:
             print(self.osc.error, flush=True)
         elif self.advertiser is not None and not self.advertiser.start(self.ports["osc"], self.oscquery.port):
             print(self.advertiser.error, flush=True)     # controllers can still be given the address
+        self.touchosc_server = TouchOscServer(self.served_touchosc_layout, self.served_touchosc_signature)
+        self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         source = rtpmidi_source()
         with host.lock:
             host.clock.add_source(source)
@@ -873,6 +885,8 @@ class App:
             print(self.audio.error, flush=True)
 
     def _stop_inputs(self):
+        if self.touchosc_server is not None:
+            self.touchosc_server.close()
         for part in (self.advertiser, self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
             if part is not None:
                 part.stop()
@@ -1039,6 +1053,8 @@ class App:
                              else settings.read_blackout(self.folder)),
                 "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS),
                 "touchosc": settings.read_touchosc(self.folder), "touchosc_rig": touchosc_palette.rig(),
+                "touchosc_serving": self.touchosc_server.status() if self.touchosc_server else None,
+                "touchosc_serve_default": dict(settings.DEFAULT_TOUCHOSC["serve"]),
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "mouse": dict(self.mouse), "background_drags": list(settings.BACKGROUND_DRAGS),
                 "shaders_folder": self.host.shaders_folder() if self.host is not None else None}
@@ -1054,7 +1070,10 @@ class App:
                                  ("history", settings.check_history), ("quality", settings.check_quality),
                                  ("blackout", settings.check_blackout), ("interface", settings.check_interface),
                                  ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc)):
-                checked[field] = check(body.get(field)) if field in body else None
+                doc = body.get(field)
+                if field == "touchosc" and isinstance(doc, dict):   # what it leaves out: as kept
+                    doc = {**settings.read_touchosc(self.folder), **doc}
+                checked[field] = check(doc) if field in body else None
             field = None
             ports, rate, kept, level, fade, size, mouse, tosc = checked.values()
             out = {"ok": True}
@@ -1082,6 +1101,7 @@ class App:
                 self.mouse = out["mouse"] = settings.write_mouse(self.folder, mouse)
             if tosc is not None:
                 out["touchosc"] = settings.write_touchosc(self.folder, tosc)
+                self.serve_touchosc(out["touchosc"]["serve"])      # at once, as the colours
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e), **({"field": field} if field else {})}
@@ -1250,7 +1270,8 @@ class App:
                 "history": host.history(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
-                        "oscquery": self.oscquery.status() if self.oscquery else None}
+                        "oscquery": self.oscquery.status() if self.oscquery else None,
+                        "touchosc": self.touchosc_server.status() if self.touchosc_server else None}
                 if self.osc else None, "resolume": status["resolume"],
                 "midi": {"rtpmidi": self.rtpmidi.status() if self.rtpmidi else None,
                          "usb_midi": dict(usb.status(), ports=kept.listed("usb midi ports", usb.ports)) if usb else None,
@@ -1858,6 +1879,49 @@ class App:
             title = self.patch_name or "MagicLumenSynth"
             data, info = touchosc_export.for_patch(patch, instances, title, palette)
         return data, info, f"{title}.tosc"
+
+    def served_touchosc_layout(self):
+        """The layout served to TouchOSC (touchosc_serve.py): touchosc_layout's, as its XML; None
+        without a patch."""
+        host = self.host
+        if host is None or host.graph is None:
+            return None
+        palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
+        with host.lock:
+            patch, instances = host.patch(), dict(host.graph.instances)
+            title = self.patch_name or "MagicLumenSynth"
+            xml, _ = touchosc_export.xml_for_patch(patch, instances, title, palette)
+        return xml
+
+    def served_touchosc_signature(self):
+        """What the served layout shows, cheaply (touchosc_serve.patch_signature): it is made
+        again when this changes. None without a patch."""
+        host = self.host
+        if host is None or host.graph is None:
+            return None
+        try:
+            patch = host.patch()
+        except RuntimeError:                # the patch went (closed) since
+            return None
+        return (patch_signature(patch), self.patch_name, json.dumps(settings.read_touchosc(self.folder)["palette"],
+                                                                     sort_keys=True))
+
+    def serve_touchosc(self, setting):
+        """Serve the layout to TouchOSC, or stop, as `setting` ({"on", "port"}: settings.
+        read_touchosc's "serve") says; advertised beside OSC while it serves. Returns its status."""
+        server = self.touchosc_server
+        if server is None:                  # no frames running yet: _start_inputs serves it
+            return None
+        running = server.status()
+        if setting["on"] and not (running["running"] and running["port"] == setting["port"]):
+            if not server.start(setting["port"]):
+                print(server.error, flush=True)
+        elif not setting["on"] and running["running"]:
+            server.stop()
+        if self.advertiser is not None:
+            serving = server.status()
+            self.advertiser.also(TOUCHOSC_SERVICE, serving["port"] if serving["running"] else None, touchosc_txt())
+        return server.status()
 
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:

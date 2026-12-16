@@ -1,0 +1,613 @@
+<nodes><node ID="36dfbebc-5655-5f5f-8238-3545e1959215" type="BUTTON"><properties><property type="s"><key>name</key><value>tap</value></property><property type="r"><key>frame</key><value><x>8</x><y>660</y><w>176</w><h>60</h></value></property><property type="c"><key>color</key><value><r>0.45</r><g>0.45</g><b>0.5</b><a>1</a></value></property><property type="i"><key>buttonType</key><value>0</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>1</send><receive>0</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>RISE</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/tap</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments /></osc></messages></node><node ID="7e4d43a2-5937-5c09-97fb-e17ca07240f5" type="BUTTON"><properties><property type="s"><key>name</key><value>ndi_ptz_head_recall</value></property><property type="r"><key>frame</key><value><x>714</x><y>143</y><w>40</w><h>40</h></value></property><property type="c"><key>color</key><value><r>0.84</r><g>0.6</g><b>0.0</b><a>1</a></value></property><property type="i"><key>buttonType</key><value>0</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>1</send><receive>0</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>RISE</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/ndi_ptz_head/recall</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments /></osc></messages></node><node ID="280c3f65-a2b6-5148-8b77-9997da484542" type="BUTTON"><properties><property type="s"><key>name</key><value>mirror3_bypass</value></property><property type="r"><key>frame</key><value><x>256</x><y>300</y><w>42</w><h>32</h></value></property><property type="c"><key>color</key><value><r>0.47</r><g>0.0</g><b>0.91</b><a>1</a></value></property><property type="i"><key>buttonType</key><value>2</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>1</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/mirror3/bypass</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>x</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="baf83b15-cace-5bb8-a458-8d49481192a4" type="LABEL"><properties><property type="s"><key>name</key><value>tap_bpm</value></property><property type="r"><key>frame</key><value><x>8</x><y>670</y><w>176</w><h>50</h></value></property><property type="i"><key>textSize</key><value>24</value></property><property type="b"><key>interactive</key><value>0</value></property><property type="b"><key>background</key><value>0</value></property><property type="c"><key>color</key><value><r>1.0</r><g>1.0</g><b>1.0</b><a>1</a></value></property></properties><values><value><key>text</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default /><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>0</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/bpm</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>STRING</conversion><value>text</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="1a4ea2c5-9093-5090-b75f-044c9c12eb86" type="FADER"><properties><property type="s"><key>name</key><value>comp_opacity1</value></property><property type="r"><key>frame</key><value><x>927</x><y>388</y><w>86</w><h>264</h></value></property><property type="c"><key>color</key><value><r>0.9</r><g>0.13</g><b>1.0</b><a>1</a></value></property><property type="i"><key>orientation</key><value>0</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>1</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/comp/opacity1/norm</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>x</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="31e20b40-7fd4-52f4-9b92-f9410e8ac78d" type="FADER"><properties><property type="s"><key>name</key><value>comp_opacity2</value></property><property type="r"><key>frame</key><value><x>761</x><y>388</y><w>52</w><h>218</h></value></property><property type="c"><key>color</key><value><r>0.0</r><g>0.27</g><b>0.44</b><a>1</a></value></property><property type="i"><key>orientation</key><value>0</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>1</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/comp/opacity2/norm</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>x</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="0d35c94b-9cc4-5254-b768-e0632e27df39" type="FADER"><properties><property type="s"><key>name</key><value>logo_geo_scale</value></property><property type="r"><key>frame</key><value><x>200</x><y>97</y><w>30</w><h>177</h></value></property><property type="c"><key>color</key><value><r>0.0</r><g>0.27</g><b>0.44</b><a>1</a></value></property><property type="i"><key>orientation</key><value>0</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>1</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/logo_geo/scale/norm</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>x</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="ae498c55-3cec-59c4-8fcb-13cb4093432f" type="XY"><properties><property type="s"><key>name</key><value>ndi_ptz_head_pan</value></property><property type="r"><key>frame</key><value><x>389</x><y>143</y><w>171</w><h>171</h></value></property><property type="c"><key>color</key><value><r>0.84</r><g>0.6</g><b>0.0</b><a>1</a></value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0.5</default><defaultPull>0</defaultPull></value><value><key>y</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0.5</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>1</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/ndi_ptz_head/pan/norm</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>x</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc><osc><enabled>1</enabled><send>1</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>y</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/ndi_ptz_head/tilt/norm</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>y</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="01252d05-ba86-5070-92d8-b933d07acc14" type="XY"><properties><property type="s"><key>name</key><value>uvc2_geo_position_x</value></property><property type="r"><key>frame</key><value><x>8</x><y>97</y><w>217</w><h>217</h></value></property><property type="c"><key>color</key><value><r>0.68</r><g>1.0</g><b>0.56</b><a>1</a></value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0.5</default><defaultPull>0</defaultPull></value><value><key>y</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0.5</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>1</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/uvc2_geo/position_x/norm</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>x</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc><osc><enabled>1</enabled><send>1</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>y</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/uvc2_geo/position_y/norm</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>y</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="79839afc-4329-5300-8285-36554cfe172b" type="LABEL"><properties><property type="s"><key>name</key><value>uvc2_geo_scale_name</value></property><property type="r"><key>frame</key><value><x>231</x><y>314</y><w>48</w><h>20</h></value></property><property type="i"><key>textSize</key><value>11</value></property><property type="b"><key>visible</key><value>1</value></property><property type="b"><key>interactive</key><value>0</value></property><property type="b"><key>background</key><value>0</value></property><property type="c"><key>color</key><value><r>1.0</r><g>1.0</g><b>1.0</b><a>1</a></value></property><property type="s"><key>tag</key><value>	/lumensynth/uvc2_geo/scale/label	Zoom		Zoom</value></property><property type="s"><key>script</key><value>-- A label that follows MagicLumenSynth's names (MagicLumenSynth#526). Its tag has a line per tab
+-- its page plays (one, on a page of its own), empty for a tab without it; a line is split by tabs:
+-- the text before the names, then for each name its feedback address, the name at export, the
+-- words the export cut from its front, and the text it showed then (an XY pad has two names, " / "
+-- between them). The host's feedback on an address (&lt;parameter&gt;/label &lt;text&gt;) is the name now:
+-- unchanged, the label shows what it did at export; renamed, the new name without those words.
+-- The tab row notifies "target" {t, n, r, g, b}: the label shows tab t's names.
+local lines, active, names, exported = nil, 1, {}, nil
+
+local function split(s, sep)
+  local out, i = {}, 1
+  while true do
+    local j = string.find(s, sep, i, true)
+    if j == nil then
+      out[#out + 1] = string.sub(s, i)
+      return out
+    end
+    out[#out + 1] = string.sub(s, i, j - 1)
+    i = j + 1
+  end
+end
+
+local function parse()
+  lines = {}
+  for n, line in ipairs(split(self.tag, "\n")) do lines[n] = split(line, "\t") end
+end
+
+local function shorten(text, cut)
+  local n = string.len(cut)
+  if n &gt; 0 and string.len(text) &gt; n and string.lower(string.sub(text, 1, n)) == string.lower(cut) then
+    text = string.sub(text, n + 1)
+    return string.upper(string.sub(text, 1, 1)) .. string.sub(text, 2)
+  end
+  return text
+end
+
+local function show()
+  if lines == nil then parse() end
+  local f = lines[active]
+  if f == nil or #f &lt; 5 then                  -- a tab without these names: the text it had at export
+    if exported ~= nil then self.values.text = exported end
+    return
+  end
+  local parts = {}
+  for i = 2, #f - 3, 4 do
+    local now = names[string.lower(f[i])]
+    if now == nil or now == f[i + 1] then
+      parts[#parts + 1] = f[i + 3]
+    else
+      parts[#parts + 1] = shorten(now, f[i + 2])
+    end
+  end
+  self.values.text = f[1] .. table.concat(parts, " / ")
+end
+
+function init()
+  parse()
+  exported = self.values.text
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  active = value[1]
+  show()
+end
+
+function onReceiveOSC(message)
+  local arg = message[2][1]
+  if arg ~= nil then
+    names[string.lower(message[1])] = tostring(arg.value)
+    show()
+  end
+  return true
+end
+</value></property></properties><values><value><key>text</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>Zoom</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>0</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/uvc2_geo/scale/label</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments /></osc></messages></node><node ID="8983ecaf-1c12-5ba2-b1c0-2995775b12c8" type="LABEL"><properties><property type="s"><key>name</key><value>uvc1_geo_scale_name</value></property><property type="r"><key>frame</key><value><x>231</x><y>314</y><w>48</w><h>20</h></value></property><property type="i"><key>textSize</key><value>11</value></property><property type="b"><key>visible</key><value>1</value></property><property type="b"><key>interactive</key><value>0</value></property><property type="b"><key>background</key><value>0</value></property><property type="c"><key>color</key><value><r>1.0</r><g>1.0</g><b>1.0</b><a>1</a></value></property><property type="s"><key>tag</key><value>	/lumensynth/uvc1_geo/scale/label	Zoom		Zoom</value></property><property type="s"><key>script</key><value>-- A label that follows MagicLumenSynth's names (MagicLumenSynth#526). Its tag has a line per tab
+-- its page plays (one, on a page of its own), empty for a tab without it; a line is split by tabs:
+-- the text before the names, then for each name its feedback address, the name at export, the
+-- words the export cut from its front, and the text it showed then (an XY pad has two names, " / "
+-- between them). The host's feedback on an address (&lt;parameter&gt;/label &lt;text&gt;) is the name now:
+-- unchanged, the label shows what it did at export; renamed, the new name without those words.
+-- The tab row notifies "target" {t, n, r, g, b}: the label shows tab t's names.
+local lines, active, names, exported = nil, 1, {}, nil
+
+local function split(s, sep)
+  local out, i = {}, 1
+  while true do
+    local j = string.find(s, sep, i, true)
+    if j == nil then
+      out[#out + 1] = string.sub(s, i)
+      return out
+    end
+    out[#out + 1] = string.sub(s, i, j - 1)
+    i = j + 1
+  end
+end
+
+local function parse()
+  lines = {}
+  for n, line in ipairs(split(self.tag, "\n")) do lines[n] = split(line, "\t") end
+end
+
+local function shorten(text, cut)
+  local n = string.len(cut)
+  if n &gt; 0 and string.len(text) &gt; n and string.lower(string.sub(text, 1, n)) == string.lower(cut) then
+    text = string.sub(text, n + 1)
+    return string.upper(string.sub(text, 1, 1)) .. string.sub(text, 2)
+  end
+  return text
+end
+
+local function show()
+  if lines == nil then parse() end
+  local f = lines[active]
+  if f == nil or #f &lt; 5 then                  -- a tab without these names: the text it had at export
+    if exported ~= nil then self.values.text = exported end
+    return
+  end
+  local parts = {}
+  for i = 2, #f - 3, 4 do
+    local now = names[string.lower(f[i])]
+    if now == nil or now == f[i + 1] then
+      parts[#parts + 1] = f[i + 3]
+    else
+      parts[#parts + 1] = shorten(now, f[i + 2])
+    end
+  end
+  self.values.text = f[1] .. table.concat(parts, " / ")
+end
+
+function init()
+  parse()
+  exported = self.values.text
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  active = value[1]
+  show()
+end
+
+function onReceiveOSC(message)
+  local arg = message[2][1]
+  if arg ~= nil then
+    names[string.lower(message[1])] = tostring(arg.value)
+    show()
+  end
+  return true
+end
+</value></property></properties><values><value><key>text</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>Zoom</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>0</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/uvc1_geo/scale/label</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments /></osc></messages></node><node ID="d49f24c1-0fd5-5433-8abb-ebad596b4f55" type="RADIO"><properties><property type="s"><key>name</key><value>sources_quantize</value></property><property type="r"><key>frame</key><value><x>92</x><y>8</y><w>114</w><h>40</h></value></property><property type="c"><key>color</key><value><r>1.0</r><g>0.5</g><b>0.0</b><a>1</a></value></property><property type="i"><key>steps</key><value>3</value></property><property type="i"><key>orientation</key><value>1</value></property><property type="s"><key>tag</key><value>names /lumensynth/sources/quantize immediate next_beat next_bar</value></property><property type="s"><key>script</key><value>-- A row of choices for MagicLumenSynth. The tag is "&lt;names|numbers&gt; &lt;address&gt; &lt;choice&gt; ...",
+-- one choice per step: picking a step sends its choice to the address, and the host's
+-- feedback for the address selects the step whose choice it names.
+-- A Router's inputs: "inputs &lt;address&gt; &lt;count address&gt; 1 2 ...": the host's feedback on the
+-- count address (how many inputs the Router offers) gives the row that many steps, 1 to n
+-- (up to MAX), and shows and spreads its step labels, named &lt;row&gt;_1 .. &lt;row&gt;_&lt;MAX&gt;, to match;
+-- its feedback on &lt;count address&gt;/labels (the inputs' labels, MagicLumenSynth#526) names them.
+-- Those of every Group are heard and kept (the third message of each block, all enabled), so a
+-- shared row names the steps after the Group picked, or numbers them until its labels come.
+-- On a page shared by several Groups (MagicLumenSynth#534) an address is one per Group,
+-- "a1|a2|...", "-" for a Group without it, and its OSC messages come in one block per Group:
+-- the tab row notifies "target" {t, n, r, g, b}, and the row follows Group t's address alone, in
+-- tab t's colour, hidden for a Group without it.
+local MAX = 16
+local kind, address, count, choices = nil, nil, nil, {}
+local addresses, counts, active = {}, {}, 1
+local quiet = false
+local current = nil
+local heard = {}                        -- &lt;count address&gt;/labels in lower case -&gt; the labels
+
+local function split(word)
+  local out = {}
+  for w in string.gmatch(word or "", "[^|]+") do out[#out + 1] = w end
+  return out
+end
+
+local function parse()
+  local words = {}
+  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
+  kind, choices = words[1], {}
+  addresses, counts = split(words[2]), {}
+  local first = 3
+  if kind == "inputs" then counts, first = split(words[3]), 4 end
+  for i = first, #words do choices[#choices + 1] = words[i] end
+  address, count = addresses[active], counts[active]
+  if address == "-" then address = nil end
+end
+
+local function select(value)
+  for i, choice in ipairs(choices) do
+    local same
+    if kind == "names" then same = string.lower(choice) == string.lower(tostring(value))
+    else same = tonumber(choice) == tonumber(value) end
+    if same then
+      quiet = true
+      self.values.x = i - 1
+      quiet = false
+    end
+  end
+end
+
+local function resize(n)
+  n = math.max(1, math.min(MAX, math.floor(n)))
+  choices = {}
+  for i = 1, n do choices[i] = tostring(i) end
+  quiet = true
+  self.steps = n
+  quiet = false
+  local x, w = self.frame.x, self.frame.w / n
+  for i = 1, MAX do
+    local label = self.parent:findByName(self.name .. "_" .. i)
+    if label ~= nil then
+      label.visible = i &lt;= n
+      if i &lt;= n then
+        label.frame.x = math.floor(x + (i - 1) * w + 0.5)
+        label.frame.w = math.floor(w + 0.5)
+      end
+    end
+  end
+  if current ~= nil then select(current) end
+end
+
+local function relabel()                -- the steps named after the inputs' labels heard for this Group
+  if count == nil then return end
+  local got = heard[string.lower(count) .. "/labels"]
+  if got == nil and #addresses &lt; 2 then return end      -- a row of one Group keeps its names until they come
+  for i = 1, MAX do
+    local label = self.parent:findByName(self.name .. "_" .. i)
+    if label ~= nil then
+      if got ~= nil and got[i] ~= nil then label.values.text = got[i] else label.values.text = tostring(i) end
+    end
+  end
+end
+
+local function show(on)                 -- a row a Group lacks: hidden, with its labels
+  self.visible = on
+  local l = self.parent:findByName(self.name .. "_name")
+  if l ~= nil then l.visible = on end
+  local n = #choices
+  if kind == "inputs" then n = MAX end
+  for i = 1, n do
+    local key = choices[i]
+    if kind == "inputs" then key = tostring(i) end
+    local s = self.parent:findByName(self.name .. "_" .. key)
+    if s ~= nil then s.visible = on and (kind ~= "inputs" or i &lt;= #choices) end
+  end
+end
+
+function init()
+  parse()
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  local t, n = value[1], value[2]
+  local msgs = self.messages.OSC
+  local per = #msgs / n
+  active = t
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  parse()
+  for i = 1, #msgs do
+    local labels = kind == "inputs" and per == 3 and (i - 1) % per == 2      -- every Group's labels: kept
+    msgs[i].enabled = labels or (address ~= nil and math.floor((i - 1) / per) + 1 == t)
+  end
+  current = nil
+  show(address ~= nil)
+  relabel()
+end
+
+function onValueChanged(key)
+  if key ~= "x" or quiet then return end
+  if address == nil then parse() end
+  if address == nil then return end
+  local choice = choices[math.floor(self.values.x) + 1]
+  if choice == nil then return end
+  if kind == "names" then sendOSC(address, choice) else sendOSC(address, tonumber(choice)) end
+end
+
+function onReceiveOSC(message, connections)
+  if address == nil then parse() end
+  local path = string.lower(message[1])
+  local arg = message[2][1]
+  if count ~= nil and path == string.lower(count) then
+    if arg ~= nil then resize(tonumber(arg.value)) end
+    return true
+  end
+  if string.sub(path, -7) == "/labels" then
+    local got = {}
+    for i, a in ipairs(message[2]) do got[i] = tostring(a.value) end
+    heard[path] = got
+    relabel()
+    return true
+  end
+  if address == nil or path ~= string.lower(address) then return false end
+  if arg == nil then return true end
+  current = arg.value
+  select(current)
+  return true
+end
+</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>0</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/sources/quantize</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>x</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="f19802c4-436c-5788-8463-c7476a1adec1" type="RADIO"><properties><property type="s"><key>name</key><value>ndi_ptz_head_focus_mode</value></property><property type="r"><key>frame</key><value><x>473</x><y>97</y><w>285</w><h>40</h></value></property><property type="c"><key>color</key><value><r>0.84</r><g>0.6</g><b>0.0</b><a>1</a></value></property><property type="i"><key>steps</key><value>2</value></property><property type="i"><key>orientation</key><value>1</value></property><property type="s"><key>tag</key><value>names /lumensynth/ndi_ptz_head/focus_mode auto manual</value></property><property type="s"><key>script</key><value>-- A row of choices for MagicLumenSynth. The tag is "&lt;names|numbers&gt; &lt;address&gt; &lt;choice&gt; ...",
+-- one choice per step: picking a step sends its choice to the address, and the host's
+-- feedback for the address selects the step whose choice it names.
+-- A Router's inputs: "inputs &lt;address&gt; &lt;count address&gt; 1 2 ...": the host's feedback on the
+-- count address (how many inputs the Router offers) gives the row that many steps, 1 to n
+-- (up to MAX), and shows and spreads its step labels, named &lt;row&gt;_1 .. &lt;row&gt;_&lt;MAX&gt;, to match;
+-- its feedback on &lt;count address&gt;/labels (the inputs' labels, MagicLumenSynth#526) names them.
+-- Those of every Group are heard and kept (the third message of each block, all enabled), so a
+-- shared row names the steps after the Group picked, or numbers them until its labels come.
+-- On a page shared by several Groups (MagicLumenSynth#534) an address is one per Group,
+-- "a1|a2|...", "-" for a Group without it, and its OSC messages come in one block per Group:
+-- the tab row notifies "target" {t, n, r, g, b}, and the row follows Group t's address alone, in
+-- tab t's colour, hidden for a Group without it.
+local MAX = 16
+local kind, address, count, choices = nil, nil, nil, {}
+local addresses, counts, active = {}, {}, 1
+local quiet = false
+local current = nil
+local heard = {}                        -- &lt;count address&gt;/labels in lower case -&gt; the labels
+
+local function split(word)
+  local out = {}
+  for w in string.gmatch(word or "", "[^|]+") do out[#out + 1] = w end
+  return out
+end
+
+local function parse()
+  local words = {}
+  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
+  kind, choices = words[1], {}
+  addresses, counts = split(words[2]), {}
+  local first = 3
+  if kind == "inputs" then counts, first = split(words[3]), 4 end
+  for i = first, #words do choices[#choices + 1] = words[i] end
+  address, count = addresses[active], counts[active]
+  if address == "-" then address = nil end
+end
+
+local function select(value)
+  for i, choice in ipairs(choices) do
+    local same
+    if kind == "names" then same = string.lower(choice) == string.lower(tostring(value))
+    else same = tonumber(choice) == tonumber(value) end
+    if same then
+      quiet = true
+      self.values.x = i - 1
+      quiet = false
+    end
+  end
+end
+
+local function resize(n)
+  n = math.max(1, math.min(MAX, math.floor(n)))
+  choices = {}
+  for i = 1, n do choices[i] = tostring(i) end
+  quiet = true
+  self.steps = n
+  quiet = false
+  local x, w = self.frame.x, self.frame.w / n
+  for i = 1, MAX do
+    local label = self.parent:findByName(self.name .. "_" .. i)
+    if label ~= nil then
+      label.visible = i &lt;= n
+      if i &lt;= n then
+        label.frame.x = math.floor(x + (i - 1) * w + 0.5)
+        label.frame.w = math.floor(w + 0.5)
+      end
+    end
+  end
+  if current ~= nil then select(current) end
+end
+
+local function relabel()                -- the steps named after the inputs' labels heard for this Group
+  if count == nil then return end
+  local got = heard[string.lower(count) .. "/labels"]
+  if got == nil and #addresses &lt; 2 then return end      -- a row of one Group keeps its names until they come
+  for i = 1, MAX do
+    local label = self.parent:findByName(self.name .. "_" .. i)
+    if label ~= nil then
+      if got ~= nil and got[i] ~= nil then label.values.text = got[i] else label.values.text = tostring(i) end
+    end
+  end
+end
+
+local function show(on)                 -- a row a Group lacks: hidden, with its labels
+  self.visible = on
+  local l = self.parent:findByName(self.name .. "_name")
+  if l ~= nil then l.visible = on end
+  local n = #choices
+  if kind == "inputs" then n = MAX end
+  for i = 1, n do
+    local key = choices[i]
+    if kind == "inputs" then key = tostring(i) end
+    local s = self.parent:findByName(self.name .. "_" .. key)
+    if s ~= nil then s.visible = on and (kind ~= "inputs" or i &lt;= #choices) end
+  end
+end
+
+function init()
+  parse()
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  local t, n = value[1], value[2]
+  local msgs = self.messages.OSC
+  local per = #msgs / n
+  active = t
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  parse()
+  for i = 1, #msgs do
+    local labels = kind == "inputs" and per == 3 and (i - 1) % per == 2      -- every Group's labels: kept
+    msgs[i].enabled = labels or (address ~= nil and math.floor((i - 1) / per) + 1 == t)
+  end
+  current = nil
+  show(address ~= nil)
+  relabel()
+end
+
+function onValueChanged(key)
+  if key ~= "x" or quiet then return end
+  if address == nil then parse() end
+  if address == nil then return end
+  local choice = choices[math.floor(self.values.x) + 1]
+  if choice == nil then return end
+  if kind == "names" then sendOSC(address, choice) else sendOSC(address, tonumber(choice)) end
+end
+
+function onReceiveOSC(message, connections)
+  if address == nil then parse() end
+  local path = string.lower(message[1])
+  local arg = message[2][1]
+  if count ~= nil and path == string.lower(count) then
+    if arg ~= nil then resize(tonumber(arg.value)) end
+    return true
+  end
+  if string.sub(path, -7) == "/labels" then
+    local got = {}
+    for i, a in ipairs(message[2]) do got[i] = tostring(a.value) end
+    heard[path] = got
+    relabel()
+    return true
+  end
+  if address == nil or path ~= string.lower(address) then return false end
+  if arg == nil then return true end
+  current = arg.value
+  select(current)
+  return true
+end
+</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>0</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/ndi_ptz_head/focus_mode</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>x</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="04f1efaf-f59e-5e3d-a7fa-ef5fb7939d19" type="RADIO"><properties><property type="s"><key>name</key><value>uvc2_router_quantize</value></property><property type="r"><key>frame</key><value><x>302</x><y>8</y><w>114</w><h>40</h></value></property><property type="c"><key>color</key><value><r>0.68</r><g>1.0</g><b>0.56</b><a>1</a></value></property><property type="i"><key>steps</key><value>3</value></property><property type="i"><key>orientation</key><value>1</value></property><property type="s"><key>tag</key><value>names /lumensynth/uvc2_router/quantize immediate next_beat next_bar</value></property><property type="s"><key>script</key><value>-- A row of choices for MagicLumenSynth. The tag is "&lt;names|numbers&gt; &lt;address&gt; &lt;choice&gt; ...",
+-- one choice per step: picking a step sends its choice to the address, and the host's
+-- feedback for the address selects the step whose choice it names.
+-- A Router's inputs: "inputs &lt;address&gt; &lt;count address&gt; 1 2 ...": the host's feedback on the
+-- count address (how many inputs the Router offers) gives the row that many steps, 1 to n
+-- (up to MAX), and shows and spreads its step labels, named &lt;row&gt;_1 .. &lt;row&gt;_&lt;MAX&gt;, to match;
+-- its feedback on &lt;count address&gt;/labels (the inputs' labels, MagicLumenSynth#526) names them.
+-- Those of every Group are heard and kept (the third message of each block, all enabled), so a
+-- shared row names the steps after the Group picked, or numbers them until its labels come.
+-- On a page shared by several Groups (MagicLumenSynth#534) an address is one per Group,
+-- "a1|a2|...", "-" for a Group without it, and its OSC messages come in one block per Group:
+-- the tab row notifies "target" {t, n, r, g, b}, and the row follows Group t's address alone, in
+-- tab t's colour, hidden for a Group without it.
+local MAX = 16
+local kind, address, count, choices = nil, nil, nil, {}
+local addresses, counts, active = {}, {}, 1
+local quiet = false
+local current = nil
+local heard = {}                        -- &lt;count address&gt;/labels in lower case -&gt; the labels
+
+local function split(word)
+  local out = {}
+  for w in string.gmatch(word or "", "[^|]+") do out[#out + 1] = w end
+  return out
+end
+
+local function parse()
+  local words = {}
+  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
+  kind, choices = words[1], {}
+  addresses, counts = split(words[2]), {}
+  local first = 3
+  if kind == "inputs" then counts, first = split(words[3]), 4 end
+  for i = first, #words do choices[#choices + 1] = words[i] end
+  address, count = addresses[active], counts[active]
+  if address == "-" then address = nil end
+end
+
+local function select(value)
+  for i, choice in ipairs(choices) do
+    local same
+    if kind == "names" then same = string.lower(choice) == string.lower(tostring(value))
+    else same = tonumber(choice) == tonumber(value) end
+    if same then
+      quiet = true
+      self.values.x = i - 1
+      quiet = false
+    end
+  end
+end
+
+local function resize(n)
+  n = math.max(1, math.min(MAX, math.floor(n)))
+  choices = {}
+  for i = 1, n do choices[i] = tostring(i) end
+  quiet = true
+  self.steps = n
+  quiet = false
+  local x, w = self.frame.x, self.frame.w / n
+  for i = 1, MAX do
+    local label = self.parent:findByName(self.name .. "_" .. i)
+    if label ~= nil then
+      label.visible = i &lt;= n
+      if i &lt;= n then
+        label.frame.x = math.floor(x + (i - 1) * w + 0.5)
+        label.frame.w = math.floor(w + 0.5)
+      end
+    end
+  end
+  if current ~= nil then select(current) end
+end
+
+local function relabel()                -- the steps named after the inputs' labels heard for this Group
+  if count == nil then return end
+  local got = heard[string.lower(count) .. "/labels"]
+  if got == nil and #addresses &lt; 2 then return end      -- a row of one Group keeps its names until they come
+  for i = 1, MAX do
+    local label = self.parent:findByName(self.name .. "_" .. i)
+    if label ~= nil then
+      if got ~= nil and got[i] ~= nil then label.values.text = got[i] else label.values.text = tostring(i) end
+    end
+  end
+end
+
+local function show(on)                 -- a row a Group lacks: hidden, with its labels
+  self.visible = on
+  local l = self.parent:findByName(self.name .. "_name")
+  if l ~= nil then l.visible = on end
+  local n = #choices
+  if kind == "inputs" then n = MAX end
+  for i = 1, n do
+    local key = choices[i]
+    if kind == "inputs" then key = tostring(i) end
+    local s = self.parent:findByName(self.name .. "_" .. key)
+    if s ~= nil then s.visible = on and (kind ~= "inputs" or i &lt;= #choices) end
+  end
+end
+
+function init()
+  parse()
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  local t, n = value[1], value[2]
+  local msgs = self.messages.OSC
+  local per = #msgs / n
+  active = t
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  parse()
+  for i = 1, #msgs do
+    local labels = kind == "inputs" and per == 3 and (i - 1) % per == 2      -- every Group's labels: kept
+    msgs[i].enabled = labels or (address ~= nil and math.floor((i - 1) / per) + 1 == t)
+  end
+  current = nil
+  show(address ~= nil)
+  relabel()
+end
+
+function onValueChanged(key)
+  if key ~= "x" or quiet then return end
+  if address == nil then parse() end
+  if address == nil then return end
+  local choice = choices[math.floor(self.values.x) + 1]
+  if choice == nil then return end
+  if kind == "names" then sendOSC(address, choice) else sendOSC(address, tonumber(choice)) end
+end
+
+function onReceiveOSC(message, connections)
+  if address == nil then parse() end
+  local path = string.lower(message[1])
+  local arg = message[2][1]
+  if count ~= nil and path == string.lower(count) then
+    if arg ~= nil then resize(tonumber(arg.value)) end
+    return true
+  end
+  if string.sub(path, -7) == "/labels" then
+    local got = {}
+    for i, a in ipairs(message[2]) do got[i] = tostring(a.value) end
+    heard[path] = got
+    relabel()
+    return true
+  end
+  if address == nil or path ~= string.lower(address) then return false end
+  if arg == nil then return true end
+  current = arg.value
+  select(current)
+  return true
+end
+</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value><value><key>touch</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>false</default><defaultPull>0</defaultPull></value></values><messages><osc><enabled>1</enabled><send>0</send><receive>1</receive><feedback>0</feedback><connections>00001</connections><triggers><trigger><var>x</var><condition>ANY</condition></trigger></triggers><path><partial><type>CONSTANT</type><conversion>STRING</conversion><value>/lumensynth/uvc2_router/quantize</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></path><arguments><partial><type>VALUE</type><conversion>FLOAT</conversion><value>x</value><scaleMin>0</scaleMin><scaleMax>1</scaleMax></partial></arguments></osc></messages></node><node ID="000f73ca-3774-5164-b686-ecc59786bb82" type="GROUP"><properties><property type="s"><key>name</key><value>page8</value></property><property type="r"><key>frame</key><value><x>0</x><y>0</y><w>1024</w><h>688</h></value></property><property type="b"><key>background</key><value>0</value></property><property type="b"><key>interactive</key><value>1</value></property><property type="b"><key>visible</key><value>0</value></property></properties><values /><messages /></node><node ID="50c7d3a5-9a76-543e-a690-3a657fd20235" type="GROUP"><properties><property type="s"><key>name</key><value>page6</value></property><property type="r"><key>frame</key><value><x>0</x><y>0</y><w>1024</w><h>688</h></value></property><property type="b"><key>background</key><value>0</value></property><property type="b"><key>interactive</key><value>1</value></property><property type="b"><key>visible</key><value>1</value></property></properties><values /><messages /></node><node ID="00debbe5-64b3-5a62-911d-e1a889a6e29a" type="BOX"><properties><property type="s"><key>name</key><value>tabs_6_tab</value></property><property type="r"><key>frame</key><value><x>467</x><y>344</y><w>90</w><h>36</h></value></property><property type="c"><key>color</key><value><r>1.0</r><g>1.0</g><b>0.0</b><a>0.45</a></value></property><property type="b"><key>interactive</key><value>0</value></property><property type="b"><key>background</key><value>1</value></property></properties><values /><messages /></node><node ID="163d9864-8284-5d66-89f7-b6c5737fe283" type="BOX"><properties><property type="s"><key>name</key><value>tabs_2_tab</value></property><property type="r"><key>frame</key><value><x>101</x><y>344</y><w>90</w><h>36</h></value></property><property type="c"><key>color</key><value><r>0.0</r><g>1.0</g><b>0.0</b><a>0.45</a></value></property><property type="b"><key>interactive</key><value>0</value></property><property type="b"><key>background</key><value>1</value></property></properties><values /><messages /></node><node ID="3adc92f5-13d3-55a6-9eca-276df7b914e6" type="RADIAL"><properties><property type="s"><key>name</key><value>page14_in29_ring</value></property><property type="r"><key>frame</key><value><x>699</x><y>356</y><w>36</w><h>36</h></value></property><property type="c"><key>color</key><value><r>1.0</r><g>1.0</g><b>1.0</b><a>1</a></value></property><property type="b"><key>interactive</key><value>0</value></property><property type="b"><key>background</key><value>0</value></property><property type="b"><key>grid</key><value>0</value></property><property type="b"><key>visible</key><value>1</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value></values><messages /></node><node ID="3bed4b22-2f60-5a5f-b1fd-b7ed2a463616" type="RADIAL"><properties><property type="s"><key>name</key><value>page14_in30_ring</value></property><property type="r"><key>frame</key><value><x>904</x><y>356</y><w>36</w><h>36</h></value></property><property type="c"><key>color</key><value><r>1.0</r><g>1.0</g><b>1.0</b><a>1</a></value></property><property type="b"><key>interactive</key><value>0</value></property><property type="b"><key>background</key><value>0</value></property><property type="b"><key>grid</key><value>0</value></property><property type="b"><key>visible</key><value>1</value></property></properties><values><value><key>x</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent><default>0</default><defaultPull>0</defaultPull></value></values><messages /></node><node ID="bd82b9d3-1ec8-59ba-8afc-8d102ce37597" type="GROUP"><properties><property type="s"><key>name</key><value>Performance instrument</value></property><property type="r"><key>frame</key><value><x>0</x><y>0</y><w>1024</w><h>768</h></value></property><property type="c"><key>color</key><value><r>0.08</r><g>0.08</g><b>0.09</b><a>1</a></value></property><property type="b"><key>background</key><value>1</value></property><property type="s"><key>script</key><value>-- MagicLumenSynth's layout: ask the host for every value as it opens (/lumensynth/sync), so the
+-- Routers, the Mixer and the clock show where they are before anything is touched; then once
+-- more a second later, in case the connection wasn't up yet.
+local opened = 0
+local asked = false
+
+function init()
+  opened = getMillis()
+  sendOSC("/lumensynth/sync")
+end
+
+function update()
+  if not asked and getMillis() - opened &gt; 1000 then
+    asked = true
+    sendOSC("/lumensynth/sync")
+  end
+end
+</value></property></properties><values /><messages /></node></nodes>

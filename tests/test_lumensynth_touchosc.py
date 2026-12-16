@@ -28,6 +28,7 @@ from lumensynth import bundled  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
+from lumensynth import touchosc_wire  # noqa: E402
 from lumensynth.window import WindowApi  # noqa: E402
 from lumensynth.window import copy_file  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
@@ -1393,3 +1394,48 @@ def test_the_layout_asks_for_every_value_as_it_opens():
     init = script[script.index("function init()"):]
     assert 'sendOSC("/lumensynth/sync")' in init[:init.index("\nend")]
     assert "function update()" in script and script.count('sendOSC("/lumensynth/sync")') == 2
+
+
+# --- The layout served to TouchOSC (scoobiekw/MagicLumenSynth#583: touchosc_wire.py)
+
+def test_the_served_layout_and_the_tosc_describe_the_same_tree(instrument_export):
+    """touchosc_wire.tree reads the .tosc's own XML: every node, in its place, with every property,
+    value and OSC message the XML gives it, and each type's other properties at the editor's
+    defaults (so no node of ours lacks one whose default isn't known)."""
+    blob, _ = instrument_export
+    xml = zlib.decompress(blob)
+    served = touchosc_wire.unpack(touchosc_wire.document(touchosc_wire.tree(xml)))
+    assert served[:2] == ["lx", 5] and served[3] == []
+    codes = {v: k for k, v in touchosc_wire.TYPES.items()}
+    count = [0]
+
+    def same(el, n):
+        count[0] += 1
+        assert n[0] == el.get("ID") and codes[n[1]] == el.get("type")
+        props = {p[1]: p for p in n[2]}
+        assert [p[1] for p in n[2]] == sorted(props) == sorted(k for _, k, _ in touchosc_wire.DEFAULTS[el.get("type")])
+        for p in el.findall("./properties/property"):
+            kind, key, v = p.get("type"), p.find("key").text, p.find("value")
+            got = props[key]
+            assert got[0] == kind, key
+            if kind == "s":
+                assert got[2] == (v.text or "")
+            elif kind == "b":
+                assert got[2] is (v.text == "1")
+            elif kind == "i":
+                assert got[2] == int(v.text)
+            else:
+                want = [float(v.find(k).text) for k in ("xywh" if kind == "r" else "rgba")]
+                assert got[2] == pytest.approx(want, abs=1e-6)
+        values = el.findall("./values/value")
+        assert [v[0] for v in n[3]][:len(values)] == [v.find("key").text for v in values]
+        assert [v[3] for v in n[3]][:len(values)] == [v.find("default").text or "" for v in values]
+        osc = el.findall("./messages/osc")
+        assert [[m[1], m[2]] for m in n[4][1]] == [[m.find("send").text == "1", m.find("receive").text == "1"] for m in osc]
+        assert [m[7][0][2] for m in n[4][1]] == [m.find("./path/partial/value").text for m in osc]
+        kids = el.findall("./children/node")
+        assert len(kids) == len(n[5])
+        for k, c in zip(kids, n[5]):
+            same(k, c)
+    same(ET.fromstring(xml).find("node"), served[2])
+    assert count[0] == xml.count(b"<node ") > 500

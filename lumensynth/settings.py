@@ -12,8 +12,8 @@ frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate)
 the GPU memory the modules' histories may take (read_history, write_history); quality.json, the
 Quality level (read_quality, write_quality: quality.py); blackout.json, the beats the master
 Blackout fades over (read_blackout, write_blackout: blackout.py); touchosc.json, the exported
-TouchOSC layout's colours, File > Settings > TouchOSC (read_touchosc, write_touchosc:
-touchosc_palette.py); dmx.json and
+TouchOSC layout's colours and whether the layout is served to TouchOSC, on which port, File >
+Settings > TouchOSC (read_touchosc, write_touchosc: touchosc_palette.py, touchosc_serve.py); dmx.json and
 audio.json, DMX in's and audio in's settings (read_dmx, read_audio); folders.json, the folders
 added by hand: "ffgl", those File > FFGL plugins scans beside the Shaders folder's FFGL, and
 "import", those File > Import shaders looks in beside the usual places (read_folders,
@@ -71,7 +71,9 @@ DEFAULT_QUALITY = {"level": quality.DEFAULT}        # one of quality.LEVELS
 BLACKOUT = "blackout.json"
 DEFAULT_BLACKOUT = {"beats": blackout.DEFAULT_BEATS}  # beats of the master clock; 0: a cut
 TOUCHOSC = "touchosc.json"
-DEFAULT_TOUCHOSC = {"palette": {}}          # the exported layout's colours: only those not the rig's
+# The exported layout's colours (only those not the rig's), and the layout served to TouchOSC
+# (touchosc_serve.py): off by default, on its TCP port.
+DEFAULT_TOUCHOSC = {"palette": {}, "serve": {"on": False, "port": 6667}}
 # Audio in (audio.py's AudioIn): the device by name and PortAudio host API ("" device: none,
 # nothing captures) and its kind, an input or an output device (what it plays: audio.KINDS), the
 # input trim in dB, and the four band edges in Hz (low, mid and high lie between them).
@@ -411,11 +413,26 @@ def write_blackout(folder, doc):
 
 def check_touchosc(doc):
     """The TouchOSC setting as it will be kept: {"palette": the exported layout's colours that
-    differ from the rig's (touchosc_palette.check)}; left out, the rig's. Raises ValueError
-    saying what's wrong."""
+    differ from the rig's (touchosc_palette.check), "serve": {"on": whether the layout is served
+    to TouchOSC, "port": its TCP port}}; left out, the defaults. Raises ValueError saying what's
+    wrong."""
     if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_TOUCHOSC):
         raise ValueError(f"the TouchOSC setting must have {sorted(DEFAULT_TOUCHOSC)}")
-    return {"palette": touchosc_palette.check({**DEFAULT_TOUCHOSC, **doc}["palette"])}
+    doc = {**DEFAULT_TOUCHOSC, **doc}
+    serve = doc["serve"]
+    if not isinstance(serve, dict) or not set(serve) <= set(DEFAULT_TOUCHOSC["serve"]):
+        raise ValueError(f"serving the TouchOSC layout must have {sorted(DEFAULT_TOUCHOSC['serve'])}")
+    serve = {**DEFAULT_TOUCHOSC["serve"], **serve}
+    if not isinstance(serve["on"], bool):
+        raise ValueError("serving the TouchOSC layout is on (true) or off (false)")
+    v = serve["port"]
+    try:
+        port = int(str(v).strip()) if not isinstance(v, bool) and isinstance(v, (int, float, str)) else None
+    except ValueError:
+        port = None
+    if port is None or not PORT_RANGE[0] <= port <= PORT_RANGE[1]:
+        raise ValueError(f"the TouchOSC layout's port must be a whole number from {PORT_RANGE[0]} to {PORT_RANGE[1]}, not {v!r}")
+    return {"palette": touchosc_palette.check(doc["palette"]), "serve": {"on": serve["on"], "port": port}}
 
 
 def read_touchosc(folder):

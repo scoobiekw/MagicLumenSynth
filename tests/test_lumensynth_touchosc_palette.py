@@ -54,12 +54,12 @@ def test_a_palette_that_wont_do_is_refused_saying_why(doc, says):
 
 def test_the_setting_is_kept_and_a_damaged_file_reads_as_the_rigs(tmp_path):
     folder = str(tmp_path)
-    assert settings.read_touchosc(folder) == {"palette": {}}
+    assert settings.read_touchosc(folder) == {"palette": {}, "serve": {"on": False, "port": 6667}}
     kept = settings.write_touchosc(folder, {"palette": {"master": "#010203", "perform": touchosc_palette.rig()["perform"]}})
-    assert kept == {"palette": {"master": "#010203"}} == settings.read_touchosc(folder)
+    assert kept == {"palette": {"master": "#010203"}, "serve": {"on": False, "port": 6667}} == settings.read_touchosc(folder)
     with open(os.path.join(folder, settings.TOUCHOSC), "w") as f:
         json.dump({"palette": {"master": "magenta"}}, f)
-    assert settings.read_touchosc(folder) == {"palette": {}}
+    assert settings.read_touchosc(folder) == {"palette": {}, "serve": {"on": False, "port": 6667}}
     with pytest.raises(ValueError):
         settings.check_touchosc({"colours": {}})
 
@@ -67,12 +67,12 @@ def test_the_setting_is_kept_and_a_damaged_file_reads_as_the_rigs(tmp_path):
 def test_file_settings_keeps_the_palette_and_the_export_takes_it(tmp_path, monkeypatch):
     app = InProcess(str(tmp_path), None, draw=False, advertise=False)
     st = app.settings_state()
-    assert st["touchosc"] == {"palette": {}} and st["touchosc_rig"] == touchosc_palette.rig()
+    assert st["touchosc"] == {"palette": {}, "serve": {"on": False, "port": 6667}} and st["touchosc_rig"] == touchosc_palette.rig()
     assert app.save_settings({"touchosc": {"palette": {"setup": "#ff00ff"}}}) == {
-        "ok": True, "touchosc": {"palette": {"setup": "#ff00ff"}}}
+        "ok": True, "touchosc": {"palette": {"setup": "#ff00ff"}, "serve": {"on": False, "port": 6667}}}
     refused = app.save_settings({"touchosc": {"palette": {"setup": "pink"}}})
     assert refused["ok"] is False and refused["field"] == "touchosc"
-    assert app.settings_state()["touchosc"] == {"palette": {"setup": "#ff00ff"}}     # kept as it was
+    assert app.settings_state()["touchosc"]["palette"] == {"setup": "#ff00ff"}     # kept as it was
     got = {}
 
     def for_patch(patch, instances, title, palette=None):
