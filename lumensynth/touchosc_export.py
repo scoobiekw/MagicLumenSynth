@@ -1096,12 +1096,14 @@ def _head_text(pp, slot):
 
 def _in_group(text, head, p=None):
     """A control's name under it, without its group's name in front: "Feedback decay" under
-    Feedback, "Decay"; one named as the group, its parameter's own name ("Mix")."""
+    Feedback, "Decay", or its first word ("Delay green" under Delay RGB, "Green"); one named as the
+    group, its parameter's own name ("Mix")."""
     if text.lower() == head.lower():
         return (p.name or _readable(p.id)) if p is not None else text
-    if head and text.lower().startswith(head.lower() + " "):
-        rest = text[len(head) + 1:]
-        return rest[:1].upper() + rest[1:]
+    for front in (head, head.split()[0] if head else ""):
+        if front and text.lower().startswith(front.lower() + " "):
+            rest = text[len(front) + 1:]
+            return rest[:1].upper() + rest[1:]
     return text
 
 
