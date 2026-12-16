@@ -695,11 +695,17 @@ function control(inst, p) {
       line.append(...(slow ? [slow] : []), midiLearn(addr + "/halve", null, "MIDI ÷2"), midiLearn(addr + "/double", null, "MIDI ×2"));
       row.append(line);
     }
+    let rangesShown = "";                 // the Range the row last showed: a big patch has ~1000 of these rows
     update = q => { if (document.activeElement !== slider) slider.value = Math.round(q.norm * 1000);
                     if (document.activeElement !== box) box.value = fmt(q.value);
-                    if (slow) slow.textContent = slowRate(q.value, p.unit);
+                    if (slow) { const t = slowRate(q.value, p.unit); if (slow.textContent !== t) slow.textContent = t; }
                     const [a, b] = q.range || p.range, [fa, fb] = q.full_range || p.range;
                     p.range = [a, b];               // the modulator's Window reads it
+                    const ranges = `${a} ${b} ${fa} ${fb}`;
+                    const typing = [lo, hi].includes(document.activeElement) || lo.classList.contains("bad");
+                    const boxesRight = lo.value === fmt(a) && hi.value === fmt(b);   // a refused pair puts them back
+                    if (ranges === rangesShown && !typing && boxesRight) return;   // unchanged: no writes, so no relayout
+                    rangesShown = typing ? "" : ranges;    // a box being typed in is set once it's left
                     const narrowed = a !== fa || b !== fb;
                     slider.classList.toggle("narrowed", narrowed);
                     slider.title = `${fmt(a)} .. ${fmt(b)} ${p.unit || ""}` + (narrowed ? ` (its Range in this patch; the module's is ${fmt(fa)} .. ${fmt(fb)})` : "");
@@ -826,7 +832,8 @@ function modulator(p, addr, row) {
   (row.querySelector(":scope > .val") || row.lastChild).append(btn);     // a float's value cell, not a rate's ÷2 ×2 line
   const panel = document.createElement("div");
   panel.className = "modpanel"; panel.hidden = true;
-  btn.onclick = () => { panel.hidden = !panel.hidden; };
+  let shown = null;                      // the last parameter state, for the panel when it opens
+  btn.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden && shown) fill(shown); };
   const field = (label, el) => { const l = document.createElement("label"); l.append(label, el); panel.append(l); return el; };
   const OFF = "\u0000off";              // Source's "Off": no Measurement can be called that
   const DMX = "\u0000dmx:";             // Source's "DMX <universe>: channel…": then Channel picks one
@@ -978,9 +985,11 @@ function modulator(p, addr, row) {
   placeWindow();
   row.append(panel);
   const idle = el => document.activeElement !== el;
-  return q => {
+  // Each poll sets only the ~ button while the panel is closed: a big patch has a modulatable
+  // row per float (1500 in the performance instrument), and filling every closed panel took
+  // half a second a poll. The panel fills from the last state when it opens.
+  const fill = q => {
     const m = q.mod, follower = !!m && m.source !== undefined;
-    btn.classList.toggle("on", !!m);
     listSources(m);
     const dmx = follower && dmxParts(m.source);
     dmxRow.hidden = !dmx;
@@ -1019,6 +1028,11 @@ function modulator(p, addr, row) {
       base.style.left = (q.norm * 100) + "%";
       live.style.left = (Math.min(Math.max(q.live_norm, 0), 1) * 100) + "%";
     }
+  };
+  return q => {
+    shown = q;
+    btn.classList.toggle("on", !!q.mod);
+    if (!panel.hidden) fill(q);
   };
 }
 
@@ -1134,11 +1148,11 @@ function midiLearn(addr, value = null, label = "MIDI") {
   const wrap = Object.assign(document.createElement("span"), {className: "midi"});
   const learn = Object.assign(document.createElement("button"), {className: "small", textContent: label});
   const clear = Object.assign(document.createElement("button"), {className: "small", textContent: "×", title: "Clear its MIDI mapping"});
-  const pad = padAxisSettings(addr, value);
+  let pad = null;                          // its game controller axis settings: built once it has an axis (most never do)
   let learning = false;
   learn.onclick = () => api("/api/midi/learn", {address: learning ? null : addr, value});
   clear.onclick = () => api("/api/midi/clear", {address: addr, value});
-  wrap.append(learn, clear, pad);
+  wrap.append(learn, clear);
   midiButtons.push({wrap, update: midi => {
     const m = (midi.mappings || []).find(m => m.target === key && (m.value ?? null) == value);
     learning = midi.learning === key && (midi.learning_value ?? null) == value;
@@ -1148,7 +1162,8 @@ function midiLearn(addr, value = null, label = "MIDI") {
       : (m ? `${controlTitle(m)}: click to learn another`
            : "MIDI learn: click, then move a control (MIDI or a game controller)");
     clear.hidden = !m;
-    pad.show(m);
+    if (!pad && m && m.message === "axis") wrap.append(pad = padAxisSettings(addr, value));
+    if (pad) pad.show(m);
   }});
   return wrap;
 }
@@ -1250,9 +1265,15 @@ function learningWhat(midi, instances) {
   if (midi.learning_value != null) what.push(String(midi.learning_value));
   return `${inst.name} · ${[...what, ...(midi.learning_args || [])].join(" ")}`;
 }
+let midiShown = "";                       // the mappings and learn the buttons last showed
 function updateMidiLearn(midi, instances = []) {
+  // A big patch has thousands of learn buttons (13000 in the performance instrument): rewriting
+  // them all each poll cost tens of ms and a relayout, so only a change, or a new button, does.
+  const shown = JSON.stringify([midi.mappings || [], midi.learning || null, midi.learning_value ?? null]);
+  const changed = shown !== midiShown;
+  midiShown = shown;
   midiButtons = midiButtons.filter(b => b.wrap.isConnected);
-  for (const b of midiButtons) b.update(midi);
+  for (const b of midiButtons) if (changed || !b.shown) { b.update(midi); b.shown = true; }
   midiLearning = midi.learning || null;
   const left = midi.learning_left == null ? "" : `, ${Math.ceil(midi.learning_left)} s left`;
   $("learning").textContent = midiLearning ? `Learning: ${learningWhat(midi, instances)} (Esc cancels${left})` : "";
@@ -2282,9 +2303,17 @@ function renderLink(l) {
 
 // ---------------------------------------------------------------- state
 // An idle instance (nothing on air or watched reads it, so it doesn't run) shows its thumbnail dimmed.
+const idleThumbs = new Map();               // instance id -> its tile's thumbnail, found once
 function dimIdle(inst) {
-  const thumb = document.querySelector(`.instance[data-id="${CSS.escape(inst.id)}"] .thumb`);
-  if (thumb) { thumb.classList.toggle("idle", !!inst.idle); thumb.title = inst.idle ? "Idle: not on air, not running" : ""; }
+  let thumb = idleThumbs.get(inst.id);
+  if (!thumb || !thumb.isConnected) {        // a selector over the whole page per instance per poll was ~35 ms
+    thumb = document.querySelector(`.instance[data-id="${CSS.escape(inst.id)}"] .thumb`);
+    if (thumb) idleThumbs.set(inst.id, thumb); else idleThumbs.delete(inst.id);
+  }
+  if (!thumb) return;
+  thumb.classList.toggle("idle", !!inst.idle);
+  const title = inst.idle ? "Idle: not on air, not running" : "";
+  if (thumb.title !== title) thumb.title = title;
 }
 
 // The host's tally (#396): "on_air" (red), "previewed" (green) or "idle", as classes on el.
@@ -2319,7 +2348,20 @@ function showTally(u, inst) {
   }
 }
 
+// Work that reads layout (sizes, whether a pane is on screen), run in the next frame, after
+// render's writes: reading it mid-render made the browser restyle and lay out a big patch's page
+// (300 000 elements) once per read, ~40 ms each. A key queued twice in one frame runs once, last.
+const layoutWork = new Map();
+function afterLayout(key, fn) {
+  if (!layoutWork.size) requestAnimationFrame(() => {
+    const w = [...layoutWork.values()]; layoutWork.clear();
+    for (const f of w) try { f(); } catch (e) { console.error(e); }      // one failing leaves the others to run
+  });
+  layoutWork.set(key, fn);
+}
 function render(s) {
+  if (idleThumbs.size > s.instances.length)                   // a removed instance's thumbnail: let it go
+    for (const [id, t] of idleThumbs) if (!t.isConnected) idleThumbs.delete(id);
   STATE = s;
   if (performance.now() > uiHeld) interfaceSize(s.interface);
   if (performance.now() > bgDragHeld) backgroundDrag(s.mouse);
@@ -2467,7 +2509,7 @@ function render(s) {
                               `frame ${s.frame}`].filter(Boolean).join("  ·  ");
   updateMidiLearn(s.midi, s.instances);
   groupLibraryPanel.update(s);
-  shaderManagerPanel.update(s);
+  afterLayout("shaders", () => shaderManagerPanel.update(s));      // it asks whether it's on screen: read once per frame
   dmxPanel.update(s);
   oscMonitorPanel.update();
   audioPanel.update();
@@ -4685,6 +4727,7 @@ const viewerPanes = (() => {
     }
     tell(false);
   }
+  let lastPreview;                         // the instance last-preview was last drawn for
   function update(s) {
     if (!root) {
       root = $("parked");                   // each Viewer's pane: tiles places it
@@ -4705,11 +4748,16 @@ const viewerPanes = (() => {
       p.canvas.title = !p.tracker ? "" : v.picks === "colour" ? "Click the screen to set this Key's key colour"
                                                              : "Click the dye to set this Tracker's hue";
       const what = v.follows_label || choiceLabel(v.follows);     // an Output's name, when it follows one (#401)
-      p.label.textContent = `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`;
-      p.label.title = p.label.textContent;
+      const label = `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`;
+      if (p.label.textContent !== label) { p.label.textContent = label; p.label.title = label; }
     }
-    document.querySelectorAll(".instance").forEach(el => el.classList.toggle("last-preview", el.dataset.id === s.last_preview));
-    tell(false);
+    const previewed = s.last_preview;
+    const marked = previewed && document.querySelector(`.instance[data-id="${CSS.escape(previewed)}"]`);
+    if (s.last_preview !== lastPreview || (marked && !marked.classList.contains("last-preview"))) {   // a change, or rebuilt tiles: a big patch has 100+
+      lastPreview = s.last_preview;
+      document.querySelectorAll(".instance").forEach(el => el.classList.toggle("last-preview", el.dataset.id === s.last_preview));
+    }
+    afterLayout("viewers", () => tell(false));     // it reads the panes' sizes: once per frame, not mid-render
   }
   // per Viewer pane this window shows: its refresh cap, frames drawn, and frames a second over the
   // last 2 s it drew
@@ -7179,7 +7227,19 @@ const graphPane = (() => {
     svg.append(world);
     view.append(svg);
     new ResizeObserver(fitIfLost).observe(view);    // moved to another tile or window, or resized
-    view.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
+    // A wheel or trackpad sends many events a frame: they gather into one zoom a frame, since each
+    // zoom reads the pointer's place (layout), which on a big patch's page costs a relayout.
+    let wheel = null;
+    view.addEventListener("wheel", e => {
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0015);
+      if (wheel) { wheel.factor *= factor; wheel.e = e; return; }
+      wheel = {e, factor};
+      requestAnimationFrame(() => {
+        const w = wheel; wheel = null;
+        if (view.isConnected && world.getScreenCTM()) zoomAt(w.e, w.factor);   // not moved or hidden since
+      });
+    }, {passive: false});
     view.addEventListener("mousedown", e => { if (e.target !== view.querySelector(".rename")) view.focus({preventScroll: true}); });
     graphKeys();
     root.append(bar, view);
