@@ -345,6 +345,19 @@ def no_devices(system, name, options, receives):
     raise LookupError(f"no {system} source in the tests")
 
 
+@pytest.fixture(scope="module")
+def instrument_export(ctx, tmp_path_factory):
+    """The instrument's layout and the feedback it is sent, made once for the tests that only read
+    them (each instrument host is a full graph's GL textures: one, not one per test)."""
+    with Host((W, H), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32",
+              folder=str(tmp_path_factory.mktemp("instrument"))) as h:
+        h.load_patch(bundled.read(INSTRUMENT))
+        h.set_time(0.1)
+        h.run_frame()
+        blob, _ = instrument_layout(h)
+        yield blob, dict(h.controls())
+
+
 @pytest.fixture
 def instrument(ctx, tmp_path):
     with Host((W, H), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(tmp_path)) as h:
@@ -805,11 +818,11 @@ def following(blob):
 
 
 def rename(h, gid, cid, name):
-    """A Control renamed, as the page's rename does, in the patch as loaded (the instrument's
-    bundled patch is loaded without its devices, so a live edit's check would refuse it)."""
-    patch = h.patch()
-    next(c for g in patch["groups"] if g["id"] == gid for c in g["controls"] if c["id"] == cid)["name"] = name
-    h.load_patch(patch)
+    """A Control renamed in the running patch's Groups, as the rename_control edit leaves them (the
+    instrument's bundled patch is loaded without its devices, so a live edit's check would refuse
+    it; reloading it would build a second graph)."""
+    with h.lock:
+        next(c for g in h.fields["groups"] if g["id"] == gid for c in g["controls"] if c["id"] == cid)["name"] = name
 
 
 def names_fed(h):
@@ -819,9 +832,8 @@ def names_fed(h):
 LABEL_SUFFIX = "/label"
 
 
-def test_every_address_the_instrument_layout_listens_on_is_in_feedback(instrument):
-    blob, _ = instrument_layout(instrument)
-    fed = dict(instrument.controls())
+def test_every_address_the_instrument_layout_listens_on_is_in_feedback(instrument_export):
+    blob, fed = instrument_export
     for _, name, msgs, _, _ in controls(blob):
         for m in (m for m in msgs if m["receive"]):
             assert m["path"] in fed, (name, m["path"])
@@ -854,9 +866,8 @@ def test_the_instruments_control_labels_show_what_they_did_at_export_until_one_i
     assert label_shown(prop(lbl, "tag"), 1, names_fed(instrument)) == "Fade"
 
 
-def test_the_instruments_router_rows_take_their_inputs_labels_from_feedback(instrument):
-    blob, _ = instrument_layout(instrument)
-    fed = dict(instrument.controls())
+def test_the_instruments_router_rows_take_their_inputs_labels_from_feedback(instrument_export):
+    blob, fed = instrument_export
     texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
     checked = 0
     for _, name, msgs, tag, _ in controls(blob):
@@ -896,10 +907,10 @@ def test_a_feedback_crosspoints_buttons_take_their_names_from_the_matrixs_inputs
     assert "/inputs/labels" in touchosc_export.CROSSPOINT_SCRIPT
 
 
-def test_a_shared_rows_labels_messages_are_heard_for_every_group(instrument):
+def test_a_shared_rows_labels_messages_are_heard_for_every_group(instrument_export):
     """CHOICE_SCRIPT keeps each Group's inputs' labels, so a tab switch names the steps after the
     Group picked: every block's labels message is enabled, the rest one block's alone."""
-    blob, _ = instrument_layout(instrument)
+    blob, _ = instrument_export
     shared = 0
     for n in tree(blob).iter("node"):
         words = (prop(n, "tag") or "").split()

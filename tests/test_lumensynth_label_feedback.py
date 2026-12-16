@@ -88,13 +88,9 @@ def fb(host, ctl):
     f.close()
 
 
-def test_a_controls_label_is_its_name_at_the_parameters_address_and_the_controls_own():
+def test_a_controls_label_is_its_name_at_the_parameters_address_and_the_controls_own(host):
     """Without a socket: what feedback reads (Host.controls)."""
-    with Host((8, 6), ctx=standalone_context(330), module_dirs=[MODULES_DIR]) as h:
-        h.load_patch(copy.deepcopy(PATTERNS))
-        h.apply_edits([{"op": "group", "ids": ["fringes", "left", "right"], "name": "Moire"},
-                       {"op": "show_on_group", "param": ["left", "spacing"], "name": "Gap"}])
-        got = dict(h.controls())
+    got = dict(host.controls())
     assert got[LABEL] == ["Gap"] and got[OWN] == ["Gap"]
     assert "/lumensynth/left/angle/label" not in got        # not a Control: nothing to say
 
