@@ -4,9 +4,12 @@ a 1 (Pulse's manual, Preferences > OSC Input: "an int32 or float32 with a value 
 
 A stub OSC listener stands in for Pulse: a UDP socket on this machine whose port the setting
 names."""
+import logging
 import os
 import socket
 import sys
+import threading
+import time
 
 import pytest
 
@@ -17,6 +20,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import pulse_out  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth.clock import BeatSource  # noqa: E402
 from lumensynth.clock import MasterClock  # noqa: E402
@@ -202,6 +206,7 @@ def nothing_came(sock):
 def test_each_press_sends_its_address_with_a_1_to_pulse(host, stub_pulse):
     port = stub_pulse.getsockname()[1]
     host.set_pulse({"on": True, "host": "localhost", "port": port})
+    assert host.pulse_out.wait(5)                   # a name: looked up on a thread of its own
     for press, address in PRESSES.items():
         assert host.apply_control_message(press, [1.0])
         [(got, args)] = received(stub_pulse)
@@ -267,9 +272,64 @@ def test_saving_the_same_setting_again_keeps_the_count(host, stub_pulse):
 
 def test_a_host_that_doesnt_resolve_says_so_and_sends_nothing(host):
     host.set_pulse({"on": True, "host": "no-such-host.invalid"})
+    assert host.pulse_out.wait(30)
     assert host.apply_control_message("/lumensynth/tap", [])
     status = host.status()["pulse_out"]
     assert status["sent"] == 0 and "no-such-host.invalid" in status["error"]
+
+
+def test_a_host_name_that_takes_its_time_holds_up_neither_the_start_nor_a_press(ctx, tmp_path, monkeypatch):
+    """The maintainer's ask: a Pulse host name that doesn't resolve (a Mac off the network) must
+    not hang the app's start. The lookup here waits until the test lets it go."""
+    let_go, asked = threading.Event(), []
+
+    def slow(name):
+        asked.append(name)
+        let_go.wait(30)
+        raise socket.gaierror(11001, "getaddrinfo failed")
+    monkeypatch.setattr(pulse_out, "lookup", slow)
+    settings.write_pulse(str(tmp_path), {"on": True, "host": "pulse-mac.invalid", "port": 3336})
+    try:
+        with Host((8, 6), ctx=ctx, folder=str(tmp_path)) as h:   # starts while the lookup waits
+            assert h.status()["pulse_out"]["looking_up"]
+            start = time.monotonic()
+            assert h.apply_control_message("/lumensynth/tap", [])   # taken, not sent
+            assert time.monotonic() - start < 1.0
+            assert h.status()["pulse_out"]["sent"] == 0 and asked == ["pulse-mac.invalid"]  # one lookup, not one a press
+            let_go.set()
+            assert h.pulse_out.wait(5)
+            assert "pulse-mac.invalid" in h.status()["pulse_out"]["error"]
+    finally:
+        let_go.set()
+
+
+def test_a_failed_lookup_is_logged_once_tried_again_at_a_press_and_then_sends(monkeypatch, stub_pulse, caplog):
+    found = []
+
+    def lookup(name):
+        if not found:
+            raise socket.gaierror(11001, "getaddrinfo failed")
+        return "127.0.0.1"
+    monkeypatch.setattr(pulse_out, "lookup", lookup)
+    out = pulse_out.PulseOut(settings.check_pulse({"on": True, "host": "pulse-mac", "port": stub_pulse.getsockname()[1]}))
+    with caplog.at_level(logging.WARNING, logger="lumensynth.pulse"):
+        assert out.wait(5)
+        for _ in range(3):
+            assert not out.press("tap")                         # dropped; each tries again
+            assert out.wait(5)
+    assert [r.getMessage() for r in caplog.records] == ["can't find Pulse's host pulse-mac: [Errno 11001] getaddrinfo failed"]
+    found.append(True)                                          # back on the network
+    assert not out.press("tap") and out.wait(5)                 # this press looks it up...
+    assert out.press("resync") and received(stub_pulse) == [("/resync", [1])]   # ...the next is sent
+    assert out.status()["error"] == ""
+    out.close()
+
+
+def test_an_ip_address_is_used_at_once_with_no_lookup(monkeypatch):
+    monkeypatch.setattr(pulse_out, "lookup", lambda name: pytest.fail("looked up an IP address"))
+    out = pulse_out.PulseOut(settings.check_pulse({"on": True, "host": "10.1.10.14", "port": 3336}))
+    assert out.target == ("10.1.10.14", 3336) and not out.status()["looking_up"]
+    out.close()
 
 
 def test_the_presses_are_listed_as_the_hosts_triggers_for_midi_learn(host):

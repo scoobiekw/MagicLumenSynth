@@ -3611,7 +3611,8 @@ const menubar = (() => {
     }
     const ps = st.pulse_status;
     section("Pulse", pulseTable, Object.assign(document.createElement("p"), {id: "pulseNow",
-      textContent: ps && ps.error ? ps.error : ps && ps.sent ? `${ps.sent} sent since it started.` : ""}),
+      textContent: ps && ps.error ? ps.error : ps && ps.looking_up ? `Looking for ${pk.host}…`
+        : ps && ps.sent ? `${ps.sent} sent since it started.` : ""}),
       Object.assign(document.createElement("p"), {textContent:
         "Pulse leads the clock from the music; these guide its beat detection rather than replace it. "
         + "While on, tap, ÷2 and ×2 reach Link only through Pulse: turn it off when Pulse isn't running. "

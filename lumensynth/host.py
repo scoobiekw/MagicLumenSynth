@@ -830,7 +830,7 @@ class Host:
                      (its OSC input), "listen_port", "listening" (the port bound, or None),
                      "running", "sent", "error", "listen_error"}
         pulse_out    tap, ÷2, ×2 and Resync to Pulse (pulse_out.py): the setting ({"on", "host",
-                     "port", "addresses"}), "sent" and "error"
+                     "port", "addresses"}), "sent", "error" and "looking_up" (its host name)
         history_memory  the modules' histories (history.py): {"used", "budget" (bytes),
                      "instances": {instance id: bytes it holds}, "kept_by": instance ids whose
                      module keeps history}"""
@@ -1755,8 +1755,8 @@ class Host:
     def set_pulse(self, doc):
         """Send tap, ÷2, ×2 and Resync to Pulse as `doc` says ({"on", "host", "port",
         "addresses"}: settings.check_pulse) and keep it in the settings folder. Returns the
-        setting; raises ValueError for one that won't do. Call it without the host's lock: Pulse's
-        host name is looked up here."""
+        setting; raises ValueError for one that won't do. Pulse's host name is looked up on a
+        thread of its own (pulse_out.py): a save while it isn't found looks again."""
         doc = settings_module.check_pulse(doc)
         if doc != self.pulse_out.setting or doc["on"] and self.pulse_out.target is None:
             out = PulseOut(doc)             # resolved before it is swapped in

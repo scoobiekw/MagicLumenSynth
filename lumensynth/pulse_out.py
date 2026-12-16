@@ -15,10 +15,16 @@ each taking "an int32 or float32 with a value of 1" (anything else is ignored). 
 can be changed in Pulse, so they can here.
 
 The setting (settings.read_pulse, pulse.json in the settings folder; File > Settings > Pulse) is
-{"on", "host", "port", "addresses": {action: address}}, off by default. PulseOut.configure
-resolves the host name once, off the host's lock, so a press only sends a datagram.
+{"on", "host", "port", "addresses": {action: address}}, off by default. PulseOut looks a host
+name up on a thread of its own and keeps the address, so neither the app's start nor a press
+waits on a name that doesn't resolve: until it does, presses aren't sent (the host still acts on
+them), the failure is logged once and shown in the status, and the next press or a save of the
+setting tries again. An IP address needs no lookup.
 """
+import ipaddress
+import logging
 import socket
+import threading
 
 from .osc import build_message
 from .osc_clock import UdpSender
@@ -27,45 +33,98 @@ ACTIONS = ("tap", "half", "double", "resync")
 DEFAULT = {"on": False, "host": "127.0.0.1", "port": 3334,
            "addresses": {a: "/" + a for a in ACTIONS}}
 
+log = logging.getLogger("lumensynth.pulse")
+
+
+def lookup(host):
+    """Pulse's host name to an IPv4 address (socket.gethostbyname); raises OSError."""
+    return socket.gethostbyname(host)
+
 
 class PulseOut:
     """Sends a press to Pulse's OSC input, while on. `sender` has send(data, (ip, port)) and
-    close() (osc_clock.UdpSender; tests may give a fake)."""
+    close() (osc_clock.UdpSender; tests may give a fake); `resolve` looks a host name up (lookup)."""
 
-    def __init__(self, setting=None, sender=None):
+    def __init__(self, setting=None, sender=None, resolve=None):
         self.sender = UdpSender() if sender is None else sender
+        self.resolve = resolve
         self.setting = dict(DEFAULT)
-        self.target = None          # (ip, port) while on and the host resolves
+        self.target = None          # (ip, port) while on and the host is found
         self.sent = 0
         self.error = ""
+        self._lock = threading.Lock()
+        self._generation = 0        # a lookup for an older setting is dropped
+        self._thread = None         # the lookup running, if one is
         self.configure(setting or DEFAULT)
 
     def configure(self, setting):
-        """Take a checked setting (settings.check_pulse): resolve its host while on. Call it
-        without the host's lock: a host name may take a moment to resolve."""
-        target, error = None, ""
+        """Take a checked setting (settings.check_pulse); while on, find its host: an IP address
+        at once, a name on a thread of its own. Returns at once."""
+        with self._lock:
+            self._generation += 1
+            self.setting, self.target, self.error = setting, None, ""
         if setting["on"]:
-            try:
-                target = (socket.gethostbyname(setting["host"]), setting["port"])
-            except OSError as e:
-                error = f"can't find Pulse's host {setting['host']}: {e}"
-        self.setting, self.target, self.error = setting, target, error
+            self._find()
+
+    def _find(self):
+        host, port = self.setting["host"], self.setting["port"]
+        try:
+            self.target = (str(ipaddress.ip_address(host)), port)
+            return
+        except ValueError:
+            pass
+        with self._lock:
+            if self._thread is not None:
+                return                      # one is already looking
+            self._thread = threading.Thread(target=self._look_up, args=(self._generation, host, port),
+                                            name="pulse-lookup", daemon=True)
+            thread = self._thread
+        thread.start()
+
+    def _look_up(self, generation, host, port):
+        try:
+            target, error = ((self.resolve or lookup)(host), port), ""
+        except (OSError, UnicodeError) as e:
+            target, error = None, f"can't find Pulse's host {host}: {e}"
+        with self._lock:
+            self._thread = None
+            stale = generation != self._generation
+            if not stale:
+                if error and error != self.error:
+                    log.warning("%s", error)    # once, not at every press that retries
+                self.target, self.error = target, error
+        if stale and self.setting["on"] and self.target is None:
+            self._find()                    # the setting changed meanwhile: its host, now
+
+    def wait(self, timeout=None):
+        """Wait for a lookup that is running (tests); True once none is."""
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout)
+        return self._thread is None
 
     def press(self, action):
-        """Send `action` (one of ACTIONS) to Pulse with a 1, if on; True if it was sent."""
-        if self.target is None:
+        """Send `action` (one of ACTIONS) to Pulse with a 1, if on; True if it was sent. While
+        the host isn't found it isn't sent, and the host is looked for again."""
+        target = self.target
+        if target is None:
+            if self.setting["on"]:
+                self._find()
             return False
         try:
-            self.sender.send(build_message(self.setting["addresses"][action], 1), self.target)
+            self.sender.send(build_message(self.setting["addresses"][action], 1), target)
         except OSError as e:        # a network that's down
-            self.error = f"can't send to Pulse at {self.target[0]}:{self.target[1]}: {e}"
+            self.error = f"can't send to Pulse at {target[0]}:{target[1]}: {e}"
             return False
         self.sent += 1
         self.error = ""
         return True
 
     def status(self):
-        return {**self.setting, "sent": self.sent, "error": self.error}
+        return {**self.setting, "sent": self.sent, "error": self.error,
+                "looking_up": self._thread is not None}
 
     def close(self):
+        with self._lock:
+            self._generation += 1           # a lookup still running is dropped
         self.sender.close()

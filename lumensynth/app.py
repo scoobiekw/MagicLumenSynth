@@ -264,7 +264,7 @@ HTTP API (JSON in and out):
                               "blackout_default", "blackout_range"; "pulse": {"on", "host",
                               "port", "addresses"} (settings.read_pulse: tap, ÷2, ×2 and Resync
                               to Pulse, #532), "pulse_default", "pulse_status": {"sent",
-                              "error"} or null before frames run; "touchosc": {"palette", "serve":
+                              "error", "looking_up"} or null before frames run; "touchosc": {"palette", "serve":
                               {"on", "port"}} (settings.read_touchosc: the colours not the rig's,
                               and the layout served to TouchOSC), "touchosc_serve_default",
                               "touchosc_serving": {"running", "port", "error", "clients"}
@@ -1102,7 +1102,8 @@ class App:
                 "pulse": (dict(self.host.pulse_out.setting) if self.host is not None
                           else settings.read_pulse(self.folder)),
                 "pulse_default": settings.check_pulse({}),
-                "pulse_status": ({k: v for k, v in self.host.pulse_out.status().items() if k in ("sent", "error")}
+                "pulse_status": ({k: v for k, v in self.host.pulse_out.status().items()
+                                  if k in ("sent", "error", "looking_up")}
                                  if self.host is not None else None),
                 "touchosc": settings.read_touchosc(self.folder), "touchosc_rig": touchosc_palette.rig(),
                 "touchosc_serving": self.touchosc_server.status() if self.touchosc_server else None,
