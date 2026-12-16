@@ -3331,8 +3331,8 @@ const menubar = (() => {
                           ["perform", "Perform tab", "on the master row"], ["setup", "Setup tab", "on the master row"]];
     const pt = Object.assign(document.createElement("table"), {id: "toscPalette"});
     for (const [key, name, says] of PALETTE_ROWS) {
-      const rigs = [].concat(rigPalette[key]), mine = [].concat(kept[key] || []);    // a shorter list kept: the rig's after it
-      const values = mine.concat(rigs.slice(mine.length));
+      const rigs = [].concat(rigPalette[key]), mine = [].concat(kept[key] || []);    // null in a kept list: the rig's
+      const values = rigs.map((c, k) => mine[k] || c);
       swatches[key] = values.map((v, k) => Object.assign(document.createElement("input"), {type: "color", value: v, className: "swatch",
         id: `tosc_${key}${Array.isArray(rigPalette[key]) ? k + 1 : ""}`, title: `${name}${values.length > 1 ? ` ${k + 1}` : ""}`}));
       tr = pt.insertRow();
@@ -3343,8 +3343,6 @@ const menubar = (() => {
     const rigColours = () => {
       for (const [key] of PALETTE_ROWS) {
         const values = [].concat(rigPalette[key]);
-        for (const el of swatches[key].slice(values.length)) el.hidden = true;     // a longer list kept: the rig's length
-        swatches[key] = swatches[key].slice(0, values.length);
         swatches[key].forEach((el, k) => el.value = values[k]);
       }
     };

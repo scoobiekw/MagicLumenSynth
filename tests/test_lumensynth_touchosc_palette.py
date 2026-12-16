@@ -25,20 +25,26 @@ def test_the_rigs_palette_round_trips_through_hex():
 
 
 def test_a_palette_keeps_only_what_differs_from_the_rigs():
+    """A list's colours left the rig's are kept as null, so a later rig colour still comes through."""
     rig = touchosc_palette.rig()
     assert touchosc_palette.check(rig) == {}
-    got = touchosc_palette.check({**rig, "setup": "#ABCDEF", "layers": ["123456"] + rig["layers"][1:]})
-    assert got == {"setup": "#abcdef", "layers": ["#123456"] + rig["layers"][1:]}
-    assert touchosc_palette.colours(got)["setup"] == touchosc_palette.from_hex("#abcdef")
+    got = touchosc_palette.check({**rig, "setup": "#ABCDEF", "layers": rig["layers"][:1] + ["123456"] + rig["layers"][2:]})
+    assert got == {"setup": "#abcdef", "layers": [None, "#123456"] + [None] * 11}
+    played = touchosc_palette.colours(got)
+    assert played["setup"] == touchosc_palette.from_hex("#abcdef")
+    assert played["layers"][:3] == [touchosc_palette.LAYER_COLOURS[0], touchosc_palette.from_hex("#123456"),
+                                    touchosc_palette.LAYER_COLOURS[2]]          # the rig's own, not rounded through hex
+    assert touchosc_palette.check({"slots": [None] * 10}) == {}
 
 
 @pytest.mark.parametrize("doc, says", [
     ({"tabs": "#000000"}, "may have"),
     ({"setup": "red"}, "setup must be a colour"),
     ({"setup": 7}, "setup must be a colour"),
-    ({"layers": []}, "list of 1 to 32"),
-    ({"layers": "#000000"}, "list of 1 to 32"),
-    ({"slots": ["#000000", "#00000"]}, "slots 2 must be a colour"),
+    ({"layers": []}, "list of 13 colours"),
+    ({"layers": ["#000000"]}, "list of 13 colours"),
+    ({"layers": "#000000"}, "list of 13 colours"),
+    ({"slots": ["#000000", "#00000"] + [None] * 8}, "slots 2 must be a colour"),
     ([], "may have"),
 ])
 def test_a_palette_that_wont_do_is_refused_saying_why(doc, says):

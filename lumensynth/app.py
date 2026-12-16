@@ -1832,10 +1832,10 @@ class App:
         host = self.host
         if host is None:
             return None
+        palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         with host.lock:
             patch, instances = host.patch(), dict(host.graph.instances)
             title = self.patch_name or "MagicLumenSynth"
-            palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])
             data, info = touchosc_export.for_patch(patch, instances, title, palette)
         return data, info, f"{title}.tosc"
 

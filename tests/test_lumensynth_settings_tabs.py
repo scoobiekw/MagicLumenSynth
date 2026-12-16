@@ -196,8 +196,9 @@ def test_the_palette_shows_the_rigs_colours_and_those_kept_and_saves_them_all(tm
 await settingsDialog("Colour palette");
 out.push([sw("tosc_layers1").value, sw("tosc_layers2").value, sw("tosc_slots10").value, sw("tosc_setup").value]);
 sw("tosc_layers2").value = "#123456";
-await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted.touchosc);""", {"layers": ["#ff00ff"], "setup": "#000000"})
-    assert shown == ["#ff00ff", rig["layers"][1], rig["slots"][9], "#000000"]   # a shorter list kept: the rig's after it
+await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted.touchosc);""",
+        {"layers": ["#ff00ff"] + [None] * 12, "setup": "#000000"})
+    assert shown == ["#ff00ff", rig["layers"][1], rig["slots"][9], "#000000"]   # null in a kept list: the rig's
     assert sent["palette"] == {**rig, "layers": ["#ff00ff", "#123456"] + rig["layers"][2:], "setup": "#000000"}
 
 

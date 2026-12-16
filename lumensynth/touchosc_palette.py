@@ -6,9 +6,10 @@ Logo), the Master's Group its Composition's magenta; the master row's slots and 
 rig's outer pager's (Blow, Squish, PTZ, Nest One, Nest Two, SpoutJam), Perform its Resolume teal.
 
 File > Settings > TouchOSC keeps the performer's palette in the settings folder (touchosc.json,
-settings.read_touchosc) as `check` gives it: "#rrggbb" for each entry that differs from the rig's,
-a list for "layers" and "slots" (a tab past the list's end starts it again). `colours` makes it
-what touchosc_export.for_patch takes. No imports of the app's own: settings reads it too.
+settings.read_touchosc) as `check` gives it: "#rrggbb" for each entry that differs from the rig's;
+"layers" and "slots" a list as long as the rig's, null for each colour left the rig's (so a later
+rig colour still comes through), a tab past its end starting it again. `colours` makes it what
+touchosc_export.for_patch takes. No imports of the app's own: settings reads it too.
 """
 import re
 
@@ -23,7 +24,6 @@ SETUP_COLOUR = (0.45, 0.45, 0.5)
 PALETTE = {"layers": LAYER_COLOURS, "master": MASTER_COLOUR, "slots": SLOT_COLOURS, "perform": PERFORM_COLOUR,
            "setup": SETUP_COLOUR}               # for_patch's default palette: any of these replaced by its `palette`
 LISTS = ("layers", "slots")                     # a colour per tab in turn; the others one colour each
-MOST = 32                                       # the longest list kept
 HEX = re.compile(r"#?([0-9a-fA-F]{6})")
 
 
@@ -50,24 +50,28 @@ def _colour(value, what):
 
 
 def check(doc):
-    """A palette as it will be kept: {entry: "#rrggbb", or for "layers" and "slots" a list of 1 to
-    MOST of them}, only the entries that differ from the rig's (rig()); left out, the rig's.
-    Raises ValueError saying what's wrong."""
+    """A palette as it will be kept: {entry: "#rrggbb"; for "layers" and "slots" a list as long as
+    the rig's of "#rrggbb" or null (the rig's)}, only what differs from the rig's (rig()): an entry,
+    or a list's colour, equal to the rig's left out (a list's as null; a list all null, the whole
+    list). Left out, the rig's. Raises ValueError saying what's wrong."""
     if not isinstance(doc, dict) or not set(doc) <= set(PALETTE):
         raise ValueError(f"the TouchOSC palette may have {sorted(PALETTE)}")
     out, default = {}, rig()
     for key, value in doc.items():
         if key in LISTS:
-            if not isinstance(value, list) or not 1 <= len(value) <= MOST:
-                raise ValueError(f"the TouchOSC palette's {key} must be a list of 1 to {MOST} colours")
-            value = [_colour(v, f"{key} {k + 1}") for k, v in enumerate(value)]
-        else:
-            value = _colour(value, key)
-        if value != default[key]:
-            out[key] = value
+            if not isinstance(value, list) or len(value) != len(default[key]):
+                raise ValueError(f"the TouchOSC palette's {key} must be a list of {len(default[key])} colours")
+            value = [None if v is None or _colour(v, f"{key} {k + 1}") == default[key][k] else _colour(v, f"{key} {k + 1}")
+                     for k, v in enumerate(value)]
+            if any(value):
+                out[key] = value
+        elif _colour(value, key) != default[key]:
+            out[key] = _colour(value, key)
     return out
 
 
 def colours(doc):
-    """A kept palette (check's) as touchosc_export.for_patch's `palette`: {entry: (r, g, b) or [...]}."""
-    return {k: [from_hex(c) for c in v] if k in LISTS else from_hex(v) for k, v in check(doc).items()}
+    """A kept palette (check's) as touchosc_export.for_patch's `palette`: {entry: (r, g, b), or a
+    list of them, the rig's where it holds null}."""
+    return {k: [from_hex(c) if c else PALETTE[k][n] for n, c in enumerate(v)] if k in LISTS else from_hex(v)
+            for k, v in check(doc).items()}
