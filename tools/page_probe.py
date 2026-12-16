@@ -272,9 +272,10 @@ def redraw(page):
 def layout_reads(page):
     """The layout reads one render(STATE) makes (offsetParent, sizes, getBoundingClientRect,
     getComputedStyle, focus and the other common ones, not every one there is), each with the first
-    lines of its stack: {"reads": n, "where": [[what and where, count], ...]}. A read after render's writes makes the browser restyle the whole page
-    there and then (~12 ms on the Performance instrument, #580); afterLayout's work runs in the
-    next frame instead and isn't counted. Deterministic: a count, not a time."""
+    lines of its stack: {"reads": n, "where": [[what and where, count], ...]}. A read after
+    render's writes makes the browser restyle the whole page there and then (~12 ms on the
+    Performance instrument, #580); afterLayout's work runs in the next frame instead and isn't
+    counted. Deterministic: a count, not a time."""
     return page.evaluate("""(() => {
       const seen = {};
       let on = false, n = 0;
