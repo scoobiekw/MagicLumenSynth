@@ -1,0 +1,29 @@
+{
+  "id": "blur",
+  "version": "0.1.0",
+  "name": "Blur",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "amount", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Blur",
+     "tip": "How soft the picture goes: 0 off (the module does no work), 1 a blur reaching about 4% of the frame's height; most of the change is near the top, as Resolume's Kaleido FX Fast Blur"}
+  ],
+  "mix": true,
+  "rests": "amount",
+  "passes": [
+    {"fragment": "down.frag", "include": ["Blur.glsl"], "target": "half", "scale": 2},
+    {"fragment": "quarter.frag", "include": ["Blur.glsl"], "target": "quarter", "scale": 4,
+     "when": {"parameter": "amount", "above": 0.5}},
+    {"fragment": "blur_x.frag", "include": ["Blur.glsl"], "target": "across", "scale": 2},
+    {"fragment": "blur_y.frag", "include": ["Blur.glsl"], "target": "blurred", "scale": 2},
+    {"fragment": "quarter_x.frag", "include": ["Blur.glsl"], "target": "quarter_across", "scale": 4,
+     "when": {"parameter": "amount", "above": 0.5}},
+    {"fragment": "quarter_y.frag", "include": ["Blur.glsl"], "target": "quarter_blurred", "scale": 4,
+     "when": {"parameter": "amount", "above": 0.5}},
+    {"fragment": "blur.frag", "include": ["Blur.glsl"]}
+  ]
+}

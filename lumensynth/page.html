@@ -80,6 +80,13 @@
   dialog .paste-error { font-family: monospace; white-space: pre-wrap; }
   dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
   dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
+  dialog .canvas-fit { max-width: 640px; } dialog .canvas-fit p { margin: 6px 0; }
+  dialog .canvas-fit label { margin-right: 14px; } dialog .canvas-fit input { width: 7em; }
+  dialog .canvas-fit input[type=radio] { width: auto; margin: 0 6px 0 0; }
+  dialog .canvas-fit table { border-collapse: collapse; margin: 6px 0 10px; }
+  dialog .canvas-fit td, dialog .canvas-fit th { padding: 2px 10px 2px 0; text-align: left; font-variant-numeric: tabular-nums; }
+  dialog .canvas-fit .best td, dialog .canvas-fit p.best { font-weight: 600; } dialog .canvas-fit .over { color: var(--dim); }
+  dialog .canvas-fit .dim { color: var(--dim); font-size: 12px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
   .box h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
   #clock .big { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; }
@@ -3113,6 +3120,141 @@ const menubar = (() => {
     dialog("Canvas size", box, [["Set", set], ["Cancel", null]]);
     w.focus(); w.select();
   }
+  // The Canvas wizard (scoobiekw/MagicLumenSynth#591, canvas_wizard.py), in File and in Edit >
+  // Canvas size: three steps for whoever sets up a projection surface. 1, the surface's shape (any
+  // ratio). 2, what feeds it: blended projectors (how many across and down, each one's px, the
+  // overlap) or one wall controller or processor input. 3, the canvas: what a frame costs this
+  // computer now, the largest canvas of that shape File > Settings' frame rate and headroom
+  // allow, the surface's own px in the feed, and the one to set, with how each Output scales it.
+  // The answers are kept while the page is open, so Back and a second visit start from them.
+  const wizardAnswers = {aspect: "", feed: "projectors", across: "3", down: "1", projector: "1920x1080", overlap: "0", input: "3840x2160"};
+  function wizardField(label, key, placeholder, width) {
+    const i = Object.assign(document.createElement("input"), {type: "text", value: wizardAnswers[key], placeholder});
+    if (width) i.style.width = width;
+    i.oninput = () => { wizardAnswers[key] = i.value.trim(); };
+    const l = document.createElement("label");
+    l.append(label + " ", i);
+    return l;
+  }
+  function wizardPara(box, text, cls) {
+    return box.appendChild(Object.assign(document.createElement("p"), {textContent: text, className: cls || ""}));
+  }
+  async function canvasWizard(step = 1, error = "") {
+    const box = document.createElement("div");
+    box.className = "canvas-fit";
+    if (error) wizardPara(box, error[0].toUpperCase() + error.slice(1) + ".", "bad");
+    if (step === 1) {
+      if (!wizardAnswers.aspect) {
+        const r = await api("/api/canvas/wizard");
+        wizardAnswers.aspect = r && r.ok ? r.plan.aspect_label : "16:9";
+      }
+      wizardPara(box, "1 of 3 · The surface: its shape, width to height. A wall 12 m wide and 4 m high is 12:4 (3:1); its size in px is fine too.");
+      box.append(wizardField("Shape", "aspect", "16:9", "8em"));
+      dialog("Canvas wizard", box, [["Next", () => canvasWizard(2)], ["Cancel", null]]);
+      return;
+    }
+    if (step === 2) {
+      wizardPara(box, "2 of 3 · What feeds it.");
+      const choice = (value, label) => {
+        const r = Object.assign(document.createElement("input"), {type: "radio", name: "wizardFeed", value, checked: wizardAnswers.feed === value});
+        r.onchange = () => { wizardAnswers.feed = value; show(); };
+        const l = document.createElement("label");
+        l.style.display = "block";
+        l.append(r, " " + label);
+        return l;
+      };
+      const projectors = document.createElement("p"), controller = document.createElement("p");
+      projectors.append(wizardField("Across", "across", "3", "3em"), wizardField("Down", "down", "1", "3em"),
+        wizardField("Each", "projector", "1920x1080", "7em"), wizardField("Overlap px", "overlap", "0", "4em"));
+      controller.append(wizardField("Its input", "input", "3840x2160", "7em"));
+      const show = () => { projectors.hidden = wizardAnswers.feed !== "projectors"; controller.hidden = wizardAnswers.feed !== "controller"; };
+      box.append(choice("projectors", "Projectors, side by side or blended (each one driven by a Mapping)"), projectors,
+        choice("controller", "One wall controller or processor input (Video Out, NDI Out, Full Screen or a Combine feeds it)"), controller,
+        choice("", "Neither: only what this computer can draw"));
+      show();
+      dialog("Canvas wizard", box, [["Back", () => canvasWizard(1)], ["Next", () => canvasWizard(3)], ["Cancel", null]]);
+      return;
+    }
+    const q = new URLSearchParams({aspect: wizardAnswers.aspect, feed: wizardAnswers.feed});
+    if (wizardAnswers.feed === "projectors") for (const k of ["across", "down", "projector", "overlap"]) q.set(k, wizardAnswers[k]);
+    if (wizardAnswers.feed === "controller") q.set("input", wizardAnswers.input);
+    const r = await api("/api/canvas/wizard?" + q);
+    if (!r || r.ok === false) { canvasWizard(r && r.field === "aspect" ? 1 : 2, (r && r.error) || "can't work it out now"); return; }
+    const plan = r.plan, rec = r.recommend, feed = r.feed;
+    const size = s => `${s[0]} × ${s[1]}`;
+    const ms = v => `${v.toFixed(1)} ms`;
+    const scaleText = f => Math.abs(f - 1) <= 0.02 ? "1:1" : `${f > 1 ? "up" : "down"} ×${f.toFixed(2)}`;
+    const scalePair = sc => !sc ? "–" : Math.abs(sc[0] - sc[1]) <= 0.02 ? scaleText(sc[0])
+      : `${scaleText(sc[0])} across, ${scaleText(sc[1])} down`;
+    wizardPara(box, `3 of 3 · The canvas, for a ${plan.aspect_label} surface.`);
+    const rate = r.rate_setting === "auto" ? `${plan.fps} fps (Automatic's fastest)` : `${plan.fps} fps`;
+    wizardPara(box, `A frame may take ${ms(plan.budget_ms)}: ${rate} at ${Math.round(plan.headroom * 100)} % headroom (File > Settings).`);
+    if (plan.gpu_error) wizardPara(box, plan.gpu_error + ".", "bad");
+    if (feed) wizardPara(box, feed.kind === "projectors"
+      ? `The projectors light ${size(feed.size)} px; the surface is ${size(feed.native)} of them.`
+      : `The input is ${size(feed.size)}; the surface fills ${size(feed.native)} of it${feed.bars ? `, black at the ${feed.bars}` : ""}.`);
+    let fallback = null;                    // what Set sets when the GPU can't be timed here
+    if (!plan.measured && plan.gpu_error) {
+      if (plan.cpu_ms !== null) wizardPara(box, `Now, at ${size(plan.canvas)}: the CPU takes ${ms(plan.cpu_ms)} a frame${plan.cpu_ms > plan.budget_ms ? ", over the budget at any canvas" : ""}.`);
+      if (feed) {
+        fallback = feed.native;
+        wizardPara(box, `Without the GPU's time this can only offer the surface's own px, ${size(feed.native)}: set it and watch the status line's fps.`, "best");
+      }
+    } else if (!plan.measured) {
+      wizardPara(box, "Measuring what a frame costs… keep the show's heaviest look on air; this works it out again in a moment.", "dim");
+      setTimeout(() => { if ($("dialog").open && $("dialog").contains(box)) { $("dialog").close(); canvasWizard(3); } }, 1500);
+    } else {
+      wizardPara(box, `Now, at ${size(plan.canvas)}: the GPU takes ${ms(plan.gpu_ms)} a frame, the CPU ${ms(plan.cpu_ms)}.`);
+      if (plan.largest) wizardPara(box, `The largest ${plan.aspect_label} canvas that keeps ${plan.fps} fps: ${size(plan.largest)}.`);
+      const say = {
+        native: () => `Set ${size(rec.size)}: the surface's own px, which this computer draws at ${plan.fps} fps.`,
+        frame_rate: () => `Set ${size(rec.size)}` + (feed ? `, and the outputs scale it ${scaleText(rec.scale)} to the surface's ${size(feed.native)}: smooth first, sharp second.` : "."),
+        cpu: () => (plan.cpu_rate ? `The CPU's share is over the budget at any canvas: this patch keeps ${plan.cpu_rate} fps whatever the canvas. Set that rate in File > Settings (then run this again), or lighten the patch.`
+          : "The CPU's share is over the budget at every rate offered: lighten the patch.") + (rec.size ? ` Meanwhile ${size(rec.size)} is the surface's own px.` : ""),
+        gpu: () => `No ${plan.aspect_label} canvas keeps ${plan.fps} fps on this GPU: lower the frame rate in File > Settings.`,
+      }[rec.why];
+      if (say) wizardPara(box, say(), rec.why === "cpu" || rec.why === "gpu" ? "bad" : "best");
+      if (rec.check) wizardPara(box, `${size(rec.size)} is smaller than any canvas measured, so its GPU time is a guess: set it and run the wizard again to check.`);
+      const t = document.createElement("table");
+      t.innerHTML = "<tr><th>Canvas</th><th>GPU, predicted</th><th></th></tr>";
+      for (const x of plan.rows) {
+        const tr = t.insertRow();
+        const marks = [x.fits ? "fits" : "over", x.guess ? "a guess" : "", x.current ? "now" : "",
+          plan.largest && x.size[0] === plan.largest[0] && x.size[1] === plan.largest[1] ? "largest" : ""].filter(Boolean);
+        tr.className = marks.includes("largest") ? "best" : x.fits ? "" : "over";
+        tr.insertCell().textContent = size(x.size);
+        tr.insertCell().textContent = ms(x.gpu_ms);
+        tr.insertCell().textContent = marks.join(", ");
+      }
+      box.append(t);
+      wizardPara(box, plan.measured_at.length > 1
+        ? `GPU time predicted from ${plan.measured_at.map(size).join(", ")}: ${ms(plan.fixed_ms)} a frame and ${ms(plan.per_mpx_ms)} per million pixels.`
+        : "GPU time predicted from this canvas alone, in proportion to the pixels: high for a larger canvas, on the safe side, and a guess for a smaller one. Set a canvas and run the wizard again to measure at two and sharpen it.", "dim");
+    }
+    if (r.outputs.length) {
+      const t = document.createElement("table");
+      t.innerHTML = `<tr><th>Output</th><th>Sends</th><th>From the canvas now</th>${rec.size ? `<th>At ${size(rec.size)}</th>` : ""}</tr>`;
+      for (const o of r.outputs) {
+        const tr = t.insertRow();
+        const other = o.kind === "combine" ? "its Mappings' own" : "the canvas as it is";
+        tr.insertCell().textContent = o.name || o.id;
+        tr.insertCell().textContent = size(o.size);
+        tr.insertCell().textContent = o.kind === "mapping" ? scalePair(o.scale) : other;
+        if (rec.size) tr.insertCell().textContent = o.kind === "mapping" ? scalePair(o.scale_set) : o.kind === "combine" ? other : size(rec.size);
+      }
+      box.append(t);
+    } else {
+      wizardPara(box, "No Outputs in this patch yet.", "dim");
+    }
+    wizardPara(box, "Mappings scale for you, each to its projector; a wall controller scales what Video Out, NDI Out or Full Screen send.", "dim");
+    const target = rec.size || fallback;
+    const set = async () => {
+      const done = await api("/api/canvas", {width: target[0], height: target[1]});
+      if (done && done.ok === false) canvasDialog(target[0], target[1], done.error);
+    };
+    const settable = target && (target[0] !== plan.canvas[0] || target[1] !== plan.canvas[1]);
+    dialog("Canvas wizard", box, [["Back", () => canvasWizard(2)], ...(settable ? [[`Set ${size(target)}`, set]] : []), ["Close", null]]);
+  }
   // File > FFGL plugins (ffgl_sources.py): what the scan made of each plugin file, a rescan, a
   // plugin file anywhere (its path: copied into the plugins folder), and another try for one that failed or stopped
   // the host as it loaded.
@@ -3789,6 +3931,7 @@ const menubar = (() => {
     },
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
     canvas_custom: a => canvasDialog(a.width, a.height),
+    canvas_wizard: () => canvasWizard(),
     stage_white: () => { $("stageWhitePop").hidden = false; $("stageWhite").focus(); },
     full_preview: a => {
       if (winApi()) return winApi().full_preview(a.output, a.mode, a.screen === undefined ? null : a.screen);

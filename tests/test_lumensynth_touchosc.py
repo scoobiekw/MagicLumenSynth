@@ -25,6 +25,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
+from lumensynth import groups  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
@@ -375,10 +376,11 @@ def instrument_layout(h):
 
 
 def everything_picked(h):
-    """What the old one-page export picked (#398): every Bus router's basics, the Perform view, the Groups' Controls."""
+    """What the old one-page export picked (#398): every Bus router's basics, the Perform view, the
+    Groups' Controls (but those marked "touchosc": false, #589)."""
     patch = h.patch()
     out = {tuple(e["param"]) for e in patch["perform"]}
-    out |= {tuple(c["param"]) for g in patch["groups"] for c in g["controls"]}
+    out |= {tuple(c["param"]) for g in patch["groups"] for c in g["controls"] if groups.on_touchosc(c)}
     out |= {(i["id"], p) for i in patch["instances"] for p in touchosc_export.basics(h.graph.instances[i["id"]])}
     return out
 
@@ -429,6 +431,24 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_ol
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
     assert info["controls"] == len(list(tree(blob).iter("node"))) < 884    # the hand-made one's count
+
+
+def test_a_control_marked_touchosc_false_is_left_off_the_page_but_still_answers(instrument):
+    """Kaleidoscope's zoom, rotate, source position and source spin stay Controls (#589) but
+    have no fader: the rig's Texture pad is the source's stretch instead."""
+    blob, _ = instrument_layout(instrument)
+    off = [c["param"] for g in instrument.patch()["groups"] for c in g["controls"] if not groups.on_touchosc(c)]
+    assert {pid for _, pid in off} == {"zoom", "rotate", "source_x", "source_y", "source_spin"}
+    laid_out = {m["path"] for _, _, msgs, _, _ in controls(blob) for m in msgs}
+    for iid, pid in off:
+        address = touchosc_export.PARAM_ADDRESS.format(instance=iid, param=pid)
+        assert not any(p == address or p.startswith(address + "/") for p in laid_out), address
+        assert instrument.apply_control_message(address, [0.5]), address
+    texture = [c["param"] for g in instrument.patch()["groups"] for c in g["controls"] if c["id"].startswith("kaleido_texture")]
+    assert {pid for _, pid in texture} == {"source_zoom_x", "source_zoom_y"} and len(texture) == 4
+    for iid, pid in texture:                            # on the page, where the rig's Texture pad is
+        address = touchosc_export.PARAM_ADDRESS.format(instance=iid, param=pid)
+        assert any(p.startswith(address + "/") or p == address for p in laid_out), address
 
 
 def test_every_control_of_the_instrument_layout_addresses_something_in_the_patch(instrument):

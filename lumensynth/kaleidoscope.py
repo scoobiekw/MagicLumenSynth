@@ -37,6 +37,7 @@ def constants(params, size):
         "kaleido_centre": (float(params["centre_x"]) * w, (1.0 - float(params["centre_y"])) * h),
         "kaleido_pattern": (math.cos(turn) / zoom, math.sin(turn) / zoom),
         "kaleido_look": (math.cos(source_turn) / source_zoom, math.sin(source_turn) / source_zoom),
+        "kaleido_source_stretch": (1.0 / float(params["source_zoom_x"]), 1.0 / float(params["source_zoom_y"])),
         "kaleido_source_centre": ((0.5 - float(params["source_x"])) * w, (0.5 + float(params["source_y"])) * h),
         "kaleido_shape": shape,
         "kaleido_wedges": (TAU / first, TAU / (first + 1.0)),
@@ -44,5 +45,6 @@ def constants(params, size):
         "kaleido_cell": cell,
         "kaleido_seam": (seams[0] ** 2, seams[1] ** 2),     # each count's (radial), else the cell's twice
         "kaleido_reflect": int(params["edge"] == "reflect"),
+        "kaleido_spike": (float(params["spike_x"]), float(params["spike_y"])) if shape == 0 else (0.0, 0.0),
     }
 
