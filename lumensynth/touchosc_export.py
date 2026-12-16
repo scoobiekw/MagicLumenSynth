@@ -1790,7 +1790,10 @@ def plan(patch, instances):
             cut.append(current)
         for keys in cut:
             members = [m for m, run in runs if any(k in keys for k, _, _ in run)]
-            text = _tab_text(pp.short(members[0])) if len(members) == 1 else "FX"
+            followers = [run for m, run in runs if m in members[1:]]
+            text = (_tab_text(pp.short(members[0])) if all(len(run) == 1 for run in followers)
+                    else "FX")                  # one member and single Controls after it (a Kaleidoscope and
+                                                # its Blur, as the rig's Kaleido page has Blur) is that member's
             slots = shared([[s for _, run in parts[g["id"]][1] for s in run if s[0] in keys] for g in gs])
             if slots:
                 rest_pages.append((text, add(slots, len(gs))))

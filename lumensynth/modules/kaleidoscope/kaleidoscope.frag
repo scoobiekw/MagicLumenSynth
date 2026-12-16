@@ -44,6 +44,7 @@ uniform float kaleido_blend;            // radial: how far to the second count (
 uniform float kaleido_cell;             // triangles, square: the cell's side, px (zoomed: pattern px)
 uniform vec2 kaleido_seam;              // the seam's width squared: radians^2 for each count (radial), or px^2
 uniform int kaleido_reflect;            // 1: the edge mode is reflect (folded here; the sampler clamps)
+uniform vec2 kaleido_spike;             // radial: Spike X (stars) and Y (polygons), 0 .. 1 (0, 0: round)
 
 layout(location = 0) out vec4 picture;
 
@@ -62,13 +63,30 @@ float push(float d)
     return push(d, kaleido_seam.x);
 }
 
+// Spike (Kaleido FX's Spike X and Y): how far out a point a radians from the wedge's first
+// mirror reads, as a share of its distance from the centre, so the rings round the centre bend
+// into straight-sided shapes, their corners on the wedge's other mirror (a = wedge / 2). Y reads
+// at the distance along the first mirror's line (r cos a): a ring becomes a polygon, a side to
+// each wedge (Segments sides). X reads along a line tilted back by SPIKE_TILT of what is left of a
+// quarter turn past the far mirror (r cos(a + k) / cos k): a ring becomes a star, its points
+// sharper the more it tilts. Each crossfades from 1 (round) by its amount; both multiply.
+const float SPIKE_TILT = 0.85;
+
+float spike(float a, float wedge)
+{
+    float k = SPIKE_TILT * (QUARTER - 0.5 * wedge);
+    return mix(1.0, cos(a + k) / cos(k), kaleido_spike.x) * mix(1.0, cos(a), kaleido_spike.y);
+}
+
 vec2 radial(vec2 d, float wedge, float seam)    // into the wedge from straight up, turning left (GL: anticlockwise)
 {
     if (d == vec2(0.0)) return d;                   // the centre itself (atan(0, 0) is undefined)
     float a = mod(atan(d.y, d.x) - QUARTER, wedge);
     a = min(a, wedge - a);                          // 0 .. wedge / 2: each wedge mirrored into the first
     if (seam > 0.0) a += push(a, seam) - push(0.5 * wedge - a, seam);
-    return length(d) * vec2(-sin(a), cos(a));       // straight up turned left by a
+    float r = length(d);
+    if (kaleido_spike != vec2(0.0)) r *= spike(a, wedge);   // the same for every pixel: no cost at 0
+    return r * vec2(-sin(a), cos(a));               // straight up turned left by a
 }
 
 vec2 triangles(vec2 v)                  // into the triangle between the mirrors at 0° and 60° from the centre

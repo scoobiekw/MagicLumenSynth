@@ -71,6 +71,10 @@ def test_passes_before_the_last_draw_into_named_targets(tmp_path):
     ([{"fragment": "a.frag", "target": "x", "format": "rgb8"}, {"fragment": "m.frag"}], {}, "format"),
     ([{"fragment": "a.frag", "target": "x"}, {"fragment": "b.frag", "target": "x", "format": "rgba32f"},
       {"fragment": "m.frag"}], {}, "format"),
+    ([{"fragment": "a.frag", "target": "x", "scale": 0}, {"fragment": "m.frag"}], {}, "scale"),
+    ([{"fragment": "a.frag", "target": "x", "scale": 1.5}, {"fragment": "m.frag"}], {}, "scale"),
+    ([{"fragment": "a.frag", "target": "x", "scale": 2}, {"fragment": "b.frag", "target": "x", "scale": 4},
+      {"fragment": "m.frag"}], {}, "scale"),
     ([{"fragment": "a.frag", "target": "x", "repeat": "nothing", "max_repeat": 4}, {"fragment": "m.frag"}], {}, "repeat"),
     ([{"fragment": "a.frag", "target": "x", "repeat": "times"}, {"fragment": "m.frag"}], {}, "max_repeat"),
     ([{"fragment": "a.frag", "target": "x", "repeat": 0}, {"fragment": "m.frag"}], {}, "repeat"),
@@ -85,6 +89,16 @@ def test_passes_before_the_last_draw_into_named_targets(tmp_path):
 def test_a_malformed_pass_list_is_refused_at_load_saying_why(tmp_path, passes, frags, says):
     with pytest.raises(ManifestError, match=says):
         manifest(tmp_path, passes, frags)
+
+
+def test_a_pass_may_draw_into_a_target_a_whole_number_of_times_smaller(tmp_path):
+    """scoobiekw/MagicLumenSynth#589: a Blur's passes run at half size. A target keeps one scale,
+    which its later passes needn't repeat."""
+    m = manifest(tmp_path, [{"fragment": "a.frag", "target": "half", "scale": 2},
+                            {"fragment": "b.frag", "target": "half"},
+                            {"fragment": "c.frag", "target": "full"},
+                            {"fragment": "m.frag"}])
+    assert [p.scale for p in m.prepasses] == [2, 2, 1]
 
 
 def test_a_pass_can_run_only_when_its_modules_parameters_say(tmp_path):

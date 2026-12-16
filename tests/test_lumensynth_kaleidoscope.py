@@ -258,6 +258,44 @@ def test_a_seam_rounds_the_folds_and_keeps_the_symmetry(ctx):
         np.testing.assert_allclose(out, np.flipud(out), atol=SYMMETRY)
 
 
+def test_spike_is_off_at_0_and_only_bends_a_radial_pattern():
+    assert kaleidoscope.constants(defaults(), (96, 64))["kaleido_spike"] == (0.0, 0.0)
+    assert kaleidoscope.constants(defaults(spike_x=0.5, spike_y=1.0), (96, 64))["kaleido_spike"] == (0.5, 1.0)
+    for shape in ("triangles", "square"):
+        assert kaleidoscope.constants(defaults(shape=shape, spike_x=1.0, spike_y=1.0), (96, 64))["kaleido_spike"] == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("spike", [{"spike_x": 1.0}, {"spike_y": 1.0}, {"spike_x": 0.5, "spike_y": 0.5}])
+def test_spike_keeps_the_symmetry_and_the_first_mirror_line(ctx, spike):
+    """Spike bends each wedge alike, so the pattern keeps its symmetry; along the first mirror
+    (straight up from the centre) a ring is not moved at all."""
+    round_ = render(ctx, size=(64, 64), segments=4, source="quadratic", source_params=SMOOTH)
+    out = render(ctx, size=(64, 64), segments=4, source="quadratic", source_params=SMOOTH, **spike)
+    np.testing.assert_allclose(out, np.rot90(out), atol=SYMMETRY)
+    np.testing.assert_allclose(out[:31, 31:33], round_[:31, 31:33], atol=BILINEAR)
+    assert not np.allclose(out, round_, atol=0.05)
+
+
+@pytest.mark.parametrize("spike_x, spike_y", [(0.0, 1.0), (1.0, 0.0), (0.5, 0.5)])
+@pytest.mark.parametrize("degrees", [15.0, 30.0])
+def test_spike_reads_a_point_nearer_the_centre_the_further_it_is_from_the_first_mirror(ctx, spike_x, spike_y, degrees):
+    """A point a from the first mirror reads the round pattern at its distance times
+    mix(1, cos(a + k) / cos k, X) * mix(1, cos a, Y), k = 0.85 of what a wedge (60 degrees for 6
+    segments) leaves of a quarter turn past its far mirror: Y bends the rings into polygons with
+    their corners on the far mirror (a = 30 degrees), X into stars."""
+    size, segments, r = (96, 96), 6, 30.0
+    kw = {"size": size, "segments": segments, "source": "quadratic", "source_params": SMOOTH}
+    round_ = render(ctx, **kw)
+    out = render(ctx, spike_x=spike_x, spike_y=spike_y, **kw)
+    a = math.radians(degrees)
+    k = 0.85 * (math.pi / 2 - math.pi / segments)
+    share = (1 - spike_x + spike_x * math.cos(a + k) / math.cos(k)) * (1 - spike_y + spike_y * math.cos(a))
+    direction = np.array([-math.sin(a), -math.cos(a)])      # straight up turned anticlockwise by a (+y down)
+    centre = np.array(size) / 2
+    at, reads = centre + r * direction, centre + share * r * direction
+    assert sample(out, at[0], at[1]) == pytest.approx(sample(round_, reads[0], reads[1]), abs=0.02)
+
+
 # ---------------------------------------------------------------- edges and mix
 
 def test_each_edge_mode_fills_past_the_picture_as_named(ctx):

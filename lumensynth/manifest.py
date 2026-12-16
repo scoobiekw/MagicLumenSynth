@@ -123,6 +123,9 @@ the host reads the manifest and runs the passes. A manifest says:
                     main output over its main input by it, in linear light (graph.py). 0 passes
                     the input through (all dry), 1 is the module's full result (all wet). The
                     module's GLSL doesn't see it.
+  rests             "<float parameter id>" on a mixed module: it is also at rest (no pass, its
+                    input passed through, as at Mix 0: graph.py) while that parameter is at the
+                    low end of its range (a Blur's Amount at 0).
   renamed           {"<old parameter id>": "<its id now>"}: a parameter that was renamed still
                     answers to its old id, in patches, Presets, modulators, OSC and MIDI maps
                     (Color's amount became mix).
@@ -132,7 +135,10 @@ the host reads the manifest and runs the passes. A manifest says:
                     index or count), which later passes, the module's own included, read as
                     sampler2D pass_<target>; each declares one output, layout(location = 0).
                     One may also say "format" (TARGET_FORMATS: "rgba16f" as it comes, or "rgba32f"
-                    for positions and the like; one format a target), "repeat" (runs a frame: a
+                    for positions and the like; one format a target), "scale" (its target is the
+                    canvas's size divided by this whole number 1 .. MAX_SCALE, rounded up, so a
+                    blur can run on fewer pixels; one scale a target: the pass's gl_FragCoord is
+                    in its target's pixels, and `resolution` stays the canvas's), "repeat" (runs a frame: a
                     whole number 1 .. MAX_REPEAT, or a float parameter's id with "max_repeat"; a
                     parameter may make it 0), "when_wired" (an output of the module, or a list
                     of them: it runs only while one of them is drawn) and "when" (it runs only while one of these
@@ -206,6 +212,7 @@ _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 _READS = re.compile(r"\bpass_([a-z][a-z0-9_]*)\b")
 TARGET_FORMATS = ("rgba16f", "rgba32f")     # a pass's target: 16-bit float as it comes, or 32-bit
 MAX_REPEAT = 64                             # the most runs of a repeated pass
+MAX_SCALE = 8                               # the most a pass's target is scaled down by
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 # Modules that were replaced: old id -> (the id and version that replaced it). Old patches name
@@ -264,6 +271,7 @@ class PrePass:
     format: str = "rgba16f"     # its target's (TARGET_FORMATS)
     when: tuple = ()            # ((parameter id, "in", frozenset) | (parameter id, "above", n), ...): it runs
                                 # only while one of them holds (none: always)
+    scale: int = 1              # its target is the canvas's size over this, rounded up
 
     def runs(self, values):
         """How many times it runs this frame, for an instance's parameter values (0 .. max_repeat)."""
@@ -347,6 +355,7 @@ class Manifest:
     file: str = field(default=None, compare=False)          # the file a shader's or plugin's module was read from
     history: tuple = ()         # (history.History, ...): the past frames its shader reads
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
+    rests: str = None           # a mixed module's float parameter: at rest also while it is at its range's low end
     missing: str = None         # a stand-in's: what is missing, its error (missing.py, #430)
 
     def __post_init__(self):
@@ -370,6 +379,14 @@ class Manifest:
     def targets(self):
         """{target: format} of the passes before its own, in the order they're first drawn."""
         return {p.target: p.format for p in self.prepasses}
+
+    def at_rest(self, values):
+        """Whether its "rests" parameter (if it has one) is at its range's low end in `values` (a
+        parameter's value by id, or a Values' current(Parameter))."""
+        if self.rests is None:
+            return False
+        p = next(p for p in self.parameters if p.id == self.rests)
+        return values(p) <= p.range[0]
 
     @property
     def hosted(self):
@@ -758,6 +775,17 @@ def _check_mix(raw, inputs, outputs, params, where):
     return mix
 
 
+def _rests(raw, mix, params, where):
+    """A mixed module's "rests": the float parameter whose range's low end rests it, or None."""
+    rests = raw.get("rests")
+    if rests is None:
+        return None
+    p = next((p for p in params if p.id == rests), None)
+    if not mix or p is None or p.type != "float" or p.per_port is not None or p.per_item is not None:
+        raise ManifestError(f"{where}: rests names a float parameter of a mixed module, not {rests!r}")
+    return rests
+
+
 def _renamed(raw, params, where):
     """A manifest's renamed parameters, ((old id, id now), ...): each names a parameter it has,
     from an id it doesn't."""
@@ -826,7 +854,7 @@ def _prepasses(found, last, folder, outputs, params, where):
     """The passes before a module's own (all but the last of "passes"), checked: each draws into a
     target and its fragment (not its includes, which passes share) reads only targets drawn before
     it or by itself; the last (its fragment `last`) draws into none."""
-    out, formats = [], {}
+    out, formats, scales = [], {}, {}
     taken = [p.id for p in params if p.id.startswith("pass_")] if found else []
     if taken:
         raise ManifestError(f"{where}: parameter {taken[0]} takes a name its passes see (pass_...)")
@@ -835,6 +863,12 @@ def _prepasses(found, last, folder, outputs, params, where):
         if not isinstance(target, str) or not _ID.match(target) or target in ("index", "count"):
             raise ManifestError(f"{where}: pass {n} draws into a target, named as an id (not index or count), "
                                 f"not {target!r}")
+        scale = raw.get("scale", scales.get(target, 1))
+        if not _whole(scale) or not 1 <= scale <= MAX_SCALE:
+            raise ManifestError(f"{where}: pass {n}'s scale is a whole number 1 .. {MAX_SCALE}, not {scale!r}")
+        if scales.setdefault(target, scale) != scale:
+            raise ManifestError(f"{where}: target {target} has one scale: pass {n} gives it {scale}, "
+                                f"an earlier pass {scales[target]}")
         fmt = raw.get("format", formats.get(target, TARGET_FORMATS[0]))
         if fmt not in TARGET_FORMATS:
             raise ManifestError(f"{where}: pass {n}'s format is one of {', '.join(TARGET_FORMATS)}, not {fmt!r}")
@@ -866,7 +900,7 @@ def _prepasses(found, last, folder, outputs, params, where):
         early = _reads(own) - set(formats)
         if early:
             raise ManifestError(f"{where}: pass {n} reads pass_{sorted(early)[0]} before any pass draws it")
-        out.append(PrePass(target, src, repeat, most, wired, fmt, when))
+        out.append(PrePass(target, src, repeat, most, wired, fmt, when, scale))
     unknown = _reads(last) - set(formats)
     if unknown:
         raise ManifestError(f"{where}: the last pass reads pass_{sorted(unknown)[0]}, which no pass draws")
@@ -965,7 +999,8 @@ def load_manifest(folder):
     if unknown:
         raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
-                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses)
+                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses,
+                    rests=_rests(raw, mix, params, where))
 
 
 class Registry:

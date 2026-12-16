@@ -28,7 +28,8 @@ outputs read as nothing. It costs the GPU nothing; its histories and services' m
 still, as an idle instance's do, and what feeds only its other inputs goes idle (on_air.py).
 
 An Effect at rest (scoobiekw/MagicLumenSynth#541) is passed through the same way: a mixed module
-whose Mix is 0 this frame shows its input unchanged, so it has no pass while its main input is
+whose Mix is 0 this frame (or whose "rests" parameter is at its low end: a Blur's Amount at 0,
+scoobiekw/MagicLumenSynth#589) shows its input unchanged, so it has no pass while its main input is
 wired straight from an output that draws a picture (not a bypassed instance's), none of its other
 outputs is read (by a wire or Graph.read), and no feedback wire comes into or leaves it (so what
 reads through it never reads its own frame being drawn); never in the warm-up, which draws it
@@ -87,7 +88,8 @@ port's wire. On each run it also sees
 and each host service's port_uniforms for that port.
 
 A module with several passes (manifest "passes") runs those before its own first, in order, each
-into its target: two textures (16- or 32-bit float, linear filtering, edges clamped) made the
+into its target: two textures (16- or 32-bit float, linear filtering, edges clamped, the canvas's
+size or, with a "scale", that much smaller, rounded up) made the
 first time a pass draws it and kept (a target not drawn yet reads as 1x1 transparent black), so a pass that reads its own target reads it as the run before left it
 (ping-pong). Each sees what the module's own pass sees (above), plus
   uniform int pass_index, pass_count    which run this is (0 ..) of how many this frame
@@ -265,7 +267,8 @@ class Instance:
 @dataclass
 class Target:
     """What a module's passes before its own draw into (manifest "passes"' "target"): two textures
-    at the canvas's size, so a pass reading its own target reads it as it was (ping-pong)."""
+    at the canvas's size (over the target's scale), so a pass reading its own target reads it as
+    it was (ping-pong)."""
     textures: list
     fbos: list
     current: int = 0            # the one holding what was last drawn
@@ -280,6 +283,12 @@ class Target:
 
 
 TARGET_DTYPES = {"rgba16f": "f2", "rgba32f": "f4"}
+
+
+def _still(inst):
+    """Whether a mixed instance shows its input unchanged this frame: its Mix at 0, or its
+    manifest's "rests" parameter at its low end (a Blur's Amount at 0)."""
+    return inst.values.current(MIX) <= 0 or inst.manifest.at_rest(inst.values.current)
 
 
 def _passthrough(main_input, n_outputs):
@@ -497,8 +506,9 @@ class Graph:
         tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
         return tex
 
-    def _target(self, fmt):
-        textures = [self.ctx.texture(self.size, 4, dtype=TARGET_DTYPES[fmt]) for _ in range(2)]
+    def _target(self, fmt, scale=1):
+        size = tuple(max(1, -(-n // scale)) for n in self.size)     # rounded up
+        textures = [self.ctx.texture(size, 4, dtype=TARGET_DTYPES[fmt]) for _ in range(2)]
         for tex in textures:
             tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
             tex.repeat_x = tex.repeat_y = False
@@ -537,7 +547,7 @@ class Graph:
         `measures` (a measurements.Snapshot)."""
         for inst in self.instances.values():
             inst.values.advance(dt, beats, clock, measures)
-            if inst.manifest.mix and inst.manifest.history and inst.values.current(MIX) <= 0:
+            if inst.manifest.mix and inst.manifest.history and _still(inst):
                 inst.rested = True              # at Mix 0: its memory starts empty when it next draws
 
     def warm_up(self, time):
@@ -622,7 +632,7 @@ class Graph:
             for service in inst.services:               # (a Viewer, a PTZ, a bypassed instance, an Effect at
                 service.idle(inst)                      # rest, a Router that only cuts): its services'
             return                                      # idle(), as off air
-        if inst.rested and not self._warming and inst.values.current(MIX) > 0:     # back from Mix 0: its
+        if inst.rested and not self._warming and not _still(inst):                 # back from Mix 0: its
             inst.rested = False                                                     # memory starts empty
             for ring in inst.histories.values():
                 ring.clear()
@@ -812,7 +822,7 @@ class Graph:
                 continue
             runs = p.runs(values)
             if runs and p.target not in inst.targets:     # made when first drawn, so unused passes take no memory
-                inst.targets[p.target] = self._target(p.format)
+                inst.targets[p.target] = self._target(p.format, p.scale)
             target = inst.targets.get(p.target)
             if "pass_count" in program:
                 program["pass_count"].value = runs
@@ -855,7 +865,7 @@ class Graph:
         m = inst.manifest
         found = False
         if m.mix and not self._warming and inst.error is None and inst.id not in self.looped \
-                and inst.values.current(MIX) <= 0:
+                and _still(inst):
             wired = inst.wires.get(m.inputs[0].id) if m.inputs else None
             found = (wired is not None and not self.bypassed(self.instances[wired[0]])
                      and self._describe(wired)[0] == "picture"

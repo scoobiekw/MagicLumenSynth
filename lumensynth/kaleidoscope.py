@@ -44,5 +44,6 @@ def constants(params, size):
         "kaleido_cell": cell,
         "kaleido_seam": (seams[0] ** 2, seams[1] ** 2),     # each count's (radial), else the cell's twice
         "kaleido_reflect": int(params["edge"] == "reflect"),
+        "kaleido_spike": (float(params["spike_x"]), float(params["spike_y"])) if shape == 0 else (0.0, 0.0),
     }
 

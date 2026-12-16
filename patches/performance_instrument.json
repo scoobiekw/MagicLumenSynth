@@ -701,6 +701,14 @@
       }
     },
     {
+      "id": "side_a_blur",
+      "module": "blur",
+      "name": "Side A blur",
+      "params": {
+        "amount": 0.0
+      }
+    },
+    {
       "id": "side_b_src1",
       "module": "router",
       "name": "Side B source 1",
@@ -852,6 +860,14 @@
           "phase": 0.0,
           "depth": 0.05
         }
+      }
+    },
+    {
+      "id": "side_b_blur",
+      "module": "blur",
+      "name": "Side B blur",
+      "params": {
+        "amount": 0.0
       }
     },
     {
@@ -1371,7 +1387,7 @@
     },
     {
       "from": [
-        "side_a_kaleido",
+        "side_a_blur",
         "picture"
       ],
       "to": [
@@ -1381,7 +1397,7 @@
     },
     {
       "from": [
-        "side_b_kaleido",
+        "side_b_blur",
         "picture"
       ],
       "to": [
@@ -1541,7 +1557,7 @@
     },
     {
       "from": [
-        "side_a_kaleido",
+        "side_a_blur",
         "picture"
       ],
       "to": [
@@ -1551,7 +1567,7 @@
     },
     {
       "from": [
-        "side_b_kaleido",
+        "side_b_blur",
         "picture"
       ],
       "to": [
@@ -2171,7 +2187,7 @@
     },
     {
       "from": [
-        "side_a_kaleido",
+        "side_a_blur",
         "picture"
       ],
       "to": [
@@ -2181,7 +2197,7 @@
     },
     {
       "from": [
-        "side_b_kaleido",
+        "side_b_blur",
         "picture"
       ],
       "to": [
@@ -2507,6 +2523,26 @@
       "to": [
         "fx_loop_preset",
         "source"
+      ]
+    },
+    {
+      "from": [
+        "side_a_kaleido",
+        "picture"
+      ],
+      "to": [
+        "side_a_blur",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_kaleido",
+        "picture"
+      ],
+      "to": [
+        "side_b_blur",
+        "picture"
       ]
     }
   ],
@@ -3627,7 +3663,8 @@
         "side_a_twirl",
         "side_a_rgb_shift",
         "side_a_fx",
-        "side_a_kaleido"
+        "side_a_kaleido",
+        "side_a_blur"
       ],
       "ports": [
         {
@@ -3650,7 +3687,7 @@
           "id": "picture",
           "dir": "out",
           "port": [
-            "side_a_kaleido",
+            "side_a_blur",
             "picture"
           ]
         }
@@ -4009,38 +4046,6 @@
           ]
         },
         {
-          "id": "kaleido_x",
-          "name": "Kaleido X",
-          "param": [
-            "side_a_kaleido",
-            "centre_x"
-          ]
-        },
-        {
-          "id": "kaleido_y",
-          "name": "Kaleido Y",
-          "param": [
-            "side_a_kaleido",
-            "centre_y"
-          ]
-        },
-        {
-          "id": "kaleido_zoom",
-          "name": "Kaleido zoom",
-          "param": [
-            "side_a_kaleido",
-            "zoom"
-          ]
-        },
-        {
-          "id": "kaleido_rotate",
-          "name": "Kaleido rotate",
-          "param": [
-            "side_a_kaleido",
-            "rotate"
-          ]
-        },
-        {
           "id": "kaleido_spin",
           "name": "Kaleido spin",
           "param": [
@@ -4073,11 +4078,43 @@
           ]
         },
         {
-          "id": "kaleido_source_spin",
-          "name": "Kaleido source spin",
+          "id": "kaleido_spike_x",
+          "name": "Spike X",
           "param": [
             "side_a_kaleido",
-            "source_spin"
+            "spike_x"
+          ]
+        },
+        {
+          "id": "kaleido_spike_y",
+          "name": "Spike Y",
+          "param": [
+            "side_a_kaleido",
+            "spike_y"
+          ]
+        },
+        {
+          "id": "kaleido_x",
+          "name": "Kaleido X",
+          "param": [
+            "side_a_kaleido",
+            "centre_x"
+          ]
+        },
+        {
+          "id": "kaleido_y",
+          "name": "Kaleido Y",
+          "param": [
+            "side_a_kaleido",
+            "centre_y"
+          ]
+        },
+        {
+          "id": "kaleido_blur",
+          "name": "Blur",
+          "param": [
+            "side_a_blur",
+            "amount"
           ]
         }
       ],
@@ -4099,7 +4136,8 @@
         "side_b_twirl",
         "side_b_rgb_shift",
         "side_b_fx",
-        "side_b_kaleido"
+        "side_b_kaleido",
+        "side_b_blur"
       ],
       "ports": [
         {
@@ -4122,7 +4160,7 @@
           "id": "picture",
           "dir": "out",
           "port": [
-            "side_b_kaleido",
+            "side_b_blur",
             "picture"
           ]
         }
@@ -4481,38 +4519,6 @@
           ]
         },
         {
-          "id": "kaleido_x",
-          "name": "Kaleido X",
-          "param": [
-            "side_b_kaleido",
-            "centre_x"
-          ]
-        },
-        {
-          "id": "kaleido_y",
-          "name": "Kaleido Y",
-          "param": [
-            "side_b_kaleido",
-            "centre_y"
-          ]
-        },
-        {
-          "id": "kaleido_zoom",
-          "name": "Kaleido zoom",
-          "param": [
-            "side_b_kaleido",
-            "zoom"
-          ]
-        },
-        {
-          "id": "kaleido_rotate",
-          "name": "Kaleido rotate",
-          "param": [
-            "side_b_kaleido",
-            "rotate"
-          ]
-        },
-        {
           "id": "kaleido_spin",
           "name": "Kaleido spin",
           "param": [
@@ -4545,11 +4551,43 @@
           ]
         },
         {
-          "id": "kaleido_source_spin",
-          "name": "Kaleido source spin",
+          "id": "kaleido_spike_x",
+          "name": "Spike X",
           "param": [
             "side_b_kaleido",
-            "source_spin"
+            "spike_x"
+          ]
+        },
+        {
+          "id": "kaleido_spike_y",
+          "name": "Spike Y",
+          "param": [
+            "side_b_kaleido",
+            "spike_y"
+          ]
+        },
+        {
+          "id": "kaleido_x",
+          "name": "Kaleido X",
+          "param": [
+            "side_b_kaleido",
+            "centre_x"
+          ]
+        },
+        {
+          "id": "kaleido_y",
+          "name": "Kaleido Y",
+          "param": [
+            "side_b_kaleido",
+            "centre_y"
+          ]
+        },
+        {
+          "id": "kaleido_blur",
+          "name": "Blur",
+          "param": [
+            "side_b_blur",
+            "amount"
           ]
         }
       ],
