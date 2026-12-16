@@ -10,6 +10,9 @@
 //     source's own centre, which Source X/Y moves, so the picture flows under mirrors that stay;
 //     then stretched along the source's own axes (source_zoom_x and _y, Kaleido FX's Tex Width
 //     and Height, #589).
+// Two more of Kaleido FX's, before and after the fold: Ratio stretches the mirrored space on the
+// frame's axes before anything else, to stripes at either end; Polar reads the folded point by
+// its angle and distance in place of across and up, so the picture streaks along the spokes.
 // Then the edge mode for what falls outside the source. At the defaults it is Geometry's old
 // kaleidoscope (mirror: kaleidoscope): six wedges, the first from straight up turning left.
 // As every renderer here (CODING_STANDARDS.md, the shared contract): +x moves right, +y moves
@@ -48,6 +51,9 @@ uniform float kaleido_cell;             // triangles, square: the cell's side, p
 uniform vec2 kaleido_seam;              // the seam's width squared: radians^2 for each count (radial), or px^2
 uniform int kaleido_reflect;            // 1: the edge mode is reflect (folded here; the sampler clamps)
 uniform vec2 kaleido_spike;             // radial: Spike X (stars) and Y (polygons), 0 .. 1 (0, 0: round)
+uniform vec2 kaleido_ratio;             // the mirrored space's scale across and up (Ratio): (1, 1) at 0.5
+uniform int kaleido_polar;              // 1: the folded point read by angle and distance (Polar)
+uniform vec2 kaleido_polar_scale;       // polar: the source's px per radian across, and per px of distance up
 
 layout(location = 0) out vec4 picture;
 
@@ -121,8 +127,19 @@ vec2 square(vec2 v)                     // into the square between the mirrors t
     return v;
 }
 
+// Polar (Kaleido FX's Polar): the folded point read by its angle and distance from the centre in
+// place of across and up: its angle from straight up runs across the source, a frame height to
+// the radian, and its distance up it at half its own, so the picture streaks out along the
+// spokes, finest at the centre, and opens into its shapes further out.
+vec2 polar(vec2 f)
+{
+    if (f == vec2(0.0)) return f;                   // the centre itself (atan(0, 0) is undefined)
+    return kaleido_polar_scale * vec2(atan(-f.x, f.y), length(f));
+}
+
 vec4 look(vec2 f)                       // the source as a folded point f (pattern px from the centre) sees it
 {
+    if (kaleido_polar == 1) f = polar(f);
     vec2 s = kaleido_source_centre + kaleido_source_stretch * vec2(kaleido_look.x * f.x - kaleido_look.y * f.y,
                                                                    kaleido_look.y * f.x + kaleido_look.x * f.y);
     vec2 uv = s / resolution;
@@ -141,7 +158,8 @@ vec4 look(vec2 f)                       // the source as a folded point f (patte
 void main()
 {
     if (plug_picture == 0) { picture = vec4(0.0); return; }
-    vec2 d = gl_FragCoord.xy - kaleido_centre;      // the pattern's turn and zoom undone (undoing a
+    vec2 d = kaleido_ratio * (gl_FragCoord.xy - kaleido_centre);    // stretched (Ratio), on the frame's axes,
+                                                    // then the pattern's turn and zoom undone (undoing a
     d = vec2(kaleido_pattern.x * d.x - kaleido_pattern.y * d.y,     // clockwise turn: anticlockwise in GL)
              kaleido_pattern.y * d.x + kaleido_pattern.x * d.y);
     if (kaleido_shape == 1) picture = look(triangles(d));
