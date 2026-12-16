@@ -1946,10 +1946,15 @@ class Host:
         return True, ""
 
     def _label_message(self, name, args):
-        """/lumensynth/<matrix>/label/<output> <text>: the label edit, else None."""
+        """/lumensynth/<matrix>/label/<output> <text>: the label edit, else None (another
+        instance's parameter called label keeps its /label/norm and the rest)."""
         parts = name.strip("/").split("/")
-        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] != "label":
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] != "label" or not matrix_module.is_output(parts[3]):
             return None
+        with self.lock:
+            inst = self._instance(parts[1])
+            if inst is None or not matrix_module.is_matrix(inst):
+                return None
         if len(args) != 1 or not isinstance(args[0], str):
             return False, "not a label"
         try:
@@ -3136,8 +3141,8 @@ class Host:
                     else:
                         inst.extra.pop(key, None)
                 if matrix_module.is_matrix(inst):       # a Matrix's outputs' labels (#551)
-                    if matrix_module.LABELS in raw:
-                        inst.extra[matrix_module.LABELS] = dict(raw[matrix_module.LABELS])
+                    if matrix_module.labels(raw):         # those well formed (a hand-edited patch's)
+                        inst.extra[matrix_module.LABELS] = matrix_module.labels(raw)
                     else:
                         inst.extra.pop(matrix_module.LABELS, None)
                 if mapping_module.COLOUR in raw:        # a Mapping's colour (#461)

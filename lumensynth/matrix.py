@@ -24,10 +24,12 @@ saves, loads and removes them (/lumensynth/<matrix>/salvo/save|load|remove <name
 Its ports have labels (#551, label): an input's is the name of what is wired into it (routers.
 source_name: an instance's display name, or its Group's when it is in a Group the Matrix isn't, or
 another Matrix's output label), an unwired one's its number; an output's is a name given it in the
-Matrix, kept in the patch with it ("labels": {output port: text}), else "Output <n>". The label
-edit (edits.py) names one, a step of Undo: the grid's output header (double-click) and
+Matrix, kept in the patch with it ("labels": {output port: text}), else "Output <n>". A label is
+kept by number, also while its output is gone (its row shrunk), and shows again when it is back.
+The label edit (edits.py) names one, a step of Undo: the grid's output header (double-click) and
 /lumensynth/<matrix>/label/<output> <text> send it. A Bus router input wired from an output
-takes its label too (routers.input_label), as do the TouchOSC export's buttons.
+takes its label (routers.input_label; an unnamed one's after the Matrix's name), as do the
+TouchOSC export's buttons.
 
 Its grid in the Parameters pane shows its Visible points: a point hidden there (edits.py's view
 edit, kept in the patch's "hidden") still routes; wiring a port shows it again, and a row's new
@@ -146,13 +148,13 @@ def grid(inst, instances, pending, held=None, groups=()):
     for p in inst.manifest.inputs:
         src = inst.wires.get(p.id)
         inputs.append({"id": p.id, "number": p.number, "source": instances[src[0]].name if src else None,
-                       "label": routers.input_label(inst, p.id, instances, groups),
+                       "label": label(inst, p.id, instances, groups),
                        "wired": src is not None, "hidden": p.id in hide})
     outputs = []
     for p in inst.manifest.outputs:
         feeds = [o.name for o in instances.values() for source in o.wires.values() if source == (inst.id, p.id)]
         waiting, kept = pending.get(p.id), held.get(p.id)
-        outputs.append({"id": p.id, "number": p.number, "label": output_label(inst, p.id),
+        outputs.append({"id": p.id, "number": p.number, "label": label(inst, p.id, instances),
                         "named": p.id in named, "feeds": feeds, "wired": bool(feeds),
                         "hidden": p.id in hide, "live": int(round(inst.values.targets[p.id])),
                         "pending": None if waiting is None else int(round(waiting)),

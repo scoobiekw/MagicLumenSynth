@@ -1576,7 +1576,7 @@ const matrixPane = (() => {
     shownOut.forEach(([o, j]) => {
       const th = document.createElement("th");
       label(th, o.label, `${outName(o)} (output ${o.number}): double-click to name it`, o);
-      th.ondblclick = e => { if (e.target.tagName !== "BUTTON") rename(th, o); };
+      th.ondblclick = e => { if (!["BUTTON", "INPUT"].includes(e.target.tagName)) rename(th, o); };
       th.classList.toggle("unwired", !o.wired);
       th.classList.toggle("spare", j === lastOut && !o.wired);
       head.append(th);
@@ -1603,10 +1603,10 @@ const matrixPane = (() => {
     });
     scroll.replaceChildren(table);
     fit();
-    const ids = inst.id + ":" + m.outputs.map(o => o.id).join(",");
+    const ids = inst.id + ":" + m.outputs.map(o => o.id + "=" + o.label).join(",");
     if (ids !== midiSig) {                  // MIDI learn per output: a CC or pads switch it
       midiSig = ids;
-      midi.replaceChildren("MIDI", ...m.outputs.map(o => midiLearn(addr(o.id), null, `out ${o.number}`)));
+      midi.replaceChildren("MIDI", ...m.outputs.map(o => midiLearn(addr(o.id), null, o.label)));
     }
   }
   function fit() {                          // cells as big as the pane allows (20 px to CFG.matrix.max_cell)

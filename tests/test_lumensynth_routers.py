@@ -240,7 +240,7 @@ def test_an_input_wired_from_a_group_takes_the_groups_name_unless_the_router_is_
 
 def test_a_bus_router_input_wired_from_a_matrix_output_takes_its_label():
     mx, bus, instances = labelled_rig({"output1": "Cam 1"})
-    assert routers.input_labels(bus, instances) == ["Cam 1", "Output 2", "Source 2", "4"]
+    assert routers.input_labels(bus, instances) == ["Cam 1", "Matrix · Output 2", "Source 2", "4"]
     mx.extra[matrix.LABELS] = {"output1": "Cam 1", "output2": "Deck 1"}
     assert routers.input_label(bus, "input2", instances) == "Deck 1"
 
