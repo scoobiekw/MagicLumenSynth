@@ -1115,6 +1115,11 @@ class App:
                                  ("interface", settings.check_interface),
                                  ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc)):
                 doc = body.get(field)
+                if field == "pulse" and isinstance(doc, dict):      # what it leaves out: as kept
+                    kept = settings.read_pulse(self.folder)
+                    doc = {**kept, **doc}
+                    if isinstance(doc["addresses"], dict):
+                        doc["addresses"] = {**kept["addresses"], **doc["addresses"]}
                 if field == "touchosc" and isinstance(doc, dict):   # what it leaves out: as kept
                     kept = settings.read_touchosc(self.folder)
                     doc = {**kept, **doc}

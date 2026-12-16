@@ -113,19 +113,31 @@ def test_sent_to_pulse_link_isnt_given_the_tempo_pulse_moves_the_session_itself(
     link.on_bpm(0.0, 120.0)
     link.on_beat(0.0)
     c.update(0.0)
-    assert c.scale_tempo(0.0, 0.5, share=False) == 60.0 and c.tap.tempo == 60.0
+    assert c.scale_tempo(0.0, 0.5, share=False) is None and c.tap.tempo == 120.0
     for t in (0.5, 1.0, 1.5):
         c.tap_tempo(t, share=False)
     assert link.taken == [] and c.tap.tempo == 120.0
 
 
-@pytest.mark.parametrize("beat, moved", [(8.2, 0), (9.0, -1), (10.0, -2), (11.0, 1), (6.9, 1)])
+def test_while_a_source_that_sends_only_its_tempo_leads_halve_and_double_leave_it():
+    """Pulse over OSC or Resolume: the tempo is theirs (Pulse is told over OSC), and tap tempo,
+    should it lead later, keeps its own."""
+    c = MasterClock()
+    pulse = BeatSource("pulse")
+    c.add_source(pulse)
+    pulse.on_bpm(0.0, 128.0)
+    c.update(0.0)
+    assert c.leader == "pulse" and c.scaled_tempo(0.0, 0.5) == 64.0
+    assert c.scale_tempo(0.0, 0.5) is None and c.tap.tempo == 120.0
+
+
+@pytest.mark.parametrize("beat, moved", [(8.2, 0), (9.0, -1), (10.0, -2), (11.0, 1), (6.9, 1), (0.9, 3), (1.0, -1)])
 def test_resync_makes_the_nearest_beat_a_bars_first_by_as_few_beats_as_it_can(beat, moved):
     c = running_clock()
     c.beat = beat
     c.held = True                       # the beat stays where the test put it
     assert c.resync() == moved
-    assert c.beat == pytest.approx(beat + moved) and round(c.beat) % c.beats_per_bar == 0
+    assert c.beat == pytest.approx(beat + moved) and round(c.beat) % c.beats_per_bar == 0 and c.beat >= 0
 
 
 def test_resync_carries_on_from_the_new_bar():
@@ -218,6 +230,41 @@ def test_off_nothing_goes_to_pulse_but_the_presses_still_work(host, stub_pulse):
     assert nothing_came(stub_pulse) and host.status()["pulse_out"]["sent"] == 0
 
 
+def test_a_buttons_release_is_no_press(host, stub_pulse):
+    """A controller's button sends 1 on press and 0 on release: only the press counts, as in
+    Pulse's own input."""
+    host.set_pulse({"on": True, "port": stub_pulse.getsockname()[1]})
+    host.set_time(0.0)
+    bpm = host.clock.tap.tempo
+    for press in PRESSES:
+        for release in ([0], [0.0], [False]):
+            assert host.apply_control_message(press, release)
+    assert nothing_came(stub_pulse) and host.clock.tap.tempo == bpm
+
+
+def test_a_tempo_outside_20_to_500_bpm_is_refused_and_pulse_isnt_told(host, stub_pulse):
+    host.set_pulse({"on": True, "port": stub_pulse.getsockname()[1]})
+    host.set_time(0.0)
+    assert host.apply_control_message("/lumensynth/double_tempo", [])          # 240
+    assert received(stub_pulse) == [("/double", [1])]
+    host.set_time(0.1)
+    assert host.apply_control_message("/lumensynth/double_tempo", [])          # 480
+    received(stub_pulse)
+    host.set_time(0.2)
+    assert not host.apply_control_message("/lumensynth/double_tempo", [])      # 960: refused
+    assert nothing_came(stub_pulse) and host.clock.tap.tempo == 480.0
+
+
+def test_saving_the_same_setting_again_keeps_the_count(host, stub_pulse):
+    doc = {"on": True, "port": stub_pulse.getsockname()[1]}
+    host.set_pulse(doc)
+    assert host.apply_control_message("/lumensynth/tap", [])
+    received(stub_pulse)
+    host.set_pulse(doc)
+    host.set_pulse({**doc, "addresses": {"tap": "/t"}})
+    assert host.status()["pulse_out"]["sent"] == 1
+
+
 def test_a_host_that_doesnt_resolve_says_so_and_sends_nothing(host):
     host.set_pulse({"on": True, "host": "no-such-host.invalid"})
     assert host.apply_control_message("/lumensynth/tap", [])
@@ -226,6 +273,6 @@ def test_a_host_that_doesnt_resolve_says_so_and_sends_nothing(host):
 
 
 def test_the_presses_are_listed_as_the_hosts_triggers_for_midi_learn(host):
-    listed = {t["address"]: t for t in host.triggers() if t["instance"] is None}
-    for press in PRESSES:
-        assert listed[press]["trigger"] == press.rsplit("/", 1)[1] and listed[press]["quantize"] == "immediate"
+    listed = {t["address"]: t["trigger"] for t in host.triggers() if t["instance"] is None}
+    assert {p: listed[p] for p in PRESSES} == {"/lumensynth/tap": "tap", "/lumensynth/halve_tempo": "tempo ÷2",
+                                              "/lumensynth/double_tempo": "tempo ×2", "/lumensynth/resync": "resync"}

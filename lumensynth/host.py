@@ -413,6 +413,7 @@ HALVE_TEMPO = PREFIX + "/halve_tempo"           # tap tempo's ÷2, ×2 and Pulse
 DOUBLE_TEMPO = PREFIX + "/double_tempo"
 RESYNC = PREFIX + "/resync"
 TEMPO_TRIGGERS = {TAP: "tap", HALVE_TEMPO: "half", DOUBLE_TEMPO: "double", RESYNC: "resync"}   # pulse_out.ACTIONS
+TEMPO_NAMES = {TAP: "tap", HALVE_TEMPO: "tempo ÷2", DOUBLE_TEMPO: "tempo ×2", RESYNC: "resync"}   # as Triggers list them
 RESTART_ON_BAR = PREFIX + "/restart_on_bar"     # modulators restart on the bar (#529)
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
@@ -1692,6 +1693,11 @@ class Host:
                 self.stage_white = v
             return v is not None, NOT_A_VALUE
         if name in TEMPO_TRIGGERS:
+            if args and (args[0] is False or first_number(args) == 0):
+                return True, ""             # a button's release (Pulse, too, takes only a 1)
+            factor = {HALVE_TEMPO: 0.5, DOUBLE_TEMPO: 2.0}.get(name)
+            if factor is not None and self.clock.scaled_tempo(self.time, factor) is None:
+                return False, "the tempo would be outside 20-500 BPM"
             # Sent to Pulse (#532), a press guides its detection and Pulse moves Link's session
             # itself: given to Link's peers too, Pulse's ÷2 and Link's would halve it twice
             share = not self.pulse_out.press(TEMPO_TRIGGERS[name])
@@ -1700,7 +1706,7 @@ class Host:
             elif name == RESYNC:
                 self.clock.resync()
             else:
-                self.clock.scale_tempo(self.time, 0.5 if name == HALVE_TEMPO else 2.0, share)
+                self.clock.scale_tempo(self.time, factor, share)
             return True, ""
         if name == BEATS_PER_BAR:
             n = whole(args[0]) if args else None
@@ -1752,10 +1758,12 @@ class Host:
         setting; raises ValueError for one that won't do. Call it without the host's lock: Pulse's
         host name is looked up here."""
         doc = settings_module.check_pulse(doc)
-        out = PulseOut(doc)                 # resolved before it is swapped in
-        with self.lock:
-            old, self.pulse_out = self.pulse_out, out
-        old.close()
+        if doc != self.pulse_out.setting or doc["on"] and self.pulse_out.target is None:
+            out = PulseOut(doc)             # resolved before it is swapped in
+            with self.lock:
+                old, self.pulse_out = self.pulse_out, out
+                out.sent = old.sent
+            old.close()
         if self.folder is not None:
             try:
                 settings_module.write_pulse(self.folder, doc)
@@ -1852,8 +1860,8 @@ class Host:
         "<rate>/halve" and "<rate>/double", and a once modulator's start as "<param>/mod/start". A Trigger fired with arguments lists them as "args"
         (a Router's look: its input and the library Group's name; a Group's swap: the name)."""
         with self.lock:
-            out = [*({"address": a, "instance": None, "trigger": a[len(PREFIX) + 1:], "quantize": "immediate"}
-                     for a in TEMPO_TRIGGERS),
+            out = [*({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
+                     for a, t in TEMPO_NAMES.items()),
                    *({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
                      for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO)))]
             for inst in (self.graph.instances.values() if self.graph else ()):

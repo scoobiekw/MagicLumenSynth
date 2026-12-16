@@ -3547,7 +3547,7 @@ const menubar = (() => {
     tr = pulseTable.insertRow();
     tr.insertCell().textContent = "Send";
     tr.insertCell().append(pulseOn);
-    tr.insertCell().textContent = "Tap, ÷2, ×2 and Resync to Pulse too (Pulse: Preferences > OSC, OSC Input on)";
+    tr.insertCell().textContent = "Tap, ÷2, ×2 and Resync to Pulse too (Pulse: Preferences > OSC, OSC Input on), and not to Link's other apps: Pulse moves Link's tempo";
     tr = pulseTable.insertRow();
     tr.insertCell().textContent = "Host";
     tr.insertCell().append(pulseHost);
@@ -3569,6 +3569,7 @@ const menubar = (() => {
       textContent: ps && ps.error ? ps.error : ps && ps.sent ? `${ps.sent} sent since it started.` : ""}),
       Object.assign(document.createElement("p"), {textContent:
         "Pulse leads the clock from the music; these guide its beat detection rather than replace it. "
+        + "While on, tap, ÷2 and ×2 reach Link only through Pulse: turn it off when Pulse isn't running. "
         + `Default: off, ${pd.host}:${pd.port}, ${Object.values(pd.addresses).join(" ")}.`}));
     const ft = document.createElement("table");
     const rate = Object.assign(document.createElement("select"), {id: "frameRate"});

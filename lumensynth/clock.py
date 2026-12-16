@@ -339,31 +339,43 @@ class MasterClock:
         if take is not None:
             take(bpm, now)
 
+    def scaled_tempo(self, now, factor):
+        """The leader's tempo times `factor` (the master's before anything leads), or None outside
+        20-500 BPM: what ×2 or ÷2 would make it."""
+        leader = self.sources.get(self.leader)
+        bpm = leader.bpm(now) if leader is not None else None
+        bpm = (bpm if valid_bpm(bpm) else self.bpm) * factor
+        return bpm if valid_bpm(bpm) else None
+
     def scale_tempo(self, now, factor, share=True):
         """Tap tempo's ×2 or ÷2 (/lumensynth/double_tempo, /lumensynth/halve_tempo, #532): the
-        master tempo times `factor`, for tap tempo and, as a tap's (`share`), for a leading source
-        that takes a tempo (Link: its peers follow). A source that only sends its own tempo
-        (Pulse over OSC, Resolume) keeps leading at it: Pulse is told over OSC (pulse_out.py).
-        Returns the new tempo, or None outside 20-500 BPM."""
-        bpm = self.bpm * factor
-        if not valid_bpm(bpm):
+        leader's tempo times `factor` (scaled_tempo), for tap tempo while it leads, or as a tap's
+        (`share`) for a leading source that takes a tempo (Link: its peers follow; tap tempo
+        keeps in step). A source that only sends its own tempo (Pulse over OSC, Resolume) keeps
+        leading at it: Pulse is told over OSC (pulse_out.py). Returns the new tempo, or None when
+        nothing takes it (or it is outside 20-500 BPM)."""
+        bpm = self.scaled_tempo(now, factor)
+        leader = self.sources.get(self.leader)
+        take = getattr(leader, "take_tempo", None) if leader not in (None, self.tap) else None
+        if bpm is None or not (leader in (None, self.tap) or share and take is not None):
             return None
         self.tap.set_tempo(now, bpm)
-        if share:
-            self._share(bpm, now)
+        if take is not None:
+            take(bpm, now)
         return bpm
 
     def resync(self):
         """Resync (/lumensynth/resync, #532), as Pulse's: the beat nearest now starts a bar. The
         count moves by whole beats, by as few as it can (a bar's half or less, back or on). While
         a source whose beats carry the bar leads (Link) its bars are kept: Pulse, told over OSC,
-        moves the session's. Returns the beats moved, or None when kept."""
+        moves the session's. In the first bar it moves on, never back before the clock's start.
+        Returns the beats moved, or None when kept."""
         leader = self.sources.get(self.leader)
         if leader is not None and leader.bars:
             return None
         bar = self.beats_per_bar
         k = round(self.beat) % bar
-        shift = -k if k <= bar / 2 else bar - k
+        shift = -k if k <= bar / 2 and self.beat >= k else (bar - k) % bar     # never before beat 0
         self.beat += shift
         self._offset += shift               # while following a leader's beats, they move too
         return shift
