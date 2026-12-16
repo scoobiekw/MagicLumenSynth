@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import page_probe  # noqa: E402
-from gl_context import standalone_context  # noqa: E402
+from gl_context import check_context  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 
 PATCH = os.path.join(ROOT, "patches", "performance_instrument.json")
@@ -41,7 +41,7 @@ def free_port(kind=socket.SOCK_STREAM):
 # browser without the GPU, since the counts need neither.
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
-    standalone_context(330).release()
+    check_context(330)
     folder = str(tmp_path_factory.mktemp("settings"))
     before = os.environ.get("LUMENSYNTH_CONFIG_DIR")
     os.environ["LUMENSYNTH_CONFIG_DIR"] = folder
